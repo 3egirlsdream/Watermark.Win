@@ -1,0 +1,138 @@
+{
+  "files": [
+    {
+      "file": "color-png16.png",
+      "sha256": "1a1708d21ece8476cc5786b1aa760ee7231ac2082993429349ed3b33a2c849b6",
+      "bytes": 23055,
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "icc_bytes": 336,
+      "make": "Audit Camera",
+      "model": "Parity 600x400",
+      "orientation": 1,
+      "alpha_extrema": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "color-tiff16.tiff",
+      "sha256": "e0598d3b9305b861740e744e6df5c04d90c7ea528f9a355e7a6d81b579dc8717",
+      "bytes": 13538,
+      "size": [
+        600,
+        400
+      ],
+      "format": "TIFF",
+      "bits": [
+        16,
+        16,
+        16,
+        16
+      ],
+      "icc_bytes": 336,
+      "make": "Audit Camera",
+      "model": "Parity 600x400",
+      "orientation": 1,
+      "alpha_extrema": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "poster-correct-png16.png",
+      "sha256": "e04fc7e394dd6f8a953f57041726d6edb80ff146df33d96209fb75d1141886c6",
+      "bytes": 12632,
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "icc_bytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha_extrema": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "rejected-poster-designer-sample.png",
+      "sha256": "cc9d078fc3cc8df130ffa88521c5bcc52159c9932a19fb6d4c77b40406399680",
+      "bytes": 12797,
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "icc_bytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha_extrema": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "star-trail-png16.png",
+      "sha256": "cb8bccd55997f1357615def63b08a9b1a449d28c23e6eebb631a094d7985e7c5",
+      "bytes": 41681,
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "icc_bytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha_extrema": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "static-sky-png16.png",
+      "sha256": "5b5345420a7d6cd6441a291030cb91ec14d2dff29259834a9e4f26aacc549bf4",
+      "bytes": 60154,
+      "size": [
+        597,
+        398
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "icc_bytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha_extrema": [
+        255,
+        255
+      ]
+    }
+  ],
+  "png_tiff_rgb_difference_extrema": [
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      0
+    ]
+  ],
+  "note": "Correct poster was also visually read: Windows 修复验收; no X-T5 sample. rejected-poster is retained failure evidence, not an accepted output."
+}

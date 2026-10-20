@@ -64,7 +64,7 @@
                     {
                         <div class="desktop-preview-persistent @(IsCropEditing ? "is-hidden" : null)">
                             <WMDesktopPreviewWorkspace Presentation="PreviewPresentation" ModeLabel="@PreviewModeLabel" Busy="@IsBusy" IsOriginal="State.IsComparingOriginal" Message="State.Message"
-                                                       ShowOriginal="ShowOriginalAsync" HideOriginal="HideOriginalAsync" CapabilityChanged="HandleColorPreviewCapabilityAsync" PerformanceMeasured="HandleColorPreviewPerformanceAsync" />
+                                                       ShowOriginal="ShowOriginalAsync" HideOriginal="HideOriginalAsync" ShowExif="() => showExif = true" CapabilityChanged="HandleColorPreviewCapabilityAsync" PerformanceMeasured="HandleColorPreviewPerformanceAsync" />
                         </div>
                         @if (IsCropEditing)
                         {
@@ -132,6 +132,10 @@
         </div>
     </WorkspaceContent>
     <DialogContent>
+        @if (showExif)
+        {
+            <ExifInfo Value="showExif" ValueChanged="value => showExif = value" Exifs="@(State.CurrentMedia?.Artifact.Exif ?? new Dictionary<string, string>())" />
+        }
         @if (!string.IsNullOrWhiteSpace(State.ErrorMessage))
         {
             <div class="desktop-toast is-error" role="status"><span>@State.ErrorMessage</span><button type="button" @onclick="Controller.ClearStatusMessage"><WmIcon Icon="x" /></button></div>
@@ -185,6 +189,7 @@
     private bool recovering;
     private bool mediaStripDragging;
     private bool desktopMultiFrameInitialized;
+    private bool showExif;
     private double mediaStripDragStartY;
     private int mediaStripDragStartHeight = 126;
     private int mediaStripHeight = 126;

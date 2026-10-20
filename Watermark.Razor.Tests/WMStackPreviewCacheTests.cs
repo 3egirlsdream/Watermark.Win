@@ -9,6 +9,43 @@ namespace Watermark.Razor.Tests;
 public sealed class WMStackPreviewCacheTests
 {
     [Fact]
+    public async Task Preview_ReusesImportedLinearArtifacts_WithoutAnotherImageDecode()
+    {
+        var directory = CreateDirectory();
+        try
+        {
+            var inputs = new List<WMImageArtifact>();
+            for (var i = 0; i < 2; i++)
+            {
+                var path = Path.Combine(directory, $"{i}.png");
+                WritePng(path, SKColors.Red, 320, 200);
+                var wm16 = Path.Combine(directory, $"{i}.wm16");
+                using (var writer = new WM16FileWriter(wm16, 320, 200))
+                {
+                    for (var row = 0; row < 200; row += writer.TileHeight)
+                    {
+                        var rows = Math.Min(writer.TileHeight, 200 - row);
+                        var pixels = new ushort[320 * rows * 4];
+                        for (var p = 0; p < pixels.Length; p += 4) { pixels[p] = (ushort)(12000 + i * 1000); pixels[p + 3] = 65535; }
+                        writer.WriteTile(new WMLinearTile(row, rows, 320, 4, pixels));
+                    }
+                    writer.Complete();
+                }
+                inputs.Add(Artifact(i.ToString(), path) with { HighPrecision = new WMHighPrecisionArtifact
+                    { FilePath = wm16, Width = 320, Height = 200, Channels = 4 } });
+            }
+            var decoder = new CountingDecoder();
+            var engine = new WMMultiFramePreviewEngine(decoder: decoder);
+            var settings = WMMultiFrameStackSettings.CreateDefault(WMStackMode.StarTrail);
+            var result = await engine.ExecuteAsync(new WMOperationRequest(inputs, settings, true,
+                Path.Combine(directory, "work"), Execution: new WMOperationExecutionOptions { PreviewRenderMaxEdge = 320 }), settings);
+            Assert.True(File.Exists(Assert.Single(result.Outputs).FilePath));
+            Assert.Equal(0, decoder.DecodeCalls);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public void Wmpv1_RoundTripsRowsMaskFingerprintAndCrc()
     {
         var directory = CreateDirectory();

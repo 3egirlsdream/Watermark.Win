@@ -207,6 +207,8 @@ public sealed record WMWorkspaceSession
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     public required string Id { get; init; }
     public long Revision { get; init; }
+    /// <summary>Desktop editing projects survive temporary-cache expiry.</summary>
+    public bool RetainForDesktop { get; init; }
     public WMWorkspaceMode Mode { get; init; } = WMWorkspaceMode.Template;
     /// <summary>
     /// Safe in-app route to restore when the workspace is opened from the

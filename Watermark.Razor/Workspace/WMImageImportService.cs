@@ -296,7 +296,7 @@ public sealed class WMImageImportService
         int height;
         try
         {
-            if (IsRaw(staged.LocalPath))
+            if (IsRaw(staged.LocalPath) || Path.GetExtension(staged.LocalPath).ToLowerInvariant() is ".tif" or ".tiff")
             {
                 if (photoDecoder is null)
                     throw new PlatformNotSupportedException("当前宿主未注册 RAW 解码能力。");

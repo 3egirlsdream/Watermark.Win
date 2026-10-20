@@ -159,6 +159,21 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task RetainedDesktopProject_IsListedAfterRestartAndSurvivesTemporaryExpiry()
+    {
+        var store = CreateStore(new WMWorkspacePerformanceCounters());
+        var source = CreateImage("retained.png", 320, 240);
+        var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
+        var session = Opened(await store.OpenAsync(id));
+        await store.SaveAsync(session with { RetainForDesktop = true, Revision = session.Revision + 1 });
+        File.SetLastWriteTimeUtc(Path.Combine(root, id, "manifest.json"), DateTime.UtcNow.AddDays(-90));
+        var restarted = CreateStore(new WMWorkspacePerformanceCounters());
+        await restarted.CleanupExpiredAsync();
+        Assert.Contains(await restarted.ListRecentAsync(), item => item.Id == id && item.RetainForDesktop);
+        Assert.True((await restarted.OpenAsync(id)).IsOpened);
+    }
+
+    [Fact]
     public async Task CleanupExpired_DoesNotRemoveActivelyLeasedSession()
     {
         var store = CreateStore(new WMWorkspacePerformanceCounters());

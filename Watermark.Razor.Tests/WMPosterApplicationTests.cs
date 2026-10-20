@@ -10,6 +10,28 @@ namespace Watermark.Razor.Tests;
 public sealed class WMPosterApplicationTests
 {
     [Fact]
+    public async Task ZeroSlotPoster_UsesEmptyRuntimeExif_AndNeverPaintsDesignerSampleValues()
+    {
+        var canvas = FixedCanvas();
+        canvas.CanvasSizing.ReferenceWidth = 300;
+        canvas.CanvasSizing.ReferenceHeight = 200;
+        canvas.Children.Add(Root(new WMText { FontSize = 8, Exifs =
+            [new WMExifConfigInfo { Prefix = "STATIC", Key = "" },
+             new WMExifConfigInfo { Prefix = "MODEL:", Key = "Model", Value = "X-T5" }] }));
+        var plan = WMPosterApplicationPlanner.FromTemplateFirst(canvas, []);
+        var resolved = WMPosterRuntimeCanvasResolver.Resolve(Assert.Single(plan.Outputs), new Dictionary<string, WMImageArtifact>());
+        Assert.Empty(resolved.Exif[resolved.ID]);
+        var renderer = new WMTemplateRenderer(new WatermarkHelper());
+        var actual = await renderer.RenderAsync(new WMTemplateRenderRequest(resolved));
+        Assert.IsType<WMText>(Assert.Single(resolved.Children)).Exifs.RemoveAt(1);
+        var expected = await renderer.RenderAsync(new WMTemplateRenderRequest(resolved));
+        using var actualBitmap = SKBitmap.Decode(actual);
+        using var expectedBitmap = SKBitmap.Decode(expected);
+        Assert.NotNull(actualBitmap); Assert.NotNull(expectedBitmap);
+        Assert.Equal(expectedBitmap.Bytes, actualBitmap.Bytes);
+    }
+
+    [Fact]
     public void NewPosterSerialization_RoundTripsSizingPrimaryAndOrderedSlotsWithoutLegacyFields()
     {
         var canvas = FixedCanvas();

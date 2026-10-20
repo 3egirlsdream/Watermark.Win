@@ -150,6 +150,9 @@ public static class WMPosterRuntimeCanvasResolver
             }
             canvas.Exif[owner.ID] = CloneExif(artifact.Exif);
         }
+        // An empty runtime metadata context is intentional. The designer may use
+        // sample EXIF, but a zero-slot poster must never bake those samples into pixels.
+        if (canvas.Exif.Count == 0) canvas.Exif[canvas.ID] = [];
         return canvas;
     }
 
@@ -185,7 +188,7 @@ public sealed class WMPosterApplicationProcessor(
     IWMExecutionProfileProvider executionProfiles,
     IWMWorkspacePerformanceCounters metrics) : IWMPosterApplicationProcessor
 {
-    private const int PipelineVersion = 1;
+    private const int PipelineVersion = 2;
 
     public async Task<IReadOnlyList<WMDerivedMediaOutput>> ExecuteAsync(
         WMPosterApplicationPlan plan,

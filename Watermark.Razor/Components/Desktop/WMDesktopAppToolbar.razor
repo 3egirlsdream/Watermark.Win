@@ -4,6 +4,7 @@
 @inject IClientInstance Client
 @inject IWMExternalActionService External
 @inject IPopupService Popup
+@inject NavigationManager Navigation
 
 <div class="mac-app-toolbar-host">
     <MToolbar Dense Elevation="0" Height="44" Class="mac-app-toolbar">
@@ -42,6 +43,8 @@
                 <ActivatorContent><MButton @attributes="@context.Attrs" Plain Small Class="toolbar-button"><WmIcon Left Small Icon="@ICONS.Setting" />更多</MButton></ActivatorContent>
                 <ChildContent>
                     <MList Dense>
+                        <MListItem Title="最近编辑" OnClick="() => OpenWorkspaceHistory(false)"><MListItemIcon><WmIcon Icon="clock-counter-clockwise" /></MListItemIcon></MListItem>
+                        <MListItem Title="新建工作区" OnClick="() => OpenWorkspaceHistory(true)"><MListItemIcon><WmIcon Icon="plus" /></MListItemIcon></MListItem>
                         <MListItem Title="新建模板" OnClick="CreateTemplate"><MListItemIcon><WmIcon Icon="@ICONS.Pencil" /></MListItemIcon></MListItem>
                         <MListItem Title="我的模板" OnClick="OpenTemplates"><MListItemIcon><WmIcon Icon="@ICONS.Star" /></MListItemIcon></MListItem>
                         <MListItem Title="模板市场" OnClick="OpenMarket"><MListItemIcon><WmIcon Icon="@ICONS.Market" /></MListItemIcon></MListItem>
@@ -126,6 +129,9 @@
 </div>
 
 @code {
+    private void OpenWorkspaceHistory(bool create) => Navigation.NavigateTo(
+        (Global.DeviceType == Watermark.Shared.Enums.DeviceType.Win ? "/desktop" : "/mac")
+        + (create ? "?new=true" : "?recent=true"));
     [Parameter] public WMWorkspaceMode Mode { get; set; }
     [Parameter] public WMAccountState Account { get; set; } = new(false, null, string.Empty, null, null, false, 0, null);
     [Parameter] public bool CanUndo { get; set; }

@@ -456,6 +456,9 @@ public sealed class WMWorkspaceControllerTests : IDisposable
                 cancellationToken: CancellationToken.None);
 
             var output = Assert.Single(engine.Outputs);
+            Assert.False(controller.State.HasTransientEdits);
+            Assert.Null(controller.State.TransientEditMode);
+            Assert.Equal(2.1, store.Saved!.MultiFrameConfiguration.Advanced.SigmaLow);
             var settings = Assert.Single(engine.Settings);
             Assert.Equal(WMAlignmentMode.Stars, settings.Alignment);
             Assert.Equal(WMReductionMode.SigmaClippedMean, settings.Reduction);

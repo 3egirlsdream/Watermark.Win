@@ -429,6 +429,8 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         var temporary = path + $".{Guid.NewGuid():N}.tmp";
         var persisted = session with
         {
+            RetainForDesktop = session.RetainForDesktop || (session.MediaCatalog.Count > 0
+                && Global.DeviceType is Watermark.Shared.Enums.DeviceType.Win or Watermark.Shared.Enums.DeviceType.Mac),
             UpdatedAtUtc = DateTime.UtcNow,
             ExpiresAtUtc = DateTime.UtcNow.AddHours(24)
         };
@@ -473,7 +475,7 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         {
             token.ThrowIfCancellationRequested();
             var opened = await OpenAsync(directory.Name, token).ConfigureAwait(false);
-            if (opened.IsOpened) sessions.Add(opened.Session!);
+            if (opened.Session is { } session && (session.Media.Count > 0 || session.Mode == WMWorkspaceMode.TemplateDesign)) sessions.Add(session);
             if (sessions.Count >= Math.Clamp(take, 1, 20)) break;
         }
         return sessions;
@@ -497,7 +499,16 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                 if (!ActiveSessionLeases.ContainsKey(manifest)
                     && File.Exists(manifest)
                     && File.GetLastWriteTimeUtc(manifest) < DateTime.UtcNow.AddHours(-24))
+                {
+                    // Preserve saved desktop projects and corrupt manifests for backup recovery.
+                    try
+                    {
+                        using var json = JsonDocument.Parse(File.ReadAllText(manifest));
+                        if (json.RootElement.TryGetProperty("retainForDesktop", out var retain) && retain.ValueKind == JsonValueKind.True) continue;
+                    }
+                    catch (JsonException) { continue; }
                     TryDeleteDirectory(directory.FullName);
+                }
             }
             catch (IOException)
             {

@@ -1,0 +1,277 @@
+轻影 Windows 对照 macOS：代码迁移与真实用户流程验收
+日期：2026-10-20
+代码基线：master / 5637588626f044aa1e6543f29660b12b7c75ba7e
+审计对象：当前工作区重新构建的 Windows WPF 宿主；对照当前 Mac Catalyst 宿主及共享桌面代码。
+
+一、结论
+
+不能认定“Windows 已全部实现 macOS 功能”，也不能认定“全部功能及产物验证通过”。
+
+主要桌面入口、业务服务、编辑器和渲染管道已经接入共享实现，Windows 的选择器、剪贴板、窗口、更新通道以及 ARM64/x64 原生库也已经接入。当前证据支持“主要功能代码已迁移”，不支持“完整用户体验已验收”。
+
+本次真正使用 Windows 应用界面完成了选文件、切模式、拖拽、调参数、应用、撤销/重做、保存模板、导出、退出重启等操作，再独立读取输出文件。发现 8 项明确功能/显示问题，其中 4 项直接阻断编辑或成片交付：TIFF16 颜色错误、静态星空合成透明度错误、多帧应用后仍被禁止导出、模板设计器关键属性入口被隐藏。另有会话恢复入口和模板序列化校验契约两项验收缺口。
+
+上述大部分问题位于 Windows/macOS 共用层。它们证明当前 Windows 不满足完整验收标准，但不能据此断言“macOS 实机正常、Windows 单独漏迁”。本次没有 macOS 实机对照运行，也没有真实账号/付费订单，相关项目没有冒充通过。
+
+本次未修改产品实现，也未覆盖原有未提交改动。已有 docs/reports/windows-macos-parity-2026-10-20.txt 在本次开始前就是修改状态，本报告单独新增，不覆盖它。
+
+二、运行环境与自动化结果
+
+环境：Windows ARM64，系统 10.0.26300；.NET SDK 8.0.408 / .NET 8.0.30。
+应用：当前源码 Release 全量重建后发布至独立临时目录，再启动该目录内 Watermark.Win.exe。实际界面显示版本 1.2.26.0。
+隔离目录：C:/Users/jiangxinji/AppData/Local/Temp/WatermarkUserFlowAudit20261020/
+应用数据、模板、资源、会话和导出均在该隔离发布目录/指定审计目录内。
+
+Windows Release Rebuild：成功，0 错误、584 警告；并不表示零警告。
+Windows Publish：成功。
+ARM64：Watermark.Razor.Tests 461/461，Watermark.Shared.Tests 128/128；合计 589/589，无失败、无跳过。
+x64：使用 x64 testhost 和 win-x64 原生 DLL，再次执行相同 589 项，589/589，无失败、无跳过。
+x64 运行于 Windows ARM 的兼容环境，不是独立 x64 硬件；没有执行第二套 x64 GUI 验收。两个架构各 589 项，不是 1178 个不同测试。
+早期 x64 测试启动中的 SDK/位数/源码定位设置错误已纠正，以上只统计最终有效 TRX。
+
+原生后端：ABI 4，能力位 0xFD；RAW、星点配准、Warp、预览、TIFF16/BigTIFF、OCIO 已加载。
+后端版本：Watermark.Imaging.Native/1.0 ABI/4 LibRaw/0.22.1-Release StarAlign/2 Preview/1 SIMD/scalar LibTIFF/4.7.2 OpenColorIO/2.5.2。
+场景 ECC 配准能力缺失，界面显示“场景降噪已禁用”。native/Watermark.Imaging.Native/src/watermark_imaging.cpp:225 的能力声明在共享实现中没有开启该项，不能将其单独定性为 Windows 漏迁。
+
+现有自动化测试全部通过，但下列真实流程仍失败，因此测试通过率不能换算为功能完成率。
+
+三、代码迁移核对
+
+1. 桌面入口
+Watermark.Win/BlazorPages/MainView.razor 使用共享 Router。
+Watermark.Razor/BlazorPages/WMRootRedirect.razor 将 Windows 导向 /desktop，Mac 导向 /mac。
+MacWorkspaceRedirect.razor 与 MainViewOSX.razor 提供两条桌面路由的共同工作台。
+移动端 /create 不是本次 Windows 功能比较基准。
+
+2. 服务和渲染
+Watermark.Win/Views/MainWindow.xaml.cs 注册共享的 WMWorkspaceController、会话存储、预览/全分辨率管道、快速 JPEG、模板应用、海报/拼图、OCIO、参考风格、多帧引擎、原生 RAW/配准/Warp、TIFF16、市场、应用服务和诊断能力。
+Watermark.Andorid/MauiProgram.cs 的桌面宿主注册相应共享能力。
+本次未另写页面级渲染通道，产物来自实际工作台导出。
+
+3. 平台适配
+Windows 使用 WMWpfPhotoPicker、WMLocalExportSink、OpenFolderDialog、系统剪贴板、Shell 和 WPF 窗口操作；Mac 使用其宿主 API。
+Windows 更新通道为 WatermarkV3，Mac 为 WatermarkMac；Mac App Store 有专用更新和会员展示分支。这是渠道差异，不能要求 Windows 复制 App Store 行为。
+Windows 和 Mac 的 OpenWebsiteAsync 当前均调用 WMWebsiteLoginHandoff.OpenAsync；旧报告中的“Windows 官网登录交接缺失”已不适用于此基线。
+Windows 文件选择器当前已经包含 WebP/BMP/GIF，旧报告中的过滤器缺项也已不适用。
+当前 WMMultiFramePreviewEngine 已使用限定作用域释放流后再移动文件；本次星轨、静态星空预览未再出现旧报告中的文件占用异常。
+
+4. 独立产品
+MacExplorer 扩展是独立产品，仓库中没有发现对应 Windows 扩展项目。本报告不将它混入主应用共享桌面页面的完成率；如“全部功能”包括 Finder/资源管理器扩展，则 Windows 这一独立集成仍未得到证明。
+
+四、确认的问题：复现、产物与定位
+
+F01 [P1] TIFF16 导出写入线性像素，却标记为普通 sRGB，成片明显变暗
+实际步骤：导入 qa-grid.jpg → 裁切顺时针旋转 90° → 应用 → 导出 JPEG → 切 TIFF16 → 选择文件夹 → 导出 → 独立回读。
+同一位置、同一 400×600 尺寸，JPEG 像素 (60,60)=(35,75,225)，TIFF=(4,18,192)。使用 TIFF 自带 ICC 经 LittleCMS 转成 sRGB 后仍为 (4,18,192)，不是查看器忽略了正确线性 ICC。
+TIFF 的 BitsPerSample=(16,16,16,16)，ICC 336 字节，文件格式有效，但颜色不正确。
+证据：windows-user-flow-2026-10-20/rotation-jpeg.jpg、rotation-tiff16.tiff、tiff-color-comparison.png。
+定位：Watermark.Shared/Models/WMNativeImagingBackend.cs:574 设置 CreateSrgbIccProfile；:580 直接将线性 tile.Samples 写入 TIFF，缺少与该 ICC 一致的传递函数转换。
+性质：共享编码器问题；本次仅在 Windows 实际复现。
+修复验收：用色块/灰阶同时导出 JPEG、PNG16、TIFF16，ICC 管理后对应颜色在量化误差内一致，并验证 16 位样本。
+
+F02 [P1] 静态星空曝光归一化错误改变 Alpha，不透明输入产生半透明合成图
+实际步骤：导入 qa-stars-1/2/3.jpg → 多帧 → 仅将三张设为亮场 → 静态星空 → 开启默认曝光归一化/自动裁边 → 应用合成 → 通过 F03 的撤销/重做绕过导出锁定 → PNG16 原尺寸导出。
+输入均为不含透明通道的 JPEG。输出 597×398，内部像素 (5,5) Alpha=223/255，应该为 255。内部合成 PNG 和最终 PNG16 都存在该问题；工作台背景因此透出。
+曝光倍率为 0.87431694、1、0.80250784。有效内部像素的透明度也随倍率进入归约。
+定位：Watermark.Shared/Models/WMMultiFrameStackEngine.cs:542 的 Scale 遍历所有通道，:850 的 WMLinearStackReducer 也对所有样本乘曝光倍率，没有排除 Alpha。
+证据：static-sky-png16.png、static-sky.stack.json、artifact-verification.json 的 staticSky。
+配准本身在该样本上有效：参考为第二帧，第一帧实测平移 (1.9570,0.9898)，已知期望 (2,1)；第三帧实测 (2.8500,-0.9270)，期望 (3,-1)。三帧均接受，裁边 X=3/Y=1/597×398。
+不能因为“找到了星点、配准成功、文件能打开”就将最终成片标为通过。
+性质：共享叠栈算法问题。
+修复验收：曝光归一化只处理颜色通道，非边界不透明输入的输出 Alpha 恒为满值；同时验证真实星空、暗场/热像素和 JPEG/PNG16/TIFF16。
+
+F03 [P1] 多帧“应用合成”完成后，仍提示存在未应用效果，禁止导出
+实际步骤：导入多张 → 多帧 → 改模式或亮/暗场角色 → 点击应用合成 → 合成完成 → 点击导出。
+实际结果：显示“先应用或取消正在编辑的效果，再导出稳定版本”，导出按钮禁用。切换预设模式不能消除。
+星轨和静态星空均复现。点击撤销再重做后可以导出，证明结果已生成、临时编辑标记未正确提交；这只是临时绕行，不算正常流程通过。
+定位：WMWorkspaceController.cs:1799 将 HasTransientEdits 置 true；MainViewOSX.razor:558 调 ExecuteMultiFrameAsync。WMWorkspaceController.cs:2415 附近完成提交不清理 HasTransientEdits/TransientEditMode；另一个 CommitMultiFrameDraftAsync:1805 会清理，但该应用按钮没有走这条提交路径。
+性质：共享桌面控制器流程问题。
+修复验收：改角色/模式 → 应用 → 直接导出；不应要求用户手工撤销/重做，历史只产生应有事务，预览/全分辨率结果对应同一版本。
+
+F04 [P1] 桌面模板设计器将属性限定为移动端子面板，文字内容及多项关键编辑入口不可达
+实际步骤：更多 → 新建模板 → 固定尺寸 600×400、零素材槽 → 添加画布直属文字 → 选中文字。
+实际结果：右侧只有“字体”、字号、字距、颜色；没有文字内容编辑、排版、边框、位置/变换等完整属性。双击文字也没有打开内容编辑。保存退出后重新编辑仍复现。
+可以拖动文字、调字号和保存默认“文字”，不等于可以完成用户指定文字或 EXIF 文案的模板。
+定位：WMTemplateDesigner.razor:92 无条件传 Section=presentation.InspectorSection；:612 的 OpenDefaultProperties 从 MobileTools 选择首个 Properties 子工具。MacSelectionInspector.razor:334 的文字内容编辑仅在 Section is null 时出现，其余属性也按 Section 过滤；桌面没有配套可见的移动端子工具切换入口。
+性质：共享桌面设计器问题，不足以证明 macOS 实机无问题。
+已能完成的部分：600×400 模板保存、本地库重开、文字拖动和字号调整；添加分割线并拖动端点后保存，Width 从 20 变为约 39.990%，Thickness=1、Scale=1，原生高度策略保持 Auto；零槽海报应用产生新媒体项，导出 320×213 PNG16，有真实中文字形。
+修复验收：桌面选中各类型节点可到达完整属性；修改真实文字与 EXIF、Flex/Absolute、背景/边框、Logo/槽位后保存重开，并逐项检查最终导出。
+
+F05 [P2] 文件选择器允许 TIFF，实际不能导入；混合批次被整体阻断
+实际步骤：导入选择 qa-grid.png/webp/bmp/gif、qa-orientation6.jpg 与 qa-grid.tiff。
+TIFF 是独立生成、可由 Pillow 解码的 600×400 非压缩 RGB8 文件。
+实际结果：Toast“无法读取图片：qa-grid.tiff”，该批素材没有加入工作台；移除 TIFF 重试其余五张后成功加入。
+定位：WMWpfPhotoPicker.cs:13 宣称支持 .tif/.tiff；WMImageImportService.cs:334 非 RAW 分支 SKCodec.Create 返回空并抛错，当前路径没有相应 TIFF 输入解码兜底。
+证据：input-rgb8.tiff；隔离会话 manifest 的媒体数量变化，以及私有 ui-observations.txt。
+性质：Windows 实测输入能力缺口，失败路径在共享导入层。未在 macOS 实测同一 TIFF。
+修复验收：RGB8/16 TIFF、压缩变体、方向/ICC 回读和混合批次错误处理；选择器宣称的格式应能实际读入，单个失败应有明确策略。
+
+F06 [P2] 预览“查看 EXIF”按钮没有绑定处理事件
+实际步骤：导入带 Make/Model/Orientation 的 qa-grid.jpg → 点击预览顶部 EXIF 两次。
+实际结果：没有 EXIF 面板或弹窗。
+定位：WMDesktopPreviewWorkspace.razor:17 调用 ShowExif，:60 声明 EventCallback；MainViewOSX.razor:66-67 创建该组件但没有传 ShowExif。
+元数据已经读入会话，问题在查看入口；不能据此说“EXIF 解析完全没有实现”。
+性质：共享桌面 UI 接线遗漏。
+修复验收：按钮显示当前图片的真实 EXIF，切图更新；无元数据时有恰当空状态，不显示设计器示例值。
+
+F07 [P2] PNG16/TIFF16 导出丢失相机 EXIF
+实际步骤：带 Make='Audit Camera'/Model='Parity 600x400'/时间的 JPEG → 工作台导出 JPEG、PNG16、TIFF16 → 独立读取元数据。
+实际结果：JPEG 保留 Make/Model；PNG16 只有尺寸与 Orientation 等最小字段；TIFF16 除 TIFF 自身标签和 ICC 外无相机 Make/Model。原始会话 artifact.metadata 明确包含这些字段。
+定位：WMPng16Encoder.cs:12 接收 sourceMetadataPath 却不使用，:30 总是 CreateMinimalExif；WMNativeTiff16Encoder.EncodeAsync 接收 metadata，但实现没有将其写入 TIFF。
+证据：rotation-jpeg.jpg、orientation6-png16.png、rotation-tiff16.tiff；artifact-verification.json 的 make/model。
+性质：共享高精度输出元数据保留缺口。
+修复验收：JPEG、PNG16、TIFF16 均回读所需相机/镜头/曝光/时间字段，方向及尺寸与像素一致；ICC 是正确的输出色彩空间，不能只检查文件中“存在一段 ICC”。
+
+F08 [P3] 已选择的保存路径显示为代码字面量
+实际步骤：导出 → 选择位置 → 系统文件夹对话框选择验证目录。
+实际结果：界面路径显示 ExportDraft.DestinationDirectory，文件实际写入了选定目录。
+定位：WMDesktopModeInspector.razor:23 的 DestinationPath="ExportDraft.DestinationDirectory" 是 string 参数，缺少 Razor 表达式标记。
+性质：共享桌面显示问题；不等于文件保存到了错误位置。
+
+G01 [验收缺口] 正常退出重启后，没有用户可见的继续编辑入口
+实际步骤：第一会话已有 8 张媒体及 5 个历史事务 → 正常关闭 → 重新启动同一审计版应用。
+实际结果：进入新空会话；旧 manifest、素材、历史仍保留，模板/字体/调色预设等全局资源仍存在。没有找到“最近项目/继续上次会话”的桌面入口。
+定位：MacWorkspaceRedirect.razor:12 每次创建空会话。
+这不是文件被删除的证据。底层存储支持恢复也不等于普通用户能从重启后的界面恢复；是否要求自动恢复及保留策略需要明确产品标准。
+
+G02 [契约差异] GUI 保存的 V2 模板不能通过工作区现有严格校验脚本
+模板 ID：0FECA508393A4587A9296F2DD977E24A。
+加完文字和分割线后的最终 config.json，现有 validate_template_v2.py 输出 nodes=2/errors=6/warnings=0：文字顶层 Margin/Percent/Transform、6 位 BorderColor，分割线顶层 Margin/Transform。
+此脚本在审计开始前已存在未提交修改；不能将脚本规则自动等同于已发布导入器规则。
+应用自己保存/重开及基础海报导出成功，因此这里只记录序列化和严格 V2 契约不一致，未证明会在所有平台导入失败。
+应统一保存格式与验证器规则，再补跨端模板导入测试。
+
+五、按用户流程核对的功能矩阵
+
+状态含义：“样本通过”只适用于写明的操作和素材；“部分”说明仍有未验收项；“失败”存在上文复现；“未实操”只完成代码/测试核对。没有使用虚构的总完成百分比。
+
+01 启动/桌面导航：样本通过。当前 Release 启动，预设/裁切/调色/多帧及更多入口可用；未测首次安装与升级迁移。
+02 窗口：样本通过。正常关闭重开、最大化和还原，主区域可布局；未测最小化恢复、多屏、跨 DPI、触屏、快捷键全部组合。
+03 JPEG/PNG 导入：样本通过。系统选择器选取、素材条、当前预览和批次勾选正常；实际 JPEG/PNG 后续导出成功。
+04 WebP/BMP/GIF：样本通过。Windows 选择器可见，移除 TIFF 后五张混合素材成功导入。只验证 GIF 静态帧，不承诺动画处理。
+05 EXIF 方向：样本通过。Orientation=6 样本最终 JPEG 为 400×600，PNG16 缩放后为 213×320，回写 Orientation=1，色块方向正确。
+06 TIFF 输入：失败，F05。并非所有选择器列出的格式都能读入。
+07 HEIC/HEIF/各厂商 RAW：未完成真实素材验收。不能根据文件扩展名过滤器或 LibRaw 已加载认定全部支持。
+08 RAW 基础工作流：部分。使用有 CFA/黑白电平/颜色矩阵的合成 Bayer DNG，经 GUI 读入、预览、调色和 JPEG/PNG16 导出；正确矩阵样本红绿蓝黄色块可辨。不是相机真实 CR3/NEF/ARW/RAF 等矩阵验收。最初自制错误颜色矩阵的 DNG 不计产品色彩缺陷。
+09 EXIF 解析与显示：部分失败。Make/Model 等进入会话，JPEG 保留；查看入口 F06，PNG/TIFF 保留 F07。MakerNote/GPS/镜头/多厂商未验收。
+10 原图比较：界面入口存在；本次未形成按住/释放全过程的独立截图与像素断言，不能列完整通过。
+11 裁切/旋转/水平镜像：样本通过。90°旋转 JPEG 对应 400×600；1:1+水平翻转成片 400×400，与参考图居中裁 400×400 后独立镜像的结果每通道最大差 1/255，四个内部色块完全一致。
+12 自由裁切/拉直/垂直镜像/键盘微调：入口和共享实现存在，未逐项实操成片；不能把 11 的结果外推到全部几何参数。
+13 撤销/重做/历史：部分。实际撤销/重做可恢复稳定版本，历史能显示事务；F03 说明它被迫用于绕开状态错误。重启恢复见 G01。
+14 模板创建/库/搜索/持久化：部分。创建 QA-Windows-20261020 固定 600×400 模板、保存、重开和重启后保留；搜索正常。高级属性受 F04 限制。
+15 文字/EXIF 文案/布局：失败或未覆盖。默认中文字形、字号、位置能导出；用户指定文字、动态 EXIF、Flex/Absolute 全参数因 F04 无法完成正常验收。
+16 分割线原生尺寸/端点拖动：部分。实际添加、拖动端点、保存 config，宽度改变且 Thickness/Scale 保持；这次修改后的分割线未重新应用到旧的海报实例并导出，不冒充整条成片通过。
+17 固定画布零槽海报：样本通过。应用创建一个海报媒体项；320×213 PNG16 非空，中文字形 bbox=(147,97,180,115)，并非只有白画布。
+18 主图/普通素材槽/多图拼图/实例编辑：共享实现及单元测试存在；本次没有完整复杂模板与旧版模板素材包实操，受 F04 影响，待验收。
+19 基础调色：部分。实际调曝光、预览、应用并导出，像素确实改变；未对每个基础参数做标准色卡/数学参考逐项验收。
+20 曲线/HSL：部分。实际增加 MasterCurve 点约 (0.24845,0.4450)，修改红色 HSL 饱和度并应用导出，参数进入会话且成片改变。组合效果不能证明 HSL 每个色带和曲线全范围数学正确；未将其标为全项通过。
+21 参考图风格：样本通过基础链路。选择仓库 winter-lake.jpg → 生成参考图卡片/55%风格 → 应用 → 导出，成片颜色实际改变，参考分析与 recipe 写入会话；未验收所有保亮度/重匹配/强度组合和跨机器复现误差。
+22 调色预设：部分。保存“工作台调整”到库并重启后仍在；没有逐项验收导入/删除/LUT 文件所有格式。
+23 星轨：部分失败。实际多张选角色、预览、应用、得到高精度合成与 JPEG，未再触发旧版文件占用异常；正常导出流程被 F03 阻断，采用撤销/重做后才得到成片。
+24 静态星空：失败。已知位移样本配准有效、三帧接受、裁边合理，但 F02/F03 阻断完整验收。真实长曝光噪声、热像素/暗场、多目标场景未验收。
+25 场景降噪：当前能力不可用。UI 明确禁用，原生能力缺失；不能称为全部多帧功能可用，也不能当作 Windows 独有遗漏。
+26 JPEG 批量导出：样本通过。两张、七张等不同批次实际保存，方向、可解码、相机元数据抽查通过，重名产生递增文件；大图高负载/取消/异常恢复未验收。
+27 PNG16：部分。文件头 16 位、尺寸/ICC、模板和裁切输出检查通过；F07 元数据问题，静态星空另有 F02。Pillow RGB/RGBA 的常规像素显示为 8 位，位深判断直接读 IHDR，不拿解码模式代替编码位深。
+28 TIFF16/BigTIFF：失败/未覆盖。真实 TIFF16 有正确 16 位文件头但颜色 F01、元数据 F07；小样本没有触发 BigTIFF 的大文件路径。
+29 输出尺寸/路径：部分。原尺寸和自定义 320 长边实际输出尺寸正确，系统文件夹选择后文件落到指定目录；F08 标签错误。1920/3840 预设没有逐个导出。
+30 字体/图标资源：部分。实际导入 QA PNG 到图标库，复制文件与源一致；导入 OpenSans TTF 到字体库，显示 Open Sans，MiSans 下载后中文正常。冷缓存字体首次显示有等待；OTF、全字体样式、Logo 在复杂模板中成片未验收。
+31 模板市场：部分。在线推荐页实际加载 16 个卡片；点击首个官方模板下载返回“登录后才能下载市场模板”。仅证明加载与未登录门禁，下载/上传/付费/所有筛选搜索未验收。
+32 设置：部分。最大线程 5→4 后保存 Toast，sys/config.json 的 MAX_THREAD=4；重启后配置文件保留。增强 EXIF 开关存在，未对厂商差异逐个实测。
+33 剪贴板：样本通过。点击复制交流群号，再粘贴到模板搜索，实际得到 836325187；清空搜索后库恢复。
+34 更新：部分。手动检查更新返回“已经是最新版本”，Windows WatermarkV3 通道生效；没有可用更新包的下载、安装、失败回滚验收。
+35 登录/注册/找回/验证码/注销/改密：未进行真实账号操作；共享服务与模拟测试存在。未发送验证码、未注销账号。
+36 会员/购买/订单恢复/官网登录交接：未进行真实账号和支付实操。当前两端官网登录交接代码相同；桌面订单网关测试不等于真实交易成功，平台 AliPays 方法也不能替代桌面支付链路验收。
+37 外链/反馈/安卓下载/打开输出文件夹：代码及入口存在，未逐项打开并核对目标；没有向第三方发送反馈。
+38 缓存清理/重置图标库/撤回隐私授权：未执行破坏或改变授权的操作，不能标为实操通过。
+39 诊断报告：Windows 诊断 exporter 已注册，测试覆盖；普通桌面更多菜单没有找到诊断导出入口，本次没有从 UI 导出用户诊断包。
+40 安装/签名/升级/安全目录权限/长路径/大图内存/快速连拖取消：未完成环境矩阵；此次独立目录启动不能代替安装器和性能验收。
+
+六、产物与证据
+
+随报告保留的小型证据集：docs/reports/windows-user-flow-2026-10-20/
+  artifact-verification.json：55 个实际应用输出的 SHA256、尺寸、格式、位深、ICC、Make/Model、Alpha，以及独立裁切/颜色/配准检查。
+  verify_artifacts.py：独立读取应用产物，不触发应用渲染；需要 Pillow。默认读取下面的本机审计目录，可传其他目录参数。
+  rotation-jpeg.jpg / rotation-tiff16.tiff / tiff-color-comparison.png：旋转与 TIFF 色彩问题。对比图是输出的独立回读对照图，不是应用截图；数值复核以同尺寸 JPEG/TIFF 原文件为准。
+  orientation6-png16.png：方向归一与高精度输出元数据缺失。
+  poster-320-png16.png：实际模板应用导出的零槽文字海报。
+  raw-dng-png16.png / manual-curve-hsl-png16.png / reference-grade-png16.png / square-flip-png16.png：RAW 到调色再到裁切的真实应用导出。
+  static-sky-png16.png / static-sky.stack.json：合成透明度与实际配准报告。
+  input-rgb8.tiff / input-bayer-srgb.dng / generate-dng.py：可复现的 TIFF 输入样本和正确颜色矩阵的合成 RAW 样本。
+  designer-config.json：GUI 保存的最终 V2 配置，仅作序列化证据，不是附带全部字体/资源的分发模板包。
+  razor-current.trx / shared-current.trx / all-current-x64-final.trx：最终有效测试结果。
+
+完整原始证据在本机：C:/Users/jiangxinji/AppData/Local/Temp/WatermarkUserFlowAudit20261020/
+  publish/：本次构建产物和隔离应用数据，审计完成后应用已正常关闭。
+  publish/Output/、verified-output/：完整实际导出。
+  fixtures/：合成色块、方向、星点和 RAW 等测试输入。
+  publish/Cache/editing-sessions/6d2a340a49f34086b200f4352d3a0ac4/：第一次 GUI 会话，8 项媒体与历史。
+  publish/Cache/editing-sessions/937493dfb01c494aa9ced3b070bafc06/：重启后会话，5 张输入及 RAW/调色/静态星空/裁切操作。
+  publish/Templates/0FECA508393A4587A9296F2DD977E24A/config.json：最终 GUI 模板。
+  ui-observations.txt：逐步实际 UI 可访问树记录；系统选择器含本机普通目录信息，未复制到仓库。
+  build-release.log、publish.log、测试日志与 TRX：完整构建/测试证据。
+该临时目录包含 x64 测试源码定位用的目录联接，清理时不要使用可能跟随联接的递归删除工具。
+
+复跑：
+  dotnet build Watermark.Win/Watermark.Win.csproj -c Release -t:Rebuild -m:1 --no-restore
+  dotnet test Watermark.Razor.Tests/Watermark.Razor.Tests.csproj -c Release --no-restore
+  dotnet test Watermark.Shared/Tests/Watermark.Shared.Tests.csproj -c Release --no-restore
+  python docs/reports/windows-user-flow-2026-10-20/verify_artifacts.py
+独立产物检查脚本不会修复产品问题，也不会用自己生成的图代替 GUI 输出。
+
+七、可执行的后续验收标准
+
+优先修复 F01/F02/F03/F04，再修 F05/F06/F07/F08。每一项先按上述用户步骤重新跑通，再读取成片；不能只增加字符串/注册关系断言。
+TIFF 用色卡/灰阶和正确 ICC 做数值验收；静态星空用已知位移与不透明输入验收 Alpha；多帧用“改参数→应用→直接导出”验收提交状态；设计器要用自定义文字/EXIF 和复杂布局保存重开并导出。
+随后补齐真实相机素材、HEIC/HEIF、旧模板/主图/素材槽/复杂拼图、多屏高 DPI、独立 x64 硬件与 macOS 同素材对照。
+登录态市场、验证码、账号生命周期、会员真实订单、官网登录交接以及升级安装需要相应测试账号、服务环境和可用安装包；在完成这些步骤前，应保持“未验收”，不发布“全量迁移且全部验证通过”的结论。
+
+八、根因复核与修复可行性（2026-10-20 补充分析，尚未修改产品代码）
+
+已确认的 F01—F08 都可以修复。没有发现 WPF/WebView 或 .NET 8 无法支持这些功能的根本限制。工作主要分为错误接线、通道/色彩语义错误，以及尚未补齐的解码/元数据写入能力。多数改动在共享层，需要跨端回归。
+
+F01 TIFF16 色彩：根因确定，修复范围中等。
+现有 PNG16 已调用 WMHighPrecisionImage.LinearToSrgb，TIFF16 没有对应转换，却使用同一 sRGB ICC。建议提取并共用 16 位输出色彩转换，在写 TIFF 的同一分块流程转换 RGB，Alpha 不做色彩变换。无需增加一次解码、完整渲染或最终编码，也无需降为 8 位。单独换 ICC 为线性配置也是一种合法格式方案，但需要统一产品的输出约定；不能仅删掉 ICC 或靠查看器补救。
+
+F02 Alpha：根因确定，修复范围中等，需要多路径统一。
+补充定位：WMImagingServices.cs:160-172 的 WMNativeFullResolutionTileWarper 在进入原生 Warp 前，对所有 sourceRows 样本执行曝光倍率和暗场相减；这也是已配准帧透明度变化的直接路径。WMMultiFrameStackEngine.Scale/Calibrate，以及预览 native watermark_imaging.cpp:623-630 的所有通道曝光计算，同样缺少 Alpha 特判。
+因此不能只修 Reduce 或最后把所有 Alpha 强制设为 65535。应统一颜色通道、Alpha 与有效区域 mask 的语义：RGB 参与曝光/暗场/热像素处理，Alpha 不受这些摄影参数影响；真实透明输入及 Warp 无效边缘应按既定透明度规则保留。需要覆盖 Identity/Warp、开关曝光归一化、有无暗场、预览/最终输出及原生/托管路径。
+
+F03 应用后不能导出：根因确定，修复范围小到中等。
+成功合成后的控制器提交缺少临时编辑状态收束。应在结果成功提交时同步提交对应的多帧配置、清理该版本的 HasTransientEdits/TransientEditMode，并保留正确撤销事务。失败/取消时不得假装已应用；若合成期间允许修改参数，也不能清掉后来产生的新草稿。
+不应通过强制启用导出按钮、无条件 Flush 重渲染，或自动执行撤销/重做来掩盖状态错误。
+
+F04 设计器入口：根因确定，修复范围中等。
+桌面属性面板被传入移动端子分类，实际组件已有 Section=null 显示完整属性的能力。建议按桌面/移动交互配置决定是否限定 Section，复用现有属性组件，移动端继续使用子面板。
+进一步确认：设计器已经有桌面文字内容区域及 desktop-text-content-open CSS，现有 ExifConfig 也支持桌面使用，不需要另造文字编辑器；恢复入口后仍应验证打开/取消/完成、面板宽度、事务和保存重开，不能仅修改 Section 就宣布验收完成。
+
+F05 TIFF 输入：根因确定，修复范围较大，属于补齐能力。
+当前导入器只有 RAW 路径委托 photoDecoder，非 RAW 直接走 Skia；CompositePhotoDecoder 本身也没有 TIFF 后端。原生库目前暴露的是 TIFF 写入接口，不是可直接复用的通用 TIFF 读取接口。
+建议在共享 IWMPhotoDecoder 体系中补齐 TIFF 解码，将 RGB8/16、方向/ICC/Alpha 等归一到现有高精度产物，再由已有管道产生预览/导出；导入器需要按实际能力路由，不能只改过滤器或将 TIFF 当 RAW 传给 LibRaw。使用现有 LibTIFF 时需补原生接口及各平台构建。混合批次部分成功还是全部回滚也应明确，至少要给出准确的单文件失败信息。
+
+F06 EXIF 查看：根因确定，修复范围小。
+将 ShowExif 接到当前媒体的实际元数据视图即可。共享 BlazorPages/ExifInfo.razor 已有字典显示组件；不应把模板文字配置器 ExifDialog 当成照片 EXIF 查看器。需要验证切图、空数据和关闭后重开。
+
+F07 高精度 EXIF 保留：根因确定，修复范围较大。
+PNG16 的 sourceMetadataPath 未使用，TIFF16 的 metadata 参数未写出。JPEG 当前的 JpegMetadataHelper 主要处理 JPEG APP1 片段，并不是直接可用于 PNG/TIFF/RAW 的通用写入器；不能把 JPEG 字节头塞到另一个格式。
+建议从现有元数据规范化规则提取共享构建能力，PNG 通过 eXIf 写入合法 TIFF payload，TIFF 通过相应 IFD/EXIF 写入。尺寸、方向、色彩空间必须依据输出归一；相机/镜头/曝光/时间等保留。MakerNote 的偏移和厂商私有结构需要专门策略，不能承诺所有私有字段无条件原样安全复制。若扩展原生 TIFF 接口，应同步构建 Windows ARM64/x64 与其他宿主所需原生产物。
+
+F08 路径显示：根因确定，修复范围小。
+string 参数改为实际 Razor 表达式绑定即可。WMDesktopWorkspaceContractTests.cs:365 当前恰好断言了错误的 DestinationPath 字面量，应同步将测试改为验证真实路径显示行为，而不是继续维护错误源码文本。
+
+G01 会话恢复：可以实现，但属于产品流程补齐。
+WMWorkspaceSessionStore.ListRecentAsync 已存在，可复用 OpenAsync 和备份恢复能力来做“最近编辑/继续上次”。需要同时处理空会话、资源缺失及过期会话。
+补充发现：CleanupExpiredAsync 对未被活动租约占用且 manifest 最后写入超过 24 小时的会话会清理；ListRecentAsync 先执行此清理。因此仅增加一个“继续编辑”按钮不足以支持长期项目，应先明确自动恢复、历史保留期及是否支持固定保存项目，不将临时缓存误称为永久项目。
+
+G02 V2 序列化：可以统一，需谨慎保护旧模板兼容。
+SaveAsync 使用 Global.CanvasSerialize，继承模型的 Margin/Percent/Transform 没有针对 V2 的输出过滤；WMLine.LengthPercent 注释还明确将继承 Percent 作为序列化兼容镜像。WMText 默认 BorderColor 为 6 位值。这与当前严格脚本的要求不一致，应用内校验又允许保存，属于多套契约不一致。
+建议区分读入兼容和写出规范：旧字段继续可读，规范化后按版本写出，颜色统一；复用应用真实校验规范与脚本，不应为了脚本通过直接删除继承模型字段或全局 JsonIgnore。脚本已有用户修改，实施时需保留并核对其意图。
+
+修复顺序与验收：
+1. 先恢复可操作流程：F03、F04、F06、F08；再用实际 UI 验证入口、应用和直接导出。
+2. 在允许成片交付前修 F01/F02，使用已保留的色块、灰阶、不透明星点和含暗场样本做独立数值回读。
+3. 补 TIFF 输入和跨格式 EXIF，RGB8/16、ICC、方向、元数据与批次策略一起验收。
+4. 按确定的产品标准处理会话恢复与 V2 写出规范。
+5. 成像算法、编码或元数据输出改变后，核对并更新对应缓存指纹/管道版本，避免命中修复前的缓存产物；不能靠要求用户手动清全部缓存作为唯一修复方案。
+6. 测试应包含“选择→编辑→应用→导出→独立读回”的流程；保留已有 ARM64/x64 测试，同时增加行为与产物断言。共享代码和原生库的修复还需要 macOS/移动端回归。
+
+本节给出可行性与实施边界，不代表这些缺陷已经修复，也不代表此前未验收的线上账号、支付、真实相机格式和安装升级已通过。

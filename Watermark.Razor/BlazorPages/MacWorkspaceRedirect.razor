@@ -6,11 +6,39 @@
 @inject IWMWorkspaceSessionStore SessionStore
 @inject NavigationManager Navigation
 
+@if (Recent && recentSessions is not null)
+{
+    <section style="max-width:840px;margin:40px auto;padding:24px;">
+        <h1>最近编辑</h1>
+        <p>桌面编辑会话保留在本机，重新打开后可继续编辑和导出。</p>
+        <MButton Color="primary" OnClick="CreateNewAsync">新建工作区</MButton>
+        @if (recentSessions.Count == 0) { <p>还没有可继续的编辑会话。</p> }
+        @foreach (var session in recentSessions)
+        {
+            <MCard Class="my-3 pa-4" Outlined>
+                <strong>@(session.Media.FirstOrDefault()?.DisplayName ?? "编辑会话")</strong>
+                <p>@session.Media.Count 张素材 · @session.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</p>
+                <MButton Text Color="primary" OnClick="() => Open(session.Id)">继续编辑</MButton>
+            </MCard>
+        }
+    </section>
+}
+
 @code {
+    [SupplyParameterFromQuery(Name = "new")] public bool New { get; set; }
+    [SupplyParameterFromQuery(Name = "recent")] public bool Recent { get; set; }
+    private IReadOnlyList<WMWorkspaceSession>? recentSessions;
+    private string Root => Global.DeviceType == DeviceType.Win ? "/desktop" : "/mac";
     protected override async Task OnInitializedAsync()
     {
-        var id = await SessionStore.CreateEmptyAsync(WMWorkspaceMode.Template);
-        var prefix = Global.DeviceType == DeviceType.Win ? "/desktop" : "/mac";
-        Navigation.NavigateTo($"{prefix}/workspace/{id}", replace: true);
+        if (New) { await CreateNewAsync(); return; }
+        recentSessions = (await SessionStore.ListRecentAsync(20))
+            .Where(s => s.Mode != WMWorkspaceMode.TemplateDesign && s.Media.Count > 0)
+            .OrderByDescending(s => s.UpdatedAtUtc).ToArray();
+        if (Recent) return;
+        if (recentSessions.Count > 0) Open(recentSessions[0].Id);
+        else await CreateNewAsync();
     }
+    private async Task CreateNewAsync() => Open(await SessionStore.CreateEmptyAsync(WMWorkspaceMode.Template));
+    private void Open(string id) => Navigation.NavigateTo($"{Root}/workspace/{id}", replace: true);
 }

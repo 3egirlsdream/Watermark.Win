@@ -3,17 +3,21 @@
 @using Microsoft.AspNetCore.Components
 @using System.ComponentModel.DataAnnotations
 
-<MDialog Value="@Value" ValueChanged="@ValueChanged" Fullscreen ContentStyle="width:100%;height:100%">
-    <MCard Flat Style="height:100%;display:flex;flex-direction:column;">
-        <WmPaper Style="height:calc(100vh - 135px);overflow-y:auto;" Elevation="0">
-            @foreach (var row in Exifs.OrderBy(x => x.Key))
+<MDialog Value="@Value" ValueChanged="@ValueChanged" MaxWidth="760" Scrollable>
+    <MCard Class="exif-viewer">
+        <header><h2>照片 EXIF</h2><MButton Text OnClick="Cancel">关闭</MButton></header>
+        <div class="exif-fields">
+            @if (Exifs.Count == 0) { <p>当前照片没有可显示的 EXIF 信息。</p> }
+            else
             {
-                <WmTextField Value="@row.Value" Label="@row.Key" ReadOnly Variant="Variant.Text" Margin="Margin.Dense"></WmTextField>
+                <dl>
+                    @foreach (var row in Exifs.OrderBy(x => x.Key))
+                    {
+                        <div><dt>@row.Key</dt><dd>@row.Value</dd></div>
+                    }
+                </dl>
             }
-        </WmPaper>
-        <MCardActions>
-        <WmButton OnClick="Cancel">关闭</WmButton>
-        </MCardActions>
+        </div>
     </MCard>
 </MDialog>
 
@@ -21,7 +25,7 @@
 
 @code {
     [Parameter]
-    public Dictionary<string, string> Exifs { get; set; } = [];
+    public IReadOnlyDictionary<string, string> Exifs { get; set; } = new Dictionary<string, string>();
     [Parameter] public bool Value { get; set; } = true;
     [Parameter] public EventCallback<bool> ValueChanged { get; set; }
     void Cancel() => ValueChanged.InvokeAsync(false);

@@ -1,6 +1,6 @@
 {
     "schemaVersion":  3,
-    "generatedAtUtc":  "2026-07-20T02:41:55Z",
+    "generatedAtUtc":  "2026-10-20T03:53:53Z",
     "nativeAbiVersion":  4,
     "artifactSetAbiVersion":  4,
     "artifactSetReady":  true,
@@ -136,7 +136,7 @@
                                                                "x64"
                                                            ],
                                          "nativeAbiVersion":  4,
-                                         "binarySha256":  "73283e5a3cd7bdba1899cdd7cd4fd922beac37dca8dd840610858d0a0da5f06e"
+                                         "binarySha256":  "47fd5b5d5534ca4eb9b512654a52459b4fe0246be228f099a97fcce4b37f4b8c"
                                      },
                       "windowsArm64":  {
                                            "path":  "win-arm64/Watermark.Imaging.Native.dll",
@@ -144,7 +144,7 @@
                                                                  "arm64"
                                                              ],
                                            "nativeAbiVersion":  4,
-                                           "binarySha256":  "1ffdafd850e86476376f265e937d2e4090a1692486459a48b351250395f3382a"
+                                           "binarySha256":  "c41bd0b7bbe15afad328799c39c48762260d74d6d4084920d313d5d052c13025"
                                        }
                   }
 }

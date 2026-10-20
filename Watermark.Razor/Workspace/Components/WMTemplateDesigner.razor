@@ -89,7 +89,7 @@
                     <WMTemplatePropertyPanel Editor="@editor"
                                              RenderResult="@renderResult"
                                              DesignFunc="@designFunc"
-                                             Section="@presentation.InspectorSection"
+                                             Section="@(Global.IsMobile ? presentation.InspectorSection : null)"
                                              TextContentEditRequested="OpenMobileTextContentFromInspector"
                                              AssetEditRequested="OpenAssetLibraryFromInspectorAsync"
                                              CloseRequested="CloseMobilePanelAsync" />

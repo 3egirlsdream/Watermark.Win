@@ -18,6 +18,7 @@ public sealed class WMWorkspaceController
     private const string ColorBaseOwner = "workspace:color-base";
     private const string MediaPreviewOwnerPrefix = "workspace:media-preview:";
     private readonly object gate = new();
+    private long multiFrameDraftVersion;
     private readonly IWMWorkspaceSessionStore sessionStore;
     private readonly IWMWorkspaceRenderCoordinator renderCoordinator;
     private readonly IWMObjectUrlRegistry objectUrls;
@@ -1781,6 +1782,7 @@ public sealed class WMWorkspaceController
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        Interlocked.Increment(ref multiFrameDraftVersion);
         transientPreviews.Cancel();
         var capability = imagingCapabilities?.Probe(
             draft.Mode == WMStackMode.StarTrail
@@ -2254,6 +2256,9 @@ public sealed class WMWorkspaceController
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(lightMediaIds);
         ArgumentNullException.ThrowIfNull(darkMediaIds);
+        var appliedDraftVersion = Volatile.Read(ref multiFrameDraftVersion);
+        WMMultiFrameDraft appliedDraft;
+        lock (gate) appliedDraft = CopyMultiFrameDraft(state.MultiFrameTool.Draft);
         return RunDurableCommandAsync(async context =>
         {
             if (imageStackEngine is null)
@@ -2413,7 +2418,8 @@ public sealed class WMWorkspaceController
                         .Concat(transactions.SelectMany(item => item.EffectiveOperations))
                         .ToArray(),
                     CurrentMediaId = targetMediaId,
-                    ActiveJobCheckpoint = completedCheckpoint
+                    ActiveJobCheckpoint = completedCheckpoint,
+                    MultiFrameConfiguration = NormalizeMultiFrameDraft(appliedDraft, checkpointSession.Media)
                 });
                 var intent = CommitSession(
                     context.Epoch, updated, clearColorDraft: false, value => value with
@@ -2426,6 +2432,10 @@ public sealed class WMWorkspaceController
                         Progress = 100,
                         CanCancel = false,
                         ActiveJob = WMWorkspaceProjection.Job(completedCheckpoint),
+                        HasTransientEdits = appliedDraftVersion == Volatile.Read(ref multiFrameDraftVersion)
+                            && value.TransientEditMode == WMWorkspaceMode.MultiFrame ? false : value.HasTransientEdits,
+                        TransientEditMode = appliedDraftVersion == Volatile.Read(ref multiFrameDraftVersion)
+                            && value.TransientEditMode == WMWorkspaceMode.MultiFrame ? null : value.TransientEditMode,
                         MultiFrameTool = value.MultiFrameTool with { IsBusy = false }
                     });
                 await PersistAndPreviewAsync(
