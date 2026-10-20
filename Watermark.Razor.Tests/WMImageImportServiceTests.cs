@@ -10,6 +10,58 @@ public sealed class WMImageImportServiceTests : IDisposable
     private readonly string root = Path.Combine(
         Path.GetTempPath(), "watermark-raw-import-tests", Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData("webp")]
+    [InlineData("bmp")]
+    [InlineData("gif")]
+    public async Task DesktopImageFormats_ImportWithOneDecodeAndOnePreviewEncode(string extension)
+    {
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, $"source.{extension}");
+        if (extension == "gif")
+        {
+            await File.WriteAllBytesAsync(path,
+                Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"));
+        }
+        else if (extension == "bmp")
+        {
+            using var writer = new BinaryWriter(File.Create(path));
+            writer.Write((ushort)0x4d42);
+            writer.Write(58);
+            writer.Write(0);
+            writer.Write(54);
+            writer.Write(40);
+            writer.Write(1);
+            writer.Write(1);
+            writer.Write((ushort)1);
+            writer.Write((ushort)24);
+            writer.Write(new byte[24]);
+            writer.Write(new byte[] { 80, 120, 180, 0 });
+        }
+        else
+        {
+            using var bitmap = new SKBitmap(1, 1);
+            bitmap.Erase(new SKColor(180, 120, 80));
+            using var image = SKImage.FromBitmap(bitmap);
+            using var data = image.Encode(SKEncodedImageFormat.Webp, 100);
+            await File.WriteAllBytesAsync(path, data.ToArray());
+        }
+        var metrics = new WMWorkspacePerformanceCounters();
+        var importer = new WMImageImportService(new WMLocalSourceStager(true), new WMMetadataExtractorReader(), metrics);
+
+        var media = Assert.Single(await importer.ImportAsync([path], Path.Combine(root, "session"),
+            new WMOperationExecutionOptions()));
+
+        Assert.Equal(1, media.Artifact.Width);
+        Assert.Equal(1, media.Artifact.Height);
+        using var preview = SKCodec.Create(media.Artifact.PreviewPath);
+        Assert.NotNull(preview);
+        Assert.Equal(SKEncodedImageFormat.Png, preview.EncodedFormat);
+        var snapshot = metrics.Snapshot();
+        Assert.Equal(1, snapshot.Calls[WMWorkspaceMetricStage.Decode]);
+        Assert.Equal(1, snapshot.Calls[WMWorkspaceMetricStage.Encode]);
+    }
+
     [Fact]
     public async Task RawImport_DecodesOnce_AndBuildsProxyFromSameHighPrecisionArtifact()
     {

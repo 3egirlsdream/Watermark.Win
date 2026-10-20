@@ -124,7 +124,18 @@ public sealed class WMPosterAssetSelectionTests
         session.PreviewCrop(input);
         var expected = WMCropPlanner.Normalize(input, 1200, 800);
 
-        Assert.Equal(expected, session.CropSettings);
+        var actual = session.CropSettings;
+        Assert.Equal(expected.CenterX, actual.CenterX, 12);
+        Assert.Equal(expected.CenterY, actual.CenterY, 12);
+        Assert.Equal(expected.VisibleWidth, actual.VisibleWidth, 12);
+        Assert.Equal(expected.VisibleHeight, actual.VisibleHeight, 12);
+        Assert.Equal(expected with
+        {
+            CenterX = actual.CenterX,
+            CenterY = actual.CenterY,
+            VisibleWidth = actual.VisibleWidth,
+            VisibleHeight = actual.VisibleHeight
+        }, actual);
         session.Cancel();
     }
 

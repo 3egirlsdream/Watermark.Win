@@ -240,9 +240,12 @@ public sealed class WMTemplateStoreTests : IDisposable
         Directory.CreateDirectory(Path.Combine(directory, "config.json"));
         var temporary = Path.Combine(directory, "config.json.tmp");
 
-        await Assert.ThrowsAnyAsync<IOException>(() => new WMTemplateStore().SaveAsync(canvas, root));
+        var error = await Record.ExceptionAsync(() => new WMTemplateStore().SaveAsync(canvas, root));
+        Assert.True(error is IOException or UnauthorizedAccessException, $"Unexpected error: {error}");
 
         Assert.False(File.Exists(temporary));
+        Assert.Empty(Directory.GetDirectories(root, ".*.tmp"));
+        Assert.Empty(Directory.GetDirectories(root, ".*.backup"));
     }
 
     [Fact]
@@ -303,10 +306,13 @@ public sealed class WMTemplateStoreTests : IDisposable
         var directory = Path.Combine(root, canvas.ID);
         Directory.CreateDirectory(Path.Combine(directory, "config.json"));
 
-        await Assert.ThrowsAnyAsync<IOException>(() => new WMTemplateStore().SaveAsync(canvas, root));
+        var error = await Record.ExceptionAsync(() => new WMTemplateStore().SaveAsync(canvas, root));
+        Assert.True(error is IOException or UnauthorizedAccessException, $"Unexpected error: {error}");
 
         Assert.True(Directory.Exists(Path.Combine(directory, "config.json")));
         Assert.False(File.Exists(Path.Combine(directory, "default.jpg")));
+        Assert.Empty(Directory.GetDirectories(root, ".*.tmp"));
+        Assert.Empty(Directory.GetDirectories(root, ".*.backup"));
     }
 
     [Fact]

@@ -50,7 +50,8 @@ public sealed class WMStackPreviewCacheTests
             var inputs = new[] { Artifact("first", first), Artifact("second", second) };
             var settings = WMMultiFrameStackSettings.CreateDefault(WMStackMode.StarTrail);
             var work = Path.Combine(directory, "work");
-            var engine = new WMMultiFramePreviewEngine();
+            var decoder = new CountingDecoder();
+            var engine = new WMMultiFramePreviewEngine(decoder: decoder);
             var execution = new WMOperationExecutionOptions
             {
                 PreviewRenderMaxEdge = 320,
@@ -64,7 +65,7 @@ public sealed class WMStackPreviewCacheTests
             Assert.True(File.Exists(Assert.Single(firstResult.Outputs).FilePath));
 
             var changed = settings with { Reduction = WMReductionMode.Lighten, AutomaticReduction = false };
-            await engine.ExecuteAsync(new WMOperationRequest(inputs, changed, true, work,
+            var changedResult = await engine.ExecuteAsync(new WMOperationRequest(inputs, changed, true, work,
                 Execution: execution), changed);
 
             Assert.Equal(2, Directory.GetFiles(Path.Combine(work, "wmpv-v1", "decoded"), "*.wmpv").Length);
@@ -74,8 +75,85 @@ public sealed class WMStackPreviewCacheTests
             Assert.NotNull(metrics);
             Assert.Equal(2, metrics.DecodeCacheHits);
             Assert.Equal(0, metrics.SourceBytesRead);
+            var cachedResult = await engine.ExecuteAsync(new WMOperationRequest(inputs, changed, true, work,
+                Execution: execution), changed);
+            Assert.Equal(Assert.Single(changedResult.Outputs).FilePath, Assert.Single(cachedResult.Outputs).FilePath);
+            Assert.Equal(2, decoder.DecodeCalls);
+            Assert.Empty(Directory.GetFiles(work, "*.tmp", SearchOption.AllDirectories));
         }
         finally { Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public async Task StaticSky_PublishesAndReusesAnalysisAlignmentAndPreviewFiles()
+    {
+        var directory = CreateDirectory();
+        try
+        {
+            var inputs = Enumerable.Range(0, 3).Select(index =>
+            {
+                var path = Path.Combine(directory, $"{index}.png");
+                WritePng(path, new SKColor((byte)(16 + index * 8), 24, 48), 640, 400);
+                return Artifact(index.ToString(), path);
+            }).ToArray();
+            var decoder = new CountingDecoder();
+            var analyzer = new CountingAnalyzer();
+            var engine = new WMMultiFramePreviewEngine(decoder: decoder, analyzer: analyzer);
+            var work = Path.Combine(directory, "work");
+            var settings = WMMultiFrameStackSettings.CreateDefault(WMStackMode.StaticSky) with { AutoCrop = false };
+            var execution = new WMOperationExecutionOptions
+            {
+                PreviewRenderMaxEdge = 320, PreviewAnalysisMaxEdge = 320,
+                PreviewDecodeConcurrency = 1, MaxPixelWorkers = 1
+            };
+
+            var result = await engine.ExecuteAsync(new WMOperationRequest(inputs, settings, true, work,
+                Execution: execution), settings);
+            Assert.True(File.Exists(Assert.Single(result.Outputs).FilePath));
+            var changed = settings with { Reduction = WMReductionMode.Lighten, AutomaticReduction = false };
+            await engine.ExecuteAsync(new WMOperationRequest(inputs, changed, true, work,
+                Execution: execution), changed);
+
+            Assert.Equal(3, decoder.DecodeCalls);
+            Assert.Equal(3, analyzer.AnalyzeCalls);
+            Assert.Equal(2, analyzer.AlignCalls);
+            Assert.Equal(3, Directory.GetFiles(Path.Combine(work, "wmpv-v1", "analysis"), "*.json").Length);
+            Assert.Equal(2, Directory.GetFiles(Path.Combine(work, "wmpv-v1", "alignment"), "*.json").Length);
+            Assert.Empty(Directory.GetFiles(work, "*.tmp", SearchOption.AllDirectories));
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    private sealed class CountingDecoder : IWMPreviewFrameDecoder
+    {
+        private readonly WMCompositePreviewFrameDecoder inner = new();
+        private int calls;
+        public int DecodeCalls => calls;
+        public bool CanDecode(string path) => inner.CanDecode(path);
+        public Task<WMPreviewFrameResult> DecodePreviewAsync(string sourcePath, string outputPath,
+            WMPreviewDecodeOptions options, WMSourceFingerprint fingerprint, CancellationToken token = default)
+        {
+            Interlocked.Increment(ref calls);
+            return inner.DecodePreviewAsync(sourcePath, outputPath, options, fingerprint, token);
+        }
+    }
+
+    private sealed class CountingAnalyzer : IWMStarFeatureAnalyzer
+    {
+        public int AnalyzeCalls { get; private set; }
+        public int AlignCalls { get; private set; }
+        public Task<WMStarAnalysis> AnalyzeAsync(string path, int maxEdge, CancellationToken token = default)
+        {
+            AnalyzeCalls++;
+            return Task.FromResult(new WMStarAnalysis(320, 200, [], .1, 1));
+        }
+        public Task<WMFrameAlignmentResult> AlignAsync(WMStarAnalysis reference, WMStarAnalysis candidate,
+            CancellationToken token = default)
+        {
+            AlignCalls++;
+            return Task.FromResult(new WMFrameAlignmentResult(
+                WMImagingResultStatus.Success, WMMultiFrameTransform.Identity, 1, 16, 0));
+        }
     }
 
     private static WMImageArtifact Artifact(string id, string path)

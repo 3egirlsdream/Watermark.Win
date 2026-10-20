@@ -311,12 +311,29 @@ public sealed class WMMembershipPaymentTests : IDisposable
             new FakeClock(), AuthenticatedAccount(), external,
             client: new WMAppUpdateServiceTests.UpdateClient { IsMacAppStore = true });
 
+        Assert.False(service.CanPurchase);
         Assert.Empty(service.Plans);
         Assert.Equal(WMMembershipPaymentState.Failed, (await service.PurchaseAsync("year")).State);
         Assert.Equal(WMMembershipPaymentState.Failed, (await service.RefreshAsync(OrderId)).State);
         Assert.Equal(0, gateway.CreateCount);
         Assert.Equal(0, gateway.QueryCount);
         Assert.Null(external.LastOpenedUrl);
+    }
+
+    [Theory]
+    [InlineData(DeviceType.Mac)]
+    [InlineData(DeviceType.Win)]
+    [InlineData(DeviceType.Andorid)]
+    [InlineData(DeviceType.IOS)]
+    public void DirectDistribution_OffersMembershipOnEveryHost(DeviceType deviceType)
+    {
+        Global.DeviceType = deviceType;
+        var service = new WMMembershipService(Gateway(), new FakeLauncher(), new MemoryPendingStore(),
+            new FakeClock(), AuthenticatedAccount(), new FakeExternalActionService(),
+            client: new WMAppUpdateServiceTests.UpdateClient { IsMacAppStore = false });
+
+        Assert.True(service.CanPurchase);
+        Assert.Contains(service.Plans, plan => plan.Id == "year");
     }
 
     public void Dispose()

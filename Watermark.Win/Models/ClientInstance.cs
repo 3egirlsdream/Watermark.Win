@@ -19,14 +19,15 @@ namespace Watermark.Shared.Models;
 public sealed class ClientInstance(APIHelper api, IWindowService windows) : IClientInstance
 {
     private const string WindowsUpdateChannel = "WatermarkV3";
-    private const string PhotoFilter =
-        "照片与 RAW|*.jpg;*.jpeg;*.png;*.heic;*.heif;*.tif;*.tiff;*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.3fr;*.iiq;*.srw|普通照片|*.jpg;*.jpeg;*.png;*.heic;*.heif;*.tif;*.tiff|RAW 照片|*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.3fr;*.iiq;*.srw";
+    private const string PhotoFilter = WMWpfPhotoPicker.PhotoFilter;
     private const string FontFilter = "字体文件|*.ttf;*.otf";
 
     public string UpdateMessage { get; set; } = string.Empty;
     public string UpdateVersion { get; set; } = string.Empty;
     public string LinkPath { get; set; } = string.Empty;
     public string AppTitle { get; set; } = "轻影";
+
+    public Task OpenWebsiteAsync() => WMWebsiteLoginHandoff.OpenAsync(this);
 
     public string Key()
     {

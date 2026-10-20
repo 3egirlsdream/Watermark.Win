@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Components;
 using SkiaSharp;
 using System.Collections.Concurrent;
 using System.IO.Compression;
-using System.Net.Http.Json;
 using System.Text;
 using CommunityToolkit.Maui.Storage;
 using Watermark.Andorid;
@@ -20,28 +19,7 @@ namespace Watermark.Shared.Models
 #endif
         private const string AppStoreUrl = "https://apps.apple.com/app/id6504527992";
 
-        public async Task OpenWebsiteAsync()
-        {
-            var account = await Global.ReadLocalAsync();
-            if (string.IsNullOrWhiteSpace(account.Item1) || string.IsNullOrWhiteSpace(account.Item2))
-            {
-                await OpenExternalUrlAsync("https://thankful.top/account");
-                return;
-            }
-
-            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) };
-            using var response = await http.PostAsJsonAsync("https://thankful.top/account/client-session",
-                new { user = account.Item1, pwd = account.Item2 });
-            response.EnsureSuccessStatusCode();
-            var session = await response.Content.ReadFromJsonAsync<WebsiteSession>();
-            if (!Uri.TryCreate(session?.Url, UriKind.Absolute, out var uri)
-                || uri.Scheme != Uri.UriSchemeHttps || uri.Host != "thankful.top" || !uri.IsDefaultPort
-                || uri.AbsolutePath != "/account/client-login" || string.IsNullOrWhiteSpace(uri.Fragment))
-                throw new InvalidOperationException("官网返回了无效的登录地址。");
-            await OpenExternalUrlAsync(uri.AbsoluteUri);
-        }
-
-        private sealed record WebsiteSession(string Url);
+        public Task OpenWebsiteAsync() => WMWebsiteLoginHandoff.OpenAsync(this);
         readonly APIHelper api;
         readonly IUpgradeService upgradeService;
         public ClientInstance(APIHelper api, IUpgradeService upgradeService) 

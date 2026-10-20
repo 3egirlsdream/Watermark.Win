@@ -8,8 +8,8 @@ namespace Watermark.Win.Models;
 /// <summary>Streams Windows picker selections directly into workspace staging.</summary>
 public sealed class WMWpfPhotoPicker : IWMPhotoPicker
 {
-    private const string PhotoFilter =
-        "照片与 RAW|*.jpg;*.jpeg;*.png;*.heic;*.heif;*.tif;*.tiff;*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.3fr;*.iiq;*.srw|普通照片|*.jpg;*.jpeg;*.png;*.heic;*.heif;*.tif;*.tiff|RAW 照片|*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.3fr;*.iiq;*.srw";
+    internal const string PhotoFilter =
+        "照片与 RAW|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.heic;*.heif;*.tif;*.tiff;*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.3fr;*.iiq;*.srw|普通照片|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.heic;*.heif;*.tif;*.tiff|RAW 照片|*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.3fr;*.iiq;*.srw";
 
     public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(
         CancellationToken cancellationToken = default,
@@ -51,6 +51,9 @@ public sealed class WMWpfPhotoPicker : IWMPhotoPicker
     {
         ".jpg" or ".jpeg" => "image/jpeg",
         ".png" => "image/png",
+        ".webp" => "image/webp",
+        ".bmp" => "image/bmp",
+        ".gif" => "image/gif",
         ".tif" or ".tiff" => "image/tiff",
         ".heic" or ".heif" => "image/heic",
         _ => "application/octet-stream"

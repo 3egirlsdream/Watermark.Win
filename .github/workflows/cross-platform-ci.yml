@@ -331,5 +331,13 @@ jobs:
           --force
       - name: Restore
         run: dotnet restore Watermark.Win/Watermark.Win.csproj
+      - name: Restore shared regression tests
+        run: dotnet restore Watermark.Shared/Tests/Watermark.Shared.Tests.csproj
+      - name: Restore workspace regression tests
+        run: dotnet restore Watermark.Razor.Tests/Watermark.Razor.Tests.csproj
+      - name: Test shared imaging on Windows
+        run: dotnet test Watermark.Shared/Tests/Watermark.Shared.Tests.csproj --configuration Debug --no-restore -m:1
+      - name: Test workspace on Windows
+        run: dotnet test Watermark.Razor.Tests/Watermark.Razor.Tests.csproj --configuration Debug --no-restore -m:1
       - name: Build Windows host
         run: dotnet build Watermark.Win/Watermark.Win.csproj --configuration Debug --no-restore -m:1

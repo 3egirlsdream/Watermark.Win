@@ -835,6 +835,7 @@ public sealed record WMMembershipPlan(string Id, string Name, decimal Price, str
 
 public interface IWMMembershipService
 {
+    bool CanPurchase => true;
     IReadOnlyList<WMMembershipPlan> Plans { get; }
     Task<WMMembershipResult> PurchaseAsync(string planId, CancellationToken token = default);
     Task<WMMembershipResult> RefreshAsync(string orderId, CancellationToken token = default);
@@ -876,8 +877,10 @@ public sealed class WMMembershipService(
     ];
     private readonly SemaphoreSlim purchaseGate = new(1, 1);
 
+    public bool CanPurchase => client?.IsMacAppStore != true;
+
     public IReadOnlyList<WMMembershipPlan> Plans =>
-        client?.IsMacAppStore == true ? [] :
+        !CanPurchase ? [] :
         string.Equals(accounts.State.UserName, "xlz", StringComparison.OrdinalIgnoreCase)
             ? [.. RegularPlans, new WMMembershipPlan("test", "测试套餐", 0.01m, "支付成功后增加 1 分钟会员")]
             : RegularPlans;
@@ -885,7 +888,7 @@ public sealed class WMMembershipService(
     public async Task<WMMembershipResult> PurchaseAsync(string planId, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (client?.IsMacAppStore == true) return Failed("此版本不提供应用内会员购买。");
+        if (!CanPurchase) return Failed("此版本不提供应用内会员购买。");
         var plan = Plans.FirstOrDefault(item => item.Id == planId);
         if (plan is null) return Failed("会员套餐不存在。");
         if (!accounts.State.IsAuthenticated) return Failed("请先登录后再开通会员。");
@@ -923,7 +926,7 @@ public sealed class WMMembershipService(
 
     public async Task<WMMembershipResult> RefreshAsync(string orderId, CancellationToken token = default)
     {
-        if (client?.IsMacAppStore == true) return Failed("此版本不提供应用内会员购买。");
+        if (!CanPurchase) return Failed("此版本不提供应用内会员购买。");
         token.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(orderId)) return Failed("没有待查询订单。");
         await purchaseGate.WaitAsync(token).ConfigureAwait(false);

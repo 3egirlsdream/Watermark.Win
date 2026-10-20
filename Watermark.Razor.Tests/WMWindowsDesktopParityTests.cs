@@ -7,6 +7,24 @@ public sealed class WMWindowsDesktopParityTests
     private static readonly string RepositoryRoot = FindRepositoryRoot();
 
     [Fact]
+    public void NativeHosts_ShareWebsiteAccountHandoff()
+    {
+        foreach (var path in new[] { "Watermark.Win/Models/ClientInstance.cs", "Watermark.Andorid/Models/ClientInstance.cs" })
+        {
+            Assert.Contains("public Task OpenWebsiteAsync() => WMWebsiteLoginHandoff.OpenAsync(this);", Read(path), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void WindowsPickers_IncludeSharedDecoderImageFormats()
+    {
+        var picker = Read("Watermark.Win/Models/WMWpfPhotoPicker.cs");
+        foreach (var extension in new[] { "webp", "bmp", "gif", "jpg", "png", "heic", "tiff", "dng" })
+            Assert.Contains($"*.{extension}", picker, StringComparison.Ordinal);
+        Assert.Contains("PhotoFilter = WMWpfPhotoPicker.PhotoFilter", Read("Watermark.Win/Models/ClientInstance.cs"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WpfHost_UsesSharedDesktopRoutesAndFullWorkspaceServiceGraph()
     {
         var root = Read("Watermark.Win/BlazorPages/MainView.razor");
