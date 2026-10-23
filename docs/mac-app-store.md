@@ -38,6 +38,14 @@ dotnet publish Watermark.Andorid/Watermark.Andorid.csproj \
 通过 TestFlight 验证 Apple Silicon 冷启动、离线启动、导入、导出、官网会话和商店更新跳转。
 隐藏会员购买入口和提供官网账号入口并不构成外部支付资格；官网落地页及账号权益仍需按发行地区审核要求评估。
 
+## 隐私权限与 5.1.1 用途说明
+
+Mac 端通过 `WMMauiPhotoPicker` / `ClientInstance` 的系统文件选择器导入照片、字体和模板，通过 `WMLocalExportSink` 将处理结果写入所选文件夹。它不拍照、录音、请求设备定位，也不直接读写系统照片图库；照片文件自带的 EXIF GPS 信息不需要设备定位权限。
+
+因此 Mac 的 Info.plist 不声明相机、麦克风、定位或照片图库用途说明，沙盒也不申请照片图库、音乐或影片目录的访问权限。文档、下载、桌面及云盘的说明应对应选择素材、制作水印相框和导出图片的实际用途，不得恢复 MAUI 示例中的占位文案。此配置仅影响 Mac Catalyst。
+
+`MacAppStore` 配置使用 `MtouchLink=SdkOnly`，裁剪未使用的平台和 MAUI API；上传前检查最终签名包中的 Info.plist 和沙盒权限，不能只检查源码。若后续增加拍照等功能，必须同时实现对应入口、按需请求权限并提供说明具体用途和示例的本地化文案。
+
 ## Transporter 91109：包内文件带 quarantine 属性
 
 签名校验通过并不代表包内资源没有 `com.apple.quarantine`。官网下载、拖入的素材可能携带该属性，复制资源时会传入 `.app`，Apple 会在上传后的处理阶段拒绝整个包。

@@ -25,41 +25,26 @@
 	</array>
 	<key>XSAppIconAssets</key>
 	<string>Assets.xcassets/appicon.appiconset</string>
-	<key>NSCameraUsageDescription</key>
-	<string>This app needs access to the camera to take photos.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>This app needs access to microphone for taking videos.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>This app needs access to the photo gallery for picking photos and videos.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>This app needs access to photos gallery for picking photos and videos.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>This app needs access to photos gallery for picking photos and videos.</string>
+	<!-- Photos are imported through FilePicker and exported to a chosen folder.
+	     The Mac app does not capture media, access the Photos library or request location. -->
 	
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>需要访问文档文件夹来选择文件</string>
+	<string>轻影读取您选择的文档文件夹中的照片、字体和模板以制作水印相框，并将导出的图片保存到您选择的文件夹。</string>
 
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>需要访问下载文件夹来选择文件</string>
+	<string>轻影读取您选择的下载文件夹中的照片、字体和模板，例如为下载的照片添加水印相框，并将导出的图片保存到您选择的文件夹。</string>
 
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>需要访问桌面文件夹来选择文件</string>
+	<string>轻影读取您选择的桌面文件夹中的照片、字体和模板，例如为桌面上的照片添加水印相框，并将导出的图片保存到您选择的文件夹。</string>
 
-	<!-- 如果需要访问所有文件夹，添加以下权限 -->
 	<key>NSFileProviderDomainUsageDescription</key>
-	<string>需要访问文件系统来选择文件夹</string>
+	<string>轻影读取您通过文件选择器选取的云盘照片、字体和模板，例如为 iCloud 云盘中的照片添加水印相框。</string>
 
-	<key>com.apple.security.assets.movies.read-only</key>
-	<true/>
-	<key>com.apple.security.assets.music.read-only</key>
-	<true/>
 	<key>com.apple.security.assets.pictures.read-only</key>
 	<true/>
 	<key>com.apple.security.files.downloads.read-only</key>
 	<true/>
 	<key>com.apple.security.files.user-selected.read-only</key>
-	<true/>
-	<key>com.apple.security.personal-information.photos-library</key>
 	<true/>
 	<key>CFBundleAllowMixedLocalizations</key>
 	<true/>

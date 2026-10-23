@@ -50,6 +50,7 @@
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0-maccatalyst'">
+      <ApplicationVersion>11</ApplicationVersion>
       <MacDistributionChannel Condition="'$(MacDistributionChannel)' == '' And '$(Configuration)' == 'Release'">AppStore</MacDistributionChannel>
       <MacDistributionChannel Condition="'$(MacDistributionChannel)' == ''">Direct</MacDistributionChannel>
     </PropertyGroup>
