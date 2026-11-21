@@ -173,7 +173,14 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
                         workingSetBytes = Environment.WorkingSet,
                         utcOffsetMinutes = (int)TimeZoneInfo.Local.GetUtcOffset(generatedAtUtc).TotalMinutes
                     },
-                    imaging,
+                    imaging = imaging is null ? null : imaging with
+                    {
+                        Platform = SanitizeText(imaging.Platform, 256) ?? "Unknown",
+                        BackendVersion = SanitizeText(imaging.BackendVersion, 512) ?? "Unknown",
+                        ErrorMessage = SanitizeText(imaging.ErrorMessage, 1000),
+                        Features = imaging.Features.Select(feature => feature with
+                        { UnavailableReason = SanitizeText(feature.UnavailableReason, 1000) }).ToArray()
+                    },
                     summary = new
                     {
                         traceEventCount = latest.Count,

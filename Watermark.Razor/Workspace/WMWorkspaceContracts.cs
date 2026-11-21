@@ -565,6 +565,17 @@ public sealed record WMWorkspaceRecoveryRequest(
     WMWorkspaceRecoveryAction Action,
     IReadOnlyList<string> AffectedIds);
 
+public sealed record WMWorkspaceRecentEntry(
+    string Id, string DisplayName, DateTime UpdatedAtUtc, int MediaCount,
+    WMWorkspaceOpenStatus Status, bool RequiresRecovery)
+{
+    public static WMWorkspaceRecentEntry FromResult(string id, WMWorkspaceOpenResult result, DateTime fallbackDate) =>
+        new(id, result.Session?.Media.FirstOrDefault()?.DisplayName
+            ?? (result.Session?.TemplateDraft is not null ? "模板工作台" : result.IsOpened ? "空白工作台" : "需要恢复的工作台"),
+            result.Session?.UpdatedAtUtc ?? fallbackDate, result.Session?.Media.Count ?? 0,
+            result.Status, !result.IsOpened || result.Issues.Count > 0);
+}
+
 public sealed record WMTemplateMarketplaceResult(
     WMTemplateMarketplaceStatus Status,
     string? Message = null)
@@ -751,6 +762,9 @@ public interface IWMWorkspaceSessionStore
     Task SaveAsync(WMWorkspaceSession session, CancellationToken token = default);
     Task DeleteAsync(string sessionId);
     Task<IReadOnlyList<WMWorkspaceSession>> ListRecentAsync(int take = 5, CancellationToken token = default);
+    async Task<IReadOnlyList<WMWorkspaceRecentEntry>> ListRecentEntriesAsync(int take = 20, CancellationToken token = default) =>
+        (await ListRecentAsync(take, token).ConfigureAwait(false)).Select(session =>
+            WMWorkspaceRecentEntry.FromResult(session.Id, WMWorkspaceOpenResult.Opened(session), session.UpdatedAtUtc)).ToArray();
     Task CleanupExpiredAsync(CancellationToken token = default);
 }
 

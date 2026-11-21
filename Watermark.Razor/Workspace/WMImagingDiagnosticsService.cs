@@ -7,7 +7,8 @@ namespace Watermark.Razor.Workspace;
 
 public sealed class WMImagingDiagnosticsService(
     IWMImagingCapabilities capabilities,
-    IWMColorEngine? colorEngine = null)
+    IWMColorEngine? colorEngine = null,
+    IWMImagingCapabilityProvider? hostCapabilities = null)
     : IWMImagingDiagnosticsService
 {
     public Task<WMImagingDiagnosticSnapshot> CaptureAsync(
@@ -18,7 +19,7 @@ public sealed class WMImagingDiagnosticsService(
         var native = (capabilities as WMNativeImagingCapabilities)?.Diagnostics;
         var colorCapability = colorEngine?.Capability;
         var features = Enum.GetValues<WMImagingFeature>()
-            .Select(feature => CreateStatus(feature, current))
+            .Select(feature => hostCapabilities?.Probe(feature) ?? CreateStatus(feature, current))
             .ToArray();
         return Task.FromResult(new WMImagingDiagnosticSnapshot(
             Environment.OSVersion.Platform.ToString(),
@@ -27,8 +28,8 @@ public sealed class WMImagingDiagnosticsService(
             native?.IsLoaded ?? current.UnavailableReason is null,
             native?.BackendVersion ?? "Managed/host capability provider",
             native?.CapabilityBits ?? 0,
-            0,
-            0,
+            features.Max(feature => feature.AvailableMemoryBytes),
+            features.Max(feature => feature.AvailableDiskBytes),
             features,
             DateTime.UtcNow,
             colorCapability?.Error ?? current.UnavailableReason));

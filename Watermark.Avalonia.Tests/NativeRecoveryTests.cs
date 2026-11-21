@@ -1,0 +1,172 @@
+using System.Reflection;
+using System.Text.Json.Nodes;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class NativeRecoveryTests : IDisposable
+{
+    private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-recovery", Guid.NewGuid().ToString("N"));
+    [Fact]
+    public async Task MissingMedia_IsListedAndRecoveredWithoutRestoringBrokenMediaThroughUndo()
+    {
+        await using var host = await HostAsync(); var id = host.Controller.State.SessionId!;
+        var missing = host.Controller.State.Media[0]; File.Delete(missing.Artifact.FilePath);
+        Assert.False(await host.OpenAsync(id)); Assert.Equal(WMWorkspaceOpenStatus.MissingMedia, host.Controller.State.Recovery!.Status);
+        var recent = Assert.Single(await host.Sessions.ListRecentEntriesAsync()); Assert.Equal(id, recent.Id); Assert.True(recent.RequiresRecovery);
+        Assert.Equal(WMWorkspaceOpenStatus.MissingMedia, recent.Status);
+        var request = Request(host, WMWorkspaceRecoveryAction.RemoveAffectedMedia);
+        Assert.True(await host.RecoverAsync(request)); Assert.Null(host.Controller.State.Recovery);
+        Assert.Single(host.Controller.State.Media); Assert.DoesNotContain(host.Controller.State.Media, media => media.Id == missing.Id);
+        await host.Controller.UndoAsync(); await host.Controller.RedoAsync();
+        Assert.DoesNotContain(host.Controller.State.Media, media => media.Id == missing.Id);
+        Assert.True(await host.OpenAsync(id)); Assert.Single(host.Controller.State.Media);
+        Assert.True(File.Exists(Path.Combine(root, "red.png")));
+        Assert.Contains(await host.Traces.ReadLatestLogsAsync(), log => log.EventName == "workspace-open-recovery-required");
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingTemplateResources_RemoveTheEffectAndKeepSourceMedia(bool font)
+    {
+        await using var host = await HostAsync();
+        var template = new WMCanvas { LayoutSchemaVersion = 2, ImageProperties = new WMImage { Show = true }, CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.FollowPrimary } };
+        WMPosterAssetSlots.EnsurePrimary(template);
+        if (font)
+        {
+            var path = Path.Combine(root, "font.ttf"); await File.WriteAllBytesAsync(path, [0, 1, 2, 3]);
+            template.Children.Add(new WMText { FontFamily = path, FontSize = 2, Exifs = [new WMExifConfigInfo { Prefix = "Photo" }], Style = new WMStyle { Position = WMPosition.Absolute } });
+        }
+        else template.Children.Add(new WMLogo { Path = Path.Combine(root, "red.png"), Style = new WMStyle { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(20) } });
+        await host.Controller.CommitTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Selected);
+        var snapshot = Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!);
+        var resource = font ? ((WMText)snapshot.Children[0]).FontFamily : ((WMLogo)snapshot.Children[0]).Path;
+        File.Delete(resource!);
+        var id = host.Controller.State.SessionId!; Assert.False(await host.OpenAsync(id));
+        Assert.Equal(WMWorkspaceOpenStatus.MissingTemplateResource, host.Controller.State.Recovery!.Status);
+        Assert.True(await host.RecoverAsync(Request(host, WMWorkspaceRecoveryAction.RemoveTemplateOperation)));
+        Assert.Null(host.Controller.State.TemplateId); Assert.Equal(2, host.Controller.State.Media.Count);
+        await host.Controller.UndoAsync(); await host.Controller.RedoAsync();
+        Assert.Null(host.Controller.State.TemplateId); Assert.True(await host.OpenAsync(id));
+    }
+    [Fact]
+    public async Task CorruptManifest_UsesTheExistingLastGoodBackupAndAcknowledgesRecovery()
+    {
+        await using var host = await HostAsync(); var id = host.Controller.State.SessionId!;
+        await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
+        await File.WriteAllTextAsync(Manifest(id), "{broken");
+        Assert.True(await host.OpenAsync(id));
+        Assert.Contains(host.Controller.State.Recovery!.Issues, issue => issue.Status == WMWorkspaceOpenStatus.CorruptManifest);
+        Assert.Equal(2, host.Controller.State.Media.Count);
+        Assert.True(await host.RecoverAsync(Request(host, WMWorkspaceRecoveryAction.RestoreBackup)));
+        Assert.Null(host.Controller.State.Recovery); Assert.NotNull(JsonNode.Parse(await File.ReadAllTextAsync(Manifest(id))));
+    }
+    [Fact]
+    public async Task FutureVersion_RemainsListedAndIsNeverModifiedOrDiscardedByOpening()
+    {
+        await using var host = await HostAsync(); var id = host.Controller.State.SessionId!;
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(Manifest(id)))!; json["schemaVersion"] = WMWorkspaceSession.CurrentSchemaVersion + 1;
+        var content = json.ToJsonString(); await File.WriteAllTextAsync(Manifest(id), content);
+        Assert.False(await host.OpenAsync(id)); Assert.Equal(WMWorkspaceOpenStatus.UnsupportedVersion, host.Controller.State.Recovery!.Status);
+        Assert.Empty(Assert.Single(host.Controller.State.Recovery.Issues).AvailableActions);
+        var recent = Assert.Single(await host.Sessions.ListRecentEntriesAsync()); Assert.Equal(WMWorkspaceOpenStatus.UnsupportedVersion, recent.Status);
+        Assert.Equal(content, await File.ReadAllTextAsync(Manifest(id)));
+        Directory.CreateDirectory(Path.Combine(root, "sessions", ".diagnostics"));
+        Directory.SetCreationTimeUtc(Path.Combine(root, "sessions", ".diagnostics"), DateTime.UtcNow.AddDays(-2));
+        await host.Sessions.CleanupExpiredAsync(); Assert.True(Directory.Exists(Path.Combine(root, "sessions", ".diagnostics")));
+    }
+    [AvaloniaFact]
+    public async Task Workbench_ShowsPersistentRecoveryAndRequiresConfirmationBeforeDiscardingOnlyThatSession()
+    {
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions")); window.Show();
+        var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        try
+        {
+            await WaitAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true);
+            await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red)]);
+            var id = host.Controller.State.SessionId!; await File.WriteAllTextAsync(Manifest(id), "{broken");
+            var backup = Path.Combine(root, "sessions", id, "manifest.lastgood.bak"); if (File.Exists(backup)) File.Delete(backup);
+            Assert.False(await host.OpenAsync(id));
+            await WaitAsync(() => window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Single().IsVisible);
+            var recovery = window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Single();
+            window.UpdateLayout();
+            Assert.False(Button(window, "导入图片").IsEffectivelyEnabled); Assert.True(Button(window, "更多").IsEnabled);
+            Click(Button(recovery, "放弃这个会话")); await WaitAsync(() => window.OwnedWindows.Any());
+            var confirm = Assert.Single(window.OwnedWindows); Assert.Equal("放弃这个会话", confirm.Title);
+            Click(Assert.Single(confirm.GetVisualDescendants().OfType<Button>(), item => item.Content as string == "取消"));
+            await WaitAsync(() => recovery.IsEnabled); Assert.True(File.Exists(Manifest(id)));
+            Click(Button(recovery, "放弃这个会话")); await WaitAsync(() => window.OwnedWindows.Any());
+            Click(Assert.Single(window.OwnedWindows.Single().GetVisualDescendants().OfType<Button>(), item => item.Content as string == "确定"));
+            await WaitAsync(() => host.Controller.State.SessionId != id && host.Controller.State.Recovery is null && !recovery.IsVisible);
+            Assert.False(Directory.Exists(Path.Combine(root, "sessions", id))); Assert.True(File.Exists(Path.Combine(root, "red.png")));
+        }
+        finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
+    }
+    [AvaloniaFact]
+    public async Task OpeningBrokenRecentSessionFromLibrary_RevealsTheWorkbenchRecoveryCard()
+    {
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions")); window.Show();
+        var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        try
+        {
+            await WaitAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true);
+            await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red)]);
+            var id = host.Controller.State.SessionId!; File.Delete(host.Controller.State.Media[0].Artifact.FilePath);
+            Click(window.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == "我的模板" && button.IsEffectivelyVisible));
+            var more = Button(window, "更多");
+            Assert.Single(more.ContextMenu!.Items.OfType<MenuItem>(), item => item.Header as string == "最近工作台")
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitAsync(() => window.OwnedWindows.Any());
+            var sessions = window.OwnedWindows.Single(); window.UpdateLayout(); sessions.UpdateLayout();
+            var list = sessions.GetVisualDescendants().OfType<ListBox>().Single();
+            list.SelectedItem = list.Items.OfType<ListBoxItem>().Single(item => item.Tag as string == id);
+            Click(Assert.Single(sessions.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开"));
+            await WaitAsync(() => window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Any(control => control.IsEffectivelyVisible));
+            Assert.Equal(id, host.Controller.State.SessionId); Assert.Equal(WMWorkspaceOpenStatus.MissingMedia, host.Controller.State.Recovery!.Status);
+        }
+        finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
+    }
+    [AvaloniaFact]
+    public void RecentSessions_ExposesMissingAndUnsupportedSessionsWithCenteredActions()
+    {
+        var entries = new[] { new WMWorkspaceRecentEntry("missing", "photo.jpg", DateTime.UtcNow, 1, WMWorkspaceOpenStatus.MissingMedia, true),
+            new WMWorkspaceRecentEntry("newer", "需要恢复的工作台", DateTime.UtcNow, 0, WMWorkspaceOpenStatus.UnsupportedVersion, true) };
+        var window = new WorkspaceSessionsWindow(entries, null); window.Show();
+        try
+        {
+            var texts = window.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).ToArray();
+            Assert.Contains("需要恢复 · 部分素材或稳定产物缺失", texts); Assert.Contains("需要升级应用后打开", texts);
+            Assert.Equal(2, window.GetVisualDescendants().OfType<ListBoxItem>().Count());
+            Assert.All(window.GetVisualDescendants().OfType<Button>(), button => Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, button.VerticalContentAlignment));
+        }
+        finally { window.Close(); }
+    }
+    private async Task<WMNativeWorkspaceHost> HostAsync()
+    {
+        var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions")); await host.CreateAsync();
+        await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red), Photo("blue.png", SKColors.Blue)]); return host;
+    }
+    private IWMPhotoImportSource Photo(string name, SKColor color)
+    {
+        Directory.CreateDirectory(root); var path = Path.Combine(root, name); using var bitmap = new SKBitmap(120, 80); bitmap.Erase(color);
+        using var image = SKImage.FromBitmap(bitmap); using var data = image.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, data.ToArray());
+        return new WMPhotoImportSource(name, _ => Task.FromResult<Stream>(File.OpenRead(path)));
+    }
+    private string Manifest(string id) => Path.Combine(root, "sessions", id, "manifest.json");
+    private static WMWorkspaceRecoveryRequest Request(WMNativeWorkspaceHost host, WMWorkspaceRecoveryAction action) =>
+        new(action, host.Controller.State.Recovery!.Issues.First(issue => issue.AvailableActions.Contains(action)).AffectedIds);
+    private static Button Button(Control root, string name) => Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == name);
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+    private static async Task WaitAsync(Func<bool> condition)
+    { var deadline = DateTime.UtcNow.AddSeconds(15); while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10); Assert.True(condition()); }
+    public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
+}

@@ -469,6 +469,7 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         var sessions = new List<WMWorkspaceSession>();
         foreach (var directory in new DirectoryInfo(root)
                      .EnumerateDirectories()
+                     .Where(item => IsSessionId(item.Name))
                      .OrderByDescending(item => item.LastWriteTimeUtc))
         {
             token.ThrowIfCancellationRequested();
@@ -479,11 +480,28 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         return sessions;
     }
 
+    public async Task<IReadOnlyList<WMWorkspaceRecentEntry>> ListRecentEntriesAsync(int take = 20, CancellationToken token = default)
+    {
+        await CleanupExpiredAsync(token).ConfigureAwait(false);
+        var entries = new List<WMWorkspaceRecentEntry>();
+        foreach (var directory in new DirectoryInfo(root).EnumerateDirectories()
+                     .Where(item => IsSessionId(item.Name)).OrderByDescending(item => item.LastWriteTimeUtc))
+        {
+            token.ThrowIfCancellationRequested();
+            var result = await OpenAsync(directory.Name, token).ConfigureAwait(false);
+            if (result.Status == WMWorkspaceOpenStatus.Missing) continue;
+            entries.Add(WMWorkspaceRecentEntry.FromResult(directory.Name, result, directory.LastWriteTimeUtc));
+            if (entries.Count >= Math.Clamp(take, 1, 20)) break;
+        }
+        return entries;
+    }
+
     public Task CleanupExpiredAsync(CancellationToken token = default)
     {
         if (!Directory.Exists(root)) return Task.CompletedTask;
         foreach (var directory in new DirectoryInfo(root).EnumerateDirectories())
         {
+            if (!IsSessionId(directory.Name)) continue;
             token.ThrowIfCancellationRequested();
             try
             {
@@ -537,11 +555,11 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
 
     private static void ValidateSessionId(string id)
     {
-        if (string.IsNullOrWhiteSpace(id)
-            || id.Length > 64
-            || id.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_'))
+        if (!IsSessionId(id))
             throw new ArgumentException("工作台会话 ID 无效。", nameof(id));
     }
+    private static bool IsSessionId(string id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 64
+        && id.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
 
     private static void TryDeleteFile(string path)
     {
@@ -730,6 +748,9 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                         && !File.Exists(path))
                         missing.Add(operation.Id);
                 }
+                if (Watermark.Editor.WMTemplateFontReferences.Enumerate(canvas).Select(reference => reference.Read())
+                    .Any(path => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !File.Exists(path)))
+                    missing.Add(operation.Id);
             }
             catch
             {

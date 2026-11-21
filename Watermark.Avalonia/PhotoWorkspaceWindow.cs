@@ -29,6 +29,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly NativeApplicationServices application;
     private readonly PreferencesControls preferencesPage;
     private readonly ResourceLibraryControls resourcesPage;
+    private readonly DiagnosticsControls diagnosticsPage;
     private readonly Button accountButton;
     private readonly HashSet<Window> accountDialogs = [];
     private bool marketInitialized;
@@ -42,6 +43,10 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly Grid libraryPage;
     private readonly Grid previewColumn;
     private readonly Grid mediaPane;
+    private readonly Grid workspaceInspector;
+    private readonly WorkspaceRecoveryControls recoveryControls = new();
+    private readonly List<Control> blockedForRecovery = [];
+    private bool recovering;
     private readonly GridSplitter mediaSplitter;
     private readonly Border mediaGrip;
     private readonly TextBlock modeTitle = new() { FontWeight = FontWeight.SemiBold, FontSize = 12 };
@@ -107,13 +112,16 @@ public sealed class PhotoWorkspaceWindow : Window
 
     public PhotoWorkspaceWindow(Func<WMCanvas>? getTemplate = null, string? workingRoot = null, string? libraryRoot = null,
         IWMAccountService? accounts = null, IWMTemplateMarketplaceService? marketplace = null,
-        NativeApplicationServices? applicationServices = null)
+        NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null)
     {
         this.getTemplate = getTemplate;
         // Child editors close asynchronously after their save/discard decision. Own the
         // sequence here instead of Avalonia's synchronous child-first close traversal.
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
-        host = new WMNativeWorkspaceHost(workingRoot ?? Path.Combine(NativeApplicationPaths.DataRoot, "workspaces"));
+        host = new WMNativeWorkspaceHost(workingRoot ?? Path.Combine(NativeApplicationPaths.DataRoot, "workspaces"),
+            traceStore: workingRoot is null ? new WMWorkspaceTraceStore(Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "diagnostics")) : null);
+        diagnosticsPage = new DiagnosticsControls(diagnosticsServices ?? new(host.Diagnostics, host.Traces, new NativeDiagnosticReportExporter(this)));
+        diagnosticsPage.Notice += ShowToast; diagnosticsPage.ReturnRequested += ShowPreferencesAsync;
         appliedSession = new WMNativeAppliedTemplateSession(host.Controller);
         appliedSession.Changed += () => OnStateChanged(host.Controller.State);
         appliedSession.Failed += error => Dispatcher.UIThread.Post(() => ShowToast(error, true));
@@ -122,6 +130,7 @@ public sealed class PhotoWorkspaceWindow : Window
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions);
         preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmOnUiAsync);
         preferencesPage.Notice += ShowToast; preferencesPage.OpenAccount += OpenAccountAsync; preferencesPage.OpenMembership += OpenMembershipAsync; preferencesPage.OpenResources += ShowResourcesAsync;
+        preferencesPage.OpenDiagnostics += ShowDiagnosticsAsync;
         resourcesPage = new ResourceLibraryControls(application.Resources, ConfirmOnUiAsync);
         resourcesPage.Notice += ShowToast; resourcesPage.AssetsChanged += async () => { await templateLibrary.Library.ForceReloadAsync(); RefreshLibrary(); };
         this.marketplace = marketplace ?? new WMTemplateMarketplaceService(new APIHelper(), templateLibrary.Store, templateLibrary.Library,
@@ -139,7 +148,7 @@ public sealed class PhotoWorkspaceWindow : Window
         var root = new Grid { RowDefinitions = new RowDefinitions("44,*") };
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.White };
         var leading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 6) };
-        leading.Children.Add(Command("image-square", "导入图片", ImportAsync)); toolbar.Children.Add(leading);
+        leading.Children.Add(Command("image-square", "导入图片", ImportAsync)); blockedForRecovery.Add(leading); toolbar.Children.Add(leading);
         modeTitle.VerticalAlignment = VerticalAlignment.Center; modeTitle.HorizontalAlignment = HorizontalAlignment.Left;
         modeTitle.Margin = new Thickness(12, 0); toolbar.Children.Add(At(modeTitle, 1));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(10, 6) };
@@ -152,19 +161,22 @@ public sealed class PhotoWorkspaceWindow : Window
         { if (!updatingCompare) await RunAsync(() => host.Controller.SetCompareOriginalAsync(compare.IsChecked == true)); };
         actions.Children.Add(compare);
         cancel = Command("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); actions.Children.Add(cancel);
-        actions.Children.Add(Command("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
-            host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())));
+        var remove = Command("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
+            host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray()));
+        actions.Children.Add(remove); blockedForRecovery.Add(remove);
         var exportButton = Command("export", "导出", () => { ToggleExport(); return Task.CompletedTask; });
         exportButton.Classes.Add("color-action"); exportButton.Background = Brush("#1769D2"); exportButton.Foreground = Brushes.White; actions.Children.Add(exportButton);
+        blockedForRecovery.Add(exportButton);
         var more = Command("dots-three", "更多", () => Task.CompletedTask);
         var menu = new ContextMenu();
         void Menu(string label, Func<Task> command)
         { var item = new MenuItem { Header = label }; item.Click += async (_, _) => await RunAsync(command); menu.Items.Add(item); }
-        Menu("新建工作台", () => host.CreateAsync()); Menu("最近工作台", OpenRecentAsync);
+        Menu("新建工作台", CreateWorkspaceAsync); Menu("最近工作台", OpenRecentAsync);
         Menu("拼接图片", () => ChangeModeAsync(WMWorkspaceMode.Collage));
         Menu("我的模板", () => { ShowLibrary(true); return Task.CompletedTask; }); Menu("新建模板", CreateTemplateAsync);
         Menu("模板市场", ShowMarketAsync);
         Menu("设置", ShowPreferencesAsync); Menu("图标与字体", ShowResourcesAsync); Menu("会员与权益", OpenMembershipAsync);
+        Menu("诊断与日志", ShowDiagnosticsAsync);
         Menu("导入模板", ImportTemplateAsync); Menu("空白模板编辑器", () => { OpenDesigner(new MainWindow(defaultTemplatesRoot: templateLibrary.TemplatesRoot)); return Task.CompletedTask; });
         more.ContextMenu = menu; more.Click += (_, _) => menu.Open(more); actions.Children.Add(more);
         accountButton = Command("user-circle", "登录", OpenAccountMenuAsync); actions.Children.Add(accountButton);
@@ -197,13 +209,15 @@ public sealed class PhotoWorkspaceWindow : Window
         emptyPreview = new Button { Content = emptyContent, Width = 280, Height = 150, Background = Brush("#FAFBFD"), BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Classes = { "color-action" } };
         emptyPreview.Click += async (_, _) => await RunAsync(ImportAsync); AutomationProperties.SetName(emptyPreview, "导入照片开始处理");
         stage.Children.Add(emptyPreview); stage.Children.Add(cropCanvas); stage.Children.Add(appliedCanvas);
+        stage.Children.Add(recoveryControls);
+        recoveryControls.RecoveryRequested += async request => await RunAsync(() => RecoverWorkspaceAsync(request));
         previewColumn = new Grid { RowDefinitions = new RowDefinitions("*,6,160") }; previewColumn.Children.Add(stage);
         mediaSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush("#F7F8FA"), Height = 6 };
         Grid.SetRow(mediaSplitter, 1); previewColumn.Children.Add(mediaSplitter); Grid.SetRow(mediaPane, 2); previewColumn.Children.Add(mediaPane);
         mediaGrip = new Border { Width = 44, Height = 1, Background = Brush("#AAB2BF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         Grid.SetRow(mediaGrip, 1); previewColumn.Children.Add(mediaGrip);
         workspacePage.Children.Add(At(previewColumn, 2));
-        var work = new Grid(); workspacePage.Children.Add(At(work, 3));
+        var work = workspaceInspector = new Grid(); workspacePage.Children.Add(At(work, 3));
         var pages = new Grid(); pages.Children.Add(workspacePage);
         libraryPage = new Grid { RowDefinitions = new RowDefinitions("40,*"), IsVisible = false };
         var libraryNavigation = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.White, Spacing = 8 };
@@ -214,6 +228,7 @@ public sealed class PhotoWorkspaceWindow : Window
         Grid.SetRow(templatePage, 1); libraryPage.Children.Add(templatePage); Grid.SetRow(marketPage, 1); marketPage.IsVisible = false; libraryPage.Children.Add(marketPage);
         Grid.SetRow(preferencesPage, 1); preferencesPage.IsVisible = false; libraryPage.Children.Add(preferencesPage);
         Grid.SetRow(resourcesPage, 1); resourcesPage.IsVisible = false; libraryPage.Children.Add(resourcesPage);
+        Grid.SetRow(diagnosticsPage, 1); diagnosticsPage.IsVisible = false; libraryPage.Children.Add(diagnosticsPage);
         pages.Children.Add(libraryPage); Grid.SetRow(pages, 1); root.Children.Add(pages);
         ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
         var settings = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
@@ -322,6 +337,7 @@ public sealed class PhotoWorkspaceWindow : Window
                 // Remove image consumers before releasing their owned bitmaps. Closing is
                 // asynchronous, so the compositor can still render this window until Close.
                 Content = null;
+                await diagnosticsPage.DisposeAsync();
                 await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose();
                 this.accounts.Changed -= OnAccountChanged; await marketPage.DisposeAsync();
                 preferencesPage.Dispose(); resourcesPage.Dispose();
@@ -372,7 +388,7 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private async Task ChangeModeAsync(WMWorkspaceMode mode)
     {
-        if (!initialized || appliedSession.IsCommitting || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return;
+        if (!initialized || recovering || host.Controller.State.Recovery is not null || appliedSession.IsCommitting || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return;
         if (mode == WMWorkspaceMode.Crop)
         {
             if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用、保存或取消当前调整"); return; }
@@ -408,6 +424,7 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private void ShowLibrary(bool visible)
     {
+        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = visible; workspacePage.IsVisible = !visible; libraryPage.IsVisible = visible;
         if (visible) { templatePage.IsVisible = true; marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; }
         RefreshLibrary();
@@ -415,6 +432,7 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private async Task ShowMarketAsync()
     {
+        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true; templatePage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; marketPage.IsVisible = true;
         marketPage.RefreshDownloads();
         if (!marketInitialized) { marketInitialized = true; await marketPage.ActivateAsync(WMTemplateMarketCategory.Recommended, ""); }
@@ -422,15 +440,23 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private async Task ShowPreferencesAsync()
     {
+        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
         templatePage.IsVisible = marketPage.IsVisible = resourcesPage.IsVisible = false; preferencesPage.IsVisible = true;
         await preferencesPage.LoadAsync();
     }
     private async Task ShowResourcesAsync()
     {
+        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
         templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = false; resourcesPage.IsVisible = true;
         await resourcesPage.ReloadAsync();
+    }
+    private async Task ShowDiagnosticsAsync()
+    {
+        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
+        templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false;
+        diagnosticsPage.IsVisible = true; await diagnosticsPage.ActivateAsync();
     }
     private async Task OpenMembershipAsync()
     {
@@ -613,7 +639,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private void Refresh()
     {
         var state = host.Controller.State;
-        if (state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
+        if (state.Recovery is null && state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
         lastError = state.ErrorMessage;
         var cropping = state.TransientEditMode == WMWorkspaceMode.Crop;
         RefreshModeSidebar(state);
@@ -698,6 +724,7 @@ public sealed class PhotoWorkspaceWindow : Window
         // The editing canvas borrows this bitmap. Repoint it before releasing the old preview.
         try { RefreshAppliedTemplate(state, replacedPreview); }
         finally { previousPreview?.Dispose(); }
+        RefreshRecovery(state);
         var signature = state.SessionId + string.Join('|', state.Media.Select(media =>
             $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}")) + state.CurrentMediaId;
         if (signature == mediaSignature) { collageControls.Present(state, MediaThumbnail); return; }
@@ -739,6 +766,38 @@ public sealed class PhotoWorkspaceWindow : Window
             if (next is not null && url is not null) thumbnails[media.Id] = (url, next);
         }
         return thumbnails.TryGetValue(media.Id, out var thumbnail) ? thumbnail.Bitmap : null;
+    }
+
+    private void RefreshRecovery(WMWorkspaceState state)
+    {
+        var needsRecovery = state.Recovery is not null;
+        recoveryControls.Present(state.Recovery, recovering);
+        workspaceInspector.IsEnabled = templateSidebar.IsEnabled = modeSidebarScroll.IsEnabled = !needsRecovery && !recovering;
+        foreach (var control in blockedForRecovery) control.IsEnabled &= !needsRecovery && !recovering;
+        if (!needsRecovery && !recovering) return;
+        preview.IsVisible = cropCanvas.IsVisible = appliedCanvas.IsVisible = emptyPreview.IsVisible = false;
+        undo.IsEnabled = redo.IsEnabled = compare.IsEnabled = mediaScroll.IsEnabled = false;
+        foreach (var button in modeButtons.Values) button.IsEnabled = false;
+    }
+
+    private async Task RecoverWorkspaceAsync(WMWorkspaceRecoveryRequest request)
+    {
+        if (recovering || closed || closing || host.Controller.State.Recovery is not { } recovery) return;
+        if (!recovery.Issues.Any(issue => issue.AvailableActions.Contains(request.Action)
+            && issue.AffectedIds.SequenceEqual(request.AffectedIds))) return;
+        recovering = true; Refresh();
+        try
+        {
+            if (request.Action == WMWorkspaceRecoveryAction.DiscardSession
+                && !await ConfirmAsync("放弃这个会话", "将删除此工作台的暂存素材和编辑记录，原始照片与模板库不受影响。继续吗？")) return;
+            if (!ReferenceEquals(recovery, host.Controller.State.Recovery)) return;
+            await appliedSession.StopPendingPreviewAsync();
+            var opened = await host.RecoverAsync(request);
+            if (request.Action == WMWorkspaceRecoveryAction.DiscardSession) { await host.CreateAsync(); ShowToast("已放弃该会话"); }
+            else if (opened) ShowToast("工作台已恢复");
+            else if (host.Controller.State.Recovery is null) ShowToast(host.Controller.State.ErrorMessage ?? "恢复未完成", true);
+        }
+        finally { recovering = false; if (!closed && !closing) Refresh(); }
     }
 
     private async Task ApplyCropAsync()
@@ -833,26 +892,34 @@ public sealed class PhotoWorkspaceWindow : Window
     private async Task OpenRecentAsync()
     {
         if (!initialized) return;
-        var sessions = await host.Sessions.ListRecentAsync(20);
+        var sessions = await host.Sessions.ListRecentEntriesAsync(20);
         var selection = await new WorkspaceSessionsWindow(sessions, host.Controller.State.SessionId).ShowDialog<string?>(this);
         if (selection is null || closing || closed) return;
         await appliedSession.StopPendingPreviewAsync();
-        if (!await host.OpenAsync(selection))
+        showingExport = false; ShowLibrary(false);
+        if (!await host.OpenAsync(selection) && host.Controller.State.Recovery is null)
             ShowToast(host.Controller.State.ErrorMessage ?? "无法打开工作台", true);
+    }
+
+    private async Task CreateWorkspaceAsync()
+    {
+        if (!initialized || recovering) return;
+        await appliedSession.StopPendingPreviewAsync(); await host.CreateAsync();
+        showingExport = false; ShowLibrary(false); Refresh();
     }
 
     private async Task ImportAsync()
     {
-        if (!initialized) return;
+        if (!initialized || recovering || host.Controller.State.Recovery is not null) return;
         await host.Controller.ImportMediaAsync(await NativePhotoPicker.PickAsync(StorageProvider));
     }
 
-    private Task ImportFilesAsync(IReadOnlyList<IStorageFile> files) =>
-        host.Controller.ImportMediaAsync(NativePhotoPicker.FromFiles(files));
+    private Task ImportFilesAsync(IReadOnlyList<IStorageFile> files) => recovering || host.Controller.State.Recovery is not null
+        ? Task.CompletedTask : host.Controller.ImportMediaAsync(NativePhotoPicker.FromFiles(files));
 
     private async Task ApplyTemplateAsync()
     {
-        if (!initialized) return;
+        if (!initialized || recovering || host.Controller.State.Recovery is not null) return;
         var template = selectedTemplate?.Canvas ?? getTemplate?.Invoke();
         if (template is null) { ShowToast("请先选择模板"); return; }
         await appliedSession.StopPendingPreviewAsync();

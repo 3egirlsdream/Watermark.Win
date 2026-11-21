@@ -11,6 +11,9 @@ namespace Watermark.Avalonia;
 public sealed class WorkspaceSessionsWindow : Window
 {
     public WorkspaceSessionsWindow(IReadOnlyList<WMWorkspaceSession> sessions, string? currentSessionId)
+        : this(sessions.Select(session => WMWorkspaceRecentEntry.FromResult(session.Id, WMWorkspaceOpenResult.Opened(session), session.UpdatedAtUtc)).ToArray(), currentSessionId) { }
+
+    public WorkspaceSessionsWindow(IReadOnlyList<WMWorkspaceRecentEntry> sessions, string? currentSessionId)
     {
         Title = "最近工作台"; Width = 620; Height = 450; MinWidth = 480; MinHeight = 320;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -20,11 +23,19 @@ public sealed class WorkspaceSessionsWindow : Window
         AutomationProperties.SetName(list, "最近工作台列表");
         foreach (var session in sessions)
         {
-            var title = session.Media.FirstOrDefault()?.DisplayName ?? (session.TemplateDraft is not null ? "模板工作台" : "空白工作台");
+            var title = session.DisplayName;
             var content = new StackPanel { Spacing = 6, Margin = new Thickness(8) };
             content.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            content.Children.Add(new TextBlock { Text = $"{session.Media.Count} 张图片 · {session.UpdatedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm}" +
+            content.Children.Add(new TextBlock { Text = $"{session.MediaCount} 张图片 · {session.UpdatedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm}" +
                 (session.Id == currentSessionId ? " · 当前工作台" : ""), Foreground = Brushes.SlateGray });
+            if (session.RequiresRecovery) content.Children.Add(new TextBlock { Text = session.Status switch
+            {
+                WMWorkspaceOpenStatus.MissingMedia => "需要恢复 · 部分素材或稳定产物缺失",
+                WMWorkspaceOpenStatus.MissingTemplateResource => "需要恢复 · 模板资源快照缺失",
+                WMWorkspaceOpenStatus.UnsupportedVersion => "需要升级应用后打开",
+                WMWorkspaceOpenStatus.CorruptManifest => "需要恢复 · 会话清单损坏",
+                _ => "已从备份恢复"
+            }, Foreground = Brushes.Firebrick, FontSize = 11 });
             var item = new ListBoxItem { Content = content, Tag = session.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(item, title); list.Items.Add(item);
         }

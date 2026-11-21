@@ -10,6 +10,18 @@ public sealed class WMWorkspaceTraceStoreTests : IDisposable
         Path.GetTempPath(), "watermark-trace-tests", Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task Report_SanitizesNativeAndFeatureErrorsAlongsideApplicationLogs()
+    {
+        var store = new WMWorkspaceTraceStore(root);
+        const string error = "Cannot load C:\\Users\\person\\config.ocio token=private user@example.com";
+        var imaging = new WMImagingDiagnosticSnapshot("Windows", "X64", 2, false, error, 0, 1, 2,
+            [new WMImagingCapabilityStatus(WMImagingFeature.Raw, false, true, false, 1, 2, error)], DateTime.UtcNow, error);
+        var content = await File.ReadAllTextAsync(await store.CreateReportAsync(imaging));
+        Assert.Contains("[path]", content); Assert.Contains("[redacted]", content);
+        Assert.DoesNotContain("person", content, StringComparison.OrdinalIgnoreCase); Assert.DoesNotContain("token=private", content); Assert.DoesNotContain("user@example.com", content);
+    }
+
+    [Fact]
     public async Task Record_StripsPathsAndKeepsOnlyDiagnosticTokens()
     {
         var store = new WMWorkspaceTraceStore(root);

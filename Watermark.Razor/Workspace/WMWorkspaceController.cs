@@ -3084,6 +3084,8 @@ public sealed class WMWorkspaceController
                         fileName,
                         null,
                         ex.Message));
+                    await RecordLogSafeAsync(WMDiagnosticLogLevel.Error, "workspace-export-item-failed",
+                        ex.Message, current.Id, ex).ConfigureAwait(false);
                 }
             }
             if (!IsCurrent(currentEpoch)) throw new OperationCanceledException(operation.Token);
@@ -3107,6 +3109,8 @@ public sealed class WMWorkspaceController
                     CanRetry = results.Any(item => item.Status == WMExportItemStatus.Failed)
                 }
             });
+            await RecordTraceAsync(current.Id, null, null, "export-completed", false, false,
+                succeeded == mediaItems.Count ? null : "PartialFailure").ConfigureAwait(false);
             return new WMExportResult(results);
         }
         catch (OperationCanceledException)
@@ -3125,6 +3129,7 @@ public sealed class WMWorkspaceController
                     Message = "已取消导出"
                 }
             });
+            await RecordTraceAsync(current.Id, null, null, "export-canceled", false, true, null).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex)
@@ -4398,7 +4403,7 @@ public sealed class WMWorkspaceController
         return media.Artifact;
     }
 
-    private Task RecordTraceAsync(
+    private async Task RecordTraceAsync(
         string sessionId,
         string? fingerprint,
         string? jobId,
@@ -4407,12 +4412,12 @@ public sealed class WMWorkspaceController
         bool canceled,
         string? errorCode)
     {
-        if (traceStore is null) return Task.CompletedTask;
+        if (traceStore is null) return;
         var metrics = performanceCounters?.Snapshot()
                       ?? new WMWorkspaceMetricSnapshot(
                           new Dictionary<WMWorkspaceMetricStage, int>(),
                           new Dictionary<WMWorkspaceMetricStage, double>());
-        return traceStore.RecordAsync(new WMWorkspaceTraceEvent(
+        try { await traceStore.RecordAsync(new WMWorkspaceTraceEvent(
             DateTime.UtcNow,
             WMWorkspaceTraceStore.SessionKey(sessionId),
             fingerprint,
@@ -4423,7 +4428,12 @@ public sealed class WMWorkspaceController
             Environment.WorkingSet,
             cacheHit,
             canceled,
-            errorCode));
+            errorCode)).ConfigureAwait(false); }
+        catch (Exception ex)
+        {
+            await RecordLogSafeAsync(WMDiagnosticLogLevel.Warning, "workspace-trace-write-failed",
+                ex.Message, sessionId, ex).ConfigureAwait(false);
+        }
     }
 
     private async Task RecordLogSafeAsync(

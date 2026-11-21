@@ -17,10 +17,12 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     public WMWorkspaceController Controller { get; }
     public IWMImagingCapabilityProvider Capabilities { get; }
     public IWMColorEngine ColorEngine { get; }
+    public IWMImagingDiagnosticsService Diagnostics { get; }
+    public IWMWorkspaceTraceStore Traces { get; }
 
     public WMNativeWorkspaceHost(string root, IWMExportSink? exportSink = null,
         IWMTemplateRenderer? templateRenderer = null, IWMColorPresetLibrary? colorPresetLibrary = null,
-        IWMImageStackEngine? imageStackEngine = null)
+        IWMImageStackEngine? imageStackEngine = null, IWMWorkspaceTraceStore? traceStore = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var nativeCapabilities = new WMNativeImagingCapabilities();
@@ -30,6 +32,8 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         var renderer = templateRenderer ?? new WMTemplateRenderer(helper);
         var highPrecisionRenderer = new WMHighPrecisionTemplateRenderer(helper);
         ColorEngine = new WMOcioColorEngine();
+        Diagnostics = new WMImagingDiagnosticsService(nativeCapabilities, ColorEngine, Capabilities);
+        Traces = traceStore ?? new WMWorkspaceTraceStore(Path.Combine(root, ".diagnostics"));
         var analysis = new WMColorAnalysisService();
         var lookMapper = new WMColorLookMapper();
         var colorPipeline = new WMHighPrecisionColorPipeline(lookMapper, analysis, ColorEngine);
@@ -55,7 +59,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
             exportSink ?? new WMLocalExportSink(), artifactCache: cache,
             imagingCapabilities: Capabilities, executionProfiles: execution, imageImporter: importer,
             imageStackEngine: stacks,
-            derivedMediaProcessor: new WMCollageDerivedMediaProcessor(cache, execution, Metrics), performanceCounters: Metrics,
+            derivedMediaProcessor: new WMCollageDerivedMediaProcessor(cache, execution, Metrics), performanceCounters: Metrics, traceStore: Traces,
             colorReferenceService: new WMColorReferenceService(analysis, scheduler, execution, Sessions),
             colorPresetLibrary: colorPresetLibrary ?? new WMColorPresetLibrary(), colorEngine: ColorEngine,
             posterApplicationProcessor: new WMPosterApplicationProcessor(renderer, cache, execution, Metrics));
@@ -82,6 +86,15 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
         await lifecycle.WaitAsync(linked.Token).ConfigureAwait(false);
         try { return await Controller.OpenAsync(sessionId, linked.Token).ConfigureAwait(false); }
+        finally { lifecycle.Release(); }
+    }
+
+    public async Task<bool> RecoverAsync(WMWorkspaceRecoveryRequest request, CancellationToken token = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
+        await lifecycle.WaitAsync(linked.Token).ConfigureAwait(false);
+        try { return await Controller.RecoverAsync(request.Action, request.AffectedIds, linked.Token).ConfigureAwait(false); }
         finally { lifecycle.Release(); }
     }
 

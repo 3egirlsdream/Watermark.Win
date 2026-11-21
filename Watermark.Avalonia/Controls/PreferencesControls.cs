@@ -39,6 +39,7 @@ public sealed class PreferencesControls : Grid, IDisposable
     public event Func<NativeAccountMode, Task>? OpenAccount;
     public event Func<Task>? OpenMembership;
     public event Func<Task>? OpenResources;
+    public event Func<Task>? OpenDiagnostics;
     public event Func<WMCacheArea, Task>? CacheCleared;
 
     public PreferencesControls(IWMAccountService accounts, IWMAppSettingsService settings, IWMCacheMaintenanceService cache,
@@ -142,6 +143,7 @@ public sealed class PreferencesControls : Grid, IDisposable
         if (state.UpdateAvailable) { var start = Row("获取版本 " + state.AvailableVersion, "arrow-square-out", async () => { var result = await updates.StartUpdateAsync(lifetime.Token); Report(result.Message, !result.Succeeded); }); start.IsEnabled = !state.IsDownloading; start.Foreground = Brush("#1769D2"); versionBody.Children.Add(start); }
         versionBody.Children.Add(Row("用户协议", "arrow-square-out", () => external.OpenUrlAsync("https://thankful.top/protocol")));
         versionBody.Children.Add(Row("隐私协议", "arrow-square-out", () => external.OpenUrlAsync("https://thankful.top/private")));
+        versionBody.Children.Add(Row("诊断与日志", "flask", () => OpenDiagnostics?.Invoke() ?? Task.CompletedTask));
         versionBody.Children.Add(Row("交流群：836325187", "copy", async () => { await external.CopyTextAsync("836325187"); Report("群号已复制。"); }));
         var revoke = Row("撤回本地隐私授权", "shield-slash", async () => { if (!await confirm("撤回隐私授权", "将退出本机账号，下次进入移动端时需要重新确认隐私协议。继续吗？")) return; await settings.RevokePrivacyConsentAsync(lifetime.Token); Report("本地隐私授权已撤回。"); }); revoke.Foreground = Brush("#A84437"); versionBody.Children.Add(revoke);
     }
