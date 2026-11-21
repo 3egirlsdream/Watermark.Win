@@ -42,6 +42,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly ScrollViewer mediaScroll;
     private readonly Button crop;
     private readonly ColorGradeControls colorControls = new();
+    private readonly MultiFrameControls multiFrameControls = new();
     private readonly ComboBox modeSwitcher = new() { Width = 100, VerticalAlignment = VerticalAlignment.Center };
     private bool syncingMode;
     private string? referenceUrl;
@@ -83,13 +84,15 @@ public sealed class PhotoWorkspaceWindow : Window
         cancel = Command("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); toolbar.Children.Add(cancel);
         toolbar.Children.Add(Command("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
             host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())));
-        modeSwitcher.ItemsSource = new[] { new Option<WMWorkspaceMode>(WMWorkspaceMode.Template, "模板"), new Option<WMWorkspaceMode>(WMWorkspaceMode.ColorGrade, "调色") };
+        modeSwitcher.ItemsSource = new[] { new Option<WMWorkspaceMode>(WMWorkspaceMode.Template, "模板"), new Option<WMWorkspaceMode>(WMWorkspaceMode.ColorGrade, "调色"), new Option<WMWorkspaceMode>(WMWorkspaceMode.MultiFrame, "多帧") };
         modeSwitcher.SelectedIndex = 0; AutomationProperties.SetName(modeSwitcher, "图片工作区");
         modeSwitcher.SelectionChanged += async (_, _) =>
         {
             if (syncingMode || !initialized || modeSwitcher.SelectedItem is not Option<WMWorkspaceMode> option) return;
             await RunAsync(async () =>
             {
+                if (host.Controller.State.TransientEditMode == WMWorkspaceMode.MultiFrame)
+                    await host.Controller.CommitMultiFrameDraftAsync();
                 await host.Controller.SetModeAsync(option.Value);
                 if (option.Value == WMWorkspaceMode.ColorGrade) host.Controller.SetApplyScope(WMApplyScope.Current);
             });
@@ -97,8 +100,8 @@ public sealed class PhotoWorkspaceWindow : Window
         toolbar.Children.Add(modeSwitcher);
         crop = Command("crop", "裁切", async () =>
         {
-            if (host.Controller.State.TransientEditMode == WMWorkspaceMode.ColorGrade)
-            { ShowToast("请先应用或取消调色调整"); return; }
+            if (host.Controller.State.HasTransientEdits)
+            { ShowToast("请先应用、保存或取消当前调整"); return; }
             await host.Controller.BeginCropEditAsync(); cropCanvas.Focus();
         });
         toolbar.Children.Add(crop);
@@ -129,6 +132,19 @@ public sealed class PhotoWorkspaceWindow : Window
         cropSettings = new ScrollViewer { Content = cropControls, Background = Brush("#FBFBFC"), IsVisible = false };
         work.Children.Add(At(normalSettings, 2)); work.Children.Add(At(cropSettings, 2));
         work.Children.Add(At(colorControls, 2)); colorControls.IsVisible = false;
+        work.Children.Add(At(multiFrameControls, 2)); multiFrameControls.IsVisible = false;
+        multiFrameControls.DraftChanged += async draft => await RunAsync(() => host.Controller.UpdateMultiFrameDraftAsync(draft));
+        multiFrameControls.PreviewRequested += async () => await RunAsync(() => host.Controller.PreviewMultiFrameAsync());
+        multiFrameControls.ApplyRequested += async () => await RunAsync(async () =>
+        {
+            await host.Controller.CommitMultiFrameDraftAsync();
+            await host.Controller.ExecuteMultiFrameAsync(); ThrowWorkspaceError(); ShowToast("多帧合成已应用");
+        });
+        multiFrameControls.SaveRequested += async () => await RunAsync(async () =>
+        { await host.Controller.CommitMultiFrameDraftAsync(); ThrowWorkspaceError(); ShowToast("多帧配置已保存"); });
+        multiFrameControls.DiscardRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
+        multiFrameControls.CancelRequested += async () => await RunAsync(() => host.Controller.CancelActiveJobAsync());
+        multiFrameControls.ExportRequested += async () => await RunAsync(ExportAsync);
         colorControls.RecipeChanged += async recipe => await RunAsync(() => host.Controller.UpdateColorDraftAsync(recipe));
         colorControls.ScopeChanged += value => host.Controller.SetApplyScope(value);
         colorControls.ApplyRequested += async () => await RunAsync(async () =>
@@ -178,11 +194,11 @@ public sealed class PhotoWorkspaceWindow : Window
             finally { closing = false; }
         };
         DragDrop.SetAllowDrop(stage, true);
-        stage.AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = !wasCropping && e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None);
+        stage.AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = !wasCropping && !host.Controller.State.MultiFrameTool.IsBusy && e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None);
         stage.AddHandler(DragDrop.DropEvent, async (_, e) =>
         {
             var files = e.Data.GetFiles()?.OfType<IStorageFile>().ToArray();
-            if (wasCropping || files is not { Length: > 0 }) return;
+            if (wasCropping || host.Controller.State.MultiFrameTool.IsBusy || files is not { Length: > 0 }) return;
             await RunAsync(() => ImportFilesAsync(files));
         });
     }
@@ -221,9 +237,10 @@ public sealed class PhotoWorkspaceWindow : Window
         lastError = state.ErrorMessage;
         var cropping = state.TransientEditMode == WMWorkspaceMode.Crop;
         var coloring = !cropping && state.Mode == WMWorkspaceMode.ColorGrade;
-        normalSettings.IsVisible = !cropping && !coloring; cropSettings.IsVisible = cropping; colorControls.IsVisible = coloring;
+        var stacking = !cropping && state.Mode == WMWorkspaceMode.MultiFrame;
+        normalSettings.IsVisible = !cropping && !coloring && !stacking; cropSettings.IsVisible = cropping; colorControls.IsVisible = coloring; multiFrameControls.IsVisible = stacking;
         syncingMode = true;
-        try { modeSwitcher.SelectedIndex = state.Mode == WMWorkspaceMode.ColorGrade ? 1 : 0; }
+        try { modeSwitcher.SelectedIndex = state.Mode == WMWorkspaceMode.MultiFrame ? 2 : state.Mode == WMWorkspaceMode.ColorGrade ? 1 : 0; }
         finally { syncingMode = false; }
         if (state.ColorGradeTool.Reference.PreviewUrl != referenceUrl)
         {
@@ -232,6 +249,7 @@ public sealed class PhotoWorkspaceWindow : Window
             referenceBitmap?.Dispose(); referenceBitmap = bitmap; referenceUrl = state.ColorGradeTool.Reference.PreviewUrl;
         }
         colorControls.Present(state, host.ColorEngine.Capability.IsAvailable, referenceBitmap);
+        multiFrameControls.Present(state);
         preview.IsVisible = !cropping; cropCanvas.IsVisible = cropping; mediaScroll.IsEnabled = !cropping;
         foreach (var control in blockedWhileCropping) control.IsEnabled = !cropping;
         crop.IsEnabled = !cropping && state.CurrentMediaId is not null && !state.CanCancel;
@@ -253,6 +271,12 @@ public sealed class PhotoWorkspaceWindow : Window
         try { compare.IsChecked = state.IsComparingOriginal; }
         finally { updatingCompare = false; }
         undo.IsEnabled = !cropping && state.CanUndo; redo.IsEnabled = !cropping && state.CanRedo; cancel.IsEnabled = state.CanCancel;
+        if (state.MultiFrameTool.IsBusy)
+        {
+            foreach (var control in blockedWhileCropping) control.IsEnabled = false;
+            crop.IsEnabled = false; undo.IsEnabled = redo.IsEnabled = false; compare.IsEnabled = false; mediaScroll.IsEnabled = false;
+        }
+        cancel.IsEnabled |= state.MultiFrameTool.IsBusy;
         status.Text = state.CanCancel ? state.Message + $"  {state.Progress:0}%" : $"{state.Media.Count} 张图片 · 已选 {state.Media.Count(media => media.IsSelected)} 张";
         caption.IsVisible = !cropping && state.PreviewUrl is null;
         if (!string.Equals(displayedUrl, state.PreviewUrl, StringComparison.Ordinal))

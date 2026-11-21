@@ -19,7 +19,8 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     public IWMColorEngine ColorEngine { get; }
 
     public WMNativeWorkspaceHost(string root, IWMExportSink? exportSink = null,
-        IWMTemplateRenderer? templateRenderer = null, IWMColorPresetLibrary? colorPresetLibrary = null)
+        IWMTemplateRenderer? templateRenderer = null, IWMColorPresetLibrary? colorPresetLibrary = null,
+        IWMImageStackEngine? imageStackEngine = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var nativeCapabilities = new WMNativeImagingCapabilities();
@@ -42,6 +43,10 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         var importer = new WMImageImportService(new WMLocalSourceStager(copyLocalSources: true),
             new WMMetadataExtractorReader(), Metrics,
             new WMCompositePhotoDecoder(new WMNativePhotoDecoder(), new WMSkiaPhotoDecoder()));
+        var stacks = imageStackEngine ?? new WMMultiFrameStackEngine(
+            new WMLocalSourceStager(copyLocalSources: true), new WMMetadataExtractorReader(),
+            new WMCompositePhotoDecoder(new WMNativePhotoDecoder(), new WMSkiaPhotoDecoder()),
+            new WMNativeFrameAligner(), new WMNativeFullResolutionTileWarper(), new WMMultiFramePreviewEngine());
         Sessions = new WMWorkspaceSessionStore(importer, execution, root);
         var cache = new WMArtifactCache();
         resources = new WMObjectUrlRegistry(Surfaces, Metrics);
@@ -49,6 +54,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         Controller = new WMWorkspaceController(Sessions, coordinator, resources, preview, export,
             exportSink ?? new WMLocalExportSink(), artifactCache: cache,
             imagingCapabilities: Capabilities, executionProfiles: execution, imageImporter: importer,
+            imageStackEngine: stacks,
             derivedMediaProcessor: new WMCollageDerivedMediaProcessor(cache, execution, Metrics), performanceCounters: Metrics,
             colorReferenceService: new WMColorReferenceService(analysis, scheduler, execution, Sessions),
             colorPresetLibrary: colorPresetLibrary ?? new WMColorPresetLibrary(), colorEngine: ColorEngine,

@@ -2833,7 +2833,10 @@ public sealed class WMWorkspaceController
         lock (gate)
         {
             currentEpoch = epoch;
+            // A canceled proxy preview must not publish late progress or replace the current image.
+            intentRevision++;
         }
+        transientPreviews.Cancel();
         jobs.Cancel();
         renderCoordinator.CancelPreview();
         TryUpdate(currentEpoch, null, value => value with

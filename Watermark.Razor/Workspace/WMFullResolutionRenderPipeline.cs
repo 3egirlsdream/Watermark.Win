@@ -382,60 +382,64 @@ public sealed class WMFullResolutionRenderPipeline
                 var sourcePath = request.Plan.BaseArtifact.SourceOperation is WMImageOperationKind.StarTrail or WMImageOperationKind.MultiFrameStack
                     ? throw new InvalidOperationException("多帧高精度缓存缺失，不能从8位代理恢复；请重新合成。")
                     : request.Plan.BaseArtifact.FilePath;
-                await scheduler.RunAsync(_ => WMHighPrecisionImage.DecodeToWm16(
-                    sourcePath, basePath, CalculateTileHeight(request.Plan.BaseArtifact.Width, request.Execution.MemoryBudgetBytes),
-                    cancellationToken), request.Execution, Math.Max(128L * 1024 * 1024,
-                    (long)Math.Max(1, request.Plan.BaseArtifact.Width) * Math.Max(1, request.Plan.BaseArtifact.Height) * 16), cancellationToken);
+                using (metrics.Measure(WMWorkspaceMetricStage.Decode))
+                    await scheduler.RunAsync(_ => WMHighPrecisionImage.DecodeToWm16(
+                        sourcePath, basePath, CalculateTileHeight(request.Plan.BaseArtifact.Width, request.Execution.MemoryBudgetBytes),
+                        cancellationToken), request.Execution, Math.Max(128L * 1024 * 1024,
+                        (long)Math.Max(1, request.Plan.BaseArtifact.Width) * Math.Max(1, request.Plan.BaseArtifact.Height) * 16), cancellationToken);
             }
 
             var currentPath = basePath;
             var replaySteps = useCommittedVersion ? Array.Empty<WMRenderPlanStep>() : request.Plan.Steps;
-            for (var index = 0; index < replaySteps.Count; index++)
+            using (replaySteps.Count > 0 ? metrics.Measure(WMWorkspaceMetricStage.Replay) : null)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var operation = replaySteps[index].Operation;
-                var output = Path.Combine(renderDirectory, $"step-{index + 1}.wm16");
-                var stage = index;
-                progress?.Report(new WMOperationProgress(stage, request.Plan.Steps.Count + 1,
-                    $"正在以16位精度重放编辑 {index + 1}/{replaySteps.Count}…",
-                    WMOperationStage.Processing, ItemPercentage: 20));
-                if (operation.Kind == WMImageOperationKind.Crop)
+                for (var index = 0; index < replaySteps.Count; index++)
                 {
-                    var settings = (WMCropSettings)DeserializeSettings(operation);
-                    var cropMaximumEdge = ResolveCropMaximumLongEdge(
-                        currentPath, settings, request.Resolution);
-                    using (metrics.Measure(WMWorkspaceMetricStage.Crop))
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var operation = replaySteps[index].Operation;
+                    var output = Path.Combine(renderDirectory, $"step-{index + 1}.wm16");
+                    var stage = index;
+                    progress?.Report(new WMOperationProgress(stage, request.Plan.Steps.Count + 1,
+                        $"正在以16位精度重放编辑 {index + 1}/{replaySteps.Count}…",
+                        WMOperationStage.Processing, ItemPercentage: 20));
+                    if (operation.Kind == WMImageOperationKind.Crop)
                     {
-                        currentPath = (await scheduler.RunAsync(_ => WMCropProcessor.ApplyHighPrecision(
-                            currentPath,
-                            output,
-                            settings,
-                            cropMaximumEdge,
-                            cancellationToken), request.Execution,
-                            EstimateHighPrecisionMemory(request.Plan.BaseArtifact, request.Execution),
-                            cancellationToken)).FilePath;
+                        var settings = (WMCropSettings)DeserializeSettings(operation);
+                        var cropMaximumEdge = ResolveCropMaximumLongEdge(
+                            currentPath, settings, request.Resolution);
+                        using (metrics.Measure(WMWorkspaceMetricStage.Crop))
+                        {
+                            currentPath = (await scheduler.RunAsync(_ => WMCropProcessor.ApplyHighPrecision(
+                                currentPath,
+                                output,
+                                settings,
+                                cropMaximumEdge,
+                                cancellationToken), request.Execution,
+                                EstimateHighPrecisionMemory(request.Plan.BaseArtifact, request.Execution),
+                                cancellationToken)).FilePath;
+                        }
                     }
-                }
-                else if (operation.Kind == WMImageOperationKind.ColorGrade)
-                {
-                    var recipe = JsonSerializer.Deserialize<WMColorRecipe>(operation.ParametersJson)
-                        ?? throw new InvalidOperationException("无法恢复高精度调色参数。");
-                    recipe.UpgradeToCurrentSchema();
-                    currentPath = (await scheduler.RunAsync(parallelOptions => highPrecisionColorPipeline.Apply(
-                        currentPath, output, recipe, parallelOptions, cancellationToken), request.Execution,
-                        EstimateHighPrecisionMemory(request.Plan.BaseArtifact, request.Execution), cancellationToken)).FilePath;
-                }
-                else if (operation.Kind == WMImageOperationKind.Template)
-                {
-                    var settings = (WMTemplateOperationSettings)DeserializeSettings(
-                        operation, request.Plan.BaseArtifact);
-                    currentPath = (await scheduler.RunAsync(_ => highPrecisionTemplateRenderer.Render(
-                        currentPath, output, settings.Canvas, cancellationToken), request.Execution,
-                        EstimateHighPrecisionMemory(request.Plan.BaseArtifact, request.Execution), cancellationToken)).FilePath;
-                }
-                else
-                {
-                    throw new InvalidOperationException($"高精度导出重放不支持操作 {operation.Kind}。");
+                    else if (operation.Kind == WMImageOperationKind.ColorGrade)
+                    {
+                        var recipe = JsonSerializer.Deserialize<WMColorRecipe>(operation.ParametersJson)
+                            ?? throw new InvalidOperationException("无法恢复高精度调色参数。");
+                        recipe.UpgradeToCurrentSchema();
+                        currentPath = (await scheduler.RunAsync(parallelOptions => highPrecisionColorPipeline.Apply(
+                            currentPath, output, recipe, parallelOptions, cancellationToken), request.Execution,
+                            EstimateHighPrecisionMemory(request.Plan.BaseArtifact, request.Execution), cancellationToken)).FilePath;
+                    }
+                    else if (operation.Kind == WMImageOperationKind.Template)
+                    {
+                        var settings = (WMTemplateOperationSettings)DeserializeSettings(
+                            operation, request.Plan.BaseArtifact);
+                        currentPath = (await scheduler.RunAsync(_ => highPrecisionTemplateRenderer.Render(
+                            currentPath, output, settings.Canvas, cancellationToken), request.Execution,
+                            EstimateHighPrecisionMemory(request.Plan.BaseArtifact, request.Execution), cancellationToken)).FilePath;
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException($"高精度导出重放不支持操作 {operation.Kind}。");
+                    }
                 }
             }
 
@@ -444,31 +448,34 @@ public sealed class WMFullResolutionRenderPipeline
                 request.Format switch { WMExportFormat.Png16 => "正在编码16位PNG…", WMExportFormat.Tiff16 => "正在编码16位TIFF…", _ => "正在编码JPEG…" },
                 WMOperationStage.Encoding, ItemPercentage: 80));
             Directory.CreateDirectory(Path.GetDirectoryName(request.OutputPath)!);
-            if (request.Format == WMExportFormat.Png16)
+            using (metrics.Measure(WMWorkspaceMetricStage.Encode))
             {
-                using var reader = new WM16FileReader(currentPath);
-                WMPng16Encoder.Encode(reader, request.OutputPath, request.SourceMetadataPath, cancellationToken);
-                if (!WMPng16Encoder.IsPng16(request.OutputPath))
-                    throw new InvalidDataException("PNG编码结果不是16位，已阻止错误文件输出。");
-            }
-            else if (request.Format == WMExportFormat.Tiff16)
-            {
-                if (!tiff16Encoder.IsAvailable)
-                    throw new PlatformNotSupportedException("当前发布包未加载 LibTIFF 后端，无法导出 TIFF16。" );
-                using var reader = new WM16FileReader(currentPath);
-                await tiff16Encoder.EncodeAsync(reader, request.OutputPath,
-                    request.Plan.CurrentArtifact.Metadata ?? request.Plan.BaseArtifact.Metadata, cancellationToken);
-            }
-            else
-            {
-                using var reader = new WM16FileReader(currentPath);
-                using var bitmap = WMHighPrecisionImage.ToSrgbBitmap(reader, dither: true, cancellationToken);
-                using var image = SKImage.FromBitmap(bitmap);
-                using var data = image.Encode(SKEncodedImageFormat.Jpeg, request.Quality)
-                    ?? throw new InvalidOperationException("无法编码高精度JPEG导出结果。");
-                var jpeg = JpegMetadataHelper.PreserveExif(data.ToArray(), request.SourceMetadataPath, bitmap.Width, bitmap.Height);
-                jpeg = JpegMetadataHelper.AddSrgbIccProfile(jpeg);
-                await File.WriteAllBytesAsync(request.OutputPath, jpeg, cancellationToken);
+                if (request.Format == WMExportFormat.Png16)
+                {
+                    using var reader = new WM16FileReader(currentPath);
+                    WMPng16Encoder.Encode(reader, request.OutputPath, request.SourceMetadataPath, cancellationToken);
+                    if (!WMPng16Encoder.IsPng16(request.OutputPath))
+                        throw new InvalidDataException("PNG编码结果不是16位，已阻止错误文件输出。");
+                }
+                else if (request.Format == WMExportFormat.Tiff16)
+                {
+                    if (!tiff16Encoder.IsAvailable)
+                        throw new PlatformNotSupportedException("当前发布包未加载 LibTIFF 后端，无法导出 TIFF16。" );
+                    using var reader = new WM16FileReader(currentPath);
+                    await tiff16Encoder.EncodeAsync(reader, request.OutputPath,
+                        request.Plan.CurrentArtifact.Metadata ?? request.Plan.BaseArtifact.Metadata, cancellationToken);
+                }
+                else
+                {
+                    using var reader = new WM16FileReader(currentPath);
+                    using var bitmap = WMHighPrecisionImage.ToSrgbBitmap(reader, dither: true, cancellationToken);
+                    using var image = SKImage.FromBitmap(bitmap);
+                    using var data = image.Encode(SKEncodedImageFormat.Jpeg, request.Quality)
+                        ?? throw new InvalidOperationException("无法编码高精度JPEG导出结果。");
+                    var jpeg = JpegMetadataHelper.PreserveExif(data.ToArray(), request.SourceMetadataPath, bitmap.Width, bitmap.Height);
+                    jpeg = JpegMetadataHelper.AddSrgbIccProfile(jpeg);
+                    await File.WriteAllBytesAsync(request.OutputPath, jpeg, cancellationToken);
+                }
             }
             succeeded = true;
             progress?.Report(new WMOperationProgress(request.Plan.Steps.Count + 1, request.Plan.Steps.Count + 1,
@@ -481,7 +488,7 @@ public sealed class WMFullResolutionRenderPipeline
         }
     }
 
-    private static string ResizeHighPrecisionIfNeeded(string currentPath, string resolution, string renderDirectory,
+    private string ResizeHighPrecisionIfNeeded(string currentPath, string resolution, string renderDirectory,
         CancellationToken cancellationToken)
     {
         if (resolution == "default") return currentPath;
@@ -502,7 +509,8 @@ public sealed class WMFullResolutionRenderPipeline
         var width = Math.Max(1, (int)Math.Round(reader.Width * scale));
         var height = Math.Max(1, (int)Math.Round(reader.Height * scale));
         var output = Path.Combine(renderDirectory, $"resized-{width}x{height}.wm16");
-        WMHighPrecisionImage.Resize(currentPath, output, width, height, cancellationToken);
+        using (metrics.Measure(WMWorkspaceMetricStage.Scale))
+            WMHighPrecisionImage.Resize(currentPath, output, width, height, cancellationToken);
         return output;
     }
 
