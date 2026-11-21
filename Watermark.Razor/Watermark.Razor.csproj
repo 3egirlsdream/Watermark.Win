@@ -1,7 +1,7 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <Nullable>warnings</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -79,7 +79,9 @@
 
   <ItemGroup>
     <PackageReference Include="Masa.Blazor" Version="1.11.9" />
+    <ProjectReference Include="..\Watermark.Editor\Watermark.Editor.csproj" />
     <ProjectReference Include="..\Watermark.Shared\Watermark.Shared.csproj" />
+    <Compile Remove="Workspace\WMTemplateEditorState.cs;Workspace\WMControlTree.cs;Workspace\WMTemplateValidator.cs;Workspace\WMTemplateStore.cs;Workspace\WMTemplatePropertyChangeClassifier.cs;Components\Mac\Editor\MacCanvasSceneItem.cs" />
   </ItemGroup>
 
   <ItemGroup>

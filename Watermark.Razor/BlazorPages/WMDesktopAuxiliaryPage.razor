@@ -15,7 +15,7 @@
 @using Watermark.Razor.Workspace
 @implements IDisposable
 @inject NavigationManager Navigation
-@inject Watermark.Shared.Models.IClientInstance Client
+@inject IWMHostCapabilities HostCapabilities
 @inject IWMAccountService Accounts
 @inject IWMAdminDashboardService AdminDashboard
 @inject IWMDesktopStartupService DesktopStartup
@@ -154,7 +154,7 @@
 
     private void OpenMembershipDialog()
     {
-        if (Client.IsMacAppStore) return;
+        if (HostCapabilities.IsMacAppStore) return;
         if (!Accounts.State.IsAuthenticated) { OpenAccountDialog("login"); return; }
         showMembership = true;
     }

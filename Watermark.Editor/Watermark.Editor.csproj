@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Watermark.Shared/Watermark.Shared.csproj" />
+    <!-- One implementation for the existing hosts and the native Avalonia editor.
+         Keep source locations/namespaces stable during the host migration. -->
+    <Compile Include="../Watermark.Razor/Workspace/WMTemplateEditorState.cs" Link="WMTemplateEditorState.cs" />
+    <Compile Include="../Watermark.Razor/Workspace/WMControlTree.cs" Link="WMControlTree.cs" />
+    <Compile Include="../Watermark.Razor/Workspace/WMTemplateValidator.cs" Link="WMTemplateValidator.cs" />
+    <Compile Include="../Watermark.Razor/Workspace/WMTemplateStore.cs" Link="WMTemplateStore.cs" />
+    <Compile Include="../Watermark.Razor/Workspace/WMTemplatePropertyChangeClassifier.cs" Link="WMTemplatePropertyChangeClassifier.cs" />
+    <Compile Include="../Watermark.Razor/Components/Mac/Editor/MacCanvasSceneItem.cs" Link="CanvasInteraction.cs" />
+  </ItemGroup>
+</Project>

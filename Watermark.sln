@@ -17,6 +17,10 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Watermark.Razor", "Watermar
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Watermark", "Watermark\Watermark.csproj", "{C1056931-CC9F-457F-9C6A-770F12F0BACD}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Watermark.Editor", "Watermark.Editor\Watermark.Editor.csproj", "{F9E58183-B81C-4766-BFD7-1D5682420209}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Watermark.Avalonia", "Watermark.Avalonia\Watermark.Avalonia.csproj", "{98E06A9B-3955-4E2C-B058-F76302C2DE08}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -54,6 +58,14 @@ Global
 		{C1056931-CC9F-457F-9C6A-770F12F0BACD}.Debug|Any CPU.Deploy.0 = Debug|Any CPU
 		{C1056931-CC9F-457F-9C6A-770F12F0BACD}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C1056931-CC9F-457F-9C6A-770F12F0BACD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F9E58183-B81C-4766-BFD7-1D5682420209}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F9E58183-B81C-4766-BFD7-1D5682420209}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F9E58183-B81C-4766-BFD7-1D5682420209}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F9E58183-B81C-4766-BFD7-1D5682420209}.Release|Any CPU.Build.0 = Release|Any CPU
+		{98E06A9B-3955-4E2C-B058-F76302C2DE08}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{98E06A9B-3955-4E2C-B058-F76302C2DE08}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{98E06A9B-3955-4E2C-B058-F76302C2DE08}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{98E06A9B-3955-4E2C-B058-F76302C2DE08}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

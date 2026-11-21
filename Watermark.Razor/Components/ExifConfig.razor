@@ -526,21 +526,21 @@
         {
             IEnumerable<ExifFieldOption> result = allFields;
             if (selectedCategory == ExifFieldCategory.Common)
-                result = result.Where(field => field.IsCommon);
+                result = result.Where(option => option.IsCommon);
             else if (selectedCategory != ExifFieldCategory.All)
-                result = result.Where(field => field.Category == selectedCategory);
+                result = result.Where(option => option.Category == selectedCategory);
 
             if (!string.IsNullOrWhiteSpace(searchText))
             {
-                result = result.Where(field =>
-                    field.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase)
-                    || field.Key.Contains(searchText, StringComparison.OrdinalIgnoreCase)
-                    || field.Value.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+                result = result.Where(option =>
+                    option.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase)
+                    || option.Key.Contains(searchText, StringComparison.OrdinalIgnoreCase)
+                    || option.Value.Contains(searchText, StringComparison.OrdinalIgnoreCase));
             }
 
             return result
-                .OrderBy(field => field.IsCommon ? Array.IndexOf(commonKeys, field.Key) : int.MaxValue)
-                .ThenBy(field => field.Name, StringComparer.Ordinal);
+                .OrderBy(option => option.IsCommon ? Array.IndexOf(commonKeys, option.Key) : int.MaxValue)
+                .ThenBy(option => option.Name, StringComparer.Ordinal);
         }
     }
 

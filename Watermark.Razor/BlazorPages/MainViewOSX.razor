@@ -14,7 +14,7 @@
 @inject IWMHapticFeedback HapticFeedback
 @inject IWMSystemAppearance SystemAppearance
 @inject NavigationManager Navigation
-@inject Watermark.Shared.Models.IClientInstance Client
+@inject IWMHostCapabilities HostCapabilities
 @inject IWMAccountService Accounts
 @inject IWMExternalActionService ExternalActions
 @inject IWMDesktopStartupService DesktopStartup
@@ -454,7 +454,7 @@
     }
     private void OpenVipDialog()
     {
-        if (Client.IsMacAppStore) return;
+        if (HostCapabilities.IsMacAppStore) return;
         if (!Accounts.State.IsAuthenticated)
         {
             OpenAccountDialog("login");

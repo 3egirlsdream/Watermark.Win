@@ -3,6 +3,9 @@
 ################################################################################
 
 /.vs
+**/bin/
+**/obj/
+/artifacts/test-results/
 /bin/Debug/net8.0-windows
 /bin/Debug/net8.0-windows/runtimes/win-arm64/native/WebView2Loader.dll
 /obj

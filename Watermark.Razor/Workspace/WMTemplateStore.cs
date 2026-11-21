@@ -51,6 +51,8 @@ public sealed class WMTemplateStore
             await File.WriteAllTextAsync(temporary, Global.CanvasSerialize(persistedCanvas));
             try
             {
+                if (Directory.Exists(target))
+                    throw new IOException("模板配置路径被同名目录占用。", new UnauthorizedAccessException(target));
                 File.Move(temporary, target, true);
             }
             finally

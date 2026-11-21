@@ -1,0 +1,252 @@
+using Color = Avalonia.Media.Color;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Watermark.Editor;
+using Watermark.Razor.Components.Mac.Editor;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+
+namespace Watermark.Avalonia.Controls;
+
+public sealed class TemplateCanvas : Control, IDisposable
+{
+    private Bitmap? bitmap;
+    private WMDesignSceneFrame? frame;
+    private WMTemplateEditorState? editor;
+    private WMDesignBounds? gestureBounds;
+    private Point origin;
+    private string? handle;
+    private Matrix view;
+    private double zoom = 1;
+    private Vector pan;
+    private bool panning;
+    private double gestureFontSize;
+
+    public TemplateCanvas()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+    }
+
+    public WMTemplateEditorState? Editor
+    {
+        get => editor;
+        set { editor = value; InvalidateVisual(); }
+    }
+
+    public void Present(WMNativeDesignFrame result)
+    {
+        var surface = result.Surface;
+        var next = new Bitmap(surface.ColorType == SkiaSharp.SKColorType.Bgra8888
+                ? PixelFormat.Bgra8888 : PixelFormat.Rgba8888,
+            surface.AlphaType == SkiaSharp.SKAlphaType.Premul ? AlphaFormat.Premul : AlphaFormat.Unpremul,
+            surface.GetPixels(), new PixelSize(surface.Width, surface.Height), new Vector(96, 96), surface.RowBytes);
+        bitmap?.Dispose();
+        bitmap = next;
+        frame = result.Frame;
+        InvalidateVisual();
+    }
+
+    public void Fit() { zoom = 1; pan = default; InvalidateVisual(); }
+
+    public WMDesignSceneFrame? CurrentFrame => frame;
+
+    public void CancelGesture()
+    {
+        gestureBounds = null;
+        panning = false;
+        if (Editor?.IsTransactionActive == true) Editor.CancelTransaction();
+    }
+
+    private Matrix ViewMatrix()
+    {
+        if (frame is null) return Matrix.Identity;
+        var scale = Math.Max(.01, Math.Min((Bounds.Width - 80) / frame.CanvasWidth,
+            (Bounds.Height - 80) / frame.CanvasHeight)) * zoom;
+        return Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(
+            (Bounds.Width - frame.CanvasWidth * scale) / 2 + pan.X,
+            (Bounds.Height - frame.CanvasHeight * scale) / 2 + pan.Y);
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        context.FillRectangle(new SolidColorBrush(Color.Parse("#ECEEF2")), new Rect(Bounds.Size));
+        if (frame is null || bitmap is null) return;
+        view = ViewMatrix();
+        using (context.PushTransform(view))
+        {
+            context.DrawImage(bitmap, new Rect(0, 0, frame.CanvasWidth, frame.CanvasHeight));
+            var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId);
+            if (selected is null || !selected.IsVisible) return;
+            var b = selected.Bounds;
+            using (context.PushTransform(World(b)))
+            {
+                var size = 7 / Math.Max(.01, view.M11);
+                var pen = new Pen(Brushes.DodgerBlue, 1 / Math.Max(.01, view.M11));
+                context.DrawRectangle(null, pen, new Rect(0, 0, b.Width, b.Height));
+                if (!b.IsLocked)
+                    foreach (var point in Handles(b))
+                        context.DrawRectangle(Brushes.White, pen,
+                            new Rect(point.Point.X - size / 2, point.Point.Y - size / 2, size, size));
+            }
+        }
+    }
+
+    private Matrix World(WMDesignBounds b)
+    {
+        var t = b.Transform;
+        var local = Matrix.CreateTranslation(-b.Width / 2, -b.Height / 2)
+            * Matrix.CreateScale(t.ScaleX, t.ScaleY)
+            * Matrix.CreateRotation(t.Rotation * Math.PI / 180)
+            * Matrix.CreateTranslation(b.X + b.Width / 2 + t.OffsetXPercent * b.ParentWidth / 100,
+                b.Y + b.Height / 2 + t.OffsetYPercent * b.ParentHeight / 100);
+        var parent = frame?.Layers.FirstOrDefault(layer => layer.NodeId == b.ParentId);
+        return parent is null ? local : local * World(parent.Bounds);
+    }
+
+    private IEnumerable<(string Name, Point Point)> Handles(WMDesignBounds b)
+    {
+        var control = Editor is null ? null : WMControlTree.Find(Editor.Draft, b.ControlId);
+        if (control is WMLine line)
+            return line.Orientation == Watermark.Shared.Enums.Orientation.Horizontal
+                ? [("w", new Point(0, b.Height / 2)), ("e", new Point(b.Width, b.Height / 2))]
+                : [("n", new Point(b.Width / 2, 0)), ("s", new Point(b.Width / 2, b.Height))];
+        return [("nw", new Point(0, 0)), ("ne", new Point(b.Width, 0)),
+            ("sw", new Point(0, b.Height)), ("se", new Point(b.Width, b.Height)),
+            ("w", new Point(0, b.Height / 2)), ("e", new Point(b.Width, b.Height / 2)),
+            ("n", new Point(b.Width / 2, 0)), ("s", new Point(b.Width / 2, b.Height))];
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (frame is null || Editor is null) return;
+        view = ViewMatrix();
+        Focus();
+        var point = e.GetPosition(this);
+        origin = point;
+        if (e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed)
+        {
+            panning = true;
+            e.Pointer.Capture(this);
+            return;
+        }
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
+        handle = null;
+        if (selected is { IsLocked: false })
+        {
+            var nearest = Handles(selected.Bounds)
+                .Select(candidate => (candidate.Name,
+                    Distance: ((Vector)(candidate.Point.Transform(World(selected.Bounds) * view) - point)).Length))
+                .OrderBy(candidate => candidate.Distance).FirstOrDefault();
+            if (nearest.Distance < 9) handle = nearest.Name;
+        }
+        var hit = handle is not null ? selected : frame.Layers.Reverse().FirstOrDefault(layer =>
+            layer.IsVisible && World(layer.Bounds).TryInvert(out var inverse)
+            && new Rect(0, 0, Math.Max(6, layer.Bounds.Width), Math.Max(6, layer.Bounds.Height))
+                .Contains(point.Transform(view.Invert()).Transform(inverse)));
+        Editor.Select(hit?.NodeId);
+        InvalidateVisual();
+        if (hit is null || hit.IsLocked) return;
+        gestureBounds = hit.Bounds;
+        gestureFontSize = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText text ? text.FontSize : 0;
+        Editor.BeginTransaction(handle is null ? "移动图层" : "调整尺寸",
+            handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]);
+        e.Pointer.Capture(this);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        var point = e.GetPosition(this);
+        if (panning)
+        {
+            pan += point - origin;
+            origin = point;
+            InvalidateVisual();
+            return;
+        }
+        if (gestureBounds is not { } b || Editor is null) return;
+        var control = WMControlTree.Find(Editor.Draft, b.ControlId);
+        if (control is null) return;
+        var parent = frame?.Layers.FirstOrDefault(layer => layer.NodeId == b.ParentId);
+        var parentWorld = parent is null ? Matrix.Identity : World(parent.Bounds);
+        var inverse = (parentWorld * view).Invert();
+        var delta = point.Transform(inverse) - origin.Transform(inverse);
+        var t = b.Transform;
+        var interaction = new MacCanvasInteraction(b.ControlId, handle is null ? "drag" : "resize",
+            t.OffsetXPercent + delta.X / b.ParentWidth * 100,
+            t.OffsetYPercent + delta.Y / b.ParentHeight * 100, t.ScaleX, t.ScaleY, t.Rotation);
+        Editor.Mutate(handle is null ? "移动图层" : "调整尺寸", () =>
+        {
+            if (handle is null)
+            {
+                if (control.Style.Position == WMPosition.Absolute)
+                    MacCanvasTransform.Apply(control, MacCanvasBoundary.ConstrainTransform(b, interaction));
+                else
+                    MacCanvasTransform.ApplyFlow(control, MacCanvasBoundary.ConstrainFlowDrag(b, interaction));
+            }
+            else
+            {
+                var localDelta = Matrix.CreateRotation(-t.Rotation * Math.PI / 180).Transform(delta);
+                var dx = localDelta.X / Math.Max(.1, t.ScaleX);
+                var dy = localDelta.Y / Math.Max(.1, t.ScaleY);
+                var width = Math.Max(1, b.Width + (handle.Contains('w') ? -dx : handle.Contains('e') ? dx : 0));
+                var height = Math.Max(1, b.Height + (handle.Contains('n') ? -dy : handle.Contains('s') ? dy : 0));
+                var ratioX = width / b.Width;
+                var ratioY = height / b.Height;
+                var ratio = Math.Abs(ratioX - 1) > Math.Abs(ratioY - 1) ? ratioX : ratioY;
+                if (handle.Length == 2 && (control is WMText || control is WMLogo && Editor.IsLogoAspectRatioLocked(b.ControlId)))
+                {
+                    width = b.Width * ratio;
+                    height = b.Height * ratio;
+                }
+                // Every pointer update is relative to pointer-down, not the previous update.
+                if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
+                var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
+                    (handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0) * (width - b.Width) * t.ScaleX / 2,
+                    (handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0) * (height - b.Height) * t.ScaleY / 2));
+                MacCanvasResize.Apply(control, b, interaction with
+                {
+                    Width = width, Height = height, Handle = handle,
+                    CenterDeltaX = centerDelta.X, CenterDeltaY = centerDelta.Y,
+                    KeepAspectRatio = Editor.IsLogoAspectRatioLocked(b.ControlId),
+                    ResizeRatio = ratio
+                });
+            }
+        }, handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        if (gestureBounds is not null) Editor?.CommitTransaction();
+        gestureBounds = null;
+        panning = false;
+        e.Pointer.Capture(null);
+        base.OnPointerReleased(e);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        if (gestureBounds is not null) Editor?.CancelTransaction();
+        gestureBounds = null;
+        panning = false;
+        base.OnPointerCaptureLost(e);
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        zoom = Math.Clamp(zoom * (e.Delta.Y > 0 ? 1.1 : 1 / 1.1), .1, 8);
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    public void Dispose() { bitmap?.Dispose(); bitmap = null; }
+}

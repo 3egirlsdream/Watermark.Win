@@ -6,6 +6,21 @@
 
 ![轻影预设工作区](docs/screenshots/preset-workspace.jpg)
 
+## Avalonia / .NET 10 迁移（进行中）
+
+原生入口：`dotnet run --project Watermark.Avalonia/Watermark.Avalonia.csproj`。
+独立解决方案：`Watermark.Avalonia.slnx`，不需要加载旧 MAUI 工作负载。
+
+- 共享业务和 Razor 库同时构建 `net8.0` / `net10.0`，保留原测试断言。
+- `Watermark.Editor` 复用原编辑状态、事务、撤销重做、图层树、Resize/Transform、校验和原子保存代码；原宿主也引用此库。
+- 原生桌面已接入模板 JSON 打开/保存、四种图层、基础属性、EXIF 片段、图片/字体选择、图层排序拖放、画布移动/Resize、缩放平移、快捷键和预览导出。
+- 原生预览直接取得共享场景合成表面；不经过 JPEG 编码/解码。导出 Flush 复用同一版本。测试覆盖像素对应、编码缓存、单次解码和 latest-wins。
+- 图标复用仓库 Phosphor Regular 路径，按钮与输入框统一垂直居中，数值居中。
+
+迁移尚未完成：完整 Flex/画布/素材槽属性面板、模板库与市场、账户/支付/设置、批量导入与全分辨率导出、裁切/调色/RAW/多帧工作区、移动端入口及跨平台实机与截图对齐仍需迁移验收。当前“导出预览”仅导出场景预览，不代表全分辨率成片导出。新文字复用现有默认字体下载入口，首次添加需要可访问字体 CDN；模板内字体可直接导入。
+
+验证命令：`dotnet test Watermark.Avalonia.slnx`。迁移前发现的 7 项失败已修复：Windows 原子发布的临时文件句柄、裁切归一化幂等性、平台能力访问边界及滑条 CSS 换行契约。现有 Razor 451 项与共享层 112 项在两个 TFM 均通过，新增原生 5 项通过。Windows WPF 宿主构建通过。尚未在 macOS / Android / iOS 真机运行。
+
 ## 核心能力
 
 - 可视化水印模板设计：图层、图片、文字、边框、画布与输出画幅

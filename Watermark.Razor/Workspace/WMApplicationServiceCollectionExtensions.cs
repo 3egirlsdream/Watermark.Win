@@ -7,6 +7,7 @@ public static class WMApplicationServiceCollectionExtensions
 {
     public static IServiceCollection AddWMApplicationServices(this IServiceCollection services)
     {
+        services.AddScoped<IWMHostCapabilities, WMHostCapabilities>();
         services.AddSingleton<IWMHostNavigationBridge, WMHostNavigationBridge>();
         services.AddScoped<IWMNavigationHistory, WMNavigationHistory>();
         services.AddScoped<IWMAccountService, WMAccountService>();
