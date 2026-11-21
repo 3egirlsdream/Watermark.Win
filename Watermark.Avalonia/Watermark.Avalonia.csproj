@@ -11,6 +11,7 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
     <ProjectReference Include="../Watermark.Editor/Watermark.Editor.csproj" />
     <Compile Include="../Watermark.Razor/Components/Compatibility/WmPhosphorIconPaths.g.cs" Link="Icons/PhosphorPaths.cs" />
     <Content Include="../Watermark.Razor/wwwroot/vendor/phosphor/LICENSE" Link="licenses/Phosphor-LICENSE" CopyToOutputDirectory="PreserveNewest" />

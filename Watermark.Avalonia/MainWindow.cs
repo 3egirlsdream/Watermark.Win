@@ -17,7 +17,7 @@ public sealed class MainWindow : Window
 {
     private readonly TemplateCanvas canvas = new();
     private readonly StackPanel layers = new() { Spacing = 4, Margin = new Thickness(10) };
-    private readonly StackPanel inspector = new() { Spacing = 12, Margin = new Thickness(16) };
+    private readonly TemplateInspector inspector = new();
     private readonly TextBlock title = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock status = new() { Margin = new Thickness(12, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border toast;
@@ -61,7 +61,7 @@ public sealed class MainWindow : Window
         left.Children.Add(new ScrollViewer { Content = layers });
         work.Children.Add(left);
         work.Children.Add(At(canvas, 0, 1));
-        work.Children.Add(At(new ScrollViewer { Content = inspector, Background = Brushes.White }, 0, 2));
+        work.Children.Add(At(inspector, 0, 2));
         root.Children.Add(At(work, 1, 0));
         root.Children.Add(At(status, 2, 0));
         var overlay = new Grid();
@@ -76,6 +76,20 @@ public sealed class MainWindow : Window
         toastText.Foreground = Brushes.White;
         overlay.Children.Add(toast);
         Content = overlay;
+        inspector.ReportError = message => ShowToast(message, true);
+        inspector.GetFrame = () => canvas.CurrentFrame;
+        inspector.PickResourceAsync = async kind =>
+        {
+            var options = new FilePickerOpenOptions
+            {
+                Title = kind == InspectorResourceKind.Font ? "选择字体" : "选择图片",
+                FileTypeFilter = kind == InspectorResourceKind.Font
+                    ? [new FilePickerFileType("字体") { Patterns = ["*.ttf", "*.otf", "*.ttc"] }]
+                    : [FilePickerFileTypes.ImageAll]
+            };
+            var files = await StorageProvider.OpenFilePickerAsync(options);
+            return files.FirstOrDefault()?.TryGetLocalPath();
+        };
         toastTimer.Tick += (_, _) => { toast.IsVisible = false; toastTimer.Stop(); };
         KeyDown += HandleShortcut;
         Closing += async (_, e) =>
@@ -87,6 +101,7 @@ public sealed class MainWindow : Window
             try
             {
                 if (!await ConfirmDiscardAsync()) return;
+                inspector.Dispose();
                 await renderTask;
                 await renderer.DisposeAsync();
                 canvas.Dispose();
@@ -142,8 +157,10 @@ public sealed class MainWindow : Window
     {
         try
         {
-            using var result = await renderer.RenderAsync(editor.Draft, change);
-            if (result is null || closeApproved) return;
+            var requestedRenderer = renderer;
+            using var result = await requestedRenderer.RenderAsync(editor.Draft, change);
+            if (result is null || closeApproved || !ReferenceEquals(renderer, requestedRenderer)
+                || result.Version != requestedRenderer.LatestVersion) return;
             canvas.Present(result);
             status.Text = $"{result.Frame.CanvasWidth} × {result.Frame.CanvasHeight}";
         }
@@ -206,86 +223,11 @@ public sealed class MainWindow : Window
             }), 0, 1));
             layers.Children.Add(row);
         }
-        inspector.Children.Clear();
-        var selected = editor.SelectedControlId is { } id ? WMControlTree.Find(editor.Draft, id) : null;
-        inspector.Children.Add(new TextBlock { Text = selected is null ? "画布" : NodeLabel(selected), FontWeight = FontWeight.SemiBold, FontSize = 14 });
-        if (selected is null)
-        {
-            TextField("模板名称", editor.Draft.Name, value => editor.Draft.Name = value);
-            Number("画布宽度", editor.Draft.CanvasSizing.ReferenceWidth, value => editor.Draft.CanvasSizing.ReferenceWidth = (int)value, 1, 30000);
-            Number("画布高度", editor.Draft.CanvasSizing.ReferenceHeight, value => editor.Draft.CanvasSizing.ReferenceHeight = (int)value, 1, 30000);
-            TextField("背景颜色", editor.Draft.BackgroundColor, value => editor.Draft.BackgroundColor = value);
-            return;
-        }
-        TextField("名称", selected.Name ?? "", value => selected.Name = value);
-        var visible = new CheckBox { Content = "显示", IsChecked = selected.Enabled };
-        visible.IsCheckedChanged += (_, _) => Edit("显示图层", () => selected.Enabled = visible.IsChecked == true);
-        inspector.Children.Add(visible);
-        Number("宽度 %（0 为自动）", selected.Style.Width.IsAuto ? 0 : selected.Style.Width.Value,
-            value => selected.Style.Width = value == 0 ? WMStyleLength.Auto() : WMStyleLength.Percent(value), 0, 1000);
-        Number("高度 %（0 为自动）", selected.Style.Height.IsAuto ? 0 : selected.Style.Height.Value,
-            value => selected.Style.Height = value == 0 ? WMStyleLength.Auto() : WMStyleLength.Percent(value), 0, 1000);
-        if (selected.Style.Position == WMPosition.Absolute)
-        {
-            Number("左侧 %", selected.Style.Left?.Value ?? 0, value => { selected.Style.Left = WMStyleLength.Percent(value); selected.Style.Right = null; }, -100, 100);
-            Number("顶部 %", selected.Style.Top?.Value ?? 0, value => { selected.Style.Top = WMStyleLength.Percent(value); selected.Style.Bottom = null; }, -100, 100);
-            Number("旋转 °", selected.Style.Transform.Rotation, value => selected.Style.Transform.Rotation = value, -360, 360);
-        }
-        if (selected is WMText text)
-        {
-            inspector.Children.Add(Tool("text-aa", "选择字体文件", async () =>
-            {
-                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-                { Title = "选择字体", FileTypeFilter = [new FilePickerFileType("字体") { Patterns = ["*.ttf", "*.otf", "*.ttc"] }] });
-                var path = files.FirstOrDefault()?.TryGetLocalPath();
-                if (path is not null) Edit("替换字体", () => text.FontFamily = path);
-            }));
-            Number("字号", text.FontSize, value => text.FontSize = value, .1, 25);
-            Number("字距", text.LetterSpacing, value => text.LetterSpacing = value, -1, 3, .1);
-            TextField("文字颜色", text.FontColor, value => text.FontColor = value);
-            foreach (var exif in text.Exifs)
-            {
-                TextField("EXIF Key（空为固定文字）", exif.Key ?? "", value => exif.Key = value);
-                TextField("前缀 / 固定文字", exif.Prefix ?? "", value => exif.Prefix = value);
-                TextField("后缀", exif.Suffix ?? "", value => exif.Suffix = value);
-            }
-        }
-        if (selected is WMLine line)
-        {
-            Number("粗细", line.Thickness, value => line.Thickness = (int)value, 1, 100);
-            TextField("颜色", line.Color, value => line.Color = value);
-        }
-        if (selected is WMLogo logo)
-            inspector.Children.Add(Tool("image", "选择图片", async () =>
-            {
-                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "选择图片", FileTypeFilter = [FilePickerFileTypes.ImageAll] });
-                var path = files.FirstOrDefault()?.TryGetLocalPath();
-                if (path is not null) Edit("替换图片", () => { logo.Path = path; logo.AutoSetLogo = false; });
-            }));
-        var commands = new WrapPanel();
-        commands.Children.Add(Tool("copy", "复制", () => { Edit("复制图层", () => WMControlTree.Duplicate(editor.Draft, selected.ID)); return Task.CompletedTask; }));
-        commands.Children.Add(Tool("trash", "删除", () => { Edit("删除图层", () => WMControlTree.Remove(editor.Draft, selected.ID)); editor.Select(null); return Task.CompletedTask; }));
-        inspector.Children.Add(commands);
+        inspector.Display(editor);
     }
 
     private static string NodeLabel(IWMControl node) => node switch
     { WMText => "文字", WMLogo => "图片", WMLine => "分割线", _ => "容器" };
-
-    private void TextField(string label, string value, Action<string> apply)
-    {
-        inspector.Children.Add(new TextBlock { Text = label, Foreground = Brushes.DimGray });
-        var input = new TextBox { Text = value };
-        input.LostFocus += (_, _) => { if (input.Text != value) Edit(label, () => apply(input.Text ?? "")); };
-        inspector.Children.Add(input);
-    }
-
-    private void Number(string label, double value, Action<double> apply, double min, double max, double step = 1)
-    {
-        inspector.Children.Add(new TextBlock { Text = label, Foreground = Brushes.DimGray });
-        var input = new NumericUpDown { Minimum = (decimal)min, Maximum = (decimal)max, Increment = (decimal)step, Value = (decimal)Math.Clamp(value, min, max) };
-        input.LostFocus += (_, _) => { if (input.Value is { } next && (double)next != value) Edit(label, () => apply((double)next)); };
-        inspector.Children.Add(input);
-    }
 
     private void Edit(string label, Action mutation)
     {
@@ -305,7 +247,9 @@ public sealed class MainWindow : Window
                 throw new IOException("默认字体未就绪，请联网重试或导入包含字体资源的模板。");
         }
         IWMControl? added = null;
-        Edit("添加图层", () => added = WMControlTree.Add(editor.Draft, type, null));
+        var parent = editor.SelectedControlId is { } selectedId && WMControlTree.Find(editor.Draft, selectedId) is WMContainer
+            ? selectedId : null;
+        Edit("添加图层", () => added = WMControlTree.Add(editor.Draft, type, parent));
         editor.Select(added?.ID);
         await Task.CompletedTask;
     }
@@ -335,8 +279,12 @@ public sealed class MainWindow : Window
         {
             if (node is WMLogo logo && !string.IsNullOrWhiteSpace(logo.Path) && !Path.IsPathRooted(logo.Path)) logo.Path = Path.Combine(directory, logo.Path);
             if (node is WMContainer container && !string.IsNullOrWhiteSpace(container.Path) && !Path.IsPathRooted(container.Path)) container.Path = Path.Combine(directory, container.Path);
-            if (node is WMText text && !Path.IsPathRooted(text.FontFamily)
-                && File.Exists(Path.Combine(directory, text.FontFamily))) text.FontFamily = Path.Combine(directory, text.FontFamily);
+        }
+        foreach (var font in WMTemplateFontReferences.Enumerate(document))
+        {
+            var relative = font.Read();
+            if (!string.IsNullOrWhiteSpace(relative) && !Path.IsPathRooted(relative)
+                && File.Exists(Path.Combine(directory, relative))) font.Write(Path.Combine(directory, relative));
         }
         var photo = Path.Combine(directory, "default.jpg");
         if (File.Exists(photo)) document.Path = photo;

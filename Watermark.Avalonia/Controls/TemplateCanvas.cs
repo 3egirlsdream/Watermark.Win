@@ -25,6 +25,7 @@ public sealed class TemplateCanvas : Control, IDisposable
     private Vector pan;
     private bool panning;
     private double gestureFontSize;
+    private double gestureTextInset;
 
     public TemplateCanvas()
     {
@@ -155,6 +156,8 @@ public sealed class TemplateCanvas : Control, IDisposable
         if (hit is null || hit.IsLocked) return;
         gestureBounds = hit.Bounds;
         gestureFontSize = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText text ? text.FontSize : 0;
+        gestureTextInset = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText { EnableBorder: true } bordered
+            ? 2d * (bordered.BorderWidth + bordered.BorderPadding) * frame.CanvasWidth / 1080d : 0;
         Editor.BeginTransaction(handle is null ? "移动图层" : "调整尺寸",
             handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]);
         e.Pointer.Capture(this);
@@ -199,13 +202,14 @@ public sealed class TemplateCanvas : Control, IDisposable
                 var dy = localDelta.Y / Math.Max(.1, t.ScaleY);
                 var width = Math.Max(1, b.Width + (handle.Contains('w') ? -dx : handle.Contains('e') ? dx : 0));
                 var height = Math.Max(1, b.Height + (handle.Contains('n') ? -dy : handle.Contains('s') ? dy : 0));
-                var ratioX = width / b.Width;
-                var ratioY = height / b.Height;
+                var inset = control is WMText ? gestureTextInset : 0;
+                var ratioX = Math.Max(.01, width - inset) / Math.Max(.01, b.Width - inset);
+                var ratioY = Math.Max(.01, height - inset) / Math.Max(.01, b.Height - inset);
                 var ratio = Math.Abs(ratioX - 1) > Math.Abs(ratioY - 1) ? ratioX : ratioY;
                 if (handle.Length == 2 && (control is WMText || control is WMLogo && Editor.IsLogoAspectRatioLocked(b.ControlId)))
                 {
-                    width = b.Width * ratio;
-                    height = b.Height * ratio;
+                    width = (b.Width - inset) * ratio + inset;
+                    height = (b.Height - inset) * ratio + inset;
                 }
                 // Every pointer update is relative to pointer-down, not the previous update.
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;

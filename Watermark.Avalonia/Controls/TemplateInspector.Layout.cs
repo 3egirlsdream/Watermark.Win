@@ -1,0 +1,183 @@
+using Watermark.Razor.Workspace;
+using Watermark.Razor.Components.Mac.Editor;
+using Watermark.Shared.Models;
+using Direction = Watermark.Shared.Enums.Orientation;
+
+namespace Watermark.Avalonia.Controls;
+
+public sealed partial class TemplateInspector
+{
+    private void BuildCanvas()
+    {
+        var canvas = editor.Draft;
+        Section("画布");
+        Options("尺寸策略", canvas.CanvasSizing.Mode,
+            new[] { (WMCanvasSizingMode.FollowPrimary, "跟随主图"), (WMCanvasSizingMode.Fixed, "固定画布") }, value =>
+            {
+                canvas.CanvasSizing.Mode = value;
+                if (value == WMCanvasSizingMode.FollowPrimary) WMPosterAssetSlots.EnsurePrimary(canvas);
+                WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+            }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Resource);
+        ColorField("背景颜色", canvas.BackgroundColor, value => canvas.BackgroundColor = value);
+        Toggle("启用主图", canvas.HasPrimaryImage, value =>
+        {
+            WMPosterAssetSlots.SetPrimaryEnabled(canvas, value || canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary);
+            WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+        }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Resource, canvas.CanvasSizing.Mode != WMCanvasSizingMode.FollowPrimary);
+        if (canvas.HasPrimaryImage)
+        {
+            Resource("默认主图", canvas.Path, path => canvas.Path = path,
+                () => { canvas.Path = ""; if (WMPosterAssetSlots.FindPrimary(canvas) is { } slot) slot.DefaultAssetId = null; });
+            if (WMPosterAssetSlots.FindPrimary(canvas) is { } primary) BuildAssetFit(primary);
+        }
+        Section("尺寸");
+        if (canvas.CanvasSizing.Mode == WMCanvasSizingMode.Fixed)
+        {
+            Number("宽度（像素）", canvas.CanvasSizing.ReferenceWidth, 1, 30000, 1, value => canvas.CanvasSizing.ReferenceWidth = (int)value, WMTemplateChangeKind.Canvas);
+            Number("高度（像素）", canvas.CanvasSizing.ReferenceHeight, 1, 30000, 1, value => canvas.CanvasSizing.ReferenceHeight = (int)value, WMTemplateChangeKind.Canvas);
+            Text("画布比例", $"{canvas.CanvasSizing.ReferenceWidth}:{canvas.CanvasSizing.ReferenceHeight}", value =>
+            {
+                var ratio = WMAspectRatio.Parse(value) ?? throw new ArgumentException("画布比例请使用正数，例如 3:2。");
+                canvas.CanvasSizing.SetRatio(ratio.Width, ratio.Height);
+                WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+                RefreshLater();
+            }, WMTemplateChangeKind.Canvas);
+        }
+        else group.Children.Add(new global::Avalonia.Controls.TextBlock { Text = "最终尺寸由每张主图决定，并保留现有图片边距扩展。", TextWrapping = global::Avalonia.Media.TextWrapping.Wrap, FontSize = 11 });
+        if (canvas.HasPrimaryImage)
+        {
+            Section("画布边距（相对主图短边）");
+            Thickness("", canvas.BorderThickness, 0, 50, WMTemplateChangeKind.Canvas);
+            Section("主图效果");
+            BuildImageEffects(canvas.ImageProperties, WMTemplateChangeKind.Canvas);
+        }
+        Section("外框");
+        var frame = canvas.FrameProperties;
+        Toggle("启用外框", frame.Enabled, value => frame.Enabled = value, WMTemplateChangeKind.Canvas);
+        Toggle("背景透明", frame.BeforeBkTransparent, value => frame.BeforeBkTransparent = value, WMTemplateChangeKind.Canvas);
+        Text("外层画幅比例", frame.AspectRatio?.ToString(), value =>
+        {
+            var ratio = WMAspectRatio.Parse(value);
+            if (!string.IsNullOrWhiteSpace(value) && ratio is null) throw new ArgumentException("外框比例请使用正数，例如 3:2。");
+            frame.AspectRatio = ratio;
+            WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+        }, WMTemplateChangeKind.Canvas);
+        Number("内边距", frame.BorderPadding, 0, 100, 1, value => frame.BorderPadding = (int)value, WMTemplateChangeKind.Canvas);
+        Toggle("圆角", frame.EnableRadius, value => frame.EnableRadius = value, WMTemplateChangeKind.Canvas);
+        if (frame.EnableRadius) Number("圆角大小", frame.CornerRadius, 0, 100, 1, value => frame.CornerRadius = (int)value, WMTemplateChangeKind.Canvas);
+        Toggle("阴影", frame.EnableShadow, value => frame.EnableShadow = value, WMTemplateChangeKind.Canvas);
+        if (frame.EnableShadow)
+        {
+            Number("阴影范围", frame.ShadowRange, 0, 100, 1, value => frame.ShadowRange = (int)value, WMTemplateChangeKind.Canvas);
+            ColorField("阴影颜色", frame.ShadowColor, value => frame.ShadowColor = value);
+        }
+        Toggle("背景模糊", frame.EnableGaussianBlur, value => frame.EnableGaussianBlur = value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop);
+        if (frame.EnableGaussianBlur) Number("模糊强度", frame.GaussianDeep, 0, 100, 1, value => frame.GaussianDeep = (int)value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop);
+    }
+
+    private void BuildStyle(IWMControl node)
+    {
+        var style = node.Style;
+        if (node is not WMLine)
+        {
+            Section("尺寸");
+            Length("宽度", style.Width, value => style.Width = value);
+            Length("高度", style.Height, value => style.Height = value);
+        }
+        Section("位置");
+        var root = editor.Draft.Children.Contains(node);
+        Options("定位方式", style.Position,
+            new[] { (WMPosition.Static, "流式布局"), (WMPosition.Absolute, "自由定位") },
+            value => style.Position = root ? WMPosition.Absolute : value, enabled: !root);
+        if (style.Position == WMPosition.Absolute)
+        {
+            Inset("上", style.Top, value => style.Top = value);
+            Inset("右", style.Right, value => style.Right = value);
+            Inset("下", style.Bottom, value => style.Bottom = value);
+            Inset("左", style.Left, value => style.Left = value);
+            Number("层叠顺序", style.ZIndex, -20, 20, 1, value => style.ZIndex = (int)value, LayoutPaint | WMTemplateChangeKind.Order);
+        }
+        else Options("伸缩方式", style.Flex, new[] { (WMFlex.Initial, "初始"), (WMFlex.None, "不伸缩"), (WMFlex.Fill, "填满剩余空间") }, value => style.Flex = value);
+        Section("间距（相对画布短边）");
+        Thickness("外边距", style.Margin);
+        if (node is WMContainer)
+            Number("统一内边距", style.Padding.Top, 0, 25, .1, value => style.Padding = new WMThickness(value));
+        Options("溢出内容", style.Overflow, new[] { (WMOverflow.Hidden, "裁切"), (WMOverflow.Visible, "显示") }, value => style.Overflow = value);
+        if (node is WMContainer)
+        {
+            Section("连续布局");
+            Options("排列方向", style.FlexDirection, new[] { (Direction.Horizontal, "水平"), (Direction.Vertical, "垂直") }, value => style.FlexDirection = value);
+            Toggle("反向排列", style.FlexReverse, value => style.FlexReverse = value);
+            Options("主轴对齐", style.JustifyContent, new[] { (WMJustifyContent.Start, "起始"), (WMJustifyContent.Center, "居中"),
+                (WMJustifyContent.End, "末尾") }, value => style.JustifyContent = value);
+            Options("交叉轴对齐", style.AlignItems, new[] { (WMAlignItems.Start, "起始"), (WMAlignItems.Center, "居中"), (WMAlignItems.End, "末尾"), (WMAlignItems.Baseline, "基线") }, value => style.AlignItems = value);
+            Number("统一间距", style.Gap, 0, 25, .1, value => style.Gap = value);
+        }
+        Section("图层层级");
+        var currentParent = WMControlTree.FindParent(editor.Draft, node.ID);
+        var parents = new List<(string Value, string Label)> { ("", "画布") };
+        parents.AddRange(WMControlTree.Flatten(editor.Draft).OfType<WMContainer>()
+            .Where(parent => WMControlTree.CanMove(editor.Draft, node.ID, parent.ID, out _))
+            .Select(parent => (parent.ID, string.IsNullOrWhiteSpace(parent.Name) ? "容器" : parent.Name)));
+        Options("父容器", currentParent?.ID ?? "", parents, value =>
+        {
+            var parent = string.IsNullOrEmpty(value) ? null : WMControlTree.Find(editor.Draft, value) as WMContainer;
+            var count = parent?.Controls.Count ?? editor.Draft.Children.Count;
+            var frame = GetFrame();
+            var result = frame is null ? WMControlTree.Move(editor.Draft, node.ID, parent?.ID, count)
+                : WMControlTree.MovePreservingVisualBounds(editor.Draft, node.ID, parent?.ID, count,
+                    frame.Layers.Select(layer => layer.Bounds).ToArray(), frame.CanvasWidth, frame.CanvasHeight);
+            if (!result) throw new InvalidOperationException("无法移动到该容器。");
+        }, WMTemplateChangeKind.All);
+    }
+
+    private void Length(string name, WMStyleLength value, Action<WMStyleLength> set)
+    {
+        Options(name, value.Unit, new[] { (WMStyleUnit.Auto, "自动"), (WMStyleUnit.Percent, "百分比") },
+            unit => set(unit == WMStyleUnit.Auto ? WMStyleLength.Auto() : WMStyleLength.Percent(value.Value)));
+        if (!value.IsAuto) Number(name + " %", value.Value, 0, 100, .1, next => value.Value = next);
+    }
+
+    private void Inset(string name, WMStyleLength? value, Action<WMStyleLength?> set)
+    {
+        Toggle(name + "锚定", value is not null, enabled => set(enabled ? WMStyleLength.Percent(0) : null));
+        if (value is not null) Number(name + " %", value.Value, -25, 125, .1, next => set(WMStyleLength.Percent(next)));
+    }
+
+    private void BuildTransform(IWMControl node)
+    {
+        var t = node.Style.Transform;
+        Section("变换");
+        void Constrain()
+        {
+            var bounds = GetFrame()?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds;
+            if (bounds is null) return;
+            MacCanvasTransform.Apply(node, MacCanvasBoundary.ConstrainTransform(bounds,
+                new MacCanvasInteraction(node.ID, "inspector", t.OffsetXPercent, t.OffsetYPercent, t.ScaleX, t.ScaleY, t.Rotation)));
+        }
+        Number("水平坐标", t.OffsetXPercent, -100, 100, .1, value => { t.OffsetXPercent = value; Constrain(); }, WMTemplateChangeKind.Geometry);
+        Number("垂直坐标", t.OffsetYPercent, -100, 100, .1, value => { t.OffsetYPercent = value; Constrain(); }, WMTemplateChangeKind.Geometry);
+        Number("旋转 °", t.Rotation, -180, 179.9, .1, value => { t.Rotation = value; Constrain(); }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint);
+        Toggle("保持宽高比例", keepTransformRatio, value => keepTransformRatio = value, WMTemplateChangeKind.Selection);
+        InspectorNumericField? scaleY = null;
+        var scaleX = Number("水平缩放", t.ScaleX, .1, 4, .01, value =>
+        {
+            t.ScaleX = value;
+            if (keepTransformRatio) t.ScaleY = value;
+            Constrain();
+            scaleY?.SetValue(t.ScaleY);
+        }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint);
+        scaleY = Number("垂直缩放", t.ScaleY, .1, 4, .01, value =>
+        {
+            t.ScaleY = value;
+            if (keepTransformRatio) t.ScaleX = value;
+            Constrain();
+            scaleX.SetValue(t.ScaleX);
+        }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint);
+        Button("重置变换", "arrow-counter-clockwise", () =>
+        {
+            Write("重置变换", () => node.Style.Transform = new WMTransform(), WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, true);
+            return Task.CompletedTask;
+        });
+    }
+}

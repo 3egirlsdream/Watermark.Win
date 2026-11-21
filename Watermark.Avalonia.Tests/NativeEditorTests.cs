@@ -119,13 +119,15 @@ public sealed class NativeEditorTests
         window.Close();
     }
 
-    [AvaloniaFact]
-    public async Task TextCornerResize_DoesNotCompoundFontSizeAcrossPointerUpdates()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TextCornerResize_DoesNotCompoundFontSizeAcrossPointerUpdates(bool border)
     {
         var original = CreateCanvas();
         original.Children.Add(new WMText
         {
-            ID = "TEXT", FontSize = 2, Exifs = [new WMExifConfigInfo { Prefix = "Hello" }],
+            ID = "TEXT", FontSize = 2, EnableBorder = border, BorderWidth = 2, BorderPadding = 4, Exifs = [new WMExifConfigInfo { Prefix = "Hello" }],
             Style = new WMStyle { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(20) }
         });
         var editor = Watermark.Razor.Workspace.WMTemplateEditorState.Create(original);
@@ -141,10 +143,12 @@ public sealed class NativeEditorTests
         var scale = Math.Min((surface.Bounds.Width - 80) / frame.Frame.CanvasWidth, (surface.Bounds.Height - 80) / frame.Frame.CanvasHeight);
         var start = new Point((surface.Bounds.Width - frame.Frame.CanvasWidth * scale) / 2 + (b.X + b.Width) * scale,
             (surface.Bounds.Height - frame.Frame.CanvasHeight * scale) / 2 + (b.Y + b.Height) * scale);
+        var inset = border ? 12d * frame.Frame.CanvasWidth / 1080d : 0;
+        var delta = new Vector((b.Width - inset) * scale, (b.Height - inset) * scale);
         window.MouseDown(start, MouseButton.Left);
-        window.MouseMove(start + new Vector(b.Width * scale / 2, b.Height * scale / 2));
-        window.MouseMove(start + new Vector(b.Width * scale, b.Height * scale));
-        window.MouseUp(start + new Vector(b.Width * scale, b.Height * scale), MouseButton.Left);
+        window.MouseMove(start + delta / 2);
+        window.MouseMove(start + delta);
+        window.MouseUp(start + delta, MouseButton.Left);
         var text = Assert.IsType<WMText>(Assert.Single(editor.Draft.Children));
         // Headless pointer coordinates are transported as floats.
         Assert.Equal(4, text.FontSize, 4);

@@ -18,8 +18,11 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer) : I
     private long version;
     private bool disposed;
     private WMTemplateChangeKind pending = WMTemplateChangeKind.All;
+    private readonly HashSet<string> pendingNodes = new(StringComparer.Ordinal);
+    private bool pendingAllNodes = true;
 
     public WMDesignSceneMetricsSnapshot? Metrics => scene?.Metrics;
+    public long LatestVersion { get { lock (sync) return version; } }
 
     public Task<WMNativeDesignFrame?> RenderAsync(WMCanvas canvas, WMTemplateChangeSet change,
         CancellationToken cancellationToken = default)
@@ -38,6 +41,8 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer) : I
             latest = request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             requested = ++version;
             pending |= change.Kind;
+            if (change.NodeIds.Count == 0) pendingAllNodes = true;
+            else pendingNodes.UnionWith(change.NodeIds);
         }
         return Task.Run(async () =>
         {
@@ -47,11 +52,16 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer) : I
                 await gate.WaitAsync(request.Token).ConfigureAwait(false);
                 entered = true;
                 WMTemplateChangeKind kind;
-                lock (sync) kind = pending;
+                string[] nodes;
+                lock (sync)
+                {
+                    kind = pending;
+                    nodes = pendingAllNodes ? [] : pendingNodes.ToArray();
+                }
                 if (scene is null)
                     scene = await renderer.OpenSessionAsync(snapshot, cancellationToken: request.Token).ConfigureAwait(false);
                 else
-                    await scene.UpdateAsync(snapshot, change with { Kind = kind },
+                    await scene.UpdateAsync(snapshot, change with { Kind = kind, NodeIds = nodes },
                         WMDesignSceneQuality.Exact, request.Token).ConfigureAwait(false);
                 if (scene is not IWMDesignSceneSurfaceSession native)
                     throw new NotSupportedException("场景渲染器未提供原生表面。");
@@ -64,6 +74,8 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer) : I
                         return null;
                     }
                     pending = WMTemplateChangeKind.None;
+                    pendingNodes.Clear();
+                    pendingAllNodes = false;
                     return new WMNativeDesignFrame(requested, scene.CurrentFrame, surface);
                 }
             }

@@ -1,6 +1,7 @@
 #nullable enable
 
 using Watermark.Shared.Models;
+using Watermark.Editor;
 
 namespace Watermark.Razor.Workspace;
 
@@ -136,16 +137,15 @@ public sealed class WMTemplateStore
                         required: false,
                         copies);
                     break;
-                case WMText text when IsFileResource(text.FontFamily):
-                    text.FontFamily = NormalizeResource(
-                        text.FontFamily,
-                        templateDirectory,
-                        stagingDirectory,
-                        ResourceName(++resourceIndex, text.FontFamily),
-                        required: false,
-                        copies);
-                    break;
             }
+        }
+
+        foreach (var font in WMTemplateFontReferences.Enumerate(canvas))
+        {
+            var resource = font.Read();
+            if (!IsFileResource(resource!)) continue;
+            font.Write(NormalizeResource(resource, templateDirectory, stagingDirectory,
+                ResourceName(++resourceIndex, resource), required: false, copies));
         }
 
         return copies;

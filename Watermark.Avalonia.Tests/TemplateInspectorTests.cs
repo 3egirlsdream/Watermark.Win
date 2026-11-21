@@ -1,0 +1,280 @@
+using Avalonia.Automation;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class TemplateInspectorTests
+{
+    [AvaloniaFact]
+    public void ColorPopup_UsesPhosphorTabsAndDoesNotDirtyTemplateOnOpenClose()
+    {
+        var editor = WMTemplateEditorState.Create(Canvas());
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        var field = Assert.Single(inspector.GetVisualDescendants().OfType<InspectorColorField>(),
+            field => AutomationProperties.GetName(field.Hex) == "背景颜色");
+        field.Swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+        var tabs = field.Palette.GetVisualDescendants().OfType<TabControl>().SelectMany(control => control.Items.OfType<TabItem>()).ToArray();
+        Assert.Equal(3, tabs.Length);
+        Assert.All(tabs, tab => Assert.IsType<PhosphorIcon>(tab.Header));
+        field.Palette.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Pump();
+        Assert.False(editor.IsTransactionActive);
+        Assert.False(editor.IsDirty);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void SliderPointerGesture_AlignsThumbAndNumber_AndCommitsOnce()
+    {
+        var editor = WMTemplateEditorState.Create(Canvas());
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        var field = Number(inspector, "宽度（像素）");
+        var thumb = Assert.Single(field.Track.GetVisualDescendants().OfType<Thumb>());
+        var center = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
+        var numberCenter = field.Number.TranslatePoint(new Point(0, field.Number.Bounds.Height / 2), window)!.Value;
+        Assert.Equal(numberCenter.Y, center.Y, 4);
+        Assert.Equal(12, thumb.Bounds.Height);
+        var before = editor.HistoryCount;
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseMove(center + new Vector(15, 0));
+        window.MouseMove(center + new Vector(30, 0));
+        window.MouseUp(center + new Vector(30, 0), MouseButton.Left);
+        Assert.True(editor.Draft.CanvasSizing.ReferenceWidth > 1600);
+        Assert.Equal(before + 1, editor.HistoryCount);
+        Assert.False(editor.IsTransactionActive);
+        Assert.True(editor.Undo()); Pump();
+        Assert.Equal(1600, editor.Draft.CanvasSizing.ReferenceWidth);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void TransformRatio_UpdatesBothAxesAndDoesNotCreateHistoryForThePreference()
+    {
+        var canvas = Canvas();
+        canvas.Children.Add(new WMLogo { ID = "LOGO", Style = new WMStyle { Position = WMPosition.Absolute } });
+        var editor = WMTemplateEditorState.Create(canvas);
+        editor.Select("LOGO");
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        SetNumber(inspector, "水平缩放", 2);
+        Assert.Equal(2, editor.Draft.Children[0].Style.Transform.ScaleY);
+        Assert.Equal(2m, Number(inspector, "垂直缩放").Number.Value);
+        var history = editor.HistoryCount;
+        Toggle(inspector, "保持宽高比例").IsChecked = false; Pump();
+        Assert.Equal(history, editor.HistoryCount);
+        SetNumber(inspector, "水平缩放", 3);
+        Assert.Equal(2, editor.Draft.Children[0].Style.Transform.ScaleY);
+        Assert.True(editor.Undo()); Pump();
+        Assert.Equal(2, editor.Draft.Children[0].Style.Transform.ScaleX);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void ColorEntry_PreservesRgbaAlphaAndUndo()
+    {
+        var editor = WMTemplateEditorState.Create(Canvas());
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        var field = Assert.Single(inspector.GetVisualDescendants().OfType<InspectorColorField>(),
+            field => AutomationProperties.GetName(field.Hex) == "背景颜色");
+        field.Hex.Text = "#12345680";
+        field.Hex.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Assert.Equal("#12345680", editor.Draft.BackgroundColor);
+        Assert.Equal(0x80, field.Palette.Color.A);
+        Assert.Equal(0x12, field.Palette.Color.R);
+        Assert.Equal(0x56, field.Palette.Color.B);
+        Assert.True(editor.Undo()); Pump();
+        Assert.Equal("#FFFFFFFF", editor.Draft.BackgroundColor);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void CanvasPolicy_PrimaryCannotBeDisabledInFollowMode_AndUndoRestoresManifest()
+    {
+        var editor = WMTemplateEditorState.Create(Canvas());
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        Choose(inspector, "尺寸策略", "跟随主图");
+        Assert.Equal(WMCanvasSizingMode.FollowPrimary, editor.Draft.CanvasSizing.Mode);
+        Assert.True(editor.Draft.HasPrimaryImage);
+        Assert.False(Toggle(inspector, "启用主图").IsEnabled);
+        Assert.Equal(editor.Draft.PosterManifest.PrimaryAssetSlotId, editor.Draft.PosterManifest.AssetSlots[0].Id);
+        Choose(inspector, "尺寸策略", "固定画布");
+        Toggle(inspector, "启用主图").IsChecked = false;
+        Pump();
+        Assert.False(editor.Draft.HasPrimaryImage);
+        Assert.True(editor.Undo());
+        Pump();
+        Assert.True(editor.Draft.HasPrimaryImage);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void NumericParameter_StreamsPreviewChanges_ButCommitsOnlyOneUndoEntry()
+    {
+        var canvas = Canvas();
+        canvas.Children.Add(new WMText { ID = "TEXT", Style = new WMStyle { Position = WMPosition.Absolute }, FontSize = 2, Exifs = [new WMExifConfigInfo { Prefix = "Hello" }] });
+        var editor = WMTemplateEditorState.Create(canvas);
+        editor.Select("TEXT");
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        var field = Number(inspector, "字号");
+        Assert.Equal(30, field.Number.Bounds.Height);
+        Assert.Equal(30, field.Track.Bounds.Height);
+        var changes = new List<WMTemplateChangeSet>();
+        editor.DetailedChanged += changes.Add;
+        var before = editor.HistoryCount;
+        field.Track.Value = 3;
+        field.Track.Value = 4;
+        Assert.Equal(4, Assert.IsType<WMText>(editor.Draft.Children[0]).FontSize);
+        Assert.Equal(before, editor.HistoryCount);
+        Assert.True(editor.IsTransactionActive);
+        field.Number.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Assert.Equal(before + 1, editor.HistoryCount);
+        Assert.False(editor.IsTransactionActive);
+        Assert.Equal(2, changes.Count(change => change.Phase == WMTemplateChangePhase.Update));
+        Assert.True(editor.Undo()); Pump();
+        Assert.Equal(2, Assert.IsType<WMText>(editor.Draft.Children[0]).FontSize);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void EscapeDuringNumericEdit_RestoresSnapshotWithoutAddingHistory()
+    {
+        var editor = WMTemplateEditorState.Create(Canvas());
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        var before = Global.CanvasSerialize(editor.Draft);
+        var field = Number(inspector, "宽度（像素）");
+        field.Number.Value = 1800;
+        field.Number.Value = 2100;
+        field.Number.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Pump();
+        Assert.Equal(before, Global.CanvasSerialize(editor.Draft));
+        Assert.False(editor.CanUndo);
+        Assert.False(editor.IsTransactionActive);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Anchors_AreIndependent_AndSurviveSerializationWithFlexSettings()
+    {
+        var canvas = Canvas();
+        canvas.Children.Add(new WMContainer { ID = "GROUP", Name = "内容组", Style = new WMStyle
+        { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(80), Height = WMStyleLength.Percent(25) } });
+        var editor = WMTemplateEditorState.Create(canvas);
+        editor.Select("GROUP");
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        Toggle(inspector, "右锚定").IsChecked = true; Pump();
+        Toggle(inspector, "下锚定").IsChecked = true; Pump();
+        SetNumber(inspector, "右 %", 7);
+        SetNumber(inspector, "下 %", 9);
+        Choose(inspector, "排列方向", "垂直");
+        Choose(inspector, "主轴对齐", "居中");
+        SetNumber(inspector, "统一间距", 2);
+        var persisted = Global.ReadConfig(Global.CanvasSerialize(editor.Draft)).Children[0];
+        Assert.Equal(7, persisted.Style.Right!.Value);
+        Assert.Equal(9, persisted.Style.Bottom!.Value);
+        Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, persisted.Style.FlexDirection);
+        Assert.Equal(WMJustifyContent.Center, persisted.Style.JustifyContent);
+        Assert.Equal(2, persisted.Style.Gap);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LineDirection_UsesOnlyOneLengthAxisAndKeepsThickness()
+    {
+        var canvas = Canvas();
+        canvas.Children.Add(new WMLine { ID = "LINE", Style = new WMStyle { Position = WMPosition.Absolute }, Thickness = 4, LengthPercent = 35 });
+        var editor = WMTemplateEditorState.Create(canvas);
+        editor.Select("LINE");
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        Choose(inspector, "方向", "竖线");
+        SetNumber(inspector, "长度 %", 48);
+        var line = Assert.IsType<WMLine>(Global.ReadConfig(Global.CanvasSerialize(editor.Draft)).Children[0]);
+        Assert.True(line.Style.Width.IsAuto);
+        Assert.Equal(48, line.Style.Height.Value);
+        Assert.Equal(4, line.Thickness);
+        Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<ComboBox>(), box => AutomationProperties.GetName(box) == "宽度");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void AssetSlot_GraphicsAreExcludedFromPhotoAutofill_AndLockPreventsEditing()
+    {
+        var canvas = Canvas();
+        canvas.Children.Add(new WMLogo { ID = "LOGO", Style = new WMStyle { Position = WMPosition.Absolute }, Name = "贴图" });
+        var editor = WMTemplateEditorState.Create(canvas);
+        editor.Select("LOGO");
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        Toggle(inspector, "可替换图片槽").IsChecked = true; Pump();
+        Choose(inspector, "素材用途", "照片");
+        Assert.Single(WMPosterAssetSlots.OrderedPhotoSlots(editor.Draft));
+        Choose(inspector, "素材用途", "图形");
+        Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(editor.Draft));
+        var json = Global.CanvasSerialize(editor.Draft);
+        var loaded = Global.ReadConfig(json);
+        Assert.Equal(WMPosterAssetPurpose.Graphic, WMPosterAssetSlots.Find(loaded, loaded.Children[0])!.Purpose);
+        editor.Mutate("锁定", () => editor.Draft.Children[0].IsLocked = true, WMTemplateChangeKind.Selection);
+        Pump();
+        var before = Global.CanvasSerialize(editor.Draft);
+        Toggle(inspector, "白色转透明").IsChecked = true;
+        Pump();
+        Assert.Equal(before, Global.CanvasSerialize(editor.Draft));
+        window.Close();
+    }
+
+    private static WMCanvas Canvas() => new()
+    {
+        Name = "属性测试", LayoutSchemaVersion = 2,
+        CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
+        ImageProperties = new WMImage { Show = false }
+    };
+
+    private static Window Show(TemplateInspector inspector, WMTemplateEditorState editor)
+    {
+        inspector.Display(editor);
+        var window = new Window { Width = 350, Height = 900, Content = inspector };
+        window.Show(); Pump(); return window;
+    }
+
+    private static ToggleSwitch Toggle(TemplateInspector inspector, string label) =>
+        Assert.Single(inspector.GetVisualDescendants().OfType<ToggleSwitch>(), control => AutomationProperties.GetName(control) == label);
+
+    private static InspectorNumericField Number(TemplateInspector inspector, string label) =>
+        Assert.Single(inspector.GetVisualDescendants().OfType<InspectorNumericField>(), field => AutomationProperties.GetName(field.Number) == label);
+
+    private static void SetNumber(TemplateInspector inspector, string label, decimal value)
+    {
+        var field = Number(inspector, label);
+        field.Number.Value = value;
+        field.Number.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Pump();
+    }
+
+    private static void Choose(TemplateInspector inspector, string label, string value)
+    {
+        var input = Assert.Single(inspector.GetVisualDescendants().OfType<ComboBox>(), control => AutomationProperties.GetName(control) == label);
+        input.SelectedItem = Assert.Single(input.Items, item => item?.ToString() == value);
+        Pump();
+    }
+
+    private static void Pump() => Dispatcher.UIThread.RunJobs();
+}

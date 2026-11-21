@@ -10,6 +10,44 @@ public sealed class WMTemplateStoreTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task Save_PackagesAllExifFragmentFontOverrides_WithoutChangingTheDraftPaths()
+    {
+        var external = Path.Combine(root, "external");
+        Directory.CreateDirectory(external);
+        var paths = Enumerable.Range(0, 4).Select(index => Path.Combine(external, $"font-{index}.ttf")).ToArray();
+        for (var index = 0; index < paths.Length; index++)
+            await File.WriteAllBytesAsync(paths[index], [(byte)index, 1, 2, 3]);
+        var canvas = SplitCanvas();
+        var text = new WMText
+        {
+            FontFamily = paths[0],
+            Exifs = [new WMExifConfigInfo
+            {
+                Prefix = "Camera", Key = "Model", Suffix = "!",
+                PrefixStyle = new WMFontStyle { Enabled = true, FontFamily = paths[1] },
+                ValueStyle = new WMFontStyle { Enabled = true, FontFamily = paths[2] },
+                SuffixStyle = new WMFontStyle { Enabled = true, FontFamily = paths[3] }
+            }]
+        };
+        canvas.Children.Add(text);
+        var library = Path.Combine(root, "library");
+        await new WMTemplateStore().SaveAsync(canvas, library);
+        var directory = Path.Combine(library, canvas.ID);
+        var loaded = Global.ReadConfig(await File.ReadAllTextAsync(Path.Combine(directory, "config.json")));
+        var references = Watermark.Editor.WMTemplateFontReferences.Enumerate(loaded).ToArray();
+        Assert.Equal(4, references.Length);
+        for (var index = 0; index < references.Length; index++)
+        {
+            var relative = references[index].Read();
+            Assert.False(Path.IsPathRooted(relative));
+            Assert.Equal(await File.ReadAllBytesAsync(paths[index]),
+                await File.ReadAllBytesAsync(Path.Combine(directory, relative!)));
+        }
+        Assert.Equal(paths[0], text.FontFamily);
+        Assert.Equal(paths[1], text.Exifs[0].PrefixStyle.FontFamily);
+    }
+
+    [Fact]
     public async Task InvalidCanvas_DoesNotReplaceExistingConfig()
     {
         var canvas = SplitCanvas();
