@@ -12,6 +12,46 @@ public sealed class NativeWorkspaceHostTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-workspace-tests", Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task ReopenSavedWorkspace_RestoresSourcesTemplateSelectionAndHistory()
+    {
+        Directory.CreateDirectory(root);
+        var photo = WritePhoto("saved.png", SKColors.Coral, 480, 240);
+        var sessions = Path.Combine(root, "sessions");
+        string id;
+        string mediaId;
+        var template = Template();
+        await using (var first = new WMNativeWorkspaceHost(sessions))
+        {
+            id = await first.CreateAsync();
+            await first.Controller.ImportMediaAsync([Source(photo)]);
+            mediaId = Assert.Single(first.Controller.State.Media).Id;
+            await first.Controller.CommitTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Selected);
+        }
+        File.Delete(photo); // Recovery must use the staged source rather than the original import path.
+        await using var reopened = new WMNativeWorkspaceHost(sessions);
+        var recent = await reopened.Sessions.ListRecentAsync();
+        Assert.Contains(recent, session => session.Id == id && session.Media.Count == 1);
+        Assert.True(await reopened.OpenAsync(id));
+        var state = reopened.Controller.State;
+        Assert.Equal(mediaId, Assert.Single(state.Media).Id);
+        Assert.Equal(mediaId, state.CurrentMediaId);
+        Assert.True(state.Media[0].IsSelected);
+        Assert.Equal(template.ID, state.TemplateId);
+        Assert.NotNull(state.PreviewUrl);
+        Assert.NotNull(reopened.Controller.GetMediaPreviewUrl(mediaId));
+        Assert.True(state.CanUndo);
+        await reopened.Controller.UndoAsync();
+        Assert.Null(reopened.Controller.State.TemplateId);
+        await reopened.Controller.RedoAsync();
+        Assert.Equal(template.ID, reopened.Controller.State.TemplateId);
+        var blank = await reopened.CreateAsync();
+        Assert.NotEqual(id, blank);
+        Assert.Empty(reopened.Controller.State.Media);
+        Assert.True(await reopened.OpenAsync(id));
+        Assert.Single(reopened.Controller.State.Media);
+    }
+
+    [Fact]
     public async Task CanceledExportSink_DoesNotPublishAPartialDestination()
     {
         Directory.CreateDirectory(root);

@@ -63,6 +63,15 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         finally { lifecycle.Release(); }
     }
 
+    public async Task<bool> OpenAsync(string sessionId, CancellationToken token = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
+        await lifecycle.WaitAsync(linked.Token).ConfigureAwait(false);
+        try { return await Controller.OpenAsync(sessionId, linked.Token).ConfigureAwait(false); }
+        finally { lifecycle.Release(); }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;

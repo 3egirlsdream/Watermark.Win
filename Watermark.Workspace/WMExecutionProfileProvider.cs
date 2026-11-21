@@ -28,4 +28,3 @@ public sealed class WMExecutionProfileProvider(IWMImagingCapabilities capabiliti
 
     public WMImagingCapabilities GetImagingCapabilities() => capabilities.Current;
 }
-

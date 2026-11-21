@@ -34,6 +34,8 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly Button undo;
     private readonly Button redo;
     private readonly Button cancel;
+    private readonly ToggleButton compare;
+    private readonly Dictionary<string, (string Url, Bitmap Bitmap)> thumbnails = new(StringComparer.Ordinal);
     private Bitmap? displayed;
     private string? displayedUrl;
     private string? mediaSignature;
@@ -42,6 +44,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private bool initialized;
     private bool closing;
     private bool closed;
+    private bool updatingCompare;
 
     private sealed record Option<T>(T Value, string Label) { public override string ToString() => Label; }
 
@@ -53,15 +56,20 @@ public sealed class PhotoWorkspaceWindow : Window
         Title = "轻影 / 图片工作台"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
         var root = new Grid { RowDefinitions = new RowDefinitions("44,*,30") };
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(10, 6) };
+        toolbar.Children.Add(Command("plus-square", "新建工作台", async () => { await host.CreateAsync(); }));
+        toolbar.Children.Add(Command("clock-counter-clockwise", "最近工作台", OpenRecentAsync));
         toolbar.Children.Add(Command("images", "导入图片", ImportAsync));
         undo = Command("arrow-counter-clockwise", "撤销", () => host.Controller.UndoAsync()); toolbar.Children.Add(undo);
         redo = Command("arrow-clockwise", "重做", () => host.Controller.RedoAsync()); toolbar.Children.Add(redo);
-        var compare = new ToggleButton { Content = "对比原图", MinHeight = 30, FontSize = 12,
+        compare = new ToggleButton { Content = "对比原图", MinHeight = 30, FontSize = 12,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
             Classes = { "compare" } };
-        compare.IsCheckedChanged += async (_, _) => await RunAsync(() => host.Controller.SetCompareOriginalAsync(compare.IsChecked == true));
+        compare.IsCheckedChanged += async (_, _) =>
+        { if (!updatingCompare) await RunAsync(() => host.Controller.SetCompareOriginalAsync(compare.IsChecked == true)); };
         toolbar.Children.Add(compare);
         cancel = Command("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); toolbar.Children.Add(cancel);
+        toolbar.Children.Add(Command("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
+            host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())));
         root.Children.Add(new Border { Background = Brushes.White, Child = toolbar });
         var work = new Grid { ColumnDefinitions = new ColumnDefinitions("216,*,300") };
         work.Children.Add(new ScrollViewer { Content = mediaList, Background = Brushes.White });
@@ -105,6 +113,8 @@ public sealed class PhotoWorkspaceWindow : Window
                 await host.DisposeAsync();
                 host.Controller.Changed -= OnStateChanged;
                 displayed?.Dispose(); displayed = null;
+                foreach (var thumbnail in thumbnails.Values) thumbnail.Bitmap.Dispose();
+                thumbnails.Clear();
                 toastTimer.Stop(); closed = true; Close();
             }
             finally { closing = false; }
@@ -151,6 +161,9 @@ public sealed class PhotoWorkspaceWindow : Window
         var state = host.Controller.State;
         if (state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
         lastError = state.ErrorMessage;
+        updatingCompare = true;
+        try { compare.IsChecked = state.IsComparingOriginal; }
+        finally { updatingCompare = false; }
         undo.IsEnabled = state.CanUndo; redo.IsEnabled = state.CanRedo; cancel.IsEnabled = state.CanCancel;
         status.Text = state.CanCancel ? state.Message + $"  {state.Progress:0}%" : $"{state.Media.Count} 张图片 · 已选 {state.Media.Count(media => media.IsSelected)} 张";
         caption.IsVisible = state.PreviewUrl is null;
@@ -160,21 +173,49 @@ public sealed class PhotoWorkspaceWindow : Window
             var next = stream is null ? null : new Bitmap(stream);
             preview.Source = next; displayed?.Dispose(); displayed = next; displayedUrl = state.PreviewUrl;
         }
-        var signature = string.Join('|', state.Media.Select(media => $"{media.Id}:{media.IsSelected}")) + state.CurrentMediaId;
+        var signature = state.SessionId + string.Join('|', state.Media.Select(media =>
+            $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}")) + state.CurrentMediaId;
         if (signature == mediaSignature) return;
         mediaSignature = signature; mediaList.Children.Clear();
+        var activeIds = state.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var removed in thumbnails.Keys.Where(id => !activeIds.Contains(id)).ToArray())
+        { thumbnails[removed].Bitmap.Dispose(); thumbnails.Remove(removed); }
         foreach (var media in state.Media)
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 2) };
             var selected = new CheckBox { IsChecked = media.IsSelected, VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(selected, "选择 " + media.DisplayName);
             selected.IsCheckedChanged += async (_, _) => await RunAsync(() => host.Controller.ToggleMediaSelectionAsync(media.Id));
-            var button = new Button { Content = media.DisplayName, HorizontalAlignment = HorizontalAlignment.Stretch,
+            var content = new StackPanel { Spacing = 5 };
+            var url = host.Controller.GetMediaPreviewUrl(media.Id);
+            thumbnails.TryGetValue(media.Id, out var cached);
+            if (url != cached.Url)
+            {
+                using var stream = url is null ? null : host.Surfaces.OpenRead(url);
+                var next = stream is null ? null : Bitmap.DecodeToWidth(stream, 160);
+                cached.Bitmap?.Dispose(); thumbnails.Remove(media.Id);
+                if (next is not null && url is not null) thumbnails[media.Id] = (url, next);
+            }
+            if (thumbnails.TryGetValue(media.Id, out var thumbnail))
+                content.Children.Add(new Image { Source = thumbnail.Bitmap, Height = 90, Stretch = Stretch.Uniform });
+            content.Children.Add(new TextBlock { Text = media.DisplayName, TextTrimming = TextTrimming.CharacterEllipsis });
+            var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left, Background = state.CurrentMediaId == media.Id ? Brush("#E8EDF8") : Brushes.Transparent };
+            AutomationProperties.SetName(button, media.DisplayName);
             ToolTip.SetTip(button, media.DisplayName);
             button.Click += async (_, _) => await RunAsync(() => host.Controller.SelectMediaAsync(media.Id));
             row.Children.Add(selected); row.Children.Add(At(button, 1)); mediaList.Children.Add(row);
         }
+    }
+
+    private async Task OpenRecentAsync()
+    {
+        if (!initialized) return;
+        var sessions = await host.Sessions.ListRecentAsync(20);
+        var selection = await new WorkspaceSessionsWindow(sessions, host.Controller.State.SessionId).ShowDialog<string?>(this);
+        if (selection is null || closing || closed) return;
+        if (!await host.OpenAsync(selection))
+            ShowToast(host.Controller.State.ErrorMessage ?? "无法打开工作台", true);
     }
 
     private async Task ImportAsync()
