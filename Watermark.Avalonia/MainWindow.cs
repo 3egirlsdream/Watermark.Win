@@ -40,6 +40,11 @@ public sealed class MainWindow : Window
         actions.Children.Add(Tool("plus-square", "新建", NewAsync));
         actions.Children.Add(Tool("folder-open", "打开模板", OpenAsync));
         actions.Children.Add(Tool("floppy-disk", "保存", SaveAsync));
+        actions.Children.Add(Tool("images", "图片工作台", () =>
+        {
+            new PhotoWorkspaceWindow(() => editor.Draft).Show(this);
+            return Task.CompletedTask;
+        }));
         actions.Children.Add(Tool("arrow-counter-clockwise", "撤销", () => { editor.Undo(); return Task.CompletedTask; }));
         actions.Children.Add(Tool("arrow-clockwise", "重做", () => { editor.Redo(); return Task.CompletedTask; }));
         toolbar.Children.Add(actions);

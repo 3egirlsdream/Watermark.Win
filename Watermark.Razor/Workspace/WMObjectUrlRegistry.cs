@@ -9,10 +9,19 @@ namespace Watermark.Razor.Workspace;
 /// generation-aware compare-and-swap: a late producer may revoke only its own
 /// candidate and can never replace or release a newer owner generation.
 /// </summary>
-public sealed class WMObjectUrlRegistry(
-    IJSRuntime jsRuntime,
-    IWMWorkspacePerformanceCounters metrics) : IWMObjectUrlRegistry
+public sealed class WMObjectUrlRegistry : IWMObjectUrlRegistry
 {
+    private readonly IWMObjectUrlBackend backend;
+    private readonly IWMWorkspacePerformanceCounters metrics;
+
+    public WMObjectUrlRegistry(IJSRuntime jsRuntime, IWMWorkspacePerformanceCounters metrics)
+        : this(new WMJavaScriptObjectUrlBackend(jsRuntime), metrics) { }
+
+    public WMObjectUrlRegistry(IWMObjectUrlBackend backend, IWMWorkspacePerformanceCounters metrics)
+    {
+        this.backend = backend;
+        this.metrics = metrics;
+    }
     private readonly object gate = new();
     private readonly Dictionary<string, WMObjectUrlLease> leases = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> requestedGenerations = new(StringComparer.Ordinal);
@@ -58,13 +67,10 @@ public sealed class WMObjectUrlRegistry(
         try
         {
             using (metrics.Measure(WMWorkspaceMetricStage.BlobCreate))
-            using (var streamReference = new DotNetStreamReference(content, leaveOpen: true))
             {
-                candidateUrl = await jsRuntime.InvokeAsync<string>(
-                    "watermarkObjectUrls.createFromStream",
-                    cancellationToken,
-                    streamReference,
-                    string.IsNullOrWhiteSpace(mimeType) ? "application/octet-stream" : mimeType);
+                candidateUrl = await backend.CreateAsync(content,
+                    string.IsNullOrWhiteSpace(mimeType) ? "application/octet-stream" : mimeType,
+                    cancellationToken);
             }
 
             WMObjectUrlLease? previous = null;
@@ -154,7 +160,7 @@ public sealed class WMObjectUrlRegistry(
 
     private async Task RevokeAsync(string url)
     {
-        try { await jsRuntime.InvokeVoidAsync("watermarkObjectUrls.revoke", url); }
+        try { await backend.RevokeAsync(url); }
         catch (JSDisconnectedException) { }
         catch (TaskCanceledException) { }
     }

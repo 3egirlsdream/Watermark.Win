@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
+  <Import Project="../Watermark.Workspace/Sources.props" />
 
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
@@ -6,42 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
-  <!--
-    Watermark.Razor is compiled independently of each host. Keep the imaging
-    rollout symbols here and let hosts opt in through ProjectReference
-    AdditionalProperties; host-only DefineConstants do not flow to this
-    project automatically.
-  -->
-  <PropertyGroup>
-    <WMImagingMasterEnabled Condition="'$(WMImagingMasterEnabled)' == ''">false</WMImagingMasterEnabled>
-    <WMImagingRawEnabled Condition="'$(WMImagingRawEnabled)' == ''">false</WMImagingRawEnabled>
-    <WMImagingStarTrailEnabled Condition="'$(WMImagingStarTrailEnabled)' == ''">false</WMImagingStarTrailEnabled>
-    <WMImagingMultiFrameEnabled Condition="'$(WMImagingMultiFrameEnabled)' == ''">false</WMImagingMultiFrameEnabled>
-    <WMImagingPng16Enabled Condition="'$(WMImagingPng16Enabled)' == ''">false</WMImagingPng16Enabled>
-    <WMImagingTiff16Enabled Condition="'$(WMImagingTiff16Enabled)' == ''">false</WMImagingTiff16Enabled>
-    <WMImagingAllowQaOverride Condition="'$(WMImagingAllowQaOverride)' == ''">false</WMImagingAllowQaOverride>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(WMImagingMasterEnabled)' == 'true'">
-    <DefineConstants>$(DefineConstants);WM_IMAGING_MASTER</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(WMImagingRawEnabled)' == 'true'">
-    <DefineConstants>$(DefineConstants);WM_IMAGING_RAW</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(WMImagingStarTrailEnabled)' == 'true'">
-    <DefineConstants>$(DefineConstants);WM_IMAGING_STAR_TRAIL</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(WMImagingMultiFrameEnabled)' == 'true'">
-    <DefineConstants>$(DefineConstants);WM_IMAGING_MULTI_FRAME</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(WMImagingPng16Enabled)' == 'true'">
-    <DefineConstants>$(DefineConstants);WM_IMAGING_PNG16</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(WMImagingTiff16Enabled)' == 'true'">
-    <DefineConstants>$(DefineConstants);WM_IMAGING_TIFF16</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(WMImagingAllowQaOverride)' == 'true'">
-    <DefineConstants>$(DefineConstants);WM_IMAGING_QA_OVERRIDE</DefineConstants>
-  </PropertyGroup>
+  <Import Project="../Watermark.Workspace/Imaging.props" />
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
     <DebugType>embedded</DebugType>
@@ -80,6 +46,10 @@
   <ItemGroup>
     <PackageReference Include="Masa.Blazor" Version="1.11.9" />
     <ProjectReference Include="..\Watermark.Editor\Watermark.Editor.csproj" />
+    <ProjectReference Include="../Watermark.Workspace/Watermark.Workspace.csproj">
+      <AdditionalProperties>WMImagingMasterEnabled=$(WMImagingMasterEnabled);WMImagingRawEnabled=$(WMImagingRawEnabled);WMImagingStarTrailEnabled=$(WMImagingStarTrailEnabled);WMImagingMultiFrameEnabled=$(WMImagingMultiFrameEnabled);WMImagingPng16Enabled=$(WMImagingPng16Enabled);WMImagingTiff16Enabled=$(WMImagingTiff16Enabled);WMImagingAllowQaOverride=$(WMImagingAllowQaOverride)</AdditionalProperties>
+    </ProjectReference>
+    <Compile Remove="@(WMWorkspaceSource)" />
     <ProjectReference Include="..\Watermark.Shared\Watermark.Shared.csproj" />
     <Compile Remove="Workspace\WMTemplateEditorState.cs;Workspace\WMControlTree.cs;Workspace\WMTemplateValidator.cs;Workspace\WMTemplateStore.cs;Workspace\WMTemplatePropertyChangeClassifier.cs;Components\Mac\Editor\MacCanvasSceneItem.cs" />
   </ItemGroup>

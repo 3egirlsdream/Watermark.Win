@@ -1,13 +1,16 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Controls.Documents;
 using Watermark.Razor.Components.Compatibility;
 
 namespace Watermark.Avalonia.Controls;
 
 public sealed class PhosphorIcon : Control
 {
+    private static readonly IBrush DisabledForeground = new SolidColorBrush(Color.Parse("#9AA6B5"));
     private readonly Geometry geometry;
+    static PhosphorIcon() => AffectsRender<PhosphorIcon>(TextElement.ForegroundProperty, IsEffectivelyEnabledProperty);
     public PhosphorIcon(string name)
     {
         geometry = Geometry.Parse(WmPhosphorIconPaths.Get(name));
@@ -18,6 +21,6 @@ public sealed class PhosphorIcon : Control
     public override void Render(DrawingContext context)
     {
         using (context.PushTransform(Matrix.CreateScale(Bounds.Width / 256, Bounds.Height / 256)))
-            context.DrawGeometry(Brushes.Black, null, geometry);
+            context.DrawGeometry(IsEffectivelyEnabled ? TextElement.GetForeground(this) : DisabledForeground, null, geometry);
     }
 }

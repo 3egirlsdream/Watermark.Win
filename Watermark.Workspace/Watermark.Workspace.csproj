@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <Import Project="Sources.props" />
+  <Import Project="Imaging.props" />
+  <ItemGroup>
+    <ProjectReference Include="../Watermark.Editor/Watermark.Editor.csproj" />
+    <!-- Keep one source implementation and stable namespaces while hosts migrate. -->
+    <Compile Include="@(WMWorkspaceSource)" Link="Workspace/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

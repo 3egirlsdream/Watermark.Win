@@ -21,12 +21,18 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Watermark.Editor", "Waterma
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Watermark.Avalonia", "Watermark.Avalonia\Watermark.Avalonia.csproj", "{98E06A9B-3955-4E2C-B058-F76302C2DE08}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Watermark.Workspace", "Watermark.Workspace\Watermark.Workspace.csproj", "{9E5CB05C-389D-4CED-BDD9-837DA320A320}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{9E5CB05C-389D-4CED-BDD9-837DA320A320}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9E5CB05C-389D-4CED-BDD9-837DA320A320}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9E5CB05C-389D-4CED-BDD9-837DA320A320}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9E5CB05C-389D-4CED-BDD9-837DA320A320}.Release|Any CPU.Build.0 = Release|Any CPU
 		{99D14577-7182-4ADF-B1C2-AF8EDFAD2829}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{99D14577-7182-4ADF-B1C2-AF8EDFAD2829}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{99D14577-7182-4ADF-B1C2-AF8EDFAD2829}.Release|Any CPU.ActiveCfg = Release|Any CPU

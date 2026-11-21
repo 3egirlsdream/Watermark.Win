@@ -1,0 +1,80 @@
+using Watermark.Shared.Models;
+
+namespace Watermark.Razor.Workspace;
+
+/// <summary>Native host composition of the same durable controller, preview and export services as Razor.</summary>
+public sealed class WMNativeWorkspaceHost : IAsyncDisposable
+{
+    private readonly WMProcessingScheduler scheduler = new();
+    private readonly WMWorkspaceRenderCoordinator coordinator = new();
+    private readonly WMObjectUrlRegistry resources;
+    private readonly SemaphoreSlim lifecycle = new(1, 1);
+    private readonly CancellationTokenSource lifetime = new();
+    private int disposed;
+    public WMNativeSurfaceBackend Surfaces { get; } = new();
+    public WMWorkspacePerformanceCounters Metrics { get; } = new();
+    public WMWorkspaceSessionStore Sessions { get; }
+    public WMWorkspaceController Controller { get; }
+    public IWMImagingCapabilityProvider Capabilities { get; }
+
+    public WMNativeWorkspaceHost(string root, IWMExportSink? exportSink = null,
+        IWMTemplateRenderer? templateRenderer = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        var nativeCapabilities = new WMNativeImagingCapabilities();
+        Capabilities = new WMHostImagingCapabilityProvider(nativeCapabilities);
+        var execution = new WMExecutionProfileProvider(nativeCapabilities);
+        var helper = new WatermarkHelper();
+        var renderer = templateRenderer ?? new WMTemplateRenderer(helper);
+        var highPrecisionRenderer = new WMHighPrecisionTemplateRenderer(helper);
+        var color = new WMColorGradeOperationProcessor(scheduler);
+        var templates = new WMTemplateOperationProcessor(renderer, scheduler, highPrecisionRenderer);
+        var fastJpeg = new WMFastJpegExportService(renderer, color, scheduler, Metrics);
+        var highPrecision = new WMFullResolutionRenderPipeline(templates, color, scheduler,
+            highPrecisionTemplateRenderer: highPrecisionRenderer,
+            tiff16Encoder: new WMNativeTiff16Encoder(), fastJpegExportService: fastJpeg, metrics: Metrics);
+        var export = new WMFullResolutionRenderService(fastJpeg, execution, highPrecision);
+        var importer = new WMImageImportService(new WMLocalSourceStager(copyLocalSources: true),
+            new WMMetadataExtractorReader(), Metrics,
+            new WMCompositePhotoDecoder(new WMNativePhotoDecoder(), new WMSkiaPhotoDecoder()));
+        Sessions = new WMWorkspaceSessionStore(importer, execution, root);
+        var cache = new WMArtifactCache();
+        resources = new WMObjectUrlRegistry(Surfaces, Metrics);
+        var preview = new WMWorkspacePreviewService(renderer, color, scheduler, execution, Metrics, cache);
+        Controller = new WMWorkspaceController(Sessions, coordinator, resources, preview, export,
+            exportSink ?? new WMLocalExportSink(), artifactCache: cache,
+            imagingCapabilities: Capabilities, executionProfiles: execution, imageImporter: importer,
+            derivedMediaProcessor: new WMCollageDerivedMediaProcessor(cache, execution, Metrics), performanceCounters: Metrics,
+            posterApplicationProcessor: new WMPosterApplicationProcessor(renderer, cache, execution, Metrics));
+    }
+
+    public async Task<string> CreateAsync(CancellationToken token = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
+        await lifecycle.WaitAsync(linked.Token).ConfigureAwait(false);
+        try
+        {
+            var id = await Sessions.CreateEmptyAsync(token: linked.Token).ConfigureAwait(false);
+            if (!await Controller.OpenAsync(id, linked.Token).ConfigureAwait(false))
+                throw new IOException("无法打开新建工作台会话。");
+            return id;
+        }
+        finally { lifecycle.Release(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        lifetime.Cancel();
+        await lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await Controller.CloseAsync().ConfigureAwait(false);
+            await resources.DisposeAsync().ConfigureAwait(false);
+            coordinator.Dispose();
+            scheduler.Dispose();
+        }
+        finally { lifecycle.Release(); lifetime.Dispose(); }
+    }
+}

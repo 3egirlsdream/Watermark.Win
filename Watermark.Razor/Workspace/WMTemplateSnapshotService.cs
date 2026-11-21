@@ -3,6 +3,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Watermark.Shared.Models;
+using Watermark.Editor;
 
 namespace Watermark.Razor.Workspace;
 
@@ -24,6 +25,7 @@ public sealed class WMTemplateSnapshotService
         ArgumentNullException.ThrowIfNull(source);
 
         var canvas = Global.ReadConfig(Global.CanvasSerialize(source));
+        var templateDirectory = Path.Combine(Global.AppPath.TemplatesFolder, templateId);
         var references = Global.EnumerateControls(canvas)
             .Select(control => control switch
             {
@@ -35,6 +37,13 @@ public sealed class WMTemplateSnapshotService
             })
             .Where(item => item is not null)
             .Cast<ResourceReference>()
+            .Concat(WMTemplateFontReferences.Enumerate(canvas)
+                .Where(font => !string.IsNullOrWhiteSpace(font.Read()))
+                .Where(font => Path.IsPathRooted(font.Read()!)
+                    || font.Read()!.Contains(Path.DirectorySeparatorChar)
+                    || font.Read()!.Contains(Path.AltDirectorySeparatorChar)
+                    || ResolveResourcePath(font.Read()!, templateDirectory, Global.AppPath.FontFolder) is not null)
+                .Select(font => new ResourceReference(font.Read()!, font.Write, false, true)))
             .ToArray();
         if (references.Length == 0) return Global.CanvasSerialize(canvas);
 
@@ -43,7 +52,6 @@ public sealed class WMTemplateSnapshotService
             sessionDirectory, "snapshots", "templates", Guid.NewGuid().ToString("N"));
         var resourceDirectory = Path.Combine(snapshotDirectory, "resources");
         Directory.CreateDirectory(resourceDirectory);
-        var templateDirectory = Path.Combine(Global.AppPath.TemplatesFolder, templateId);
         var copied = new Dictionary<string, string>(StringComparer.Ordinal);
 
         try
@@ -54,7 +62,8 @@ public sealed class WMTemplateSnapshotService
                 var sourcePath = ResolveResourcePath(
                     reference.Path,
                     templateDirectory,
-                    reference.AllowLogoLibrary ? Global.AppPath.LogoesFolder : null);
+                    reference.AllowFontLibrary ? Global.AppPath.FontFolder
+                        : reference.AllowLogoLibrary ? Global.AppPath.LogoesFolder : null);
                 if (sourcePath is null)
                     throw new FileNotFoundException($"模板资源不存在：{reference.Path}", reference.Path);
 
@@ -188,5 +197,6 @@ public sealed class WMTemplateSnapshotService
     private sealed record ResourceReference(
         string Path,
         Action<string> Rewrite,
-        bool AllowLogoLibrary);
+        bool AllowLogoLibrary,
+        bool AllowFontLibrary = false);
 }

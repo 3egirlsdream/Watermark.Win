@@ -29,19 +29,31 @@ public sealed class WMLocalExportSink : IWMExportSink
         string? destinationDirectory,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!File.Exists(renderedPath)) throw new FileNotFoundException("导出产物不存在。", renderedPath);
         var directory = ResolveDirectory(destination, destinationDirectory);
         Directory.CreateDirectory(directory);
-        var target = UniquePath(directory, suggestedFileName);
-        await using var source = new FileStream(
-            renderedPath, FileMode.Open, FileAccess.Read, FileShare.Read,
-            1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        await using var output = new FileStream(
-            target, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-            1024 * 1024, FileOptions.Asynchronous);
-        await source.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
-        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-        return target;
+        var temporary = Path.Combine(directory, $".wm-export-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await using (var source = new FileStream(renderedPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                1024 * 1024, FileOptions.Asynchronous))
+            {
+                await source.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+            for (var attempt = 0; attempt < 10_000; attempt++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var target = UniquePath(directory, suggestedFileName);
+                try { File.Move(temporary, target); return target; }
+                catch (IOException) when (File.Exists(target)) { }
+            }
+            throw new IOException("无法为导出文件生成唯一名称。");
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
     private static string ResolveDirectory(

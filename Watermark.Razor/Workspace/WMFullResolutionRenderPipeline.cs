@@ -114,8 +114,11 @@ public sealed class WMFastJpegExportService
             WMOperationStage.Decoding, ItemPercentage: 5));
         using var codec = SKCodec.Create(request.Plan.BaseArtifact.FilePath)
             ?? throw new InvalidOperationException("无法读取导出源图。");
-        using var decoded = SKBitmap.Decode(codec)
-            ?? throw new InvalidOperationException("无法解码导出源图。");
+        SKBitmap decoded;
+        using (metrics.Measure(WMWorkspaceMetricStage.Decode))
+            decoded = SKBitmap.Decode(codec)
+                ?? throw new InvalidOperationException("无法解码导出源图。");
+        using var decodedOwner = decoded;
         var oriented = WatermarkHelper.AutoOrient(codec, decoded);
         using var orientedOwner = ReferenceEquals(oriented, decoded) ? null : oriented;
         using var srgb = WMImageBitmap.NormalizeToSrgb(oriented);
@@ -126,6 +129,7 @@ public sealed class WMFastJpegExportService
         var firstReplayIndex = 0;
         if (firstCrop is not null)
         {
+            using var replay = metrics.Measure(WMWorkspaceMetricStage.Replay);
             var cropSettings = (WMCropSettings)WMFullResolutionRenderPipeline.DeserializeSettings(firstCrop);
             var nativePlan = WMCropPlanner.CreatePlan(cropSettings, srgb.Width, srgb.Height);
             var cropTarget = GetTargetSize(nativePlan.OutputWidth, nativePlan.OutputHeight, request.Resolution);
@@ -136,7 +140,12 @@ public sealed class WMFastJpegExportService
         else
         {
             var target = GetTargetSize(srgb.Width, srgb.Height, request.Resolution);
-            current = ResizeIfNeeded(srgb, target.Width, target.Height);
+            if (target.Width != srgb.Width || target.Height != srgb.Height)
+            {
+                using (metrics.Measure(WMWorkspaceMetricStage.Scale))
+                    current = ResizeIfNeeded(srgb, target.Width, target.Height);
+            }
+            else current = ResizeIfNeeded(srgb, target.Width, target.Height);
         }
         try
         {
@@ -145,6 +154,7 @@ public sealed class WMFastJpegExportService
                 cancellationToken.ThrowIfCancellationRequested();
                 parallelOptions.CancellationToken.ThrowIfCancellationRequested();
                 var operation = request.Plan.Steps[index].Operation;
+                using var replay = metrics.Measure(WMWorkspaceMetricStage.Replay);
                 progress?.Report(new WMOperationProgress(index, request.Plan.Steps.Count + 1,
                     $"正在重放编辑 {index + 1}/{request.Plan.Steps.Count}",
                     WMOperationStage.Processing, ItemPercentage: 15 + 65d * index / Math.Max(1, request.Plan.Steps.Count)));
@@ -182,6 +192,7 @@ public sealed class WMFastJpegExportService
             var finalTarget = GetTargetSize(current.Width, current.Height, request.Resolution);
             if (finalTarget.Width != current.Width || finalTarget.Height != current.Height)
             {
+                using var resizing = metrics.Measure(WMWorkspaceMetricStage.Scale);
                 var resized = ResizeIfNeeded(current, finalTarget.Width, finalTarget.Height);
                 current.Dispose();
                 current = resized;
@@ -191,8 +202,11 @@ public sealed class WMFastJpegExportService
             progress?.Report(new WMOperationProgress(request.Plan.Steps.Count, request.Plan.Steps.Count + 1,
                 "正在编码 JPEG…", WMOperationStage.Encoding, ItemPercentage: 90));
             using var image = SKImage.FromBitmap(current);
-            using var data = image.Encode(SKEncodedImageFormat.Jpeg, request.Quality)
-                ?? throw new InvalidOperationException("无法编码 JPEG 导出结果。");
+            SKData encoded;
+            using (metrics.Measure(WMWorkspaceMetricStage.Encode))
+                encoded = image.Encode(SKEncodedImageFormat.Jpeg, request.Quality)
+                    ?? throw new InvalidOperationException("无法编码 JPEG 导出结果。");
+            using var data = encoded;
             var jpeg = JpegMetadataHelper.PreserveExif(
                 data.ToArray(), request.SourceMetadataPath, current.Width, current.Height);
             return JpegMetadataHelper.AddSrgbIccProfile(jpeg);
