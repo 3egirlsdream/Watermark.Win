@@ -1,0 +1,264 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class NativeAppliedTemplateTests : IDisposable
+{
+    private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-applied-tests", Guid.NewGuid().ToString("N"));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PreviewAndCommit_ReuseTheSamePixelsAndRenderingStages(bool resource)
+    {
+        await using var host = await HostAsync();
+        var template = Template();
+        if (resource) template.Children.Add(new WMLogo { ID = "LOGO", Path = Photo("logo.png", SKColors.LimeGreen),
+            Style = new WMStyle { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(60), Top = WMStyleLength.Percent(30),
+                Width = WMStyleLength.Percent(20), Height = WMStyleLength.Percent(20) } });
+        await host.Controller.PreviewTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Current);
+        Assert.NotNull(host.Controller.State.TemplateLayout);
+        await using var session = new WMNativeAppliedTemplateSession(host.Controller);
+        Assert.True(session.Present(host.Controller.State));
+        var editor = session.Editor!;
+        var history = host.Controller.State.History.Count;
+        var before = host.Metrics.Snapshot();
+        editor.Select("LINE");
+        await session.WaitForPreviewAsync();
+        AssertStages(before, host.Metrics.Snapshot(), 0);
+        editor.BeginTransaction("修改线条颜色");
+        for (var i = 0; i < 40; i++)
+            editor.Mutate("修改线条颜色", () => ((WMLine)editor.Draft.Children[0]).Thickness = 2 + i);
+        editor.CommitTransaction();
+        // An unrelated UI refresh during the debounce must preserve the edited draft and undo state.
+        Assert.True(session.Present(host.Controller.State)); Assert.Same(editor, session.Editor);
+        await session.WaitForPreviewAsync();
+        Assert.Equal(history, host.Controller.State.History.Count);
+        AssertStages(before, host.Metrics.Snapshot(), 1);
+        var previewUrl = host.Controller.State.PreviewUrl!;
+        var bytes = ReadPreview(host);
+        var rendered = host.Metrics.Snapshot();
+        await session.CommitAsync();
+        Assert.False(host.Controller.State.HasTransientEdits);
+        Assert.Equal(history + 1, host.Controller.State.History.Count);
+        Assert.Equal(bytes, ReadPreview(host));
+        Assert.Equal(previewUrl, host.Controller.State.PreviewUrl);
+        AssertStages(rendered, host.Metrics.Snapshot(), 0);
+        Assert.Equal(rendered.Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate), host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate));
+        await host.Controller.UndoAsync(); Assert.Null(host.Controller.State.TemplateId);
+        await host.Controller.RedoAsync(); Assert.Equal(bytes, ReadPreview(host));
+        AssertStages(rendered, host.Metrics.Snapshot(), 0);
+    }
+
+    [Fact]
+    public async Task LocalAssetChanges_InvalidatePreviewButDurableSnapshotKeepsItsOwnPixels()
+    {
+        await using var host = await HostAsync(); var template = Template();
+        var path = Photo("logo.png", SKColors.LimeGreen);
+        template.Children.Add(new WMLogo { Path = path, ID = "LOGO", Style = new WMStyle { Position = WMPosition.Absolute,
+            Width = WMStyleLength.Percent(20), Height = WMStyleLength.Percent(20) } });
+        var edit = new WMWorkspaceTemplateEdit(template.ID, Global.CanvasSerialize(template));
+        await host.Controller.PreviewTemplateAsync(edit, WMApplyScope.Current);
+        var before = ReadPreview(host); var metrics = host.Metrics.Snapshot();
+        Photo("logo.png", SKColors.RoyalBlue);
+        await host.Controller.PreviewTemplateAsync(edit, WMApplyScope.Current);
+        Assert.NotEqual(before, ReadPreview(host)); AssertStages(metrics, host.Metrics.Snapshot(), 1);
+        await host.Controller.CommitTemplateAsync(edit, WMApplyScope.Current);
+        var committed = ReadPreview(host); File.Delete(path);
+        await host.Controller.UndoAsync(); await host.Controller.RedoAsync();
+        Assert.Equal(committed, ReadPreview(host));
+        Assert.True(await host.OpenAsync(host.Controller.State.SessionId!)); Assert.Equal(committed, ReadPreview(host));
+    }
+
+    [Fact]
+    public async Task CancelPendingEdit_DoesNotCommitOrRepublishAfterDiscardOrClose()
+    {
+        await using var host = await HostAsync(); var template = Template();
+        await host.Controller.PreviewTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Current);
+        var history = host.Controller.State.History.Count;
+        await using var session = new WMNativeAppliedTemplateSession(host.Controller);
+        Assert.True(session.Present(host.Controller.State));
+        var editor = session.Editor!;
+        var before = host.Metrics.Snapshot();
+        editor.Mutate("移动", () => editor.Draft.Children[0].Style.Transform.OffsetXPercent = 10);
+        await session.DiscardAsync(); await session.WaitForPreviewAsync();
+        Assert.False(host.Controller.State.HasTransientEdits);
+        Assert.Null(host.Controller.State.TemplateId);
+        Assert.False(session.Present(host.Controller.State)); Assert.Null(session.Editor);
+        editor.Mutate("已分离编辑器", () => editor.Draft.BackgroundColor = "#000000FF");
+        await session.WaitForPreviewAsync();
+        Assert.Equal(history, host.Controller.State.History.Count);
+        AssertStages(before, host.Metrics.Snapshot(), 0);
+    }
+
+    [Theory]
+    [InlineData(WMApplyScope.Current, 1)]
+    [InlineData(WMApplyScope.Selected, 2)]
+    public async Task CommitCurrentOrSelected_RestoresScopeHistoryAndImmutableDraft(WMApplyScope scope, int applied)
+    {
+        await using var host = await HostAsync();
+        await host.Controller.ImportMediaAsync([Source(Photo("second.png", SKColors.CornflowerBlue))]);
+        var template = Template(); host.Controller.SetApplyScope(scope);
+        await host.Controller.PreviewTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), scope);
+        await using var session = new WMNativeAppliedTemplateSession(host.Controller);
+        Assert.True(session.Present(host.Controller.State)); var editor = session.Editor!;
+        editor.Mutate("颜色", () => ((WMLine)editor.Draft.Children[0]).Color = "#FF0000FF");
+        await session.CommitAsync();
+        var persisted = await host.Sessions.OpenAsync(host.Controller.State.SessionId!);
+        Assert.Equal(applied, persisted.Session!.TemplateIdsByMediaId.Values.Count(id => id == template.ID));
+        editor.Mutate("已提交后修改", () => ((WMLine)editor.Draft.Children[0]).Color = "#0000FFFF");
+        // The view detaches on the commit state, before opening another document.
+        Assert.False(session.Present(host.Controller.State));
+        await session.WaitForPreviewAsync();
+        await host.Controller.UndoAsync(); Assert.Null(host.Controller.State.TemplateId);
+        await host.Controller.RedoAsync();
+        Assert.Equal("#FF0000FF", ((WMLine)Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!).Children[0]).Color);
+    }
+
+    [AvaloniaFact]
+    public async Task WorkspaceCanvas_DragsCanonicalLayoutWithoutOwningOrDecodingThePreview()
+    {
+        await using var host = await HostAsync(); var template = Template();
+        await host.Controller.PreviewTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Current);
+        await using var session = new WMNativeAppliedTemplateSession(host.Controller);
+        session.Present(host.Controller.State);
+        var layout = host.Controller.State.TemplateLayout!;
+        using var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!);
+        using var bitmap = new Bitmap(stream!);
+        using var surface = new TemplateCanvas { Editor = session.Editor };
+        surface.PresentPreview(bitmap, layout, host.Controller.State.PreviewVersion);
+        var window = new Window { Width = 800, Height = 600, Content = surface }; window.Show();
+        try
+        {
+            var bounds = Assert.Single(layout.Bounds);
+            var scale = Math.Min((surface.Bounds.Width - 80) / layout.CanvasWidth, (surface.Bounds.Height - 80) / layout.CanvasHeight);
+            var start = new Point((surface.Bounds.Width - layout.CanvasWidth * scale) / 2 + (bounds.X + bounds.Width / 2) * scale,
+                (surface.Bounds.Height - layout.CanvasHeight * scale) / 2 + (bounds.Y + bounds.Height / 2) * scale);
+            var before = host.Metrics.Snapshot(); var count = session.Editor!.HistoryCount;
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(start + new Vector(30, 20)); window.MouseMove(start + new Vector(60, 40));
+            window.MouseUp(start + new Vector(60, 40), MouseButton.Left);
+            Assert.Equal(count + 1, session.Editor.HistoryCount);
+            Assert.False(session.Editor.IsTransactionActive);
+            Assert.NotEqual(0, session.Editor.Draft.Children[0].Style.Transform.OffsetXPercent);
+            await session.WaitForPreviewAsync();
+            AssertStages(before, host.Metrics.Snapshot(), 1);
+            surface.ClearPreview();
+            using var preserved = new MemoryStream(); bitmap.Save(preserved); Assert.True(bitmap.PixelSize.Width > 0);
+            Assert.True(session.Editor.Undo());
+            Assert.Equal(0, session.Editor.Draft.Children[0].Style.Transform.OffsetXPercent);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task AssignmentDialog_ReordersByDragAndReplacesWithoutDoubleDisposingPickedSources()
+    {
+        var first = new CountedSource("first.png"); var second = new CountedSource("second.png"); var replacement = new CountedSource("replacement.png");
+        var extra = new CountedSource("extra.png");
+        await using var selection = new WMNativePhotoSelection([first, second]);
+        var window = new PosterPhotoAssignmentWindow(selection, 3, () => Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([replacement, extra]));
+        window.Show();
+        try
+        {
+            var grips = window.GetVisualDescendants().OfType<Border>().Where(item => global::Avalonia.Automation.AutomationProperties.GetName(item)?.StartsWith("拖动照片槽") == true).ToArray();
+            var from = grips[0].TranslatePoint(new Point(10, 20), window)!.Value;
+            var to = grips[1].TranslatePoint(new Point(10, 20), window)!.Value;
+            window.MouseDown(from, MouseButton.Left); window.MouseMove(to); window.MouseUp(to, MouseButton.Left);
+            Assert.Equal("second.png", selection.Sources[0].DisplayName);
+            var replace = window.GetVisualDescendants().OfType<Button>().First(item => item.Content as string == "替换");
+            replace.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("replacement.png", selection.Sources[0].DisplayName); Assert.Equal(1, second.Disposes); Assert.Equal(1, extra.Disposes);
+            // The controller releases these leases after import; the parent still disposes on failure/cancel.
+            foreach (var source in selection.Sources) await source.DisposeAsync();
+            await selection.DisposeAsync();
+            Assert.Equal(1, first.Disposes); Assert.Equal(1, replacement.Disposes); Assert.Equal(1, second.Disposes);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Workbench_OpensInteractiveTemplateAndAppliesFullDesignerWithoutWritingTheLibrary()
+    {
+        var template = Template();
+        var window = new PhotoWorkspaceWindow(() => template, Path.Combine(root, "workbench")); window.Show();
+        var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(window)!;
+        static Button Command(Window owner, string label) => Assert.Single(owner.GetVisualDescendants().OfType<Button>(), item =>
+            global::Avalonia.Automation.AutomationProperties.GetName(item) == label || item.Content is StackPanel stack && stack.Children.OfType<TextBlock>().Any(text => text.Text == label));
+        static void Click(Button button) => button.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            await UntilAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(window) is true);
+            await host.Controller.ImportMediaAsync([Source(Photo("workbench.png", SKColors.Coral))]);
+            Click(Command(window, "应用编辑器当前模板"));
+            await UntilAsync(() => host.Controller.State.HasTransientEdits && window.GetVisualDescendants().OfType<TemplateCanvas>().Any(canvas => canvas.IsVisible && canvas.CurrentFrame is not null));
+            var history = host.Controller.State.History.Count;
+            Click(Command(window, "完整编辑"));
+            var designer = Assert.Single(window.OwnedWindows.OfType<MainWindow>());
+            Click(Command(designer, "线条"));
+            Click(Command(designer, "应用到工作台"));
+            await UntilAsync(() => !designer.IsVisible);
+            Assert.False(host.Controller.State.HasTransientEdits); Assert.Equal(history + 1, host.Controller.State.History.Count);
+            Assert.Equal(2, Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!).Children.Count);
+            Assert.Single(template.Children);
+            var libraryRoot = Path.Combine(root, "workbench", "native-resources", "Templates");
+            Assert.Empty(Directory.Exists(libraryRoot) ? Directory.GetFiles(libraryRoot, "config.json", SearchOption.AllDirectories) : []);
+        }
+        finally { window.Close(); await UntilAsync(() => !window.IsVisible); }
+    }
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10);
+        Assert.True(condition());
+    }
+    private async Task<WMNativeWorkspaceHost> HostAsync()
+    {
+        Directory.CreateDirectory(root); var photo = Photo("source.png", SKColors.Coral);
+        var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions")); await host.CreateAsync();
+        await host.Controller.ImportMediaAsync([Source(photo)]); return host;
+    }
+    private string Photo(string name, SKColor color)
+    {
+        Directory.CreateDirectory(root); var path = Path.Combine(root, name);
+        using var bitmap = new SKBitmap(480, 320); bitmap.Erase(color);
+        using var image = SKImage.FromBitmap(bitmap); using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        File.WriteAllBytes(path, encoded.ToArray()); return path;
+    }
+    private static IWMPhotoImportSource Source(string path) => new WMPhotoImportSource(Path.GetFileName(path), _ => Task.FromResult<Stream>(File.OpenRead(path)));
+    private static byte[] ReadPreview(WMNativeWorkspaceHost host)
+    { using var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!); using var buffer = new MemoryStream(); stream!.CopyTo(buffer); return buffer.ToArray(); }
+    private static void AssertStages(WMWorkspaceMetricSnapshot before, WMWorkspaceMetricSnapshot after, int delta)
+    {
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(delta, after.Calls.GetValueOrDefault(stage) - before.Calls.GetValueOrDefault(stage));
+    }
+    private static WMCanvas Template()
+    {
+        var canvas = new WMCanvas { Name = "原生应用编辑", LayoutSchemaVersion = 2,
+            CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.FollowPrimary }, ImageProperties = new WMImage { Show = true } };
+        WMPosterAssetSlots.EnsurePrimary(canvas);
+        canvas.Children.Add(new WMLine { ID = "LINE", Thickness = 2, Color = "#000000FF",
+            Style = new WMStyle { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(10), Top = WMStyleLength.Percent(20), Width = WMStyleLength.Percent(40) } });
+        return canvas;
+    }
+    private sealed class CountedSource(string name) : IWMPhotoImportSource
+    {
+        public int Disposes; public string DisplayName => name; public string? MimeType => "image/png";
+        public ValueTask<Stream> OpenReadAsync(CancellationToken token) => ValueTask.FromResult<Stream>(new MemoryStream());
+        public ValueTask DisposeAsync() { Disposes++; return ValueTask.CompletedTask; }
+    }
+    public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
+}

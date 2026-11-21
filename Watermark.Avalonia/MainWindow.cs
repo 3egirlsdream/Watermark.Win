@@ -30,10 +30,13 @@ public sealed class MainWindow : Window
     private bool ownerCloseApproved;
     private readonly TaskCompletionSource closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly string? defaultTemplatesRoot;
+    private readonly Func<WMCanvas, Task>? applyInstance;
     public event Action<string>? TemplateSaved;
 
-    public MainWindow(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null)
+    public MainWindow(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null,
+        Func<WMCanvas, Task>? applyInstance = null)
     {
+        this.applyInstance = applyInstance;
         this.defaultTemplatesRoot = defaultTemplatesRoot;
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         templateDirectory = configPath is null ? null : Path.GetDirectoryName(configPath);
@@ -42,9 +45,12 @@ public sealed class MainWindow : Window
         var root = new Grid { RowDefinitions = new RowDefinitions("44,*,30") };
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.White };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(10, 6) };
-        actions.Children.Add(Tool("plus-square", "新建", NewAsync));
-        actions.Children.Add(Tool("folder-open", "打开模板", OpenAsync));
-        actions.Children.Add(Tool("floppy-disk", "保存", SaveAsync));
+        if (applyInstance is null)
+        {
+            actions.Children.Add(Tool("plus-square", "新建", NewAsync));
+            actions.Children.Add(Tool("folder-open", "打开模板", OpenAsync));
+        }
+        actions.Children.Add(Tool("floppy-disk", applyInstance is null ? "保存" : "应用到工作台", SaveAsync));
         actions.Children.Add(Tool("images", "图片工作台", () =>
         {
             if (Owner is PhotoWorkspaceWindow workspace) workspace.Activate();
@@ -294,6 +300,11 @@ public sealed class MainWindow : Window
 
     private async Task SaveAsync()
     {
+        if (applyInstance is not null)
+        {
+            await applyInstance(editor.Draft); editor.MarkSaved();
+            await RequestCloseAsync(); return;
+        }
         string root;
         if (templateDirectory is null && defaultTemplatesRoot is not null) root = defaultTemplatesRoot;
         else if (templateDirectory is null)

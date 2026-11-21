@@ -122,7 +122,7 @@ public sealed class WMRenderExecutor(
 /// </summary>
 public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
 {
-    public Task<WMCompiledRenderPlan> CompileAsync(
+    public async Task<WMCompiledRenderPlan> CompileAsync(
         WMWorkspaceSession session,
         string mediaId,
         WMRenderTarget target,
@@ -174,8 +174,8 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
             }
         }
 
-        var fingerprint = CreateGraphFingerprint(artifact, steps);
-        return Task.FromResult(new WMCompiledRenderPlan(
+        var fingerprint = await CreateGraphFingerprintAsync(artifact, steps, token).ConfigureAwait(false);
+        return new WMCompiledRenderPlan(
             artifact,
             steps,
             fingerprint,
@@ -186,7 +186,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
                     ? null
                     : Math.Clamp(target.MaximumLongEdge.Value, 320, 16384),
                 Quality = Math.Clamp(target.Quality, 60, 100)
-            }));
+            });
     }
 
     private static WMImageOperation CreateOperation<TSettings>(
@@ -208,15 +208,24 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
         };
     }
 
-    private static string CreateGraphFingerprint(
+    private static async Task<string> CreateGraphFingerprintAsync(
         WMImageArtifact artifact,
-        IReadOnlyList<WMRenderPlanStep> steps)
+        IReadOnlyList<WMRenderPlanStep> steps, CancellationToken token)
     {
-        var builder = new StringBuilder("wm-render-graph-v1|")
+        var builder = new StringBuilder("wm-render-graph-v2|")
             .Append(artifact.SourceFingerprint?.StableId ?? artifact.ContentHash ?? artifact.Id)
             .Append('|').Append(WMColorPipelineVersion.Current);
         foreach (var step in steps)
-            builder.Append('|').Append((int)step.Operation.Kind).Append(':').Append(step.Operation.ParametersJson);
+        {
+            var parameters = step.Operation.ParametersJson;
+            if (step.Operation.Kind == WMImageOperationKind.Template)
+            {
+                var settings = (WMTemplateOperationSettings)WMFullResolutionRenderPipeline.DeserializeSettings(
+                    step.Operation, null);
+                parameters = await WMTemplateSnapshotService.ResourceFingerprintJsonAsync(settings.Canvas, token).ConfigureAwait(false);
+            }
+            builder.Append('|').Append((int)step.Operation.Kind).Append(':').Append(parameters);
+        }
         if (steps.Any(step => step.Operation.Kind == WMImageOperationKind.Template))
         {
             builder.Append("|exif");

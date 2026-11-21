@@ -53,6 +53,7 @@ public sealed class WMWorkspaceController
     private WMWorkspaceTemplateEdit? draftTemplateEdit;
     private WMWorkspaceMode? cropReturnMode;
     private WMObjectUrlLease? previewLease;
+    private string? previewLeaseFingerprint;
     private WMObjectUrlLease? retiredPreviewLease;
     private WMObjectUrlLease? originalLease;
     private WMObjectUrlLease? colorReferenceLease;
@@ -325,7 +326,7 @@ public sealed class WMWorkspaceController
             cropReturnMode = opened.Mode == WMWorkspaceMode.Crop
                 ? WMWorkspaceMode.Template
                 : null;
-            previewLease = null;
+            previewLease = null; previewLeaseFingerprint = null;
             retiredPreviewLease = null;
             originalLease = null;
             colorBaseLease = null;
@@ -1023,7 +1024,9 @@ public sealed class WMWorkspaceController
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(edit);
+        cancellationToken.ThrowIfCancellationRequested();
         edit = await ResolveTemplatePreviewEditAsync(edit, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         WMWorkspaceSession previewSession;
         long currentEpoch;
         long intent;
@@ -2177,6 +2180,7 @@ public sealed class WMWorkspaceController
                     expiredPreview = retiredPreviewLease;
                     retiredPreviewLease = previewLease;
                     previewLease = lease;
+                    previewLeaseFingerprint = null;
                     compareLease = originalLease;
                     originalLease = null;
                     var projected = state with
@@ -3440,16 +3444,23 @@ public sealed class WMWorkspaceController
                 ResolveSessionDirectory(media.Artifact),
                 fingerprint);
 
-            await using var content = new FileStream(
-                preview.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            var blobVersion = Interlocked.Increment(ref nextBlobVersion);
-            var lease = await objectUrls.PublishAsync(
-                PreviewOwnerFor(blobVersion), blobVersion, content, preview.MimeType, token).ConfigureAwait(false);
+            WMObjectUrlLease? lease;
+            lock (gate) lease = IsCurrentLocked(currentEpoch, intent, version) && previewLeaseFingerprint == fingerprint
+                ? previewLease : null;
+            var reusedLease = lease is not null;
+            if (lease is null)
+            {
+                await using var content = new FileStream(
+                    preview.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var blobVersion = Interlocked.Increment(ref nextBlobVersion);
+                lease = await objectUrls.PublishAsync(
+                    PreviewOwnerFor(blobVersion), blobVersion, content, preview.MimeType, token).ConfigureAwait(false);
+            }
             if (lease is null) return;
             if (!IsCurrent(currentEpoch, intent, version))
             {
-                await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
+                if (!reusedLease) await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
                 return;
             }
 
@@ -3467,9 +3478,9 @@ public sealed class WMWorkspaceController
                 }
                 else
                 {
-                    expiredPreviewLease = retiredPreviewLease;
-                    retiredPreviewLease = previewLease;
-                    previewLease = lease;
+                    expiredPreviewLease = reusedLease ? null : retiredPreviewLease;
+                    if (!reusedLease) { retiredPreviewLease = previewLease; previewLease = lease; }
+                    previewLeaseFingerprint = fingerprint;
                     compareLease = originalLease;
                     originalLease = null;
                     replacedArtifactLease = previewArtifactLease;
@@ -3516,7 +3527,7 @@ public sealed class WMWorkspaceController
             }
             if (next is null)
             {
-                await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
+                if (!reusedLease) await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
                 return;
             }
             replacedArtifactLease?.Dispose();
@@ -3746,7 +3757,7 @@ public sealed class WMWorkspaceController
             colorReference = colorReferenceLease;
             colorBase = colorBaseLease;
             mediaPreviews = mediaPreviewLeases.Values.ToArray();
-            previewLease = null;
+            previewLease = null; previewLeaseFingerprint = null;
             retiredPreviewLease = null;
             originalLease = null;
             colorReferenceLease = null;

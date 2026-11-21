@@ -17,7 +17,7 @@ public sealed class WMCollageDerivedMediaProcessor(
     IWMExecutionProfileProvider executionProfiles,
     IWMWorkspacePerformanceCounters metrics) : IWMDerivedMediaProcessor
 {
-    private const int PipelineVersion = 1;
+    private const int PipelineVersion = 2;
 
     public async Task<WMDerivedMediaOutput> ExecuteAsync(
         WMDerivedMediaRequest request,
@@ -63,7 +63,7 @@ public sealed class WMCollageDerivedMediaProcessor(
                 for (var index = 0; index < inputs.Count; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    using var decoded = DecodeOriented(inputs[index].FilePath);
+                    using var decoded = DecodeOriented(inputs[index], cancellationToken);
                     var destination = settings.Direction == WMCollageDirection.Horizontal
                         ? new SKRect(offset, 0, offset + decoded.Width, decoded.Height)
                         : new SKRect(0, offset, decoded.Width, offset + decoded.Height);
@@ -129,8 +129,15 @@ public sealed class WMCollageDerivedMediaProcessor(
         var result = new List<(int Width, int Height)>(inputs.Count);
         foreach (var input in inputs)
         {
-            using var codec = SKCodec.Create(input.FilePath)
-                              ?? throw new InvalidDataException($"无法读取素材：{Path.GetFileName(input.FilePath)}");
+            var path = InputPath(input);
+            if (IsLinear(path))
+            {
+                using var linear = new WM16FileReader(path);
+                result.Add(linear.Orientation is >= 5 and <= 8 ? (linear.Height, linear.Width) : (linear.Width, linear.Height));
+                continue;
+            }
+            using var codec = SKCodec.Create(path)
+                              ?? throw new InvalidDataException($"无法读取素材：{Path.GetFileName(path)}");
             var swap = codec.EncodedOrigin is SKEncodedOrigin.LeftTop
                 or SKEncodedOrigin.RightTop
                 or SKEncodedOrigin.RightBottom
@@ -140,20 +147,34 @@ public sealed class WMCollageDerivedMediaProcessor(
         return result;
     }
 
-    private SKBitmap DecodeOriented(string path)
+    private SKBitmap DecodeOriented(WMImageArtifact input, CancellationToken token)
     {
         using (metrics.Measure(WMWorkspaceMetricStage.Decode))
-        using (var codec = SKCodec.Create(path)
-                           ?? throw new InvalidDataException($"无法读取素材：{Path.GetFileName(path)}"))
         {
-            var bitmap = SKBitmap.Decode(codec)
-                         ?? throw new InvalidDataException($"无法解码素材：{Path.GetFileName(path)}");
-            if (codec.EncodedOrigin == SKEncodedOrigin.TopLeft) return bitmap;
-            var oriented = ApplyOrientation(bitmap, codec.EncodedOrigin);
-            bitmap.Dispose();
-            return oriented;
+            var path = InputPath(input);
+            if (IsLinear(path))
+            {
+                // RAW and stack masters have already been decoded and oriented by the shared
+                // importer. Read that full-resolution master rather than decoding the RAW again.
+                using var linear = new WM16FileReader(path);
+                var bitmap = WMHighPrecisionImage.ToSrgbBitmap(linear, dither: true, token);
+                if (linear.Orientation == 1) return bitmap;
+                try { return ApplyOrientation(bitmap, (SKEncodedOrigin)linear.Orientation); }
+                finally { bitmap.Dispose(); }
+            }
+            using var codec = SKCodec.Create(path)
+                              ?? throw new InvalidDataException($"无法读取素材：{Path.GetFileName(path)}");
+            var decoded = SKBitmap.Decode(codec)
+                          ?? throw new InvalidDataException($"无法解码素材：{Path.GetFileName(path)}");
+            if (codec.EncodedOrigin == SKEncodedOrigin.TopLeft) return decoded;
+            try { return ApplyOrientation(decoded, codec.EncodedOrigin); }
+            finally { decoded.Dispose(); }
         }
     }
+
+    private static string InputPath(WMImageArtifact input) => input.HighPrecision is { FilePath.Length: > 0 } master && File.Exists(master.FilePath)
+        ? master.FilePath : input.FilePath;
+    private static bool IsLinear(string path) => string.Equals(Path.GetExtension(path), ".wm16", StringComparison.OrdinalIgnoreCase);
 
     private static SKBitmap ApplyOrientation(SKBitmap source, SKEncodedOrigin origin)
     {
@@ -209,7 +230,7 @@ public sealed class WMCollageDerivedMediaProcessor(
         var builder = new StringBuilder($"wm-collage-v{PipelineVersion}|{settings.Direction}|{settings.GapPixels}|{settings.BackgroundColor}");
         foreach (var input in inputs)
         {
-            var info = new FileInfo(input.FilePath);
+            var info = new FileInfo(InputPath(input));
             builder.Append('|')
                 .Append(input.ContentHash ?? input.SourceFingerprint?.StableId ?? input.Id)
                 .Append(':').Append(info.Exists ? info.Length : 0)

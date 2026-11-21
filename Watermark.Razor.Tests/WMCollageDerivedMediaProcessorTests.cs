@@ -10,6 +10,36 @@ public sealed class WMCollageDerivedMediaProcessorTests : IDisposable
     private readonly string root = Path.Combine(
         Path.GetTempPath(), "watermark-collage-tests", Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData(1, 4, 3)]
+    [InlineData(6, 3, 4)]
+    public async Task RawMaster_UsesFullResolutionLinearTilesOnceAndPreservesOrientation(int orientation, int width, int height)
+    {
+        Directory.CreateDirectory(root);
+        var raw = Path.Combine(root, "camera.dng"); await File.WriteAllBytesAsync(raw, [0, 1, 2]);
+        var master = Path.Combine(root, "camera.wm16");
+        using (var writer = new WM16FileWriter(master, 4, 3, 4, 128, orientation: orientation))
+        {
+            var samples = new ushort[4 * 3 * 4];
+            for (var index = 0; index < samples.Length; index += 4)
+            { samples[index] = ushort.MaxValue; samples[index + 3] = ushort.MaxValue; }
+            writer.WriteTile(new WMLinearTile(0, 3, 4, 4, samples)); writer.Complete();
+        }
+        var blue = CreateImage("blue.png", 2, 2, SKColors.Blue);
+        var metrics = new WMWorkspacePerformanceCounters(); var processor = CreateProcessor(metrics);
+        var inputs = new[] { Artifact("raw", raw) with { HighPrecision = new WMHighPrecisionArtifact { FilePath = master, Width = 4, Height = 3, Channels = 4 } }, Artifact("blue", blue) };
+        var request = Request(WMCollageDirection.Horizontal);
+        var result = await processor.ExecuteAsync(request, inputs, root);
+        using var bitmap = SKBitmap.Decode(result.Artifact.FilePath);
+        Assert.Equal(width + 2, bitmap.Width); Assert.Equal(height, bitmap.Height);
+        Assert.InRange(bitmap.GetPixel(1, 1).Red, 254, 255);
+        Assert.Equal(SKColors.Blue, bitmap.GetPixel(width + 1, 1)); Assert.Equal(SKColors.White, bitmap.GetPixel(width + 1, height - 1));
+        Assert.Equal(2, metrics.Snapshot().Calls[WMWorkspaceMetricStage.Decode]); Assert.Equal(1, metrics.Snapshot().Calls[WMWorkspaceMetricStage.Encode]);
+        var snapshot = metrics.Snapshot();
+        Assert.Equal(result.Artifact.FilePath, (await processor.ExecuteAsync(request, inputs, root)).Artifact.FilePath);
+        Assert.Equal(snapshot.Calls, metrics.Snapshot().Calls); Assert.Equal(new byte[] { 0, 1, 2 }, await File.ReadAllBytesAsync(raw));
+    }
+
     [Fact]
     public async Task HorizontalCollage_DecodesEachSourceOnceAndEncodesOnce()
     {

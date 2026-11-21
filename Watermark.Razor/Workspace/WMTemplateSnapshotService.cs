@@ -26,25 +26,7 @@ public sealed class WMTemplateSnapshotService
 
         var canvas = Global.ReadConfig(Global.CanvasSerialize(source));
         var templateDirectory = Path.Combine(Global.AppPath.TemplatesFolder, templateId);
-        var references = Global.EnumerateControls(canvas)
-            .Select(control => control switch
-            {
-                WMLogo logo when !string.IsNullOrWhiteSpace(logo.Path) =>
-                    new ResourceReference(logo.Path, value => logo.Path = value, true),
-                WMContainer container when !string.IsNullOrWhiteSpace(container.Path) =>
-                    new ResourceReference(container.Path, value => container.Path = value, false),
-                _ => null
-            })
-            .Where(item => item is not null)
-            .Cast<ResourceReference>()
-            .Concat(WMTemplateFontReferences.Enumerate(canvas)
-                .Where(font => !string.IsNullOrWhiteSpace(font.Read()))
-                .Where(font => Path.IsPathRooted(font.Read()!)
-                    || font.Read()!.Contains(Path.DirectorySeparatorChar)
-                    || font.Read()!.Contains(Path.AltDirectorySeparatorChar)
-                    || ResolveResourcePath(font.Read()!, templateDirectory, Global.AppPath.FontFolder) is not null)
-                .Select(font => new ResourceReference(font.Read()!, font.Write, false, true)))
-            .ToArray();
+        var references = EnumerateReferences(canvas, templateDirectory);
         if (references.Length == 0) return Global.CanvasSerialize(canvas);
 
         var sessionDirectory = ResolveSessionDirectory(session);
@@ -59,11 +41,7 @@ public sealed class WMTemplateSnapshotService
             foreach (var reference in references)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var sourcePath = ResolveResourcePath(
-                    reference.Path,
-                    templateDirectory,
-                    reference.AllowFontLibrary ? Global.AppPath.FontFolder
-                        : reference.AllowLogoLibrary ? Global.AppPath.LogoesFolder : null);
+                var sourcePath = ResolveReference(reference, templateDirectory);
                 if (sourcePath is null)
                     throw new FileNotFoundException($"模板资源不存在：{reference.Path}", reference.Path);
 
@@ -88,6 +66,54 @@ public sealed class WMTemplateSnapshotService
             throw;
         }
     }
+
+    // Resource paths change when a transient edit becomes a durable snapshot. The graph
+    // identity follows the bytes, so that transition can reuse the existing preview.
+    internal static async Task<string> ResourceFingerprintJsonAsync(WMCanvas source, CancellationToken token)
+    {
+        var canvas = Global.ReadConfig(Global.CanvasSerialize(source));
+        var templateDirectory = Path.Combine(Global.AppPath.TemplatesFolder, canvas.ID);
+        var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var reference in EnumerateReferences(canvas, templateDirectory))
+        {
+            token.ThrowIfCancellationRequested();
+            var path = ResolveReference(reference, templateDirectory);
+            if (path is null) continue;
+            if (!hashes.TryGetValue(path, out var hash))
+            {
+                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                hashes[path] = hash = "sha256:" + Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
+            }
+            reference.Rewrite(hash);
+        }
+        return Global.CanvasSerialize(canvas);
+    }
+
+    private static string? ResolveReference(ResourceReference reference, string templateDirectory) =>
+        ResolveResourcePath(reference.Path, templateDirectory,
+            reference.AllowFontLibrary ? Global.AppPath.FontFolder : reference.AllowLogoLibrary ? Global.AppPath.LogoesFolder : null);
+
+    private static ResourceReference[] EnumerateReferences(WMCanvas canvas, string templateDirectory) =>
+        Global.EnumerateControls(canvas)
+            .Select(control => control switch
+            {
+                WMLogo logo when !string.IsNullOrWhiteSpace(logo.Path) =>
+                    new ResourceReference(logo.Path, value => logo.Path = value, true),
+                WMContainer container when !string.IsNullOrWhiteSpace(container.Path) =>
+                    new ResourceReference(container.Path, value => container.Path = value, false),
+                _ => null
+            })
+            .Where(item => item is not null)
+            .Cast<ResourceReference>()
+            .Concat(WMTemplateFontReferences.Enumerate(canvas)
+                .Where(font => !string.IsNullOrWhiteSpace(font.Read()))
+                .Where(font => Path.IsPathRooted(font.Read()!)
+                    || font.Read()!.Contains(Path.DirectorySeparatorChar)
+                    || font.Read()!.Contains(Path.AltDirectorySeparatorChar)
+                    || ResolveResourcePath(font.Read()!, templateDirectory, Global.AppPath.FontFolder) is not null)
+                .Select(font => new ResourceReference(font.Read()!, font.Write, false, true)))
+            .ToArray();
 
     private static string ResolveSessionDirectory(WMWorkspaceSession session)
     {

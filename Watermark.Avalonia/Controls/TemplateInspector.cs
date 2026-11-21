@@ -46,6 +46,13 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         Refresh();
     }
 
+    public void Clear()
+    {
+        EndNumber(true);
+        if (editor is not null) editor.DetailedChanged -= OnChanged;
+        editor = null!; header.Children.Clear(); body.Children.Clear();
+    }
+
     private void OnChanged(WMTemplateChangeSet change)
     {
         if (!applying && change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)
@@ -61,6 +68,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
 
     private void Refresh()
     {
+        if (editor is null || disposed) return;
         building = true;
         try
         {

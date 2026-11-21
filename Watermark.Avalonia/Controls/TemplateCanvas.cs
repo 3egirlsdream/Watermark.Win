@@ -15,6 +15,8 @@ namespace Watermark.Avalonia.Controls;
 public sealed class TemplateCanvas : Control, IDisposable
 {
     private Bitmap? bitmap;
+    private bool ownsBitmap;
+    private WMTemplateLayoutSnapshot? previewLayout;
     private WMDesignSceneFrame? frame;
     private WMTemplateEditorState? editor;
     private WMDesignBounds? gestureBounds;
@@ -46,10 +48,35 @@ public sealed class TemplateCanvas : Control, IDisposable
                 ? PixelFormat.Bgra8888 : PixelFormat.Rgba8888,
             surface.AlphaType == SkiaSharp.SKAlphaType.Premul ? AlphaFormat.Premul : AlphaFormat.Unpremul,
             surface.GetPixels(), new PixelSize(surface.Width, surface.Height), new Vector(96, 96), surface.RowBytes);
-        bitmap?.Dispose();
+        if (ownsBitmap) bitmap?.Dispose();
         bitmap = next;
+        ownsBitmap = true;
         frame = result.Frame;
+        previewLayout = null;
         InvalidateVisual();
+    }
+
+    /// <summary>Borrow the workspace's one decoded preview and its matching canonical layout.</summary>
+    public void PresentPreview(Bitmap preview, WMTemplateLayoutSnapshot layout, long version)
+    {
+        if (!ownsBitmap && ReferenceEquals(bitmap, preview) && ReferenceEquals(previewLayout, layout) && frame?.Revision == version) return;
+        if (ownsBitmap) bitmap?.Dispose();
+        bitmap = preview; ownsBitmap = false;
+        var layers = layout.Bounds.Select((bounds, index) => new WMDesignSceneLayer(
+            bounds.ControlId, bounds.ParentId, bounds.ControlId, bounds.ControlType, index, bounds,
+            new WMDesignSceneRect(bounds.X, bounds.Y, bounds.Width, bounds.Height), null,
+            WMOverflow.Visible, bounds.IsVisible, bounds.IsLocked, WMDesignSceneCompositeMode.Normal,
+            0, 0, "", version, null)).ToArray();
+        frame = new WMDesignSceneFrame(version, layout.CanvasWidth, layout.CanvasHeight,
+            layout.ContentViewport, null, "", version, [], layers, true);
+        previewLayout = layout;
+        InvalidateVisual();
+    }
+
+    public void ClearPreview()
+    {
+        CancelGesture(); if (ownsBitmap) bitmap?.Dispose(); bitmap = null; ownsBitmap = false;
+        frame = null; previewLayout = null; InvalidateVisual();
     }
 
     public void Fit() { zoom = 1; pan = default; InvalidateVisual(); }
@@ -252,5 +279,5 @@ public sealed class TemplateCanvas : Control, IDisposable
         e.Handled = true;
     }
 
-    public void Dispose() { bitmap?.Dispose(); bitmap = null; }
+    public void Dispose() { ClearPreview(); }
 }
