@@ -30,6 +30,7 @@ public sealed class TemplateLibraryControls : UserControl
     public event Action<WMTemplateList>? ApplyRequested;
     public event Action<WMTemplateList>? EditRequested;
     public event Action<WMTemplateList>? DeleteRequested;
+    public event Action<WMTemplateList>? UploadRequested;
 
     public TemplateLibraryControls(bool sidebar = false)
     {
@@ -95,10 +96,12 @@ public sealed class TemplateLibraryControls : UserControl
             body.Children.Add(new TextBlock { Text = (item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布") + $" · {slots} 个照片槽", Foreground = Brush("#8A95A5"), FontSize = 9, LineHeight = 14, MinHeight = 14, TextTrimming = TextTrimming.CharacterEllipsis });
             var choose = Command(null, "应用模板 " + item.Canvas.Name, () => ApplyRequested?.Invoke(item)); choose.Content = body; choose.Background = Brushes.Transparent; choose.Padding = new Thickness(0); choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             var panel = new StackPanel { Spacing = 6 }; panel.Children.Add(choose);
-            var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,28"), ColumnSpacing = 4 };
+            var actions = new Grid { ColumnDefinitions = new ColumnDefinitions(sidebar ? "*,28" : "*,28,28"), ColumnSpacing = 4 };
             var edit = Command("pencil", "编辑", () => EditRequested?.Invoke(item)); AutomationProperties.SetName(edit, "编辑模板 " + item.Canvas.Name); edit.Background = Brush("#EDF4FD"); edit.Foreground = Brush("#1769D2");
             var delete = Command("trash", "", () => DeleteRequested?.Invoke(item)); AutomationProperties.SetName(delete, "删除模板 " + item.Canvas.Name); delete.Padding = new Thickness(0); ToolTip.SetTip(delete, "删除模板");
-            actions.Children.Add(edit); Grid.SetColumn(delete, 1); actions.Children.Add(delete); panel.Children.Add(actions);
+            actions.Children.Add(edit); Grid.SetColumn(delete, sidebar ? 1 : 2); actions.Children.Add(delete);
+            if (!sidebar) { var upload = Command("export", "", () => UploadRequested?.Invoke(item)); upload.Padding = new Thickness(0); AutomationProperties.SetName(upload, "上传模板 " + item.Canvas.Name); ToolTip.SetTip(upload, "上传到市场"); Grid.SetColumn(upload, 1); actions.Children.Add(upload); }
+            panel.Children.Add(actions);
             var card = new Border { Child = panel, Padding = new Thickness(sidebar ? 7 : 10), Margin = new Thickness(sidebar ? 4 : 7), Background = Brushes.White, BorderBrush = Brush(item.ID == selectedId ? "#3B82F6" : "#DFE4EA"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
             cards.Children.Add(card);
         }

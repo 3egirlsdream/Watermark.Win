@@ -12,6 +12,7 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
     <ProjectReference Include="../Watermark.Editor/Watermark.Editor.csproj" />
     <ProjectReference Include="../Watermark.Workspace/Watermark.Workspace.csproj" />
     <Compile Include="../Watermark.Razor/Components/Compatibility/WmPhosphorIconPaths.g.cs" Link="Icons/PhosphorPaths.cs" />

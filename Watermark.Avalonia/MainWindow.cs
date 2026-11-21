@@ -20,9 +20,7 @@ public sealed class MainWindow : Window
     private readonly TemplateInspector inspector = new();
     private readonly TextBlock title = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock status = new() { Margin = new Thickness(12, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border toast;
-    private readonly TextBlock toastText = new();
-    private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly NativeToast toast = new();
     private WMTemplateEditorState editor = null!;
     private WMNativeDesignerSession renderer = null!;
     private Task renderTask = Task.CompletedTask;
@@ -79,14 +77,6 @@ public sealed class MainWindow : Window
         root.Children.Add(At(status, 2, 0));
         var overlay = new Grid();
         overlay.Children.Add(root);
-        toast = new Border
-        {
-            Background = new SolidColorBrush(Color.Parse("#292B31")), CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(16, 10), Margin = new Thickness(20, 20, 20, 50),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
-            IsVisible = false, Child = toastText
-        };
-        toastText.Foreground = Brushes.White;
         overlay.Children.Add(toast);
         Content = overlay;
         inspector.ReportError = message => ShowToast(message, true);
@@ -103,7 +93,6 @@ public sealed class MainWindow : Window
             var files = await StorageProvider.OpenFilePickerAsync(options);
             return files.FirstOrDefault()?.TryGetLocalPath();
         };
-        toastTimer.Tick += (_, _) => { toast.IsVisible = false; toastTimer.Stop(); };
         KeyDown += HandleShortcut;
         Closing += async (_, e) =>
         {
@@ -118,7 +107,7 @@ public sealed class MainWindow : Window
                 await renderTask;
                 await renderer.DisposeAsync();
                 canvas.Dispose();
-                toastTimer.Stop();
+                toast.Dispose();
                 closeApproved = true;
                 // Resource disposal can complete synchronously inside Closing; close on the
                 // next dispatcher turn so the window framework can finish the canceled request.
@@ -376,9 +365,6 @@ public sealed class MainWindow : Window
 
     private void ShowToast(string message, bool error = false)
     {
-        toastText.Text = message;
-        toast.Background = new SolidColorBrush(Color.Parse(error ? "#A82D36" : "#292B31"));
-        toast.IsVisible = true;
-        toastTimer.Stop(); toastTimer.Start();
+        toast.Show(message, error);
     }
 }

@@ -23,6 +23,12 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly WMNativeTemplateLibraryHost templateLibrary;
     private readonly TemplateLibraryControls templateSidebar = new(true);
     private readonly TemplateLibraryControls templatePage = new();
+    private readonly IWMAccountService accounts;
+    private readonly IWMTemplateMarketplaceService marketplace;
+    private readonly TemplateMarketControls marketPage;
+    private readonly Button accountButton;
+    private readonly HashSet<Window> accountDialogs = [];
+    private bool marketInitialized;
     private readonly StackPanel modeSidebar = new() { Spacing = 10, Margin = new Thickness(12, 16) };
     private readonly ScrollViewer modeSidebarScroll;
     private string? modeSidebarSignature;
@@ -44,9 +50,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly Image preview = new() { Stretch = Stretch.Uniform, Margin = new Thickness(32) };
     private readonly TextBlock caption = new() { Text = "导入照片开始处理", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.SlateGray };
     private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
-    private readonly TextBlock toastText = new() { Foreground = Brushes.White };
-    private readonly Border toast;
-    private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly NativeToast toast = new();
     private readonly ComboBox format = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox scope = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly NumericUpDown quality = new() { Minimum = 60, Maximum = 100, Increment = 1, Value = 92, ShowButtonSpinner = false };
@@ -90,7 +94,8 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private sealed record Option<T>(T Value, string Label) { public override string ToString() => Label; }
 
-    public PhotoWorkspaceWindow(Func<WMCanvas>? getTemplate = null, string? workingRoot = null, string? libraryRoot = null)
+    public PhotoWorkspaceWindow(Func<WMCanvas>? getTemplate = null, string? workingRoot = null, string? libraryRoot = null,
+        IWMAccountService? accounts = null, IWMTemplateMarketplaceService? marketplace = null)
     {
         this.getTemplate = getTemplate;
         // Child editors close asynchronously after their save/discard decision. Own the
@@ -98,6 +103,13 @@ public sealed class PhotoWorkspaceWindow : Window
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         host = new WMNativeWorkspaceHost(workingRoot ?? Path.Combine(NativeApplicationPaths.DataRoot, "workspaces"));
         templateLibrary = new WMNativeTemplateLibraryHost(libraryRoot ?? (workingRoot is null ? NativeApplicationPaths.DataRoot : Path.Combine(workingRoot, "native-resources")));
+        this.accounts = accounts ?? new WMAccountService(new APIHelper(), NativeDesktopIdentity.Key);
+        this.marketplace = marketplace ?? new WMTemplateMarketplaceService(new APIHelper(), templateLibrary.Store, templateLibrary.Library,
+            this.accounts, ConfirmOnUiAsync, () => this.accounts.RefreshAsync());
+        marketPage = new TemplateMarketControls(this.marketplace, id => templateLibrary.Library.Templates.Any(item => string.Equals(item.ID, id, StringComparison.OrdinalIgnoreCase)),
+            () => this.accounts.State.IsAuthenticated && AdminAccessPolicy.IsAdmin(Global.CurrentUser));
+        marketPage.Notice += ShowToast; marketPage.LoginRequested += async () => await RunAsync(() => OpenAccountAsync(NativeAccountMode.Login));
+        marketPage.Downloaded += async () => { await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); };
         Title = "轻影 / Watermark"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
         var root = new Grid { RowDefinitions = new RowDefinitions("44,*") };
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.White };
@@ -125,8 +137,11 @@ public sealed class PhotoWorkspaceWindow : Window
         { var item = new MenuItem { Header = label }; item.Click += async (_, _) => await RunAsync(command); menu.Items.Add(item); }
         Menu("新建工作台", () => host.CreateAsync()); Menu("最近工作台", OpenRecentAsync);
         Menu("我的模板", () => { ShowLibrary(true); return Task.CompletedTask; }); Menu("新建模板", CreateTemplateAsync);
+        Menu("模板市场", ShowMarketAsync);
         Menu("导入模板", ImportTemplateAsync); Menu("空白模板编辑器", () => { OpenDesigner(new MainWindow(defaultTemplatesRoot: templateLibrary.TemplatesRoot)); return Task.CompletedTask; });
         more.ContextMenu = menu; more.Click += (_, _) => menu.Open(more); actions.Children.Add(more);
+        accountButton = Command("user-circle", "登录", OpenAccountMenuAsync); actions.Children.Add(accountButton);
+        this.accounts.Changed += OnAccountChanged; RefreshAccount();
         toolbar.Children.Add(At(actions, 2)); root.Children.Add(toolbar);
         blockedWhileCropping.AddRange(actions.Children.Where(control => control != cancel)); blockedWhileCropping.Add(leading);
         workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,280,*,320") };
@@ -164,8 +179,12 @@ public sealed class PhotoWorkspaceWindow : Window
         var work = new Grid(); workspacePage.Children.Add(At(work, 3));
         var pages = new Grid(); pages.Children.Add(workspacePage);
         libraryPage = new Grid { RowDefinitions = new RowDefinitions("40,*"), IsVisible = false };
-        libraryPage.Children.Add(Command("arrow-left", "返回工作台", () => { ShowLibrary(false); return Task.CompletedTask; }));
-        Grid.SetRow(templatePage, 1); libraryPage.Children.Add(templatePage); pages.Children.Add(libraryPage); Grid.SetRow(pages, 1); root.Children.Add(pages);
+        var libraryNavigation = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.White, Spacing = 8 };
+        libraryNavigation.Children.Add(Command("arrow-left", "返回工作台", () => { ShowLibrary(false); return Task.CompletedTask; }));
+        libraryNavigation.Children.Add(Command("squares-four", "我的模板", () => { templatePage.IsVisible = true; marketPage.IsVisible = false; RefreshLibrary(); return Task.CompletedTask; }));
+        libraryNavigation.Children.Add(Command("storefront", "模板市场", ShowMarketAsync)); libraryPage.Children.Add(libraryNavigation);
+        Grid.SetRow(templatePage, 1); libraryPage.Children.Add(templatePage); Grid.SetRow(marketPage, 1); marketPage.IsVisible = false; libraryPage.Children.Add(marketPage);
+        pages.Children.Add(libraryPage); Grid.SetRow(pages, 1); root.Children.Add(pages);
         ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
         var settings = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
         settings.Children.Add(new TextBlock { Text = "TEMPLATE", FontSize = 9, LineHeight = 14, Foreground = Brushes.SlateGray });
@@ -229,15 +248,11 @@ public sealed class PhotoWorkspaceWindow : Window
         cropControls.ViewResetRequested += () => cropCanvas.FitView();
         status.Margin = new Thickness(10, 7); status.FontSize = 11;
         var overlay = new Grid(); overlay.Children.Add(root);
-        toast = new Border { Child = toastText, Background = Brush("#292B31"), CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(16, 10), Margin = new Thickness(20, 20, 20, 50), IsVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom };
         overlay.Children.Add(toast); Content = overlay;
-        toastTimer.Tick += (_, _) => { toast.IsVisible = false; toastTimer.Stop(); };
         host.Controller.Changed += OnStateChanged;
         templateLibrary.Library.Changed += OnLibraryChanged;
         SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 240 : 280); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 300 : 320); };
-        Opened += async (_, _) => await RunAsync(async () => { await host.CreateAsync(); initialized = true; Refresh(); await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); });
+        Opened += async (_, _) => await RunAsync(async () => { await host.CreateAsync(); initialized = true; Refresh(); await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); if (workingRoot is null) _ = RefreshStoredAccountAsync(); });
         Closing += async (_, e) =>
         {
             if (closed) return;
@@ -247,8 +262,10 @@ public sealed class PhotoWorkspaceWindow : Window
             host.Controller.CancelCurrentOperation();
             try
             {
+                if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } accountDialog) { accountDialog.Activate(); return; }
                 foreach (var designer in designers.ToArray())
                     if (!await designer.RequestCloseAsync()) return;
+                this.accounts.Changed -= OnAccountChanged; await marketPage.DisposeAsync();
                 await host.DisposeAsync();
                 templateLibrary.Library.Changed -= OnLibraryChanged;
                 await templateLibrary.DisposeAsync();
@@ -259,7 +276,7 @@ public sealed class PhotoWorkspaceWindow : Window
                 thumbnails.Clear();
                 cropCanvas.Dispose();
                 referenceBitmap?.Dispose(); referenceBitmap = null;
-                toastTimer.Stop(); closed = true; Dispatcher.UIThread.Post(Close);
+                toast.Dispose(); closed = true; Dispatcher.UIThread.Post(Close);
             }
             finally { closing = false; }
         };
@@ -318,6 +335,7 @@ public sealed class PhotoWorkspaceWindow : Window
         control.ImportRequested += async () => await RunAsync(ImportTemplateAsync);
         control.EditRequested += async item => await RunAsync(() => EditTemplateAsync(item.ID));
         control.DeleteRequested += async item => await RunAsync(() => DeleteTemplateAsync(item));
+        control.UploadRequested += async item => await RunAsync(() => UploadTemplateAsync(item));
         control.UndoDeleteRequested += async () => await RunAsync(UndoDeleteTemplateAsync);
         control.ApplyRequested += async item => await RunAsync(async () =>
         {
@@ -329,7 +347,57 @@ public sealed class PhotoWorkspaceWindow : Window
     private void ShowLibrary(bool visible)
     {
         showingLibrary = visible; workspacePage.IsVisible = !visible; libraryPage.IsVisible = visible;
+        if (visible) { templatePage.IsVisible = true; marketPage.IsVisible = false; }
         RefreshLibrary();
+    }
+
+    private async Task ShowMarketAsync()
+    {
+        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true; templatePage.IsVisible = false; marketPage.IsVisible = true;
+        if (!marketInitialized) { marketInitialized = true; await marketPage.ActivateAsync(WMTemplateMarketCategory.Recommended, ""); }
+    }
+
+    private async Task RefreshStoredAccountAsync()
+    {
+        try { await accounts.RefreshAsync(); }
+        catch (Exception ex) { if (!closed) ShowToast(ex.Message, true); }
+    }
+    private void OnAccountChanged() => Dispatcher.UIThread.Post(() => { if (!closed) { RefreshAccount(); marketPage.RefreshAccount(); } });
+    private void RefreshAccount()
+    {
+        var state = accounts.State; var label = state.IsAuthenticated ? state.DisplayName : "登录";
+        if (label.Length > 10) label = label[..10] + "…";
+        if (accountButton.Content is StackPanel body && body.Children.LastOrDefault() is TextBlock text) text.Text = label;
+        AutomationProperties.SetName(accountButton, state.IsAuthenticated ? "账户 " + state.DisplayName : "登录");
+    }
+    private Task OpenAccountMenuAsync()
+    {
+        if (!accounts.State.IsAuthenticated) return OpenAccountAsync(NativeAccountMode.Login);
+        var menu = new ContextMenu();
+        var summary = new MenuItem { Header = $"{accounts.State.DisplayName} · {(accounts.State.IsVip ? "会员" : "普通用户")} · {accounts.State.Coins} 影币", IsEnabled = false }; menu.Items.Add(summary);
+        void Item(string label, Func<Task> command) { var item = new MenuItem { Header = label }; item.Click += async (_, _) => await RunAsync(command); menu.Items.Add(item); }
+        Item("刷新账户", () => accounts.RefreshAsync()); Item("修改密码", () => OpenAccountAsync(NativeAccountMode.ChangePassword)); Item("注销账号", () => OpenAccountAsync(NativeAccountMode.Delete));
+        Item("退出登录", async () => { if (await ConfirmAsync("退出登录", "确认退出当前账号？")) { await accounts.SignOutAsync(); ShowToast("已退出登录"); } });
+        accountButton.ContextMenu = menu; menu.Open(accountButton); return Task.CompletedTask;
+    }
+    private async Task OpenAccountAsync(NativeAccountMode mode)
+    {
+        if (accountDialogs.FirstOrDefault(dialog => dialog.IsVisible) is { } existing) { existing.Activate(); return; }
+        AccountWindow? dialog = null;
+        dialog = new AccountWindow(accounts, (title, text) => NativeDialogs.ConfirmAsync(dialog!, title, text), NativeDialogs.OpenUrlAsync, mode);
+        dialog.Notice += ShowToast; accountDialogs.Add(dialog);
+        try { await dialog.ShowDialog<bool>(this); } finally { accountDialogs.Remove(dialog); RefreshAccount(); }
+    }
+    private async Task UploadTemplateAsync(WMTemplateList item)
+    {
+        if (!accounts.State.IsAuthenticated) { await OpenAccountAsync(NativeAccountMode.Login); if (!accounts.State.IsAuthenticated) return; }
+        var dialog = new TemplateUploadWindow(marketplace, item); dialog.Notice += ShowToast;
+        await dialog.ShowDialog<bool>(this);
+    }
+    private async Task<bool> ConfirmOnUiAsync(string title, string text)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) return await ConfirmAsync(title, text);
+        return await Dispatcher.UIThread.InvokeAsync(() => ConfirmAsync(title, text));
     }
 
     private void ToggleExport()
@@ -418,15 +486,8 @@ public sealed class PhotoWorkspaceWindow : Window
         undoDeleteToken = null; await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); ShowToast("模板已恢复");
     }
 
-    private async Task<bool> ConfirmAsync(string title, string text)
-    {
-        var dialog = new Window { Title = title, Width = 400, Height = 180, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var panel = new StackPanel { Margin = new Thickness(20), Spacing = 20 }; panel.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        var no = new Button { Content = "取消" }; no.Click += (_, _) => dialog.Close(false);
-        var yes = new Button { Content = "确定" }; yes.Click += (_, _) => dialog.Close(true);
-        buttons.Children.Add(no); buttons.Children.Add(yes); panel.Children.Add(buttons); dialog.Content = panel; return await dialog.ShowDialog<bool>(this);
-    }
+    private Task<bool> ConfirmAsync(string title, string text) => NativeDialogs.ConfirmAsync(
+        OwnedWindows.LastOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) ?? this, title, text);
 
     private void RefreshModeSidebar(WMWorkspaceState state)
     {
@@ -688,7 +749,6 @@ public sealed class PhotoWorkspaceWindow : Window
     private void ShowToast(string text, bool error = false)
     {
         if (closing || closed) return;
-        toastText.Text = text; toast.Background = Brush(error ? "#A82D36" : "#292B31");
-        toast.IsVisible = true; toastTimer.Stop(); toastTimer.Start();
+        toast.Show(text, error);
     }
 }

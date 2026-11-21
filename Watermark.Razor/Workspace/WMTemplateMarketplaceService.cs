@@ -9,16 +9,30 @@ namespace Watermark.Razor.Workspace;
 /// Centralizes the market rules used by V2. Existing templates are backed up
 /// until download completes so a network failure cannot destroy the local copy.
 /// </summary>
-public sealed class WMTemplateMarketplaceService(
-    APIHelper api,
-    IPopupService popupService,
-    IClientInstance client,
-    WMTemplateStore templateStore,
-    WMTemplateLibraryService templateLibrary,
-    IWMAccountService accounts) : IWMTemplateMarketplaceService
+public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
 {
-    private readonly WMLocalTemplateService localTemplates = new(templateStore, templateLibrary);
-    private readonly WMTemplateMarketPager marketPager = new(new WMTemplateMarketApiPageSource(api));
+    private readonly APIHelper api;
+    private readonly IWMAccountService accounts;
+    private readonly Func<string, string, Task<bool>> confirm;
+    private readonly Func<Task> refreshAccount;
+    private readonly WMLocalTemplateService localTemplates;
+    private readonly WMTemplateMarketPager marketPager;
+
+    public WMTemplateMarketplaceService(APIHelper api, IPopupService popupService, IClientInstance client,
+        WMTemplateStore templateStore, WMTemplateLibraryService templateLibrary, IWMAccountService accounts)
+        : this(api, templateStore, templateLibrary, accounts,
+            async (title, text) => await popupService.ConfirmAsync(title, text,
+                title == "删除模板" ? AlertTypes.Warning : AlertTypes.Info).ConfigureAwait(false) == true,
+            client.ReLogin) { }
+
+    public WMTemplateMarketplaceService(APIHelper api, WMTemplateStore templateStore,
+        WMTemplateLibraryService templateLibrary, IWMAccountService accounts,
+        Func<string, string, Task<bool>> confirm, Func<Task> refreshAccount)
+    {
+        this.api = api; this.accounts = accounts; this.confirm = confirm; this.refreshAccount = refreshAccount;
+        localTemplates = new(templateStore, templateLibrary);
+        marketPager = new(new WMTemplateMarketApiPageSource(api));
+    }
 
     public async Task<WMTemplateMarketplacePageResult> SearchAsync(
         WMTemplateMarketplaceQuery query,
@@ -170,10 +184,9 @@ public sealed class WMTemplateMarketplaceService(
         var target = Path.Combine(Global.AppPath.TemplatesFolder, templateId);
         if (Directory.Exists(target))
         {
-            var confirmed = await popupService.ConfirmAsync(
+            var confirmed = await confirm(
                 "确认覆盖",
-                "本地已存在这个模板，是否用市场版本覆盖？",
-                AlertTypes.Info).ConfigureAwait(false);
+                "本地已存在这个模板，是否用市场版本覆盖？").ConfigureAwait(false);
             if (confirmed != true)
                 return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Cancelled);
         }
@@ -184,7 +197,7 @@ public sealed class WMTemplateMarketplaceService(
             cancellationToken.ThrowIfCancellationRequested();
             if (!authorization.success)
             {
-                await client.ReLogin().ConfigureAwait(false);
+                await refreshAccount().ConfigureAwait(false);
                 return new WMTemplateMarketplaceResult(
                     WMTemplateMarketplaceStatus.Denied,
                     authorization.message?.content ?? "当前账号无法下载这个模板。");
@@ -255,10 +268,9 @@ public sealed class WMTemplateMarketplaceService(
                     "该模板属于其他创作者，请另存为新模板后再上传。");
             if (ownership.Item1)
             {
-                var confirmed = await popupService.ConfirmAsync(
+                var confirmed = await confirm(
                     "确认覆盖",
-                    "该模板已上传，是否用当前本地版本覆盖市场版本？",
-                    AlertTypes.Info).ConfigureAwait(false);
+                    "该模板已上传，是否用当前本地版本覆盖市场版本？").ConfigureAwait(false);
                 if (confirmed != true)
                     return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Cancelled);
             }
@@ -333,10 +345,9 @@ public sealed class WMTemplateMarketplaceService(
     {
         ArgumentNullException.ThrowIfNull(template);
         cancellationToken.ThrowIfCancellationRequested();
-        var confirmed = await popupService.ConfirmAsync(
+        var confirmed = await confirm(
             "删除模板",
-            $"确定删除“{template.Canvas?.Name ?? "这个模板"}”？可在当前页面撤销。",
-            AlertTypes.Warning).ConfigureAwait(false);
+            $"确定删除“{template.Canvas?.Name ?? "这个模板"}”？可在当前页面撤销。").ConfigureAwait(false);
         if (confirmed != true)
             return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Cancelled);
         return await localTemplates.DeleteLocalAsync(template.ID, cancellationToken).ConfigureAwait(false);

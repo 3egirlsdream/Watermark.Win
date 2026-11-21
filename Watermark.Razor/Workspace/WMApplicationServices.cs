@@ -51,11 +51,19 @@ public interface IWMAccountService
     Task SignOutAsync();
 }
 
-public sealed class WMAccountService(
-    APIHelper api,
-    IClientInstance client,
-    IWMWorkspaceTraceStore? traces = null) : IWMAccountService
+public sealed class WMAccountService : IWMAccountService
 {
+    private readonly APIHelper api;
+    private readonly Func<string> deviceKey;
+    private readonly IWMWorkspaceTraceStore? traces;
+
+    public WMAccountService(APIHelper api, IClientInstance client, IWMWorkspaceTraceStore? traces = null)
+        : this(api, client.Key, traces) { }
+
+    // Native hosts supply their stable device identity without implementing UI/file/update services.
+    public WMAccountService(APIHelper api, Func<string> deviceKey, IWMWorkspaceTraceStore? traces = null)
+    { this.api = api; this.deviceKey = deviceKey; this.traces = traces; }
+
     public event Action? Changed;
     public WMAccountState State => Project(Global.CurrentUser);
 
@@ -225,7 +233,7 @@ public sealed class WMAccountService(
 
     private void EnsurePrimaryKey()
     {
-        if (string.IsNullOrWhiteSpace(Global.PrimaryKey)) Global.PrimaryKey = client.Key();
+        if (string.IsNullOrWhiteSpace(Global.PrimaryKey)) Global.PrimaryKey = deviceKey();
     }
 
     private async Task<WMAccountResult> FailureAsync(string eventName, string message, Exception? ex = null)
