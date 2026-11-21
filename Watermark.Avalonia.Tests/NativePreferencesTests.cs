@@ -1,0 +1,299 @@
+using System.Reflection;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class NativePreferencesTests
+{
+    [Fact]
+    public async Task ResourceDownloads_UseTheChosenDirectories_AndReuseTheSharedDownloadImplementation()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-native-downloads", Guid.NewGuid().ToString("N")); var paths = Paths(root);
+        var png = Convert.FromBase64String(PngData(SKColors.Gold).Split(',')[1]); using var zipBytes = new MemoryStream();
+        using (var zip = new ZipArchive(zipBytes, ZipArchiveMode.Create, true)) { using var entry = zip.CreateEntry("logo.png").Open(); entry.Write(png); }
+        var handler = new DownloadHandler(zipBytes.ToArray()); using var http = new HttpClient(handler); var api = new APIHelper(); typeof(APIHelper).GetField("client", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(api, http);
+        try
+        {
+            await api.DownloadLogoes(paths.LogoesFolder); Assert.Equal(png, await File.ReadAllBytesAsync(Path.Combine(paths.LogoesFolder, "logo.png"))); Assert.Equal(1, handler.Calls);
+            await api.DownloadLogoes(paths.LogoesFolder); Assert.Equal(1, handler.Calls);
+            var service = new WMResourceLibraryService(api, paths); Assert.True((await service.DownloadFontAsync("native-test.ttf")).Succeeded); Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(Path.Combine(paths.FontFolder, "native-test.ttf"))); Assert.Equal(2, handler.Calls);
+            var sessions = DispatchProxy.Create<IWMWorkspaceSessionStore, SessionProxy>(); var cache = new WMCacheMaintenanceService(sessions, api, pathConfiguration: paths); Assert.True((await cache.ClearAsync(WMCacheArea.LogoLibrary)).Succeeded); Assert.Equal(3, handler.Calls); Assert.Equal(png, await File.ReadAllBytesAsync(Path.Combine(paths.LogoesFolder, "logo.png")));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+    private sealed class DownloadHandler(byte[] logos) : HttpMessageHandler
+    {
+        public int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        { Calls++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.EndsWith(".zip", StringComparison.Ordinal) ? logos : [1, 2, 3, 4]) }); }
+    }
+
+    [AvaloniaFact]
+    public async Task Membership_UsesSelectedPlanOnce_OpensNoSecondCheckout_AndClosesAfterPaid()
+    {
+        var pending = new TaskCompletionSource<WMMembershipResult>(); var membership = new Membership { Purchase = _ => pending.Task };
+        var external = new External(); var clock = new Clock(); var window = new MembershipWindow(membership, new Accounts(), external, clock); window.Show();
+        try
+        {
+            Click(window, "会员套餐 季度会员"); var purchase = Button(window, "前往支付宝付款"); Click(purchase); Click(purchase);
+            Assert.Equal("quarter", Assert.Single(membership.Purchased)); window.Close(); Assert.True(window.IsVisible);
+            pending.SetResult(new(WMMembershipPaymentState.Pending, "等待支付", "ORDER-1", "https://pay.example.test/1"));
+            await WaitAsync(() => clock.Waiting.Count == 1); Assert.Empty(external.Opened); Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("ORDER-1") == true);
+            Assert.NotEmpty(((StackPanel)purchase.Content!).Children.OfType<PhosphorIcon>());
+            Click(window, "重新打开支付页"); Assert.Equal("https://pay.example.test/1", Assert.Single(external.Opened));
+            var paid = 0; window.Paid += () => paid++; membership.Query = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Paid, "完成")); clock.Tick();
+            await WaitAsync(() => !window.IsVisible); Assert.Equal(1, paid); Assert.Equal("ORDER-1", Assert.Single(membership.Queried)); Assert.True(clock.LastToken.IsCancellationRequested);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Membership_FailureCanBeRetried_AndClosingRejectsALatePaidResponse()
+    {
+        var membership = new Membership { Purchase = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Failed, "创建失败")) };
+        var clock = new Clock(); var window = new MembershipWindow(membership, new Accounts(), new External(), clock); window.Show(); var paid = 0; window.Paid += () => paid++;
+        try
+        {
+            Click(window, "前往支付宝付款"); Assert.True(Button(window, "前往支付宝付款").IsEnabled); Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "创建失败");
+            membership.Purchase = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Pending, "等待", "ORDER", "https://pay.example.test/1"));
+            var late = new TaskCompletionSource<WMMembershipResult>(); membership.Query = _ => late.Task; Click(window, "前往支付宝付款"); clock.Tick(); await WaitAsync(() => membership.Queried.Count == 1);
+            window.Close(); Assert.False(window.IsVisible); Assert.True(clock.LastToken.IsCancellationRequested); late.SetResult(new(WMMembershipPaymentState.Paid, "完成")); await Task.Delay(20); Assert.Equal(0, paid);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Membership_UnauthenticatedUserReturnsToLogin_WithoutCreatingAnOrder()
+    {
+        var membership = new Membership(); var window = new MembershipWindow(membership, new Accounts(false), new External()); var requested = 0; window.LoginRequested += () => requested++; window.Show();
+        try { Click(window, "前往支付宝付款"); Assert.Equal(1, requested); Assert.Empty(membership.Purchased); Assert.False(window.IsVisible); }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Membership_TerminalOrderStopsPolling_AndPlanChangeClearsPreviousOrder()
+    {
+        var membership = new Membership(); var clock = new Clock(); var window = new MembershipWindow(membership, new Accounts(), new External(), clock); window.Show();
+        try
+        {
+            Click(window, "前往支付宝付款"); membership.Query = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Cancelled, "订单取消", "ORDER")); clock.Tick();
+            await WaitAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "重新创建订单" && button.IsEnabled)); Assert.True(clock.LastToken.IsCancellationRequested);
+            Click(window, "会员套餐 月度会员"); Assert.False(Button(window, "刷新状态").IsEnabled); Assert.True(Button(window, "前往支付宝付款").IsEnabled);
+            Assert.All(window.GetVisualDescendants().OfType<Button>(), button => Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Preferences_LoadsAndSavesSharedSettings_AndKeepsSliderAndNumberSynchronized()
+    {
+        var settings = new Settings(); using var view = Preferences(settings: settings); var window = new Window { Content = view, Width = 1100, Height = 760 }; window.Show();
+        try
+        {
+            await view.LoadAsync(); var number = Assert.Single(view.GetVisualDescendants().OfType<NumericUpDown>()); var slider = Assert.Single(view.GetVisualDescendants().OfType<Slider>());
+            Assert.Equal(4, number.Maximum); number.Value = 2; Assert.Equal(2, slider.Value); slider.Value = 3; Assert.Equal(3, number.Value);
+            window.UpdateLayout(); var thumb = Assert.Single(slider.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.Thumb>());
+            var top = thumb.TranslatePoint(new global::Avalonia.Point(0, 0), slider)!.Value.Y;
+            Assert.InRange(top, 0, slider.Bounds.Height); Assert.InRange(top + thumb.Bounds.Height, 0, slider.Bounds.Height);
+            view.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = false; Click(view, "保存处理设置"); Assert.Equal((false, 3), settings.Saved);
+            Assert.All(view.GetVisualDescendants().OfType<Button>(), button => Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment));
+            window.Width = 850; await Task.Delay(20); window.UpdateLayout(); var cardGrid = Assert.Single(view.GetVisualDescendants().OfType<Grid>(), grid => grid.MaxWidth == 680); Assert.Single(cardGrid.ColumnDefinitions);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Preferences_ConfirmationProtectsResetsAndPrivacy_AndSuccessfulResetInvalidatesItsOwner()
+    {
+        var settings = new Settings(); var cache = new Cache(); var confirmed = false;
+        using var view = Preferences(settings: settings, cache: cache, confirm: (_, _) => Task.FromResult(confirmed)); var window = new Window { Content = view, Width = 1100, Height = 900 }; window.Show();
+        try
+        {
+            await view.LoadAsync(); Click(view, "重置图标库"); Click(view, "撤回本地隐私授权"); Assert.Empty(cache.Cleared); Assert.Equal(0, settings.Revoked);
+            var invalidated = new List<WMCacheArea>(); view.CacheCleared += area => { invalidated.Add(area); return Task.CompletedTask; }; confirmed = true;
+            Click(view, "重置图标库"); Assert.Equal(WMCacheArea.LogoLibrary, Assert.Single(cache.Cleared)); Assert.Equal(cache.Cleared, invalidated);
+            Click(view, "撤回本地隐私授权"); Assert.Equal(1, settings.Revoked);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Preferences_ConnectsUpdateAndHelpCommands_ToTheExistingServices()
+    {
+        var updates = new Updates(); var external = new External(); using var view = Preferences(updates: updates, external: external); var window = new Window { Content = view, Width = 1100, Height = 900 }; window.Show();
+        try
+        {
+            await view.LoadAsync(); Click(view, "检查更新"); await WaitAsync(() => view.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "获取版本 1.2.27"));
+            Click(view, "获取版本 1.2.27"); Assert.Equal(1, updates.Started); Click(view, "交流群：836325187"); Assert.Equal("836325187", Assert.Single(external.Copied));
+            Click(view, "用户协议"); Assert.Equal("https://thankful.top/protocol", Assert.Single(external.Opened));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ResourceLibrary_DownloadsCloudFont_AndConfirmsInstalledResourceDeletion()
+    {
+        var resources = new Resources { Items = [new("font.otf", "font.otf", WMResourceKind.Font, false)] }; var confirmed = false;
+        using var view = new ResourceLibraryControls(resources, (_, _) => Task.FromResult(confirmed)); var window = new Window { Content = view, Width = 1100, Height = 700 }; window.Show();
+        try
+        {
+            await view.SelectKindAsync(WMResourceKind.Font); Click(view, "下载字体 font.otf"); await WaitAsync(() => resources.Downloaded.Count == 1); Assert.Equal("font.otf", Assert.Single(resources.Downloaded));
+            Click(view, "删除资源 font.otf"); Assert.Empty(resources.Deleted); confirmed = true; Click(view, "删除资源 font.otf"); Assert.Equal("font.otf", Assert.Single(resources.Deleted));
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "删除资源 font.otf");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ResourceLibrary_RejectsCanceledLists_AndReusesUnchangedDecodedPreviews()
+    {
+        var old = new TaskCompletionSource<IReadOnlyList<WMResourceItem>>(); var preview = PngData(SKColors.Blue);
+        var resources = new Resources { List = (kind, _) => kind == WMResourceKind.Logo ? old.Task : Task.FromResult<IReadOnlyList<WMResourceItem>>([new("font", "font.otf", kind, true, preview)]) };
+        using var view = new ResourceLibraryControls(resources, (_, _) => Task.FromResult(false)); var window = new Window { Content = view, Width = 1100, Height = 700 }; window.Show();
+        try
+        {
+            var previous = view.SelectKindAsync(WMResourceKind.Logo); await view.SelectKindAsync(WMResourceKind.Font); old.SetResult([new("old", "old.png", WMResourceKind.Logo, true)]); await previous;
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "删除资源 font.otf"); Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "删除资源 old.png");
+            var bitmap = Assert.Single(view.GetVisualDescendants().OfType<Image>()).Source; await view.ReloadAsync(); Assert.Same(bitmap, Assert.Single(view.GetVisualDescendants().OfType<Image>()).Source);
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public async Task CacheMaintenance_MeasuresTheClearedAreas_AndPreservesLiveOrRecoverableData()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-native-cache", Guid.NewGuid().ToString("N")); var paths = Paths(root);
+        var previews = Path.Combine(root, "Cache", "template-previews"); var backup = Path.Combine(root, "Cache", "market-download-backups");
+        try
+        {
+            foreach (var folder in new[] { previews, paths.MarketFolder, paths.LogoesFolder, backup }) Directory.CreateDirectory(folder);
+            await File.WriteAllBytesAsync(Path.Combine(previews, "one.jpg"), new byte[10]); await File.WriteAllBytesAsync(Path.Combine(paths.MarketFolder, "one.jpg"), new byte[20]); await File.WriteAllBytesAsync(Path.Combine(paths.LogoesFolder, "one.png"), new byte[30]); await File.WriteAllTextAsync(Path.Combine(backup, "recover.json"), "preserved");
+            var sessions = DispatchProxy.Create<IWMWorkspaceSessionStore, SessionProxy>(); var service = new WMCacheMaintenanceService(sessions, new APIHelper(), pathConfiguration: paths);
+            Assert.Equal(new WMCacheSummary(10, 20, 30), await service.MeasureAsync()); Assert.True((await service.ClearAsync(WMCacheArea.Temporary)).Succeeded);
+            Assert.Equal(new WMCacheSummary(0, 20, 30), await service.MeasureAsync()); Assert.Equal("preserved", await File.ReadAllTextAsync(Path.Combine(backup, "recover.json")));
+            Assert.True((await service.ClearAsync(WMCacheArea.MarketPreviews)).Succeeded); Assert.Equal(new WMCacheSummary(0, 0, 30), await service.MeasureAsync()); Assert.Equal(1, ((SessionProxy)(object)sessions).Cleanups);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task ResourceService_AtomicallyImportsAndListsAnIcon_AndDeletesOnlyTheChosenResource()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-native-assets", Guid.NewGuid().ToString("N")); var paths = Paths(root);
+        try
+        {
+            var service = new WMResourceLibraryService(new APIHelper(), paths); var bytes = Convert.FromBase64String(PngData(SKColors.Coral).Split(',')[1]);
+            await using var stream = new MemoryStream(bytes); Assert.True((await service.ImportAsync(WMResourceKind.Logo, "outside.png", stream)).Succeeded);
+            var item = Assert.Single(await service.ListAsync(WMResourceKind.Logo)); Assert.StartsWith("data:image/", item.PreviewUrl); Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(paths.LogoesFolder, item.Id))); Assert.Empty(Directory.GetFiles(paths.LogoesFolder, "*.tmp"));
+            Assert.True((await service.DeleteAsync(WMResourceKind.Logo, item.Id)).Succeeded); Assert.Empty(await service.ListAsync(WMResourceKind.Logo));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task NativeUpdates_UseTheConfiguredChannel_AndTheSharedUpdateStateMachine()
+    {
+        var external = new External(); string? query = null;
+        var host = new NativeDesktopUpdateHost(external, "WatermarkV3", new Version(1, 2, 26), url => { query = url; return Task.FromResult(new API<WMClientVersion> { success = true, data = new() { VERSION = "1.2.27", MEMO = "更新说明", PATH = "https://example.test/update" } }); });
+        var updates = new WMAppUpdateService(host); var state = await updates.CheckAsync(); Assert.Contains("Client=WatermarkV3", query); Assert.True(state.UpdateAvailable); Assert.Equal("更新说明", state.ReleaseNotes); Assert.Empty(external.Opened);
+        Assert.True((await updates.StartUpdateAsync()).Succeeded); Assert.Equal("https://example.test/update", Assert.Single(external.Opened)); Assert.False(updates.State.IsDownloading); Assert.Equal(100, updates.State.DownloadProgress);
+    }
+
+    [Fact]
+    public async Task NativeUpdates_RejectMalformedReleaseLinks_AndRetainTheOriginalHostConstructor()
+    {
+        var host = new NativeDesktopUpdateHost(new External(), version: new Version(1, 0), query: _ => Task.FromResult(new API<WMClientVersion> { success = true, data = new() { VERSION = "2.0", PATH = "file:///bad" } }));
+        Assert.True((await new WMAppUpdateService(host).CheckAsync()).HasError); Assert.Equal("", host.LinkPath);
+        var services = new ServiceCollection(); services.AddSingleton(DispatchProxy.Create<IClientInstance, VersionClient>()); services.AddScoped<IWMAppUpdateService, WMAppUpdateService>(); using var provider = services.BuildServiceProvider(); using var scope = provider.CreateScope(); Assert.Equal("1.2.26", scope.ServiceProvider.GetRequiredService<IWMAppUpdateService>().State.CurrentVersion);
+    }
+
+    [AvaloniaFact]
+    public async Task Workbench_NavigatesSettingsResourcesAndTemplates_WithoutLeavingAnOldPageOnTop()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-native-settings-window", Guid.NewGuid().ToString("N")); var accounts = new Accounts();
+        var services = new NativeApplicationServices(new Membership(), new Settings(), new Cache(), new Updates(), new Resources(), new External());
+        var window = new PhotoWorkspaceWindow(workingRoot: root, accounts: accounts, applicationServices: services); window.Show();
+        try
+        {
+            Click(window, "我的模板"); Click(window, "设置"); await WaitAsync(() => window.GetVisualDescendants().OfType<PreferencesControls>().Single().IsEffectivelyVisible);
+            window.UpdateLayout(); await WaitAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "图标与字体"));
+            Click(window, "图标与字体"); await WaitAsync(() => window.GetVisualDescendants().OfType<ResourceLibraryControls>().Single().IsEffectivelyVisible);
+            Click(window, "设置"); Assert.False(window.GetVisualDescendants().OfType<ResourceLibraryControls>().Single().IsEffectivelyVisible);
+            Click(window, "我的模板"); Assert.False(window.GetVisualDescendants().OfType<PreferencesControls>().Single().IsEffectivelyVisible);
+        }
+        finally { window.Close(); await WaitAsync(() => !window.IsVisible); if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    private static PreferencesControls Preferences(Settings? settings = null, Cache? cache = null, Updates? updates = null, External? external = null, Func<string, string, Task<bool>>? confirm = null) => new(new Accounts(), settings ?? new(), cache ?? new(), updates ?? new(), external ?? new(), confirm ?? ((_, _) => Task.FromResult(true)));
+    private static Button Button(Control view, string name) => Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == name);
+    private static void Click(Control view, string name) => Click(Button(view, name));
+    private static void Click(Button button) { if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent)); }
+    private static async Task WaitAsync(Func<bool> condition) { var deadline = DateTime.UtcNow.AddSeconds(5); while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10); Assert.True(condition()); }
+    private static string PngData(SKColor color) { using var bitmap = new SKBitmap(12, 8); bitmap.Erase(color); using var image = SKImage.FromBitmap(bitmap); using var data = image.Encode(SKEncodedImageFormat.Png, 90); return "data:image/png;base64," + Convert.ToBase64String(data.ToArray()); }
+    private static WMAppPath Paths(string root) => new() { BasePath = root, LogoesFolder = Path.Combine(root, "logos"), FontFolder = Path.Combine(root, "fonts"), MarketFolder = Path.Combine(root, "market") };
+    public class SessionProxy : DispatchProxy { public int Cleanups; protected override object? Invoke(MethodInfo? method, object?[]? args) { Assert.Equal("CleanupExpiredAsync", method?.Name); Cleanups++; return Task.CompletedTask; } }
+    public class VersionClient : DispatchProxy { protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name == "GetVersion" ? new Version(1, 2, 26) : throw new InvalidOperationException("Unexpected native client call"); }
+    private sealed class Accounts(bool authenticated = true) : IWMAccountService
+    {
+        public WMAccountState State { get; private set; } = new(authenticated, authenticated ? "USER" : null, "摄影师", "user@example.test", null, false, 2, null);
+        public event Action? Changed;
+        public Task RefreshAsync(CancellationToken token = default) { Changed?.Invoke(); return Task.CompletedTask; }
+        public Task SignOutAsync() { State = State with { IsAuthenticated = false, UserId = null }; Changed?.Invoke(); return Task.CompletedTask; }
+        public Task<WMAccountResult> LoginAsync(WMLoginRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> RegisterAsync(WMRegisterRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> RecoverPasswordAsync(WMRecoverPasswordRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> ChangePasswordAsync(WMChangePasswordRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> DeleteAccountAsync(WMDeleteAccountRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> SendVerificationCodeAsync(string email, CancellationToken token) => Fail(); private static Task<WMAccountResult> Fail() => Task.FromResult(new WMAccountResult(false));
+    }
+    private sealed class Membership : IWMMembershipService
+    {
+        public IReadOnlyList<WMMembershipPlan> Plans { get; } = [new("year", "年度会员", 28, "长期", true), new("quarter", "季度会员", 18, "阶段"), new("month", "月度会员", 8, "体验")];
+        public List<string> Purchased = []; public List<string> Queried = [];
+        public Func<string, Task<WMMembershipResult>> Purchase = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Pending, "等待", "ORDER", "https://pay.example.test/1")); public Func<string, Task<WMMembershipResult>> Query = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Pending, "等待", "ORDER"));
+        public Task<WMMembershipResult> PurchaseAsync(string planId, CancellationToken token = default) { Purchased.Add(planId); return Purchase(planId); }
+        public Task<WMMembershipResult> RefreshAsync(string orderId, CancellationToken token = default) { Queried.Add(orderId); return Query(orderId); }
+        public Task<WMMembershipResult?> ReconcilePendingAsync(CancellationToken token = default) => Task.FromResult<WMMembershipResult?>(null);
+    }
+    private sealed class Clock : IWMMembershipPaymentClock
+    {
+        public DateTime UtcNow => DateTime.UtcNow; public Queue<TaskCompletionSource> Waiting = new(); public CancellationToken LastToken;
+        public Task DelayAsync(TimeSpan delay, CancellationToken token) { var task = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); LastToken = token; token.Register(() => task.TrySetCanceled(token)); Waiting.Enqueue(task); return task.Task; }
+        public void Tick() => Waiting.Dequeue().TrySetResult();
+    }
+    private sealed class External : IWMExternalActionService
+    { public List<string> Opened = []; public List<string> Copied = []; public Task OpenUrlAsync(string url) { Opened.Add(url); return Task.CompletedTask; } public Task CopyTextAsync(string text) { Copied.Add(text); return Task.CompletedTask; } }
+    private sealed class Settings : IWMAppSettingsService
+    {
+        public (bool, int)? Saved; public int Revoked;
+        public Task<WMAppSettingsState> LoadAsync(CancellationToken token = default) => Task.FromResult(new WMAppSettingsState(true, 2, 4, true));
+        public Task<WMAppSettingsState> UpdateAsync(bool enhancedExif, int maximumThreads, CancellationToken token = default) { Saved = (enhancedExif, maximumThreads); return Task.FromResult(new WMAppSettingsState(enhancedExif, maximumThreads, 4, true)); }
+        public Task SetPrivacyConsentAsync(bool accepted, CancellationToken token = default) => Task.CompletedTask; public Task RevokePrivacyConsentAsync(CancellationToken token = default) { Revoked++; return Task.CompletedTask; }
+    }
+    private sealed class Cache : IWMCacheMaintenanceService
+    { public List<WMCacheArea> Cleared = []; public Task<WMCacheSummary> MeasureAsync(CancellationToken token = default) => Task.FromResult(new WMCacheSummary(1024, 2048, 3072)); public Task<WMCacheResult> ClearAsync(WMCacheArea area, CancellationToken token = default) { Cleared.Add(area); return Task.FromResult(new WMCacheResult(true, "完成", new(0, 0, 0))); } }
+    private sealed class Updates : IWMAppUpdateService
+    {
+        public WMUpdateState State { get; private set; } = new("1.2.26"); public int Started; public event Action? Changed;
+        public Task<WMUpdateState> CheckAsync(CancellationToken token = default) { State = State with { HasChecked = true, UpdateAvailable = true, AvailableVersion = "1.2.27" }; Changed?.Invoke(); return Task.FromResult(State); }
+        public Task<WMResourceResult> StartUpdateAsync(CancellationToken token = default) { Started++; return Task.FromResult(new WMResourceResult(true, "已打开")); }
+    }
+    private sealed class Resources : IWMResourceLibraryService
+    {
+        public IReadOnlyList<WMResourceItem> Items = []; public Func<WMResourceKind, CancellationToken, Task<IReadOnlyList<WMResourceItem>>>? List; public List<string> Downloaded = []; public List<string> Deleted = [];
+        public Task<IReadOnlyList<WMResourceItem>> ListAsync(WMResourceKind kind, CancellationToken token = default) => List?.Invoke(kind, token) ?? Task.FromResult(Items);
+        public Task<WMResourceResult> ImportAsync(WMResourceKind kind, string fileName, Stream content, CancellationToken token = default) => throw new InvalidOperationException("Use isolated file-service tests instead of an OS picker.");
+        public Task<WMResourceResult> DownloadFontAsync(string name, CancellationToken token = default) { Downloaded.Add(name); Items = Items.Select(item => item.Name == name ? item with { Installed = true } : item).ToArray(); return Task.FromResult(new WMResourceResult(true, "完成")); }
+        public Task<WMResourceResult> DeleteAsync(WMResourceKind kind, string id, CancellationToken token = default) { Deleted.Add(id); Items = Items.Where(item => item.Id != id).ToArray(); return Task.FromResult(new WMResourceResult(true, "完成")); }
+    }
+}

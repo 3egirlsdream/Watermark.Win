@@ -377,17 +377,19 @@ public interface IWMCacheMaintenanceService
 public sealed class WMCacheMaintenanceService(
     IWMWorkspaceSessionStore sessions,
     APIHelper api,
-    IWMWorkspaceTraceStore? traces = null) : IWMCacheMaintenanceService
+    IWMWorkspaceTraceStore? traces = null,
+    WMAppPath? pathConfiguration = null) : IWMCacheMaintenanceService
 {
+    private WMAppPath paths => pathConfiguration ?? Global.AppPath;
     public Task<WMCacheSummary> MeasureAsync(CancellationToken token = default) => Task.Run(() =>
     {
         token.ThrowIfCancellationRequested();
-        var cacheRoot = Path.Combine(Global.AppPath.BasePath, "Cache");
+        var cacheRoot = Path.Combine(paths.BasePath, "Cache");
         var previewRoot = Path.Combine(cacheRoot, "template-previews");
         return new WMCacheSummary(
-            SizeOf(cacheRoot, previewRoot),
             SizeOf(previewRoot),
-            SizeOf(Global.AppPath.LogoesFolder));
+            SizeOf(paths.MarketFolder),
+            SizeOf(paths.LogoesFolder));
     }, token);
 
     public async Task<WMCacheResult> ClearAsync(WMCacheArea area, CancellationToken token = default)
@@ -399,14 +401,14 @@ public sealed class WMCacheMaintenanceService(
             {
                 case WMCacheArea.Temporary:
                     await sessions.CleanupExpiredAsync(token).ConfigureAwait(false);
-                    DeleteDirectory(Path.Combine(Global.AppPath.BasePath, "Cache", "template-previews"));
+                    DeleteDirectory(Path.Combine(paths.BasePath, "Cache", "template-previews"));
                     break;
                 case WMCacheArea.MarketPreviews:
-                    DeleteDirectory(Global.AppPath.MarketFolder);
+                    DeleteDirectory(paths.MarketFolder);
                     break;
                 case WMCacheArea.LogoLibrary:
-                    DeleteDirectory(Global.AppPath.LogoesFolder);
-                    await api.DownloadLogoes().ConfigureAwait(false);
+                    DeleteDirectory(paths.LogoesFolder);
+                    await api.DownloadLogoes(paths.LogoesFolder).ConfigureAwait(false);
                     break;
             }
             var summary = await MeasureAsync(token).ConfigureAwait(false);
@@ -469,15 +471,16 @@ public interface IWMResourceLibraryService
     Task<WMResourceResult> DeleteAsync(WMResourceKind kind, string id, CancellationToken token = default);
 }
 
-public sealed class WMResourceLibraryService(APIHelper api) : IWMResourceLibraryService
+public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfiguration = null) : IWMResourceLibraryService
 {
+    private WMAppPath paths => pathConfiguration ?? Global.AppPath;
     public async Task<IReadOnlyList<WMResourceItem>> ListAsync(WMResourceKind kind, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         if (kind == WMResourceKind.Logo)
         {
-            Directory.CreateDirectory(Global.AppPath.LogoesFolder);
-            return Directory.EnumerateFiles(Global.AppPath.LogoesFolder)
+            Directory.CreateDirectory(paths.LogoesFolder);
+            return Directory.EnumerateFiles(paths.LogoesFolder)
                 .Where(IsImage)
                 .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
                 .Select(path => new WMResourceItem(
@@ -485,7 +488,7 @@ public sealed class WMResourceLibraryService(APIHelper api) : IWMResourceLibrary
                 .ToArray();
         }
 
-        Directory.CreateDirectory(Global.AppPath.FontFolder);
+        Directory.CreateDirectory(paths.FontFolder);
         var fonts = await Task.Run(() => ReadInstalledFonts(token), token).ConfigureAwait(false);
 
         try
@@ -526,7 +529,7 @@ public sealed class WMResourceLibraryService(APIHelper api) : IWMResourceLibrary
             return new WMResourceResult(false, "图标仅支持PNG和JPEG。");
         if (kind == WMResourceKind.Font && extension is not ".ttf" and not ".otf")
             return new WMResourceResult(false, "字体仅支持TTF和OTF。");
-        var directory = kind == WMResourceKind.Logo ? Global.AppPath.LogoesFolder : Global.AppPath.FontFolder;
+        var directory = kind == WMResourceKind.Logo ? paths.LogoesFolder : paths.FontFolder;
         Directory.CreateDirectory(directory);
         var safeName = kind == WMResourceKind.Logo
             ? $"{Guid.NewGuid():N}{extension}"
@@ -549,11 +552,15 @@ public sealed class WMResourceLibraryService(APIHelper api) : IWMResourceLibrary
         token.ThrowIfCancellationRequested();
         try
         {
-            await api.DownloadFonts([Path.GetFileName(fontName)]).ConfigureAwait(false);
-            return File.Exists(Path.Combine(Global.AppPath.FontFolder, Path.GetFileName(fontName)))
+            var fileName = Path.GetFileName(fontName);
+            await api.DownloadFonts([fileName], paths.FontFolder).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var target = Path.Combine(paths.FontFolder, fileName);
+            return File.Exists(target)
                 ? new WMResourceResult(true, "字体下载完成。")
                 : new WMResourceResult(false, "字体下载失败。");
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex) { return new WMResourceResult(false, ex.Message); }
     }
 
@@ -562,7 +569,7 @@ public sealed class WMResourceLibraryService(APIHelper api) : IWMResourceLibrary
         token.ThrowIfCancellationRequested();
         try
         {
-            var directory = kind == WMResourceKind.Logo ? Global.AppPath.LogoesFolder : Global.AppPath.FontFolder;
+            var directory = kind == WMResourceKind.Logo ? paths.LogoesFolder : paths.FontFolder;
             var root = Path.GetFullPath(directory);
             var path = Path.GetFullPath(Path.Combine(root, Path.GetFileName(id)));
             if (!path.StartsWith(root, StringComparison.Ordinal)) return Task.FromResult(new WMResourceResult(false, "资源路径无效。"));
@@ -575,10 +582,10 @@ public sealed class WMResourceLibraryService(APIHelper api) : IWMResourceLibrary
     private static bool IsImage(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg";
     private static bool IsFont(string path) => Path.GetExtension(path).ToLowerInvariant() is ".ttf" or ".otf";
 
-    private static Dictionary<string, WMResourceItem> ReadInstalledFonts(CancellationToken token)
+    private Dictionary<string, WMResourceItem> ReadInstalledFonts(CancellationToken token)
     {
         var result = new Dictionary<string, WMResourceItem>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in Directory.EnumerateFiles(Global.AppPath.FontFolder).Where(IsFont))
+        foreach (var path in Directory.EnumerateFiles(paths.FontFolder).Where(IsFont))
         {
             token.ThrowIfCancellationRequested();
             var fileName = Path.GetFileName(path);
@@ -655,10 +662,35 @@ public interface IWMAppUpdateService
     Task<WMResourceResult> StartUpdateAsync(CancellationToken token = default);
 }
 
-public sealed class WMAppUpdateService(IClientInstance client) : IWMAppUpdateService
+public interface IWMAppUpdateHost
 {
+    bool IsMacAppStore { get; }
+    Version GetVersion();
+    string UpdateVersion { get; }
+    string UpdateMessage { get; }
+    string LinkPath { get; }
+    Task<bool> CheckUpdate();
+    Task Update(Action<long, long> progress);
+}
+
+public sealed class WMClientAppUpdateHost(IClientInstance client) : IWMAppUpdateHost
+{
+    public bool IsMacAppStore => client.IsMacAppStore;
+    public Version GetVersion() => client.GetVersion();
+    public string UpdateVersion => client.UpdateVersion;
+    public string UpdateMessage => client.UpdateMessage;
+    public string LinkPath => client.LinkPath;
+    public Task<bool> CheckUpdate() => client.CheckUpdate();
+    public Task Update(Action<long, long> progress) => client.Update(progress);
+}
+
+public sealed class WMAppUpdateService : IWMAppUpdateService
+{
+    private readonly IWMAppUpdateHost client;
+    public WMAppUpdateService(IClientInstance client) : this(new WMClientAppUpdateHost(client)) { }
+    public WMAppUpdateService(IWMAppUpdateHost client) { this.client = client; State = new(client.GetVersion().ToString()); }
     private readonly SemaphoreSlim updateGate = new(1, 1);
-    public WMUpdateState State { get; private set; } = new(client.GetVersion().ToString());
+    public WMUpdateState State { get; private set; }
     public event Action? Changed;
 
     public async Task<WMUpdateState> CheckAsync(CancellationToken token = default)

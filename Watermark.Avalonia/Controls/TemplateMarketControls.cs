@@ -136,6 +136,12 @@ public sealed class TemplateMarketControls : Grid, IDisposable, IAsyncDisposable
 
     public void RefreshAccount() { favorites.Clear(); if (favoritesOnly) _ = ShowFavoritesAsync(); else Refresh(); }
     public void RefreshDownloads() => Refresh();
+    public void ResetPreviewCache()
+    {
+        if (disposed) return; images.Clear();
+        if (IsEffectivelyVisible) Refresh();
+        else { cardVersion++; cards.Children.Clear(); images.SetVisibleUrls([]); }
+    }
     private void Report(WMTemplateMarketplaceStatus status, string message)
     { if (disposed) return; Notice?.Invoke(message, status != WMTemplateMarketplaceStatus.Succeeded); if (status == WMTemplateMarketplaceStatus.LoginRequired) LoginRequested?.Invoke(); }
     private async Task DownloadAsync(WMZipedTemplate item)
@@ -304,6 +310,7 @@ internal sealed class NativeMarketImageCache : IDisposable
         pending.Remove(url); entry.Cancellation.Cancel(); entry.Cancellation.Dispose();
         if (entry.Task.IsCompletedSuccessfully) entry.Task.Result?.Dispose();
     }
+    public void Clear() { foreach (var (url, entry) in pending.ToArray()) Remove(url, entry); }
     private async Task<Bitmap?> LoadAsync(string url, CancellationToken token)
     {
         await slots.WaitAsync(token);
@@ -330,7 +337,7 @@ internal sealed class NativeMarketImageCache : IDisposable
     public void Dispose()
     {
         if (disposed) return; disposed = true; http.Dispose();
-        foreach (var (url, entry) in pending.ToArray()) Remove(url, entry);
+        Clear();
         // Pending loads release their own bitmap and semaphore slot after cancellation.
     }
 }

@@ -29,6 +29,7 @@
       <Setter Property="FontFamily" Value="Microsoft YaHei UI, PingFang SC, sans-serif" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Background" Value="#F5F6F8" />
+      <Setter Property="Foreground" Value="#263244" />
     </Style>
     <Style Selector="Button">
       <Setter Property="MinHeight" Value="30" />

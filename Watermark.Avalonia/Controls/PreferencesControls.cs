@@ -1,0 +1,178 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Watermark.Razor.Workspace;
+using Color = Avalonia.Media.Color;
+
+namespace Watermark.Avalonia.Controls;
+
+/// <summary>The four existing desktop settings cards, using the shared application services.</summary>
+public sealed class PreferencesControls : Grid, IDisposable
+{
+    private readonly IWMAccountService accounts;
+    private readonly IWMAppSettingsService settings;
+    private readonly IWMCacheMaintenanceService cache;
+    private readonly IWMAppUpdateService updates;
+    private readonly IWMExternalActionService external;
+    private readonly Func<string, string, Task<bool>> confirm;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly Grid cards = new() { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 16, RowSpacing = 16, MaxWidth = 1060, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly StackPanel accountBody = new();
+    private readonly StackPanel storageBody = new();
+    private readonly StackPanel versionBody = new();
+    private readonly CheckBox enhancedExif = new() { Width = 20, Height = 32, MinHeight = 32, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly NumericUpDown threads = new() { Minimum = 1, Maximum = 1, Value = 1, Increment = 1, ShowButtonSpinner = false, Width = 60, VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly Slider threadSlider = new() { Minimum = 1, Maximum = 1, Value = 1, TickFrequency = 1, IsSnapToTickEnabled = true, Height = 40, MinHeight = 40 };
+    private readonly TextBlock threadLimit = Label("", 10, "#1769D2");
+    private readonly TextBlock loading = Label("正在加载设置…", 12, "#8190A3");
+    private readonly Button save;
+    private WMAppSettingsState? draft;
+    private WMCacheSummary? cacheSummary;
+    private bool saving;
+    private bool cacheBusy;
+    private bool syncingThreads;
+    private bool disposed;
+    public event Action<string, bool>? Notice;
+    public event Func<NativeAccountMode, Task>? OpenAccount;
+    public event Func<Task>? OpenMembership;
+    public event Func<Task>? OpenResources;
+    public event Func<WMCacheArea, Task>? CacheCleared;
+
+    public PreferencesControls(IWMAccountService accounts, IWMAppSettingsService settings, IWMCacheMaintenanceService cache,
+        IWMAppUpdateService updates, IWMExternalActionService external, Func<string, string, Task<bool>> confirm)
+    {
+        this.accounts = accounts; this.settings = settings; this.cache = cache; this.updates = updates; this.external = external; this.confirm = confirm;
+        RowDefinitions = new RowDefinitions("Auto,*"); Background = Brush("#F7F8FA");
+        var heading = new StackPanel { Margin = new Thickness(26, 22, 26, 18), Spacing = 5 };
+        heading.Children.Add(Label("PREFERENCES", 9, "#8B96A6")); heading.Children.Add(new TextBlock { Text = "设置", FontSize = 21, FontWeight = FontWeight.SemiBold }); heading.Children.Add(Label("账号、处理性能、本地资源与版本维护。", 11, "#778397"));
+        Children.Add(new Border { Child = heading, Background = Brushes.White, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(0, 0, 0, 1) });
+        var body = new Grid { Margin = new Thickness(24, 22, 24, 34) }; body.Children.Add(cards); body.Children.Add(loading);
+        loading.HorizontalAlignment = HorizontalAlignment.Center; loading.VerticalAlignment = VerticalAlignment.Center;
+        var scroll = new ScrollViewer { Content = body }; Grid.SetRow(scroll, 1); Children.Add(scroll);
+        cards.Children.Add(Card("ACCOUNT", "账号与会员", "user", accountBody));
+        var processing = new StackPanel();
+        var enhanced = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12, Margin = new Thickness(16, 14) };
+        var enhancedCopy = new StackPanel { Spacing = 2 }; enhancedCopy.Children.Add(Label("增强 EXIF 解析", 11, "#475467")); enhancedCopy.Children.Add(Label("尝试读取厂商扩展元数据", 9, "#8A95A5")); enhanced.Children.Add(enhancedCopy); Grid.SetColumn(enhancedExif, 1); enhanced.Children.Add(enhancedExif); processing.Children.Add(enhanced);
+        var range = new StackPanel { Margin = new Thickness(16, 14), Spacing = 12 };
+        var rangeHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
+        var rangeCopy = new StackPanel { Spacing = 2 }; rangeCopy.Children.Add(Label("最大处理线程", 11, "#475467")); rangeCopy.Children.Add(Label("建议为处理器核心数减一", 9, "#8A95A5")); rangeHeader.Children.Add(rangeCopy);
+        var values = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 }; values.Children.Add(threads); values.Children.Add(threadLimit); threadLimit.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(values, 1); rangeHeader.Children.Add(values);
+        range.Children.Add(rangeHeader); range.Children.Add(threadSlider); processing.Children.Add(range);
+        AutomationProperties.SetName(threads, "最大处理线程"); AutomationProperties.SetName(threadSlider, "最大处理线程滑条"); AutomationProperties.SetName(enhancedExif, "增强 EXIF 解析");
+        save = Command("保存处理设置", "floppy-disk", SaveAsync); save.Background = Brush("#1769D2"); save.Foreground = Brushes.White; save.HorizontalAlignment = HorizontalAlignment.Right; save.Margin = new Thickness(14, 12); save.Height = 32; processing.Children.Add(save);
+        var processingCard = Card("PROCESSING", "处理设置", "sliders-horizontal", processing); Grid.SetColumn(processingCard, 1); cards.Children.Add(processingCard);
+        var storage = Card("STORAGE", "资源与缓存", "database", storageBody); Grid.SetRow(storage, 1); cards.Children.Add(storage);
+        var version = Card("VERSION", "版本与帮助", "arrows-clockwise", versionBody); Grid.SetRow(version, 1); Grid.SetColumn(version, 1); cards.Children.Add(version);
+        threads.ValueChanged += (_, _) => SyncThreads(true); threadSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) SyncThreads(false); };
+        accounts.Changed += AccountChanged; updates.Changed += UpdatesChanged; SizeChanged += (_, _) => ResizeCards();
+        RenderAccount(); RenderStorage(); RenderVersion(); cards.IsVisible = false;
+    }
+    public async Task LoadAsync()
+    {
+        if (disposed) return; loading.IsVisible = true;
+        try
+        {
+            var loaded = await settings.LoadAsync(lifetime.Token); var summary = await cache.MeasureAsync(lifetime.Token);
+            if (disposed) return;
+            draft = loaded; cacheSummary = summary; syncingThreads = true;
+            enhancedExif.IsChecked = loaded.EnhancedExif; threads.Maximum = loaded.MaximumAllowedThreads; threadSlider.Maximum = loaded.MaximumAllowedThreads;
+            threads.Value = loaded.MaximumThreads; threadSlider.Value = loaded.MaximumThreads; threadLimit.Text = "/ " + loaded.MaximumAllowedThreads;
+            syncingThreads = false; cards.IsVisible = true; RenderAccount(); RenderStorage(); RenderVersion();
+        }
+        catch (OperationCanceledException) when (disposed) { }
+        catch (Exception ex) { Report(ex.Message, true); }
+        finally { if (!disposed) loading.IsVisible = false; }
+    }
+    private void SyncThreads(bool fromNumber)
+    {
+        if (syncingThreads) return; syncingThreads = true;
+        var value = Math.Clamp((int)Math.Round(fromNumber ? (double)(threads.Value ?? 1) : threadSlider.Value), 1, Math.Max(1, draft?.MaximumAllowedThreads ?? 1));
+        threads.Value = value; threadSlider.Value = value; syncingThreads = false;
+    }
+    private async Task SaveAsync()
+    {
+        if (saving || draft is null || disposed) return; saving = true; save.IsEnabled = false;
+        try { draft = await settings.UpdateAsync(enhancedExif.IsChecked == true, (int)(threads.Value ?? 1), lifetime.Token); Report("设置已保存。"); }
+        finally { saving = false; if (!disposed) save.IsEnabled = true; }
+    }
+    private void AccountChanged() => Dispatcher.UIThread.Post(() => { if (!disposed) RenderAccount(); });
+    private void UpdatesChanged() => Dispatcher.UIThread.Post(() => { if (!disposed) RenderVersion(); });
+    private void RenderAccount()
+    {
+        accountBody.Children.Clear(); var state = accounts.State;
+        if (state.IsAuthenticated)
+        {
+            var summary = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(16, 13) };
+            summary.Children.Add(new Border { Child = new TextBlock { Text = state.DisplayName.FirstOrDefault().ToString(), Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = Brush("#1769D2") });
+            var copy = new StackPanel { Spacing = 2 }; copy.Children.Add(Label(state.DisplayName, 12, "#263244")); copy.Children.Add(Label($"{state.UserName} · {(state.IsVip ? "会员" : "免费版")}", 10, "#8792A3")); summary.Children.Add(copy); accountBody.Children.Add(summary);
+            accountBody.Children.Add(Row("会员与权益", "caret-right", () => OpenMembership?.Invoke() ?? Task.CompletedTask));
+            accountBody.Children.Add(Row("修改密码", "caret-right", () => OpenAccount?.Invoke(NativeAccountMode.ChangePassword) ?? Task.CompletedTask));
+            accountBody.Children.Add(Row("切换账号", "sign-in", async () => { await accounts.SignOutAsync(); if (OpenAccount is not null) await OpenAccount(NativeAccountMode.Login); }));
+            var delete = Row("永久删除账号", "caret-right", () => OpenAccount?.Invoke(NativeAccountMode.Delete) ?? Task.CompletedTask); delete.Foreground = Brush("#A84437"); accountBody.Children.Add(delete);
+        }
+        else
+        {
+            accountBody.Children.Add(new TextBlock { Text = "登录后同步会员和模板权益。", Margin = new Thickness(16), FontSize = 10, Foreground = Brush("#8792A3") });
+            var login = Row("登录或注册账号", "caret-right", () => OpenAccount?.Invoke(NativeAccountMode.Login) ?? Task.CompletedTask); login.Background = Brush("#EDF4FD"); login.Foreground = Brush("#1769D2"); accountBody.Children.Add(login);
+        }
+    }
+    private void RenderStorage()
+    {
+        storageBody.Children.Clear(); storageBody.Children.Add(Row("图标与字体", "caret-right", () => OpenResources?.Invoke() ?? Task.CompletedTask));
+        foreach (var (area, title, bytes, icon) in new[] { (WMCacheArea.Temporary, "清理临时缓存", cacheSummary?.TemporaryBytes ?? 0, "broom"), (WMCacheArea.MarketPreviews, "重置市场预览", cacheSummary?.MarketPreviewBytes ?? 0, "arrows-clockwise"), (WMCacheArea.LogoLibrary, "重置图标库", cacheSummary?.LogoBytes ?? 0, "arrows-clockwise") })
+        { var button = Row($"{title}  {FormatBytes(bytes)}", icon, () => ClearCacheAsync(area)); AutomationProperties.SetName(button, title); button.IsEnabled = !cacheBusy; storageBody.Children.Add(button); }
+    }
+    private async Task ClearCacheAsync(WMCacheArea area)
+    {
+        if (cacheBusy || disposed) return;
+        if (area is WMCacheArea.MarketPreviews or WMCacheArea.LogoLibrary && !await confirm("确认重置", area == WMCacheArea.LogoLibrary ? "将删除个人导入图标并重新下载内置图标，是否继续？" : "将删除市场预览缓存，是否继续？")) return;
+        cacheBusy = true; RenderStorage();
+        try { var result = await cache.ClearAsync(area, lifetime.Token); cacheSummary = result.Summary; if (result.Succeeded && CacheCleared is not null) await CacheCleared(area); Report(result.Message, !result.Succeeded); }
+        finally { cacheBusy = false; if (!disposed) RenderStorage(); }
+    }
+    private void RenderVersion()
+    {
+        versionBody.Children.Clear(); var state = updates.State;
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(16, 12), ColumnSpacing = 12 };
+        var copy = new StackPanel { Spacing = 2 }; copy.Children.Add(Label("轻影 " + state.CurrentVersion, 12, "#263244")); copy.Children.Add(Label(state.Message ?? "当前桌面版本", 10, "#8792A3")); row.Children.Add(copy);
+        var check = Command("检查更新", null, async () => { var result = await updates.CheckAsync(lifetime.Token); Report(result.Message ?? "检查完成。", result.HasError); }); check.FontSize = 10; check.IsEnabled = !state.IsChecking && !state.IsDownloading; check.Background = Brush("#EDF4FD"); check.Foreground = Brush("#1769D2"); Grid.SetColumn(check, 1); row.Children.Add(check); versionBody.Children.Add(row);
+        if (state.UpdateAvailable) { var start = Row("获取版本 " + state.AvailableVersion, "arrow-square-out", async () => { var result = await updates.StartUpdateAsync(lifetime.Token); Report(result.Message, !result.Succeeded); }); start.IsEnabled = !state.IsDownloading; start.Foreground = Brush("#1769D2"); versionBody.Children.Add(start); }
+        versionBody.Children.Add(Row("用户协议", "arrow-square-out", () => external.OpenUrlAsync("https://thankful.top/protocol")));
+        versionBody.Children.Add(Row("隐私协议", "arrow-square-out", () => external.OpenUrlAsync("https://thankful.top/private")));
+        versionBody.Children.Add(Row("交流群：836325187", "copy", async () => { await external.CopyTextAsync("836325187"); Report("群号已复制。"); }));
+        var revoke = Row("撤回本地隐私授权", "shield-slash", async () => { if (!await confirm("撤回隐私授权", "将退出本机账号，下次进入移动端时需要重新确认隐私协议。继续吗？")) return; await settings.RevokePrivacyConsentAsync(lifetime.Token); Report("本地隐私授权已撤回。"); }); revoke.Foreground = Brush("#A84437"); versionBody.Children.Add(revoke);
+    }
+    private Button Row(string label, string icon, Func<Task> action)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 }; row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }); var glyph = new PhosphorIcon(icon) { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(glyph, 1); row.Children.Add(glyph);
+        var button = Command(label, null, action); button.Content = row; button.Height = 42; button.Padding = new Thickness(16, 0); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.Background = Brushes.White; button.CornerRadius = new CornerRadius(0); button.BorderBrush = Brush("#EDF0F3"); button.BorderThickness = new Thickness(0, 0, 0, 1); return button;
+    }
+    private Button Command(string label, string? icon, Func<Task> action)
+    {
+        var body = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        if (icon is not null) body.Children.Add(new PhosphorIcon(icon) { Width = 14, Height = 14 }); body.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        var button = new Button { Content = body, FontSize = 11, VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, Classes = { "color-action" } }; AutomationProperties.SetName(button, label);
+        button.Click += async (_, _) => { if (disposed) return; try { await action(); } catch (OperationCanceledException) when (disposed) { } catch (Exception ex) { Report(ex.Message, true); } }; return button;
+    }
+    private static Border Card(string eyebrow, string title, string icon, StackPanel body)
+    {
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(16, 14) };
+        var glyph = new Border { Child = new PhosphorIcon(icon) { Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, Width = 32, Height = 32, CornerRadius = new CornerRadius(7), Background = Brush("#EDF4FD") }; global::Avalonia.Controls.Documents.TextElement.SetForeground(glyph, Brush("#1769D2")); header.Children.Add(glyph);
+        var copy = new StackPanel { Spacing = 2 }; copy.Children.Add(Label(eyebrow, 9, "#8B96A6")); copy.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeight.SemiBold }); header.Children.Add(copy);
+        var content = new StackPanel(); content.Children.Add(header); content.Children.Add(new Border { Height = 1, Background = Brush("#E8EBEF") }); content.Children.Add(body);
+        return new Border { Child = content, Background = Brushes.White, CornerRadius = new CornerRadius(10), BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true };
+    }
+    private void ResizeCards()
+    {
+        var oneColumn = Bounds.Width <= 980; cards.ColumnDefinitions = new ColumnDefinitions(oneColumn ? "*" : "*,*"); cards.RowDefinitions = new RowDefinitions(oneColumn ? "Auto,Auto,Auto,Auto" : "Auto,Auto"); cards.MaxWidth = oneColumn ? 680 : 1060;
+        for (var i = 0; i < cards.Children.Count; i++) { Grid.SetColumn(cards.Children[i], oneColumn ? 0 : i % 2); Grid.SetRow(cards.Children[i], oneColumn ? i : i / 2); }
+    }
+    private void Report(string message, bool error = false) { if (!disposed) Notice?.Invoke(message, error); }
+    private static string FormatBytes(long value) => value < 1024 * 1024 ? $"{value / 1024d:0.#} KB" : $"{value / 1024d / 1024d:0.#} MB";
+    private static TextBlock Label(string text, double size, string color) => new() { Text = text, FontSize = size, Foreground = Brush(color), TextWrapping = TextWrapping.Wrap };
+    private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
+    public void Dispose() { if (disposed) return; disposed = true; accounts.Changed -= AccountChanged; updates.Changed -= UpdatesChanged; lifetime.Cancel(); lifetime.Dispose(); }
+}

@@ -182,6 +182,8 @@ public sealed class NativeAccountMarketTests
             Assert.All(view.GetVisualDescendants().OfType<Button>(), button => Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment));
             var download = DownloadButtons(view).First(); Assert.Equal(0, download.Opacity); download.Focus(); Assert.Equal(1, download.Opacity);
             view.GetVisualDescendants().OfType<TextBox>().Single().Focus(); Assert.Equal(0, download.Opacity);
+            view.IsVisible = false; view.ResetPreviewCache(); Assert.Equal(1, imageLoads);
+            view.IsVisible = true; view.RefreshDownloads(); Assert.Equal(2, imageLoads);
         }
         finally { window.Close(); }
     }
