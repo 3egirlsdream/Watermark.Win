@@ -41,15 +41,18 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="Button.crop-tile, Button.crop-action">
+    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action">
       <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
     </Style>
-    <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed">
+    <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed, Button.color-action:pressed">
       <Setter Property="Opacity" Value="0.8" />
     </Style>
-    <Style Selector="Button.crop-tile:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.crop-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.crop-tile:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.crop-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.color-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="BorderBrush" Value="#2878E5" />
       <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.color-action:disabled">
+      <Setter Property="Opacity" Value="0.5" />
     </Style>
     <Style Selector="Button.tool:disabled">
       <Setter Property="Background" Value="Transparent" />

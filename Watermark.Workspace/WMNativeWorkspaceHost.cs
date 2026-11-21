@@ -16,9 +16,10 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     public WMWorkspaceSessionStore Sessions { get; }
     public WMWorkspaceController Controller { get; }
     public IWMImagingCapabilityProvider Capabilities { get; }
+    public IWMColorEngine ColorEngine { get; }
 
     public WMNativeWorkspaceHost(string root, IWMExportSink? exportSink = null,
-        IWMTemplateRenderer? templateRenderer = null)
+        IWMTemplateRenderer? templateRenderer = null, IWMColorPresetLibrary? colorPresetLibrary = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var nativeCapabilities = new WMNativeImagingCapabilities();
@@ -27,7 +28,11 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         var helper = new WatermarkHelper();
         var renderer = templateRenderer ?? new WMTemplateRenderer(helper);
         var highPrecisionRenderer = new WMHighPrecisionTemplateRenderer(helper);
-        var color = new WMColorGradeOperationProcessor(scheduler);
+        ColorEngine = new WMOcioColorEngine();
+        var analysis = new WMColorAnalysisService();
+        var lookMapper = new WMColorLookMapper();
+        var colorPipeline = new WMHighPrecisionColorPipeline(lookMapper, analysis, ColorEngine);
+        var color = new WMColorGradeOperationProcessor(scheduler, lookMapper, analysis, colorPipeline);
         var templates = new WMTemplateOperationProcessor(renderer, scheduler, highPrecisionRenderer);
         var fastJpeg = new WMFastJpegExportService(renderer, color, scheduler, Metrics);
         var highPrecision = new WMFullResolutionRenderPipeline(templates, color, scheduler,
@@ -45,6 +50,8 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
             exportSink ?? new WMLocalExportSink(), artifactCache: cache,
             imagingCapabilities: Capabilities, executionProfiles: execution, imageImporter: importer,
             derivedMediaProcessor: new WMCollageDerivedMediaProcessor(cache, execution, Metrics), performanceCounters: Metrics,
+            colorReferenceService: new WMColorReferenceService(analysis, scheduler, execution, Sessions),
+            colorPresetLibrary: colorPresetLibrary ?? new WMColorPresetLibrary(), colorEngine: ColorEngine,
             posterApplicationProcessor: new WMPosterApplicationProcessor(renderer, cache, execution, Metrics));
     }
 

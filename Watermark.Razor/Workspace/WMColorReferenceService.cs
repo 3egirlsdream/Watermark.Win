@@ -11,7 +11,8 @@ namespace Watermark.Razor.Workspace;
 public sealed class WMColorReferenceService(
     IWMColorAnalysisService analysisService,
     IWMProcessingScheduler scheduler,
-    IWMExecutionProfileProvider executionProfiles) : IWMColorReferenceService
+    IWMExecutionProfileProvider executionProfiles,
+    IWMWorkspaceSessionStore? sessionStore = null) : IWMColorReferenceService
 {
     public async Task<WMColorReferenceImport> ImportAsync(
         string sessionId,
@@ -23,7 +24,7 @@ public sealed class WMColorReferenceService(
         if (!string.Equals(sessionId, Path.GetFileName(sessionId), StringComparison.Ordinal))
             throw new ArgumentException("会话 ID 无效。", nameof(sessionId));
 
-        var sessionDirectory = Path.Combine(
+        var sessionDirectory = sessionStore?.GetSessionDirectory(sessionId) ?? Path.Combine(
             Global.AppPath.BasePath,
             "Cache",
             "editing-sessions",

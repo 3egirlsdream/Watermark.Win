@@ -41,6 +41,11 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly ScrollViewer normalSettings;
     private readonly ScrollViewer mediaScroll;
     private readonly Button crop;
+    private readonly ColorGradeControls colorControls = new();
+    private readonly ComboBox modeSwitcher = new() { Width = 100, VerticalAlignment = VerticalAlignment.Center };
+    private bool syncingMode;
+    private string? referenceUrl;
+    private Bitmap? referenceBitmap;
     private readonly List<Control> blockedWhileCropping = [];
     private string? cropSourceUrl;
     private bool wasCropping;
@@ -60,8 +65,7 @@ public sealed class PhotoWorkspaceWindow : Window
     public PhotoWorkspaceWindow(Func<WMCanvas> getTemplate, string? workingRoot = null)
     {
         this.getTemplate = getTemplate;
-        host = new WMNativeWorkspaceHost(workingRoot ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Litograph", "workspaces"));
+        host = new WMNativeWorkspaceHost(workingRoot ?? Path.Combine(NativeApplicationPaths.DataRoot, "workspaces"));
         Title = "轻影 / 图片工作台"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
         var root = new Grid { RowDefinitions = new RowDefinitions("44,*,30") };
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(10, 6) };
@@ -79,7 +83,24 @@ public sealed class PhotoWorkspaceWindow : Window
         cancel = Command("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); toolbar.Children.Add(cancel);
         toolbar.Children.Add(Command("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
             host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())));
-        crop = Command("crop", "裁切", async () => { await host.Controller.BeginCropEditAsync(); cropCanvas.Focus(); });
+        modeSwitcher.ItemsSource = new[] { new Option<WMWorkspaceMode>(WMWorkspaceMode.Template, "模板"), new Option<WMWorkspaceMode>(WMWorkspaceMode.ColorGrade, "调色") };
+        modeSwitcher.SelectedIndex = 0; AutomationProperties.SetName(modeSwitcher, "图片工作区");
+        modeSwitcher.SelectionChanged += async (_, _) =>
+        {
+            if (syncingMode || !initialized || modeSwitcher.SelectedItem is not Option<WMWorkspaceMode> option) return;
+            await RunAsync(async () =>
+            {
+                await host.Controller.SetModeAsync(option.Value);
+                if (option.Value == WMWorkspaceMode.ColorGrade) host.Controller.SetApplyScope(WMApplyScope.Current);
+            });
+        };
+        toolbar.Children.Add(modeSwitcher);
+        crop = Command("crop", "裁切", async () =>
+        {
+            if (host.Controller.State.TransientEditMode == WMWorkspaceMode.ColorGrade)
+            { ShowToast("请先应用或取消调色调整"); return; }
+            await host.Controller.BeginCropEditAsync(); cropCanvas.Focus();
+        });
         toolbar.Children.Add(crop);
         blockedWhileCropping.AddRange(toolbar.Children.Where(control => control != cancel && control != crop));
         root.Children.Add(new Border { Background = Brushes.White, Child = toolbar });
@@ -107,6 +128,19 @@ public sealed class PhotoWorkspaceWindow : Window
         normalSettings = new ScrollViewer { Content = settings, Background = Brush("#FBFBFC") };
         cropSettings = new ScrollViewer { Content = cropControls, Background = Brush("#FBFBFC"), IsVisible = false };
         work.Children.Add(At(normalSettings, 2)); work.Children.Add(At(cropSettings, 2));
+        work.Children.Add(At(colorControls, 2)); colorControls.IsVisible = false;
+        colorControls.RecipeChanged += async recipe => await RunAsync(() => host.Controller.UpdateColorDraftAsync(recipe));
+        colorControls.ScopeChanged += value => host.Controller.SetApplyScope(value);
+        colorControls.ApplyRequested += async () => await RunAsync(async () =>
+        { await host.Controller.CommitColorDraftAsync(host.Controller.State.ApplyScope); ThrowWorkspaceError(); ShowToast("调色已应用"); });
+        colorControls.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
+        colorControls.ChooseReferenceRequested += async () => await RunAsync(ChooseColorReferenceAsync);
+        colorControls.ClearReferenceRequested += async () => await RunAsync(() => host.Controller.ClearColorReferenceAsync());
+        colorControls.SavePresetRequested += async name => await RunAsync(async () =>
+        { await host.Controller.SaveColorPresetAsync(name); ShowToast("调色风格已保存"); });
+        colorControls.PresetSelected += async id => await RunAsync(() => host.Controller.ApplyColorPresetAsync(id));
+        colorControls.DeletePresetRequested += async id => await RunAsync(() => DeleteColorPresetAsync(id));
+        colorControls.ExportRequested += async () => await RunAsync(ExportAsync);
         cropCanvas.SettingsChanged += async value => await RunAsync(() => host.Controller.UpdateCropDraftAsync(value));
         cropControls.SettingsChanged += async value => await RunAsync(() => host.Controller.UpdateCropDraftAsync(value));
         cropCanvas.ApplyRequested += async () => await RunAsync(ApplyCropAsync);
@@ -138,6 +172,7 @@ public sealed class PhotoWorkspaceWindow : Window
                 foreach (var thumbnail in thumbnails.Values) thumbnail.Bitmap.Dispose();
                 thumbnails.Clear();
                 cropCanvas.Dispose();
+                referenceBitmap?.Dispose(); referenceBitmap = null;
                 toastTimer.Stop(); closed = true; Close();
             }
             finally { closing = false; }
@@ -185,7 +220,18 @@ public sealed class PhotoWorkspaceWindow : Window
         if (state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
         lastError = state.ErrorMessage;
         var cropping = state.TransientEditMode == WMWorkspaceMode.Crop;
-        normalSettings.IsVisible = !cropping; cropSettings.IsVisible = cropping;
+        var coloring = !cropping && state.Mode == WMWorkspaceMode.ColorGrade;
+        normalSettings.IsVisible = !cropping && !coloring; cropSettings.IsVisible = cropping; colorControls.IsVisible = coloring;
+        syncingMode = true;
+        try { modeSwitcher.SelectedIndex = state.Mode == WMWorkspaceMode.ColorGrade ? 1 : 0; }
+        finally { syncingMode = false; }
+        if (state.ColorGradeTool.Reference.PreviewUrl != referenceUrl)
+        {
+            using var stream = state.ColorGradeTool.Reference.PreviewUrl is { } url ? host.Surfaces.OpenRead(url) : null;
+            var bitmap = stream is null ? null : Bitmap.DecodeToWidth(stream, 256);
+            referenceBitmap?.Dispose(); referenceBitmap = bitmap; referenceUrl = state.ColorGradeTool.Reference.PreviewUrl;
+        }
+        colorControls.Present(state, host.ColorEngine.Capability.IsAvailable, referenceBitmap);
         preview.IsVisible = !cropping; cropCanvas.IsVisible = cropping; mediaScroll.IsEnabled = !cropping;
         foreach (var control in blockedWhileCropping) control.IsEnabled = !cropping;
         crop.IsEnabled = !cropping && state.CurrentMediaId is not null && !state.CanCancel;
@@ -257,6 +303,34 @@ public sealed class PhotoWorkspaceWindow : Window
         ShowToast("裁切已应用");
     }
 
+    private void ThrowWorkspaceError()
+    { if (host.Controller.State.ErrorMessage is { Length: > 0 } error) throw new InvalidOperationException(error); }
+
+    private async Task ChooseColorReferenceAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        { Title = "选择调色参考图", AllowMultiple = false, FileTypeFilter = [FilePickerFileTypes.ImageAll] });
+        if (files.FirstOrDefault() is not { } file) return;
+        await using var source = new WMPhotoImportSource(file.Name, async token =>
+        { token.ThrowIfCancellationRequested(); return await file.OpenReadAsync(); });
+        await host.Controller.ImportColorReferenceAsync(source); ThrowWorkspaceError(); ShowToast("参考风格已匹配");
+    }
+
+    private async Task DeleteColorPresetAsync(string id)
+    {
+        var preset = host.Controller.State.ColorGradeTool.Presets.FirstOrDefault(item => item.Id == id);
+        if (preset is null) return;
+        var dialog = new Window { Title = "删除调色风格", Width = 400, Height = 180, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var content = new StackPanel { Margin = new Thickness(20), Spacing = 20 };
+        content.Children.Add(new TextBlock { Text = $"删除“{preset.Name}”？", TextWrapping = TextWrapping.Wrap });
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
+        var no = new Button { Content = "取消" }; no.Click += (_, _) => dialog.Close(false);
+        var yes = new Button { Content = "删除" }; yes.Click += (_, _) => dialog.Close(true);
+        actions.Children.Add(no); actions.Children.Add(yes); content.Children.Add(actions); dialog.Content = content;
+        if (await dialog.ShowDialog<bool>(this)) { await host.Controller.DeleteColorPresetAsync(id); ShowToast("调色风格已删除"); }
+    }
+
     private async Task OpenRecentAsync()
     {
         if (!initialized) return;
@@ -311,6 +385,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private async Task ExportAsync()
     {
         if (!initialized) return;
+        if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
         var selected = host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
         if (selected.Length == 0) { ShowToast("请先选择要导出的图片"); return; }
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "选择导出文件夹" });
