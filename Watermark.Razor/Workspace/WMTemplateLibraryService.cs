@@ -2,6 +2,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using Watermark.Editor;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
@@ -31,6 +32,7 @@ public sealed class WMTemplateLibraryEntry
     public WMTemplateList ToTemplateList() => new()
     {
         ID = TemplateId,
+        Path = ConfigPath,
         Canvas = Canvas,
         Src = PreviewSrc
     };
@@ -54,6 +56,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
     private readonly HashSet<string> queued = new(StringComparer.OrdinalIgnoreCase);
     private readonly object queueGate = new();
     private readonly string previewRoot;
+    private readonly string templatesRoot;
     private bool workerRunning;
     private CancellationTokenSource workerCancellation = new();
     private Task? workerTask;
@@ -63,12 +66,15 @@ public class WMTemplateLibraryService : IAsyncDisposable
     public WMTemplateLibraryService(
         IWMWatermarkHelper helper,
         IWMObjectUrlRegistry objectUrls,
-        IWMWorkspacePerformanceCounters metrics)
+        IWMWorkspacePerformanceCounters metrics,
+        string? templatesRoot = null,
+        string? cacheRoot = null)
     {
         this.helper = helper;
         this.objectUrls = objectUrls;
         this.metrics = metrics;
-        previewRoot = Path.Combine(Global.AppPath.BasePath, "Cache", "template-previews");
+        this.templatesRoot = templatesRoot ?? Global.AppPath.TemplatesFolder;
+        previewRoot = cacheRoot ?? Path.Combine(Global.AppPath.BasePath, "Cache", "template-previews");
     }
 
     public event Action Changed = delegate { };
@@ -100,6 +106,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
 
     public async Task ForceReloadAsync(CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(disposed, this);
         await StopWorkerAsync().ConfigureAwait(false);
         await refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -125,6 +132,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
 
     public async Task RefreshChangedAsync(CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(disposed, this);
         await refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -159,22 +167,27 @@ public class WMTemplateLibraryService : IAsyncDisposable
     {
         if (disposed) return;
         disposed = true;
-        ClearQueue();
-        await StopWorkerAsync(recreate: false).ConfigureAwait(false);
-        WMTemplateLibraryEntry[] snapshot;
-        lock (entries) snapshot = entries.Values.ToArray();
-        foreach (var entry in snapshot)
-            await ReleaseEntryLeaseAsync(entry).ConfigureAwait(false);
-        workerCancellation.Dispose();
-        refreshLock.Dispose();
+        await refreshLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            ClearQueue();
+            await StopWorkerAsync(recreate: false).ConfigureAwait(false);
+            WMTemplateLibraryEntry[] snapshot;
+            lock (entries) { snapshot = entries.Values.ToArray(); entries.Clear(); }
+            foreach (var entry in snapshot) await ReleaseEntryLeaseAsync(entry).ConfigureAwait(false);
+            workerCancellation.Dispose();
+        }
+        finally { refreshLock.Release(); }
     }
 
     private async Task RefreshCoreAsync(CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(Global.AppPath.TemplatesFolder);
+        Directory.CreateDirectory(templatesRoot);
         Directory.CreateDirectory(previewRoot);
-        var folders = new DirectoryInfo(Global.AppPath.TemplatesFolder)
+        var folders = new DirectoryInfo(templatesRoot)
             .EnumerateDirectories()
+            .Where(folder => !folder.Name.StartsWith(".", StringComparison.Ordinal)
+                || !folder.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && !folder.Name.EndsWith(".backup", StringComparison.OrdinalIgnoreCase))
             .Where(folder => File.Exists(Path.Combine(folder.FullName, "config.json")))
             .ToDictionary(folder => folder.Name, StringComparer.OrdinalIgnoreCase);
 
@@ -207,7 +220,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
                 await ReleaseEntryLeaseAsync(existing).ConfigureAwait(false);
             try
             {
-                var canvas = await Task.Run(() => Global.ReadConfigFromPath(configPath), cancellationToken)
+                var canvas = await WMTemplateDocument.LoadAsync(configPath, cancellationToken)
                     .ConfigureAwait(false);
                 canvas.Exif[canvas.ID] = ExifHelper.DefaultMeta;
                 await Global.InitFonts([canvas]).ConfigureAwait(false);
@@ -307,7 +320,10 @@ public class WMTemplateLibraryService : IAsyncDisposable
                 using (metrics.Measure(WMWorkspaceMetricStage.Replay))
                 {
 #pragma warning disable CS8625
-                    bytes = await helper.GenerationAsync(entry.Canvas, null, true, designMode: true).WaitAsync(cancellationToken).ConfigureAwait(false);
+                    // The shared helper cannot abort an in-flight render. Keep ownership until it
+                    // completes, then reject canceled output instead of orphaning work on close/reload.
+                    bytes = await helper.GenerationAsync(entry.Canvas, null, true, designMode: true).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
 #pragma warning restore CS8625
                 }
                 if (bytes.Length == 0) throw new InvalidOperationException("模板预览结果为空。");

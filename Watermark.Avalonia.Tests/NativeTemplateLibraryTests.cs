@@ -1,0 +1,211 @@
+using Avalonia.Automation;
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Editor;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class NativeTemplateLibraryTests : IDisposable
+{
+    private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-library", Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task ClosingLibrary_WaitsForTheCanonicalRenderAndNeverPublishesCanceledBytes()
+    {
+        var helper = new BlockingHelper(); var host = new WMNativeTemplateLibraryHost(root, helper);
+        await host.Store.SaveAsync(Template("关闭中"), host.TemplatesRoot); await host.Library.RefreshChangedAsync();
+        await helper.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var closing = host.DisposeAsync().AsTask(); await Task.Delay(20); Assert.False(closing.IsCompleted);
+        helper.Complete.TrySetResult([1, 2, 3]); await closing.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(0, host.Surfaces.Count); Assert.Empty(host.Library.Templates);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => host.Library.RefreshChangedAsync());
+    }
+
+    [Fact]
+    public async Task CanonicalLibrary_ReusesPreviewAndDiskCache_AndReleasesReplacedSurfaces()
+    {
+        var host = new WMNativeTemplateLibraryHost(root);
+        var canvas = Template("海报");
+        Directory.CreateDirectory(root); var photo = Photo("graphic.png", SKColors.Coral);
+        canvas.Children.Add(new WMLogo { Path = photo, AutoSetLogo = false, Percent = 20, PNode = new WMPNode(0, "0"),
+            Style = new WMStyle { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(20), Width = WMStyleLength.Percent(40), Height = WMStyleLength.Percent(40) } });
+        await host.Store.SaveAsync(canvas, host.TemplatesRoot);
+        var staging = Path.Combine(host.TemplatesRoot, ".in-progress.tmp"); Directory.CreateDirectory(staging);
+        File.Copy(host.ConfigPath(canvas.ID), Path.Combine(staging, "config.json"));
+        await host.Library.RefreshChangedAsync(); await WaitForAsync(() => host.Library.Templates.SingleOrDefault()?.Src is { Length: > 0 });
+        var first = Assert.Single(host.Library.Templates); Assert.Equal(host.ConfigPath(canvas.ID), first.Path);
+        var logo = Assert.IsType<WMLogo>(Assert.Single(first.Canvas.Children)); Assert.True(Path.IsPathRooted(logo.Path)); Assert.True(File.Exists(logo.Path));
+        var before = host.Metrics.Snapshot(); Assert.Equal(1, before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay)); Assert.Equal(1, before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+        await host.Library.RefreshChangedAsync(); await host.Library.EnsurePreviewAsync(canvas.ID);
+        Assert.Equal(first.Src, Assert.Single(host.Library.Templates).Src); Assert.Equal(before.Calls, host.Metrics.Snapshot().Calls); Assert.Equal(1, host.Surfaces.Count);
+        canvas.BackgroundColor = "#101010FF"; await host.Store.SaveAsync(canvas, host.TemplatesRoot); await host.Library.RefreshChangedAsync();
+        await WaitForAsync(() => host.Library.Templates.SingleOrDefault()?.Src is { Length: > 0 } src && src != first.Src);
+        var second = Assert.Single(host.Library.Templates); Assert.Equal(1, host.Surfaces.Count); Assert.False(host.Surfaces.TryGet(first.Src, out _));
+        Assert.Equal(2, host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));
+        await host.DisposeAsync(); Assert.Equal(0, host.Surfaces.Count);
+        await using var reopened = new WMNativeTemplateLibraryHost(root); await reopened.Library.RefreshChangedAsync();
+        await WaitForAsync(() => reopened.Library.Templates.SingleOrDefault()?.Src is { Length: > 0 });
+        Assert.Equal(0, reopened.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));
+        Assert.Equal(0, reopened.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+        Assert.True(reopened.Surfaces.TryGet(Assert.Single(reopened.Library.Templates).Src, out var bytes));
+        using var bitmap = SKBitmap.Decode(bytes.ToArray()); Assert.NotNull(bitmap);
+    }
+
+    [Fact]
+    public async Task Import_UsesAtomicResourceStore_AndDoesNotReplaceAnExistingIdWithoutConsent()
+    {
+        await using var host = new WMNativeTemplateLibraryHost(root);
+        var external = Path.Combine(root, "external"); Directory.CreateDirectory(external);
+        var photo = Photo("source.png", SKColors.Blue); var canvas = Template("外部模板");
+        canvas.Children.Add(new WMContainer { Path = photo, PNode = new WMPNode(0, "0"), Style = new WMStyle { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(100), Height = WMStyleLength.Percent(100) } });
+        await host.Store.SaveAsync(canvas, external);
+        var imported = await host.ImportAsync(Path.Combine(external, canvas.ID, "config.json")); Assert.Equal(canvas.ID, imported);
+        var loaded = await WMTemplateDocument.LoadAsync(host.ConfigPath(imported));
+        var resource = Assert.IsType<WMContainer>(Assert.Single(loaded.Children)).Path;
+        Assert.StartsWith(Path.GetFullPath(host.TemplatesRoot), resource, StringComparison.OrdinalIgnoreCase); Assert.True(File.Exists(resource));
+        var original = await File.ReadAllTextAsync(host.ConfigPath(imported));
+        await Assert.ThrowsAsync<IOException>(() => host.ImportAsync(Path.Combine(external, canvas.ID, "config.json")));
+        Assert.Equal(original, await File.ReadAllTextAsync(host.ConfigPath(imported)));
+    }
+
+    [Fact]
+    public async Task LocalCreationAndRecoverableDeletion_PreserveResourcesAndRefuseConflictingRestores()
+    {
+        await using var host = new WMNativeTemplateLibraryHost(root);
+        var missing = await host.Local.CreateLocalAsync(new("缺少主图", new WMCanvasSizing { Mode = WMCanvasSizingMode.FollowPrimary }, true, null)); Assert.False(missing.IsSuccess);
+        var result = await host.Local.CreateLocalAsync(new("固定画布", new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }, false, null)); Assert.True(result.IsSuccess);
+        var id = result.TemplateId!; var config = host.ConfigPath(id); var original = await File.ReadAllTextAsync(config);
+        var deleted = await host.Local.DeleteLocalAsync(id); Assert.True(deleted.IsSuccess); Assert.False(File.Exists(config));
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!); await File.WriteAllTextAsync(config, "replacement");
+        Assert.False((await host.Local.UndoDeleteLocalAsync(deleted.UndoToken!)).IsSuccess); Assert.Equal("replacement", await File.ReadAllTextAsync(config));
+        File.Delete(config); Directory.Delete(Path.GetDirectoryName(config)!);
+        Assert.True((await host.Local.UndoDeleteLocalAsync(deleted.UndoToken!)).IsSuccess); Assert.Equal(original, await File.ReadAllTextAsync(config));
+        Assert.False((await host.Local.UndoDeleteLocalAsync(deleted.UndoToken!)).IsSuccess);
+        await Assert.ThrowsAsync<ArgumentException>(() => host.Local.DeleteLocalAsync("../outside"));
+    }
+
+    [Fact]
+    public async Task DocumentLoader_ReportsCorruptConfigurationsAndRejectsEscapingRelativeResources()
+    {
+        Directory.CreateDirectory(root); var config = Path.Combine(root, "config.json"); await File.WriteAllTextAsync(config, "{}");
+        await Assert.ThrowsAsync<InvalidDataException>(() => WMTemplateDocument.LoadAsync(config));
+        var canvas = Template("escape"); canvas.Children.Add(new WMLogo { Path = "../outside.png", Style = new WMStyle { Position = WMPosition.Absolute } });
+        await File.WriteAllTextAsync(config, Global.CanvasSerialize(canvas)); await Assert.ThrowsAsync<InvalidDataException>(() => WMTemplateDocument.LoadAsync(config));
+        Assert.IsType<WMLogo>(canvas.Children[0]).Path = "shared-brand.png";
+        await File.WriteAllTextAsync(config, Global.CanvasSerialize(canvas));
+        var loaded = await WMTemplateDocument.LoadAsync(config);
+        Assert.Equal("shared-brand.png", Assert.IsType<WMLogo>(loaded.Children[0]).Path);
+        await File.WriteAllTextAsync(config, Global.CanvasSerialize(canvas).Replace("\"ID\":", "\"id\":", StringComparison.Ordinal));
+        Assert.Equal(canvas.ID, (await WMTemplateDocument.LoadAsync(config)).ID);
+    }
+
+    [AvaloniaFact]
+    public async Task LibraryCards_FilterAndDispatchTheOriginalTemplate_WithCenteredActions()
+    {
+        var first = new WMTemplateList { ID = "ONE", Canvas = Template("夏天海报"), Src = "" }; var second = new WMTemplateList { ID = "TWO", Canvas = Template("冬季"), Src = "" };
+        var controls = new TemplateLibraryControls(); WMTemplateList? edited = null; WMTemplateList? applied = null;
+        controls.EditRequested += item => edited = item; controls.ApplyRequested += item => applied = item;
+        controls.Present([first, second], null, _ => null);
+        var window = new Window { Width = 1000, Height = 650, Content = controls }; window.Show();
+        try
+        {
+            var search = Assert.Single(controls.GetVisualDescendants().OfType<TextBox>()); search.Text = "夏天";
+            await Task.Delay(20);
+            var buttons = controls.GetVisualDescendants().OfType<Button>().ToArray();
+            Assert.DoesNotContain(buttons, b => AutomationProperties.GetName(b)?.Contains("冬季") == true);
+            var edit = Assert.Single(buttons, b => AutomationProperties.GetName(b) == "编辑模板 夏天海报"); edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Assert.Same(first, edited);
+            var apply = Assert.Single(buttons, b => AutomationProperties.GetName(b) == "应用模板 夏天海报"); apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Assert.Same(first, applied);
+            Assert.All(buttons, b => Assert.Equal(VerticalAlignment.Center, b.VerticalContentAlignment));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ClosingWorkbench_RespectsUnsavedEditorCancellationAndCanCloseAfterSaving()
+    {
+        var data = Path.Combine(root, "resources");
+        await new WMTemplateStore().SaveAsync(Template("关闭保护"), Path.Combine(data, "Templates"));
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: data); window.Show();
+        try
+        {
+            await WaitForAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑模板 关闭保护"));
+            var edit = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "编辑模板 关闭保护");
+            edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForAsync(() => window.OwnedWindows.OfType<MainWindow>().Any());
+            var designer = Assert.Single(window.OwnedWindows.OfType<MainWindow>());
+            Button Tool(string label) => Assert.Single(designer.GetVisualDescendants().OfType<Button>(), button => button.Content is StackPanel panel && panel.Children.OfType<TextBlock>().Any(text => text.Text == label));
+            Tool("线条").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.Close(); await WaitForAsync(() => designer.OwnedWindows.Any());
+            var confirmation = Assert.Single(designer.OwnedWindows);
+            var keepEditing = Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "继续编辑");
+            keepEditing.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(20);
+            Assert.True(window.IsVisible); Assert.True(designer.IsVisible);
+            Tool("保存").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var config = Directory.GetFiles(Path.Combine(data, "Templates"), "config.json", SearchOption.AllDirectories).Single();
+            Assert.True(Newtonsoft.Json.Linq.JObject.Parse(await File.ReadAllTextAsync(config))["Lines"]!.Any(), string.Join(" | ", designer.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text)));
+            window.Close(); await Task.Delay(500);
+            await WaitForAsync(() => !window.IsVisible);
+            Assert.False(designer.IsVisible);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopShell_FilmstripSplitterResizesTheMaterialPane()
+    {
+        var window = new PhotoWorkspaceWindow(workingRoot: root); window.Show();
+        try
+        {
+            var splitter = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>());
+            var grid = Assert.IsType<Grid>(splitter.Parent);
+            var before = grid.RowDefinitions[2].ActualHeight;
+            var start = splitter.TranslatePoint(new Point(splitter.Bounds.Width / 2, splitter.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(start); window.MouseDown(start, MouseButton.Left); window.MouseMove(start - new Vector(0, 60)); window.MouseUp(start - new Vector(0, 60), MouseButton.Left); window.UpdateLayout();
+            Assert.InRange(grid.RowDefinitions[2].ActualHeight - before, 55, 65);
+        }
+        finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopShell_PresentsFeatureRailAndFilmstrip_AndClosesWithoutOwningAnEditor()
+    {
+        var window = new PhotoWorkspaceWindow(workingRoot: root); window.Show();
+        try
+        {
+            Assert.Equal("轻影 / Watermark", window.Title);
+            foreach (var mode in new[] { "裁切", "预设", "调色", "多帧" })
+            {
+                var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "工作模式 " + mode);
+                Assert.Equal(42, button.Width); Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
+            }
+            Assert.Contains(window.GetVisualDescendants(), control => control is GridSplitter);
+            Assert.Contains(window.GetVisualDescendants().OfType<TemplateLibraryControls>(), control => control.IsVisible);
+        }
+        finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }
+    }
+
+    private static WMCanvas Template(string name) => new() { Name = name, LayoutSchemaVersion = 2, BackgroundColor = "#FFFFFFFF", ImageProperties = new WMImage { Show = false }, CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 } };
+    private string Photo(string name, SKColor color) { Directory.CreateDirectory(root); var path = Path.Combine(root, name); using var bitmap = new SKBitmap(400, 300); bitmap.Erase(color); using var image = SKImage.FromBitmap(bitmap); using var bytes = image.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, bytes.ToArray()); return path; }
+    private static async Task WaitForAsync(Func<bool> condition) { var until = DateTime.UtcNow.AddSeconds(15); while (!condition() && DateTime.UtcNow < until) await Task.Delay(10); Assert.True(condition()); }
+    public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    private sealed class BlockingHelper : IWMWatermarkHelper
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<byte[]> Complete { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<byte[]> GenerationAsync(WMCanvas canvas, WMZipedTemplate? ziped, bool isPreview, bool designMode = false) { Entered.TrySetResult(); return Complete.Task; }
+        public byte[] Generation(WMCanvas canvas, WMZipedTemplate? ziped, bool isPreview, bool designMode = false) => throw new NotSupportedException();
+        public Task<WMDesignRenderResult> GenerationDesignPreviewAsync(WMCanvas canvas, WMZipedTemplate? ziped, CancellationToken token = default) => throw new NotSupportedException();
+        public Task<byte[]> SplitImages(List<string> images, bool horizon, bool preview) => throw new NotSupportedException();
+    }
+}

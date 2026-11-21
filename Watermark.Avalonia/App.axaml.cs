@@ -13,7 +13,7 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             NativeApplicationPaths.Initialize();
-            desktop.MainWindow = new MainWindow();
+            desktop.MainWindow = new PhotoWorkspaceWindow();
         }
         base.OnFrameworkInitializationCompleted();
     }

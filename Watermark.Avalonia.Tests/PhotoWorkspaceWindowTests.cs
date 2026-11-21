@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Watermark.Shared.Models;
 using Xunit;
@@ -20,6 +21,9 @@ public sealed class PhotoWorkspaceWindowTests
             window.Show();
             var buttons = window.GetVisualDescendants().OfType<Button>().ToArray();
             Assert.Contains(buttons, button => AutomationProperties.GetName(button) == "导入图片");
+            var export = Assert.Single(buttons, button => AutomationProperties.GetName(button) == "导出");
+            export.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); window.UpdateLayout();
+            buttons = window.GetVisualDescendants().OfType<Button>().ToArray();
             Assert.Contains(buttons, button => AutomationProperties.GetName(button) == "导出选中图片");
             Assert.Contains(window.GetVisualDescendants().OfType<ComboBox>(), control => AutomationProperties.GetName(control) == "应用范围");
             Assert.All(buttons, button => Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment));

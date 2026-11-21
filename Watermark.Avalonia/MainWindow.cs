@@ -29,10 +29,17 @@ public sealed class MainWindow : Window
     private string? templateDirectory;
     private bool closing;
     private bool closeApproved;
+    private bool ownerCloseApproved;
+    private readonly TaskCompletionSource closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly string? defaultTemplatesRoot;
+    public event Action<string>? TemplateSaved;
 
-    public MainWindow()
+    public MainWindow(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null)
     {
-        Title = "轻影 / Watermark";
+        this.defaultTemplatesRoot = defaultTemplatesRoot;
+        ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
+        templateDirectory = configPath is null ? null : Path.GetDirectoryName(configPath);
+        Title = "轻影 / 模板编辑器";
         Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
         var root = new Grid { RowDefinitions = new RowDefinitions("44,*,30") };
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.White };
@@ -42,7 +49,8 @@ public sealed class MainWindow : Window
         actions.Children.Add(Tool("floppy-disk", "保存", SaveAsync));
         actions.Children.Add(Tool("images", "图片工作台", () =>
         {
-            new PhotoWorkspaceWindow(() => editor.Draft).Show(this);
+            if (Owner is PhotoWorkspaceWindow workspace) workspace.Activate();
+            else new PhotoWorkspaceWindow(() => editor.Draft).Show();
             return Task.CompletedTask;
         }));
         actions.Children.Add(Tool("arrow-counter-clockwise", "撤销", () => { editor.Undo(); return Task.CompletedTask; }));
@@ -105,18 +113,28 @@ public sealed class MainWindow : Window
             closing = true;
             try
             {
-                if (!await ConfirmDiscardAsync()) return;
+                if (!ownerCloseApproved && !await ConfirmDiscardAsync()) return;
                 inspector.Dispose();
                 await renderTask;
                 await renderer.DisposeAsync();
                 canvas.Dispose();
                 toastTimer.Stop();
                 closeApproved = true;
-                Close();
+                // Resource disposal can complete synchronously inside Closing; close on the
+                // next dispatcher turn so the window framework can finish the canceled request.
+                Dispatcher.UIThread.Post(Close);
             }
             finally { closing = false; }
         };
-        LoadDocument(NewCanvas());
+        Closed += (_, _) => closedCompletion.TrySetResult();
+        LoadDocument(document ?? NewCanvas());
+    }
+
+    public async Task<bool> RequestCloseAsync()
+    {
+        if (closeApproved) return true;
+        if (closing || !await ConfirmDiscardAsync()) return false;
+        ownerCloseApproved = true; Close(); await closedCompletion.Task; return true;
     }
 
     private static T At<T>(T control, int row, int column) where T : Control
@@ -276,23 +294,8 @@ public sealed class MainWindow : Window
         { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
         var path = files.FirstOrDefault()?.TryGetLocalPath();
         if (path is null) return;
-        var json = await File.ReadAllTextAsync(path);
-        Newtonsoft.Json.Linq.JObject.Parse(json); // ReadConfig tolerates corrupt input; the editor must report it.
-        var document = Global.ReadConfig(json);
+        var document = await WMTemplateDocument.LoadAsync(path);
         var directory = Path.GetDirectoryName(path)!;
-        foreach (var node in Global.EnumerateControls(document))
-        {
-            if (node is WMLogo logo && !string.IsNullOrWhiteSpace(logo.Path) && !Path.IsPathRooted(logo.Path)) logo.Path = Path.Combine(directory, logo.Path);
-            if (node is WMContainer container && !string.IsNullOrWhiteSpace(container.Path) && !Path.IsPathRooted(container.Path)) container.Path = Path.Combine(directory, container.Path);
-        }
-        foreach (var font in WMTemplateFontReferences.Enumerate(document))
-        {
-            var relative = font.Read();
-            if (!string.IsNullOrWhiteSpace(relative) && !Path.IsPathRooted(relative)
-                && File.Exists(Path.Combine(directory, relative))) font.Write(Path.Combine(directory, relative));
-        }
-        var photo = Path.Combine(directory, "default.jpg");
-        if (File.Exists(photo)) document.Path = photo;
         await renderTask;
         await renderer.DisposeAsync();
         templateDirectory = directory;
@@ -303,7 +306,8 @@ public sealed class MainWindow : Window
     private async Task SaveAsync()
     {
         string root;
-        if (templateDirectory is null)
+        if (templateDirectory is null && defaultTemplatesRoot is not null) root = defaultTemplatesRoot;
+        else if (templateDirectory is null)
         {
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "选择模板库文件夹" });
             root = folders.FirstOrDefault()?.TryGetLocalPath() ?? "";
@@ -320,6 +324,7 @@ public sealed class MainWindow : Window
         templateDirectory = Path.Combine(root, editor.Draft.ID);
         editor.MarkSaved();
         RebuildPanels();
+        TemplateSaved?.Invoke(editor.Draft.ID);
         ShowToast("模板已保存");
     }
 

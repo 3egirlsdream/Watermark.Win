@@ -23,6 +23,7 @@
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMImagingDiagnosticsService.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMLocalDiagnosticReportExporter.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMLocalExportSink.cs" />
+    <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMLocalTemplateService.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMMembershipPaymentInfrastructure.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMPosterApplication.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMPosterAssetLibrary.cs" />

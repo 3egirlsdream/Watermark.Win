@@ -17,8 +17,7 @@ public sealed class WMTemplateMarketplaceService(
     WMTemplateLibraryService templateLibrary,
     IWMAccountService accounts) : IWMTemplateMarketplaceService
 {
-    private readonly object deletionGate = new();
-    private readonly Dictionary<string, DeletedTemplate> pendingDeletions = new(StringComparer.Ordinal);
+    private readonly WMLocalTemplateService localTemplates = new(templateStore, templateLibrary);
     private readonly WMTemplateMarketPager marketPager = new(new WMTemplateMarketApiPageSource(api));
 
     public async Task<WMTemplateMarketplacePageResult> SearchAsync(
@@ -224,88 +223,11 @@ public sealed class WMTemplateMarketplaceService(
         }
     }
 
-    public async Task<WMLocalTemplateResult> CreateLocalAsync(
-        IWMPhotoImportSource source,
-        string name,
-        CancellationToken cancellationToken = default)
-        => await CreateLocalAsync(
-            new WMNewPosterTemplateOptions(
-                name,
-                new WMCanvasSizing { Mode = WMCanvasSizingMode.FollowPrimary },
-                true,
-                source),
-            cancellationToken).ConfigureAwait(false);
+    public Task<WMLocalTemplateResult> CreateLocalAsync(IWMPhotoImportSource source, string name, CancellationToken cancellationToken = default)
+        => localTemplates.CreateLocalAsync(source, name, cancellationToken);
 
-    public async Task<WMLocalTemplateResult> CreateLocalAsync(
-        WMNewPosterTemplateOptions options,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.CanvasSizing);
-        if (options.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary
-            && options.DefaultPrimarySource is null)
-            return new WMLocalTemplateResult(
-                WMTemplateMarketplaceStatus.Failed,
-                Message: "跟随主图的海报必须选择默认预览图。");
-        if (options.DefaultPrimarySource is not null && !options.HasPrimaryAsset)
-            return new WMLocalTemplateResult(
-                WMTemplateMarketplaceStatus.Failed,
-                Message: "选择默认图片后需要启用主图槽。");
-
-        var id = Guid.NewGuid().ToString("N").ToUpperInvariant();
-        var extension = options.DefaultPrimarySource is null
-            ? ".jpg"
-            : Path.GetExtension(options.DefaultPrimarySource.DisplayName).ToLowerInvariant();
-        if (extension is not ".jpg" and not ".jpeg" and not ".png" and not ".webp") extension = ".jpg";
-        var stagingRoot = Path.Combine(Global.AppPath.BasePath, "Cache", "template-imports");
-        Directory.CreateDirectory(stagingRoot);
-        var staging = Path.Combine(stagingRoot, $"{id}{extension}");
-        try
-        {
-            if (options.DefaultPrimarySource is not null)
-            {
-                await using var input = await options.DefaultPrimarySource
-                    .OpenReadAsync(cancellationToken)
-                    .ConfigureAwait(false);
-                await using var output = new FileStream(
-                    staging, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                    128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
-                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            var canvas = new WMCanvas
-            {
-                ID = id,
-                Name = string.IsNullOrWhiteSpace(options.Name)
-                    ? $"我的海报 {DateTime.Now:MM-dd}"
-                    : options.Name.Trim(),
-                Path = options.DefaultPrimarySource is null ? string.Empty : staging,
-                LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
-                CanvasSizing = options.CanvasSizing.Clone()
-            };
-            WMPosterAssetSlots.SetPrimaryEnabled(canvas, options.HasPrimaryAsset);
-            if (options.HasPrimaryAsset)
-            {
-                var primary = WMPosterAssetSlots.EnsurePrimary(canvas);
-                primary.DefaultAssetId = options.DefaultPrimarySource is null ? null : "default";
-            }
-            if (options.DefaultPrimarySource is not null)
-                canvas.Exif[canvas.ID] = new Dictionary<string, string>(ExifHelper.DefaultMeta);
-            WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
-            await templateStore.SaveAsync(canvas).ConfigureAwait(false);
-            templateLibrary.Invalidate(id);
-            return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Succeeded, id);
-        }
-        catch (Exception ex)
-        {
-            return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: ex.Message);
-        }
-        finally
-        {
-            TryDeleteFile(staging);
-        }
-    }
+    public Task<WMLocalTemplateResult> CreateLocalAsync(WMNewPosterTemplateOptions options, CancellationToken cancellationToken = default)
+        => localTemplates.CreateLocalAsync(options, cancellationToken);
 
     public async Task<WMTemplateMarketplaceResult> UploadLocalAsync(
         WMTemplateUploadRequest request,
@@ -417,61 +339,11 @@ public sealed class WMTemplateMarketplaceService(
             AlertTypes.Warning).ConfigureAwait(false);
         if (confirmed != true)
             return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Cancelled);
-        var source = Path.Combine(Global.AppPath.TemplatesFolder, template.ID);
-        if (!Directory.Exists(source))
-            return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: "本地模板已不存在。");
-        try
-        {
-            var trashRoot = Path.Combine(Global.AppPath.BasePath, "Cache", "template-trash");
-            Directory.CreateDirectory(trashRoot);
-            var target = Path.Combine(trashRoot, $"{template.ID}-{Guid.NewGuid():N}");
-            Directory.Move(source, target);
-            var token = Guid.NewGuid().ToString("N");
-            lock (deletionGate) pendingDeletions[token] = new DeletedTemplate(template.ID, source, target);
-            templateLibrary.Invalidate(template.ID);
-            return new WMLocalTemplateResult(
-                WMTemplateMarketplaceStatus.Succeeded,
-                template.ID,
-                token);
-        }
-        catch (Exception ex)
-        {
-            return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: ex.Message);
-        }
+        return await localTemplates.DeleteLocalAsync(template.ID, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<WMLocalTemplateResult> UndoDeleteLocalAsync(
-        string undoToken,
-        CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        DeletedTemplate? item;
-        lock (deletionGate)
-        {
-            if (!pendingDeletions.Remove(undoToken, out item))
-                return Task.FromResult(new WMLocalTemplateResult(
-                    WMTemplateMarketplaceStatus.Failed,
-                    Message: "撤销操作已过期。"));
-        }
-        try
-        {
-            if (!Directory.Exists(item.TrashPath))
-                throw new DirectoryNotFoundException("回收区中的模板已不存在。");
-            if (Directory.Exists(item.OriginalPath)) Directory.Delete(item.OriginalPath, true);
-            Directory.Move(item.TrashPath, item.OriginalPath);
-            templateLibrary.Invalidate(item.TemplateId);
-            return Task.FromResult(new WMLocalTemplateResult(
-                WMTemplateMarketplaceStatus.Succeeded,
-                item.TemplateId));
-        }
-        catch (Exception ex)
-        {
-            lock (deletionGate) pendingDeletions[undoToken] = item;
-            return Task.FromResult(new WMLocalTemplateResult(
-                WMTemplateMarketplaceStatus.Failed,
-                Message: ex.Message));
-        }
-    }
+    public Task<WMLocalTemplateResult> UndoDeleteLocalAsync(string undoToken, CancellationToken cancellationToken = default)
+        => localTemplates.UndoDeleteLocalAsync(undoToken, cancellationToken);
 
     private static void RestoreBackup(string target, string? backup)
     {
@@ -502,5 +374,4 @@ public sealed class WMTemplateMarketplaceService(
         try { if (File.Exists(path)) File.Delete(path); } catch { }
     }
 
-    private sealed record DeletedTemplate(string TemplateId, string OriginalPath, string TrashPath);
 }

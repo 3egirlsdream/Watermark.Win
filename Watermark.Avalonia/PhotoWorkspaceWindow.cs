@@ -19,8 +19,28 @@ namespace Watermark.Avalonia;
 public sealed class PhotoWorkspaceWindow : Window
 {
     private readonly WMNativeWorkspaceHost host;
-    private readonly Func<WMCanvas> getTemplate;
-    private readonly StackPanel mediaList = new() { Spacing = 5, Margin = new Thickness(8) };
+    private readonly Func<WMCanvas>? getTemplate;
+    private readonly WMNativeTemplateLibraryHost templateLibrary;
+    private readonly TemplateLibraryControls templateSidebar = new(true);
+    private readonly TemplateLibraryControls templatePage = new();
+    private readonly StackPanel modeSidebar = new() { Spacing = 10, Margin = new Thickness(12, 16) };
+    private readonly ScrollViewer modeSidebarScroll;
+    private string? modeSidebarSignature;
+    private readonly Dictionary<WMWorkspaceMode, Button> modeButtons = new();
+    private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
+    private readonly HashSet<MainWindow> designers = [];
+    private readonly Grid workspacePage;
+    private readonly Grid libraryPage;
+    private readonly Grid previewColumn;
+    private readonly Grid mediaPane;
+    private readonly GridSplitter mediaSplitter;
+    private readonly Border mediaGrip;
+    private readonly TextBlock modeTitle = new() { FontWeight = FontWeight.SemiBold, FontSize = 12 };
+    private WMTemplateList? selectedTemplate;
+    private string? undoDeleteToken;
+    private bool showingLibrary;
+    private int libraryRefreshQueued;
+    private readonly WrapPanel mediaList = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
     private readonly Image preview = new() { Stretch = Stretch.Uniform, Margin = new Thickness(32) };
     private readonly TextBlock caption = new() { Text = "导入照片开始处理", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.SlateGray };
     private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
@@ -39,12 +59,19 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly CropControls cropControls = new();
     private readonly ScrollViewer cropSettings;
     private readonly ScrollViewer normalSettings;
+    private readonly ScrollViewer exportSettings;
+    private readonly TextBlock templateName = new() { FontWeight = FontWeight.SemiBold, FontSize = 15 };
+    private readonly StackPanel templateOptions = new() { Spacing = 12 };
+    private readonly StackPanel exportResults = new() { Spacing = 6 };
+    private readonly TextBlock exportPending = new() { Text = "先应用或取消正在编辑的效果，再导出稳定版本。", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.SlateGray };
+    private readonly Button exportRun;
+    private readonly Button exportRetry;
+    private bool showingExport;
+    private bool syncingExport;
+    private readonly Button emptyPreview;
     private readonly ScrollViewer mediaScroll;
-    private readonly Button crop;
     private readonly ColorGradeControls colorControls = new();
     private readonly MultiFrameControls multiFrameControls = new();
-    private readonly ComboBox modeSwitcher = new() { Width = 100, VerticalAlignment = VerticalAlignment.Center };
-    private bool syncingMode;
     private string? referenceUrl;
     private Bitmap? referenceBitmap;
     private readonly List<Control> blockedWhileCropping = [];
@@ -63,76 +90,112 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private sealed record Option<T>(T Value, string Label) { public override string ToString() => Label; }
 
-    public PhotoWorkspaceWindow(Func<WMCanvas> getTemplate, string? workingRoot = null)
+    public PhotoWorkspaceWindow(Func<WMCanvas>? getTemplate = null, string? workingRoot = null, string? libraryRoot = null)
     {
         this.getTemplate = getTemplate;
+        // Child editors close asynchronously after their save/discard decision. Own the
+        // sequence here instead of Avalonia's synchronous child-first close traversal.
+        ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         host = new WMNativeWorkspaceHost(workingRoot ?? Path.Combine(NativeApplicationPaths.DataRoot, "workspaces"));
-        Title = "轻影 / 图片工作台"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
-        var root = new Grid { RowDefinitions = new RowDefinitions("44,*,30") };
-        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(10, 6) };
-        toolbar.Children.Add(Command("plus-square", "新建工作台", async () => { await host.CreateAsync(); }));
-        toolbar.Children.Add(Command("clock-counter-clockwise", "最近工作台", OpenRecentAsync));
-        toolbar.Children.Add(Command("images", "导入图片", ImportAsync));
-        undo = Command("arrow-counter-clockwise", "撤销", () => host.Controller.UndoAsync()); toolbar.Children.Add(undo);
-        redo = Command("arrow-clockwise", "重做", () => host.Controller.RedoAsync()); toolbar.Children.Add(redo);
+        templateLibrary = new WMNativeTemplateLibraryHost(libraryRoot ?? (workingRoot is null ? NativeApplicationPaths.DataRoot : Path.Combine(workingRoot, "native-resources")));
+        Title = "轻影 / Watermark"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
+        var root = new Grid { RowDefinitions = new RowDefinitions("44,*") };
+        var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.White };
+        var leading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 6) };
+        leading.Children.Add(Command("image-square", "导入图片", ImportAsync)); toolbar.Children.Add(leading);
+        modeTitle.VerticalAlignment = VerticalAlignment.Center; modeTitle.HorizontalAlignment = HorizontalAlignment.Left;
+        modeTitle.Margin = new Thickness(12, 0); toolbar.Children.Add(At(modeTitle, 1));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(10, 6) };
+        undo = Command("arrow-counter-clockwise", "撤销", () => host.Controller.UndoAsync()); actions.Children.Add(undo);
+        redo = Command("arrow-clockwise", "重做", () => host.Controller.RedoAsync()); actions.Children.Add(redo);
         compare = new ToggleButton { Content = "对比原图", MinHeight = 30, FontSize = 12,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
             Classes = { "compare" } };
         compare.IsCheckedChanged += async (_, _) =>
         { if (!updatingCompare) await RunAsync(() => host.Controller.SetCompareOriginalAsync(compare.IsChecked == true)); };
-        toolbar.Children.Add(compare);
-        cancel = Command("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); toolbar.Children.Add(cancel);
-        toolbar.Children.Add(Command("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
+        actions.Children.Add(compare);
+        cancel = Command("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); actions.Children.Add(cancel);
+        actions.Children.Add(Command("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
             host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())));
-        modeSwitcher.ItemsSource = new[] { new Option<WMWorkspaceMode>(WMWorkspaceMode.Template, "模板"), new Option<WMWorkspaceMode>(WMWorkspaceMode.ColorGrade, "调色"), new Option<WMWorkspaceMode>(WMWorkspaceMode.MultiFrame, "多帧") };
-        modeSwitcher.SelectedIndex = 0; AutomationProperties.SetName(modeSwitcher, "图片工作区");
-        modeSwitcher.SelectionChanged += async (_, _) =>
+        var exportButton = Command("export", "导出", () => { ToggleExport(); return Task.CompletedTask; });
+        exportButton.Classes.Add("color-action"); exportButton.Background = Brush("#1769D2"); exportButton.Foreground = Brushes.White; actions.Children.Add(exportButton);
+        var more = Command("dots-three", "更多", () => Task.CompletedTask);
+        var menu = new ContextMenu();
+        void Menu(string label, Func<Task> command)
+        { var item = new MenuItem { Header = label }; item.Click += async (_, _) => await RunAsync(command); menu.Items.Add(item); }
+        Menu("新建工作台", () => host.CreateAsync()); Menu("最近工作台", OpenRecentAsync);
+        Menu("我的模板", () => { ShowLibrary(true); return Task.CompletedTask; }); Menu("新建模板", CreateTemplateAsync);
+        Menu("导入模板", ImportTemplateAsync); Menu("空白模板编辑器", () => { OpenDesigner(new MainWindow(defaultTemplatesRoot: templateLibrary.TemplatesRoot)); return Task.CompletedTask; });
+        more.ContextMenu = menu; more.Click += (_, _) => menu.Open(more); actions.Children.Add(more);
+        toolbar.Children.Add(At(actions, 2)); root.Children.Add(toolbar);
+        blockedWhileCropping.AddRange(actions.Children.Where(control => control != cancel)); blockedWhileCropping.Add(leading);
+        workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,280,*,320") };
+        var rail = new StackPanel { Spacing = 6, Margin = new Thickness(7, 9) };
+        foreach (var item in new[] { (WMWorkspaceMode.Crop, "crop", "裁切"), (WMWorkspaceMode.Template, "swatches", "预设"), (WMWorkspaceMode.ColorGrade, "sliders-horizontal", "调色"), (WMWorkspaceMode.MultiFrame, "moon-stars", "多帧") })
         {
-            if (syncingMode || !initialized || modeSwitcher.SelectedItem is not Option<WMWorkspaceMode> option) return;
-            await RunAsync(async () =>
-            {
-                if (host.Controller.State.TransientEditMode == WMWorkspaceMode.MultiFrame)
-                    await host.Controller.CommitMultiFrameDraftAsync();
-                await host.Controller.SetModeAsync(option.Value);
-                if (option.Value == WMWorkspaceMode.ColorGrade) host.Controller.SetApplyScope(WMApplyScope.Current);
-            });
-        };
-        toolbar.Children.Add(modeSwitcher);
-        crop = Command("crop", "裁切", async () =>
-        {
-            if (host.Controller.State.HasTransientEdits)
-            { ShowToast("请先应用、保存或取消当前调整"); return; }
-            await host.Controller.BeginCropEditAsync(); cropCanvas.Focus();
-        });
-        toolbar.Children.Add(crop);
-        blockedWhileCropping.AddRange(toolbar.Children.Where(control => control != cancel && control != crop));
-        root.Children.Add(new Border { Background = Brushes.White, Child = toolbar });
-        var work = new Grid { ColumnDefinitions = new ColumnDefinitions("216,*,300") };
-        mediaScroll = new ScrollViewer { Content = mediaList, Background = Brushes.White };
-        work.Children.Add(mediaScroll);
-        var stage = new Grid { Background = Brush("#ECEEF2") }; stage.Children.Add(preview); stage.Children.Add(caption); stage.Children.Add(cropCanvas);
-        work.Children.Add(At(stage, 1));
+            var body = new StackPanel { Spacing = 1, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            body.Children.Add(new PhosphorIcon(item.Item2) { Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Center });
+            body.Children.Add(new TextBlock { Text = item.Item3, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center });
+            var button = new Button { Content = body, Width = 42, Height = 42, Padding = new Thickness(0), Classes = { "color-action" } };
+            AutomationProperties.SetName(button, "工作模式 " + item.Item3);
+            button.Click += async (_, _) => await RunAsync(() => ChangeModeAsync(item.Item1)); rail.Children.Add(button); modeButtons[item.Item1] = button;
+        }
+        workspacePage.Children.Add(new Border { Child = rail, Background = Brush("#EEF1F5"), BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(0, 0, 1, 0) });
+        var sidebar = new Grid { Background = Brush("#F7F8FA") }; sidebar.Children.Add(templateSidebar);
+        modeSidebarScroll = new ScrollViewer { Content = modeSidebar, IsVisible = false }; sidebar.Children.Add(modeSidebarScroll);
+        workspacePage.Children.Add(At(sidebar, 1));
+        mediaScroll = new ScrollViewer { Content = mediaList, Background = Brush("#F7F8FA"), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        mediaPane = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush("#F7F8FA") };
+        mediaPane.Children.Add(status); Grid.SetRow(mediaScroll, 1); mediaPane.Children.Add(mediaScroll);
+        var stage = new Grid { Background = Brush("#EDF0F4") }; stage.Children.Add(preview);
+        var emptyContent = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+        var emptyIcon = new PhosphorIcon("image-square") { Width = 58, Height = 58, HorizontalAlignment = HorizontalAlignment.Center };
+        global::Avalonia.Controls.Documents.TextElement.SetForeground(emptyIcon, Brush("#CDD3DD")); emptyContent.Children.Add(emptyIcon);
+        emptyContent.Children.Add(caption);
+        emptyPreview = new Button { Content = emptyContent, Width = 280, Height = 150, Background = Brush("#FAFBFD"), BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Classes = { "color-action" } };
+        emptyPreview.Click += async (_, _) => await RunAsync(ImportAsync); AutomationProperties.SetName(emptyPreview, "导入照片开始处理");
+        stage.Children.Add(emptyPreview); stage.Children.Add(cropCanvas);
+        previewColumn = new Grid { RowDefinitions = new RowDefinitions("*,6,160") }; previewColumn.Children.Add(stage);
+        mediaSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush("#F7F8FA"), Height = 6 };
+        Grid.SetRow(mediaSplitter, 1); previewColumn.Children.Add(mediaSplitter); Grid.SetRow(mediaPane, 2); previewColumn.Children.Add(mediaPane);
+        mediaGrip = new Border { Width = 44, Height = 1, Background = Brush("#AAB2BF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        Grid.SetRow(mediaGrip, 1); previewColumn.Children.Add(mediaGrip);
+        workspacePage.Children.Add(At(previewColumn, 2));
+        var work = new Grid(); workspacePage.Children.Add(At(work, 3));
+        var pages = new Grid(); pages.Children.Add(workspacePage);
+        libraryPage = new Grid { RowDefinitions = new RowDefinitions("40,*"), IsVisible = false };
+        libraryPage.Children.Add(Command("arrow-left", "返回工作台", () => { ShowLibrary(false); return Task.CompletedTask; }));
+        Grid.SetRow(templatePage, 1); libraryPage.Children.Add(templatePage); pages.Children.Add(libraryPage); Grid.SetRow(pages, 1); root.Children.Add(pages);
+        ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
         var settings = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
-        settings.Children.Add(new TextBlock { Text = "模板", FontWeight = FontWeight.SemiBold });
+        settings.Children.Add(new TextBlock { Text = "TEMPLATE", FontSize = 9, LineHeight = 14, Foreground = Brushes.SlateGray });
+        settings.Children.Add(templateName);
+        settings.Children.Add(templateOptions);
         scope.ItemsSource = new[] { new Option<WMApplyScope>(WMApplyScope.Selected, "选中图片"), new Option<WMApplyScope>(WMApplyScope.Current, "当前图片") };
-        scope.SelectedIndex = 0; AutomationProperties.SetName(scope, "应用范围"); settings.Children.Add(scope);
-        settings.Children.Add(Command("frame-corners", "应用编辑器当前模板", ApplyTemplateAsync));
-        settings.Children.Add(Command("x", "移除模板", () => host.Controller.CommitTemplateAsync(new(null, null), ApplyScope)));
-        settings.Children.Add(new Separator());
-        settings.Children.Add(new TextBlock { Text = "导出", FontWeight = FontWeight.SemiBold });
+        scope.SelectedIndex = 0; AutomationProperties.SetName(scope, "应用范围"); templateOptions.Children.Add(scope);
+        templateOptions.Children.Add(Command("frame-corners", getTemplate is null ? "应用所选模板" : "应用编辑器当前模板", ApplyTemplateAsync));
+        templateOptions.Children.Add(Command("x", "移除模板", () => host.Controller.CommitTemplateAsync(new(null, null), ApplyScope)));
+        var exportPanel = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
+        exportPanel.Children.Add(Command("arrow-left", "返回参数", () => { ToggleExport(); return Task.CompletedTask; }));
+        exportPanel.Children.Add(new TextBlock { Text = "导出成片", FontSize = 15, FontWeight = FontWeight.SemiBold }); exportPanel.Children.Add(exportPending);
         var formats = new List<Option<WMExportFormat>> { new(WMExportFormat.Jpeg8, "JPEG 8-bit") };
         if (host.Capabilities.Probe(WMImagingFeature.Png16).IsAvailable) formats.Add(new(WMExportFormat.Png16, "PNG 16-bit"));
         if (host.Capabilities.Probe(WMImagingFeature.Tiff16).IsAvailable) formats.Add(new(WMExportFormat.Tiff16, "TIFF 16-bit"));
         format.ItemsSource = formats; format.SelectedIndex = 0; AutomationProperties.SetName(format, "导出格式");
-        settings.Children.Add(format);
-        settings.Children.Add(new TextBlock { Text = "JPEG 质量" }); settings.Children.Add(quality);
-        settings.Children.Add(new TextBlock { Text = "最长边（0 为原始分辨率）" }); settings.Children.Add(maximumEdge);
-        settings.Children.Add(Command("export", "导出选中图片", ExportAsync));
+        exportPanel.Children.Add(format);
+        exportPanel.Children.Add(new TextBlock { Text = "JPEG 质量" }); exportPanel.Children.Add(quality);
+        exportPanel.Children.Add(new TextBlock { Text = "最长边（0 为原始分辨率）" }); exportPanel.Children.Add(maximumEdge);
+        exportRun = Command("export", "导出选中图片", ExportAsync); exportPanel.Children.Add(exportRun);
+        exportRun.Classes.Add("color-action"); exportRun.Background = Brush("#1769D2"); exportRun.Foreground = Brushes.White;
+        exportRetry = Command("arrows-clockwise", "重试失败项", () => host.Controller.RetryFailedExportAsync()); exportPanel.Children.Add(exportRetry); exportPanel.Children.Add(exportResults);
+        format.SelectionChanged += async (_, _) => await UpdateExportParametersAsync();
+        quality.ValueChanged += async (_, _) => await UpdateExportParametersAsync(); maximumEdge.ValueChanged += async (_, _) => await UpdateExportParametersAsync();
+        exportSettings = new ScrollViewer { Content = exportPanel, Background = Brush("#F7F8FA"), IsVisible = false };
         normalSettings = new ScrollViewer { Content = settings, Background = Brush("#FBFBFC") };
         cropSettings = new ScrollViewer { Content = cropControls, Background = Brush("#FBFBFC"), IsVisible = false };
-        work.Children.Add(At(normalSettings, 2)); work.Children.Add(At(cropSettings, 2));
-        work.Children.Add(At(colorControls, 2)); colorControls.IsVisible = false;
-        work.Children.Add(At(multiFrameControls, 2)); multiFrameControls.IsVisible = false;
+        work.Children.Add(normalSettings); work.Children.Add(cropSettings); work.Children.Add(exportSettings);
+        work.Children.Add(colorControls); colorControls.IsVisible = false;
+        work.Children.Add(multiFrameControls); multiFrameControls.IsVisible = false;
         multiFrameControls.DraftChanged += async draft => await RunAsync(() => host.Controller.UpdateMultiFrameDraftAsync(draft));
         multiFrameControls.PreviewRequested += async () => await RunAsync(() => host.Controller.PreviewMultiFrameAsync());
         multiFrameControls.ApplyRequested += async () => await RunAsync(async () =>
@@ -144,7 +207,7 @@ public sealed class PhotoWorkspaceWindow : Window
         { await host.Controller.CommitMultiFrameDraftAsync(); ThrowWorkspaceError(); ShowToast("多帧配置已保存"); });
         multiFrameControls.DiscardRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
         multiFrameControls.CancelRequested += async () => await RunAsync(() => host.Controller.CancelActiveJobAsync());
-        multiFrameControls.ExportRequested += async () => await RunAsync(ExportAsync);
+        multiFrameControls.ExportRequested += ToggleExport;
         colorControls.RecipeChanged += async recipe => await RunAsync(() => host.Controller.UpdateColorDraftAsync(recipe));
         colorControls.ScopeChanged += value => host.Controller.SetApplyScope(value);
         colorControls.ApplyRequested += async () => await RunAsync(async () =>
@@ -156,7 +219,7 @@ public sealed class PhotoWorkspaceWindow : Window
         { await host.Controller.SaveColorPresetAsync(name); ShowToast("调色风格已保存"); });
         colorControls.PresetSelected += async id => await RunAsync(() => host.Controller.ApplyColorPresetAsync(id));
         colorControls.DeletePresetRequested += async id => await RunAsync(() => DeleteColorPresetAsync(id));
-        colorControls.ExportRequested += async () => await RunAsync(ExportAsync);
+        colorControls.ExportRequested += ToggleExport;
         cropCanvas.SettingsChanged += async value => await RunAsync(() => host.Controller.UpdateCropDraftAsync(value));
         cropControls.SettingsChanged += async value => await RunAsync(() => host.Controller.UpdateCropDraftAsync(value));
         cropCanvas.ApplyRequested += async () => await RunAsync(ApplyCropAsync);
@@ -164,7 +227,7 @@ public sealed class PhotoWorkspaceWindow : Window
         cropCanvas.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
         cropControls.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
         cropControls.ViewResetRequested += () => cropCanvas.FitView();
-        Grid.SetRow(work, 1); root.Children.Add(work); Grid.SetRow(status, 2); root.Children.Add(status);
+        status.Margin = new Thickness(10, 7); status.FontSize = 11;
         var overlay = new Grid(); overlay.Children.Add(root);
         toast = new Border { Child = toastText, Background = Brush("#292B31"), CornerRadius = new CornerRadius(8),
             Padding = new Thickness(16, 10), Margin = new Thickness(20, 20, 20, 50), IsVisible = false,
@@ -172,7 +235,9 @@ public sealed class PhotoWorkspaceWindow : Window
         overlay.Children.Add(toast); Content = overlay;
         toastTimer.Tick += (_, _) => { toast.IsVisible = false; toastTimer.Stop(); };
         host.Controller.Changed += OnStateChanged;
-        Opened += async (_, _) => await RunAsync(async () => { await host.CreateAsync(); initialized = true; Refresh(); });
+        templateLibrary.Library.Changed += OnLibraryChanged;
+        SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 240 : 280); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 300 : 320); };
+        Opened += async (_, _) => await RunAsync(async () => { await host.CreateAsync(); initialized = true; Refresh(); await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); });
         Closing += async (_, e) =>
         {
             if (closed) return;
@@ -182,14 +247,19 @@ public sealed class PhotoWorkspaceWindow : Window
             host.Controller.CancelCurrentOperation();
             try
             {
+                foreach (var designer in designers.ToArray())
+                    if (!await designer.RequestCloseAsync()) return;
                 await host.DisposeAsync();
+                templateLibrary.Library.Changed -= OnLibraryChanged;
+                await templateLibrary.DisposeAsync();
+                foreach (var bitmap in templateBitmaps.Values) bitmap.Dispose(); templateBitmaps.Clear();
                 host.Controller.Changed -= OnStateChanged;
                 displayed?.Dispose(); displayed = null;
                 foreach (var thumbnail in thumbnails.Values) thumbnail.Bitmap.Dispose();
                 thumbnails.Clear();
                 cropCanvas.Dispose();
                 referenceBitmap?.Dispose(); referenceBitmap = null;
-                toastTimer.Stop(); closed = true; Close();
+                toastTimer.Stop(); closed = true; Dispatcher.UIThread.Post(Close);
             }
             finally { closing = false; }
         };
@@ -224,6 +294,172 @@ public sealed class PhotoWorkspaceWindow : Window
         catch (Exception ex) { ShowToast(ex.Message, true); }
     }
 
+    private async Task ChangeModeAsync(WMWorkspaceMode mode)
+    {
+        if (!initialized || host.Controller.State.MultiFrameTool.IsBusy) return;
+        if (mode == WMWorkspaceMode.Crop)
+        {
+            if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用、保存或取消当前调整"); return; }
+            await host.Controller.BeginCropEditAsync(); cropCanvas.Focus(); return;
+        }
+        if (host.Controller.State.TransientEditMode == WMWorkspaceMode.Crop)
+        { ShowToast("请先应用或取消裁切"); return; }
+        if (host.Controller.State.TransientEditMode == WMWorkspaceMode.MultiFrame) await host.Controller.CommitMultiFrameDraftAsync();
+        await host.Controller.SetModeAsync(mode);
+        if (mode == WMWorkspaceMode.ColorGrade) host.Controller.SetApplyScope(WMApplyScope.Current);
+        ShowLibrary(false);
+    }
+
+    private void ConfigureLibrary(TemplateLibraryControls control)
+    {
+        control.OpenLibraryRequested += () => ShowLibrary(true);
+        control.RefreshRequested += async () => await RunAsync(() => templateLibrary.Library.RefreshChangedAsync());
+        control.CreateRequested += async () => await RunAsync(CreateTemplateAsync);
+        control.ImportRequested += async () => await RunAsync(ImportTemplateAsync);
+        control.EditRequested += async item => await RunAsync(() => EditTemplateAsync(item.ID));
+        control.DeleteRequested += async item => await RunAsync(() => DeleteTemplateAsync(item));
+        control.UndoDeleteRequested += async () => await RunAsync(UndoDeleteTemplateAsync);
+        control.ApplyRequested += async item => await RunAsync(async () =>
+        {
+            selectedTemplate = item; ShowLibrary(false); RefreshLibrary();
+            if (host.Controller.State.Media.Count > 0 || !item.Canvas.HasPrimaryImage) await ApplyTemplateAsync();
+        });
+    }
+
+    private void ShowLibrary(bool visible)
+    {
+        showingLibrary = visible; workspacePage.IsVisible = !visible; libraryPage.IsVisible = visible;
+        RefreshLibrary();
+    }
+
+    private void ToggleExport()
+    { showingExport = !showingExport; ShowLibrary(false); Refresh(); }
+
+    private Task UpdateExportParametersAsync()
+    {
+        if (!initialized || syncingExport) return Task.CompletedTask;
+        var draft = host.Controller.State.ExportTool.Draft;
+        return RunAsync(() => host.Controller.UpdateExportDraftAsync(draft with
+        {
+            Format = format.SelectedItem is Option<WMExportFormat> option ? option.Value : WMExportFormat.Jpeg8,
+            Quality = (int)(quality.Value ?? 92), MaximumLongEdge = maximumEdge.Value is > 0 ? (int?)maximumEdge.Value : null
+        }));
+    }
+
+    private void OnLibraryChanged()
+    {
+        if (Interlocked.Exchange(ref libraryRefreshQueued, 1) != 0) return;
+        Dispatcher.UIThread.Post(() => { Interlocked.Exchange(ref libraryRefreshQueued, 0); if (!closed && !closing) RefreshLibrary(); });
+    }
+
+    private void RefreshLibrary()
+    {
+        var items = templateLibrary.Library.Templates;
+        if (selectedTemplate is not null) selectedTemplate = items.FirstOrDefault(item => item.ID == selectedTemplate.ID);
+        var active = items.Select(item => item.Src).Where(url => !string.IsNullOrEmpty(url)).ToHashSet(StringComparer.Ordinal);
+        foreach (var url in templateBitmaps.Keys.Where(url => !active.Contains(url)).ToArray()) { templateBitmaps[url].Dispose(); templateBitmaps.Remove(url); }
+        templateSidebar.Present(items, selectedTemplate?.ID ?? host.Controller.State.TemplateId, Image, undoDeleteToken is not null);
+        if (showingLibrary) templatePage.Present(items, selectedTemplate?.ID, Image, undoDeleteToken is not null);
+        Bitmap? Image(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return null;
+            if (templateBitmaps.TryGetValue(url, out var cached)) return cached;
+            using var stream = templateLibrary.Surfaces.OpenRead(url);
+            if (stream is null) return null;
+            var bitmap = Bitmap.DecodeToWidth(stream, 320); templateBitmaps[url] = bitmap; return bitmap;
+        }
+    }
+
+    private async Task CreateTemplateAsync()
+    {
+        var id = await new NewTemplateWindow(templateLibrary).ShowDialog<string?>(this);
+        if (id is null) return;
+        await templateLibrary.Library.RefreshChangedAsync(); await EditTemplateAsync(id);
+    }
+
+    private async Task EditTemplateAsync(string id)
+    {
+        var path = templateLibrary.ConfigPath(id);
+        var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
+        OpenDesigner(new MainWindow(document, path, templateLibrary.TemplatesRoot));
+    }
+
+    private void OpenDesigner(MainWindow designer)
+    {
+        designers.Add(designer); designer.Closed += (_, _) => designers.Remove(designer);
+        designer.TemplateSaved += saved => { templateLibrary.Library.Invalidate(saved); _ = RunAsync(() => templateLibrary.Library.RefreshChangedAsync()); };
+        designer.Show(this);
+    }
+
+    private async Task ImportTemplateAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "导入模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
+        var path = files.FirstOrDefault()?.TryGetLocalPath(); if (path is null) return;
+        var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
+        var replace = File.Exists(templateLibrary.ConfigPath(document.ID));
+        if (replace && !await ConfirmAsync("替换模板", $"替换本机“{document.Name}”？")) return;
+        await templateLibrary.ImportAsync(path, replace); RefreshLibrary(); ShowToast("模板已导入");
+    }
+
+    private async Task DeleteTemplateAsync(WMTemplateList item)
+    {
+        if (!await ConfirmAsync("删除模板", $"将“{item.Canvas.Name}”移到回收区？")) return;
+        var result = await templateLibrary.Local.DeleteLocalAsync(item.ID);
+        if (!result.IsSuccess) throw new IOException(result.Message);
+        undoDeleteToken = result.UndoToken;
+        await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); ShowToast("模板已移到回收区，可撤销删除");
+    }
+
+    private async Task UndoDeleteTemplateAsync()
+    {
+        if (undoDeleteToken is null) return;
+        var result = await templateLibrary.Local.UndoDeleteLocalAsync(undoDeleteToken);
+        if (!result.IsSuccess) throw new IOException(result.Message);
+        undoDeleteToken = null; await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); ShowToast("模板已恢复");
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string text)
+    {
+        var dialog = new Window { Title = title, Width = 400, Height = 180, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var panel = new StackPanel { Margin = new Thickness(20), Spacing = 20 }; panel.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        var no = new Button { Content = "取消" }; no.Click += (_, _) => dialog.Close(false);
+        var yes = new Button { Content = "确定" }; yes.Click += (_, _) => dialog.Close(true);
+        buttons.Children.Add(no); buttons.Children.Add(yes); panel.Children.Add(buttons); dialog.Content = panel; return await dialog.ShowDialog<bool>(this);
+    }
+
+    private void RefreshModeSidebar(WMWorkspaceState state)
+    {
+        var mode = state.TransientEditMode == WMWorkspaceMode.Crop ? WMWorkspaceMode.Crop : state.Mode;
+        foreach (var (kind, button) in modeButtons)
+        {
+            button.Background = mode == kind ? Brushes.White : Brushes.Transparent; button.Foreground = Brush(mode == kind ? "#155FCF" : "#5D6674");
+            button.BorderBrush = Brush(mode == kind ? "#B5CBEA" : "#00000000"); button.BorderThickness = new Thickness(mode == kind ? 1 : 0);
+            button.IsEnabled = !state.MultiFrameTool.IsBusy && (kind != WMWorkspaceMode.ColorGrade || host.ColorEngine.Capability.IsAvailable);
+        }
+        modeTitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "调色工作台", WMWorkspaceMode.MultiFrame => "多帧影像", WMWorkspaceMode.Crop => "裁切与几何", _ => "模板预设" };
+        templateSidebar.IsVisible = mode == WMWorkspaceMode.Template; modeSidebarScroll.IsVisible = !templateSidebar.IsVisible;
+        var signature = mode + ":" + state.CurrentMediaId + ":" + string.Join('|', state.ColorGradeTool.Presets.Select(item => item.Id + item.Name)) + ":" + string.Join('|', state.MultiFrameTool.Draft.Roles.Select(pair => pair.Key + pair.Value));
+        if (signature == modeSidebarSignature) return;
+        modeSidebarSignature = signature; modeSidebar.Children.Clear();
+        modeSidebar.Children.Add(new TextBlock { Text = mode == WMWorkspaceMode.Crop ? "Crop & Geometry" : mode == WMWorkspaceMode.ColorGrade ? "Color Studio" : "Multi-frame Stack", Foreground = Brushes.SlateGray, FontSize = 11 });
+        modeSidebar.Children.Add(new TextBlock { Text = modeTitle.Text, FontSize = 16, FontWeight = FontWeight.SemiBold });
+        if (mode == WMWorkspaceMode.Crop)
+            modeSidebar.Children.Add(new TextBlock { Text = "在中央画布拖动图片或裁切框。\n\n滚轮  缩放\n方向键  微调\nShift  加速\nEnter  应用\nEsc  取消", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.SlateGray });
+        else if (mode == WMWorkspaceMode.ColorGrade)
+        {
+            modeSidebar.Children.Add(Command("image-square", "选择调色参考图", ChooseColorReferenceAsync));
+            foreach (var preset in state.ColorGradeTool.Presets) modeSidebar.Children.Add(Command("palette", preset.Name, () => host.Controller.ApplyColorPresetAsync(preset.Id)));
+        }
+        else if (mode == WMWorkspaceMode.MultiFrame)
+            foreach (var media in state.Media)
+                modeSidebar.Children.Add(Command("image", media.DisplayName + (state.MultiFrameTool.Draft.Roles.GetValueOrDefault(media.Id) switch { WMFrameRole.Light => " · Light", WMFrameRole.Dark => " · Dark", _ => " · 排除" }), () =>
+                {
+                    var draft = host.Controller.State.MultiFrameTool.Draft;
+                    return host.Controller.UpdateMultiFrameDraftAsync(draft with { Roles = new Dictionary<string, WMFrameRole?>(draft.Roles) { [media.Id] = draft.Roles.GetValueOrDefault(media.Id) == WMFrameRole.Light ? null : WMFrameRole.Light } });
+                }));
+    }
+
     private void OnStateChanged(WMWorkspaceState state)
     {
         if (Interlocked.Exchange(ref refreshQueued, 1) != 0) return;
@@ -236,12 +472,35 @@ public sealed class PhotoWorkspaceWindow : Window
         if (state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
         lastError = state.ErrorMessage;
         var cropping = state.TransientEditMode == WMWorkspaceMode.Crop;
+        RefreshModeSidebar(state);
+        mediaPane.IsVisible = mediaSplitter.IsVisible = mediaGrip.IsVisible = !cropping;
+        if (cropping) { previewColumn.RowDefinitions[1].Height = new GridLength(0); previewColumn.RowDefinitions[2].Height = new GridLength(0); }
+        else if (wasCropping) { previewColumn.RowDefinitions[1].Height = new GridLength(6); previewColumn.RowDefinitions[2].Height = new GridLength(160); }
         var coloring = !cropping && state.Mode == WMWorkspaceMode.ColorGrade;
         var stacking = !cropping && state.Mode == WMWorkspaceMode.MultiFrame;
-        normalSettings.IsVisible = !cropping && !coloring && !stacking; cropSettings.IsVisible = cropping; colorControls.IsVisible = coloring; multiFrameControls.IsVisible = stacking;
-        syncingMode = true;
-        try { modeSwitcher.SelectedIndex = state.Mode == WMWorkspaceMode.MultiFrame ? 2 : state.Mode == WMWorkspaceMode.ColorGrade ? 1 : 0; }
-        finally { syncingMode = false; }
+        normalSettings.IsVisible = !showingExport && !cropping && !coloring && !stacking;
+        cropSettings.IsVisible = !showingExport && cropping; colorControls.IsVisible = !showingExport && coloring; multiFrameControls.IsVisible = !showingExport && stacking;
+        exportSettings.IsVisible = showingExport;
+        templateName.Text = selectedTemplate?.Canvas.Name ?? templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == state.TemplateId)?.Canvas.Name ?? (state.TemplateId is null ? "未选择模板" : "已应用模板");
+        templateOptions.IsVisible = selectedTemplate is not null || getTemplate is not null || state.TemplateId is not null;
+        syncingExport = true;
+        try
+        {
+            format.SelectedItem = format.Items.OfType<Option<WMExportFormat>>().FirstOrDefault(item => item.Value == state.ExportTool.Draft.Format) ?? format.Items[0];
+            quality.Value = state.ExportTool.Draft.Quality;
+            maximumEdge.Value = state.ExportTool.Draft.MaximumLongEdge == -1 ? state.ExportTool.Draft.CustomMaximumLongEdge : state.ExportTool.Draft.MaximumLongEdge ?? 0;
+        }
+        finally { syncingExport = false; }
+        exportPending.IsVisible = state.HasTransientEdits;
+        exportRun.IsEnabled = state.ExportTool.IsBusy || !state.HasTransientEdits && state.Media.Any(media => media.IsSelected);
+        if (exportRun.Content is StackPanel exportLabel && exportLabel.Children.OfType<TextBlock>().FirstOrDefault() is { } text)
+            text.Text = state.ExportTool.IsBusy ? "取消导出" : "导出选中图片";
+        exportRetry.IsVisible = state.ExportTool.FailedMediaIds.Count > 0; exportRetry.IsEnabled = !state.ExportTool.IsBusy && !state.HasTransientEdits;
+        quality.IsEnabled = state.ExportTool.Draft.Format == WMExportFormat.Jpeg8 && !state.ExportTool.IsBusy;
+        format.IsEnabled = maximumEdge.IsEnabled = !state.ExportTool.IsBusy;
+        exportResults.Children.Clear();
+        if (state.ExportTool.IsBusy) exportResults.Children.Add(new TextBlock { Text = state.Message, TextWrapping = TextWrapping.Wrap });
+        foreach (var result in state.ExportTool.Results) exportResults.Children.Add(new TextBlock { Text = result.SuggestedFileName + (result.Status == WMExportItemStatus.Succeeded ? " · 完成" : " · " + result.ErrorMessage), TextWrapping = TextWrapping.Wrap, FontSize = 11, Foreground = result.Status == WMExportItemStatus.Succeeded ? Brushes.SlateGray : Brushes.Firebrick });
         if (state.ColorGradeTool.Reference.PreviewUrl != referenceUrl)
         {
             using var stream = state.ColorGradeTool.Reference.PreviewUrl is { } url ? host.Surfaces.OpenRead(url) : null;
@@ -252,7 +511,6 @@ public sealed class PhotoWorkspaceWindow : Window
         multiFrameControls.Present(state);
         preview.IsVisible = !cropping; cropCanvas.IsVisible = cropping; mediaScroll.IsEnabled = !cropping;
         foreach (var control in blockedWhileCropping) control.IsEnabled = !cropping;
-        crop.IsEnabled = !cropping && state.CurrentMediaId is not null && !state.CanCancel;
         if (cropping && state.CurrentMedia is { } cropMedia)
         {
             var sourceUrl = host.Controller.GetMediaPreviewUrl(cropMedia.Id);
@@ -274,11 +532,12 @@ public sealed class PhotoWorkspaceWindow : Window
         if (state.MultiFrameTool.IsBusy)
         {
             foreach (var control in blockedWhileCropping) control.IsEnabled = false;
-            crop.IsEnabled = false; undo.IsEnabled = redo.IsEnabled = false; compare.IsEnabled = false; mediaScroll.IsEnabled = false;
+            undo.IsEnabled = redo.IsEnabled = false; compare.IsEnabled = false; mediaScroll.IsEnabled = false;
         }
         cancel.IsEnabled |= state.MultiFrameTool.IsBusy;
         status.Text = state.CanCancel ? state.Message + $"  {state.Progress:0}%" : $"{state.Media.Count} 张图片 · 已选 {state.Media.Count(media => media.IsSelected)} 张";
         caption.IsVisible = !cropping && state.PreviewUrl is null;
+        emptyPreview.IsVisible = caption.IsVisible;
         if (!string.Equals(displayedUrl, state.PreviewUrl, StringComparison.Ordinal))
         {
             using var stream = state.PreviewUrl is { } url ? host.Surfaces.OpenRead(url) : null;
@@ -289,12 +548,13 @@ public sealed class PhotoWorkspaceWindow : Window
             $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}")) + state.CurrentMediaId;
         if (signature == mediaSignature) return;
         mediaSignature = signature; mediaList.Children.Clear();
+        if (state.Media.Count == 0) mediaList.Children.Add(new Border { Child = new TextBlock { Text = "导入图片后，素材会显示在这里", FontSize = 11, Foreground = Brushes.SlateGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16) }, Height = 54, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Margin = new Thickness(4) });
         var activeIds = state.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var removed in thumbnails.Keys.Where(id => !activeIds.Contains(id)).ToArray())
         { thumbnails[removed].Bitmap.Dispose(); thumbnails.Remove(removed); }
         foreach (var media in state.Media)
         {
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 2) };
+            var row = new Grid { Width = 108, Height = 76, Margin = new Thickness(4), ClipToBounds = true };
             var selected = new CheckBox { IsChecked = media.IsSelected, VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(selected, "选择 " + media.DisplayName);
             selected.IsCheckedChanged += async (_, _) => await RunAsync(() => host.Controller.ToggleMediaSelectionAsync(media.Id));
@@ -309,14 +569,15 @@ public sealed class PhotoWorkspaceWindow : Window
                 if (next is not null && url is not null) thumbnails[media.Id] = (url, next);
             }
             if (thumbnails.TryGetValue(media.Id, out var thumbnail))
-                content.Children.Add(new Image { Source = thumbnail.Bitmap, Height = 90, Stretch = Stretch.Uniform });
-            content.Children.Add(new TextBlock { Text = media.DisplayName, TextTrimming = TextTrimming.CharacterEllipsis });
+                content.Children.Add(new Image { Source = thumbnail.Bitmap, Height = 76, Width = 108, Stretch = Stretch.UniformToFill });
+
             var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left, Background = state.CurrentMediaId == media.Id ? Brush("#E8EDF8") : Brushes.Transparent };
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0), BorderThickness = new Thickness(1), BorderBrush = state.CurrentMediaId == media.Id ? Brush("#2F81FF") : Brush("#DFE4EA"), Background = Brushes.White };
             AutomationProperties.SetName(button, media.DisplayName);
             ToolTip.SetTip(button, media.DisplayName);
             button.Click += async (_, _) => await RunAsync(() => host.Controller.SelectMediaAsync(media.Id));
-            row.Children.Add(selected); row.Children.Add(At(button, 1)); mediaList.Children.Add(row);
+            selected.HorizontalAlignment = HorizontalAlignment.Left; selected.VerticalAlignment = VerticalAlignment.Top; selected.Margin = new Thickness(5); selected.MinWidth = 0;
+            row.Children.Add(button); row.Children.Add(selected); mediaList.Children.Add(row);
         }
     }
 
@@ -383,7 +644,8 @@ public sealed class PhotoWorkspaceWindow : Window
     private async Task ApplyTemplateAsync()
     {
         if (!initialized) return;
-        var template = getTemplate();
+        var template = selectedTemplate?.Canvas ?? getTemplate?.Invoke();
+        if (template is null) { ShowToast("请先选择模板"); return; }
         var edit = new WMWorkspaceTemplateEdit(template.ID, Global.CanvasSerialize(template));
         if (WMPosterAssetSlots.OrderedPhotoSlots(template).Count > 1 || !template.HasPrimaryImage)
         {
@@ -409,18 +671,18 @@ public sealed class PhotoWorkspaceWindow : Window
     private async Task ExportAsync()
     {
         if (!initialized) return;
+        if (host.Controller.State.ExportTool.IsBusy) { await host.Controller.CancelActiveJobAsync(); return; }
         if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
         var selected = host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
         if (selected.Length == 0) { ShowToast("请先选择要导出的图片"); return; }
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "选择导出文件夹" });
         var directory = folders.FirstOrDefault()?.TryGetLocalPath();
         if (directory is null) return;
-        var outputFormat = format.SelectedItem is Option<WMExportFormat> option ? option.Value : WMExportFormat.Jpeg8;
-        var edge = maximumEdge.Value is > 0 ? (int?)maximumEdge.Value : null;
-        var result = await host.Controller.ExportAsync(new WMExportRequest(selected, outputFormat, edge,
-            (int)(quality.Value ?? 92), WMExportDestinationKind.SystemPicker) { DestinationDirectory = directory });
-        var completed = result.Items.Count(item => item.Status == WMExportItemStatus.Succeeded);
-        ShowToast($"已导出 {completed}/{result.Items.Count} 张图片", !result.IsSuccess);
+        await host.Controller.UpdateExportDraftAsync(host.Controller.State.ExportTool.Draft with { Destination = WMExportDestinationKind.SystemPicker, DestinationDirectory = directory });
+        await host.Controller.StartExportAsync(selected);
+        var result = host.Controller.State.ExportTool.Results;
+        var completed = result.Count(item => item.Status == WMExportItemStatus.Succeeded);
+        ShowToast($"已导出 {completed}/{result.Count} 张图片", completed != result.Count);
     }
 
     private void ShowToast(string text, bool error = false)
