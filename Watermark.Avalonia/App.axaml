@@ -1,6 +1,21 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Watermark.Avalonia.App" RequestedThemeVariant="Light">
+  <Application.Resources>
+    <ControlTheme x:Key="CropButtonTheme" TargetType="Button">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}" Foreground="{TemplateBinding Foreground}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme>
       <FluentTheme.Palettes>
@@ -26,6 +41,16 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
+    <Style Selector="Button.crop-tile, Button.crop-action">
+      <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+    </Style>
+    <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed">
+      <Setter Property="Opacity" Value="0.8" />
+    </Style>
+    <Style Selector="Button.crop-tile:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.crop-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="#2878E5" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
     <Style Selector="Button.tool:disabled">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="#9AA6B5" />
@@ -44,6 +69,11 @@
     </Style>
     <Style Selector="ToggleButton.compare:checked">
       <Setter Property="Background" Value="#E8EDF8" />
+    </Style>
+    <Style Selector="ToggleButton.compare:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#9AA6B5" />
+      <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="RepeatButton">
       <Setter Property="HorizontalContentAlignment" Value="Center" />

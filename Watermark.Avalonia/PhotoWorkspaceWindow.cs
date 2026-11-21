@@ -35,6 +35,15 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly Button redo;
     private readonly Button cancel;
     private readonly ToggleButton compare;
+    private readonly CropCanvas cropCanvas = new() { IsVisible = false };
+    private readonly CropControls cropControls = new();
+    private readonly ScrollViewer cropSettings;
+    private readonly ScrollViewer normalSettings;
+    private readonly ScrollViewer mediaScroll;
+    private readonly Button crop;
+    private readonly List<Control> blockedWhileCropping = [];
+    private string? cropSourceUrl;
+    private bool wasCropping;
     private readonly Dictionary<string, (string Url, Bitmap Bitmap)> thumbnails = new(StringComparer.Ordinal);
     private Bitmap? displayed;
     private string? displayedUrl;
@@ -70,10 +79,14 @@ public sealed class PhotoWorkspaceWindow : Window
         cancel = Command("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); toolbar.Children.Add(cancel);
         toolbar.Children.Add(Command("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
             host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())));
+        crop = Command("crop", "裁切", async () => { await host.Controller.BeginCropEditAsync(); cropCanvas.Focus(); });
+        toolbar.Children.Add(crop);
+        blockedWhileCropping.AddRange(toolbar.Children.Where(control => control != cancel && control != crop));
         root.Children.Add(new Border { Background = Brushes.White, Child = toolbar });
         var work = new Grid { ColumnDefinitions = new ColumnDefinitions("216,*,300") };
-        work.Children.Add(new ScrollViewer { Content = mediaList, Background = Brushes.White });
-        var stage = new Grid { Background = Brush("#ECEEF2") }; stage.Children.Add(preview); stage.Children.Add(caption);
+        mediaScroll = new ScrollViewer { Content = mediaList, Background = Brushes.White };
+        work.Children.Add(mediaScroll);
+        var stage = new Grid { Background = Brush("#ECEEF2") }; stage.Children.Add(preview); stage.Children.Add(caption); stage.Children.Add(cropCanvas);
         work.Children.Add(At(stage, 1));
         var settings = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
         settings.Children.Add(new TextBlock { Text = "模板", FontWeight = FontWeight.SemiBold });
@@ -91,7 +104,16 @@ public sealed class PhotoWorkspaceWindow : Window
         settings.Children.Add(new TextBlock { Text = "JPEG 质量" }); settings.Children.Add(quality);
         settings.Children.Add(new TextBlock { Text = "最长边（0 为原始分辨率）" }); settings.Children.Add(maximumEdge);
         settings.Children.Add(Command("export", "导出选中图片", ExportAsync));
-        work.Children.Add(At(new ScrollViewer { Content = settings, Background = Brush("#FBFBFC") }, 2));
+        normalSettings = new ScrollViewer { Content = settings, Background = Brush("#FBFBFC") };
+        cropSettings = new ScrollViewer { Content = cropControls, Background = Brush("#FBFBFC"), IsVisible = false };
+        work.Children.Add(At(normalSettings, 2)); work.Children.Add(At(cropSettings, 2));
+        cropCanvas.SettingsChanged += async value => await RunAsync(() => host.Controller.UpdateCropDraftAsync(value));
+        cropControls.SettingsChanged += async value => await RunAsync(() => host.Controller.UpdateCropDraftAsync(value));
+        cropCanvas.ApplyRequested += async () => await RunAsync(ApplyCropAsync);
+        cropControls.ApplyRequested += async () => await RunAsync(ApplyCropAsync);
+        cropCanvas.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
+        cropControls.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
+        cropControls.ViewResetRequested += () => cropCanvas.FitView();
         Grid.SetRow(work, 1); root.Children.Add(work); Grid.SetRow(status, 2); root.Children.Add(status);
         var overlay = new Grid(); overlay.Children.Add(root);
         toast = new Border { Child = toastText, Background = Brush("#292B31"), CornerRadius = new CornerRadius(8),
@@ -115,16 +137,17 @@ public sealed class PhotoWorkspaceWindow : Window
                 displayed?.Dispose(); displayed = null;
                 foreach (var thumbnail in thumbnails.Values) thumbnail.Bitmap.Dispose();
                 thumbnails.Clear();
+                cropCanvas.Dispose();
                 toastTimer.Stop(); closed = true; Close();
             }
             finally { closing = false; }
         };
         DragDrop.SetAllowDrop(stage, true);
-        stage.AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None);
+        stage.AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = !wasCropping && e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None);
         stage.AddHandler(DragDrop.DropEvent, async (_, e) =>
         {
             var files = e.Data.GetFiles()?.OfType<IStorageFile>().ToArray();
-            if (files is not { Length: > 0 }) return;
+            if (wasCropping || files is not { Length: > 0 }) return;
             await RunAsync(() => ImportFilesAsync(files));
         });
     }
@@ -161,12 +184,31 @@ public sealed class PhotoWorkspaceWindow : Window
         var state = host.Controller.State;
         if (state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
         lastError = state.ErrorMessage;
+        var cropping = state.TransientEditMode == WMWorkspaceMode.Crop;
+        normalSettings.IsVisible = !cropping; cropSettings.IsVisible = cropping;
+        preview.IsVisible = !cropping; cropCanvas.IsVisible = cropping; mediaScroll.IsEnabled = !cropping;
+        foreach (var control in blockedWhileCropping) control.IsEnabled = !cropping;
+        crop.IsEnabled = !cropping && state.CurrentMediaId is not null && !state.CanCancel;
+        if (cropping && state.CurrentMedia is { } cropMedia)
+        {
+            var sourceUrl = host.Controller.GetMediaPreviewUrl(cropMedia.Id);
+            if (sourceUrl != cropSourceUrl)
+            {
+                using var content = sourceUrl is null ? null : host.Surfaces.OpenRead(sourceUrl);
+                cropCanvas.SetSource(sourceUrl, content, cropMedia.Artifact.Width, cropMedia.Artifact.Height);
+                cropSourceUrl = sourceUrl;
+            }
+            if (!wasCropping) { cropCanvas.FitView(); cropCanvas.Focus(); }
+            cropCanvas.SetSettings(state.CropTool.Draft);
+            cropControls.Present(state.CropTool.Draft, cropMedia.Artifact.Width, cropMedia.Artifact.Height);
+        }
+        wasCropping = cropping;
         updatingCompare = true;
         try { compare.IsChecked = state.IsComparingOriginal; }
         finally { updatingCompare = false; }
-        undo.IsEnabled = state.CanUndo; redo.IsEnabled = state.CanRedo; cancel.IsEnabled = state.CanCancel;
+        undo.IsEnabled = !cropping && state.CanUndo; redo.IsEnabled = !cropping && state.CanRedo; cancel.IsEnabled = state.CanCancel;
         status.Text = state.CanCancel ? state.Message + $"  {state.Progress:0}%" : $"{state.Media.Count} 张图片 · 已选 {state.Media.Count(media => media.IsSelected)} 张";
-        caption.IsVisible = state.PreviewUrl is null;
+        caption.IsVisible = !cropping && state.PreviewUrl is null;
         if (!string.Equals(displayedUrl, state.PreviewUrl, StringComparison.Ordinal))
         {
             using var stream = state.PreviewUrl is { } url ? host.Surfaces.OpenRead(url) : null;
@@ -206,6 +248,13 @@ public sealed class PhotoWorkspaceWindow : Window
             button.Click += async (_, _) => await RunAsync(() => host.Controller.SelectMediaAsync(media.Id));
             row.Children.Add(selected); row.Children.Add(At(button, 1)); mediaList.Children.Add(row);
         }
+    }
+
+    private async Task ApplyCropAsync()
+    {
+        await host.Controller.CommitCropDraftAsync();
+        if (host.Controller.State.ErrorMessage is { Length: > 0 } error) throw new InvalidOperationException(error);
+        ShowToast("裁切已应用");
     }
 
     private async Task OpenRecentAsync()

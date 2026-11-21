@@ -12,6 +12,68 @@ public sealed class NativeWorkspaceHostTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-workspace-tests", Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task CropDraft_DoesNotRenderUntilApplied_AndExportsThroughTheCanonicalTransform()
+    {
+        Directory.CreateDirectory(root);
+        var photo = Path.Combine(root, "crop.png");
+        using (var bitmap = new SKBitmap(1200, 800))
+        {
+            using var canvas = new SKCanvas(bitmap);
+            canvas.Clear(SKColors.Coral);
+            using var paint = new SKPaint { Color = SKColors.RoyalBlue };
+            canvas.DrawRect(600, 0, 600, 800, paint);
+            using var image = SKImage.FromBitmap(bitmap); using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            await File.WriteAllBytesAsync(photo, data.ToArray());
+        }
+        await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions"));
+        await host.CreateAsync(); await host.Controller.ImportMediaAsync([Source(photo)]);
+        var originalState = host.Controller.State;
+        var before = host.Metrics.Snapshot();
+        await host.Controller.BeginCropEditAsync();
+        for (var i = 0; i < 100; i++)
+            await host.Controller.UpdateCropDraftAsync(new WMCropSettings { VisibleWidth = .5 + i * .001, VisibleHeight = .5, AspectPreset = WMCropAspectPreset.Free });
+        Assert.Equal(originalState.History.Count, host.Controller.State.History.Count);
+        Assert.Equal(originalState.PreviewUrl, host.Controller.State.PreviewUrl);
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(Count(before, stage), Count(host.Metrics.Snapshot(), stage));
+        await host.Controller.DiscardTransientEditsAsync();
+        Assert.False(host.Controller.State.HasTransientEdits);
+        Assert.Equal(originalState.History.Count, host.Controller.State.History.Count);
+        await host.Controller.BeginCropEditAsync();
+        var crop = WMCropPlanner.Normalize(new WMCropSettings { QuarterTurns = 1, FlipHorizontal = true,
+            StraightenDegrees = 12, VisibleWidth = .6, VisibleHeight = .6, AspectPreset = WMCropAspectPreset.Free }, 1200, 800);
+        await host.Controller.UpdateCropDraftAsync(crop); await host.Controller.CommitCropDraftAsync();
+        Assert.False(host.Controller.State.HasTransientEdits);
+        Assert.Equal(originalState.History.Count + 1, host.Controller.State.History.Count);
+        var id = Assert.Single(host.Controller.State.Media).Id;
+        var request = new WMExportRequest([id], WMExportFormat.Jpeg8, null, 100, WMExportDestinationKind.SystemPicker)
+            { DestinationDirectory = Path.Combine(root, "exports") };
+        var exportBefore = host.Metrics.Snapshot();
+        var result = await host.Controller.ExportAsync(request);
+        Assert.True(result.IsSuccess);
+        using var decodedSource = SKBitmap.Decode(photo);
+        using var expected = WMCropProcessor.Apply(decodedSource, crop);
+        using var actual = SKBitmap.Decode(Assert.Single(result.Items).DestinationHandle!);
+        Assert.Equal(expected.Width, actual.Width); Assert.Equal(expected.Height, actual.Height);
+        foreach (var x in new[] { actual.Width / 4, actual.Width * 3 / 4 })
+        foreach (var y in new[] { actual.Height / 4, actual.Height * 3 / 4 })
+        {
+            var a = actual.GetPixel(x, y); var b = expected.GetPixel(x, y);
+            Assert.InRange(Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue), 0, 12);
+        }
+        var exportAfter = host.Metrics.Snapshot();
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(1, Count(exportAfter, stage) - Count(exportBefore, stage));
+        Assert.True((await host.Controller.ExportAsync(request)).IsSuccess);
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(Count(exportAfter, stage), Count(host.Metrics.Snapshot(), stage));
+        await host.Controller.UndoAsync();
+        Assert.Equal(WMCropSettings.Identity, host.Controller.State.CropTool.Committed);
+        await host.Controller.RedoAsync();
+        Assert.Equal(crop, host.Controller.State.CropTool.Committed);
+    }
+
+    [Fact]
     public async Task ReopenSavedWorkspace_RestoresSourcesTemplateSelectionAndHistory()
     {
         Directory.CreateDirectory(root);
