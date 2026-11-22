@@ -30,20 +30,23 @@ public sealed class ResourceLibraryControls : Grid, IDisposable
     private bool busy;
     private bool loading;
     private bool disposed;
+    private readonly bool selectionMode;
+    public event Action<WMResourceItem>? Selected;
     public event Action<string, bool>? Notice;
     public event Func<Task>? AssetsChanged;
 
-    public ResourceLibraryControls(IWMResourceLibraryService resources, Func<string, string, Task<bool>> confirm)
+    public ResourceLibraryControls(IWMResourceLibraryService resources, Func<string, string, Task<bool>> confirm, bool selectionMode = false)
     {
-        this.resources = resources; this.confirm = confirm;
+        this.resources = resources; this.confirm = confirm; this.selectionMode = selectionMode;
         Background = Brush("#F7F8FA"); RowDefinitions = new RowDefinitions("Auto,48,*");
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(26, 22, 26, 18), ColumnSpacing = 16 };
-        var copy = new StackPanel { Spacing = 5 }; copy.Children.Add(Label("ASSETS", 9, "#8B96A6")); copy.Children.Add(new TextBlock { Text = "图标与字体", FontSize = 21, FontWeight = FontWeight.SemiBold }); copy.Children.Add(Label("统一管理模板设计器可用的本地图标和字体资源。", 11, "#778397")); heading.Children.Add(copy);
+        var copy = new StackPanel { Spacing = 5 }; copy.Children.Add(Label("ASSETS", 9, "#8B96A6")); copy.Children.Add(new TextBlock { Text = selectionMode ? "选择图片资源" : "图标与字体", FontSize = 21, FontWeight = FontWeight.SemiBold }); copy.Children.Add(Label(selectionMode ? "选择个人图标，或导入本地 PNG、JPEG 图片。" : "统一管理模板设计器可用的本地图标和字体资源。", 11, "#778397")); heading.Children.Add(copy);
         import = Command("导入图标", "file-arrow-down", ImportAsync); import.Foreground = Brushes.White; import.Background = Brush("#1769D2"); import.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(import, 1); heading.Children.Add(import);
         Children.Add(new Border { Child = heading, Background = Brushes.White, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(0, 0, 0, 1) });
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14, Margin = new Thickness(24, 0) };
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 }; logos = Command("个人图标", "image", () => SelectKindAsync(WMResourceKind.Logo)); fonts = Command("字体库", "text-aa", () => SelectKindAsync(WMResourceKind.Font)); tabs.Children.Add(logos); tabs.Children.Add(fonts);
         toolbar.Children.Add(new Border { Child = tabs, Background = Brush("#EEF1F5"), CornerRadius = new CornerRadius(7), Padding = new Thickness(3), VerticalAlignment = VerticalAlignment.Center });
+        if (selectionMode) fonts.IsVisible = false;
         Grid.SetColumn(summary, 1); toolbar.Children.Add(summary); refresh = Command("刷新资源", "arrows-clockwise", ReloadAsync); refresh.Content = new PhosphorIcon("arrows-clockwise") { Width = 14, Height = 14 }; refresh.Width = 28; refresh.Padding = new Thickness(0); refresh.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(refresh, 2); toolbar.Children.Add(refresh);
         var bar = new Border { Child = toolbar, Background = Brushes.White, BorderBrush = Brush("#E2E6EC"), BorderThickness = new Thickness(0, 0, 0, 1) }; Grid.SetRow(bar, 1); Children.Add(bar);
         var body = new Grid(); body.Children.Add(new ScrollViewer { Content = cards }); body.Children.Add(empty); Grid.SetRow(body, 2); Children.Add(body);
@@ -137,11 +140,19 @@ public sealed class ResourceLibraryControls : Grid, IDisposable
             global::Avalonia.Controls.Documents.TextElement.SetForeground(picture, Brush("#98A2B3"));
             if (GetBitmap(item) is { } bitmap) picture.Child = new Image { Source = bitmap, Stretch = Stretch.Uniform };
             else picture.Child = new PhosphorIcon(kind == WMResourceKind.Logo ? "image" : "text-aa") { Width = 34, Height = 34, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            content.Children.Add(picture);
+            if (selectionMode)
+            {
+                var choose = new Button { Content = picture, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch, Classes = { "tool" } };
+                AutomationProperties.SetName(choose, "选择图片 " + item.Name); choose.Click += (_, _) => { if (!busy && !disposed) Selected?.Invoke(item); }; content.Children.Add(choose);
+            }
+            else content.Children.Add(picture);
             var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4 };
             var copy = new StackPanel { Spacing = 2, Margin = new Thickness(10, 9) }; copy.Children.Add(new TextBlock { Text = Path.GetFileNameWithoutExtension(item.Name), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }); copy.Children.Add(Label(item.Installed ? "本地可用" : "云端字体", 9, "#8B96A5")); footer.Children.Add(copy);
-            var action = Command(item.Installed ? "删除资源 " + item.Name : "下载字体 " + item.Name, item.Installed ? "trash" : "download-simple", () => item.Installed ? DeleteAsync(item) : DownloadAsync(item)); action.IsEnabled = !busy; action.Margin = new Thickness(0, 0, 6, 0); action.VerticalAlignment = VerticalAlignment.Center; action.Height = 28; action.MinHeight = 28; action.FontSize = 10;
-            if (item.Installed) { action.Content = new PhosphorIcon("trash") { Width = 14, Height = 14 }; action.Width = 28; action.Padding = new Thickness(0); action.Foreground = Brush("#A84B3D"); }
+            var action = Command(selectionMode ? "选择资源 " + item.Name : item.Installed ? "删除资源 " + item.Name : "下载字体 " + item.Name,
+                selectionMode ? "check" : item.Installed ? "trash" : "download-simple", () => { if (selectionMode) { Selected?.Invoke(item); return Task.CompletedTask; } return item.Installed ? DeleteAsync(item) : DownloadAsync(item); }); action.IsEnabled = !busy; action.Margin = new Thickness(0, 0, 6, 0); action.VerticalAlignment = VerticalAlignment.Center; action.Height = 28; action.MinHeight = 28; action.FontSize = 10;
+            if (selectionMode) { action.Content = "选择"; action.Background = Brush("#EDF4FD"); action.Foreground = Brush("#1769D2"); }
+            else if (item.Installed) { action.Content = new PhosphorIcon("trash") { Width = 14, Height = 14 }; action.Width = 28; action.Padding = new Thickness(0); action.Foreground = Brush("#A84B3D"); }
             else { action.Content = "下载"; action.Background = Brush("#EDF4FD"); action.Foreground = Brush("#1769D2"); }
             Grid.SetColumn(action, 1); footer.Children.Add(action); content.Children.Add(footer);
             cards.Children.Add(new Border { Child = content, Tag = picture, Background = Brushes.White, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(7), ClipToBounds = true });

@@ -72,12 +72,7 @@ public sealed partial class TemplateInspector
         group.Children.Add(new TextBlock { Text = "文字内容", FontSize = 11 });
         group.Children.Add(new TextBlock { Text = WMTextContentPreview.Resolve(text.Exifs), FontSize = 11, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis });
         Button("编辑文字内容", "pencil", async () => { if (EditTextContentRequested is not null) await EditTextContentRequested(text.ID); });
-        Button("选择字体文件", "text-aa", async () =>
-        {
-            var path = await PickResourceAsync(InspectorResourceKind.Font);
-            if (path is not null) Write("替换字体", () => text.FontFamily = path, WMTemplateChangeKind.Resource | LayoutPaint, true);
-        });
-        Text("字体", text.FontFamily, value => text.FontFamily = value, WMTemplateChangeKind.Resource | LayoutPaint);
+        FontPicker(text);
         Number("字号", text.FontSize, .1, 25, .1, value => text.FontSize = value);
         Number("字距", text.LetterSpacing, -1, 3, .01, value => text.LetterSpacing = value);
         ColorField("文字颜色", text.FontColor, value => text.FontColor = value);
@@ -104,12 +99,11 @@ public sealed partial class TemplateInspector
             FontSize = 11, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis });
         Button("选择" + label, "image", async () =>
         {
-            var next = await PickResourceAsync(InspectorResourceKind.Image);
-            if (next is not null) Write("替换图片", () =>
+            await PickForCurrentAsync(Selected is WMLogo ? InspectorResourceKind.Image : InspectorResourceKind.Photo, "替换图片", next =>
             {
                 set(next);
                 if (Selected is { } node && WMPosterAssetSlots.Find(editor.Draft, node) is { } slot) slot.DefaultAssetId = $"template:{node.ID}";
-            }, WMTemplateChangeKind.Resource | LayoutPaint | (Selected is null ? WMTemplateChangeKind.Canvas : 0), true);
+            });
         });
         Button("清除" + label, "x", () =>
         {

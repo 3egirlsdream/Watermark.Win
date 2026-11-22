@@ -199,7 +199,7 @@ public sealed class PhotoWorkspaceWindow : Window
         Menu("设置", ShowPreferencesAsync); Menu("图标与字体", ShowResourcesAsync); Menu("会员与权益", OpenMembershipAsync);
         Menu("诊断与日志", ShowDiagnosticsAsync);
         menu.Items.Add(adminMenu);
-        Menu("导入模板", ImportTemplateAsync); Menu("空白模板编辑器", () => { OpenDesigner(new MainWindow(defaultTemplatesRoot: templateLibrary.TemplatesRoot)); return Task.CompletedTask; });
+        Menu("导入模板", ImportTemplateAsync); Menu("空白模板编辑器", () => { OpenDesigner(new MainWindow(defaultTemplatesRoot: templateLibrary.TemplatesRoot, resources: application.Resources)); return Task.CompletedTask; });
         more.ContextMenu = menu; more.Click += (_, _) => menu.Open(more); actions.Children.Add(more);
         accountButton = Command("user-circle", "登录", OpenAccountMenuAsync); actions.Children.Add(accountButton);
         this.accounts.Changed += OnAccountChanged; RefreshAccount();
@@ -602,7 +602,7 @@ public sealed class PhotoWorkspaceWindow : Window
     {
         var path = templateLibrary.ConfigPath(id);
         var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
-        OpenDesigner(new MainWindow(document, path, templateLibrary.TemplatesRoot));
+        OpenDesigner(new MainWindow(document, path, templateLibrary.TemplatesRoot, resources: application.Resources));
     }
 
     private void OpenDesigner(MainWindow designer, bool modal = false)
@@ -880,14 +880,7 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private async Task<string?> PickInspectorResourceAsync(InspectorResourceKind kind)
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = kind == InspectorResourceKind.Font ? "选择字体" : "选择图片",
-            FileTypeFilter = kind == InspectorResourceKind.Font
-                ? [new FilePickerFileType("字体") { Patterns = ["*.ttf", "*.otf", "*.ttc"] }]
-                : [FilePickerFileTypes.ImageAll]
-        });
-        return files.FirstOrDefault()?.TryGetLocalPath();
+        return await NativeResourcePicker.PickAsync(this, kind, application.Resources);
     }
     private async Task OpenAppliedDesignerAsync()
     {
@@ -897,7 +890,7 @@ public sealed class PhotoWorkspaceWindow : Window
         {
             await host.Controller.CommitTemplateAsync(new(canvas.ID, Global.CanvasSerialize(canvas)), host.Controller.State.ApplyScope);
             ThrowWorkspaceError(); ShowToast("当前图片模板已应用");
-        }), modal: true);
+        }, resources: application.Resources), modal: true);
     }
 
     private void RefreshAppliedTemplate(WMWorkspaceState state, bool replacedPreview)

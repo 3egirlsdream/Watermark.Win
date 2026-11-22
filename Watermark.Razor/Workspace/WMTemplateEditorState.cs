@@ -140,6 +140,14 @@ public sealed class WMTemplateEditorState
             "选择图层");
     }
 
+    public void NotifyResourceAvailable(string controlId)
+    {
+        if (WMControlTree.Find(Draft, controlId) is null) return;
+        PublishChange(WMTemplateChangePhase.Commit,
+            WMTemplateChangeKind.Resource | WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint,
+            [controlId], "资源已就绪");
+    }
+
     public void BeginTransaction(
         string label,
         WMTemplateChangeKind kind = WMTemplateChangeKind.All,

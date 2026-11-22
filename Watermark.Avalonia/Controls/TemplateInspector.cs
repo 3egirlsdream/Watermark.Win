@@ -9,7 +9,7 @@ using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Controls;
 
-public enum InspectorResourceKind { Image, Font }
+public enum InspectorResourceKind { Image, Font, Photo }
 
 public sealed partial class TemplateInspector : DockPanel, IDisposable
 {
