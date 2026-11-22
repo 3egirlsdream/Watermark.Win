@@ -28,6 +28,8 @@ public sealed class TemplateCanvas : Control, IDisposable
     private bool panning;
     private double gestureFontSize;
     private double gestureTextInset;
+    private long controlRevision = -1;
+    private Dictionary<string, IWMControl> controls = new(StringComparer.Ordinal);
 
     public TemplateCanvas()
     {
@@ -38,7 +40,7 @@ public sealed class TemplateCanvas : Control, IDisposable
     public WMTemplateEditorState? Editor
     {
         get => editor;
-        set { editor = value; InvalidateVisual(); }
+        set { editor = value; controlRevision = -1; InvalidateVisual(); }
     }
 
     public void Present(WMNativeDesignFrame result)
@@ -122,14 +124,14 @@ public sealed class TemplateCanvas : Control, IDisposable
         {
             context.DrawImage(bitmap, new Rect(0, 0, frame.CanvasWidth, frame.CanvasHeight));
             var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId);
-            if (selected is null || !selected.IsVisible) return;
+            if (selected is null || !IsLayerVisible(selected)) return;
             var b = selected.Bounds;
             using (context.PushTransform(World(b)))
             {
                 var size = 7 / Math.Max(.01, view.M11);
                 var pen = new Pen(Brushes.DodgerBlue, 1 / Math.Max(.01, view.M11));
                 context.DrawRectangle(null, pen, new Rect(0, 0, b.Width, b.Height));
-                if (!b.IsLocked)
+                if (!IsLocked(selected))
                     foreach (var point in Handles(b))
                         context.DrawRectangle(Brushes.White, pen,
                             new Rect(point.Point.X - size / 2, point.Point.Y - size / 2, size, size));
@@ -162,6 +164,29 @@ public sealed class TemplateCanvas : Control, IDisposable
             ("n", new Point(b.Width / 2, 0)), ("s", new Point(b.Width / 2, b.Height))];
     }
 
+    private IWMControl? LiveControl(string id)
+    {
+        if (Editor is null) return null;
+        if (controlRevision != Editor.CurrentRevision)
+        {
+            controls = WMControlTree.Flatten(Editor.Draft).ToDictionary(node => node.ID, StringComparer.Ordinal);
+            controlRevision = Editor.CurrentRevision;
+        }
+        return controls.GetValueOrDefault(id);
+    }
+    private bool IsLocked(WMDesignSceneLayer layer) => LiveControl(layer.NodeId)?.IsLocked ?? layer.IsLocked;
+    private bool IsLayerVisible(WMDesignSceneLayer layer)
+    {
+        if (!layer.IsVisible || LiveControl(layer.NodeId)?.Enabled == false) return false;
+        var parentId = layer.ParentId; var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (parentId is not null && visited.Add(parentId))
+        {
+            if (LiveControl(parentId)?.Enabled == false) return false;
+            parentId = frame?.Layers.FirstOrDefault(parent => parent.NodeId == parentId)?.ParentId;
+        }
+        return true;
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -179,7 +204,7 @@ public sealed class TemplateCanvas : Control, IDisposable
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
         handle = null;
-        if (selected is { IsLocked: false })
+        if (selected is not null && IsLayerVisible(selected) && !IsLocked(selected))
         {
             var nearest = Handles(selected.Bounds)
                 .Select(candidate => (candidate.Name,
@@ -188,12 +213,12 @@ public sealed class TemplateCanvas : Control, IDisposable
             if (nearest.Distance < 9) handle = nearest.Name;
         }
         var hit = handle is not null ? selected : frame.Layers.Reverse().FirstOrDefault(layer =>
-            layer.IsVisible && World(layer.Bounds).TryInvert(out var inverse)
+            IsLayerVisible(layer) && World(layer.Bounds).TryInvert(out var inverse)
             && new Rect(0, 0, Math.Max(6, layer.Bounds.Width), Math.Max(6, layer.Bounds.Height))
                 .Contains(point.Transform(view.Invert()).Transform(inverse)));
         Editor.Select(hit?.NodeId);
         InvalidateVisual();
-        if (hit is null || hit.IsLocked) return;
+        if (hit is null || IsLocked(hit)) return;
         gestureBounds = hit.Bounds;
         gestureFontSize = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText text ? text.FontSize : 0;
         gestureTextInset = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText { EnableBorder: true } bordered
@@ -292,5 +317,5 @@ public sealed class TemplateCanvas : Control, IDisposable
         e.Handled = true;
     }
 
-    public void Dispose() { ClearPreview(); }
+    public void Dispose() { ClearPreview(); controls.Clear(); editor = null; }
 }

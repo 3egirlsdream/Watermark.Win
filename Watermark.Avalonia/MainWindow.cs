@@ -16,7 +16,7 @@ namespace Watermark.Avalonia;
 public sealed class MainWindow : Window
 {
     private readonly TemplateCanvas canvas = new();
-    private readonly StackPanel layers = new() { Spacing = 4, Margin = new Thickness(10) };
+    private readonly DesignerLayerTree layers = new();
     private readonly TemplateInspector inspector = new();
     private readonly DesignerToolbar toolbar;
     private readonly Grid editorWorkspace;
@@ -25,6 +25,7 @@ public sealed class MainWindow : Window
     private WMTemplateEditorState editor = null!;
     private WMNativeDesignerSession renderer = null!;
     private Task renderTask = Task.CompletedTask;
+    private long presentedVersion = -1;
     private string? templateDirectory;
     private bool closing;
     private bool closeApproved;
@@ -47,8 +48,8 @@ public sealed class MainWindow : Window
         var root = new Grid { RowDefinitions = new RowDefinitions("48,*,30") };
         toolbar = new DesignerToolbar(applyInstance is not null);
         toolbar.ExitRequested += Close;
-        toolbar.UndoRequested += () => { if (!saving) editor.Undo(); };
-        toolbar.RedoRequested += () => { if (!saving) editor.Redo(); };
+        toolbar.UndoRequested += () => { if (!saving && !layers.IsBusy) editor.Undo(); };
+        toolbar.RedoRequested += () => { if (!saving && !layers.IsBusy) editor.Redo(); };
         toolbar.FitRequested += canvas.Fit;
         toolbar.ZoomRequested += canvas.SetZoom;
         toolbar.SaveRequested += async () => await RunCommandAsync(SaveAsync);
@@ -69,15 +70,12 @@ public sealed class MainWindow : Window
         toolbar.MoreMenu.ItemsSource = commands;
         root.Children.Add(toolbar);
         var work = editorWorkspace = new Grid { ColumnDefinitions = new ColumnDefinitions("248,*,300") };
-        var left = new DockPanel { Background = Brushes.White };
-        var add = new WrapPanel { Margin = new Thickness(8), Orientation = Orientation.Horizontal };
-        foreach (var item in new[] { ("square", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
-                     ("image", "图片", typeof(WMLogo)), ("minus", "线条", typeof(WMLine)) })
-            add.Children.Add(Tool(item.Item1, item.Item2, () => AddAsync(item.Item3)));
-        DockPanel.SetDock(add, Dock.Top);
-        left.Children.Add(add);
-        left.Children.Add(new ScrollViewer { Content = layers });
-        work.Children.Add(left);
+        layers.AddRequested = AddAsync;
+        layers.GetFrame = () => renderTask.IsCompleted && presentedVersion == renderer.LatestVersion ? canvas.CurrentFrame : null;
+        layers.ConfirmDeleteAsync = (name, descendants) => NativeDialogs.ConfirmAsync(this, "删除图层", $"删除“{name}”及其 {descendants} 个子图层？删除后仍可通过撤销恢复。");
+        layers.Failed += message => ShowToast(message, true);
+        layers.BusyChanged += RefreshToolbar;
+        work.Children.Add(layers);
         work.Children.Add(At(canvas, 0, 1));
         work.Children.Add(At(inspector, 0, 2));
         root.Children.Add(At(work, 1, 0));
@@ -87,6 +85,8 @@ public sealed class MainWindow : Window
         overlay.Children.Add(toast);
         Content = overlay;
         inspector.ReportError = message => ShowToast(message, true);
+        inspector.DeleteRequested = layers.DeleteAsync;
+        inspector.DuplicateRequested = layers.Duplicate;
         inspector.GetFrame = () => canvas.CurrentFrame;
         inspector.PickResourceAsync = async kind =>
         {
@@ -105,12 +105,13 @@ public sealed class MainWindow : Window
         {
             if (closeApproved) return;
             e.Cancel = true;
-            if (closing || saving) return;
+            if (closing || saving || layers.IsBusy) return;
             closing = true;
             try
             {
                 if (!ownerCloseApproved && !await ConfirmDiscardAsync()) return;
                 inspector.Dispose();
+                layers.Dispose();
                 await renderTask;
                 await renderer.DisposeAsync();
                 canvas.Dispose();
@@ -129,7 +130,7 @@ public sealed class MainWindow : Window
     public async Task<bool> RequestCloseAsync()
     {
         if (closeApproved) return true;
-        if (closing || saving || !await ConfirmDiscardAsync()) return false;
+        if (closing || saving || layers.IsBusy || !await ConfirmDiscardAsync()) return false;
         ownerCloseApproved = true; Close(); await closedCompletion.Task; return true;
     }
 
@@ -137,7 +138,7 @@ public sealed class MainWindow : Window
     { Grid.SetRow(control, row); Grid.SetColumn(control, column); return control; }
 
     private async Task RunCommandAsync(Func<Task> action)
-    { try { await action(); } catch (Exception ex) { ShowToast(ex.Message, true); } }
+    { try { await action(); } catch (Exception ex) { if (!closing && !closeApproved) ShowToast(ex.Message, true); } }
 
     private MenuItem MenuCommand(string icon, string label, Func<Task> action)
     {
@@ -148,20 +149,10 @@ public sealed class MainWindow : Window
     private void RefreshToolbar()
     {
         if (editor is null) return;
-        editorWorkspace.IsEnabled = !saving;
+        editorWorkspace.IsEnabled = !saving && !layers.IsBusy;
         toolbar.Present(editor.Draft.Name, editor.IsDirty,
-            editor.CanUndo && !editor.IsTransactionActive && !saving, editor.CanRedo && !editor.IsTransactionActive && !saving, canvas.Zoom, saving);
-    }
-
-    private Button Tool(string icon, string text, Func<Task> action)
-    {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        content.Children.Add(new PhosphorIcon(icon));
-        content.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
-        var button = new Button { Content = content, Classes = { "tool" } };
-        ToolTip.SetTip(button, text);
-        button.Click += async (_, _) => { try { await action(); } catch (Exception ex) { ShowToast(ex.Message, true); } };
-        return button;
+            editor.CanUndo && !editor.IsTransactionActive && !saving && !layers.IsBusy,
+            editor.CanRedo && !editor.IsTransactionActive && !saving && !layers.IsBusy, canvas.Zoom, saving);
     }
 
     private static WMCanvas NewCanvas() => new()
@@ -174,9 +165,11 @@ public sealed class MainWindow : Window
     private void LoadDocument(WMCanvas document)
     {
         editor = WMTemplateEditorState.Create(document);
+        presentedVersion = -1;
         renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         canvas.Editor = editor;
         canvas.Fit();
+        editor.Changed += RefreshToolbar;
         editor.DetailedChanged += change =>
         {
             RefreshToolbar();
@@ -199,6 +192,7 @@ public sealed class MainWindow : Window
             if (result is null || closeApproved || !ReferenceEquals(renderer, requestedRenderer)
                 || result.Version != requestedRenderer.LatestVersion) return;
             canvas.Present(result);
+            presentedVersion = result.Version;
             status.Text = $"{result.Frame.CanvasWidth} × {result.Frame.CanvasHeight}";
         }
         catch (Exception ex) { ShowToast($"预览失败：{ex.Message}", true); }
@@ -207,64 +201,9 @@ public sealed class MainWindow : Window
     private void RebuildPanels()
     {
         RefreshToolbar();
-        layers.Children.Clear();
-        foreach (var node in WMControlTree.Flatten(editor.Draft))
-        {
-            var depth = WMControlTree.FindParent(editor.Draft, node.ID) is null ? 0 : 1;
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            var button = new Button
-            {
-                Content = string.IsNullOrWhiteSpace(node.Name) ? NodeLabel(node) : node.Name,
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(depth * 12, 0, 0, 0),
-                Background = node.ID == editor.SelectedControlId ? new SolidColorBrush(Color.Parse("#E8EDF8")) : Brushes.Transparent
-            };
-            button.Click += (_, _) => editor.Select(node.ID);
-            Point? dragOrigin = null;
-            button.PointerPressed += (_, e) => dragOrigin = e.GetPosition(button);
-            button.PointerMoved += async (_, e) =>
-            {
-                if (dragOrigin is not { } start || !e.GetCurrentPoint(button).Properties.IsLeftButtonPressed
-                    || ((Vector)(e.GetPosition(button) - start)).Length < 6) return;
-                dragOrigin = null;
-                var data = new DataObject();
-                data.Set("watermark-layer", node.ID);
-                await DragDrop.DoDragDrop(e, data, DragDropEffects.Move);
-            };
-            DragDrop.SetAllowDrop(button, true);
-            button.AddHandler(DragDrop.DragOverEvent, (_, e) =>
-                e.DragEffects = e.Data.Contains("watermark-layer") ? DragDropEffects.Move : DragDropEffects.None);
-            button.AddHandler(DragDrop.DropEvent, (_, e) =>
-            {
-                if (e.Data.Get("watermark-layer") is not string sourceId || sourceId == node.ID) return;
-                try
-                {
-                    var parent = WMControlTree.FindParent(editor.Draft, node.ID);
-                    var siblings = parent?.Controls ?? editor.Draft.Children;
-                    var index = siblings.IndexOf(node);
-                    if (canvas.CurrentFrame is not { } current) return;
-                    Edit("调整图层顺序", () =>
-                    {
-                        if (!WMControlTree.MovePreservingVisualBounds(editor.Draft, sourceId, parent?.ID,
-                            index, current.Layers.Select(layer => layer.Bounds).ToArray(), current.CanvasWidth, current.CanvasHeight))
-                            throw new InvalidOperationException("不能移动到该图层位置。");
-                    });
-                }
-                catch (Exception ex) { ShowToast(ex.Message, true); }
-            });
-            row.Children.Add(button);
-            row.Children.Add(At(Tool(node.IsLocked ? "lock" : "lock-open", "", () =>
-            {
-                editor.Mutate("锁定图层", () => node.IsLocked = !node.IsLocked, WMTemplateChangeKind.Selection, [node.ID]);
-                return Task.CompletedTask;
-            }), 0, 1));
-            layers.Children.Add(row);
-        }
+        layers.Present(editor);
         inspector.Display(editor);
     }
-
-    private static string NodeLabel(IWMControl node) => node switch
-    { WMText => "文字", WMLogo => "图片", WMLine => "分割线", _ => "容器" };
 
     private void Edit(string label, Action mutation)
     {
@@ -275,25 +214,29 @@ public sealed class MainWindow : Window
         editor.Mutate(label, mutation, kind, editor.SelectedControlId is { } id ? [id] : []);
     }
 
-    private async Task AddAsync(Type type)
+    private async Task AddAsync(Type type, string? parent)
     {
+        var requestedEditor = editor;
         if (type == typeof(WMText))
         {
             await new APIHelper().DownloadFonts([Global.DefaultFont]);
+            if (closing || closeApproved || !ReferenceEquals(editor, requestedEditor)) return;
             if (!Global.TryGetFont(Global.DefaultFont, out _))
                 throw new IOException("默认字体未就绪，请联网重试或导入包含字体资源的模板。");
         }
         IWMControl? added = null;
-        var parent = editor.SelectedControlId is { } selectedId && WMControlTree.Find(editor.Draft, selectedId) is WMContainer
-            ? selectedId : null;
-        Edit("添加图层", () => added = WMControlTree.Add(editor.Draft, type, parent));
+        Edit("添加图层", () =>
+        {
+            added = WMControlTree.Add(editor.Draft, type, parent);
+            added.Name = type == typeof(WMContainer) ? "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
+        });
         editor.Select(added?.ID);
         await Task.CompletedTask;
     }
 
     private async Task NewAsync()
     {
-        if (saving) return;
+        if (saving || layers.IsBusy) return;
         if (!await ConfirmDiscardAsync()) return;
         await renderTask;
         await renderer.DisposeAsync();
@@ -303,7 +246,7 @@ public sealed class MainWindow : Window
 
     private async Task OpenAsync()
     {
-        if (saving) return;
+        if (saving || layers.IsBusy) return;
         if (!await ConfirmDiscardAsync()) return;
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
@@ -319,7 +262,7 @@ public sealed class MainWindow : Window
 
     private async Task SaveAsync()
     {
-        if (saving) return;
+        if (saving || layers.IsBusy) return;
         saving = true; RefreshToolbar();
         try { await SaveCoreAsync(); }
         finally { saving = false; RefreshToolbar(); }
@@ -387,7 +330,7 @@ public sealed class MainWindow : Window
 
     private async void HandleShortcut(object? sender, KeyEventArgs e)
     {
-        if (saving) { e.Handled = true; return; }
+        if (saving || layers.IsBusy) { e.Handled = true; return; }
         if (e.Source is TextBox or NumericUpDown) return;
         try
         {
@@ -397,8 +340,10 @@ public sealed class MainWindow : Window
             else if (command && e.Key == Key.Z) { e.Handled = true; if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) editor.Redo(); else editor.Undo(); }
             else if (command && e.Key == Key.Y) { e.Handled = true; editor.Redo(); }
             else if (e.Key == Key.Escape && editor.IsTransactionActive) { e.Handled = true; canvas.CancelGesture(); }
+            else if (e.Key == Key.F2 && editor.SelectedControlId is { } renameId)
+            { e.Handled = true; layers.BeginRename(renameId); }
             else if (e.Key == Key.Delete && editor.SelectedControlId is { } id)
-            { e.Handled = true; Edit("删除图层", () => WMControlTree.Remove(editor.Draft, id)); editor.Select(null); }
+            { e.Handled = true; await layers.DeleteAsync(id); }
         }
         catch (Exception ex) { ShowToast(ex.Message, true); }
     }

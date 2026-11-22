@@ -206,7 +206,7 @@ public sealed class NativeAppliedTemplateTests : IDisposable
             var history = host.Controller.State.History.Count;
             Click(Command(window, "完整编辑"));
             var designer = Assert.Single(window.OwnedWindows.OfType<MainWindow>());
-            Click(Command(designer, "线条"));
+            NativeLayerTestActions.AddLine(designer);
             Click(Command(designer, "应用到工作台"));
             await UntilAsync(() => !designer.IsVisible);
             Assert.False(host.Controller.State.HasTransientEdits); Assert.Equal(history + 1, host.Controller.State.History.Count);

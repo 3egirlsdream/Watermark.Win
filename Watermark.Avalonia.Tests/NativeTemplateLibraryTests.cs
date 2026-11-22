@@ -145,7 +145,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             await WaitForAsync(() => window.OwnedWindows.OfType<MainWindow>().Any());
             var designer = Assert.Single(window.OwnedWindows.OfType<MainWindow>());
             Button Tool(string label) => Assert.Single(designer.GetVisualDescendants().OfType<Button>(), button => button.Content is StackPanel panel && panel.Children.OfType<TextBlock>().Any(text => text.Text == label));
-            Tool("线条").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            NativeLayerTestActions.AddLine(designer);
             window.Close(); await WaitForAsync(() => designer.OwnedWindows.Any());
             var confirmation = Assert.Single(designer.OwnedWindows);
             var keepEditing = Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "继续编辑");

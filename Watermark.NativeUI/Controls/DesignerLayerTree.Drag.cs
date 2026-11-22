@@ -1,0 +1,145 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+
+namespace Watermark.Avalonia.Controls;
+
+public sealed partial class DesignerLayerTree
+{
+    private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private readonly DispatcherTimer scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private IPointer? dragPointer;
+    private string? draggedId, hoverId;
+    private Point dragStart, lastPoint;
+    private bool dragging;
+    private DropCandidate? candidate;
+    private sealed record DropCandidate(Control View, string? Parent, int Index, string? IntoContainer, bool After);
+
+    public bool MoveLayer(string controlId, string? parentId, int rawIndex)
+    {
+        if (!CanEdit || !ValidateDrop(controlId, parentId, rawIndex, out var index) || GetFrame() is not { } frame) return false;
+        try
+        {
+            var moved = false;
+            editor!.Mutate("移动图层", () => moved = WMControlTree.MovePreservingVisualBounds(editor.Draft, controlId, parentId, index,
+                frame.Layers.Select(layer => layer.Bounds).ToArray(), frame.CanvasWidth, frame.CanvasHeight),
+                WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order, [controlId]);
+            if (moved) { if (parentId is not null) collapsed.Remove(parentId); editor.Select(controlId); Refresh(true); }
+            return moved;
+        }
+        catch (Exception ex) { Failed?.Invoke(ex.Message); return false; }
+    }
+
+    private bool ValidateDrop(string id, string? parent, int rawIndex, out int index)
+    {
+        index = rawIndex;
+        if (editor is null || Find(id) is not { IsLocked: false } node || !WMControlTree.CanMove(editor.Draft, id, parent, out _)) return false;
+        var target = parent is null ? editor.Draft.Children : ((WMContainer)Find(parent)!).Controls;
+        if (rawIndex < 0 || rawIndex > target.Count) return false;
+        var sourceIndex = target.IndexOf(node);
+        if (sourceIndex >= 0 && sourceIndex < rawIndex) index--;
+        return sourceIndex != index;
+    }
+
+    private void StartDrag(string id, PointerPressedEventArgs e)
+    {
+        if (!CanEdit || Find(id) is not { IsLocked: false } || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || GetFrame() is null) return;
+        EndDrag(); draggedId = id; dragPointer = e.Pointer; dragStart = lastPoint = e.GetPosition(this);
+        e.Pointer.Capture(this); Focus(); e.Handled = true;
+    }
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (!ReferenceEquals(dragPointer, e.Pointer) || draggedId is null) return;
+        lastPoint = e.GetPosition(this);
+        if (!dragging && ((Vector)(lastPoint - dragStart)).Length < 4) return;
+        dragging = true; UpdateCandidate(lastPoint); scrollTimer.Start(); e.Handled = true;
+    }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        if (ReferenceEquals(dragPointer, e.Pointer))
+        {
+            var id = draggedId; var drop = dragging ? Locate(e.GetPosition(this)) : null;
+            EndDrag();
+            if (id is not null && drop is not null) MoveLayer(id, drop.Parent, drop.Index);
+            e.Handled = true;
+        }
+        base.OnPointerReleased(e);
+    }
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { EndDrag(); base.OnPointerCaptureLost(e); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && dragPointer is not null) { EndDrag(); e.Handled = true; }
+        base.OnKeyDown(e);
+    }
+
+    private DropCandidate? Locate(Point point)
+    {
+        if (this.TranslatePoint(point, scroll) is not { } position || !new Rect(scroll.Bounds.Size).Contains(position)) return null;
+        foreach (var slot in slots)
+            if (slot.View.TranslatePoint(default, this) is { } origin && new Rect(origin, slot.View.Bounds.Size).Contains(point))
+                return new(slot.View, slot.Parent, slot.Index, null, false);
+        foreach (var (id, row) in rows)
+        {
+            if (row.View.TranslatePoint(default, this) is not { } origin || !new Rect(origin, row.View.Bounds.Size).Contains(point)) continue;
+            var fraction = (point.Y - origin.Y) / Math.Max(1, row.View.Bounds.Height);
+            if (Find(id) is WMContainer container && fraction is >= .3 and <= .7)
+                return new(row.View, id, container.Controls.Count, id, false);
+            return new(row.View, row.Parent, row.Index + (fraction > .5 ? 1 : 0), null, fraction > .5);
+        }
+        // The blank end of the root list is also a root-level drop destination.
+        if (body.TranslatePoint(new Point(0, body.Bounds.Height), this) is { } end && point.Y >= end.Y)
+            return new(slots.LastOrDefault(slot => slot.Parent is null).View ?? body, null, editor!.Draft.Children.Count, null, true);
+        return null;
+    }
+
+    private void UpdateCandidate(Point point)
+    {
+        var next = CanEdit ? Locate(point) : null;
+        if (next is not null && (draggedId is null || !ValidateDrop(draggedId, next.Parent, next.Index, out _))) next = null;
+        if (Equals(next, candidate)) return;
+        ClearCandidate(); candidate = next;
+        if (next?.View is Border border)
+        {
+            border.Background = Brush("#E4EEFC"); border.BorderBrush = Brush("#2F73CF");
+            border.BorderThickness = next.IntoContainer is not null ? new Thickness(1) : next.After ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0);
+        }
+        if (next?.IntoContainer is { } containerId && collapsed.Contains(containerId)) { hoverId = containerId; hoverTimer.Start(); }
+    }
+    private void ClearCandidate()
+    {
+        hoverTimer.Stop(); hoverId = null;
+        if (candidate?.View is Border border)
+        {
+            border.BorderThickness = new Thickness(0);
+            var selected = rows.FirstOrDefault(item => ReferenceEquals(item.Value.View, border)).Key;
+            border.Background = selected is not null && editor?.SelectedControlId == selected ? Brush("#DFEAFA") : Brushes.Transparent;
+        }
+        candidate = null;
+    }
+    private void ExpandHovered()
+    {
+        var id = hoverId; hoverTimer.Stop(); hoverId = null;
+        if (!dragging || id is null || !collapsed.Remove(id)) return;
+        Refresh(true); candidate = null; UpdateCandidate(lastPoint);
+    }
+    private void AutoScroll()
+    {
+        if (!dragging || this.TranslatePoint(lastPoint, scroll) is not { } point) return;
+        var delta = point.Y < 28 ? -10 : point.Y > scroll.Bounds.Height - 28 ? 10 : 0;
+        if (delta == 0) return;
+        var next = Math.Clamp(scroll.Offset.Y + delta, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
+        if (next == scroll.Offset.Y) return;
+        scroll.Offset = new Vector(0, next); UpdateCandidate(lastPoint);
+    }
+    private void EndDrag()
+    {
+        var pointer = dragPointer; dragPointer = null; draggedId = null; dragging = false;
+        scrollTimer.Stop(); ClearCandidate();
+        if (ReferenceEquals(pointer?.Captured, this)) pointer!.Capture(null);
+    }
+}

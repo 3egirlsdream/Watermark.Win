@@ -26,6 +26,8 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     public Func<InspectorResourceKind, Task<string?>> PickResourceAsync { get; set; } = _ => Task.FromResult<string?>(null);
     public Action<string> ReportError { get; set; } = _ => { };
     public Func<WMDesignSceneFrame?> GetFrame { get; set; } = () => null;
+    public Func<string, Task>? DeleteRequested { get; set; }
+    public Action<string>? DuplicateRequested { get; set; }
     private IWMControl? Selected => editor.SelectedControlId is { } id ? WMControlTree.Find(editor.Draft, id) : null;
     private const WMTemplateChangeKind LayoutPaint = WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint;
 
@@ -74,7 +76,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         {
             header.Children.Clear(); body.Children.Clear();
             var node = Selected;
-            var name = new TextBox { Text = node?.Name ?? editor.Draft.Name, FontSize = 13,
+            var name = new TextBox { Text = node is null ? editor.Draft.Name : string.IsNullOrWhiteSpace(node.Name) ? Label(node) : node.Name, FontSize = 13,
                 FontWeight = FontWeight.SemiBold, Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0), IsEnabled = node?.IsLocked != true, MinHeight = 28 };
             var previous = name.Text;
@@ -91,12 +93,10 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                 var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
                 HeaderButton(commands, node.Enabled ? "eye" : "eye-slash", "显示或隐藏", () => Write("切换可见性", () => node.Enabled = !node.Enabled, LayoutPaint, true, true));
                 HeaderButton(commands, node.IsLocked ? "lock" : "lock-open", "锁定或解锁", () => Write("锁定图层", () => node.IsLocked = !node.IsLocked, WMTemplateChangeKind.Selection, true, true));
-                HeaderButton(commands, "copy", "复制", () => Write("复制图层", () => WMControlTree.Duplicate(editor.Draft, node.ID), WMTemplateChangeKind.All, true));
-                HeaderButton(commands, "trash", "删除", () =>
+                HeaderButton(commands, "copy", "复制", () => DuplicateRequested?.Invoke(node.ID));
+                HeaderButton(commands, "trash", "删除", async () =>
                 {
-                    if (node.IsLocked) return;
-                    Write("删除图层", () => WMControlTree.Remove(editor.Draft, node.ID), WMTemplateChangeKind.All, true);
-                    editor.Select(null);
+                    if (!node.IsLocked && DeleteRequested is not null) await DeleteRequested(node.ID);
                 });
                 header.Children.Add(commands);
             }
@@ -224,6 +224,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private static void HeaderButton(StackPanel panel, string icon, string label, Action action)
     {
         var button = new Button { Content = new PhosphorIcon(icon), Width = 28, Height = 26, MinHeight = 26, Padding = new Thickness(0), Classes = { "tool" } };
+        global::Avalonia.Automation.AutomationProperties.SetName(button, label);
         ToolTip.SetTip(button, label); button.Click += (_, _) => action(); panel.Children.Add(button);
     }
 
