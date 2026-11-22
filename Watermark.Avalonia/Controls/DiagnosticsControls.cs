@@ -4,32 +4,31 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Watermark.Razor.Workspace;
+using static Watermark.Avalonia.NativeDiagnosticsFormatting;
 
 namespace Watermark.Avalonia.Controls;
 
 /// <summary>Native presentation of the existing diagnostic snapshot, local logs and report exporter.</summary>
 public sealed class DiagnosticsControls : Grid, IAsyncDisposable
 {
-    private readonly NativeDiagnosticsServices services;
+    private readonly NativeDiagnosticsSession session;
     private readonly StackPanel body = new() { Spacing = 12, Margin = new Thickness(18, 0, 18, 96), MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button refresh, export, clear;
     private readonly Grid toolbar = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
     private readonly TextBlock loading = Label("正在读取本机能力…", 13);
-    private readonly CancellationTokenSource lifetime = new();
-    private readonly object gate = new();
-    private readonly HashSet<Task> pending = [];
-    private CancellationTokenSource? refreshCancellation;
-    private WMImagingDiagnosticSnapshot? snapshot;
-    private IReadOnlyList<WMWorkspaceTraceEvent> traces = [];
-    private IReadOnlyList<WMDiagnosticLogEvent> logs = [];
-    private bool active, disposed, refreshing, busy, wide;
-    private string? operation;
+    private bool disposed, wide;
+    private WMImagingDiagnosticSnapshot? snapshot => session.Snapshot;
+    private IReadOnlyList<WMWorkspaceTraceEvent> traces => session.Traces;
+    private IReadOnlyList<WMDiagnosticLogEvent> logs => session.Logs;
+    private bool refreshing => session.IsRefreshing;
+    private bool busy => session.IsBusy;
+    private string? operation => session.Operation;
     public event Action<string, bool>? Notice;
     public event Func<Task>? ReturnRequested;
 
     public DiagnosticsControls(NativeDiagnosticsServices services)
     {
-        this.services = services; Background = Brush("#F4F6F8"); RowDefinitions = new RowDefinitions("Auto,*");
+        session = new(services); session.Changed += SessionChanged; session.Notice += Report; Background = Brush("#F4F6F8"); RowDefinitions = new RowDefinitions("Auto,*");
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("48,*,48"), ColumnSpacing = 10, Margin = new Thickness(18), MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Stretch };
         var back = Command("返回", "arrow-left", () => ReturnRequested?.Invoke() ?? Task.CompletedTask); back.Width = back.Height = 48; heading.Children.Add(back);
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; title.Children.Add(Label("本机诊断", 12));
@@ -48,72 +47,17 @@ public sealed class DiagnosticsControls : Grid, IAsyncDisposable
         SizeChanged += (_, _) => { var next = Bounds.Width >= 720; if (wide != next) { wide = next; Render(); } };
         Render();
     }
-    public Task ActivateAsync()
-    { if (disposed) return Task.CompletedTask; active = true; return RefreshAsync(); }
-    public void Deactivate() { active = false; refreshCancellation?.Cancel(); }
-    public Task RefreshAsync()
+    public Task ActivateAsync() => session.ActivateAsync();
+    public void Deactivate() => session.Deactivate();
+    public Task RefreshAsync() => session.RefreshAsync();
+    public Task ExportAsync() => session.ExportAsync();
+    public Task ClearAsync() => session.ClearAsync();
+    private void SessionChanged()
     {
-        if (disposed || !active || busy || refreshing && refreshCancellation?.IsCancellationRequested != true) return Task.CompletedTask;
-        refreshCancellation?.Cancel();
-        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); refreshCancellation = cancellation;
-        return Track(RefreshCoreAsync(cancellation));
+        if (disposed) return;
+        if (global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Render();
+        else global::Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!disposed) Render(); });
     }
-    private async Task RefreshCoreAsync(CancellationTokenSource cancellation)
-    {
-        refreshing = true; Render();
-        try
-        {
-            var capability = services.Capabilities.CaptureAsync(cancellation.Token);
-            var trace = services.Traces.ReadLatestAsync(25, cancellation.Token);
-            var log = services.Traces.ReadLatestLogsAsync(100, cancellation.Token);
-            await Task.WhenAll(capability, trace, log);
-            if (disposed || !active || cancellation.IsCancellationRequested || !ReferenceEquals(refreshCancellation, cancellation)) return;
-            snapshot = await capability; traces = await trace; logs = await log;
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception ex) { if (!disposed && active && !cancellation.IsCancellationRequested) Report(ex.Message, true); }
-        finally
-        {
-            if (ReferenceEquals(refreshCancellation, cancellation)) { refreshing = false; refreshCancellation = null; if (!disposed) Render(); }
-            cancellation.Dispose();
-        }
-    }
-    public Task ExportAsync() => StartOperation("export", async token =>
-    {
-        await LogAsync("diagnostic-export-started", "用户开始导出诊断日志。", WMDiagnosticLogLevel.Information, token);
-        var current = snapshot ?? await services.Capabilities.CaptureAsync(token);
-        var path = await services.Traces.CreateReportAsync(current, token);
-        var result = await services.Reports.ExportAsync(path, $"litograph-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.json", token);
-        await LogAsync(result.Succeeded ? "diagnostic-export-completed" : "diagnostic-export-failed",
-            result.Succeeded ? "诊断日志已导出。" : result.ErrorMessage, result.Succeeded ? WMDiagnosticLogLevel.Information : WMDiagnosticLogLevel.Warning, token);
-        Report(result.Succeeded ? "诊断日志已导出，可以发送给开发人员分析。" : result.ErrorMessage ?? "诊断日志导出失败。", !result.Succeeded);
-    });
-    public Task ClearAsync() => StartOperation("clear", async token =>
-    {
-        await services.Traces.ClearAsync(token); traces = []; logs = []; Report("本地诊断日志已清除。");
-    });
-    private Task StartOperation(string name, Func<CancellationToken, Task> action)
-    {
-        if (disposed || !active || busy || refreshing) return Task.CompletedTask;
-        busy = true; operation = name; Render(); return Track(OperationCoreAsync(action));
-    }
-    private async Task OperationCoreAsync(Func<CancellationToken, Task> action)
-    {
-        try { await action(lifetime.Token); }
-        catch (OperationCanceledException) { if (!disposed) Report("已取消导出。"); }
-        catch (Exception ex)
-        {
-            if (!disposed) Report(ex.Message, true);
-            try { await LogAsync("diagnostic-operation-failed", ex.Message, WMDiagnosticLogLevel.Error, lifetime.Token); } catch { }
-        }
-        finally { busy = false; operation = null; if (!disposed) Render(); }
-    }
-    private Task LogAsync(string name, string? message, WMDiagnosticLogLevel level, CancellationToken token) =>
-        services.Traces.RecordLogAsync(new(DateTime.UtcNow, level, "Diagnostics.Page", name, message), token);
-    private Task Track(Task task)
-    { lock (gate) pending.Add(task); _ = ObserveAsync(task); return task; }
-    private async Task ObserveAsync(Task task)
-    { try { await task.ConfigureAwait(false); } finally { lock (gate) pending.Remove(task); } }
     private void Render()
     {
         body.Children.Clear(); body.Children.Add(toolbar);
@@ -143,7 +87,7 @@ public sealed class DiagnosticsControls : Grid, IAsyncDisposable
             row.Children.Add(Glyph(FeatureIcon(feature.Feature), feature.IsAvailable));
             var info = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
             info.Children.Add(new TextBlock { Text = FeatureName(feature.Feature), FontWeight = FontWeight.SemiBold, Foreground = Brush("#172033"), TextWrapping = TextWrapping.Wrap });
-            info.Children.Add(Label(feature.IsAvailable ? "当前安装包和设备检查均已通过" : feature.UnavailableReason ?? "当前版本尚未开放", 12)); Grid.SetColumn(info, 1); row.Children.Add(info);
+            info.Children.Add(Label(FeatureDescription(feature), 12)); Grid.SetColumn(info, 1); row.Children.Add(info);
             var available = new Border { Child = new TextBlock { Text = feature.IsAvailable ? "可用" : "未开放", FontSize = 11 }, Padding = new Thickness(8, 5), CornerRadius = new CornerRadius(20),
                 Background = Brush(feature.IsAvailable ? "#E8F6EF" : "#F6F7F9"), VerticalAlignment = VerticalAlignment.Center };
             global::Avalonia.Controls.Documents.TextElement.SetForeground(available, Brush(feature.IsAvailable ? "#17734B" : "#687386")); Grid.SetColumn(available, 2); row.Children.Add(available);
@@ -155,7 +99,7 @@ public sealed class DiagnosticsControls : Grid, IAsyncDisposable
         else
         {
             var latest = traces[0];
-            string Metric(WMWorkspaceMetricStage stage) => $"{latest.Calls.GetValueOrDefault(stage)} 次 / {latest.DurationMilliseconds.GetValueOrDefault(stage):0} ms";
+            string Metric(WMWorkspaceMetricStage stage) => NativeDiagnosticsFormatting.Metric(latest, stage);
             trace.Children.Add(Values(2, ("最近事件", latest.EventName), ("解码", Metric(WMWorkspaceMetricStage.Decode)), ("缩放", Metric(WMWorkspaceMetricStage.Scale)),
                 ("操作重放", Metric(WMWorkspaceMetricStage.Replay)), ("编码", Metric(WMWorkspaceMetricStage.Encode)), ("工作内存", FormatBytes(latest.WorkingMemoryBytes)),
                 ("警告 / 错误", $"{logs.Count(item => item.Level == WMDiagnosticLogLevel.Warning)} / {logs.Count(item => item.Level >= WMDiagnosticLogLevel.Error)}")));
@@ -209,13 +153,10 @@ public sealed class DiagnosticsControls : Grid, IAsyncDisposable
     private static TextBlock Section(string text) => new() { Text = text, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Brush("#687386"), Margin = new Thickness(2, 12, 2, 0) };
     private static TextBlock Label(string text, double size) => new() { Text = text, FontSize = size, Foreground = Brush("#687386"), TextWrapping = TextWrapping.Wrap };
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
-    private static string FormatBytes(long value) => value <= 0 ? "未知" : value >= 1024L * 1024 * 1024 ? $"{value / 1024d / 1024d / 1024d:0.0} GB" : $"{value / 1024d / 1024d:0} MB";
-    private static string FeatureName(WMImagingFeature feature) => feature switch { WMImagingFeature.Raw => "RAW 单图", WMImagingFeature.StarTrail => "星轨合成", WMImagingFeature.MultiFrame => "多帧降噪 / 静态星空", WMImagingFeature.Png16 => "16 位 PNG", WMImagingFeature.Tiff16 => "16 位 TIFF", _ => feature.ToString() };
-    private static string FeatureIcon(WMImagingFeature feature) => feature switch { WMImagingFeature.Raw => "aperture", WMImagingFeature.StarTrail => "moon-stars", WMImagingFeature.MultiFrame => "stack", WMImagingFeature.Png16 => "image", WMImagingFeature.Tiff16 => "file-image", _ => "flask" };
     private void Report(string text, bool error = false) { if (!disposed) Notice?.Invoke(text, error); }
     public async ValueTask DisposeAsync()
     {
-        if (disposed) return; disposed = true; Deactivate(); lifetime.Cancel();
-        Task[] tasks; lock (gate) tasks = pending.ToArray(); await Task.WhenAll(tasks).ConfigureAwait(false); lifetime.Dispose();
+        if (!disposed) { disposed = true; session.Changed -= SessionChanged; session.Notice -= Report; }
+        await session.DisposeAsync();
     }
 }

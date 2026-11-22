@@ -25,6 +25,7 @@ public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IDisposab
     private readonly Func<MobileProfileDestination,Control> pageFactory;
     private readonly IWMMembershipService membershipService;
     private readonly IWMHostCapabilities capabilities;
+    private readonly NativeDiagnosticsServices diagnostics;
     private readonly IWMHapticFeedback? haptic;
     private readonly IWMSystemBackDispatcher? back;
     private readonly NativeMarketImageCache avatars;
@@ -48,9 +49,9 @@ public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IDisposab
     public Task PendingAvatar{get;private set;}=Task.CompletedTask;
     public Task PendingDisposal{get;private set;}=Task.CompletedTask;
     private bool Current=>!disposed&&ReferenceEquals(shell.CurrentPage,this);
-    public MobileProfilePage(IWMAccountService accounts,IWMAppSettingsService settings,IWMAdminDashboardService admin,MobileMaintenanceActions maintenance,MobileShell shell,Func<MobileProfileDestination,Control> pageFactory,IWMMembershipService membershipService,IWMHostCapabilities capabilities,IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null,Func<string,CancellationToken,Task<Bitmap?>>? avatarLoader=null)
+    public MobileProfilePage(IWMAccountService accounts,IWMAppSettingsService settings,IWMAdminDashboardService admin,MobileMaintenanceActions maintenance,MobileShell shell,Func<MobileProfileDestination,Control> pageFactory,IWMMembershipService membershipService,IWMHostCapabilities capabilities,NativeDiagnosticsServices diagnostics,IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null,Func<string,CancellationToken,Task<Bitmap?>>? avatarLoader=null)
     {
-        this.accounts=accounts;this.settings=settings;this.admin=admin;this.maintenance=maintenance;this.shell=shell;this.pageFactory=pageFactory;this.membershipService=membershipService;this.capabilities=capabilities;this.haptic=haptic;this.back=back;avatars=new(avatarLoader);TopLevel.SetAutoSafeAreaPadding(this,false);
+        this.accounts=accounts;this.settings=settings;this.admin=admin;this.maintenance=maintenance;this.shell=shell;this.pageFactory=pageFactory;this.membershipService=membershipService;this.capabilities=capabilities;this.diagnostics=diagnostics;this.haptic=haptic;this.back=back;avatars=new(avatarLoader);TopLevel.SetAutoSafeAreaPadding(this,false);
         Background=MobileVisuals.Page;Focusable=true;var heading=new StackPanel{Margin=new(4,5,4,17),Spacing=3};heading.Children.Add(MobileVisuals.Text("账户与应用",10.08,MobileVisuals.Primary,FontWeight.ExtraBold));heading.Children.Add(MobileVisuals.Text("我的",27.2,weight:FontWeight.Bold));page.Children.Add(heading);
         var avatarGrid=new Grid();avatarGrid.Children.Add(avatarFallback);avatarGrid.Children.Add(avatar);AutomationProperties.SetAutomationId(avatar,"profile-avatar");identity.Children.Add(new Border{Child=avatarGrid,Width=56,Height=56,CornerRadius=new(17),ClipToBounds=true,Background=new LinearGradientBrush{StartPoint=new(0,0,RelativeUnit.Relative),EndPoint=new(1,1,RelativeUnit.Relative),GradientStops={new(global::Avalonia.Media.Color.Parse("#E8F1FF"),0),new(global::Avalonia.Media.Color.Parse("#D7E7FF"),1)}}});Grid.SetColumn(identityText,1);identity.Children.Add(identityText);var identityCard=MobileApplicationForms.Card(identity,16);AutomationProperties.SetAutomationId(identityCard,"profile-identity");page.Children.Add(identityCard);
         var memberBody=new Grid{ColumnDefinitions=new("42,*,24"),ColumnSpacing=12};memberBody.Children.Add(new MobileMembershipMark(compact:true));var copy=new StackPanel{Spacing=4,VerticalAlignment=VerticalAlignment.Center};copy.Children.Add(MobileVisuals.Text("解锁轻影会员",13.12,Brushes.White,FontWeight.Bold));copy.Children.Add(MobileVisuals.Text("批量处理、更多模板与创作者权益",9.92,MobileVisuals.Brush("#A3B0C5")));Grid.SetColumn(copy,1);memberBody.Children.Add(copy);var arrow=MobileVisuals.Icon("arrow-right",24,MobileVisuals.Brush("#FFE2A2"));Grid.SetColumn(arrow,2);memberBody.Children.Add(arrow);
@@ -100,6 +101,7 @@ public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IDisposab
     private void PushDestination(MobileProfileDestination destination)
     {
         if(disposed)return;if(destination==MobileProfileDestination.Admin&&!admin.IsAuthorized){shell.ShowToast("当前账号没有运营看板权限。",true);return;}
+        if(destination==MobileProfileDestination.Diagnostics){Push(new MobileDiagnosticsPage(diagnostics,shell));return;}
         if(destination==MobileProfileDestination.Membership)
         {
             if(capabilities.IsMacAppStore){if(Current)OpenSettings();return;}
