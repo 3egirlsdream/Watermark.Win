@@ -103,6 +103,7 @@ public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IDisposab
     private void PushDestination(MobileProfileDestination destination)
     {
         if(disposed)return;if(destination==MobileProfileDestination.Admin&&!admin.IsAuthorized){shell.ShowToast("当前账号没有运营看板权限。",true);return;}
+        if(destination==MobileProfileDestination.Privacy){Push(new MobilePrivacyPolicyPage(maintenance.External,()=>shell.BackAsync(),(message,error)=>shell.ShowToast(message,error)));return;}
         if(destination==MobileProfileDestination.Admin){Push(new MobileAdminDashboardPage(admin,accounts,shell));return;}
         if(destination==MobileProfileDestination.Resources){var next=new MobileResourcesPage(resources,shell);next.AssetsChanged+=()=>!disposed&&ResourceLibraryChanged is{} changed?changed():Task.CompletedTask;Push(next);return;}
         if(destination==MobileProfileDestination.Diagnostics){Push(new MobileDiagnosticsPage(diagnostics,shell));return;}

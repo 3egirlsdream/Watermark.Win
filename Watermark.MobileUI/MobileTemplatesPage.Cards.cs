@@ -91,7 +91,7 @@ public sealed partial class MobileTemplatesPage
     private bool Downloaded(WMZipedTemplate item)=>feeds.IsDownloaded(item.WatermarkId)||library.Library.Templates.Any(x=>string.Equals(x.ID,item.WatermarkId,StringComparison.OrdinalIgnoreCase));
     private void QueueVisibleImages()
     {
-        if(disposed||imagesQueued)return;imagesQueued=true;Dispatcher.UIThread.Post(()=>{imagesQueued=false;if(!disposed&&IsCurrent)UpdateVisibleImages();},DispatcherPriority.Loaded);
+        if(disposed||imagesQueued)return;imagesQueued=true;Dispatcher.UIThread.Post(()=>{imagesQueued=false;if(!disposed&&IsCurrent&&!(Tab==MobileTemplateTab.Market&&restoringMarket))UpdateVisibleImages();},DispatcherPriority.Loaded);
     }
     private void UpdateVisibleImages()
     {

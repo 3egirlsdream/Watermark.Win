@@ -268,8 +268,9 @@ public sealed partial class MobileProfileAccountTests
     }
     private sealed class Settings:IWMAppSettingsService
     {
+        public List<bool> Consents=[];public CancellationToken ConsentToken;public Func<bool,CancellationToken,Task> Consent=(_,_)=>Task.CompletedTask;
         public int Loads,Updates,Revocations;public (bool,int)? LastUpdate;public Func<int,CancellationToken,Task<WMAppSettingsState>> Load=(_,_)=>Task.FromResult(new WMAppSettingsState(false,3,8,true));public Func<bool,int,CancellationToken,Task<WMAppSettingsState>> Update=(exif,threads,_)=>Task.FromResult(new WMAppSettingsState(exif,threads,8,true));
-        public Task<WMAppSettingsState> LoadAsync(CancellationToken token=default)=>Load(++Loads,token);public Task<WMAppSettingsState> UpdateAsync(bool exif,int threads,CancellationToken token=default){Updates++;LastUpdate=(exif,threads);return Update(exif,threads,token);}public Task SetPrivacyConsentAsync(bool accepted,CancellationToken token=default)=>Task.CompletedTask;public Task RevokePrivacyConsentAsync(CancellationToken token=default){Revocations++;return Task.CompletedTask;}
+        public Task<WMAppSettingsState> LoadAsync(CancellationToken token=default)=>Load(++Loads,token);public Task<WMAppSettingsState> UpdateAsync(bool exif,int threads,CancellationToken token=default){Updates++;LastUpdate=(exif,threads);return Update(exif,threads,token);}public Task SetPrivacyConsentAsync(bool accepted,CancellationToken token=default){Consents.Add(accepted);ConsentToken=token;return Consent(accepted,token);}public Task RevokePrivacyConsentAsync(CancellationToken token=default){Revocations++;return Task.CompletedTask;}
     }
     private sealed class Cache:IWMCacheMaintenanceService
     {
@@ -281,7 +282,7 @@ public sealed partial class MobileProfileAccountTests
         public WMUpdateState State{get;set;}=new("1.2.26");public int Checks,Starts;public CancellationToken CheckToken;public event Action? Changed;public Func<CancellationToken,Task<WMUpdateState>>? Check;
         public async Task<WMUpdateState> CheckAsync(CancellationToken token=default){Checks++;CheckToken=token;State=Check is null?State with{HasChecked=true}:await Check(token);Changed?.Invoke();return State;}public Task<WMResourceResult> StartUpdateAsync(CancellationToken token=default){Starts++;return Task.FromResult(new WMResourceResult(true,"已开始"));}public void Notify()=>Changed?.Invoke();
     }
-    private sealed class External:IWMExternalActionService{public List<string> Opened=[],Copied=[];public Task OpenUrlAsync(string url){Opened.Add(url);return Task.CompletedTask;}public Task CopyTextAsync(string text){Copied.Add(text);return Task.CompletedTask;}}
+    private sealed class External:IWMExternalActionService{public List<string> Opened=[],Copied=[];public Func<string,Task> Open=_=>Task.CompletedTask;public Task OpenUrlAsync(string url){Opened.Add(url);return Open(url);}public Task CopyTextAsync(string text){Copied.Add(text);return Task.CompletedTask;}}
     private sealed class Admin:IWMAdminDashboardService
     {
         public bool Authorized;public bool IsAuthorized=>Authorized;public string? LastError{get;set;}
@@ -310,6 +311,6 @@ public sealed partial class MobileProfileAccountTests
         {
             var f=new Fixture();var back=new WMSystemBackDispatcher();f.Shell=new(section=>section==MobileSection.Profile?f.Profile=new(f.Accounts,f.Settings,f.Admin,f.Maintenance,f.Shell,destination=>{f.Routes.Add(destination);return new Destination();},f.Members,f.Capabilities,new(f.DiagnosticCapabilities,f.DiagnosticTraces,f.DiagnosticReports),f.Resources,f.Haptic,back,avatarLoader):new Border(),back);f.Maintenance=new(f.Cache,f.Updates,f.External,f.Shell,android);f.Window=new(){Content=f.Shell,Width=width,Height=height};f.Window.Show();Assert.True(await f.Shell.NavigateAsync(MobileSection.Profile));await f.Profile.PendingLoad;f.Window.UpdateLayout();return f;
         }
-        public async ValueTask DisposeAsync(){var current=Shell.CurrentPage;Window.Close();Shell.Dispose();Maintenance.Dispose();await Maintenance.PendingDisposal;await Profile.PendingDisposal;if(current is MobileAccountPage account)await account.PendingDisposal;if(current is MobileSettingsPage settings)await settings.PendingDisposal;if(current is MobileMembershipPage member)await member.PendingDisposal;if(current is MobileDiagnosticsPage diagnostics)await diagnostics.PendingDisposal;if(current is MobileResourcesPage resources)await resources.PendingDisposal;if(current is MobileAdminDashboardPage admin)await admin.PendingDisposal;}
+        public async ValueTask DisposeAsync(){var current=Shell.CurrentPage;Window.Close();Shell.Dispose();Maintenance.Dispose();await Maintenance.PendingDisposal;await Profile.PendingDisposal;if(current is MobileAccountPage account)await account.PendingDisposal;if(current is MobileSettingsPage settings)await settings.PendingDisposal;if(current is MobileMembershipPage member)await member.PendingDisposal;if(current is MobileDiagnosticsPage diagnostics)await diagnostics.PendingDisposal;if(current is MobileResourcesPage resources)await resources.PendingDisposal;if(current is MobileAdminDashboardPage admin)await admin.PendingDisposal;if(current is MobilePrivacyPolicyPage privacy)await privacy.PendingDisposal;}
     }
 }

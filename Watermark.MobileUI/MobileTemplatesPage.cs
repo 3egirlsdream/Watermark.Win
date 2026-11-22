@@ -93,7 +93,9 @@ public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationG
         more=TextButton("继续浏览市场模板","继续浏览");more.MinHeight=40;more.Click+=(_,_)=>PendingLoad=LoadMoreAsync();
         scroll=new ScrollViewer{Content=contents,Margin=new(0,14,0,0),HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden};Grid.SetRow(scroll,3);root.Children.Add(scroll);Content=root;
         search.TextChanged+=(_,_)=>SearchChanged();AutomationProperties.SetName(search,"搜索模板名称");AutomationProperties.SetAutomationId(scroll,"mobile-template-scroll");
-        scroll.ScrollChanged+=(_,e)=>{if(!restoringMarket&&Tab==MobileTemplateTab.Market&&active is not null)active.ScrollTop=scroll.Offset.Y;QueueVisibleImages();if(!restoringMarket&&e.OffsetDelta.Y>0&&Tab==MobileTemplateTab.Market&&scroll.Extent.Height-scroll.Offset.Y-scroll.Viewport.Height<640)PendingLoad=LoadMoreAsync();};
+        // ScrollChanged is deferred and can belong to the previous tab; record the live offset synchronously.
+        scroll.PropertyChanged+=(_,e)=>{if(e.Property==ScrollViewer.OffsetProperty&&!restoringMarket&&Tab==MobileTemplateTab.Market&&active is not null&&context is{IsCancellationRequested:false})active.ScrollTop=scroll.Offset.Y;};
+        scroll.ScrollChanged+=(_,e)=>{QueueVisibleImages();if(!restoringMarket&&e.OffsetDelta.Y>0&&Tab==MobileTemplateTab.Market&&scroll.Extent.Height-scroll.Offset.Y-scroll.Viewport.Height<640)PendingLoad=LoadMoreAsync();};
         library.Library.Changed+=LibraryChanged;SizeChanged+=(_,_)=>Resize();AttachedToVisualTree+=(_,_)=>{Resize();PendingLoad=ActivateCurrentAsync();};DetachedFromVisualTree+=(_,_)=>Deactivate();
         RefreshChrome();Resize();
     }
@@ -107,7 +109,7 @@ public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationG
     private Task ActivateCurrentAsync()=>Tab switch{MobileTemplateTab.Local=>ReloadLocalAsync(),MobileTemplateTab.Market=>ActivateMarketAsync(feeds.SelectedCategory,feeds.Search),_=>LoadFavoritesAsync()};
     public Task SelectTabAsync(MobileTemplateTab tab)=>RunTracked(async()=>
     {
-        if(disposed||acting||Tab==tab||!Enum.IsDefined(tab))return;if(Tab==MobileTemplateTab.Market&&active is not null)active.ScrollTop=scroll.Offset.Y;CloseDetails();CancelContext();active=null;Tab=tab;syncingSearch=true;search.Text=tab switch{MobileTemplateTab.Local=>localSearch,MobileTemplateTab.Market=>feeds.Search,_=>favoriteSearch};syncingSearch=false;
+        if(disposed||acting||Tab==tab||!Enum.IsDefined(tab))return;if(!restoringMarket&&Tab==MobileTemplateTab.Market&&active is not null)active.ScrollTop=scroll.Offset.Y;CloseDetails();CancelContext();active=null;Tab=tab;syncingSearch=true;search.Text=tab switch{MobileTemplateTab.Local=>localSearch,MobileTemplateTab.Market=>feeds.Search,_=>favoriteSearch};syncingSearch=false;
         scroll.Offset=new();haptic?.Perform();RefreshChrome();await ActivateCurrentAsync();
     });
     public Task RefreshAsync()=>RunTracked(async()=>{if(disposed||acting)return;if(Tab==MobileTemplateTab.Local)await ReloadLocalAsync(true);else if(Tab==MobileTemplateTab.Market)await ActivateMarketAsync(feeds.SelectedCategory,feeds.Search,true);else await LoadFavoritesAsync(true);});
