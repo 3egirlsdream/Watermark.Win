@@ -18,7 +18,8 @@ public sealed class MainWindow : Window
     private readonly TemplateCanvas canvas = new();
     private readonly StackPanel layers = new() { Spacing = 4, Margin = new Thickness(10) };
     private readonly TemplateInspector inspector = new();
-    private readonly TextBlock title = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly DesignerToolbar toolbar;
+    private readonly Grid editorWorkspace;
     private readonly TextBlock status = new() { Margin = new Thickness(12, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly NativeToast toast = new();
     private WMTemplateEditorState editor = null!;
@@ -28,6 +29,7 @@ public sealed class MainWindow : Window
     private bool closing;
     private bool closeApproved;
     private bool ownerCloseApproved;
+    private bool saving;
     private readonly TaskCompletionSource closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly string? defaultTemplatesRoot;
     private readonly Func<WMCanvas, Task>? applyInstance;
@@ -42,32 +44,31 @@ public sealed class MainWindow : Window
         templateDirectory = configPath is null ? null : Path.GetDirectoryName(configPath);
         Title = "轻影 / 模板编辑器";
         Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
-        var root = new Grid { RowDefinitions = new RowDefinitions("44,*,30") };
-        var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.White };
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(10, 6) };
+        var root = new Grid { RowDefinitions = new RowDefinitions("48,*,30") };
+        toolbar = new DesignerToolbar(applyInstance is not null);
+        toolbar.ExitRequested += Close;
+        toolbar.UndoRequested += () => { if (!saving) editor.Undo(); };
+        toolbar.RedoRequested += () => { if (!saving) editor.Redo(); };
+        toolbar.FitRequested += canvas.Fit;
+        toolbar.ZoomRequested += canvas.SetZoom;
+        toolbar.SaveRequested += async () => await RunCommandAsync(SaveAsync);
+        canvas.ZoomChanged += _ => RefreshToolbar();
+        var commands = new List<MenuItem>();
         if (applyInstance is null)
         {
-            actions.Children.Add(Tool("plus-square", "新建", NewAsync));
-            actions.Children.Add(Tool("folder-open", "打开模板", OpenAsync));
+            commands.Add(MenuCommand("plus-square", "新建", NewAsync));
+            commands.Add(MenuCommand("folder-open", "打开模板", OpenAsync));
         }
-        actions.Children.Add(Tool("floppy-disk", applyInstance is null ? "保存" : "应用到工作台", SaveAsync));
-        actions.Children.Add(Tool("images", "图片工作台", () =>
+        commands.Add(MenuCommand("images", "图片工作台", () =>
         {
             if (Owner is PhotoWorkspaceWindow workspace) workspace.Activate();
             else new PhotoWorkspaceWindow(() => editor.Draft).Show();
             return Task.CompletedTask;
         }));
-        actions.Children.Add(Tool("arrow-counter-clockwise", "撤销", () => { editor.Undo(); return Task.CompletedTask; }));
-        actions.Children.Add(Tool("arrow-clockwise", "重做", () => { editor.Redo(); return Task.CompletedTask; }));
-        toolbar.Children.Add(actions);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        toolbar.Children.Add(At(title, 0, 1));
-        var end = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(10, 6) };
-        end.Children.Add(Tool("corners-out", "适应画布", () => { canvas.Fit(); return Task.CompletedTask; }));
-        end.Children.Add(Tool("export", "导出预览", ExportAsync));
-        toolbar.Children.Add(At(end, 0, 2));
+        commands.Add(MenuCommand("export", "导出预览", ExportAsync));
+        toolbar.MoreMenu.ItemsSource = commands;
         root.Children.Add(toolbar);
-        var work = new Grid { ColumnDefinitions = new ColumnDefinitions("216,*,300") };
+        var work = editorWorkspace = new Grid { ColumnDefinitions = new ColumnDefinitions("248,*,300") };
         var left = new DockPanel { Background = Brushes.White };
         var add = new WrapPanel { Margin = new Thickness(8), Orientation = Orientation.Horizontal };
         foreach (var item in new[] { ("square", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
@@ -104,7 +105,7 @@ public sealed class MainWindow : Window
         {
             if (closeApproved) return;
             e.Cancel = true;
-            if (closing) return;
+            if (closing || saving) return;
             closing = true;
             try
             {
@@ -128,12 +129,29 @@ public sealed class MainWindow : Window
     public async Task<bool> RequestCloseAsync()
     {
         if (closeApproved) return true;
-        if (closing || !await ConfirmDiscardAsync()) return false;
+        if (closing || saving || !await ConfirmDiscardAsync()) return false;
         ownerCloseApproved = true; Close(); await closedCompletion.Task; return true;
     }
 
     private static T At<T>(T control, int row, int column) where T : Control
     { Grid.SetRow(control, row); Grid.SetColumn(control, column); return control; }
+
+    private async Task RunCommandAsync(Func<Task> action)
+    { try { await action(); } catch (Exception ex) { ShowToast(ex.Message, true); } }
+
+    private MenuItem MenuCommand(string icon, string label, Func<Task> action)
+    {
+        var item = new MenuItem { Header = label, Icon = new PhosphorIcon(icon) };
+        item.Click += async (_, _) => await RunCommandAsync(action); return item;
+    }
+
+    private void RefreshToolbar()
+    {
+        if (editor is null) return;
+        editorWorkspace.IsEnabled = !saving;
+        toolbar.Present(editor.Draft.Name, editor.IsDirty,
+            editor.CanUndo && !editor.IsTransactionActive && !saving, editor.CanRedo && !editor.IsTransactionActive && !saving, canvas.Zoom, saving);
+    }
 
     private Button Tool(string icon, string text, Func<Task> action)
     {
@@ -158,9 +176,10 @@ public sealed class MainWindow : Window
         editor = WMTemplateEditorState.Create(document);
         renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         canvas.Editor = editor;
+        canvas.Fit();
         editor.DetailedChanged += change =>
         {
-            title.Text = editor.Draft.Name + (editor.IsDirty ? " •" : "");
+            RefreshToolbar();
             canvas.InvalidateVisual();
             if (change.Phase != WMTemplateChangePhase.Update && change.Phase != WMTemplateChangePhase.Begin)
                 RebuildPanels();
@@ -187,7 +206,7 @@ public sealed class MainWindow : Window
 
     private void RebuildPanels()
     {
-        title.Text = editor.Draft.Name + (editor.IsDirty ? " •" : "");
+        RefreshToolbar();
         layers.Children.Clear();
         foreach (var node in WMControlTree.Flatten(editor.Draft))
         {
@@ -274,16 +293,17 @@ public sealed class MainWindow : Window
 
     private async Task NewAsync()
     {
+        if (saving) return;
         if (!await ConfirmDiscardAsync()) return;
         await renderTask;
         await renderer.DisposeAsync();
         templateDirectory = null;
         LoadDocument(NewCanvas());
-        canvas.Fit();
     }
 
     private async Task OpenAsync()
     {
+        if (saving) return;
         if (!await ConfirmDiscardAsync()) return;
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
@@ -295,14 +315,22 @@ public sealed class MainWindow : Window
         await renderer.DisposeAsync();
         templateDirectory = directory;
         LoadDocument(document);
-        canvas.Fit();
     }
 
     private async Task SaveAsync()
     {
+        if (saving) return;
+        saving = true; RefreshToolbar();
+        try { await SaveCoreAsync(); }
+        finally { saving = false; RefreshToolbar(); }
+    }
+
+    private async Task SaveCoreAsync()
+    {
         if (applyInstance is not null)
         {
             await applyInstance(editor.Draft); editor.MarkSaved();
+            saving = false; RefreshToolbar();
             await RequestCloseAsync(); return;
         }
         string root;
@@ -359,6 +387,7 @@ public sealed class MainWindow : Window
 
     private async void HandleShortcut(object? sender, KeyEventArgs e)
     {
+        if (saving) { e.Handled = true; return; }
         if (e.Source is TextBox or NumericUpDown) return;
         try
         {

@@ -79,7 +79,20 @@ public sealed class TemplateCanvas : Control, IDisposable
         frame = null; previewLayout = null; InvalidateVisual();
     }
 
-    public void Fit() { zoom = 1; pan = default; InvalidateVisual(); }
+    public const double MinimumZoom = .1;
+    public const double MaximumZoom = 4;
+    public double Zoom => zoom;
+    public event Action<double>? ZoomChanged;
+
+    public void SetZoom(double value)
+    {
+        if (!double.IsFinite(value)) return;
+        var next = Math.Clamp(value, MinimumZoom, MaximumZoom);
+        if (next.Equals(zoom)) return;
+        zoom = next; InvalidateVisual(); ZoomChanged?.Invoke(zoom);
+    }
+
+    public void Fit() { pan = default; SetZoom(1); InvalidateVisual(); }
 
     public WMDesignSceneFrame? CurrentFrame => frame;
 
@@ -274,8 +287,8 @@ public sealed class TemplateCanvas : Control, IDisposable
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
-        zoom = Math.Clamp(zoom * (e.Delta.Y > 0 ? 1.1 : 1 / 1.1), .1, 8);
-        InvalidateVisual();
+        if (e.Delta.Y == 0) return;
+        SetZoom(zoom * (e.Delta.Y > 0 ? 1.1 : 1 / 1.1));
         e.Handled = true;
     }
 
