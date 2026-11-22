@@ -132,7 +132,7 @@ public sealed partial class MobileTemplatesPage
             if(slots>1&&selection.Sources.Count>slots){ShowNotice($"该海报最多选择 {slots} 张照片。",true);return;}
             if(slots>1&&!await ConfirmPhotoOrderAsync(selection,slots))return;
             if(!IsCurrent)return;
-            var session=await new WMNativeTemplateWorkspaceLauncher(workspace).LaunchAsync(document,selection.Sources,"/mobile/templates",lifetime.Token);
+            var session=await new WMNativeTemplateWorkspaceLauncher(workspace).LaunchAsync(document,selection.Sources,"/mobile/templates",lifetime.Token,keepOpen:true);
             if(IsCurrent)await openWorkspace(session,lifetime.Token);
         }
         catch(OperationCanceledException){}catch(Exception ex){ShowNotice(ex.Message,true);}
@@ -204,7 +204,7 @@ public sealed partial class MobileTemplatesPage
     private void ReportResult(WMTemplateMarketplaceResult result,string? success)
     {
         if(result.Status==WMTemplateMarketplaceStatus.Cancelled)return;
-        if(result.Status==WMTemplateMarketplaceStatus.LoginRequired){ShowNotice(result.Message??"请先登录",true);LoginRequested?.Invoke();return;}
+        if(result.Status==WMTemplateMarketplaceStatus.LoginRequired){acting=false;UpdateBusy();CloseDetails();ShowNotice(result.Message??"请先登录",true);LoginRequested?.Invoke();return;}
         ShowNotice(result.Message??(result.IsSuccess?success??"操作成功":"操作失败"),!result.IsSuccess);
     }
 }

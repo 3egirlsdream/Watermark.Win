@@ -49,7 +49,7 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
     protected override bool CanGenerate => false;
     protected override Task CommitAsync(CancellationToken token) => Task.CompletedTask;
     protected override Task ExecuteAsync(CancellationToken token) => Task.CompletedTask;
-    public Task PendingDisposal { get; private set; } = Task.CompletedTask;
+    public override Task PendingDisposal { get; protected set; } = Task.CompletedTask;
     public Task<bool> PendingSelection { get; private set; } = Task.FromResult(false);
     public Task<bool> PendingAsset { get; private set; } = Task.FromResult(false);
 
@@ -100,7 +100,8 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
             await Host.Controller.PreviewTemplateAsync(edit, scope, token, generation, mediaId);
         }
     });
-    public async Task<bool> ReloadAsync()
+    public Task<bool> ReloadAsync() => Own(() => ReloadAsyncCore());
+    private async Task<bool> ReloadAsyncCore()
     {
         if (!IsCurrent) return false;
         try { await library.Library.GetOrRefreshAsync(cancellationToken: LifetimeToken); if (!IsCurrent) return false; signature = null; Present(State); return true; }
@@ -121,7 +122,7 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
         }
         else return Task.FromResult(false);
         selection?.Cancel(); var cancellation = CancellationTokenSource.CreateLinkedTokenSource(LifetimeToken); selection = cancellation;
-        applied.Reset(); PendingSelection = PreviewSelectionAsync(edit, State.SessionGeneration, cancellation); return PendingSelection;
+        applied.Reset(); PendingSelection = Own(() => PreviewSelectionAsync(edit, State.SessionGeneration, cancellation)); return PendingSelection;
     }
     private async Task<bool> PreviewSelectionAsync(WMWorkspaceTemplateEdit edit, long generation, CancellationTokenSource cancellation)
     {
@@ -132,7 +133,7 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
         finally { if (ReferenceEquals(selection, cancellation)) selection = null; cancellation.Dispose(); }
     }
     private async void ChoosePrimary() => await ChoosePrimaryAsync();
-    public Task<bool> ChoosePrimaryAsync() { PendingAsset = ImportPrimaryAsync(); return PendingAsset; }
+    public Task<bool> ChoosePrimaryAsync() { PendingAsset = Own(ImportPrimaryAsync); return PendingAsset; }
     private async Task<bool> ImportPrimaryAsync()
     {
         if (!CanEdit || applied.Editor is not { } editor) return false;
@@ -150,7 +151,8 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
         catch (Exception ex) { ShowNotice(ex.Message, true); return false; }
         finally { busy = false; if (ReferenceEquals(operation, cancellation)) operation = null; cancellation.Dispose(); NotifyChanged(); }
     }
-    public async Task<bool> ApplyAsync()
+    public Task<bool> ApplyAsync() => Own(() => ApplyAsyncCore());
+    private async Task<bool> ApplyAsyncCore()
     {
         if (!CanEdit || !State.HasTransientEdits && !applied.HasEdits) return false;
         try { if (applied.Editor is not null) await applied.CommitAsync(LifetimeToken); else await Host.Controller.CommitTemplateAsync(State.TemplateEdit ?? new(null, null), State.ApplyScope, LifetimeToken, State.SessionGeneration); if (!IsCurrent) return false; Haptic?.Perform(); ShowNotice("模板已应用"); Present(State); return true; }
@@ -197,7 +199,8 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
             var button = MobileVisuals.Button("预览模板 " + name, panel); button.Classes.Add("color-action"); button.Width = width; button.HorizontalContentAlignment = HorizontalAlignment.Center; button.Click += async (_, _) => { if (button.IsEffectivelyEnabled) await SelectTemplateAsync(id); }; buttons.Add(button); cards.Children.Add(button);
         }
     }
-    public async Task<MobileTemplateDesignerPage?> CreateInstanceDesignerAsync(MobileShell shell,NativePreviewBitmapCache cache)
+    public Task<MobileTemplateDesignerPage?> CreateInstanceDesignerAsync(MobileShell shell,NativePreviewBitmapCache cache) => Own(() => CreateInstanceDesignerAsyncCore(shell, cache));
+    private async Task<MobileTemplateDesignerPage?> CreateInstanceDesignerAsyncCore(MobileShell shell,NativePreviewBitmapCache cache)
     {
         if(!CanEdit || applied.Editor is not { IsTransactionActive: false } editor) return null;
         if(!Settings.CommitPendingInputs()) return null; Settings.CloseEditors();
@@ -213,6 +216,6 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
     public override void Dispose()
     {
         if (disposed) return; Deactivate(); disposed = true; library.Library.Changed -= LibraryChanged; applied.Changed -= EditorChanged; applied.Failed -= Failed; Settings.Notice -= ShowNotice; Settings.ChoosePrimaryRequested -= ChoosePrimary;
-        Settings.Dispose(); PendingDisposal = applied.DisposeAsync().AsTask(); cards.Children.Clear(); foreach (var entry in thumbnails.Values) entry.Image.Dispose(); thumbnails.Clear(); base.Dispose();
+        Settings.Dispose(); var release = applied.DisposeAsync().AsTask(); cards.Children.Clear(); foreach (var entry in thumbnails.Values) entry.Image.Dispose(); thumbnails.Clear(); base.Dispose(); PendingDisposal = Task.WhenAll(PendingDisposal, release, PendingSelection, PendingAsset);
     }
 }

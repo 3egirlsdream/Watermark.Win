@@ -10,7 +10,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>Defers application creation and the existing startup service until the local privacy choice is resolved.</summary>
-public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware, IDisposable
+public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware, IMobileAsyncPage
 {
     private readonly IWMAppSettingsService settings;
     private readonly IWMApplicationStartupService startup;

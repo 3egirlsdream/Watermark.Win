@@ -12,7 +12,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The five original mobile settings cards, using the same settings, account and maintenance services.</summary>
-public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IDisposable
+public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
 {
     private readonly IWMAccountService accounts;
     private readonly IWMAppSettingsService settings;

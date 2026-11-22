@@ -18,10 +18,14 @@ public interface IWMApplicationStartupService
 public sealed class WMApplicationStartupService(
     IWMAccountService accounts,
     IWMMembershipService membership,
-    IClientInstance client,
+    Func<string> deviceKey,
     APIHelper api,
     IWMWorkspaceTraceStore? traces = null) : IWMApplicationStartupService
 {
+    public WMApplicationStartupService(IWMAccountService accounts, IWMMembershipService membership,
+        IClientInstance client, APIHelper api, IWMWorkspaceTraceStore? traces = null)
+        : this(accounts, membership, client.Key, api, traces) { }
+
     internal const string DefaultTemplateId = "B735DFC73A0B4080B11BBCFD3AE833D6";
     private readonly object initializationGate = new();
     private Task? initializationTask;
@@ -46,7 +50,7 @@ public sealed class WMApplicationStartupService(
     {
         try
         {
-            Global.PrimaryKey = client.Key();
+            Global.PrimaryKey = deviceKey();
         }
         catch (Exception ex)
         {

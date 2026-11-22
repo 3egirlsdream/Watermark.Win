@@ -8,7 +8,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>Single-view mobile entry for the shared, read-only operations dashboard.</summary>
-public sealed class MobileAdminDashboardPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IDisposable
+public sealed class MobileAdminDashboardPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IMobileAsyncPage
 {
     private readonly IWMAccountService accounts;
     private readonly MobileShell shell;

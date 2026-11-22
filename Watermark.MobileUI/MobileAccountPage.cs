@@ -13,7 +13,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile account page. The shared account service owns all credential and server changes.</summary>
-public sealed class MobileAccountPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IDisposable
+public sealed class MobileAccountPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
 {
     private readonly IWMAccountService accounts;
     private readonly IWMExternalActionService external;

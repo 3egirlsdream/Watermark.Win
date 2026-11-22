@@ -12,7 +12,7 @@ using static Watermark.Avalonia.NativeDiagnosticsFormatting;
 namespace Watermark.MobileUI;
 
 /// <summary>Original mobile diagnostics layout, using the same owned session and report path as desktop.</summary>
-public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IDisposable
+public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IMobileAsyncPage
 {
     private readonly NativeDiagnosticsSession session;
     private readonly MobileShell shell;

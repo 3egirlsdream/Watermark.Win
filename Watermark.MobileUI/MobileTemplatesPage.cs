@@ -17,7 +17,7 @@ namespace Watermark.MobileUI;
 public enum MobileTemplateTab { Local,Market,Favorites }
 
 /// <summary>The retained mobile templates root. All persistence, market rules and rendering use the existing services.</summary>
-public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IDisposable
+public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
 {
     private readonly WMNativeTemplateLibraryHost library;
     private readonly IWMTemplateMarketplaceService market;
@@ -144,6 +144,13 @@ public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationG
     }
     private void Deactivate(){CancelContext();foreach(var slot in imageSlots){slot.Image.Source=null;slot.Requested=false;slot.RequestVersion++;}foreach(var lease in localLeases.Values)lease.Dispose();localLeases.Clear();remoteImages.SetVisibleUrls([]);}
     public Task<bool> CanLeaveAsync()=>Task.FromResult(!acting);
+    public void ResetPreviewCache()
+    {
+        if(disposed)return;
+        foreach(var slot in imageSlots.Concat(detailImages).Where(slot=>!slot.Local))
+        {slot.Image.Source=null;slot.Requested=false;slot.RequestVersion++;}
+        remoteImages.Clear();QueueVisibleImages();
+    }
     public void RefreshAccount(){accountVersion++;favoritesLoaded=false;favoriteIds.Clear();favorites.Clear();favoriteError=null;if(Tab==MobileTemplateTab.Favorites){CancelContext();PendingLoad=LoadFavoritesAsync(true);}else BuildCards();}
     public void Dispose()
     {

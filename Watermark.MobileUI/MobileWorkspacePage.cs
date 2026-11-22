@@ -16,6 +16,7 @@ namespace Watermark.MobileUI;
 public interface IMobileWorkspaceTools : IDisposable
 {
     Control View { get; }
+    Task PendingDisposal => Task.CompletedTask;
     bool IsBusy { get; }
     WMNativeAppliedTemplateSession? AppliedTemplateSession => null;
     WMMobileToolPresentation Presentation { get; }
@@ -30,8 +31,11 @@ public interface IMobileWorkspaceTools : IDisposable
 }
 
 /// <summary>The mobile workspace page; it borrows its application-owned host and owns every displayed control.</summary>
-public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IDisposable
+public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage
 {
+    private readonly MobileTaskGroup operations = new(), releases = new();
+    public Task PendingDisposal { get; private set; } = Task.CompletedTask;
+    private Task<T> Own<T>(Func<Task<T>> work) => operations.Run(work);
     private readonly WMNativeWorkspaceHost host;
     private readonly MobileShell shell;
     private readonly IMobileWorkspaceTools tools;
@@ -128,7 +132,8 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
     }
     private bool IsCurrent() => host.Controller.State.SessionId == sessionId && host.Controller.State.SessionGeneration == generation;
     private void Notice(string message, bool error) { if (!disposed && IsCurrent()) shell.ShowToast(message, error); }
-    private async Task<bool> RunAsync(Func<CancellationToken, Task> command, bool exclusive = true)
+    private Task<bool> RunAsync(Func<CancellationToken, Task> command, bool exclusive = true) => Own(() => RunAsyncCore(command, exclusive));
+    private async Task<bool> RunAsyncCore(Func<CancellationToken, Task> command, bool exclusive = true)
     {
         if (disposed || !IsCurrent() || IsBusy || Crop is not null) return false;
         if (exclusive) acting = true;
@@ -137,13 +142,15 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         catch (Exception ex) { Notice(ex.Message, true); return false; }
         finally { if (exclusive) acting = false; if (!disposed) Refresh(); }
     }
-    public async Task<bool> OpenExportAsync()
+    public Task<bool> OpenExportAsync() => Own(() => OpenExportAsyncCore());
+    private async Task<bool> OpenExportAsyncCore()
     {
         if (disposed || !IsCurrent() || acting || HasDraft(host.Controller.State) || Crop is not null || tools.IsBusy || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return false;
         Preview.CancelPress(); return await Export.ShowAsync(Bounds.Size);
     }
     private async void RequestTemplateDesigner() => await OpenTemplateDesignerAsync();
-    public async Task<bool> OpenTemplateDesignerAsync()
+    public Task<bool> OpenTemplateDesignerAsync() => Own(() => OpenTemplateDesignerAsyncCore());
+    private async Task<bool> OpenTemplateDesignerAsyncCore()
     {
         if(disposed || !IsCurrent() || !ReferenceEquals(shell.CurrentPage,this) || IsBusy || Crop is not null || Export.IsBusy || host.Controller.State.Mode!=WMWorkspaceMode.Template) return false;
         acting=true; Preview.CancelPress(); Refresh(); MobileTemplateDesignerPage? designer=null;
@@ -161,7 +168,8 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         finally { acting=false;if(!disposed)Refresh(); }
     }
     private async void RequestCrop() => await OpenCropAsync();
-    public async Task<bool> OpenCropAsync()
+    public Task<bool> OpenCropAsync() => Own(() => OpenCropAsyncCore());
+    private async Task<bool> OpenCropAsyncCore()
     {
         if (disposed || !IsCurrent() || IsBusy || Crop is not null || HasDraft(host.Controller.State)) return false;
         Preview.CancelPress();
@@ -178,7 +186,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
     private void CloseCrop()
     {
         if (Crop is not { } editor) return;
-        Crop = null; page.Children.Remove(editor); editor.Notice -= Notice; editor.Dispose(); root.IsVisible = true;
+        Crop = null; page.Children.Remove(editor); editor.Notice -= Notice; _ = releases.Run(async () => { editor.Dispose(); await editor.PendingDisposal; }); root.IsVisible = true;
         if (!disposed) Refresh();
     }
     private bool HasDraft(WMWorkspaceState state) => state.HasTransientEdits || tools.AppliedTemplateSession?.HasEdits == true;
@@ -218,7 +226,8 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         if (host.Controller.State.IsComparingOriginal) { _ = RunAsync(token => host.Controller.SetCompareOriginalAsync(false, token), false); return true; }
         return tools.TryHandleBack();
     }
-    public async Task<bool> CanLeaveAsync()
+    public Task<bool> CanLeaveAsync() => Own(() => CanLeaveAsyncCore());
+    private async Task<bool> CanLeaveAsyncCore()
     {
         if (disposed || !IsCurrent()) return true;
         if (IsBusy) return false;
@@ -351,6 +360,8 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         if (disposed) return; disposed = true; host.Controller.Changed -= StateChanged; backRegistration?.Dispose(); lifetime.Cancel();
         tools.PresentationChanged -= ToolsChanged; tools.CropRequested -= RequestCrop; tools.TemplateDesignerRequested -= RequestTemplateDesigner; tools.Notice -= Notice; Export.Notice -= Notice; Export.Dispose(); CloseCrop();
         Preview.Notice -= Notice; Preview.Dispose(); panel.Child = null; tools.Dispose(); ClearThumbnails();
-        thumbnails.Notice -= Notice; thumbnails.Dispose(); lifetime.Dispose(); Content = null;
+        thumbnails.Notice -= Notice; thumbnails.Dispose(); Content = null;
+        PendingDisposal = DrainAsync();
+        async Task DrainAsync() { await Task.WhenAll(operations.DrainAsync(), releases.DrainAsync(), Export.PendingDisposal, tools.PendingDisposal); lifetime.Dispose(); }
     }
 }

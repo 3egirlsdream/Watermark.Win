@@ -13,7 +13,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile resource manager, sharing commands, storage and bounded preview decoding.</summary>
-public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IDisposable
+public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage
 {
     private readonly NativeResourceLibrarySession session;
     private readonly MobileShell shell;

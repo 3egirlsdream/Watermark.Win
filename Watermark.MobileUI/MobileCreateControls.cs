@@ -10,8 +10,10 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile creation page; every photo uses the existing workspace launcher.</summary>
-public sealed class MobileCreateControls : UserControl, IDisposable, IMobileNavigationGuard, IMobileSafeAreaAware
+public sealed class MobileCreateControls : UserControl, IMobileAsyncPage, IMobileNavigationGuard, IMobileSafeAreaAware
 {
+    private readonly MobileTaskGroup operations = new();
+    public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     private readonly IWMPhotoPicker photoPicker;
     private readonly IWMWorkspaceLauncher launcher;
     private readonly IWMWorkspaceSessionStore sessions;
@@ -61,7 +63,7 @@ public sealed class MobileCreateControls : UserControl, IDisposable, IMobileNavi
         var primary = MobileVisuals.Button("导入照片开始创作", primaryBody); primary.MinHeight = 92; primary.Padding = new Thickness(16, 15); primary.CornerRadius = new CornerRadius(18);
         primary.Background = new LinearGradientBrush { StartPoint = RelativePoint.TopLeft, EndPoint = RelativePoint.BottomRight,
             GradientStops = [new(Color.Parse("#155FCF"), 0), new(Color.Parse("#0E4FAE"), 1)] };
-        primary.Click += async (_, _) => await StartAsync(WMWorkspaceMode.Template);
+        primary.Click += async (_, _) => await operations.Run(() => StartAsync(WMWorkspaceMode.Template));
         page.Children.Add(new Border { Child = primary, CornerRadius = new CornerRadius(18),
             BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 14, Blur = 30, Color = Color.Parse("#3D155FCF") }) });
         page.Children.Add(SectionHeading("创作方式", "进入后仍可随时切换", 27));
@@ -72,7 +74,7 @@ public sealed class MobileCreateControls : UserControl, IDisposable, IMobileNavi
         for (var index = 0; index < choices.Length; index++)
         {
             var choice = choices[index]; var card = ModeCard(choice.Item2, choice.Item3, choice.Item4);
-            card.Click += async (_, _) => await StartAsync(choice.Item1); Grid.SetColumn(card, index % 2); Grid.SetRow(card, index / 2); modes.Children.Add(card);
+            card.Click += async (_, _) => await operations.Run(() => StartAsync(choice.Item1)); Grid.SetColumn(card, index % 2); Grid.SetRow(card, index / 2); modes.Children.Add(card);
         }
         page.Children.Add(modes); recentHeading = SectionHeading("继续创作", "会话保留 24 小时", 30); recentHeading.IsVisible = false; page.Children.Add(recentHeading);
         recentList = new Border { Child = recents, Background = Brushes.White, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), BorderBrush = MobileVisuals.Divider, ClipToBounds = true, IsVisible = false }; page.Children.Add(recentList);
@@ -143,27 +145,28 @@ public sealed class MobileCreateControls : UserControl, IDisposable, IMobileNavi
     }
     private void SetBusy(bool busy) { IsBusy = busy; page.IsEnabled = !busy; primaryLabel.Text = busy ? "正在准备照片…" : "导入照片开始创作"; }
 
-    public async Task ReloadRecentAsync()
+    public Task ReloadRecentAsync() => operations.Run(ReloadRecentCoreAsync);
+    private async Task ReloadRecentCoreAsync()
     {
         if (disposed) return; reloading?.Cancel(); reloading?.Dispose(); reloading = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         var token = reloading.Token; var version = ++reloadVersion;
         try
         {
-            var recent = await sessions.ListRecentAsync(4, token); token.ThrowIfCancellationRequested();
+            var recent = await sessions.ListRecentEntriesAsync(4, token); token.ThrowIfCancellationRequested();
             if (disposed || version != reloadVersion) return;
             recents.Children.Clear(); recentHeading.IsVisible = recentList.IsVisible = recent.Count > 0;
             foreach (var item in recent)
             {
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("44,*,24"), ColumnSpacing = 12, Margin = new Thickness(12, 10) };
                 row.Children.Add(new Border { Background = MobileVisuals.Brush("#E9F1FF"), CornerRadius = new CornerRadius(11), Width = 44, Height = 44,
-                    Child = MobileVisuals.Icon(item.Mode switch { WMWorkspaceMode.ColorGrade => "sliders-horizontal", WMWorkspaceMode.MultiFrame => "stack", WMWorkspaceMode.Collage => "columns", _ => "article" }, 22, MobileVisuals.Primary) });
+                    Child = MobileVisuals.Icon(item.RequiresRecovery ? "clock-counter-clockwise" : item.Mode switch { WMWorkspaceMode.ColorGrade => "sliders-horizontal", WMWorkspaceMode.MultiFrame => "stack", WMWorkspaceMode.Collage => "columns", _ => "article" }, 22, MobileVisuals.Primary) });
                 var copy = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-                var label = item.Media.FirstOrDefault()?.DisplayName ?? item.TemplateId ?? "模板设计";
+                var label = item.DisplayName;
                 var heading = MobileVisuals.Text(label, 12.8, weight: FontWeight.SemiBold); heading.TextTrimming = TextTrimming.CharacterEllipsis; copy.Children.Add(heading);
-                copy.Children.Add(MobileVisuals.Text($"{ModeLabel(item.Mode)} · {item.UpdatedAtUtc.ToLocalTime():MM-dd HH:mm}", 10.72, MobileVisuals.Muted)); Grid.SetColumn(copy, 1); row.Children.Add(copy);
+                copy.Children.Add(MobileVisuals.Text($"{(item.RequiresRecovery ? "需要恢复" : ModeLabel(item.Mode))} · {item.UpdatedAtUtc.ToLocalTime():MM-dd HH:mm}", 10.72, MobileVisuals.Muted)); Grid.SetColumn(copy, 1); row.Children.Add(copy);
                 var arrow = MobileVisuals.Icon("caret-right", 20, MobileVisuals.Muted); Grid.SetColumn(arrow, 2); row.Children.Add(arrow);
                 var button = MobileVisuals.Button("继续创作 " + label, row); button.MinHeight = 68;
-                button.Click += async (_, _) => await OpenRecentAsync(item.Id);
+                button.Click += async (_, _) => await operations.Run(() => OpenRecentAsync(item.Id));
                 recents.Children.Add(button);
             }
         }
@@ -181,7 +184,9 @@ public sealed class MobileCreateControls : UserControl, IDisposable, IMobileNavi
     { WMWorkspaceMode.ColorGrade => "照片调色", WMWorkspaceMode.MultiFrame => "多帧合成", WMWorkspaceMode.Collage => "照片拼图", WMWorkspaceMode.TemplateDesign => "模板设计", _ => "套用模板" };
     public void Dispose()
     {
-        if (disposed) return; disposed = true; reloadVersion++; reloading?.Cancel(); reloading?.Dispose(); lifetime.Cancel(); lifetime.Dispose();
+        if (disposed) return; disposed = true; reloadVersion++; reloading?.Cancel(); reloading?.Dispose(); lifetime.Cancel();
         foreach (var bitmap in bitmaps) bitmap.Dispose(); bitmaps.Clear(); Content = null;
+        PendingDisposal = DrainAsync();
+        async Task DrainAsync() { await operations.DrainAsync(); lifetime.Dispose(); }
     }
 }

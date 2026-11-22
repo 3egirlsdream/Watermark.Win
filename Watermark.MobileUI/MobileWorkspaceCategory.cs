@@ -11,8 +11,11 @@ namespace Watermark.MobileUI;
 public sealed record MobileWorkspaceTool(WMMobileEditorTool Tool, string Label, string Icon, WMMobileEditorSpace Space);
 
 /// <summary>Presentation and lifetime of one original mobile category. All domain commands remain in the controller.</summary>
-public abstract class MobileWorkspaceCategory : UserControl, IDisposable
+public abstract class MobileWorkspaceCategory : UserControl, IMobileAsyncPage
 {
+    private readonly MobileTaskGroup operations = new();
+    public virtual Task PendingDisposal { get; protected set; } = Task.CompletedTask;
+    protected Task<T> Own<T>(Func<Task<T>> work) => operations.Run(work);
     private readonly string sessionId;
     private readonly long generation;
     private readonly CancellationTokenSource lifetime = new();
@@ -81,7 +84,8 @@ public abstract class MobileWorkspaceCategory : UserControl, IDisposable
     protected abstract void PresentCore(WMWorkspaceState state);
     protected void NotifyChanged() { if (IsCurrent) { Present(State); Changed?.Invoke(); } }
     protected void ShowNotice(string message, bool error = false) { if (IsCurrent) Notice?.Invoke(message, error); }
-    protected async Task<bool> ChangeAsync(Func<CancellationToken, Task> command, bool feedback = true)
+    protected Task<bool> ChangeAsync(Func<CancellationToken, Task> command, bool feedback = true) => Own(() => ChangeAsyncCore(command, feedback));
+    private async Task<bool> ChangeAsyncCore(Func<CancellationToken, Task> command, bool feedback = true)
     {
         if (!CanEdit) return false;
         try { await command(lifetime.Token); if (!IsCurrent) return false; if (feedback) Haptic?.Perform(); Present(State); return true; }
@@ -91,9 +95,9 @@ public abstract class MobileWorkspaceCategory : UserControl, IDisposable
     public Task<bool> RunOrCancelAsync()
     {
         if (!IsCurrent || State.Mode != Mode) return Task.FromResult(false);
-        if (IsBusy) return CancelAsync();
+        if (IsBusy) return Own(CancelAsync);
         if (!CanEdit || !CanGenerate) return Task.FromResult(false);
-        PendingOperation = GenerateAsync(); return PendingOperation;
+        PendingOperation = Own(GenerateAsync); return PendingOperation;
     }
     protected abstract bool CanGenerate { get; }
     protected abstract Task CommitAsync(CancellationToken token);
@@ -134,7 +138,9 @@ public abstract class MobileWorkspaceCategory : UserControl, IDisposable
     public virtual void Dispose()
     {
         if (disposed) return; disposed = true; lifetime.Cancel(); jobCancellation?.Cancel();
-        viewport.Child = null; expanded.Children.Clear(); views.Clear(); Content = null; lifetime.Dispose();
+        viewport.Child = null; expanded.Children.Clear(); views.Clear(); Content = null;
+        PendingDisposal = DrainAsync();
+        async Task DrainAsync() { await operations.DrainAsync(); lifetime.Dispose(); }
     }
 }
 

@@ -12,7 +12,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile membership page; all order, launch, recovery and entitlement decisions remain in IWMMembershipService.</summary>
-public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IDisposable
+public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
 {
     private readonly IWMMembershipService membership;
     private readonly IWMAccountService accounts;

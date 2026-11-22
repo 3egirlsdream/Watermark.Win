@@ -579,11 +579,13 @@ public sealed record WMWorkspaceRecentEntry(
     string Id, string DisplayName, DateTime UpdatedAtUtc, int MediaCount,
     WMWorkspaceOpenStatus Status, bool RequiresRecovery)
 {
+    public WMWorkspaceMode Mode { get; init; } = WMWorkspaceMode.Template;
     public static WMWorkspaceRecentEntry FromResult(string id, WMWorkspaceOpenResult result, DateTime fallbackDate) =>
         new(id, result.Session?.Media.FirstOrDefault()?.DisplayName
+            ?? result.Session?.TemplateId
             ?? (result.Session?.TemplateDraft is not null ? "模板工作台" : result.IsOpened ? "空白工作台" : "需要恢复的工作台"),
             result.Session?.UpdatedAtUtc ?? fallbackDate, result.Session?.Media.Count ?? 0,
-            result.Status, !result.IsOpened || result.Issues.Count > 0);
+            result.Status, !result.IsOpened || result.Issues.Count > 0) { Mode = result.Session?.Mode ?? WMWorkspaceMode.Template };
 }
 
 public sealed record WMTemplateMarketplaceResult(

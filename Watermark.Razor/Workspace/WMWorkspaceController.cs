@@ -143,6 +143,11 @@ public sealed partial class WMWorkspaceController
             "Host-managed",
             "Host-managed");
 
+    public bool IsSessionOpen(string sessionId)
+    {
+        lock (gate) return !closed && session is not null && session.Id == sessionId;
+    }
+
     public string? GetMediaPreviewUrl(string mediaId)
     {
         if (string.IsNullOrWhiteSpace(mediaId)) return null;

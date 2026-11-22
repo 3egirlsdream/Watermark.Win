@@ -201,7 +201,8 @@ public sealed class MobileColorCategory : MobileWorkspaceCategory
         try { if (await dialog.Result.WaitAsync(token) != true || !IsCurrent || State.Mode != Mode) return false; await Host.Controller.DeleteColorPresetAsync(id, token); return true; }
         finally { dialog.Close(); if (ReferenceEquals(deleteDialog, dialog)) deleteDialog = null; }
     }, "调色预设已删除");
-    private async Task<bool> RunLocalAsync(Func<CancellationToken, Task<bool>> command, string success)
+    private Task<bool> RunLocalAsync(Func<CancellationToken, Task<bool>> command, string success) => Own(() => RunLocalAsyncCore(command, success));
+    private async Task<bool> RunLocalAsyncCore(Func<CancellationToken, Task<bool>> command, string success)
     {
         if (!CanEdit) return false;
         operating = true; var cancellation = CancellationTokenSource.CreateLinkedTokenSource(LifetimeToken); operationCancellation = cancellation; var token = cancellation.Token; CloseNumbers(); NotifyChanged();

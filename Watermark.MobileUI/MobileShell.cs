@@ -14,6 +14,11 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 public enum MobileSection { Create, Templates, Profile }
+public interface IMobileAsyncPage : IDisposable
+{
+    Task PendingDisposal { get; }
+}
+
 public interface IMobileNavigationGuard
 {
     bool IsBusy { get; }
@@ -25,9 +30,12 @@ public interface IMobileSafeAreaAware
 }
 
 /// <summary>The original mobile three-tab shell, with retained roots and single-view navigation.</summary>
-public sealed class MobileShell : UserControl, IDisposable
+public sealed class MobileShell : UserControl, IMobileAsyncPage, IAsyncDisposable, IMobileSafeAreaAware
 {
     private readonly Func<MobileSection, Control> createRoot;
+    private readonly MobileTaskGroup disposal = new();
+    private readonly List<Exception> disposalErrors = [];
+    public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     private readonly IWMSystemBackDispatcher systemBack;
     private readonly IDisposable backRegistration;
     private readonly Dictionary<MobileSection, Control> roots = [];
@@ -165,7 +173,20 @@ public sealed class MobileShell : UserControl, IDisposable
     private static string Label(MobileSection section) => section switch { MobileSection.Create => "创作", MobileSection.Templates => "模板", _ => "我的" };
     private static Task<bool> CanLeaveAsync(Page page) => page.CanLeave?.Invoke()
         ?? (page.Content is IMobileNavigationGuard guard ? guard.CanLeaveAsync() : Task.FromResult(true));
-    private void DisposePage(Control page) { if (page is IDisposable disposable && !roots.Values.Contains(page)) disposable.Dispose(); }
+    private void DisposePage(Control page) { if (!roots.Values.Contains(page)) ReleasePage(page); }
+    private void ReleasePage(Control page)
+    {
+        _ = disposal.Run(async () =>
+        {
+            try
+            {
+                if (page is IMobileAsyncPage asyncPage) { try { asyncPage.Dispose(); } finally { await asyncPage.PendingDisposal; } }
+                else if (page is IAsyncDisposable asyncOwner) await asyncOwner.DisposeAsync();
+                else if (page is IDisposable owner) owner.Dispose();
+            }
+            catch (Exception ex) { disposalErrors.Add(ex); }
+        });
+    }
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -186,7 +207,14 @@ public sealed class MobileShell : UserControl, IDisposable
         if (insets is not null) insets.SafeAreaChanged -= SafeAreaChanged; insets = null;
         Dialogs.Dispose(); toast.Dispose(); pageHost.Child = null;
         foreach (var page in pages) DisposePage(page.Content); pages.Clear();
-        foreach (var root in roots.Values.Distinct()) if (root is IDisposable disposable) disposable.Dispose(); roots.Clear();
+        foreach (var root in roots.Values.Distinct()) ReleasePage(root); roots.Clear();
+        PendingDisposal = DrainAsync();
+        async Task DrainAsync()
+        {
+            await disposal.DrainAsync();
+            if (disposalErrors.Count > 0) throw new AggregateException(disposalErrors);
+        }
     }
+    public ValueTask DisposeAsync() { Dispose(); return new(PendingDisposal); }
     private sealed record Page(Control Content, Func<Task<bool>>? CanLeave, bool HandlesBottomSafeArea, Control? PreviousFocus);
 }

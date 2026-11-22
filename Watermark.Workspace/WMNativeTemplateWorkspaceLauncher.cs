@@ -5,7 +5,7 @@ namespace Watermark.Razor.Workspace;
 /// <summary>Creates the same durable photo/poster workflows through the existing controller; no image processing lives here.</summary>
 public sealed class WMNativeTemplateWorkspaceLauncher(WMNativeWorkspaceHost host)
 {
-    public async Task<string> LaunchAsync(WMCanvas canvas,IReadOnlyList<IWMPhotoImportSource> sources,string returnPath,CancellationToken token=default)
+    public async Task<string> LaunchAsync(WMCanvas canvas,IReadOnlyList<IWMPhotoImportSource> sources,string returnPath,CancellationToken token=default,bool keepOpen=false)
     {
         ArgumentNullException.ThrowIfNull(canvas);var slots=WMPosterAssetSlots.OrderedPhotoSlots(canvas).Count;
         if(slots>1&&sources.Count>slots)throw new InvalidOperationException($"该海报最多选择 {slots} 张照片。");
@@ -28,7 +28,7 @@ public sealed class WMNativeTemplateWorkspaceLauncher(WMNativeWorkspaceHost host
                 await host.Controller.ApplyPosterAsync(edit,sources,imagesFirst:false,cancellationToken:token).ConfigureAwait(false);
             }
             if(host.Controller.State.ErrorMessage is {Length:>0} error)throw new IOException(error);
-            token.ThrowIfCancellationRequested();await host.Controller.CloseAsync().ConfigureAwait(false);return id;
+            token.ThrowIfCancellationRequested();if(!keepOpen)await host.Controller.CloseAsync().ConfigureAwait(false);return id;
         }
         catch
         {

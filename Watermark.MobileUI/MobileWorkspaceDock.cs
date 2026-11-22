@@ -38,6 +38,7 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
     private WMWorkspaceMode? presentedMode;
     private Thickness safeArea;
     public Control View => this;
+    public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     public bool IsBusy => changing || current.IsBusy;
     public WMMobileToolPresentation Presentation => current.Presentation;
     public MobileWorkspaceCategory CurrentCategory => current;
@@ -203,6 +204,7 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
     {
         if (disposed) return; disposed = true; lifetime.Cancel(); contentInset.Child = null; content.Content = null;
         foreach (var category in categories.Values) { if(category is MobileTemplateCategory template) template.FullEditorRequested -= OpenTemplateDesigner; category.Changed -= CategoryChanged; category.Notice -= ForwardNotice; category.Dispose(); }
+        PendingDisposal = Task.WhenAll(categories.Values.Select(category => category.PendingDisposal));
         categories.Clear(); rail.Children.Clear(); toolButtons.Clear(); lifetime.Dispose(); Content = null;
     }
 }

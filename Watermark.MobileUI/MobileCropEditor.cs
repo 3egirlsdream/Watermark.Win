@@ -14,8 +14,11 @@ namespace Watermark.MobileUI;
 public enum MobileCropOutcome { Applied, Canceled }
 
 /// <summary>A mobile workspace crop surface over the canonical controller, source URL and export transform.</summary>
-public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IDisposable
+public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage
 {
+    private readonly MobileTaskGroup operations = new();
+    public Task PendingDisposal { get; private set; } = Task.CompletedTask;
+    private Task<T> Own<T>(Func<Task<T>> work) => operations.Run(work);
     private readonly WMNativeWorkspaceHost host;
     private readonly Func<MobileCropOutcome, Task> finished;
     private readonly IWMHapticFeedback? haptic;
@@ -70,7 +73,8 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
         button.Width = width; button.Height = button.MinHeight = height; button.HorizontalAlignment = HorizontalAlignment.Center;
         button.HorizontalContentAlignment = HorizontalAlignment.Center; button.CornerRadius = new CornerRadius(9); return button;
     }
-    public async Task<bool> BeginAsync()
+    public Task<bool> BeginAsync() => Own(() => BeginAsyncCore());
+    private async Task<bool> BeginAsyncCore()
     {
         if (disposed || started || IsBusy) return false;
         var state = host.Controller.State;
@@ -103,7 +107,8 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
     private async void OnApply() => await ApplyAsync();
     private async void OnCancel() => await CancelAsync();
     public Task<bool> ApplyAsync() => CompleteAsync(true, true);
-    public async Task<bool> CancelAsync()
+    public Task<bool> CancelAsync() => Own(() => CancelAsyncCore());
+    private async Task<bool> CancelAsyncCore()
     {
         if (disposed || completed || IsBusy) return false;
         if (IsActive) return await CompleteAsync(false, true);
@@ -111,7 +116,8 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
         try { await finished(MobileCropOutcome.Canceled); return true; }
         catch (Exception ex) { if (!disposed) Notice?.Invoke(ex.Message, true); return false; }
     }
-    private async Task<bool> CompleteAsync(bool commit, bool notify)
+    private Task<bool> CompleteAsync(bool commit, bool notify) => Own(() => CompleteAsyncCore(commit, notify));
+    private async Task<bool> CompleteAsyncCore(bool commit, bool notify)
     {
         if (!IsActive || IsBusy) return false;
         IsBusy = true; Refresh(); var token = lifetime.Token;
@@ -129,7 +135,8 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
         catch (Exception ex) { if (!disposed) Notice?.Invoke(ex.Message, true); return false; }
         finally { IsBusy = false; if (!disposed) Refresh(); }
     }
-    public async Task<bool> CanLeaveAsync()
+    public Task<bool> CanLeaveAsync() => Own(() => CanLeaveAsyncCore());
+    private async Task<bool> CanLeaveAsyncCore()
     {
         if (disposed || completed) return true;
         if (IsBusy) return false;
@@ -193,6 +200,8 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
     {
         if (disposed) return; disposed = true; host.Controller.Changed -= StateChanged; lifetime.Cancel();
         Canvas.SettingsChanged -= UpdateDraft; Canvas.ApplyRequested -= OnApply; Canvas.CancelRequested -= OnCancel;
-        Tools.SettingsChanged -= UpdateDraft; Tools.LayoutChanged -= Resize; Canvas.Dispose(); Tools.Dispose(); lifetime.Dispose(); Content = null;
+        Tools.SettingsChanged -= UpdateDraft; Tools.LayoutChanged -= Resize; Canvas.Dispose(); Tools.Dispose(); Content = null;
+        PendingDisposal = DrainAsync();
+        async Task DrainAsync() { await operations.DrainAsync(); lifetime.Dispose(); }
     }
 }

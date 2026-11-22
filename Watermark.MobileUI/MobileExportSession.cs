@@ -8,8 +8,11 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>Owns the export drawer's controller subscriptions, jobs and completion choice in a mobile workspace.</summary>
-public sealed class MobileExportSession : IDisposable
+public sealed class MobileExportSession : IMobileAsyncPage
 {
+    private readonly MobileTaskGroup operations = new();
+    public Task PendingDisposal { get; private set; } = Task.CompletedTask;
+    private Task<T> Own<T>(Func<Task<T>> work) => operations.Run(work);
     private readonly WMNativeWorkspaceHost host;
     private readonly MobileOverlayHost dialogs;
     private readonly Func<Task> completedExit;
@@ -36,7 +39,8 @@ public sealed class MobileExportSession : IDisposable
         Controls.RetryRequested += OnRetry; Controls.CloseRequested += Close;
         host.Controller.Changed += StateChanged;
     }
-    public async Task<bool> ShowAsync(Size viewport)
+    public Task<bool> ShowAsync(Size viewport) => Own(() => ShowAsyncCore(viewport));
+    private async Task<bool> ShowAsyncCore(Size viewport)
     {
         if (disposed || drawer is not null || running || completion is not null) return false;
         var state = host.Controller.State;
@@ -85,7 +89,8 @@ public sealed class MobileExportSession : IDisposable
         catch (Exception ex) { if (!disposed && IsCurrent()) Notice?.Invoke(ex.Message, true); }
         return false;
     }
-    private async Task<bool> RunAsync(bool retry)
+    private Task<bool> RunAsync(bool retry) => Own(() => RunAsyncCore(retry));
+    private async Task<bool> RunAsyncCore(bool retry)
     {
         var state = host.Controller.State;
         if (state.HasTransientEdits || state.ExportTool.IsBusy || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy
@@ -155,6 +160,8 @@ public sealed class MobileExportSession : IDisposable
         if (disposed) return; disposed = true; host.Controller.Changed -= StateChanged; lifetime.Cancel(); exportCancellation?.Cancel();
         completion?.Close(false); drawer?.Close(false); completion = drawer = null;
         Controls.DraftChanged -= OnDraftChanged; Controls.RunOrCancelRequested -= OnRun; Controls.RetryRequested -= OnRetry; Controls.CloseRequested -= Close;
-        Controls.Dispose(); lifetime.Dispose();
+        Controls.Dispose();
+        PendingDisposal = DrainAsync();
+        async Task DrainAsync() { await operations.DrainAsync(); lifetime.Dispose(); }
     }
 }

@@ -13,7 +13,7 @@ using Watermark.Shared.Models;
 namespace Watermark.MobileUI;
 
 /// <summary>Single-view mobile composition of the canonical editor, native scene and template store.</summary>
-public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IDisposable
+public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage
 {
     private readonly WMNativeTemplateLibraryHost library;
     private readonly IWMPosterAssetLibrary assets;

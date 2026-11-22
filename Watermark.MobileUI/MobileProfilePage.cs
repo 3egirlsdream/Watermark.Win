@@ -15,7 +15,7 @@ namespace Watermark.MobileUI;
 public enum MobileProfileDestination{Membership,Resources,Diagnostics,Admin,Privacy}
 
 /// <summary>Retained original profile root. Services and secondary-page factories belong to the application.</summary>
-public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IDisposable
+public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IMobileAsyncPage
 {
     private readonly IWMAccountService accounts;
     private readonly IWMAppSettingsService settings;
