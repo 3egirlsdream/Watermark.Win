@@ -6,7 +6,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Watermark.Razor.Workspace;
 
@@ -16,6 +15,7 @@ namespace Watermark.MobileUI;
 public interface IMobileWorkspaceTools : IDisposable
 {
     Control View { get; }
+    bool IsBusy { get; }
     WMMobileToolPresentation Presentation { get; }
     event Action? PresentationChanged;
     event Action? CropRequested;
@@ -42,7 +42,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
     private readonly Button back, undo, redo, compare, export, apply, cancel;
     private readonly StackPanel media = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(12, 8) };
     private readonly ScrollViewer mediaScroll;
-    private readonly Dictionary<string, Thumbnail> thumbnails = new(StringComparer.Ordinal);
+    private readonly MobileWorkspaceThumbnailCache thumbnails;
     private readonly string sessionId;
     private readonly long generation;
     private Thickness safeArea;
@@ -52,17 +52,19 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
     public MobileWorkspacePreview Preview { get; }
     public MobileExportSession Export { get; }
     public MobileCropEditor? Crop { get; private set; }
-    public int ThumbnailDecodeCount { get; private set; }
+    public int ThumbnailDecodeCount => thumbnails.DecodeCount;
     public int CachedThumbnailCount => thumbnails.Count;
-    public bool IsBusy => acting || Crop is { IsBusy: true } || Export.IsBusy || IsCurrent() &&
+    public bool IsBusy => acting || tools.IsBusy || Crop is { IsBusy: true } || Export.IsBusy || IsCurrent() &&
         (host.Controller.State.ExportTool.IsBusy || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy);
 
     public MobileWorkspacePage(WMNativeWorkspaceHost host, MobileShell shell, IMobileWorkspaceTools tools,
-        IWMHapticFeedback? haptic = null, IWMSystemBackDispatcher? systemBack = null)
+        IWMHapticFeedback? haptic = null, IWMSystemBackDispatcher? systemBack = null, MobileWorkspaceThumbnailCache? thumbnailCache = null)
     {
         this.host = host; this.shell = shell; this.tools = tools; this.haptic = haptic; this.systemBack = systemBack;
         sessionId = host.Controller.State.SessionId ?? throw new InvalidOperationException("请先打开图片会话。");
         generation = host.Controller.State.SessionGeneration;
+        if (thumbnailCache is not null && !thumbnailCache.IsFor(host)) throw new ArgumentException("缩略图缓存必须属于当前工作台宿主。", nameof(thumbnailCache));
+        thumbnails = thumbnailCache ?? new MobileWorkspaceThumbnailCache(host); thumbnails.Notice += Notice;
         TopLevel.SetAutoSafeAreaPadding(this, false);
         var commands = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Height = 43, ColumnSpacing = 4 };
         var leading = new Grid { ColumnDefinitions = new ColumnDefinitions("32,*") };
@@ -101,7 +103,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         redo.Click += async (_, _) => await RunAsync(token => host.Controller.RedoAsync(token));
         compare.Click += async (_, _) => await RunAsync(token => host.Controller.SetCompareOriginalAsync(!host.Controller.State.IsComparingOriginal, token), false);
         export.Click += async (_, _) => await OpenExportAsync(); apply.Click += async (_, _) => await ApplyCurrentEditAsync(); cancel.Click += async (_, _) => await CancelCurrentEditAsync();
-        tools.PresentationChanged += Resize; tools.CropRequested += RequestCrop; host.Controller.Changed += StateChanged;
+        tools.PresentationChanged += ToolsChanged; tools.CropRequested += RequestCrop; host.Controller.Changed += StateChanged;
         SizeChanged += (_, _) => Resize(); backRegistration = systemBack?.Register(TryHandleBack);
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { if (systemBack is null) { e.Handled = TryHandleBack(); if (!e.Handled) { _ = shell.BackAsync(); e.Handled = true; } } else e.Handled = systemBack.TryDispatch(); } };
         Refresh();
@@ -132,7 +134,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
     }
     public async Task<bool> OpenExportAsync()
     {
-        if (disposed || !IsCurrent() || acting || Crop is not null) return false;
+        if (disposed || !IsCurrent() || acting || Crop is not null || tools.IsBusy || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return false;
         Preview.CancelPress(); return await Export.ShowAsync(Bounds.Size);
     }
     private async void RequestCrop() => await OpenCropAsync();
@@ -198,19 +200,21 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         if (disposed || Interlocked.Exchange(ref refreshQueued, 1) != 0) return;
         Dispatcher.UIThread.Post(() => { Interlocked.Exchange(ref refreshQueued, 0); if (!disposed) Refresh(); });
     }
+    private void ToolsChanged() { Resize(); StateChanged(host.Controller.State); }
     private void Refresh()
     {
         if (disposed) return;
         var state = host.Controller.State; var current = IsCurrent();
         if (!current)
         {
-            CloseCrop(); Preview.Present(new WMWorkspaceState()); ClearThumbnails(); mediaScroll.IsVisible = false;
+            CloseCrop(); Preview.Present(new WMWorkspaceState()); tools.Present(new WMWorkspaceState()); panel.Child = null; ClearThumbnails(); mediaScroll.IsVisible = false;
             panel.IsEnabled = actions.IsEnabled = false; back.IsEnabled = true; title.Text = "会话已切换"; subtitle.Text = "返回创作页继续"; return;
         }
         panel.IsEnabled = actions.IsEnabled = true;
         var transient = state.HasTransientEdits; var locked = IsBusy || Crop is not null;
         undo.IsEnabled = !locked && !transient && state.CanUndo; redo.IsEnabled = !locked && !transient && state.CanRedo;
-        compare.IsEnabled = !locked && !transient && state.CurrentMedia is not null; export.IsEnabled = !acting && Crop is null && !transient && state.Media.Count > 0;
+        compare.IsEnabled = !locked && !transient && state.CurrentMedia is not null;
+        export.IsEnabled = !acting && Crop is null && !transient && state.Media.Count > 0 && !tools.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
         apply.IsVisible = transient && !sidebar; cancel.IsVisible = transient; apply.IsEnabled = cancel.IsEnabled = !locked; back.IsEnabled = !IsBusy;
         StyleFilledAction(apply, "#FFC200", "#252525", "#ECEEF1", "#A3A9B2");
         StyleFilledAction(export, "#155FCF", "#FFFFFF", "#DFE8F5", "#9BB9DF");
@@ -239,19 +243,12 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         mediaScroll.IsVisible = state.Media.Count > 1; mediaScroll.IsEnabled = !locked;
         var signature = string.Join('|', state.Media.Select(item => $"{item.Id}:{item.IsSelected}:{host.Controller.GetMediaPreviewUrl(item.Id)}")) + ":" + state.CurrentMediaId;
         if (signature == mediaSignature) return; mediaSignature = signature;
-        media.Children.Clear(); var ids = state.Media.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var id in thumbnails.Keys.Where(id => !ids.Contains(id)).ToArray()) { thumbnails[id].Bitmap.Dispose(); thumbnails.Remove(id); }
+        media.Children.Clear();
         foreach (var item in state.Media)
         {
-            var url = host.Controller.GetMediaPreviewUrl(item.Id);
-            if (thumbnails.TryGetValue(item.Id, out var old) && old.Url != url) { old.Bitmap.Dispose(); thumbnails.Remove(item.Id); }
-            if (url is not null && !thumbnails.ContainsKey(item.Id))
-            {
-                try { using var stream = host.Surfaces.OpenRead(url); if (stream is not null) { thumbnails[item.Id] = new(url, Bitmap.DecodeToWidth(stream, 160)); ThumbnailDecodeCount++; } }
-                catch (Exception ex) { Notice(ex.Message, true); }
-            }
+            var thumbnail = thumbnails.Get(item);
             var frame = new Grid { Width = 56, Height = 56 };
-            Control content = thumbnails.TryGetValue(item.Id, out var thumbnail) ? new Image { Source = thumbnail.Bitmap, Stretch = Stretch.UniformToFill } : MobileVisuals.Icon("image", 21, MobileVisuals.Brush("#788496"));
+            Control content = thumbnail is not null ? new Image { Source = thumbnail, Stretch = Stretch.UniformToFill } : MobileVisuals.Icon("image", 21, MobileVisuals.Brush("#788496"));
             var view = MobileVisuals.Button("查看 " + item.DisplayName, new Border { Child = content, CornerRadius = new CornerRadius(7), ClipToBounds = true }); view.Classes.Add("color-action");
             view.Width = view.Height = view.MinHeight = 52; view.HorizontalAlignment = HorizontalAlignment.Left; view.VerticalAlignment = VerticalAlignment.Top; view.CornerRadius = new CornerRadius(9);
             view.Background = MobileVisuals.Brush("#242C38"); view.BorderThickness = new Thickness(2); view.BorderBrush = state.CurrentMediaId == item.Id ? MobileVisuals.Brush("#4D91F5") : Brushes.Transparent;
@@ -262,6 +259,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
             check.Width = check.Height = check.MinHeight = 32; check.CornerRadius = new CornerRadius(9); check.HorizontalAlignment = HorizontalAlignment.Right; check.VerticalAlignment = VerticalAlignment.Bottom; check.HorizontalContentAlignment = HorizontalAlignment.Center;
             check.Click += async (_, _) => await RunAsync(token => host.Controller.ToggleMediaSelectionAsync(item.Id, token), false); frame.Children.Add(check); media.Children.Add(frame);
         }
+        thumbnails.Prune(state.Media);
     }
     public void ApplySafeArea(Thickness padding)
     {
@@ -280,6 +278,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         ((StackPanel)apply.Content!).Children.OfType<TextBlock>().Single().IsVisible = !narrow;
         ((StackPanel)apply.Content!).Spacing = 3; apply.Padding = new Thickness(narrow ? 7 : 8, 0); cancel.Padding = new Thickness(narrow ? 3 : 5, 0);
         export.MinWidth = narrow ? 50 : 54; export.Padding = new Thickness(narrow ? 7 : 8, 0); mediaScroll.Margin = new Thickness(0, 0, 0, sidebar ? 0 : 1);
+        media.Margin = new Thickness(12 + safeArea.Left, 8, 12 + safeArea.Right, 8);
         tools.SetLayout(sidebar, safeArea);
         if (sidebar)
         {
@@ -289,10 +288,10 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         }
         else
         {
-            root.ColumnDefinitions = new ColumnDefinitions("*"); root.RowDefinitions = new RowDefinitions("Auto,*,Auto");
-            Grid.SetColumnSpan(toolbar, 1); Grid.SetColumn(panel, 0); Grid.SetRow(panel, 2); panel.CornerRadius = new CornerRadius(18, 18, 0, 0); panel.BorderThickness = new Thickness(0);
-            var space = tools.Presentation.Space;
             var landscape = width > height && height <= 560 && width < 1024;
+            root.ColumnDefinitions = new ColumnDefinitions("*"); root.RowDefinitions = new RowDefinitions("Auto,*,Auto");
+            Grid.SetColumnSpan(toolbar, 1); Grid.SetColumn(panel, 0); Grid.SetRow(panel, 2); panel.CornerRadius = landscape ? new CornerRadius(14, 14, 0, 0) : new CornerRadius(18, 18, 0, 0); panel.BorderThickness = new Thickness(0);
+            var space = tools.Presentation.Space;
             panel.Height = (landscape ? space switch { WMMobileEditorSpace.Small => 196, WMMobileEditorSpace.Large => Math.Max(0, height - toolbar.Height - 12), _ => 264 }
                 : space switch { WMMobileEditorSpace.Small => Math.Min(232, height * .30), WMMobileEditorSpace.Large => Math.Min(480, height * .62), _ => Math.Min(340, height * .44) })
                 + (landscape && space == WMMobileEditorSpace.Large ? 0 : safeArea.Bottom);
@@ -310,14 +309,13 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
     }
     private void ClearThumbnails()
     {
-        media.Children.Clear(); foreach (var thumbnail in thumbnails.Values) thumbnail.Bitmap.Dispose(); thumbnails.Clear(); mediaSignature = null;
+        media.Children.Clear(); thumbnails.Clear(); mediaSignature = null;
     }
     public void Dispose()
     {
         if (disposed) return; disposed = true; host.Controller.Changed -= StateChanged; backRegistration?.Dispose(); lifetime.Cancel();
-        tools.PresentationChanged -= Resize; tools.CropRequested -= RequestCrop; Export.Notice -= Notice; Export.Dispose(); CloseCrop();
-        Preview.Notice -= Notice; Preview.Dispose(); ClearThumbnails();
-        panel.Child = null; tools.Dispose(); lifetime.Dispose(); Content = null;
+        tools.PresentationChanged -= ToolsChanged; tools.CropRequested -= RequestCrop; Export.Notice -= Notice; Export.Dispose(); CloseCrop();
+        Preview.Notice -= Notice; Preview.Dispose(); panel.Child = null; tools.Dispose(); ClearThumbnails();
+        thumbnails.Notice -= Notice; thumbnails.Dispose(); lifetime.Dispose(); Content = null;
     }
-    private sealed record Thumbnail(string Url, Bitmap Bitmap);
 }

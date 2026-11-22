@@ -42,6 +42,7 @@ public sealed class MobileExportSession : IDisposable
         var state = host.Controller.State;
         if (state.SessionId is null || state.Media.Count == 0) { Notice?.Invoke("请先导入照片。", false); return false; }
         if (state.HasTransientEdits) { Notice?.Invoke("请先应用或取消当前编辑。", false); return false; }
+        if (state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy) { Notice?.Invoke("请等待当前任务完成或先取消任务。", false); return false; }
         sessionId = state.SessionId; generation = state.SessionGeneration;
         Resize(viewport); Refresh();
         var wide = viewport.Width >= 720;
@@ -79,7 +80,7 @@ public sealed class MobileExportSession : IDisposable
     }
     private async Task<bool> CancelAsync()
     {
-        try { exportCancellation?.Cancel(); await host.Controller.CancelActiveJobAsync(); }
+        try { exportCancellation?.Cancel(); if (host.Controller.State.ExportTool.IsBusy) await host.Controller.CancelActiveJobAsync(); }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!disposed && IsCurrent()) Notice?.Invoke(ex.Message, true); }
         return false;
@@ -87,7 +88,7 @@ public sealed class MobileExportSession : IDisposable
     private async Task<bool> RunAsync(bool retry)
     {
         var state = host.Controller.State;
-        if (state.HasTransientEdits || state.ExportTool.IsBusy
+        if (state.HasTransientEdits || state.ExportTool.IsBusy || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy
             || (retry ? state.ExportTool.FailedMediaIds.Count == 0 : state.Media.All(item => !item.IsSelected))) return false;
         running = true; exportCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         var token = exportCancellation.Token; Refresh(); var succeeded = false;

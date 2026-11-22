@@ -664,6 +664,36 @@ public sealed class WMWorkspaceControllerTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MultiFrameJob_RejectsLateProgressAfterCancellationOrCompletion_AndCanceledBackendOutput(bool cancel)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-stack-cancel-" + Guid.NewGuid().ToString("N")); templateDirectories.Add(root); Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "previews", "source.png"); Directory.CreateDirectory(Path.GetDirectoryName(path)!); WriteImage(path, SKColors.Navy);
+        var media = Enumerable.Range(0, 2).Select(index => new WMWorkspaceMedia { Id = "frame-" + index, DisplayName = "frame-" + index + ".png", OriginalReference = path,
+            Artifact = new WMImageArtifact { Id = "image-" + index, FilePath = path, PreviewPath = path, Width = 32, Height = 24, ContentHash = "image-" + index } }).ToArray();
+        var session = new WMWorkspaceSession { Id = "late-stack", Mode = WMWorkspaceMode.MultiFrame, Media = media, CurrentMediaId = media[0].Id,
+            Artifacts = media.Select(item => item.Artifact).ToArray(), CurrentArtifactIdsByMediaId = media.ToDictionary(item => item.Id, item => item.Artifact.Id), SelectedMediaIds = media.Select(item => item.Id).ToArray() };
+        var engine = new LateProgressStackEngine(); var profiles = new TestExecutionProfileProvider();
+        var controller = new WMWorkspaceController(new RecordingSessionStore(session), new StrictlyIncreasingRenderCoordinator(path), new NoopObjectUrlRegistry(),
+            CreatePreviewService(profiles), null!, null!, imagingCapabilities: new AvailableImagingCapabilityProvider(), imageStackEngine: engine, executionProfiles: profiles);
+        Assert.True(await controller.OpenAsync(session.Id));
+        try
+        {
+            var before = controller.State; var run = controller.ExecuteMultiFrameAsync(); await engine.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            engine.Progress!.Report(new(1, 2, "有效进度", WMOperationStage.Queued)); await WaitUntilAsync(() => controller.State.Message == "有效进度");
+            if (cancel) await controller.CancelActiveJobAsync(); engine.Release.TrySetResult();
+            if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run); else await run;
+            var settled = controller.State; engine.Progress.Report(new(1, 1, "不应显示的过期进度", WMOperationStage.Completed));
+            await Task.Delay(150); Assert.Equal(settled.Message, controller.State.Message); Assert.Equal(settled.Activity, controller.State.Activity); Assert.False(controller.State.CanCancel);
+            Assert.Equal(cancel ? before.HistoryCursor : before.HistoryCursor + 1, controller.State.HistoryCursor);
+            Assert.Equal(cancel ? WMWorkspaceJobStatus.Canceled : WMWorkspaceJobStatus.Completed, controller.State.ActiveJob.Status);
+            if (cancel) Assert.Equal(before.CurrentMedia!.Artifact.Id, controller.State.CurrentMedia!.Artifact.Id);
+        }
+        finally { engine.Release.TrySetResult(); await controller.CloseAsync(); }
+    }
+
     [Fact]
     public async Task MultiFramePreview_IsLatestWins_AndCanceledResultCannotPublish()
     {
@@ -2421,6 +2451,19 @@ public sealed class WMWorkspaceControllerTests : IDisposable
             operation = operation with { OutputArtifactIds = [output.Id] };
             Outputs.Add(output);
             return Task.FromResult(new WMOperationResult([output], operation));
+        }
+    }
+
+    private sealed class LateProgressStackEngine : IWMImageStackEngine
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IProgress<WMOperationProgress>? Progress { get; private set; }
+        public async Task<WMOperationResult> ExecuteAsync(WMOperationRequest request, WMMultiFrameStackSettings settings, CancellationToken token = default)
+        {
+            Progress = request.Progress; Entered.TrySetResult(); await Release.Task;
+            // Native work may finish despite cancellation. The controller must reject this output itself.
+            return await new RecordingStackEngine().ExecuteAsync(request, settings, CancellationToken.None);
         }
     }
 

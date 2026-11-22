@@ -47,7 +47,7 @@ public sealed class MobileWorkspaceTests : IDisposable
             }
             var panel = tools.View.GetVisualAncestors().OfType<Border>().First(border => ReferenceEquals(border.Child, tools.View));
             if (sidebar) { Assert.Equal(width >= 1024 ? 360 : 320, panel.Bounds.Width); Assert.Equal(0, panel.CornerRadius.TopLeft); }
-            else { Assert.Equal(18, panel.CornerRadius.TopLeft); Assert.Equal(height <= 560 ? 298 : Math.Min(340, height * .44) + 34, panel.Bounds.Height, 4); }
+            else { Assert.Equal(height <= 560 && width > height ? 14 : 18, panel.CornerRadius.TopLeft); Assert.Equal(height <= 560 ? 298 : Math.Min(340, height * .44) + 34, panel.Bounds.Height, 4); }
             var photo = ByName(workspace, "查看 source-0.png"); Assert.Equal(52, photo.Bounds.Width); Assert.Equal(52, photo.Bounds.Height);
             var check = ByName(workspace, "取消选择 source-0.png"); Assert.Equal(32, check.Bounds.Width); Assert.Same(photo.Parent, check.Parent);
             Assert.Equal(56, Assert.IsType<Grid>(photo.Parent).Bounds.Height); Assert.Equal(2, workspace.ThumbnailDecodeCount);
@@ -295,6 +295,7 @@ public sealed class MobileWorkspaceTests : IDisposable
     private sealed class Tools : IMobileWorkspaceTools
     {
         public Control View { get; } = new Border();
+        public bool IsBusy => false;
         public WMMobileToolPresentation Presentation { get; private set; } = new(WMWorkspaceMode.Template, WMMobileEditorTool.TemplatePicker, WMMobileEditorSpace.Medium);
         public bool Sidebar; public Thickness SafeArea; public int PresentCount, Disposals;
         public event Action? PresentationChanged;

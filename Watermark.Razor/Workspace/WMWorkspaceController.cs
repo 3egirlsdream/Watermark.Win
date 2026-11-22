@@ -2334,6 +2334,8 @@ public sealed class WMWorkspaceController
             using var operation = jobs.Begin(context.Token);
             try
             {
+                long jobIntent;
+                lock (gate) { operation.Token.ThrowIfCancellationRequested(); jobIntent = intentRevision; }
                 var checkpoint = new WMWorkspaceJobCheckpoint(
                     Guid.NewGuid().ToString("N"),
                     WMWorkspaceJobKind.MultiFrame,
@@ -2375,22 +2377,8 @@ public sealed class WMWorkspaceController
                         CanCancel = true
                     }
                 });
-                var progress = new Progress<WMOperationProgress>(report =>
-                    TryUpdate(context.Epoch, null, value => value with
-                    {
-                        Activity = WMWorkspaceActivity.Previewing,
-                        Stage = report.Stage,
-                        Progress = report.Percentage,
-                        Message = report.Message,
-                        CanCancel = report.CanCancel,
-                        ActiveJob = value.ActiveJob with
-                        {
-                            Stage = report.Stage,
-                            Progress = report.Percentage,
-                            Message = report.Message,
-                            CanCancel = report.CanCancel
-                        }
-                    }));
+                var operationToken = operation.Token;
+                var progress = new Progress<WMOperationProgress>(report => ReportMultiFrameProgress(context.Epoch, checkpoint.Id, operationToken, report));
                 var result = await imageStackEngine.ExecuteAsync(
                     new WMOperationRequest(
                         inputs,
@@ -2400,7 +2388,8 @@ public sealed class WMWorkspaceController
                         progress,
                         executionProfiles?.GetInteractiveProfile()),
                     normalizedSettings,
-                    operation.Token).ConfigureAwait(false);
+                    operationToken).ConfigureAwait(false);
+                operationToken.ThrowIfCancellationRequested();
                 var output = result.Outputs.SingleOrDefault()
                              ?? throw new InvalidOperationException("多帧后端没有返回稳定产物。");
                 if (!IsCurrent(context.Epoch))
@@ -2467,7 +2456,7 @@ public sealed class WMWorkspaceController
                         CanCancel = false,
                         ActiveJob = WMWorkspaceProjection.Job(completedCheckpoint),
                         MultiFrameTool = value.MultiFrameTool with { IsBusy = false }
-                    });
+                    }, operationToken, jobIntent);
                 await PersistAndPreviewAsync(
                     updated, context.Epoch, intent, operation.Token).ConfigureAwait(false);
                 await RecordTraceAsync(
@@ -2488,6 +2477,23 @@ public sealed class WMWorkspaceController
                 });
             }
         }, cancellationToken);
+    }
+
+    private void ReportMultiFrameProgress(long requiredEpoch, string jobId, CancellationToken token, WMOperationProgress report)
+    {
+        WMWorkspaceState? next = null;
+        lock (gate)
+        {
+            if (!token.IsCancellationRequested && IsCurrentLocked(requiredEpoch) && state.ActiveJob.Id == jobId
+                && state.ActiveJob.Status == WMWorkspaceJobStatus.Running)
+                state = next = state with
+                {
+                    Activity = WMWorkspaceActivity.Previewing, Stage = report.Stage, Progress = report.Percentage,
+                    Message = report.Message, CanCancel = report.CanCancel,
+                    ActiveJob = state.ActiveJob with { Stage = report.Stage, Progress = report.Percentage, Message = report.Message, CanCancel = report.CanCancel }
+                };
+        }
+        if (next is not null) Changed.Invoke(next);
     }
 
     public Task UndoAsync(CancellationToken cancellationToken = default)
@@ -3782,13 +3788,16 @@ public sealed class WMWorkspaceController
         long currentEpoch,
         WMWorkspaceSession updated,
         bool clearColorDraft,
-        Func<WMWorkspaceState, WMWorkspaceState> update)
+        Func<WMWorkspaceState, WMWorkspaceState> update,
+        CancellationToken publicationToken = default,
+        long? requiredIntent = null)
     {
         WMWorkspaceState next;
         long intent;
         lock (gate)
         {
-            if (!IsCurrentLocked(currentEpoch)) throw new OperationCanceledException();
+            publicationToken.ThrowIfCancellationRequested();
+            if (!IsCurrentLocked(currentEpoch, requiredIntent)) throw new OperationCanceledException();
             session = updated;
             if (clearColorDraft) draftColorRecipe = null;
             intent = ++intentRevision;
