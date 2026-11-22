@@ -44,6 +44,15 @@ public sealed class WMAdminDashboardSession : IAsyncDisposable
             Changed?.Invoke();
         }
     }
+    /// <summary>Discard statistics and in-flight results before changing the account that owns this view.</summary>
+    public void ResetAuthorizationContext()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            Cancel(); Data = null; ErrorMessage = null; Changed?.Invoke();
+        }
+    }
     public void SelectTab(WMAdminDashboardTab tab)
     { if (!disposed && IsAuthorized) { Tab = tab; Changed?.Invoke(); } }
     public Task SelectPresetAsync(WMAdminDashboardRangePreset preset)

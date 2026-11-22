@@ -31,6 +31,10 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
     private readonly Grid filters;
     private readonly Grid header;
     private readonly StackPanel navigation;
+    private readonly StackPanel heading, actions;
+    private readonly Grid range;
+    private readonly Border firstDate, lastDate;
+    private readonly bool mobilePresentation;
     private readonly ProgressBar progress = new() { IsIndeterminate = true, Height = 2, Foreground = Brush("#2864FF"), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top };
     private DashboardOverview? renderedData;
     private WMAdminDashboardTab renderedTab;
@@ -41,44 +45,56 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
     public event Func<Task>? ReturnRequested;
     public event Action<string, bool>? Notice;
 
-    public AdminDashboardControls(IWMAdminDashboardService service, Func<DateTime>? today = null)
+    public AdminDashboardControls(IWMAdminDashboardService service, Func<DateTime>? today = null, bool mobilePresentation = false)
     {
+        this.mobilePresentation = mobilePresentation;
         Session = new(service, today); Session.Changed += QueueRender;
         Session.Notice += message => Dispatcher.UIThread.Post(() => { if (!disposed) Notice?.Invoke(message, true); });
         Children.Add(new DashboardPaper()); Children.Add(shell); Children.Add(denied);
         global::Avalonia.Controls.Documents.TextElement.SetForeground(this, Brush("#222A35"));
         header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(44, 24, 44, 18), ColumnSpacing = 24 };
-        var heading = new StackPanel { Spacing = 7 };
+        heading = new StackPanel { Spacing = 7 };
         var kicker = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         kicker.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = Brush("#F18C3C"), VerticalAlignment = VerticalAlignment.Center });
         kicker.Children.Add(Text("LIGHTFRAME OPERATIONS", 9, "#8A755C", mono: true)); heading.Children.Add(kicker);
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 }; titleRow.Children.Add(title);
         titleRow.Children.Add(new Border { Child = Text("管理员", 10, "#2864FF"), Background = Brush("#E6EBFA"), Padding = new Thickness(8, 4), CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Center });
         heading.Children.Add(titleRow); heading.Children.Add(Text("从流量抵达内容，再到会员转化的一体化观测面板。", 12, "#777973")); header.Children.Add(heading);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Top }; updated.VerticalAlignment = VerticalAlignment.Center; updated.Margin = new Thickness(0, 0, 7, 0); actions.Children.Add(updated);
+        actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Top }; updated.VerticalAlignment = VerticalAlignment.Center; updated.Margin = new Thickness(0, 0, 7, 0); actions.Children.Add(updated);
         refresh = Icon("刷新数据", "arrows-clockwise", () => Session.LoadAsync(true)); actions.Children.Add(refresh);
         actions.Children.Add(Icon("关闭看板", "x", () => ReturnRequested?.Invoke() ?? Task.CompletedTask)); Grid.SetColumn(actions, 1); header.Children.Add(actions);
         shell.Children.Add(new Border { Child = header, Background = Brush("#D1F4F2EC"), BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(0, 0, 0, 1) });
+        var body = mobilePresentation ? new Grid { RowDefinitions = new("Auto,Auto,Auto,Auto") } : shell;
+        var rowOffset = mobilePresentation ? 0 : 1;
+        if (mobilePresentation)
+        {
+            shell.RowDefinitions = new("Auto,*");
+            var bodyScroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            AutomationProperties.SetAutomationId(bodyScroll, "admin-mobile-body"); Grid.SetRow(bodyScroll, 1); shell.Children.Add(bodyScroll);
+        }
         filters = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 14, RowSpacing = 10, Margin = new Thickness(44, 12) };
         var presetRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
         foreach (var (value, label) in new[] { (WMAdminDashboardRangePreset.SevenDays, "近 7 天"), (WMAdminDashboardRangePreset.ThirtyDays, "近 30 天"), (WMAdminDashboardRangePreset.NinetyDays, "近 90 天"), (WMAdminDashboardRangePreset.ThisYear, "本年"), (WMAdminDashboardRangePreset.Custom, "自定义") })
-        { var button = Command(label, () => Session.SelectPresetAsync(value)); button.FontSize = 11; button.Padding = new Thickness(10, 7); button.CornerRadius = new CornerRadius(7); presets[value] = button; presetRow.Children.Add(button); }
-        filters.Children.Add(new Border { Child = presetRow, Background = Brush("#0E222A35"), CornerRadius = new CornerRadius(10), Padding = new Thickness(3) });
-        var range = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        { var button = Command(label, () => Session.SelectPresetAsync(value)); button.FontSize = 11; button.Padding = new Thickness(10, 7); button.CornerRadius = new CornerRadius(7); presets[value] = button; presetRow.Children.Add(new Border { Child = button, CornerRadius = new(7) }); }
+        filters.Children.Add(new Border { Child = new ScrollViewer { Content = presetRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }, Background = Brush("#0E222A35"), CornerRadius = new CornerRadius(10), Padding = new Thickness(3) });
+        range = new Grid { ColumnDefinitions = new("Auto,Auto,Auto"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var rangeArrow = Text("→", 11, "#999A94"); rangeArrow.VerticalAlignment = VerticalAlignment.Center;
-        range.Children.Add(DateField("起始", start)); range.Children.Add(rangeArrow); range.Children.Add(DateField("结束", end)); Grid.SetColumn(range, 1); filters.Children.Add(range);
+        firstDate = DateField("起始", start); lastDate = DateField("结束", end);
+        range.Children.Add(firstDate); Grid.SetColumn(rangeArrow, 1); range.Children.Add(rangeArrow); Grid.SetColumn(lastDate, 2); range.Children.Add(lastDate); Grid.SetColumn(range, 1); filters.Children.Add(range);
         summary.HorizontalAlignment = HorizontalAlignment.Right; summary.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(summary, 2); filters.Children.Add(summary);
-        var filterBorder = new Border { Child = filters, Background = Brush("#85FFFFFF"), BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(0, 0, 0, 1) }; Grid.SetRow(filterBorder, 1); shell.Children.Add(filterBorder);
-        var validation = new Border { Child = error, Background = Brush("#F8E7E4"), Padding = new Thickness(44, 8), IsVisible = false }; Grid.SetRow(validation, 2); shell.Children.Add(validation);
+        var filterBorder = new Border { Child = filters, Background = Brush("#85FFFFFF"), BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(0, 0, 0, 1) }; Grid.SetRow(filterBorder, rowOffset); body.Children.Add(filterBorder);
+        var validation = new Border { Child = error, Background = Brush("#F8E7E4"), Padding = new Thickness(44, 8), IsVisible = false }; Grid.SetRow(validation, rowOffset + 1); body.Children.Add(validation);
         navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(44, 0) };
         foreach (var (value, label, icon) in new[] { (WMAdminDashboardTab.Overview, "概览", "squares-four"), (WMAdminDashboardTab.Traffic, "流量", "chart-line"), (WMAdminDashboardTab.Content, "内容", "images"), (WMAdminDashboardTab.Commerce, "商业", "money-wavy") })
         {
             var button = Command(label, () => { Session.SelectTab(value); return Task.CompletedTask; }, icon);
             button.Padding = new Thickness(16, 12, 16, 10); button.CornerRadius = new CornerRadius(0); button.BorderThickness = new Thickness(0, 0, 0, 2); tabs[value] = button; navigation.Children.Add(button);
         }
-        var navBorder = new Border { Child = navigation, BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(0, 0, 0, 1) }; Grid.SetRow(navBorder, 3); shell.Children.Add(navBorder);
+        var navBorder = new Border { Child = new ScrollViewer { Content = navigation, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }, BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(0, 0, 0, 1) }; Grid.SetRow(navBorder, rowOffset + 2); body.Children.Add(navBorder);
         var main = new Grid(); content.Margin = new Thickness(44, 22, 44, 42);
-        main.Children.Add(new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }); main.Children.Add(progress); Grid.SetRow(main, 4); shell.Children.Add(main);
+        main.Children.Add(mobilePresentation ? content : new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }); main.Children.Add(progress); Grid.SetRow(main, rowOffset + 3); body.Children.Add(main);
+        if (mobilePresentation)
+            foreach (var picker in new[] { start, end }) picker.TemplateApplied += (_, args) => { if (args.NameScope.Find<Popup>("PART_Popup") is { } popup) popup.ShouldUseOverlayLayer = true; };
         var mark = new Border { Child = new PhosphorIcon("shield-check") { Width = 34, Height = 34, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, Width = 72, Height = 72, Background = Brushes.White, CornerRadius = new CornerRadius(18), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) };
         global::Avalonia.Controls.Documents.TextElement.SetForeground(mark, Brush("#2864FF")); denied.Children.Add(mark);
         denied.Children.Add(Text("ADMINISTRATOR ACCESS", 9, "#8A755C", mono: true)); denied.Children.Add(Text("此区域仅对管理员开放", 28, serif: true, weight: FontWeight.SemiBold));
@@ -90,7 +106,11 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
         SizeChanged += (_, _) => Render(); Render();
     }
     public Task ActivateAsync() => Session.ActivateAsync();
-    public void Deactivate() => Session.Deactivate();
+    public void Deactivate() { CloseDatePickers(); Session.Deactivate(); }
+    public bool CloseDatePickers()
+    {
+        var open = start.IsDropDownOpen || end.IsDropDownOpen; start.IsDropDownOpen = end.IsDropDownOpen = false; return open;
+    }
     public void RefreshAuthorization() { Session.RefreshAuthorization(); if (!disposed) Render(); }
     private void QueueRender()
     {
@@ -106,19 +126,34 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
         header.Margin = new Thickness(inset, 24, inset, 18); navigation.Margin = new Thickness(inset, 0);
         title.FontSize = Math.Clamp(width * .03, 27, 38); content.Margin = new Thickness(inset, 22, inset, 42);
         filters.Margin = new Thickness(inset, 12);
-        var stacked = width <= 720; var wrapped = width <= 1200;
+        var stacked = width <= 720; var wrapped = width <= 980;
+        if (mobilePresentation)
+        {
+            Grid.SetColumnSpan(heading, stacked ? 2 : 1); header.ColumnSpacing = stacked ? 0 : 24;
+            actions.Margin = stacked ? new Thickness(0, -10, -4, 0) : new Thickness(0);
+        }
+        var compactDates = width <= 470;
+        range.ColumnDefinitions = new(compactDates ? "*,Auto,*" : "166,Auto,166");
+        foreach (var field in new[] { firstDate, lastDate })
+        {
+            field.Padding = compactDates ? new Thickness(5, 5) : new Thickness(8, 5);
+            field.Width = compactDates ? double.NaN : 166;
+            var dateBody = (Grid)field.Child!; dateBody.ColumnSpacing = compactDates ? 4 : 7;
+        }
+        start.Width = end.Width = compactDates ? double.NaN : 122;
         filters.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : wrapped ? "Auto,*" : "Auto,Auto,*");
         filters.RowDefinitions = new RowDefinitions(stacked ? "Auto,Auto,Auto" : wrapped ? "Auto,Auto" : "Auto");
         Grid.SetColumn(filters.Children[1], stacked ? 0 : 1); Grid.SetRow(filters.Children[1], stacked ? 1 : 0);
         Grid.SetColumn(summary, wrapped ? 0 : 2); Grid.SetRow(summary, stacked ? 2 : wrapped ? 1 : 0); Grid.SetColumnSpan(summary, wrapped && !stacked ? 2 : 1); summary.HorizontalAlignment = wrapped ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         syncing = true; start.DisplayDateEnd = end.DisplayDateEnd = Session.Today; start.SelectedDate = Session.StartDate; end.SelectedDate = Session.EndDate; syncing = false;
         summary.Text = $"{Session.StartDate:yyyy.MM.dd} — {Session.EndDate:yyyy.MM.dd} · {Session.RangeDays} 天";
-        error.Text = Session.FilterError ?? ""; ((Control)error.Parent!).IsVisible = Session.FilterError is not null;
+        error.Text = Session.FilterError ?? ""; ((Border)error.Parent!).Padding = new Thickness(inset, 8); ((Control)error.Parent!).IsVisible = Session.FilterError is not null;
         updated.Text = Session.Data is null ? "" : $"更新于 {Session.Data.Range.GeneratedAt:MM-dd HH:mm}"; updated.IsVisible = width > 720;
         refresh.IsEnabled = !Session.IsLoading; progress.IsVisible = Session.IsLoading && Session.Data is not null;
         foreach (var (key, button) in presets)
         {
             var selected = key == Session.Preset; button.Background = selected ? Brushes.White : Brushes.Transparent; button.Foreground = Brush(selected ? "#2864FF" : "#71736E"); button.FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal;
+            if (button.Parent is Border surface) surface.BoxShadow = selected ? new(new BoxShadow { Blur = 8, OffsetY = 2, Color = Color.Parse("#1A222A35") }) : default;
         }
         foreach (var (key, button) in tabs)
         { var selected = key == Session.Tab; button.Foreground = Brush(selected ? "#2864FF" : "#777973"); button.BorderBrush = selected ? Brush("#2864FF") : Brushes.Transparent; button.FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal; }
@@ -130,14 +165,18 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
         {
             if (Session.IsLoading)
             {
-                var skeletons = Columns(width <= 980 ? 2 : 4, 12);
+                var skeletonColumns = width <= 470 ? 1 : width <= 980 ? 2 : 4;
+                var skeletons = Columns(skeletonColumns, 12);
                 for (var i = 0; i < 8; i++)
                 {
                     var bars = new StackPanel { Spacing = 16, Margin = new Thickness(18) };
                     foreach (var (w, h) in new[] { (70, 9), (110, 25), (85, 8) }) bars.Children.Add(new Border { Width = w, Height = h, Background = Brush("#E5E3DD"), CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Left });
-                    Add(skeletons, Card(bars, 0, 14), i, width <= 980 ? 2 : 4);
+                    var card = Card(bars, 0, 14); card.MinHeight = 132; Add(skeletons, card, i, skeletonColumns);
                 }
-                content.Children.Add(skeletons); content.Children.Add(Text("正在汇总运营数据…", 12, "#969892"));
+                content.Children.Add(skeletons);
+                var loading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 38) };
+                loading.Children.Add(new global::Avalonia.Controls.Shapes.Path { Width = 34, Height = 34, Data = Geometry.Parse("M 17,1.5 A 15.5,15.5 0 1 1 1.5,17"), Stroke = Brush("#2864FF"), StrokeThickness = 3, StrokeLineCap = PenLineCap.Round, RenderTransform = new RotateTransform(), Classes = { "diagnostic-spinner" } });
+                var copy = Text("正在汇总运营数据…", 12, "#969892"); copy.VerticalAlignment = VerticalAlignment.Center; loading.Children.Add(copy); content.Children.Add(loading);
             }
             else
             {
@@ -214,12 +253,15 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
     {
         var commerce = values.Length == 3; var columns = Bounds.Width <= 470 ? 1 : Bounds.Width <= 720 ? commerce ? 1 : 2 : values.Length;
         var grid = Columns(columns, 0);
+        if (!commerce && Bounds.Width <= 720) grid.RowSpacing = 18;
+        if (commerce && columns == 3) grid.ColumnDefinitions[0].Width = new GridLength(1.5, GridUnitType.Star);
         for (var i = 0; i < values.Length; i++)
         {
             var text = values[i]; var body = new StackPanel { Spacing = commerce ? 5 : 4, Margin = commerce ? new Thickness(28, 23) : new Thickness(24, 4) };
             body.Children.Add(Text(text.Label, commerce ? 11 : 12, commerce ? "#9EFFFFFF" : "#777973"));
             body.Children.Add(Text(text.Value, commerce ? 30 : 28, commerce ? "#FFFFFF" : "#222A35", mono: true)); body.Children.Add(Text(text.Note, commerce ? 10 : 11, commerce ? "#73FFFFFF" : "#9B9C96"));
-            var border = new Border { Child = body, BorderBrush = Brush(commerce ? "#1FFFFFFF" : "#21222A35"), BorderThickness = new Thickness(i % columns == 0 ? 0 : 1, i >= columns ? 1 : 0, 0, 0) };
+            var leftBorder = commerce ? i % columns != 0 : i > 0 && (Bounds.Width > 720 || i % 2 != 0);
+            var border = new Border { Child = body, BorderBrush = Brush(commerce ? "#1FFFFFFF" : "#21222A35"), BorderThickness = new Thickness(leftBorder ? 1 : 0, commerce && i >= columns ? 1 : 0, 0, 0) };
             if (commerce && i == 0) border.Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 1, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative), GradientStops = new GradientStops { new(Color.Parse("#61CB5D78"), 0), new(Colors.Transparent, 1) } };
             Add(grid, border, i, columns);
         }
@@ -270,14 +312,14 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
     private static CalendarDatePicker Date(string label)
     {
         var date = new CalendarDatePicker { SelectedDateFormat = CalendarDatePickerFormat.Custom, CustomDateFormatString = "yyyy-MM-dd", Height = 24, MinHeight = 0, Width = 122, FontSize = 10, FontFamily = DashboardPlot.Mono,
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };
         date.TemplateApplied += (_, args) =>
         {
             if (args.NameScope.Find<Button>("PART_Button") is { } button)
             {
                 button.Content = new PhosphorIcon("calendar-blank") { Width = 14, Height = 14 };
                 button.Classes.Add("color-action"); button.Background = Brushes.Transparent; button.BorderThickness = new Thickness(0);
-                button.Width = 22; button.Height = 24; button.MinWidth = button.MinHeight = 0; button.Padding = new Thickness(0);
+                button.Width = 22; button.Height = 24; button.MinWidth = button.MinHeight = 0; button.Padding = button.Margin = new Thickness(0);
                 button.HorizontalContentAlignment = HorizontalAlignment.Center; button.VerticalContentAlignment = VerticalAlignment.Center;
                 AutomationProperties.SetName(button, "选择" + label);
             }
@@ -289,8 +331,12 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
         };
         AutomationProperties.SetName(date, label); return date;
     }
-    private static Border DateField(string label, CalendarDatePicker date) => new() { Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = label, FontSize = 9, Foreground = Brush("#999A94"), VerticalAlignment = VerticalAlignment.Center }, date } },
-        Background = Brush("#BDFFFFFF"), BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 5) };
+    private static Border DateField(string label, CalendarDatePicker date)
+    {
+        var body = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 7, VerticalAlignment = VerticalAlignment.Center };
+        body.Children.Add(new TextBlock { Text = label, FontSize = 9, Foreground = Brush("#999A94"), VerticalAlignment = VerticalAlignment.Center }); Grid.SetColumn(date, 1); body.Children.Add(date);
+        return new Border { Child = body, Background = Brush("#BDFFFFFF"), BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 5) };
+    }
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
     public async ValueTask DisposeAsync() { if (disposed) return; disposed = true; Session.Changed -= QueueRender; content.Children.Clear(); await Session.DisposeAsync(); }
 }

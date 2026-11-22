@@ -85,7 +85,12 @@ public sealed class DashboardPlot : Control
     {
         Type = type; Labels = labels; Series = series; this.suffix = suffix; this.currency = currency; Focusable = true;
         AutomationProperties.SetName(this, name);
-        PointerPressed += (_, _) => Focus();
+        PointerPressed += (_, args) =>
+        {
+            // Focus can scroll a partly visible plot into view; resolve the original tap before that movement.
+            var point = args.GetPosition(this); var index = hits.FindIndex(hit => hit.Contains(point));
+            Focus(NavigationMethod.Pointer); Select(index, true);
+        };
         PointerMoved += (_, args) => Select(hits.FindIndex(hit => hit.Contains(args.GetPosition(this))), true);
         PointerExited += (_, _) => HideTip(); LostFocus += (_, _) => HideTip();
         KeyDown += (_, args) =>

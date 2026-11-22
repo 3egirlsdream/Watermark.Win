@@ -282,7 +282,13 @@ public sealed partial class MobileProfileAccountTests
         public async Task<WMUpdateState> CheckAsync(CancellationToken token=default){Checks++;CheckToken=token;State=Check is null?State with{HasChecked=true}:await Check(token);Changed?.Invoke();return State;}public Task<WMResourceResult> StartUpdateAsync(CancellationToken token=default){Starts++;return Task.FromResult(new WMResourceResult(true,"已开始"));}public void Notify()=>Changed?.Invoke();
     }
     private sealed class External:IWMExternalActionService{public List<string> Opened=[],Copied=[];public Task OpenUrlAsync(string url){Opened.Add(url);return Task.CompletedTask;}public Task CopyTextAsync(string text){Copied.Add(text);return Task.CompletedTask;}}
-    private sealed class Admin:IWMAdminDashboardService{public bool Authorized;public bool IsAuthorized=>Authorized;public string? LastError=>null;public Task<Watermark.Shared.Models.DashboardOverview?> LoadAsync(DateTime start,DateTime end,bool forceRefresh=false,CancellationToken token=default)=>Task.FromResult<Watermark.Shared.Models.DashboardOverview?>(null);}
+    private sealed class Admin:IWMAdminDashboardService
+    {
+        public bool Authorized;public bool IsAuthorized=>Authorized;public string? LastError{get;set;}
+        public List<(DateTime Start,DateTime End,bool Force,CancellationToken Token)> Calls=[];
+        public Func<CancellationToken,Task<Watermark.Shared.Models.DashboardOverview?>> Load=_=>Task.FromResult<Watermark.Shared.Models.DashboardOverview?>(NativeAdminDashboardTests.Data());
+        public Task<Watermark.Shared.Models.DashboardOverview?> LoadAsync(DateTime start,DateTime end,bool forceRefresh=false,CancellationToken token=default){Calls.Add((start,end,forceRefresh,token));return Load(token);}
+    }
     private sealed class Capabilities:IWMHostCapabilities{public bool IsMacAppStore{get;set;}}
     private sealed class Membership:IWMMembershipService
     {
@@ -304,6 +310,6 @@ public sealed partial class MobileProfileAccountTests
         {
             var f=new Fixture();var back=new WMSystemBackDispatcher();f.Shell=new(section=>section==MobileSection.Profile?f.Profile=new(f.Accounts,f.Settings,f.Admin,f.Maintenance,f.Shell,destination=>{f.Routes.Add(destination);return new Destination();},f.Members,f.Capabilities,new(f.DiagnosticCapabilities,f.DiagnosticTraces,f.DiagnosticReports),f.Resources,f.Haptic,back,avatarLoader):new Border(),back);f.Maintenance=new(f.Cache,f.Updates,f.External,f.Shell,android);f.Window=new(){Content=f.Shell,Width=width,Height=height};f.Window.Show();Assert.True(await f.Shell.NavigateAsync(MobileSection.Profile));await f.Profile.PendingLoad;f.Window.UpdateLayout();return f;
         }
-        public async ValueTask DisposeAsync(){var current=Shell.CurrentPage;Window.Close();Shell.Dispose();Maintenance.Dispose();await Maintenance.PendingDisposal;await Profile.PendingDisposal;if(current is MobileAccountPage account)await account.PendingDisposal;if(current is MobileSettingsPage settings)await settings.PendingDisposal;if(current is MobileMembershipPage member)await member.PendingDisposal;if(current is MobileDiagnosticsPage diagnostics)await diagnostics.PendingDisposal;if(current is MobileResourcesPage resources)await resources.PendingDisposal;}
+        public async ValueTask DisposeAsync(){var current=Shell.CurrentPage;Window.Close();Shell.Dispose();Maintenance.Dispose();await Maintenance.PendingDisposal;await Profile.PendingDisposal;if(current is MobileAccountPage account)await account.PendingDisposal;if(current is MobileSettingsPage settings)await settings.PendingDisposal;if(current is MobileMembershipPage member)await member.PendingDisposal;if(current is MobileDiagnosticsPage diagnostics)await diagnostics.PendingDisposal;if(current is MobileResourcesPage resources)await resources.PendingDisposal;if(current is MobileAdminDashboardPage admin)await admin.PendingDisposal;}
     }
 }
