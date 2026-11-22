@@ -844,81 +844,11 @@
             ? name
             : key ?? "照片信息";
 
-    private List<ExifFieldOption> BuildFields()
-    {
-        var common = commonKeys.ToHashSet(StringComparer.Ordinal);
-        return ExifHelper.DefaultMeta
-            .Where(pair => pair.Key != "CustomCard")
-            .Select(pair => new ExifFieldOption(
-                pair.Key,
-                FieldName(pair.Key),
-                pair.Value ?? string.Empty,
-                CategoryFor(pair.Key),
-                common.Contains(pair.Key)))
-            .ToList();
-    }
+    private List<ExifFieldOption> BuildFields() => WMTextContentFields.Build()
+        .Select(field => new ExifFieldOption(field.Key, field.Name, field.Value,
+            (ExifFieldCategory)field.Category, field.IsCommon)).ToList();
 
-    private static ExifFieldCategory CategoryFor(string key)
-    {
-        if (key.Contains("GPS", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Longitude", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Latitude", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Altitude", StringComparison.OrdinalIgnoreCase))
-            return ExifFieldCategory.Location;
-
-        if (key.Contains("Date", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Time", StringComparison.OrdinalIgnoreCase))
-            return ExifFieldCategory.Date;
-
-        if (key.Contains("Exposure", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Aperture", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("FNumber", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("ISO", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Metering", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("WhiteBalance", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Flash", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Brightness", StringComparison.OrdinalIgnoreCase))
-            return ExifFieldCategory.Exposure;
-
-        if (key.Contains("Make", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Model", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Lens", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Focal", StringComparison.OrdinalIgnoreCase)
-            || key.Contains("Serial", StringComparison.OrdinalIgnoreCase))
-            return ExifFieldCategory.Camera;
-
-        return ExifFieldCategory.Other;
-    }
-
-    private static WMExifConfigInfo CloneEntry(WMExifConfigInfo source) => new()
-    {
-        Prefix = source.Prefix ?? string.Empty,
-        PrefixStyle = CloneStyle(source.PrefixStyle),
-        Suffix = source.Suffix ?? string.Empty,
-        SuffixStyle = CloneStyle(source.SuffixStyle),
-        Value = source.Value ?? string.Empty,
-        ValueStyle = CloneStyle(source.ValueStyle),
-        Key = source.Key ?? string.Empty,
-        ToLower = source.ToLower,
-        ToUpper = source.ToUpper,
-        GanZhi = source.GanZhi,
-        LocationType = source.LocationType,
-        DateTimeFormat = source.DateTimeFormat ?? "yyyy-MM-dd HH:mm:ss",
-        RemoveString = source.RemoveString ?? string.Empty,
-        SeparatorAfter = source.SeparatorAfter,
-        EmptyValueFallback = source.EmptyValueFallback ?? string.Empty
-    };
-
-    private static WMFontStyle CloneStyle(WMFontStyle source) => new()
-    {
-        Enabled = source.Enabled,
-        FontSize = source.FontSize,
-        IsBold = source.IsBold,
-        IsItalic = source.IsItalic,
-        FontColor = source.FontColor,
-        FontFamily = source.FontFamily
-    };
-
+    private static WMExifConfigInfo CloneEntry(WMExifConfigInfo source) => WMTextContentFields.CloneEntry(source);
     private enum ExifFieldCategory
     {
         Common,

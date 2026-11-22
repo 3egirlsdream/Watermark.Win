@@ -31,6 +31,7 @@ public sealed class MainWindow : Window
     private bool closeApproved;
     private bool ownerCloseApproved;
     private bool saving;
+    private bool editingContent;
     private readonly TaskCompletionSource closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly string? defaultTemplatesRoot;
     private readonly Func<WMCanvas, Task>? applyInstance;
@@ -48,8 +49,8 @@ public sealed class MainWindow : Window
         var root = new Grid { RowDefinitions = new RowDefinitions("48,*,30") };
         toolbar = new DesignerToolbar(applyInstance is not null);
         toolbar.ExitRequested += Close;
-        toolbar.UndoRequested += () => { if (!saving && !layers.IsBusy) editor.Undo(); };
-        toolbar.RedoRequested += () => { if (!saving && !layers.IsBusy) editor.Redo(); };
+        toolbar.UndoRequested += () => { if (!saving && !editingContent && !layers.IsBusy) editor.Undo(); };
+        toolbar.RedoRequested += () => { if (!saving && !editingContent && !layers.IsBusy) editor.Redo(); };
         toolbar.FitRequested += canvas.Fit;
         toolbar.ZoomRequested += canvas.SetZoom;
         toolbar.SaveRequested += async () => await RunCommandAsync(SaveAsync);
@@ -87,6 +88,7 @@ public sealed class MainWindow : Window
         inspector.ReportError = message => ShowToast(message, true);
         inspector.DeleteRequested = layers.DeleteAsync;
         inspector.DuplicateRequested = layers.Duplicate;
+        inspector.EditTextContentRequested = EditTextContentAsync;
         inspector.GetFrame = () => canvas.CurrentFrame;
         inspector.PickResourceAsync = async kind =>
         {
@@ -105,7 +107,7 @@ public sealed class MainWindow : Window
         {
             if (closeApproved) return;
             e.Cancel = true;
-            if (closing || saving || layers.IsBusy) return;
+            if (closing || saving || editingContent || layers.IsBusy) return;
             closing = true;
             try
             {
@@ -130,7 +132,7 @@ public sealed class MainWindow : Window
     public async Task<bool> RequestCloseAsync()
     {
         if (closeApproved) return true;
-        if (closing || saving || layers.IsBusy || !await ConfirmDiscardAsync()) return false;
+        if (closing || saving || editingContent || layers.IsBusy || !await ConfirmDiscardAsync()) return false;
         ownerCloseApproved = true; Close(); await closedCompletion.Task; return true;
     }
 
@@ -149,10 +151,10 @@ public sealed class MainWindow : Window
     private void RefreshToolbar()
     {
         if (editor is null) return;
-        editorWorkspace.IsEnabled = !saving && !layers.IsBusy;
+        editorWorkspace.IsEnabled = !saving && !editingContent && !layers.IsBusy;
         toolbar.Present(editor.Draft.Name, editor.IsDirty,
-            editor.CanUndo && !editor.IsTransactionActive && !saving && !layers.IsBusy,
-            editor.CanRedo && !editor.IsTransactionActive && !saving && !layers.IsBusy, canvas.Zoom, saving);
+            editor.CanUndo && !editor.IsTransactionActive && !saving && !editingContent && !layers.IsBusy,
+            editor.CanRedo && !editor.IsTransactionActive && !saving && !editingContent && !layers.IsBusy, canvas.Zoom, saving);
     }
 
     private static WMCanvas NewCanvas() => new()
@@ -234,9 +236,34 @@ public sealed class MainWindow : Window
         await Task.CompletedTask;
     }
 
+    private async Task EditTextContentAsync(string id)
+    {
+        if (saving || editingContent || layers.IsBusy || editor.IsTransactionActive
+            || WMControlTree.Find(editor.Draft, id) is not WMText { IsLocked: false } text) return;
+        var origin = editor; var draft = origin.Draft;
+        editingContent = true; RefreshToolbar();
+        try
+        {
+            var sources = WMControlTree.Flatten(draft)
+                .Where(node => WMPosterAssetSlots.Find(draft, node)?.Purpose == WMPosterAssetPurpose.Photo)
+                .ToDictionary(node => node.ID, node => string.IsNullOrWhiteSpace(node.Name) ? "照片" : node.Name);
+            if (draft.HasPrimaryImage) sources[draft.ID] = draft.Name;
+            using var content = new TextContentEditor(text, sources);
+            var dialog = new Window { Title = "编辑文字内容", Width = 980, Height = 760, MinWidth = 360, MinHeight = 480,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, SystemDecorations = SystemDecorations.None,
+                Content = content, ShowInTaskbar = false };
+            content.Completed += () => dialog.Close(true); content.Cancelled += () => dialog.Close(false);
+            if (!await dialog.ShowDialog<bool>(this) || !ReferenceEquals(editor, origin) || !ReferenceEquals(origin.Draft, draft)
+                || WMControlTree.Find(draft, id) is not WMText { IsLocked: false } current) return;
+            origin.Mutate("配置拍摄信息", () => { current.Exifs = content.CopyEntries(); current.BindedContainerId = content.BoundContainerId; },
+                WMTemplateChangeKind.Resource | WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint, [id]);
+        }
+        finally { editingContent = false; RefreshToolbar(); }
+    }
+
     private async Task NewAsync()
     {
-        if (saving || layers.IsBusy) return;
+        if (saving || editingContent || layers.IsBusy) return;
         if (!await ConfirmDiscardAsync()) return;
         await renderTask;
         await renderer.DisposeAsync();
@@ -246,7 +273,7 @@ public sealed class MainWindow : Window
 
     private async Task OpenAsync()
     {
-        if (saving || layers.IsBusy) return;
+        if (saving || editingContent || layers.IsBusy) return;
         if (!await ConfirmDiscardAsync()) return;
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
@@ -262,7 +289,7 @@ public sealed class MainWindow : Window
 
     private async Task SaveAsync()
     {
-        if (saving || layers.IsBusy) return;
+        if (saving || editingContent || layers.IsBusy) return;
         saving = true; RefreshToolbar();
         try { await SaveCoreAsync(); }
         finally { saving = false; RefreshToolbar(); }
@@ -330,7 +357,7 @@ public sealed class MainWindow : Window
 
     private async void HandleShortcut(object? sender, KeyEventArgs e)
     {
-        if (saving || layers.IsBusy) { e.Handled = true; return; }
+        if (saving || editingContent || layers.IsBusy) { e.Handled = true; return; }
         if (e.Source is TextBox or NumericUpDown) return;
         try
         {

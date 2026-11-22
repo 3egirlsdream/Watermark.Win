@@ -1,0 +1,128 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Watermark.Shared.Models;
+
+namespace Watermark.Avalonia.Controls;
+
+public sealed partial class TextContentEditor
+{
+    private void RenderSettings()
+    {
+        settings.Children.Clear(); if (selected is not { } entry) return;
+        var panel = new StackPanel { Spacing = 12 };
+        var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        heading.Children.Add(Heading(IsBreak(entry) ? "换行" : IsLiteral(entry) ? "自定义文字" : WMTextContentFields.Name(entry.Key), IsLiteral(entry) ? "自定义文字" : "照片信息"));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var up = Command("上移片段", "arrow-up", () => Move(-1)); up.IsEnabled = entries.IndexOf(entry) > 0;
+        var down = Command("下移片段", "arrow-down", () => Move(1)); down.IsEnabled = entries.IndexOf(entry) < entries.Count - 1;
+        var remove = Command("删除片段", "trash", Remove); remove.Foreground = Brush("#B34434");
+        foreach (var button in new[] { up, down, remove }) { button.Width = 28; ((StackPanel)button.Content!).Children.RemoveAt(1); actions.Children.Add(button); }
+        Grid.SetColumn(actions, 1); heading.Children.Add(actions); panel.Children.Add(heading);
+        if (IsBreak(entry)) panel.Children.Add(Caption("后面的内容会从新的一行开始。", 11, "#7B8798"));
+        else
+        {
+            var values = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10, RowSpacing = 12 };
+            var items = new List<Control>();
+            if (IsLiteral(entry)) items.Add(TextField("文字", entry.Prefix, value => entry.Prefix = value));
+            else
+            {
+                var sample = WMTextContentFields.CloneEntry(entry); sample.Prefix = sample.Suffix = "";
+                items.Add(TextField("示例值", WMTextContentPreview.ResolveEntry(sample), _ => { }, true));
+                items.Add(TextField("前缀", entry.Prefix, value => entry.Prefix = value));
+                items.Add(TextField("后缀", entry.Suffix, value => entry.Suffix = value));
+            }
+            items.Add(Choice("片段后", entry.SeparatorAfter ?? " ", new[] { (" ", "自动空格"), ("", "紧密连接"), ("\n", "换行"), (" · ", "间隔点") }, value => { entry.SeparatorAfter = value; RebuildComposer(); }));
+            if (!IsLiteral(entry))
+            {
+                items.Add(Choice("无数据时", string.IsNullOrWhiteSpace(entry.EmptyValueFallback) ? "hide" : "fallback",
+                    new[] { ("hide", "隐藏整个片段"), ("fallback", "显示替代文字") }, value => { entry.EmptyValueFallback = value == "hide" ? "" : "—"; RenderSettings(); }));
+                if (!string.IsNullOrWhiteSpace(entry.EmptyValueFallback)) items.Add(TextField("替代文字", entry.EmptyValueFallback, value => entry.EmptyValueFallback = value));
+                var raw = ExifHelper.DefaultMeta.GetValueOrDefault(entry.Key) ?? entry.Value ?? "";
+                if (DateTime.TryParse(raw, out _) || entry.Key.Contains("Date", StringComparison.OrdinalIgnoreCase))
+                {
+                    items.Add(Choice("日期格式", entry.DateTimeFormat, new[] { ("yyyy.MM.dd", "2026.07.25"), ("yyyy-MM-dd", "2026-07-25"), ("yyyy年MM月dd日", "2026年07月25日"),
+                        ("yyyy.MM.dd HH:mm", "2026.07.25 20:30"), ("yyyy-MM-dd HH:mm:ss", "保留完整时间") }, value => entry.DateTimeFormat = value));
+                    items.Add(Switch("干支日期", entry.GanZhi, value => entry.GanZhi = value));
+                }
+                var location = raw.Split(',');
+                if (location.Length == 2 && decimal.TryParse(location[0], out _) && decimal.TryParse(location[1], out _))
+                    items.Add(Choice("位置显示", entry.LocationType, new[] { (-1, "原始经纬度"), (0, "完整地址"), (1, "国家、省、市、区"), (2, "国家"), (3, "省份"), (4, "城市"), (5, "区县"), (6, "省份 · 城市") }, value => entry.LocationType = value));
+                items.Add(Choice("大小写", entry.ToUpper ? "upper" : entry.ToLower ? "lower" : "original", new[] { ("original", "保持原样"), ("upper", "全部大写"), ("lower", "全部小写") },
+                    value => { entry.ToUpper = value == "upper"; entry.ToLower = value == "lower"; }));
+                items.Add(TextField("清理字符", entry.RemoveString, value => entry.RemoveString = value));
+            }
+            for (var index = 0; index < items.Count; index++)
+            {
+                if (index % 2 == 0) values.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                Grid.SetRow(items[index], index / 2); Grid.SetColumn(items[index], index % 2); values.Children.Add(items[index]);
+            }
+            panel.Children.Add(values);
+            if (!IsLiteral(entry))
+            {
+                panel.Children.Add(Command("片段样式覆盖", "text-aa", () => { showStyles = !showStyles; RenderSettings(); }));
+                if (showStyles)
+                {
+                    BuildStyle(panel, "字段值", entry.ValueStyle); BuildStyle(panel, "前缀", entry.PrefixStyle); BuildStyle(panel, "后缀", entry.SuffixStyle);
+                }
+            }
+        }
+        settings.Children.Add(Card(panel, 16));
+    }
+
+    private void Changed()
+    {
+        if (disposed) return;
+        try { RefreshTokens(); UpdatePreview(); }
+        catch (Exception ex) { toast.Show(ex.Message, true); }
+    }
+    private Control TextField(string label, string? value, Action<string> set, bool readOnly = false)
+    {
+        var row = new StackPanel { Spacing = 5 }; row.Children.Add(Caption(label, 10, "#748197"));
+        var input = new TextBox { Text = value ?? "", MinHeight = 32, FontSize = 12, Padding = new Thickness(8, 0), VerticalContentAlignment = VerticalAlignment.Center, IsReadOnly = readOnly };
+        AutomationProperties.SetName(input, label);
+        if (!readOnly) input.PropertyChanged += (_, change) => { if (change.Property == TextBox.TextProperty) { set(input.Text ?? ""); Changed(); } };
+        row.Children.Add(input); return row;
+    }
+    private sealed record Item<T>(T Value, string Label) { public override string ToString() => Label; }
+    private Control Choice<T>(string label, T value, IEnumerable<(T Value, string Label)> options, Action<T> set)
+    {
+        var items = options.Select(pair => new Item<T>(pair.Value, pair.Label)).ToList();
+        if (!items.Any(item => EqualityComparer<T>.Default.Equals(item.Value, value))) items.Add(new(value, value?.ToString() ?? ""));
+        var row = new StackPanel { Spacing = 5 }; row.Children.Add(Caption(label, 10, "#748197"));
+        var input = new ComboBox { ItemsSource = items, SelectedItem = items.First(item => EqualityComparer<T>.Default.Equals(item.Value, value)),
+            MinHeight = 32, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(input, label);
+        input.SelectionChanged += (_, _) => { if (input.SelectedItem is Item<T> item && !EqualityComparer<T>.Default.Equals(value, item.Value)) { value = item.Value; set(value); Changed(); } };
+        row.Children.Add(input); return row;
+    }
+    private Control Switch(string label, bool value, Action<bool> set)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 30 };
+        row.Children.Add(Caption(label, 11, "#627085")); var input = new ToggleSwitch { IsChecked = value, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(input, label); input.IsCheckedChanged += (_, _) => { set(input.IsChecked == true); Changed(); };
+        Grid.SetColumn(input, 1); row.Children.Add(input); return row;
+    }
+    private void BuildStyle(StackPanel parent, string name, WMFontStyle style)
+    {
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(Switch(name + "样式覆盖", style.Enabled, value => { style.Enabled = value; RenderSettings(); }));
+        if (style.Enabled)
+        {
+            panel.Children.Add(Switch(name + "粗体", style.IsBold, value => style.IsBold = value));
+            panel.Children.Add(Switch(name + "斜体", style.IsItalic, value => style.IsItalic = value));
+            panel.Children.Add(Choice(name + "字体", style.FontFamily ?? "", new[] { ("", "跟随文字组件") }.Concat(fonts.Select(font => (font, font))), value => style.FontFamily = value));
+            var old = style.FontColor;
+            panel.Children.Add(new InspectorColorField(name + "颜色", style.FontColor, value => style.FontColor = value,
+                () => old = style.FontColor, () => { }, () => style.FontColor = old, error => toast.Show(error, true)));
+            var previousSize = style.FontSize;
+            InspectorNumericField? size = null;
+            size = new InspectorNumericField(name + "字号", style.FontSize, 0, 25, .1, value => style.FontSize = value,
+                () => previousSize = style.FontSize, () => { }, () => { style.FontSize = previousSize; size!.SetValue(previousSize); });
+            panel.Children.Add(size);
+        }
+        parent.Children.Add(Card(panel, 12));
+    }
+}

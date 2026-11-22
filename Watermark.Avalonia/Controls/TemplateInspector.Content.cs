@@ -69,6 +69,9 @@ public sealed partial class TemplateInspector
     private void BuildText(WMText text)
     {
         Section("文字");
+        group.Children.Add(new TextBlock { Text = "文字内容", FontSize = 11 });
+        group.Children.Add(new TextBlock { Text = WMTextContentPreview.Resolve(text.Exifs), FontSize = 11, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis });
+        Button("编辑文字内容", "pencil", async () => { if (EditTextContentRequested is not null) await EditTextContentRequested(text.ID); });
         Button("选择字体文件", "text-aa", async () =>
         {
             var path = await PickResourceAsync(InspectorResourceKind.Font);
@@ -93,66 +96,6 @@ public sealed partial class TemplateInspector
             Number("圆角", text.BorderRadius, 0, 60, 1, value => text.BorderRadius = (int)value);
             ColorField("边框颜色", text.BorderColor, value => text.BorderColor = value);
         }
-        BuildExif(text);
-    }
-
-    private void BuildExif(WMText text)
-    {
-        Section("拍摄信息 / 固定文字");
-        Button("添加文字片段", "plus", () =>
-        {
-            Write("添加拍摄信息", () => text.Exifs.Add(new WMExifConfigInfo { Prefix = "文字", Key = "", SeparatorAfter = " " }), WMTemplateChangeKind.Resource | LayoutPaint, true);
-            return Task.CompletedTask;
-        });
-        foreach (var fragment in text.Exifs)
-        {
-            var index = text.Exifs.IndexOf(fragment);
-            group.Children.Add(new TextBlock { Text = $"片段 {index + 1}", FontSize = 11, FontWeight = global::Avalonia.Media.FontWeight.SemiBold });
-            Text("EXIF Key（空为固定文字）", fragment.Key, value => fragment.Key = value, WMTemplateChangeKind.Resource | LayoutPaint);
-            Text("前缀 / 固定文字", fragment.Prefix, value => fragment.Prefix = value, WMTemplateChangeKind.Resource | LayoutPaint);
-            Text("后缀", fragment.Suffix, value => fragment.Suffix = value, WMTemplateChangeKind.Resource | LayoutPaint);
-            Text("缺失时替代文字", fragment.EmptyValueFallback, value => fragment.EmptyValueFallback = value, WMTemplateChangeKind.Resource | LayoutPaint);
-            Options("片段分隔", fragment.SeparatorAfter ?? " ", new[] { (" ", "空格"), ("", "无"), ("\n", "换行"), (" · ", "间隔点") }, value => fragment.SeparatorAfter = value, WMTemplateChangeKind.Resource | LayoutPaint);
-            Text("日期格式", fragment.DateTimeFormat, value => fragment.DateTimeFormat = value, WMTemplateChangeKind.Resource | LayoutPaint);
-            Text("移除文字", fragment.RemoveString, value => fragment.RemoveString = value, WMTemplateChangeKind.Resource | LayoutPaint);
-            Toggle("转换大写", fragment.ToUpper, value => { fragment.ToUpper = value; if (value) fragment.ToLower = false; }, WMTemplateChangeKind.Resource | LayoutPaint);
-            Toggle("转换小写", fragment.ToLower, value => { fragment.ToLower = value; if (value) fragment.ToUpper = false; }, WMTemplateChangeKind.Resource | LayoutPaint);
-            Toggle("干支日期", fragment.GanZhi, value => fragment.GanZhi = value, WMTemplateChangeKind.Resource | LayoutPaint);
-            Options("坐标显示", fragment.LocationType, new[] { (-1, "原始坐标"), (0, "地址"), (1, "名称"), (2, "国家"), (3, "省份"), (4, "城市"), (5, "区县"), (6, "省份及城市") }, value => fragment.LocationType = value, WMTemplateChangeKind.Resource | LayoutPaint);
-            BuildFragmentStyle("前缀样式", fragment.PrefixStyle);
-            BuildFragmentStyle("内容样式", fragment.ValueStyle);
-            BuildFragmentStyle("后缀样式", fragment.SuffixStyle);
-            if (index > 0) Button("片段上移", "arrow-up", () =>
-            {
-                Write("调整片段顺序", () => { text.Exifs.RemoveAt(index); text.Exifs.Insert(index - 1, fragment); }, WMTemplateChangeKind.Resource | LayoutPaint, true);
-                return Task.CompletedTask;
-            });
-            if (index < text.Exifs.Count - 1) Button("片段下移", "arrow-down", () =>
-            {
-                Write("调整片段顺序", () => { text.Exifs.RemoveAt(index); text.Exifs.Insert(index + 1, fragment); }, WMTemplateChangeKind.Resource | LayoutPaint, true);
-                return Task.CompletedTask;
-            });
-            Button("移除片段", "minus", () =>
-            {
-                Write("移除拍摄信息", () => text.Exifs.Remove(fragment), WMTemplateChangeKind.Resource | LayoutPaint, true);
-                return Task.CompletedTask;
-            });
-        }
-    }
-
-    private void BuildFragmentStyle(string name, WMFontStyle style)
-    {
-        Toggle(name, style.Enabled, value => style.Enabled = value, WMTemplateChangeKind.Resource | LayoutPaint);
-        if (!style.Enabled) return;
-        Number(name + "字号", style.FontSize, 0, 25, .1, value => style.FontSize = value);
-        Text(name + "字体", style.FontFamily, value => style.FontFamily = value, WMTemplateChangeKind.Resource | LayoutPaint);
-        Text(name + "颜色", style.FontColor, value =>
-        {
-            if (value.Length > 0 && !WMTemplateColor.TryParse(value, out _)) throw new ArgumentException("颜色格式无效。");
-            style.FontColor = value;
-        });
-        Toggle(name + "粗体", style.IsBold, value => style.IsBold = value);
-        Toggle(name + "斜体", style.IsItalic, value => style.IsItalic = value);
     }
 
     private void Resource(string label, string? path, Action<string> set, Action clear)

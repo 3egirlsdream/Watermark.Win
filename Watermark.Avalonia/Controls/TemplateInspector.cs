@@ -28,6 +28,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     public Func<WMDesignSceneFrame?> GetFrame { get; set; } = () => null;
     public Func<string, Task>? DeleteRequested { get; set; }
     public Action<string>? DuplicateRequested { get; set; }
+    public Func<string, Task>? EditTextContentRequested { get; set; }
     private IWMControl? Selected => editor.SelectedControlId is { } id ? WMControlTree.Find(editor.Draft, id) : null;
     private const WMTemplateChangeKind LayoutPaint = WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint;
 
@@ -217,6 +218,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         content.Children.Add(new PhosphorIcon(icon)); content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
         var button = new Button { Content = content, FontSize = 11, Classes = { "tool" } };
+        global::Avalonia.Automation.AutomationProperties.SetName(button, label);
         button.Click += async (_, _) => { try { await action(); } catch (Exception ex) { ReportError(ex.Message); } };
         group.Children.Add(button);
     }
