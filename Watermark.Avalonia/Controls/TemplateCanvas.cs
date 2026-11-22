@@ -25,7 +25,12 @@ public sealed class TemplateCanvas : Control, IDisposable
     private Matrix view;
     private double zoom = 1;
     private Vector pan;
-    private bool panning;
+    private bool panning, applyingGesture, disposed;
+    private IPointer? activePointer;
+    private WMTemplateEditorState? gestureEditor;
+    private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
+    private ViewportGesture? pinch;
+    public bool IsInteracting => activePointer is not null || touches.Count > 0;
     private double gestureFontSize;
     private double gestureTextInset;
     private long controlRevision = -1;
@@ -40,11 +45,21 @@ public sealed class TemplateCanvas : Control, IDisposable
     public WMTemplateEditorState? Editor
     {
         get => editor;
-        set { editor = value; controlRevision = -1; InvalidateVisual(); }
+        set
+        {
+            if (ReferenceEquals(editor, value) || disposed && value is not null) return;
+            CancelGesture();
+            if (editor is not null) editor.DetailedChanged -= EditorChanged;
+            editor = value;
+            if (editor is not null) editor.DetailedChanged += EditorChanged;
+            controlRevision = -1; InvalidateVisual();
+        }
     }
 
     public void Present(WMNativeDesignFrame result)
     {
+        if (disposed) return;
+        if (frame is not null && (frame.CanvasWidth != result.Frame.CanvasWidth || frame.CanvasHeight != result.Frame.CanvasHeight)) CancelGesture();
         var surface = result.Surface;
         var next = new Bitmap(surface.ColorType == SkiaSharp.SKColorType.Bgra8888
                 ? PixelFormat.Bgra8888 : PixelFormat.Rgba8888,
@@ -61,6 +76,8 @@ public sealed class TemplateCanvas : Control, IDisposable
     /// <summary>Borrow the workspace's one decoded preview and its matching canonical layout.</summary>
     public void PresentPreview(Bitmap preview, WMTemplateLayoutSnapshot layout, long version)
     {
+        if (disposed) return;
+        if (frame is not null && (frame.CanvasWidth != layout.CanvasWidth || frame.CanvasHeight != layout.CanvasHeight)) CancelGesture();
         if (!ownsBitmap && ReferenceEquals(bitmap, preview) && ReferenceEquals(previewLayout, layout) && frame?.Revision == version) return;
         if (ownsBitmap) bitmap?.Dispose();
         bitmap = preview; ownsBitmap = false;
@@ -88,21 +105,48 @@ public sealed class TemplateCanvas : Control, IDisposable
 
     public void SetZoom(double value)
     {
-        if (!double.IsFinite(value)) return;
+        if (disposed || !double.IsFinite(value)) return;
         var next = Math.Clamp(value, MinimumZoom, MaximumZoom);
         if (next.Equals(zoom)) return;
-        zoom = next; InvalidateVisual(); ZoomChanged?.Invoke(zoom);
+        CancelGesture(); SetZoomCore(next);
     }
 
-    public void Fit() { pan = default; SetZoom(1); InvalidateVisual(); }
+    private void SetZoomCore(double value)
+    {
+        if (zoom.Equals(value)) return;
+        zoom = value; InvalidateVisual(); ZoomChanged?.Invoke(zoom);
+    }
+
+    public void Fit() { if (disposed) return; CancelGesture(); pan = default; SetZoomCore(1); InvalidateVisual(); }
 
     public WMDesignSceneFrame? CurrentFrame => frame;
+    public Matrix ViewTransform => ViewMatrix();
 
     public void CancelGesture()
     {
-        gestureBounds = null;
-        panning = false;
-        if (Editor?.IsTransactionActive == true) Editor.CancelTransaction();
+        var pointers = touches.Values.Select(item => item.Pointer).Append(activePointer).OfType<IPointer>().Distinct().ToArray();
+        touches.Clear(); activePointer = null; pinch = null; panning = false;
+        FinishLayerGesture(false);
+        foreach (var pointer in pointers)
+            if (ReferenceEquals(pointer.Captured, this)) pointer.Capture(null);
+        InvalidateVisual();
+    }
+
+    private void FinishLayerGesture(bool commit)
+    {
+        var owner = gestureEditor;
+        gestureEditor = null; gestureBounds = null; handle = null;
+        if (owner?.IsTransactionActive == true)
+        {
+            if (commit) owner.CommitTransaction(); else owner.CancelTransaction();
+        }
+    }
+
+    private void EditorChanged(WMTemplateChangeSet change)
+    {
+        if (!applyingGesture && gestureEditor is not null
+            && (change.IsSelectionOnly || change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)) CancelGesture();
+        InvalidateVisual();
     }
 
     private Matrix ViewMatrix()
@@ -190,18 +234,49 @@ public sealed class TemplateCanvas : Control, IDisposable
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (frame is null || Editor is null) return;
-        view = ViewMatrix();
-        Focus();
+        if (disposed || !IsEffectivelyEnabled || frame is null || Editor is null) return;
         var point = e.GetPosition(this);
-        origin = point;
-        if (e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed)
+        if (e.Pointer.Type == PointerType.Touch)
         {
-            panning = true;
+            e.PreventGestureRecognition(); e.Handled = true;
+            if (touches.ContainsKey(e.Pointer.Id) || touches.Count >= 2 || activePointer is { Type: not PointerType.Touch }
+                || Editor.IsTransactionActive && gestureEditor is null) return;
+            touches[e.Pointer.Id] = (e.Pointer, point);
             e.Pointer.Capture(this);
-            return;
+            if (touches.Count == 2)
+            {
+                // Match the original mobile designer: a second finger switches to
+                // viewport manipulation and rolls back the unfinished layer drag.
+                var expectedEditor = Editor;
+                FinishLayerGesture(false); activePointer = null; panning = false;
+                if (disposed || !IsEffectivelyEnabled || touches.Count != 2 || !ReferenceEquals(Editor, expectedEditor)) return;
+                var points = touches.Values.Select(item => item.Position).ToArray();
+                pinch = new(zoom, pan, Midpoint(points[0], points[1]),
+                    Math.Max(1, ((Vector)(points[1] - points[0])).Length));
+                return;
+            }
         }
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        else
+        {
+            if (activePointer is not null || touches.Count > 0 || Editor.IsTransactionActive) return;
+            var properties = e.GetCurrentPoint(this).Properties;
+            if (!properties.IsMiddleButtonPressed && !properties.IsLeftButtonPressed) return;
+            if (properties.IsMiddleButtonPressed)
+            {
+                activePointer = e.Pointer; origin = point; panning = true;
+                e.Pointer.Capture(this); e.Handled = true; return;
+            }
+        }
+        Focus();
+        if (disposed || Editor is null || frame is null) return;
+        e.Pointer.Capture(this); StartLayerGesture(e.Pointer, point); e.Handled = true;
+    }
+
+    private void StartLayerGesture(IPointer pointer, Point point)
+    {
+        if (Editor is null || frame is null) return;
+        var expectedEditor = Editor; var expectedFrame = frame;
+        view = ViewMatrix(); origin = point; activePointer = pointer;
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
         handle = null;
         if (selected is not null && IsLayerVisible(selected) && !IsLocked(selected))
@@ -210,34 +285,63 @@ public sealed class TemplateCanvas : Control, IDisposable
                 .Select(candidate => (candidate.Name,
                     Distance: ((Vector)(candidate.Point.Transform(World(selected.Bounds) * view) - point)).Length))
                 .OrderBy(candidate => candidate.Distance).FirstOrDefault();
-            if (nearest.Distance < 9) handle = nearest.Name;
+            if (nearest.Distance < (pointer.Type == PointerType.Touch ? 22 : 9)) handle = nearest.Name;
         }
         var hit = handle is not null ? selected : frame.Layers.Reverse().FirstOrDefault(layer =>
-            IsLayerVisible(layer) && World(layer.Bounds).TryInvert(out var inverse)
-            && new Rect(0, 0, Math.Max(6, layer.Bounds.Width), Math.Max(6, layer.Bounds.Height))
-                .Contains(point.Transform(view.Invert()).Transform(inverse)));
-        Editor.Select(hit?.NodeId);
-        InvalidateVisual();
-        if (hit is null || IsLocked(hit)) return;
+            IsLayerVisible(layer) && Hit(layer.Bounds, point, pointer.Type == PointerType.Touch));
+        Editor.Select(hit?.NodeId); InvalidateVisual();
+        if (disposed || !IsEffectivelyEnabled || !ReferenceEquals(Editor, expectedEditor)
+            || !ReferenceEquals(frame, expectedFrame) || !ReferenceEquals(activePointer, pointer)) { CancelGesture(); return; }
+        if (hit is null) { panning = pointer.Type == PointerType.Touch; return; }
+        if (IsLocked(hit) || Editor.IsTransactionActive) return;
         gestureBounds = hit.Bounds;
         gestureFontSize = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText text ? text.FontSize : 0;
         gestureTextInset = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText { EnableBorder: true } bordered
             ? 2d * (bordered.BorderWidth + bordered.BorderPadding) * frame.CanvasWidth / 1080d : 0;
-        Editor.BeginTransaction(handle is null ? "移动图层" : "调整尺寸",
-            handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]);
-        e.Pointer.Capture(this);
-        e.Handled = true;
+        gestureEditor = Editor; applyingGesture = true;
+        try { Editor.BeginTransaction(handle is null ? "移动图层" : "调整尺寸",
+            handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]); }
+        finally { applyingGesture = false; }
+    }
+
+    private bool Hit(WMDesignBounds bounds, Point point, bool touch)
+    {
+        var matrix = World(bounds) * view;
+        if (!matrix.TryInvert(out var inverse)) return false;
+        if (!touch) return new Rect(0, 0, Math.Max(6, bounds.Width), Math.Max(6, bounds.Height)).Contains(point.Transform(inverse));
+        var width = Math.Max(bounds.Width, 44 / Math.Max(.001, new Vector(matrix.M11, matrix.M12).Length));
+        var height = Math.Max(bounds.Height, 44 / Math.Max(.001, new Vector(matrix.M21, matrix.M22).Length));
+        return new Rect((bounds.Width - width) / 2, (bounds.Height - height) / 2, width, height).Contains(point.Transform(inverse));
+    }
+
+    private static Point Midpoint(Point first, Point second) => new((first.X + second.X) / 2, (first.Y + second.Y) / 2);
+    private void UpdateViewportGesture()
+    {
+        if (pinch is not { } initial || touches.Count != 2) return;
+        var points = touches.Values.Select(item => item.Position).ToArray();
+        var midpoint = Midpoint(points[0], points[1]);
+        var next = Math.Clamp(initial.Zoom * Math.Max(1, ((Vector)(points[1] - points[0])).Length) / initial.Distance, MinimumZoom, MaximumZoom);
+        var factor = next / initial.Zoom; var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        pan = initial.Pan * factor + (Vector)(center - initial.Midpoint) * (factor - 1) + (Vector)(midpoint - initial.Midpoint);
+        SetZoomCore(next); InvalidateVisual();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (disposed || !IsEffectivelyEnabled) return;
         var point = e.GetPosition(this);
+        if (touches.TryGetValue(e.Pointer.Id, out var touch))
+        {
+            touches[e.Pointer.Id] = (touch.Pointer, point);
+            if (pinch is not null) { UpdateViewportGesture(); e.Handled = true; return; }
+        }
+        if (!ReferenceEquals(activePointer, e.Pointer)) return;
         if (panning)
         {
             pan += point - origin;
             origin = point;
-            InvalidateVisual();
+            InvalidateVisual(); e.Handled = true;
             return;
         }
         if (gestureBounds is not { } b || Editor is null) return;
@@ -251,7 +355,8 @@ public sealed class TemplateCanvas : Control, IDisposable
         var interaction = new MacCanvasInteraction(b.ControlId, handle is null ? "drag" : "resize",
             t.OffsetXPercent + delta.X / b.ParentWidth * 100,
             t.OffsetYPercent + delta.Y / b.ParentHeight * 100, t.ScaleX, t.ScaleY, t.Rotation);
-        Editor.Mutate(handle is null ? "移动图层" : "调整尺寸", () =>
+        applyingGesture = true;
+        try { Editor.Mutate(handle is null ? "移动图层" : "调整尺寸", () =>
         {
             if (handle is null)
             {
@@ -289,33 +394,68 @@ public sealed class TemplateCanvas : Control, IDisposable
                     ResizeRatio = ratio
                 });
             }
-        }, handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]);
+        }, handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
+        finally { applyingGesture = false; }
         e.Handled = true;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (gestureBounds is not null) Editor?.CommitTransaction();
-        gestureBounds = null;
-        panning = false;
-        e.Pointer.Capture(null);
         base.OnPointerReleased(e);
+        var removed = touches.Remove(e.Pointer.Id);
+        if (!removed && !ReferenceEquals(activePointer, e.Pointer)) return;
+        if (pinch is not null)
+        {
+            pinch = null;
+            // The surviving finger continues panning the viewport; it must never
+            // start a fresh object drag or jump when the other finger lifts.
+            if (touches.Count == 1)
+            {
+                var remaining = touches.Values.Single();
+                activePointer = remaining.Pointer; origin = remaining.Position; panning = true;
+            }
+        }
+        else if (ReferenceEquals(activePointer, e.Pointer))
+        {
+            activePointer = null; panning = false; FinishLayerGesture(true);
+        }
+        if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
+        e.Handled = true;
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
-        if (gestureBounds is not null) Editor?.CancelTransaction();
-        gestureBounds = null;
-        panning = false;
         base.OnPointerCaptureLost(e);
+        if (ReferenceEquals(activePointer, e.Pointer) || touches.ContainsKey(e.Pointer.Id)) CancelGesture();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    { CancelGesture(); base.OnDetachedFromVisualTree(e); }
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    { CancelGesture(); base.OnSizeChanged(e); }
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled) CancelGesture();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Key == Key.Escape && IsInteracting) { CancelGesture(); e.Handled = true; }
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
-        if (e.Delta.Y == 0) return;
+        if (disposed || !IsEffectivelyEnabled || IsInteracting || e.Delta.Y == 0) return;
         SetZoom(zoom * (e.Delta.Y > 0 ? 1.1 : 1 / 1.1));
         e.Handled = true;
     }
 
-    public void Dispose() { ClearPreview(); controls.Clear(); editor = null; }
+    public void Dispose()
+    {
+        if (disposed) return; disposed = true;
+        ClearPreview(); Editor = null; controls.Clear();
+    }
+    private sealed record ViewportGesture(double Zoom, Vector Pan, Point Midpoint, double Distance);
 }

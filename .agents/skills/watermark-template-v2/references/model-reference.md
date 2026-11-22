@@ -60,6 +60,12 @@ WMCanvasSerialize
 
 新保存配置只写上述新字段，不写 `CanvasType`、`CustomWidth/CustomHeight`、`LengthWidthRatio`、`FixImage`、`CoverPhoto/CoverPhotoAspectRatio`。`Global.ReadConfig` 仍识别这些旧字段并即时迁移；重新保存后不保证旧版应用可以读取。
 
+### 当前序列化器与交付格式的区别
+
+`Global.CanvasSerialize` 和 `WMTemplateStore` 当前仍会序列化 `IWMControl` 的旧版节点顶层 `Margin`、`Transform`，即使 `LayoutSchemaVersion=2`。这些兼容字段不是 V2 的布局入口；严格交付校验器会拒绝它们。制作新的 V2 配置时，应仅移除节点顶层的这两个旧字段，完整保留 `Style.Margin`、`Style.Transform`，再读回并核对真实渲染；不要把原始序列化输出直接当成严格校验通过的交付文件。不要对尚未迁移的旧版模板执行这一步。
+
+代码构建的 Logo 在显式设置 `Style.Width/Height` 后仍可能保留默认 `Percent=0`；新交付配置应显式给出正数业务回退值，并保持实际布局使用的 Style 尺寸。已有两节点隔离样例已验证规范化前后 1080×720 像素完全一致，但其他模板仍需各自核对，不能由此承诺任意模板等价。
+
 ## 3. 扁平层级
 
 `PNode`：
