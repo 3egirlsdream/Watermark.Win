@@ -17,6 +17,24 @@ public sealed class NativeDiagnosticsTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-diagnostics", Guid.NewGuid().ToString("N"));
     [Fact]
+    public async Task Shutdown_DrainsBackgroundLogsAndTheClosingMessageBeforeReturning()
+    {
+        var traces = new DelayedTraces(Path.Combine(root, "logs")); var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions"), traceStore: traces);
+        try
+        {
+            await host.CreateAsync(); traces.Hold = true;
+            await host.Controller.RecordColorPreviewPerformanceAsync(new("frame", 1, Backend: WMInteractivePreviewBackend.NativeOpenGl));
+            await traces.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var closing = host.DisposeAsync().AsTask(); Assert.False(closing.IsCompleted);
+            traces.Release.TrySetResult(); await traces.ClosingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)); Assert.False(closing.IsCompleted);
+            traces.ReleaseClosing.TrySetResult(); await closing.WaitAsync(TimeSpan.FromSeconds(5));
+            var logs = await traces.ReadLatestLogsAsync(); Assert.Contains(logs, log => log.EventName == "workspace-closed"); Assert.Contains(logs, log => log.EventName == "workspace-color-preview-performance");
+            using var exclusive = new FileStream(Path.Combine(root, "logs", "application-log.jsonl"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            Assert.True(exclusive.Length > 0);
+        }
+        finally { traces.Release.TrySetResult(); traces.ReleaseClosing.TrySetResult(); await host.DisposeAsync(); }
+    }
+    [Fact]
     public async Task UnwritableDiagnostics_DoNotBreakCanonicalImportPreviewOrExport()
     {
         await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions"), traceStore: new UnwritableTraces());
@@ -148,6 +166,27 @@ public sealed class NativeDiagnosticsTests : IDisposable
         public readonly TaskCompletionSource<WMDiagnosticExportResult> Complete = new();
         public Task<WMDiagnosticExportResult> ExportAsync(string reportPath, string suggestedFileName, CancellationToken cancellationToken = default)
         { Paths.Add(reportPath); Token = cancellationToken; return Complete.Task; }
+    }
+    private sealed class DelayedTraces(string directory) : IWMWorkspaceTraceStore
+    {
+        private readonly WMWorkspaceTraceStore inner = new(directory);
+        public volatile bool Hold;
+        public TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously), Release = new(TaskCreationOptions.RunContinuationsAsynchronously),
+            ClosingStarted = new(TaskCreationOptions.RunContinuationsAsynchronously), ReleaseClosing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task RecordLogAsync(WMDiagnosticLogEvent entry, CancellationToken token = default)
+        {
+            if (Hold)
+            {
+                if (entry.EventName == "workspace-closed") { ClosingStarted.TrySetResult(); await ReleaseClosing.Task; }
+                else { Started.TrySetResult(); await Release.Task; }
+            }
+            await inner.RecordLogAsync(entry, token);
+        }
+        public Task RecordAsync(WMWorkspaceTraceEvent entry, CancellationToken token = default) => inner.RecordAsync(entry, token);
+        public Task<IReadOnlyList<WMWorkspaceTraceEvent>> ReadLatestAsync(int take = 100, CancellationToken token = default) => inner.ReadLatestAsync(take, token);
+        public Task<IReadOnlyList<WMDiagnosticLogEvent>> ReadLatestLogsAsync(int take = 200, CancellationToken token = default) => inner.ReadLatestLogsAsync(take, token);
+        public Task<string> CreateReportAsync(WMImagingDiagnosticSnapshot? imaging = null, CancellationToken token = default) => inner.CreateReportAsync(imaging, token);
+        public Task ClearAsync(CancellationToken token = default) => inner.ClearAsync(token);
     }
     private sealed class UnwritableTraces : IWMWorkspaceTraceStore
     {

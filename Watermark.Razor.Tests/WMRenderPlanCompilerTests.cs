@@ -52,6 +52,24 @@ public sealed class WMRenderPlanCompilerTests
             collage.Steps.Select(step => step.Operation.ParametersJson));
     }
 
+    [Fact]
+    public async Task ColorInputFingerprint_TracksUpstreamPixelsAndIsSharedByGpuPreviewCpuPreviewAndExport()
+    {
+        var compiler = new WMRenderPlanCompiler(); var session = CreateSession(WMWorkspaceMode.ColorGrade);
+        var baseline = await compiler.CompileAsync(session, "media", WMRenderTarget.SettledPreview(), CancellationToken.None);
+        var changedGrade = session with { ColorRecipesByMediaId = new Dictionary<string, WMColorRecipe?> { ["media"] = new() { Grade = new() { Exposure = 2 } } } };
+        var grade = await compiler.CompileAsync(changedGrade, "media", WMRenderTarget.SettledPreview(), CancellationToken.None);
+        Assert.NotEqual(baseline.GraphFingerprint, grade.GraphFingerprint); Assert.Equal(baseline.ColorInputFingerprint, grade.ColorInputFingerprint);
+        var cropped = changedGrade with { CropSettingsByMediaId = new Dictionary<string, WMCropSettings> { ["media"] = new() { FlipHorizontal = true } } };
+        var gpu = await compiler.CompileAsync(cropped, "media", WMRenderTarget.InteractiveBase(), CancellationToken.None);
+        var cpu = await compiler.CompileAsync(cropped, "media", WMRenderTarget.SettledPreview(), CancellationToken.None);
+        var export = await compiler.CompileAsync(cropped, "media", new(WMRenderPurpose.Export, null, WMExportFormat.Jpeg8, 92, true), CancellationToken.None);
+        Assert.NotEqual(baseline.ColorInputFingerprint, cpu.ColorInputFingerprint);
+        Assert.Equal(gpu.GraphFingerprint, cpu.ColorInputFingerprint); Assert.Equal(gpu.GraphFingerprint, export.ColorInputFingerprint);
+        Assert.Equal(cpu.ColorInputFingerprint, cpu.ColorInputArtifact.ContentHash); Assert.Equal(cpu.ColorInputFingerprint, cpu.ToRenderPlan().ColorInputArtifact.ContentHash);
+        Assert.Equal("source-content", cpu.BaseArtifact.ContentHash); // Metadata/source identity stays attached to the original artifact.
+    }
+
     private static WMWorkspaceSession CreateSession(WMWorkspaceMode mode)
     {
         var artifact = new WMImageArtifact

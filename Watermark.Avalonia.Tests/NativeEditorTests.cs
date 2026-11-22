@@ -17,7 +17,8 @@ namespace Watermark.Avalonia.Tests;
 public static class TestApp
 {
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
-        .UseHeadless(new AvaloniaHeadlessPlatformOptions());
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+        .UseSkia();
 }
 
 public sealed class NativeEditorTests

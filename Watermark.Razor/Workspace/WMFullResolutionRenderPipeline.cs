@@ -21,7 +21,7 @@ public sealed record WMFullResolutionRenderRequest(
 
 public sealed class WMFastJpegExportService
 {
-    public const int PipelineVersion = 2;
+    public const int PipelineVersion = 3;
 
     private readonly IWMTemplateRenderer templateRenderer;
     private readonly WMColorGradeOperationProcessor colorProcessor;
@@ -171,7 +171,7 @@ public sealed class WMFastJpegExportService
                         ?? throw new InvalidOperationException("无法恢复调色参数。");
                     next = colorProcessor.ApplyToBitmap(
                         current,
-                        request.Plan.BaseArtifact,
+                        request.Plan.ColorInputArtifact,
                         recipe,
                         parallelOptions);
                 }
@@ -255,6 +255,7 @@ public sealed class WMFastJpegExportService
         var builder = new StringBuilder()
             .Append("wm-fast-jpeg-v").Append(PipelineVersion).Append('|')
             .Append(source).Append('|')
+            .Append(request.Plan.ColorInputFingerprint).Append('|')
             .Append(request.Resolution).Append('|')
             .Append(request.Quality).Append('|')
             .Append(metadata?.Length ?? 0).Append('|')

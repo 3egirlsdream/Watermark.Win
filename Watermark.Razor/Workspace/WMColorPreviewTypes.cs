@@ -11,7 +11,8 @@ namespace Watermark.Razor.Workspace;
 public enum WMInteractivePreviewBackend
 {
     WebGl2,
-    CpuSkia
+    CpuSkia,
+    NativeOpenGl
 }
 
 public sealed record WMColorPreviewCapability(
@@ -24,7 +25,8 @@ public sealed record WMColorPreviewCapability(
     string? EnvironmentKey = null,
     double? AverageDeltaE = null,
     double? MaximumDeltaE = null,
-    int? MaximumChannelError = null);
+    int? MaximumChannelError = null,
+    WMInteractivePreviewBackend Backend = WMInteractivePreviewBackend.WebGl2);
 
 public sealed record WMColorPreviewValidationResult(
     bool Passed,
@@ -37,7 +39,8 @@ public sealed record WMColorPreviewValidationResult(
 public sealed record WMColorPreviewPerformanceSample(
     string Stage,
     double DurationMilliseconds,
-    string? Detail = null);
+    string? Detail = null,
+    WMInteractivePreviewBackend Backend = WMInteractivePreviewBackend.WebGl2);
 
 public sealed record WMColorPipelineProgram(
     int PipelineVersion,
@@ -130,13 +133,14 @@ public sealed class WMColorPipelineCompiler(
             gpuProgram);
     }
 
-    private Task<WMGeneratedColorLook?> GetLookAsync(
+    private async Task<WMGeneratedColorLook?> GetLookAsync(
         WMImageArtifact target,
         WMColorRecipe recipe,
-        CancellationToken token)
+        CancellationToken token,
+        bool retryCancelled = true)
     {
         if (!recipe.ReferenceMapping.Enabled || recipe.ReferenceProfile is null)
-            return Task.FromResult<WMGeneratedColorLook?>(null);
+            return null;
 
         var source = target.ContentHash ?? target.SourceFingerprint?.StableId ?? target.Id;
         var reference = recipe.ReferenceProfile.SourceHash;
@@ -167,7 +171,13 @@ public sealed class WMColorPipelineCompiler(
                 }, token),
                 LazyThreadSafetyMode.ExecutionAndPublication);
         });
-        return AwaitAndEvictFailureAsync(key, lazy);
+        try { return await AwaitAndEvictFailureAsync(key, lazy).WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (retryCancelled && !token.IsCancellationRequested)
+        {
+            // A newer edit may have joined work created by the superseded token.
+            // Retry once after that failed entry has been evicted.
+            return await GetLookAsync(target, recipe, token, retryCancelled: false).ConfigureAwait(false);
+        }
     }
 
     private async Task<WMGeneratedColorLook?> AwaitAndEvictFailureAsync(
@@ -177,7 +187,7 @@ public sealed class WMColorPipelineCompiler(
         try { return await value.Value.ConfigureAwait(false); }
         catch
         {
-            looks.TryRemove(key, out _);
+            ((ICollection<KeyValuePair<string, Lazy<Task<WMGeneratedColorLook?>>>>)looks).Remove(new(key, value));
             throw;
         }
     }

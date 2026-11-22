@@ -10,6 +10,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     private readonly WMObjectUrlRegistry resources;
     private readonly SemaphoreSlim lifecycle = new(1, 1);
     private readonly CancellationTokenSource lifetime = new();
+    private readonly WMColorPipelineCompiler colorCompiler;
     private int disposed;
     public WMNativeSurfaceBackend Surfaces { get; } = new();
     public WMWorkspacePerformanceCounters Metrics { get; } = new();
@@ -36,6 +37,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         Traces = traceStore ?? new WMWorkspaceTraceStore(Path.Combine(root, ".diagnostics"));
         var analysis = new WMColorAnalysisService();
         var lookMapper = new WMColorLookMapper();
+        colorCompiler = new WMColorPipelineCompiler(lookMapper, analysis, ColorEngine, Metrics);
         var colorPipeline = new WMHighPrecisionColorPipeline(lookMapper, analysis, ColorEngine);
         var color = new WMColorGradeOperationProcessor(scheduler, lookMapper, analysis, colorPipeline);
         var templates = new WMTemplateOperationProcessor(renderer, scheduler, highPrecisionRenderer);
@@ -62,6 +64,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
             derivedMediaProcessor: new WMCollageDerivedMediaProcessor(cache, execution, Metrics), performanceCounters: Metrics, traceStore: Traces,
             colorReferenceService: new WMColorReferenceService(analysis, scheduler, execution, Sessions),
             colorPresetLibrary: colorPresetLibrary ?? new WMColorPresetLibrary(), colorEngine: ColorEngine,
+            colorPipelineCompiler: colorCompiler,
             posterApplicationProcessor: new WMPosterApplicationProcessor(renderer, cache, execution, Metrics));
     }
 
@@ -106,6 +109,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         try
         {
             await Controller.CloseAsync().ConfigureAwait(false);
+            colorCompiler.Dispose();
             await resources.DisposeAsync().ConfigureAwait(false);
             coordinator.Dispose();
             scheduler.Dispose();

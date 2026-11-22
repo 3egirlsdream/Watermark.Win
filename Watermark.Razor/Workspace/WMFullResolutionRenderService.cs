@@ -128,10 +128,11 @@ public sealed class WMFullResolutionRenderService(
         int quality,
         WMExportFormat format)
     {
-        var builder = new StringBuilder("wm-workspace-export-v2|")
+        var builder = new StringBuilder("wm-workspace-export-v3|")
             .Append(plan.BaseArtifact.SourceFingerprint?.StableId
                     ?? plan.BaseArtifact.ContentHash
                     ?? plan.BaseArtifact.Id)
+            .Append('|').Append(plan.ColorInputFingerprint)
             .Append('|').Append(resolution)
             .Append('|').Append(quality)
             .Append('|').Append(format);

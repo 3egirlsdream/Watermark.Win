@@ -1224,6 +1224,39 @@ public sealed class WMWorkspaceControllerTests : IDisposable
         Assert.False(controller.State.CanCancel);
     }
 
+    [Theory]
+    [InlineData(WMInteractivePreviewBackend.WebGl2)]
+    [InlineData(WMInteractivePreviewBackend.NativeOpenGl)]
+    public async Task GpuDrafts_CancelSupersededCompilerAndIgnoreItsLateFailure(WMInteractivePreviewBackend backend)
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var coordinator = new StrictlyIncreasingRenderCoordinator(previewPath); var compiler = new ControlledColorPipelineCompiler();
+        var controller = new WMWorkspaceController(new RecordingSessionStore(Session("gpu-cancel", "media") with { Mode = WMWorkspaceMode.ColorGrade }),
+            coordinator, new NoopObjectUrlRegistry(), CreatePreviewService(), null!, null!, colorPipelineCompiler: compiler);
+        Assert.True(await controller.OpenAsync("gpu-cancel"));
+        await controller.SetColorPreviewCapabilityAsync(new(true, Validated: true, Backend: backend));
+        var count = coordinator.RequestedVersions.Count; var fallbacks = new List<string?>();
+        controller.Changed += state => { if (state.HasTransientEdits && state.PreviewPresentation.Backend == WMInteractivePreviewBackend.CpuSkia) fallbacks.Add(state.PreviewPresentation.FallbackReason); };
+        try
+        {
+            await controller.UpdateColorDraftAsync(new() { Grade = new() { Exposure = .5f } });
+            await WaitUntilAsync(() => compiler.Calls.Count == 1);
+            await controller.UpdateColorDraftAsync(new() { Grade = new() { Exposure = 1.5f } });
+            await WaitUntilAsync(() => compiler.Calls.Count == 2); Assert.True(compiler.Calls[0].Token.IsCancellationRequested);
+            compiler.Calls[1].Result.SetResult(ControlledColorPipelineCompiler.Program("latest"));
+            await WaitUntilAsync(() => controller.State.PreviewPresentation.ColorProgram?.ProgramFingerprint == "latest");
+            Assert.Equal(backend, controller.State.PreviewPresentation.Backend);
+            compiler.Calls[0].Result.SetException(new IOException("superseded shader failure"));
+            await controller.CloseAsync(); // Drain the old task so its failure cannot escape the assertions.
+            Assert.Empty(fallbacks); Assert.Equal(count, coordinator.RequestedVersions.Count);
+        }
+        finally
+        {
+            foreach (var call in compiler.Calls) call.Result.TrySetResult(ControlledColorPipelineCompiler.Program("late"));
+            await controller.CloseAsync();
+        }
+    }
+
     [Fact]
     public async Task MultiFrameAndCollageDrafts_CancelRestoreCommittedConfigurationWithoutRendering()
     {
@@ -1865,6 +1898,17 @@ public sealed class WMWorkspaceControllerTests : IDisposable
             };
             return Task.FromResult(new WMDerivedMediaOutput(artifact, operation, "拼图.png"));
         }
+    }
+
+    private sealed class ControlledColorPipelineCompiler : IWMColorPipelineCompiler
+    {
+        public sealed record Call(CancellationToken Token)
+        { public TaskCompletionSource<WMColorPipelineProgram> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously); }
+        public List<Call> Calls { get; } = [];
+        public Task<WMColorPipelineProgram> CompileAsync(WMImageArtifact target, WMColorRecipe recipe, CancellationToken token)
+        { var call = new Call(token); Calls.Add(call); return call.Result.Task; }
+        public static WMColorPipelineProgram Program(string key) => new(WMColorPipelineVersion.Current, key,
+            new("#version 300 es\nprecision highp float;out vec4 result;void main(){result=vec4(0);}", "test", [], []));
     }
 
     private sealed class ImmediateColorPipelineCompiler : IWMColorPipelineCompiler

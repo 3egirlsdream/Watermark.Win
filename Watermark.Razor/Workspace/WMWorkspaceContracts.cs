@@ -681,6 +681,7 @@ public sealed record WMObjectUrlLease(
 public sealed record WMWorkspaceState
 {
     public string? SessionId { get; init; }
+    public long SessionGeneration { get; init; }
     public WMWorkspaceMode Mode { get; init; } = WMWorkspaceMode.Template;
     public string? ReturnPath { get; init; }
     public WMWorkspaceActivity Activity { get; init; } = WMWorkspaceActivity.Idle;

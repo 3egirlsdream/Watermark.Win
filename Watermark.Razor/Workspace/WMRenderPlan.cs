@@ -12,8 +12,10 @@ public sealed record WMRenderPlanStep(WMImageOperation Operation);
 public sealed record WMRenderPlan(
     WMImageArtifact BaseArtifact,
     IReadOnlyList<WMRenderPlanStep> Steps,
-    WMImageArtifact CurrentArtifact)
+    WMImageArtifact CurrentArtifact,
+    string? ColorInputFingerprint = null)
 {
+    public WMImageArtifact ColorInputArtifact => BaseArtifact with { ContentHash = ColorInputFingerprint ?? BaseArtifact.ContentHash };
     public bool RequiresReplay => Steps.Count > 0;
 
     public bool HasCommittedHighPrecision =>
@@ -48,9 +50,11 @@ public sealed record WMCompiledRenderPlan(
     IReadOnlyList<WMRenderPlanStep> Steps,
     string GraphFingerprint,
     int PipelineVersion,
-    WMRenderTarget Target)
+    WMRenderTarget Target,
+    string? ColorInputFingerprint = null)
 {
-    public WMRenderPlan ToRenderPlan() => new(BaseArtifact, Steps, BaseArtifact);
+    public WMImageArtifact ColorInputArtifact => BaseArtifact with { ContentHash = ColorInputFingerprint ?? BaseArtifact.ContentHash };
+    public WMRenderPlan ToRenderPlan() => new(BaseArtifact, Steps, BaseArtifact, ColorInputFingerprint);
 }
 
 public sealed record WMRenderedArtifact(
@@ -174,7 +178,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
             }
         }
 
-        var fingerprint = await CreateGraphFingerprintAsync(artifact, steps, token).ConfigureAwait(false);
+        var (fingerprint, colorInputFingerprint) = await CreateGraphFingerprintAsync(artifact, steps, token).ConfigureAwait(false);
         return new WMCompiledRenderPlan(
             artifact,
             steps,
@@ -186,7 +190,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
                     ? null
                     : Math.Clamp(target.MaximumLongEdge.Value, 320, 16384),
                 Quality = Math.Clamp(target.Quality, 60, 100)
-            });
+            }, colorInputFingerprint);
     }
 
     private static WMImageOperation CreateOperation<TSettings>(
@@ -208,13 +212,14 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
         };
     }
 
-    private static async Task<string> CreateGraphFingerprintAsync(
+    private static async Task<(string Graph, string ColorInput)> CreateGraphFingerprintAsync(
         WMImageArtifact artifact,
         IReadOnlyList<WMRenderPlanStep> steps, CancellationToken token)
     {
         var builder = new StringBuilder("wm-render-graph-v2|")
             .Append(artifact.SourceFingerprint?.StableId ?? artifact.ContentHash ?? artifact.Id)
             .Append('|').Append(WMColorPipelineVersion.Current);
+        var colorInput = new StringBuilder(builder.ToString());
         foreach (var step in steps)
         {
             var parameters = step.Operation.ParametersJson;
@@ -225,18 +230,24 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
                 parameters = await WMTemplateSnapshotService.ResourceFingerprintJsonAsync(settings.Canvas, token).ConfigureAwait(false);
             }
             builder.Append('|').Append((int)step.Operation.Kind).Append(':').Append(parameters);
+            if (step.Operation.Kind != WMImageOperationKind.ColorGrade)
+                colorInput.Append('|').Append((int)step.Operation.Kind).Append(':').Append(parameters);
         }
         if (steps.Any(step => step.Operation.Kind == WMImageOperationKind.Template))
         {
             builder.Append("|exif");
+            colorInput.Append("|exif");
             foreach (var pair in artifact.Exif.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 builder.Append('|').Append(pair.Key.Length).Append(':').Append(pair.Key)
                     .Append('=').Append(pair.Value?.Length ?? 0).Append(':').Append(pair.Value);
+                colorInput.Append('|').Append(pair.Key.Length).Append(':').Append(pair.Key)
+                    .Append('=').Append(pair.Value?.Length ?? 0).Append(':').Append(pair.Value);
             }
         }
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+        return (Hash(builder), Hash(colorInput));
     }
+    private static string Hash(StringBuilder builder) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
 
     private static WMImageArtifact ResolveArtifact(WMWorkspaceSession session, WMWorkspaceMedia media)
     {

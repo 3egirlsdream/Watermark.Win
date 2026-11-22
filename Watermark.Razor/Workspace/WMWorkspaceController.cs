@@ -41,6 +41,7 @@ public sealed class WMWorkspaceController
     private readonly IWMColorEngine? colorEngine;
     private readonly WMDurableCommandQueue durableCommands = new();
     private readonly WMTransientPreviewCoordinator transientPreviews = new();
+    private readonly WMTransientPreviewCoordinator gpuPreviews = new();
     private readonly WMWorkspaceJobCoordinator jobs = new();
     private readonly WMWorkspaceRecoveryService recoveryService;
     private readonly SemaphoreSlim lifecycleLock = new(1, 1);
@@ -59,6 +60,7 @@ public sealed class WMWorkspaceController
     private WMObjectUrlLease? colorReferenceLease;
     private WMObjectUrlLease? colorBaseLease;
     private IDisposable? previewArtifactLease;
+    private WMWorkspacePreview? settledPreviewArtifact;
     private IDisposable? colorBaseArtifactLease;
     private CancellationTokenSource? epochCancellation;
     private IDisposable? sessionLease;
@@ -72,6 +74,7 @@ public sealed class WMWorkspaceController
     private string? colorBaseFingerprint;
     private Task<ColorBasePreview>? colorBaseTask;
     private bool? gpuColorPreviewAvailable;
+    private WMInteractivePreviewBackend gpuPreviewBackend = WMInteractivePreviewBackend.WebGl2;
 
     public WMWorkspaceController(
         IWMWorkspaceSessionStore sessionStore,
@@ -197,6 +200,7 @@ public sealed class WMWorkspaceController
                 state = new WMWorkspaceState
                 {
                     SessionId = sessionId,
+                    SessionGeneration = openingEpoch,
                     Activity = WMWorkspaceActivity.Loading,
                     Message = "正在恢复编辑会话…",
                     CanCancel = true
@@ -348,6 +352,7 @@ public sealed class WMWorkspaceController
             state = new WMWorkspaceState
             {
                 SessionId = opened.Id,
+                SessionGeneration = openingEpoch,
                 Mode = opened.Mode,
                 ReturnPath = opened.ReturnPath,
                 Media = WMWorkspaceProjection.Media(opened),
@@ -1272,10 +1277,16 @@ public sealed class WMWorkspaceController
     {
         ArgumentNullException.ThrowIfNull(capability);
         WMColorRecipe? fallbackRecipe = null;
+        WMColorRecipe? resumedRecipe = null;
         WMApplyScope fallbackScope = WMApplyScope.Current;
         lock (gate)
         {
+            var wasAvailable = gpuColorPreviewAvailable == true;
             gpuColorPreviewAvailable = capability.Supported && capability.Validated;
+            gpuPreviewBackend = capability.Backend;
+            if (!wasAvailable && gpuColorPreviewAvailable.Value && colorPipelineCompiler is not null
+                && state.HasTransientEdits && state.Mode == WMWorkspaceMode.ColorGrade)
+                resumedRecipe = CloneRecipe(draftColorRecipe ?? state.ColorGradeTool.Draft);
             if (!gpuColorPreviewAvailable.Value
                 && state.HasTransientEdits
                 && state.Mode == WMWorkspaceMode.ColorGrade)
@@ -1288,8 +1299,9 @@ public sealed class WMWorkspaceController
                 PreviewPresentation = state.PreviewPresentation with
                 {
                     Backend = gpuColorPreviewAvailable.Value
-                        ? WMInteractivePreviewBackend.WebGl2
+                        ? gpuPreviewBackend
                         : WMInteractivePreviewBackend.CpuSkia,
+                    ColorProgram = resumedRecipe is not null || !gpuColorPreviewAvailable.Value ? null : state.PreviewPresentation.ColorProgram,
                     FallbackReason = capability.Reason
                 }
             };
@@ -1301,12 +1313,12 @@ public sealed class WMWorkspaceController
                 : WMDiagnosticLogLevel.Warning,
             "workspace-color-preview-backend",
             capability.Supported && capability.Validated
-                ? "实时调色已启用WebGL2。"
+                ? $"实时调色已启用{capability.Backend}。"
                 : "实时调色已降级到CPU。",
             State.SessionId,
             properties: new Dictionary<string, string>
             {
-                ["backend"] = capability.Supported && capability.Validated ? "WebGl2" : "CpuSkia",
+                ["backend"] = capability.Supported && capability.Validated ? capability.Backend.ToString() : "CpuSkia",
                 ["renderer"] = capability.Renderer ?? "unknown",
                 ["pipelineVersion"] = capability.PipelineVersion.ToString(),
                 ["validated"] = capability.Validated.ToString(),
@@ -1314,6 +1326,8 @@ public sealed class WMWorkspaceController
                 ["maximumDeltaE"] = capability.MaximumDeltaE?.ToString("0.###") ?? string.Empty,
                 ["fallbackReason"] = capability.Reason ?? string.Empty
             });
+        if (resumedRecipe is not null)
+            return Task.WhenAll(diagnostic, UpdateColorDraftAsync(resumedRecipe, cancellationToken));
         return fallbackRecipe is null
             ? diagnostic
             : Task.WhenAll(
@@ -1338,11 +1352,11 @@ public sealed class WMWorkspaceController
         return RecordLogSafeAsync(
             WMDiagnosticLogLevel.Debug,
             "workspace-color-preview-performance",
-            $"WebGL调色{sample.Stage}耗时 {sample.DurationMilliseconds:0.###} ms。",
+            $"{sample.Backend}调色{sample.Stage}耗时 {sample.DurationMilliseconds:0.###} ms。",
             sessionId,
             properties: new Dictionary<string, string>
             {
-                ["backend"] = "WebGl2",
+                ["backend"] = sample.Backend.ToString(),
                 ["stage"] = sample.Stage,
                 ["durationMs"] = sample.DurationMilliseconds.ToString("0.###"),
                 ["detail"] = sample.Detail ?? string.Empty
@@ -1380,6 +1394,9 @@ public sealed class WMWorkspaceController
         WMWorkspaceSession snapshot;
         WMWorkspaceMedia media;
         CancellationToken epochToken;
+        CancellationTokenSource requestCancellation;
+        CancellationToken requestToken;
+        WMInteractivePreviewBackend backend;
         lock (gate)
         {
             if (!IsCurrentLocked(currentEpoch, currentIntent) || session is null || epochCancellation is null) return;
@@ -1389,23 +1406,33 @@ public sealed class WMWorkspaceController
                     ?? snapshot.Media.FirstOrDefault()
                     ?? throw new InvalidOperationException("工作台没有可调色素材。");
             media = media with { Artifact = ResolveArtifact(snapshot, media) };
+            backend = gpuPreviewBackend;
+            requestCancellation = gpuPreviews.ReplaceDebounce(cancellationToken, epochToken);
+            requestToken = requestCancellation.Token;
         }
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, epochToken);
         try
         {
             var basePlan = await renderPlanCompiler.CompileAsync(
                 snapshot,
                 media.Id,
                 WMRenderTarget.InteractiveBase(),
-                linked.Token).ConfigureAwait(false);
+                requestToken).ConfigureAwait(false);
             if (!IsCurrent(currentEpoch, currentIntent)) return;
             var basePreviewTask = GetOrCreateColorBaseAsync(
-                snapshot, media, basePlan, currentEpoch, currentIntent, linked.Token);
-            var programTask = colorPipelineCompiler.CompileAsync(
-                basePlan.BaseArtifact, recipe, linked.Token);
+                snapshot, media, basePlan, currentEpoch, currentIntent, epochToken);
+            var colorInput = basePlan.ColorInputArtifact;
+            if (recipe.ReferenceMapping.Enabled && recipe.ReferenceProfile is not null && basePlan.Steps.Count > 0)
+            {
+                var prepared = await basePreviewTask.ConfigureAwait(false);
+                requestToken.ThrowIfCancellationRequested();
+                var product = prepared.Artifact ?? await previewService.RenderAsync(basePlan, 0, requestToken).ConfigureAwait(false);
+                colorInput = colorInput with { FilePath = product.FilePath, PreviewPath = product.FilePath, Width = product.Width, Height = product.Height };
+            }
+            var programTask = colorPipelineCompiler.CompileAsync(colorInput, recipe, requestToken);
             await Task.WhenAll(basePreviewTask, programTask).ConfigureAwait(false);
             var basePreview = await basePreviewTask.ConfigureAwait(false);
             var program = await programTask.ConfigureAwait(false);
+            requestToken.ThrowIfCancellationRequested();
             if (!IsCurrent(currentEpoch, currentIntent)) return;
             var version = Interlocked.Increment(ref nextBlobVersion);
             TryUpdate(currentEpoch, currentIntent, value => value with
@@ -1423,7 +1450,7 @@ public sealed class WMWorkspaceController
                     basePreview.Url,
                     value.PreviewUrl,
                     program,
-                    WMInteractivePreviewBackend.WebGl2,
+                    backend,
                     IsSettled: false,
                     FallbackReason: null)
             });
@@ -1434,7 +1461,7 @@ public sealed class WMWorkspaceController
                 snapshot.Id,
                 properties: new Dictionary<string, string>
                 {
-                    ["backend"] = "WebGl2",
+                    ["backend"] = backend.ToString(),
                     ["programFingerprint"] = program.ProgramFingerprint,
                     ["baseFingerprint"] = basePreview.Fingerprint
                 }).ConfigureAwait(false);
@@ -1444,7 +1471,11 @@ public sealed class WMWorkspaceController
         }
         catch (Exception ex)
         {
-            lock (gate) gpuColorPreviewAvailable = false;
+            lock (gate)
+            {
+                if (!IsCurrentLocked(currentEpoch, currentIntent) || requestToken.IsCancellationRequested) return;
+                gpuColorPreviewAvailable = false;
+            }
             TryUpdate(currentEpoch, currentIntent, value => value with
             {
                 PreviewPresentation = value.PreviewPresentation with
@@ -1453,8 +1484,9 @@ public sealed class WMWorkspaceController
                     FallbackReason = ex.Message
                 }
             });
-            await PreviewColorGradeAsync(recipe, State.ApplyScope, linked.Token).ConfigureAwait(false);
+            await PreviewColorGradeAsync(recipe, State.ApplyScope, requestToken).ConfigureAwait(false);
         }
+        finally { gpuPreviews.Complete(requestCancellation); requestCancellation.Dispose(); }
     }
 
     private async Task<ColorBasePreview> GetOrCreateColorBaseAsync(
@@ -1476,7 +1508,7 @@ public sealed class WMWorkspaceController
             {
                 if (colorBaseTask is not null) resultTask = colorBaseTask;
                 else if (state.PreviewPresentation.BaseUrl is { Length: > 0 } existing)
-                    resultTask = Task.FromResult(new ColorBasePreview(fingerprint, existing));
+                    resultTask = Task.FromResult(new ColorBasePreview(fingerprint, existing, settledPreviewArtifact?.Fingerprint == fingerprint ? settledPreviewArtifact : null));
                 else resultTask = CreateColorBaseTask();
             }
             else
@@ -1501,8 +1533,8 @@ public sealed class WMWorkspaceController
                     state.PreviewPresentation.BaseFingerprint,
                     fingerprint,
                     StringComparison.Ordinal)
-                && state.PreviewUrl is { Length: > 0 } stable)
-                return Task.FromResult(new ColorBasePreview(fingerprint, stable));
+                && (state.PreviewPresentation.StableUrl ?? state.PreviewUrl) is { Length: > 0 } stable)
+                return Task.FromResult(new ColorBasePreview(fingerprint, stable, settledPreviewArtifact?.Fingerprint == fingerprint ? settledPreviewArtifact : null));
             return PrepareColorBaseAsync(
                 snapshot, media, plan, fingerprint, currentEpoch, cancellationToken);
         }
@@ -1569,7 +1601,7 @@ public sealed class WMWorkspaceController
                     ["width"] = preview.Width.ToString(),
                     ["height"] = preview.Height.ToString()
                 }).ConfigureAwait(false);
-            return new ColorBasePreview(fingerprint, lease.Url);
+            return new ColorBasePreview(fingerprint, lease.Url, preview);
         }
         catch
         {
@@ -1595,6 +1627,7 @@ public sealed class WMWorkspaceController
         lock (gate)
         {
             transientPreviews.Cancel();
+            gpuPreviews.Cancel();
             recipe = CloneRecipe(draftColorRecipe ?? state.ColorGradeTool.Draft)!;
         }
         return CommitColorGradeAsync(NormalizeRecipe(recipe), scope, cancellationToken);
@@ -1785,6 +1818,7 @@ public sealed class WMWorkspaceController
     {
         cancellationToken.ThrowIfCancellationRequested();
         transientPreviews.Cancel();
+        gpuPreviews.Cancel();
         var capability = imagingCapabilities?.Probe(
             draft.Mode == WMStackMode.StarTrail
                 ? WMImagingFeature.StarTrail
@@ -2841,6 +2875,7 @@ public sealed class WMWorkspaceController
             intentRevision++;
         }
         transientPreviews.Cancel();
+        gpuPreviews.Cancel();
         jobs.Cancel();
         renderCoordinator.CancelPreview();
         TryUpdate(currentEpoch, null, value => value with
@@ -3486,6 +3521,7 @@ public sealed class WMWorkspaceController
                     expiredPreviewLease = reusedLease ? null : retiredPreviewLease;
                     if (!reusedLease) { retiredPreviewLease = previewLease; previewLease = lease; }
                     previewLeaseFingerprint = fingerprint;
+                    settledPreviewArtifact = preview with { Fingerprint = fingerprint };
                     compareLease = originalLease;
                     originalLease = null;
                     replacedArtifactLease = previewArtifactLease;
@@ -3706,6 +3742,7 @@ public sealed class WMWorkspaceController
                 HistoryCursor = updated.HistoryCursor
             };
         }
+        gpuPreviews.Cancel();
         Changed.Invoke(next);
         return intent;
     }
@@ -3772,6 +3809,7 @@ public sealed class WMWorkspaceController
             artifactLease = previewArtifactLease;
             colorBaseArtifact = colorBaseArtifactLease;
             previewArtifactLease = null;
+            settledPreviewArtifact = null;
             colorBaseArtifactLease = null;
             colorBaseFingerprint = null;
             colorBaseTask = null;
@@ -3788,6 +3826,7 @@ public sealed class WMWorkspaceController
         jobs.Cancel();
         cancellation?.Cancel();
         transientPreviews.Cancel();
+        gpuPreviews.Cancel();
         renderCoordinator.CancelPreview();
 
         await durableCommands.DrainAsync().ConfigureAwait(false);
@@ -3810,7 +3849,7 @@ public sealed class WMWorkspaceController
                 WMDiagnosticLogLevel.Information,
                 "workspace-closed",
                 "工作台会话已关闭，后台任务与对象地址已释放。",
-                closingSessionId).ConfigureAwait(false);
+                closingSessionId, waitForCompletion: true).ConfigureAwait(false);
         }
     }
 
@@ -4442,7 +4481,8 @@ public sealed class WMWorkspaceController
         string? message,
         string? sessionId,
         Exception? exception = null,
-        IReadOnlyDictionary<string, string>? properties = null)
+        IReadOnlyDictionary<string, string>? properties = null,
+        bool waitForCompletion = false)
     {
         if (traceStore is null) return;
         try
@@ -4460,7 +4500,8 @@ public sealed class WMWorkspaceController
                     : WMWorkspaceTraceStore.SessionKey(sessionId),
                 properties,
                 exception?.StackTrace));
-            if (level >= WMDiagnosticLogLevel.Error)
+            TrackOwned(write);
+            if (waitForCompletion || level >= WMDiagnosticLogLevel.Error)
                 await write.ConfigureAwait(false);
             else
                 WMDiagnosticLoggerProvider.Observe(write);
@@ -4484,5 +4525,5 @@ public sealed class WMWorkspaceController
         WMWorkspaceSession Session,
         CancellationToken Token);
 
-    private sealed record ColorBasePreview(string Fingerprint, string Url);
+    private sealed record ColorBasePreview(string Fingerprint, string Url, WMWorkspacePreview? Artifact = null);
 }

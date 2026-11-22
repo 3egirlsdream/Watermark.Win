@@ -14,10 +14,6 @@ public sealed class WMColorPreviewValidator(IWMColorEngine colorEngine)
 
     public WMColorPreviewValidationRequest CreateRequest()
     {
-        const int width = 32;
-        const int height = 24;
-        var sourceBytes = CreateChart(width, height);
-        using var source = CreateBitmap(width, height, sourceBytes);
         var automatic = new WMColorGradeSettings
         {
             Exposure = 0.18f,
@@ -75,10 +71,17 @@ public sealed class WMColorPreviewValidator(IWMColorEngine colorEngine)
             automatic,
             CreateValidationLut(17),
             $"validation-v{WMColorPipelineVersion.Current}");
+        return CreateRequest(new WMColorPipelineDefinition(generated.BaseGrade, generated.ResidualLut), manual);
+    }
+
+    public WMColorPreviewValidationRequest CreateRequest(WMColorPipelineDefinition pipeline, WMColorGradeSettings grade)
+    {
+        const int width = 32;
+        const int height = 24;
+        var sourceBytes = CreateChart(width, height);
+        using var source = CreateBitmap(width, height, sourceBytes);
         using var expected = source.Copy();
-        using var processor = colorEngine.CreateProcessor(
-            new WMColorPipelineDefinition(generated.BaseGrade, generated.ResidualLut),
-            new WMColorDynamicState(manual));
+        using var processor = colorEngine.CreateProcessor(pipeline, new WMColorDynamicState(grade));
         colorEngine.Apply(processor, expected);
         return new WMColorPreviewValidationRequest(
             width,

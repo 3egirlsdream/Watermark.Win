@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Rendering;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Color = Avalonia.Media.Color;
@@ -93,6 +94,8 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly Button emptyPreview;
     private readonly ScrollViewer mediaScroll;
     private readonly ColorGradeControls colorControls = new();
+    private readonly NativeColorPreview gpuPreview;
+    private long gpuCapabilityGeneration = -1;
     private readonly MultiFrameControls multiFrameControls = new();
     private readonly CollageControls collageControls = new();
     private string? referenceUrl;
@@ -124,6 +127,15 @@ public sealed class PhotoWorkspaceWindow : Window
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         host = new WMNativeWorkspaceHost(workingRoot ?? Path.Combine(NativeApplicationPaths.DataRoot, "workspaces"),
             traceStore: workingRoot is null ? new WMWorkspaceTraceStore(Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "diagnostics")) : null);
+        gpuPreview = new NativeColorPreview(host.ColorEngine) { Margin = new Thickness(32), IsVisible = false };
+        gpuPreview.CapabilityChanged += async capability =>
+        {
+            if (closed || closing || host.Controller.State.Activity == WMWorkspaceActivity.Loading) return;
+            gpuCapabilityGeneration = host.Controller.State.SessionGeneration;
+            await RunAsync(() => host.Controller.SetColorPreviewCapabilityAsync(capability));
+        };
+        gpuPreview.PerformanceMeasured += async sample => { if (!closed && !closing) await host.Controller.RecordColorPreviewPerformanceAsync(sample); };
+        gpuPreview.FrameChanged += () => { if (!closed && !closing) Refresh(); };
         diagnosticsPage = new DiagnosticsControls(diagnosticsServices ?? new(host.Diagnostics, host.Traces, new NativeDiagnosticReportExporter(this)));
         diagnosticsPage.Notice += ShowToast; diagnosticsPage.ReturnRequested += ShowPreferencesAsync;
         appliedSession = new WMNativeAppliedTemplateSession(host.Controller);
@@ -211,7 +223,7 @@ public sealed class PhotoWorkspaceWindow : Window
         mediaScroll = new ScrollViewer { Content = mediaList, Background = Brush("#F7F8FA"), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         mediaPane = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush("#F7F8FA") };
         mediaPane.Children.Add(status); Grid.SetRow(mediaScroll, 1); mediaPane.Children.Add(mediaScroll);
-        var stage = new Grid { Background = Brush("#EDF0F4") }; stage.Children.Add(preview);
+        var stage = new Grid { Background = Brush("#EDF0F4") }; stage.Children.Add(preview); stage.Children.Add(gpuPreview);
         var emptyContent = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
         var emptyIcon = new PhosphorIcon("image-square") { Width = 58, Height = 58, HorizontalAlignment = HorizontalAlignment.Center };
         global::Avalonia.Controls.Documents.TextElement.SetForeground(emptyIcon, Brush("#CDD3DD")); emptyContent.Children.Add(emptyIcon);
@@ -349,6 +361,7 @@ public sealed class PhotoWorkspaceWindow : Window
                 // Remove image consumers before releasing their owned bitmaps. Closing is
                 // asynchronous, so the compositor can still render this window until Close.
                 Content = null;
+                gpuPreview.Dispose();
                 await diagnosticsPage.DisposeAsync();
                 await adminPage.DisposeAsync();
                 await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose();
@@ -670,6 +683,12 @@ public sealed class PhotoWorkspaceWindow : Window
     private void Refresh()
     {
         var state = host.Controller.State;
+        if (state.Activity != WMWorkspaceActivity.Loading && state.SessionId is not null
+            && gpuCapabilityGeneration != state.SessionGeneration && gpuPreview.Capability is { } capability)
+        {
+            gpuCapabilityGeneration = state.SessionGeneration;
+            _ = RunAsync(() => host.Controller.SetColorPreviewCapabilityAsync(capability));
+        }
         if (state.Recovery is null && state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
         lastError = state.ErrorMessage;
         var cropping = state.TransientEditMode == WMWorkspaceMode.Crop;
@@ -752,6 +771,14 @@ public sealed class PhotoWorkspaceWindow : Window
             var next = stream is null ? null : new Bitmap(stream);
             previousPreview = displayed; preview.Source = next; displayed = next; displayedUrl = state.PreviewUrl;
         }
+        gpuPreview.IsVisible = coloring && !state.IsComparingOriginal && state.CurrentMediaId is not null;
+        gpuPreview.Present(coloring ? state.PreviewPresentation : null, url =>
+        {
+            if (url == displayedUrl && displayed is not null) return NativeColorSource.Capture(url, displayed);
+            using var stream = host.Surfaces.OpenRead(url); if (stream is null) return null;
+            using var bitmap = new Bitmap(stream); return NativeColorSource.Capture(url, bitmap);
+        });
+        preview.IsVisible = !cropping && (!gpuPreview.IsVisible || !gpuPreview.HasFrame);
         // The editing canvas borrows this bitmap. Repoint it before releasing the old preview.
         try { RefreshAppliedTemplate(state, replacedPreview); }
         finally { previousPreview?.Dispose(); }

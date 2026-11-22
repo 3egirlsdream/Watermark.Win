@@ -30,7 +30,7 @@ public sealed class WMWorkspacePreviewService(
     {
         ArgumentNullException.ThrowIfNull(plan);
         cancellationToken.ThrowIfCancellationRequested();
-        var material = $"workspace-preview-v4|{plan.GraphFingerprint}|{plan.Target.MaximumLongEdge}|"
+        var material = $"workspace-preview-v5|{plan.GraphFingerprint}|{plan.Target.MaximumLongEdge}|"
                        + $"{plan.PipelineVersion}|png|100";
         return Task.FromResult(Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(material))));
@@ -188,7 +188,7 @@ public sealed class WMWorkspacePreviewService(
                         var recipe = JsonSerializer.Deserialize<WMColorRecipe>(step.Operation.ParametersJson)
                                      ?? throw new InvalidOperationException("无法恢复调色参数。");
                         next = colorProcessor.ApplyToBitmap(
-                            current, plan.BaseArtifact, recipe, parallelOptions);
+                            current, plan.ColorInputArtifact, recipe, parallelOptions);
                     }
                     else
                     {
