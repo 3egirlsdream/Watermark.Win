@@ -207,6 +207,186 @@ public sealed class WMWorkspaceControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task OriginalComparison_ReusesItsLeaseAcrossRepeatedPresses_AndReleasesOnClose()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new TrackingOwnerObjectUrlRegistry(); var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison")); var edited = controller.State.PreviewUrl;
+        try
+        {
+            await controller.SetCompareOriginalAsync(true); var original = controller.State.PreviewUrl;
+            Assert.NotEqual(edited, original);
+            for (var index = 0; index < 50; index++)
+            {
+                await controller.SetCompareOriginalAsync(false); Assert.Equal(edited, controller.State.PreviewUrl); Assert.True(registry.IsActive(original));
+                await controller.SetCompareOriginalAsync(true); Assert.Equal(original, controller.State.PreviewUrl);
+            }
+            Assert.Equal(1, registry.PublishCountByPrefix("workspace:original")); Assert.Equal(1, registry.ActiveOwnerCountByPrefix("workspace:original"));
+            Assert.Equal(1, registry.PublishCount("workspace:media-preview:comparison-media"));
+        }
+        finally { await controller.CloseAsync(); }
+        Assert.Equal(0, registry.ActiveLeaseCount);
+    }
+
+    [Fact]
+    public async Task OriginalComparison_ReleaseBeforePublicationCompletes_DoesNotReenableOriginal()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new BlockingOriginalObjectUrlRegistry(); var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison")); var edited = controller.State.PreviewUrl;
+        try
+        {
+            var pending = controller.SetCompareOriginalAsync(true); await registry.OriginalPublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await controller.SetCompareOriginalAsync(false); registry.AllowOriginalPublish.TrySetResult(); await pending;
+            Assert.False(controller.State.IsComparingOriginal); Assert.Equal(edited, controller.State.PreviewUrl);
+            await controller.SetCompareOriginalAsync(true); Assert.True(controller.State.IsComparingOriginal); Assert.Equal(1, registry.OriginalPublishCount);
+        }
+        finally { registry.AllowOriginalPublish.TrySetResult(); await controller.CloseAsync(); }
+        Assert.Equal(0, registry.ActiveLeaseCount);
+    }
+
+    [Fact]
+    public async Task OriginalComparison_ConcurrentPressesSharePublication_AndOneCanceledWaiterDoesNotCancelOthers()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new BlockingOriginalObjectUrlRegistry(); var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison")); using var cancellation = new CancellationTokenSource();
+        try
+        {
+            var first = controller.SetCompareOriginalAsync(true, cancellation.Token); await registry.OriginalPublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var others = Enumerable.Range(0, 20).Select(_ => controller.SetCompareOriginalAsync(true)).ToArray();
+            cancellation.Cancel(); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+            Assert.All(others, task => Assert.False(task.IsCompleted));
+            registry.AllowOriginalPublish.TrySetResult(); await Task.WhenAll(others);
+            Assert.True(controller.State.IsComparingOriginal); Assert.Equal(1, registry.OriginalPublishCount);
+        }
+        finally { registry.AllowOriginalPublish.TrySetResult(); await controller.CloseAsync(); }
+        Assert.Equal(0, registry.ActiveLeaseCount);
+    }
+
+    [Fact]
+    public async Task OriginalComparison_CanceledCommand_DoesNotChangeCachedComparisonOrPublish()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new TrackingOwnerObjectUrlRegistry(); var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison")); using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => controller.SetCompareOriginalAsync(true, cancellation.Token));
+            Assert.False(controller.State.IsComparingOriginal); Assert.Equal(0, registry.PublishCountByPrefix("workspace:original"));
+            await controller.SetCompareOriginalAsync(true); var original = controller.State.PreviewUrl;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => controller.SetCompareOriginalAsync(false, cancellation.Token));
+            Assert.True(controller.State.IsComparingOriginal); Assert.Equal(original, controller.State.PreviewUrl); Assert.Equal(1, registry.PublishCountByPrefix("workspace:original"));
+        }
+        finally { await controller.CloseAsync(); }
+    }
+
+    [Fact]
+    public async Task OriginalComparison_NewPreviewRejectsOldPublication()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new BlockingOriginalObjectUrlRegistry(); var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison"));
+        try
+        {
+            var pending = controller.SetCompareOriginalAsync(true); await registry.OriginalPublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await controller.SetModeAsync(WMWorkspaceMode.Collage); var edited = controller.State.PreviewUrl;
+            registry.AllowOriginalPublish.TrySetResult(); await pending;
+            Assert.False(controller.State.IsComparingOriginal); Assert.Equal(edited, controller.State.PreviewUrl);
+        }
+        finally { registry.AllowOriginalPublish.TrySetResult(); await controller.CloseAsync(); }
+    }
+
+    [Fact]
+    public async Task OriginalComparison_SessionSwitchDrainsPublication_AndDoesNotOverwriteNewSession()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new BlockingOriginalObjectUrlRegistry();
+        var controller = new WMWorkspaceController(new MultiSessionStore(Session("comparison", "comparison-media"), Session("second", "second-media")),
+            new StrictlyIncreasingRenderCoordinator(previewPath), registry, CreatePreviewService(), null!, null!);
+        Assert.True(await controller.OpenAsync("comparison"));
+        try
+        {
+            var pending = controller.SetCompareOriginalAsync(true); await registry.OriginalPublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var switchSession = controller.OpenAsync("second"); Assert.False(switchSession.IsCompleted);
+            registry.AllowOriginalPublish.TrySetResult(); await pending; Assert.True(await switchSession);
+            Assert.Equal("second", controller.State.SessionId); Assert.False(controller.State.IsComparingOriginal);
+        }
+        finally { registry.AllowOriginalPublish.TrySetResult(); await controller.CloseAsync(); }
+        Assert.Equal(0, registry.ActiveLeaseCount);
+    }
+
+    [Fact]
+    public async Task OriginalComparison_MissingSourceCanRetryAfterItBecomesAvailable()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new TrackingOwnerObjectUrlRegistry(); var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison"));
+        try
+        {
+            File.Delete(previewPath); await controller.SetCompareOriginalAsync(true);
+            Assert.False(controller.State.IsComparingOriginal); Assert.Equal(0, registry.PublishCountByPrefix("workspace:original"));
+            await File.WriteAllBytesAsync(previewPath, [1, 2, 3]); await controller.SetCompareOriginalAsync(true);
+            Assert.True(controller.State.IsComparingOriginal); Assert.Equal(1, registry.PublishCountByPrefix("workspace:original"));
+        }
+        finally { await controller.CloseAsync(); }
+    }
+
+    [Fact]
+    public async Task OriginalComparison_CropEntryRejectsLateOriginalPublication()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new BlockingOriginalObjectUrlRegistry(); var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison"));
+        try
+        {
+            var pending = controller.SetCompareOriginalAsync(true); await registry.OriginalPublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await controller.BeginCropEditAsync(); registry.AllowOriginalPublish.TrySetResult(); await pending;
+            Assert.Equal(WMWorkspaceMode.Crop, controller.State.Mode); Assert.False(controller.State.IsComparingOriginal);
+            Assert.True(controller.State.HasTransientEdits);
+        }
+        finally { registry.AllowOriginalPublish.TrySetResult(); await controller.CloseAsync(); }
+    }
+
+    [Fact]
+    public async Task OriginalComparison_PresentationChangeKeepsSourceLeaseAliveAndReusable()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new TrackingOwnerObjectUrlRegistry(); var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison"));
+        try
+        {
+            await controller.SetCompareOriginalAsync(true); var original = controller.State.PreviewUrl;
+            await controller.SetCompareOriginalAsync(false); await controller.SetModeAsync(WMWorkspaceMode.Collage);
+            Assert.True(registry.IsActive(original)); await controller.SetCompareOriginalAsync(true);
+            Assert.Equal(original, controller.State.PreviewUrl); Assert.Equal(1, registry.PublishCountByPrefix("workspace:original"));
+        }
+        finally { await controller.CloseAsync(); }
+        Assert.Equal(0, registry.ActiveLeaseCount);
+    }
+
+    [Fact]
+    public async Task OriginalComparison_PendingSourceIsSharedAcrossPresentationVersions_AndOnlyLatestIntentDisplaysIt()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new BlockingOriginalObjectUrlRegistry(); var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison"));
+        try
+        {
+            var oldIntent = controller.SetCompareOriginalAsync(true); await registry.OriginalPublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await controller.SetModeAsync(WMWorkspaceMode.Collage); var latestIntent = controller.SetCompareOriginalAsync(true);
+            registry.AllowOriginalPublish.TrySetResult(); await Task.WhenAll(oldIntent, latestIntent);
+            Assert.Equal(WMWorkspaceMode.Collage, controller.State.Mode); Assert.True(controller.State.IsComparingOriginal); Assert.Equal(1, registry.OriginalPublishCount);
+        }
+        finally { registry.AllowOriginalPublish.TrySetResult(); await controller.CloseAsync(); }
+        Assert.Equal(0, registry.ActiveLeaseCount);
+    }
+
+    private WMWorkspaceController ComparisonController(IWMObjectUrlRegistry registry) => new(
+        new RecordingSessionStore(Session("comparison", "comparison-media")), new StrictlyIncreasingRenderCoordinator(previewPath),
+        registry, CreatePreviewService(), null!, null!);
+
+    [Fact]
     public async Task CloseAsync_WaitsForInFlightOriginalPublication_AndLeavesNoLease()
     {
         await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
@@ -1980,6 +2160,8 @@ public sealed class WMWorkspaceControllerTests : IDisposable
         private readonly object gate = new();
         private readonly Dictionary<string, WMObjectUrlLease> leases = new(StringComparer.Ordinal);
         private long generation;
+        private int originalPublishCount;
+        public int OriginalPublishCount => Volatile.Read(ref originalPublishCount);
 
         public TaskCompletionSource OriginalPublishStarted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1997,9 +2179,10 @@ public sealed class WMWorkspaceControllerTests : IDisposable
             string mimeType,
             CancellationToken cancellationToken = default)
         {
-            if (ownerKey == "workspace:original")
+            if (ownerKey.StartsWith("workspace:original:", StringComparison.Ordinal))
             {
-                OriginalPublishStarted.SetResult();
+                Interlocked.Increment(ref originalPublishCount);
+                OriginalPublishStarted.TrySetResult();
                 // Deliberately do not observe cancellation: CloseAsync must own
                 // and await every publication, not merely request cancellation.
                 await AllowOriginalPublish.Task;

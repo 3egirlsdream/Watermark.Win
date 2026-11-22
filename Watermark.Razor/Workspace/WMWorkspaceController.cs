@@ -57,6 +57,9 @@ public sealed class WMWorkspaceController
     private string? previewLeaseFingerprint;
     private WMObjectUrlLease? retiredPreviewLease;
     private WMObjectUrlLease? originalLease;
+    private string? originalLeaseFingerprint;
+    private bool comparisonRequested;
+    private OriginalPublication? originalPublication;
     private WMObjectUrlLease? colorReferenceLease;
     private WMObjectUrlLease? colorBaseLease;
     private IDisposable? previewArtifactLease;
@@ -2215,8 +2218,7 @@ public sealed class WMWorkspaceController
                     retiredPreviewLease = previewLease;
                     previewLease = lease;
                     previewLeaseFingerprint = null;
-                    compareLease = originalLease;
-                    originalLease = null;
+                    compareLease = RetireObsoleteOriginalLocked();
                     var projected = state with
                     {
                         Activity = WMWorkspaceActivity.PreviewReady,
@@ -2551,61 +2553,118 @@ public sealed class WMWorkspaceController
 
     private async Task SetCompareOriginalCoreAsync(bool comparing, CancellationToken cancellationToken)
     {
-        long currentEpoch;
-        WMWorkspaceState currentState;
-        CancellationToken epochToken;
+        cancellationToken.ThrowIfCancellationRequested();
+        CancellationToken epochToken = default;
+        long requestEpoch = 0, requestIntent = 0;
+        WMWorkspaceState? immediate = null;
+        OriginalPublication? publication = null;
+        bool produce = false;
         lock (gate)
         {
             if (closed || epochCancellation is null) return;
-            currentEpoch = epoch;
-            currentState = state;
+            comparisonRequested = comparing;
+            requestEpoch = epoch; requestIntent = intentRevision;
             epochToken = epochCancellation.Token;
-        }
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, epochToken);
-        if (currentState.IsComparingOriginal == comparing) return;
-        if (!comparing)
-        {
-            WMObjectUrlLease? lease;
-            lock (gate)
+            if (!comparing)
             {
-                lease = originalLease;
-                originalLease = null;
+                // Retain the source lease for the next press. It remains owned until
+                // the preview/source changes or the workspace closes.
+                if (state.IsComparingOriginal)
+                    state = immediate = state with { PreviewUrl = previewLease?.Url, IsComparingOriginal = false };
             }
-            if (lease is not null) await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
-            TryUpdate(currentEpoch, null, value => value with
+            else if (session?.Media.FirstOrDefault(item => item.Id == state.CurrentMediaId) is { } media)
             {
-                PreviewUrl = previewLease?.Url,
-                IsComparingOriginal = false
-            });
-            return;
+                var path = media.Artifact.PreviewPath ?? media.Artifact.FilePath;
+                var fingerprint = MediaPreviewFingerprint(media, path);
+                if (originalLease is not null && string.Equals(originalLeaseFingerprint, fingerprint, StringComparison.Ordinal))
+                {
+                    if (!state.IsComparingOriginal || state.PreviewUrl != originalLease.Url)
+                        state = immediate = state with { PreviewUrl = originalLease.Url, IsComparingOriginal = true };
+                }
+                else
+                {
+                    if (originalPublication is null || originalPublication.Epoch != epoch
+                        || originalPublication.MediaId != media.Id || originalPublication.Fingerprint != fingerprint)
+                    {
+                        originalPublication = new(epoch, media.Id, fingerprint, path);
+                        produce = true;
+                    }
+                    publication = originalPublication;
+                    // A retained lease belongs to its source. Stop displaying it before
+                    // preparing a different source, then release it only after replacement.
+                    if (state.IsComparingOriginal)
+                        state = immediate = state with { PreviewUrl = previewLease?.Url, IsComparingOriginal = false };
+                }
+            }
         }
-
-        WMWorkspaceMedia? media;
+        // Callers share one publication. Canceling a press cancels only that waiter;
+        // the workspace still owns, drains and releases its source URL.
+        if (produce && publication is not null) TrackOwned(PublishOriginalAsync(publication, epochToken));
+        if (immediate is not null) Changed.Invoke(immediate);
+        if (publication is null) return;
+        var published = await publication.Completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        WMWorkspaceState? next = null;
         lock (gate)
         {
-            media = session?.Media.FirstOrDefault(item =>
-                string.Equals(item.Id, currentState.CurrentMediaId, StringComparison.Ordinal));
+            if (published is not null && IsCurrentLocked(requestEpoch, requestIntent) && comparisonRequested
+                && state.CurrentMediaId == publication.MediaId && originalLease == published
+                && (!state.IsComparingOriginal || state.PreviewUrl != published.Url))
+            {
+                state = next = state with { PreviewUrl = published.Url, IsComparingOriginal = true };
+            }
         }
-        var previewPath = media?.Artifact.PreviewPath ?? media?.Artifact.FilePath;
-        if (string.IsNullOrWhiteSpace(previewPath) || !File.Exists(previewPath)) return;
-        await using var content = new FileStream(
-            previewPath, FileMode.Open, FileAccess.Read, FileShare.Read,
-            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var ownerVersion = Interlocked.Increment(ref nextBlobVersion);
-        var published = await objectUrls.PublishAsync(
-            OriginalOwner, ownerVersion, content, MimeFromPath(previewPath), linked.Token).ConfigureAwait(false);
-        if (published is null) return;
-        if (!IsCurrent(currentEpoch))
+        if (next is not null) Changed.Invoke(next);
+    }
+
+    private async Task PublishOriginalAsync(OriginalPublication publication, CancellationToken token)
+    {
+        WMObjectUrlLease? candidate = null;
+        try
         {
-            await objectUrls.ReleaseAsync(published).ConfigureAwait(false);
-            return;
+            if (!File.Exists(publication.Path)) { publication.Completion.TrySetResult(null); return; }
+            await using var content = new FileStream(publication.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            var ownerVersion = Interlocked.Increment(ref nextBlobVersion);
+            candidate = await objectUrls.PublishAsync($"{OriginalOwner}:{ownerVersion}", ownerVersion, content,
+                MimeFromPath(publication.Path), token).ConfigureAwait(false);
+            var keep = false;
+            WMObjectUrlLease? replaced = null;
+            lock (gate)
+            {
+                if (candidate is not null && IsCurrentLocked(publication.Epoch)
+                    && state.CurrentMediaId == publication.MediaId && OriginalSourceMatchesLocked(publication.Fingerprint))
+                {
+                    replaced = originalLease; originalLease = candidate; originalLeaseFingerprint = publication.Fingerprint; keep = true;
+                }
+            }
+            if (replaced is not null) await objectUrls.ReleaseAsync(replaced).ConfigureAwait(false);
+            if (!keep && candidate is not null) { await objectUrls.ReleaseAsync(candidate).ConfigureAwait(false); candidate = null; }
+            publication.Completion.TrySetResult(candidate);
         }
-        lock (gate) originalLease = published;
-        TryUpdate(currentEpoch, null, value => value with
+        catch (OperationCanceledException) { publication.Completion.TrySetResult(null); }
+        catch (Exception ex) { publication.Completion.TrySetException(ex); }
+        finally
         {
-            PreviewUrl = published.Url,
-            IsComparingOriginal = true
-        });
+            lock (gate) if (ReferenceEquals(originalPublication, publication)) originalPublication = null;
+        }
+    }
+
+    private bool OriginalSourceMatchesLocked(string? fingerprint)
+    {
+        var media = session?.Media.FirstOrDefault(item => item.Id == state.CurrentMediaId);
+        return media is not null && string.Equals(fingerprint, MediaPreviewFingerprint(media, media.Artifact.PreviewPath ?? media.Artifact.FilePath), StringComparison.Ordinal);
+    }
+
+    private WMObjectUrlLease? RetireObsoleteOriginalLocked()
+    {
+        comparisonRequested = false;
+        if (originalLease is null || OriginalSourceMatchesLocked(originalLeaseFingerprint)) return null;
+        var obsolete = originalLease; originalLease = null; originalLeaseFingerprint = null; return obsolete;
+    }
+
+    private sealed record OriginalPublication(long Epoch, string MediaId, string Fingerprint, string Path)
+    {
+        public TaskCompletionSource<WMObjectUrlLease?> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private async Task PublishColorReferenceAsync(
@@ -3522,8 +3581,7 @@ public sealed class WMWorkspaceController
                     if (!reusedLease) { retiredPreviewLease = previewLease; previewLease = lease; }
                     previewLeaseFingerprint = fingerprint;
                     settledPreviewArtifact = preview with { Fingerprint = fingerprint };
-                    compareLease = originalLease;
-                    originalLease = null;
+                    compareLease = RetireObsoleteOriginalLocked();
                     replacedArtifactLease = previewArtifactLease;
                     previewArtifactLease = candidateArtifactLease;
                     candidateArtifactLease = null;
@@ -3805,6 +3863,7 @@ public sealed class WMWorkspaceController
             colorReferenceLease = null;
             colorBaseLease = null;
             mediaPreviewLeases.Clear();
+            originalLeaseFingerprint = null; comparisonRequested = false; originalPublication = null;
             mediaPreviewFingerprints.Clear();
             artifactLease = previewArtifactLease;
             colorBaseArtifact = colorBaseArtifactLease;

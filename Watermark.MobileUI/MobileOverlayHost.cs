@@ -23,20 +23,21 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     public event Action? Changed;
     public MobileOverlayHost() { IsVisible = false; }
 
-    public MobileDialog<T> Show<T>(Control content, bool bottomSheet = true, Func<bool>? canDismiss = null)
+    public MobileDialog<T> Show<T>(Control content, bool bottomSheet = true, Func<bool>? canDismiss = null, MobileOverlayAppearance? appearance = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
-        var frame = new Border { Child = content, Background = Brushes.White, CornerRadius = bottomSheet ? new CornerRadius(18, 18, 0, 0) : new CornerRadius(14),
-            HorizontalAlignment = bottomSheet ? HorizontalAlignment.Stretch : HorizontalAlignment.Center,
-            VerticalAlignment = bottomSheet ? VerticalAlignment.Bottom : VerticalAlignment.Center,
-            MaxWidth = bottomSheet ? double.PositiveInfinity : 560, Margin = new Thickness(bottomSheet ? 0 : 16),
-            ClipToBounds = true };
+        var frame = new Border { Child = content, ClipToBounds = true };
+        StyleFrame(frame, bottomSheet, appearance);
         var layer = new Grid { Background = MobileVisuals.Brush("#66000000"), Focusable = true };
         layer.Children.Add(frame);
         Entry? entry = null;
         MobileDialog<T> session = null!;
-        session = new MobileDialog<T>(value => Close(entry!, value), canDismiss ?? (() => true));
+        session = new MobileDialog<T>(value => Close(entry!, value), canDismiss ?? (() => true), (bottom, style) =>
+        {
+            if (disposed || entry is null || !entries.Contains(entry)) return false;
+            entry.BottomSheet = bottom; StyleFrame(frame, bottom, style); ResizeFrames(); return true;
+        });
         entry = new(layer, frame, bottomSheet, session.Dismiss, () => session.Finish(default), focused);
         foreach (var item in entries) item.Layer.IsEnabled = false;
         entries.Add(entry); Children.Add(layer); ResizeFrames(); IsVisible = true; Changed?.Invoke();
@@ -51,6 +52,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         {
             if (disposed || entries.LastOrDefault() != target || !session.CanDismiss()) return false;
             entries.RemoveAt(entries.Count - 1); Children.Remove(target.Layer);
+            target.Frame.Child = null;
             if (entries.LastOrDefault() is { } previous) previous.Layer.IsEnabled = true;
             IsVisible = entries.Count > 0; Changed?.Invoke();
             session.Finish(value);
@@ -58,6 +60,16 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             else if (entries.LastOrDefault() is { } active) FocusContent((Control)active.Frame.Child!, active.Layer);
             return true;
         }
+    }
+
+    private static void StyleFrame(Border frame, bool bottomSheet, MobileOverlayAppearance? appearance)
+    {
+        frame.Background = appearance?.Background ?? Brushes.White;
+        frame.CornerRadius = appearance?.Corners ?? (bottomSheet ? new CornerRadius(18, 18, 0, 0) : new CornerRadius(14));
+        frame.HorizontalAlignment = bottomSheet ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+        frame.VerticalAlignment = bottomSheet ? VerticalAlignment.Bottom : VerticalAlignment.Center;
+        frame.MaxWidth = bottomSheet ? double.PositiveInfinity : appearance?.MaximumWidth ?? 560;
+        frame.Margin = new Thickness(bottomSheet ? 0 : 16);
     }
 
     private static void FocusContent(Control content, Control fallback) =>
@@ -99,19 +111,32 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     public void Dispose()
     {
         if (disposed) return; disposed = true;
-        foreach (var entry in entries) entry.Abort(); entries.Clear(); Children.Clear(); IsVisible = false; Changed?.Invoke();
+        foreach (var entry in entries) { entry.Frame.Child = null; entry.Abort(); } entries.Clear(); Children.Clear(); IsVisible = false; Changed?.Invoke();
     }
-    private sealed record Entry(Grid Layer, Border Frame, bool BottomSheet, Func<bool> Dismiss, Action Abort, Control? PreviousFocus);
+    private sealed class Entry(Grid layer, Border frame, bool bottomSheet, Func<bool> dismiss, Action abort, Control? previousFocus)
+    {
+        public Grid Layer { get; } = layer;
+        public Border Frame { get; } = frame;
+        public bool BottomSheet { get; set; } = bottomSheet;
+        public Func<bool> Dismiss { get; } = dismiss;
+        public Action Abort { get; } = abort;
+        public Control? PreviousFocus { get; } = previousFocus;
+    }
 }
+
+public sealed record MobileOverlayAppearance(CornerRadius Corners, IBrush Background, double MaximumWidth = 560);
 
 public sealed class MobileDialog<T>
 {
     private readonly TaskCompletionSource<T?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Func<T?, bool> close;
+    private readonly Func<bool, MobileOverlayAppearance?, bool> update;
     internal Func<bool> CanDismiss { get; }
-    internal MobileDialog(Func<T?, bool> close, Func<bool> canDismiss) { this.close = close; CanDismiss = canDismiss; }
+    internal MobileDialog(Func<T?, bool> close, Func<bool> canDismiss, Func<bool, MobileOverlayAppearance?, bool> update)
+    { this.close = close; CanDismiss = canDismiss; this.update = update; }
     public Task<T?> Result => completion.Task;
     public bool Close(T? result = default) => !completion.Task.IsCompleted && close(result);
+    public bool UpdatePresentation(bool bottomSheet, MobileOverlayAppearance? appearance = null) => !completion.Task.IsCompleted && update(bottomSheet, appearance);
     internal bool Dismiss() => Close();
     internal void Finish(T? result) => completion.TrySetResult(result);
 }
