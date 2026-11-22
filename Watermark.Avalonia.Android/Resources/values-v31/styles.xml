@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources><style name="Theme.Litograph" parent="Theme.Litograph.Base">
+  <item name="android:windowSplashScreenBackground">#FAFAFA</item>
+  <item name="android:windowSplashScreenAnimatedIcon">@drawable/wm_app_icon</item>
+</style></resources>

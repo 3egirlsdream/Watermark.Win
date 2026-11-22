@@ -18,7 +18,11 @@ namespace Watermark.Andorid.Models
         {
             var result = new Dictionary<string, string>();
             // 获取当前版本号
+#if WM_AVALONIA_ANDROID
+            var currentVersion = Watermark.Avalonia.Android.AndroidHostIdentity.Version.ToString();
+#else
             var currentVersion = VersionTracking.CurrentVersion;
+#endif
             var latestVersion = await _client.GetStringAsync(url);
             result.Add("CurrentVersion", currentVersion);
             result.Add("LatestVersion", latestVersion);
@@ -40,7 +44,11 @@ namespace Watermark.Andorid.Models
             {
                 //给临时读取权限
                 intent.SetFlags(ActivityFlags.GrantReadUriPermission);
+#if WM_AVALONIA_ANDROID
+                var authority = $"{Android.App.Application.Context.PackageName}.updateFileProvider";
+#else
                 var authority = $"{AppInfo.PackageName}.updateFileProvider";
+#endif
                 var uri = AndroidX.Core.Content.FileProvider.GetUriForFile(Android.App.Application.Context, authority, apkFile);
                 // 设置显式 MIME 数据类型
                 intent.SetDataAndType(uri, "application/vnd.android.package-archive");
@@ -111,7 +119,11 @@ namespace Watermark.Andorid.Models
 
         private static string GetUpdateFilePath()
         {
+#if WM_AVALONIA_ANDROID
+            var directory = Path.Combine(Android.App.Application.Context.FilesDir!.AbsolutePath, UpdateDirectoryName);
+#else
             var directory = Path.Combine(FileSystem.AppDataDirectory, UpdateDirectoryName);
+#endif
             Directory.CreateDirectory(directory);
             return Path.Combine(directory, Global.APK);
         }

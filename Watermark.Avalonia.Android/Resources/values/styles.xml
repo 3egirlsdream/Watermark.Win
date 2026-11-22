@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="Theme.Litograph.Base" parent="Theme.AppCompat.Light.NoActionBar">
+    <item name="android:windowBackground">@drawable/wm_native_splash</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:statusBarColor">#FAFAFA</item>
+    <item name="android:navigationBarColor">#FAFAFA</item>
+    <item name="android:windowActionModeOverlay">true</item>
+  </style>
+  <style name="Theme.Litograph" parent="Theme.Litograph.Base" />
+</resources>

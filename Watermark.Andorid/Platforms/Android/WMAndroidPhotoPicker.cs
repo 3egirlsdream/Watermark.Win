@@ -2,6 +2,9 @@
 
 using Android.Provider;
 using Watermark.Razor.Workspace;
+#if WM_AVALONIA_ANDROID
+using MainActivity = Watermark.Avalonia.Android.MainActivity;
+#endif
 
 namespace Watermark.Andorid;
 

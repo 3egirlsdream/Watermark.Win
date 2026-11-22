@@ -5,15 +5,16 @@ using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
 
-public sealed class NativeDiagnosticReportExporter(TopLevel owner) : IWMDiagnosticReportExporter
+public sealed class NativeDiagnosticReportExporter(Func<TopLevel> currentOwner) : IWMDiagnosticReportExporter
 {
+    public NativeDiagnosticReportExporter(TopLevel owner) : this(() => owner) { }
     public async Task<WMDiagnosticExportResult> ExportAsync(string reportPath, string suggestedFileName, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var file = await Dispatcher.UIThread.InvokeAsync(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            return currentOwner().StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "导出诊断日志", SuggestedFileName = suggestedFileName, DefaultExtension = "json",
                 FileTypeChoices = [new FilePickerFileType("诊断日志 JSON") { Patterns = ["*.json"] }], ShowOverwritePrompt = true

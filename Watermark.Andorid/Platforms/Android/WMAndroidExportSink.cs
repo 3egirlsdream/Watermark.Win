@@ -7,6 +7,9 @@ using Android.Provider;
 using System.Runtime.Versioning;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
+#if WM_AVALONIA_ANDROID
+using MainActivity = Watermark.Avalonia.Android.MainActivity;
+#endif
 
 namespace Watermark.Andorid;
 
@@ -39,8 +42,12 @@ public sealed class WMAndroidExportSink : IWMExportSink
             return await SaveToMediaStoreAsync(
                 activity, renderedPath, fileName, mimeType, cancellationToken).ConfigureAwait(false);
 
+#if WM_AVALONIA_ANDROID
+        if (!await activity.RequestLegacyStorageWriteAsync(cancellationToken).ConfigureAwait(false))
+#else
         var permission = await Permissions.RequestAsync<Permissions.StorageWrite>().ConfigureAwait(false);
         if (permission != PermissionStatus.Granted)
+#endif
             throw new UnauthorizedAccessException("需要照片存储权限才能保存到系统相册。");
 
 #pragma warning disable CA1422
@@ -98,7 +105,7 @@ public sealed class WMAndroidExportSink : IWMExportSink
     }
 
     [SupportedOSPlatformGuard("android29.0")]
-    private static bool IsAtLeastAndroid29 => Build.VERSION.SdkInt >= BuildVersionCodes.Q;
+    private static bool IsAtLeastAndroid29 => OperatingSystem.IsAndroidVersionAtLeast(29);
 
     private static async Task<string> SaveWithDocumentPickerAsync(
         MainActivity activity,

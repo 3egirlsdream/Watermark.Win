@@ -56,7 +56,7 @@ public sealed partial class MobileProfileAccountTests
         public readonly ApplicationAssets Assets = new(); public readonly ApplicationMarket Market = new(); public readonly PrivacyStartup Startup = new();
         public WMNativeWorkspaceHost Workspace = null!; public WMNativeTemplateLibraryHost Templates = null!; public MobileApplicationView View = null!; public Window Window = null!;
         public bool AllowDisposalError;
-        public static async Task<ApplicationFixture> CreateAsync(bool accepted = true, Action<ApplicationFixture>? configure = null, int width = 393, int height = 870)
+        public static async Task<ApplicationFixture> CreateAsync(bool accepted = true, Action<ApplicationFixture>? configure = null, int width = 393, int height = 870, bool show = true)
         {
             var f = new ApplicationFixture(); Directory.CreateDirectory(f.Root);
             f.Settings.Load = (_, _) => Task.FromResult(new WMAppSettingsState(false, 3, 8, accepted));
@@ -69,7 +69,7 @@ public sealed partial class MobileProfileAccountTests
                 Startup = f.Startup, Capabilities = new Capabilities(),
                 Diagnostics = new(f.Workspace.Diagnostics, f.Workspace.Traces, new DiagnosticReports())
             });
-            f.Window = new() { Content = f.View, Width = width, Height = height }; f.Window.Show(); await f.View.Privacy.PendingLoad;
+            f.Window = new() { Content = f.View, Width = width, Height = height }; if (show) { f.Window.Show(); await f.View.Privacy.PendingLoad; }
             f.Window.UpdateLayout(); return f;
         }
         public async ValueTask DisposeAsync()

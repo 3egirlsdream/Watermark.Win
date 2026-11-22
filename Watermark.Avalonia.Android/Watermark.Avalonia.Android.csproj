@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+    <ApplicationId>com.top.thankful.watermark.andorid</ApplicationId>
+    <ApplicationTitle>水印相框软件</ApplicationTitle>
+    <ApplicationDisplayVersion>1.2.26</ApplicationDisplayVersion>
+    <ApplicationVersion>10</ApplicationVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);WM_AVALONIA_ANDROID</DefineConstants>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <!-- Keep JNI callbacks registered after incremental builds as well as clean builds. -->
+    <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" Version="11.3.23" />
+    <PackageReference Include="Chi.MauiBinding.Android.AliPay" Version="15.8.11" />
+    <ProjectReference Include="../Watermark.MobileUI/Watermark.MobileUI.csproj" />
+    <!-- One platform implementation serves the old and native hosts. The native branch has no MAUI dependency. -->
+    <Compile Include="../Watermark.Andorid/Platforms/Android/WMAndroidPhotoPicker.cs" Link="Platform/WMAndroidPhotoPicker.cs" />
+    <Compile Include="../Watermark.Andorid/Platforms/Android/WMAndroidExportSink.cs" Link="Platform/WMAndroidExportSink.cs" />
+    <Compile Include="../Watermark.Andorid/Models/UpgradeService.cs" Link="Platform/UpgradeService.cs" />
+    <AndroidResource Include="../Watermark.Andorid/Resources/AppIcon/appicon-512.png" LogicalName="drawable/wm_app_icon.png" Link="Resources/drawable/wm_app_icon.png" />
+    <AndroidResource Include="../Watermark.Andorid/Platforms/Android/Resources/xml/update_provider_paths.xml" LogicalName="xml/update_provider_paths.xml" Link="Resources/xml/update_provider_paths.xml" />
+    <AndroidAsset Include="../THIRD-PARTY-NOTICES" LogicalName="THIRD-PARTY-NOTICES" Link="Assets/THIRD-PARTY-NOTICES" />
+    <AndroidAsset Include="../Watermark.Razor/wwwroot/vendor/phosphor/LICENSE" LogicalName="licenses/Phosphor-LICENSE" Link="Assets/licenses/Phosphor-LICENSE" />
+    <AndroidAsset Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" LogicalName="licenses/LibRaw-CDDL-1.0.txt" Link="Assets/licenses/LibRaw-CDDL-1.0.txt" />
+    <AndroidAsset Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" LogicalName="licenses/LibRaw-COPYRIGHT.txt" Link="Assets/licenses/LibRaw-COPYRIGHT.txt" />
+    <AndroidAsset Include="../native/third_party/tiff-4.7.2/LICENSE.md" LogicalName="licenses/LibTIFF-4.7.2.txt" Link="Assets/licenses/LibTIFF-4.7.2.txt" />
+    <AndroidAsset Include="../native/licenses/OCIO-DEPENDENCIES.txt" LogicalName="licenses/OCIO-DEPENDENCIES.txt" Link="Assets/licenses/OCIO-DEPENDENCIES.txt" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so" Abi="arm64-v8a" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so" Abi="x86_64" />
+  </ItemGroup>
+  <Target Name="ValidateNativeMobileImaging" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so') Or !Exists('../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so')" Text="Build both pinned Android imaging libraries before packaging the native mobile host." />
+  </Target>
+</Project>
