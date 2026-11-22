@@ -54,6 +54,13 @@ $AbiVersions = foreach ($Key in $RequiredArtifactKeys) {
 }
 $Manifest.artifactSetAbiVersion = ($AbiVersions | Measure-Object -Minimum).Minimum
 $Manifest.artifactSetReady = ($AbiVersions | Where-Object { $_ -ne 4 }).Count -eq 0
+$DesktopReady = $true
+foreach ($Key in @("windowsX64", "windowsArm64", "macosX64", "macosArm64")) {
+    $Candidate = $Manifest.artifacts.PSObject.Properties[$Key]
+    if ($null -eq $Candidate -or $Candidate.Value.nativeAbiVersion -ne 4 -or
+        -not (Test-Path -LiteralPath (Join-Path $ArtifactsRoot $Candidate.Value.path))) { $DesktopReady = $false }
+}
+$Manifest | Add-Member -NotePropertyName desktopArtifactSetReady -NotePropertyValue $DesktopReady -Force
 
 $TemporaryPath = "$ManifestPath.tmp.$PID"
 try {

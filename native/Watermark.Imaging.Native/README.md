@@ -71,6 +71,46 @@ This produces Mac Catalyst arm64/x86_64 and iOS device/simulator static
 XCFrameworks. `build-libraw-apple.sh` remains a compatibility entry and calls
 the same builder.
 
+macOS desktop builds (Avalonia)
+-------------------------------
+
+Desktop .NET applications cannot load the Catalyst static XCFramework. On a
+Mac with Xcode command-line tools, CMake and `make`, prepare the same locked
+offline archives, then run:
+
+```sh
+bash native/scripts/build-native-macos.sh          # arm64 and x64
+bash native/scripts/build-native-macos.sh arm64    # one slice
+```
+
+This builds ordinary macOS 11+ dylibs in
+`native/artifacts/osx-arm64/libWatermark.Imaging.Native.dylib` and
+`native/artifacts/osx-x64/libWatermark.Imaging.Native.dylib`. The wrapper links
+the pinned LibRaw, LibTIFF, OCIO and their dependencies statically; only Apple
+system libraries/frameworks may remain dynamic dependencies. Each slice is
+checked with `lipo`, `otool` and all public `wmi_*` header exports. CTest runs
+the backend smoke, star alignment, preview, OCIO and TIFF tests for the current
+process architecture. A cross-compiled slice still needs execution tests on
+the matching process architecture; compilation alone is not runtime validation.
+
+The Avalonia host copies the dylib under `runtimes/<rid>/native` and the shared
+loader chooses the process architecture, including x64 under Rosetta. The
+existing Catalyst/iOS main-program lookup and Android runtime loader are
+unchanged. Explicit RID publishing includes only that slice, and publishing
+fails when the selected imaging library is missing. Plain managed builds do
+not compile native dependencies. The test target prefers a packaged desktop
+dylib over the older OCIO-only host smoke library.
+
+```sh
+dotnet test Watermark.Avalonia.slnx -m:1
+dotnet run --project Watermark.Avalonia.GpuChecks
+dotnet publish Watermark.Avalonia -c Release -r osx-arm64 --self-contained true
+```
+
+These are build/validation entry points, not evidence of macOS acceptance.
+The desktop dylibs and Avalonia behavior must be built and verified on macOS
+before release. The current Windows environment cannot execute that gate.
+
 Android builds
 --------------
 
@@ -135,6 +175,23 @@ native/scripts/update-native-manifest.sh
 artifact ABI, dependency lock hash, architectures, minimum API and binary
 SHA-256 values. `artifactSetReady` is true only when Apple, Android and Windows
 artifacts are all ABI V4.
+
+Desktop slices use independent `macosArm64` / `macosX64` entries and minimum
+macOS version 11.0. `desktopArtifactSetReady` requires both macOS and both
+Windows binaries at ABI V4; rebuilding one slice does not promote another.
+The shell updater parses JSON with CMake, including PowerShell-formatted
+manifests. Both updaters retain untouched platform ABI markers.
+
+The packaging contract can be tested without Xcode using PowerShell 7,
+.NET 10, CMake and Bash (Git Bash on Windows):
+
+```powershell
+pwsh -File native/tests/verify-desktop-packaging.ps1
+```
+
+This uses isolated fixture bytes to check hashes, partial rebuild markers,
+PowerShell/shell round trips, runtime selection and missing-library publishing
+errors. It does not replace Mach-O checks or native execution tests.
 
 CMake integration
 -----------------

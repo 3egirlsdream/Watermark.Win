@@ -11,8 +11,8 @@
 #    define WMI_API __declspec(dllimport)
 #  endif
 #elif defined(__APPLE__)
-/* The Apple package is a static XCFramework. `retain` prevents ld64's
-   dead-strip pass from removing C ABI entry points resolved by .NET P/Invoke. */
+/* Apple mobile/Catalyst packages are static XCFrameworks; desktop macOS uses
+   a dylib. `retain` keeps P/Invoke entry points through ld64's dead-strip pass. */
 #  define WMI_API __attribute__((visibility("default"), used, retain))
 #else
 #  define WMI_API __attribute__((visibility("default")))

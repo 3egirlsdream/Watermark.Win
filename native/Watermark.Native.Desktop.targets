@@ -1,0 +1,29 @@
+<Project>
+  <PropertyGroup>
+    <WatermarkDesktopNativeRoot Condition="'$(WatermarkDesktopNativeRoot)' == ''">$(MSBuildThisFileDirectory)artifacts/</WatermarkDesktopNativeRoot>
+    <WatermarkDesktopNativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</WatermarkDesktopNativeRid>
+    <WatermarkDesktopNativeRid Condition="'$(WatermarkDesktopNativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</WatermarkDesktopNativeRid>
+    <WatermarkDesktopNativeFile Condition="'$(WatermarkDesktopNativeRid)' == 'win-x64' Or '$(WatermarkDesktopNativeRid)' == 'win-arm64'">Watermark.Imaging.Native.dll</WatermarkDesktopNativeFile>
+    <WatermarkDesktopNativeFile Condition="'$(WatermarkDesktopNativeRid)' == 'osx-x64' Or '$(WatermarkDesktopNativeRid)' == 'osx-arm64'">libWatermark.Imaging.Native.dylib</WatermarkDesktopNativeFile>
+  </PropertyGroup>
+  <!-- Keep both desktop slices for portable builds; runtime resolution follows the process architecture. -->
+  <ItemGroup>
+    <Content Include="$(WatermarkDesktopNativeRoot)win-x64/Watermark.Imaging.Native.dll"
+             Link="runtimes/win-x64/native/Watermark.Imaging.Native.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="Exists('$(WatermarkDesktopNativeRoot)win-x64/Watermark.Imaging.Native.dll') And ('$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'win-x64')" />
+    <Content Include="$(WatermarkDesktopNativeRoot)win-arm64/Watermark.Imaging.Native.dll"
+             Link="runtimes/win-arm64/native/Watermark.Imaging.Native.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="Exists('$(WatermarkDesktopNativeRoot)win-arm64/Watermark.Imaging.Native.dll') And ('$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'win-arm64')" />
+    <Content Include="$(WatermarkDesktopNativeRoot)osx-x64/libWatermark.Imaging.Native.dylib"
+             Link="runtimes/osx-x64/native/libWatermark.Imaging.Native.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="Exists('$(WatermarkDesktopNativeRoot)osx-x64/libWatermark.Imaging.Native.dylib') And ('$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'osx-x64')" />
+    <Content Include="$(WatermarkDesktopNativeRoot)osx-arm64/libWatermark.Imaging.Native.dylib"
+             Link="runtimes/osx-arm64/native/libWatermark.Imaging.Native.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="Exists('$(WatermarkDesktopNativeRoot)osx-arm64/libWatermark.Imaging.Native.dylib') And ('$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'osx-arm64')" />
+  </ItemGroup>
+  <Target Name="ValidateWatermarkDesktopNative" BeforeTargets="ComputeFilesToPublish">
+    <Error Condition="'$(WatermarkDesktopNativeFile)' == ''" Text="Unsupported desktop native runtime: $(WatermarkDesktopNativeRid). Use win-x64, win-arm64, osx-x64 or osx-arm64." />
+    <Error Condition="'$(WatermarkDesktopNativeFile)' != '' And !Exists('$(WatermarkDesktopNativeRoot)$(WatermarkDesktopNativeRid)/$(WatermarkDesktopNativeFile)')"
+           Text="Missing $(WatermarkDesktopNativeRid) imaging library: $(WatermarkDesktopNativeRoot)$(WatermarkDesktopNativeRid)/$(WatermarkDesktopNativeFile). Build verified artifacts with native/scripts/build-native-macos.sh or native/scripts/build-ocio-windows-all.ps1 before publishing." />
+  </Target>
+</Project>
