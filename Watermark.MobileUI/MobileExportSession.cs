@@ -139,8 +139,8 @@ public sealed class MobileExportSession : IDisposable
     }
     private void StateChanged(WMWorkspaceState _)
     {
-        if (disposed || drawer is null && !running || Interlocked.Exchange(ref refreshQueued, 1) != 0) return;
-        Dispatcher.UIThread.Post(() => { Interlocked.Exchange(ref refreshQueued, 0); if (!disposed) { if (IsCurrent()) Refresh(); else drawer?.Close(false); } });
+        if (disposed || drawer is null && completion is null && !running || Interlocked.Exchange(ref refreshQueued, 1) != 0) return;
+        Dispatcher.UIThread.Post(() => { Interlocked.Exchange(ref refreshQueued, 0); if (!disposed) { if (IsCurrent()) Refresh(); else { completion?.Close(false); drawer?.Close(false); } } });
     }
     private void Refresh()
     {
