@@ -287,11 +287,21 @@ public sealed record WMWorkspaceHistoryItem(
 
 public sealed record WMWorkspaceTemplateSelection(
     string? TemplateId,
-    string? CanvasJson);
+    string? CanvasJson,
+    // null reads legacy selections; empty explicitly clears the fallback image.
+    string? DefaultPrimaryResource = null);
 
 public sealed record WMWorkspaceTemplateEdit(
     string? TemplateId,
-    string? CanvasJson);
+    string? CanvasJson,
+    string? DefaultPrimaryPath = null)
+{
+    // Runtime editor state only. Durable selections store a session-relative resource,
+    // and the template JSON continues to omit WMCanvas.Path.
+    public static WMWorkspaceTemplateEdit FromCanvas(WMCanvas canvas, string? defaultPrimaryPath = null) =>
+        new(canvas.ID, Global.CanvasSerialize(canvas), defaultPrimaryPath ??
+            (string.IsNullOrWhiteSpace(canvas.Path) ? null : canvas.Path));
+}
 
 public sealed record WMPosterAssetBinding(
     string SlotId,

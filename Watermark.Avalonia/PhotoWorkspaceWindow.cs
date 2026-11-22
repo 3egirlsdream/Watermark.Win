@@ -959,9 +959,9 @@ public sealed class PhotoWorkspaceWindow : Window
     {
         await appliedSession.StopPendingPreviewAsync();
         if (appliedSession.Editor is not { } editor) return;
-        OpenDesigner(new MainWindow(Global.ReadConfig(Global.CanvasSerialize(editor.Draft)), applyInstance: async canvas =>
+        OpenDesigner(new MainWindow(WMTemplateEditorState.Create(editor.Draft).Draft, applyInstance: async canvas =>
         {
-            await host.Controller.CommitTemplateAsync(new(canvas.ID, Global.CanvasSerialize(canvas)), host.Controller.State.ApplyScope);
+            await host.Controller.CommitTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(canvas, canvas.Path), host.Controller.State.ApplyScope);
             ThrowWorkspaceError(); ShowToast("当前图片模板已应用");
         }, resources: application.Resources), modal: true);
     }
@@ -1049,7 +1049,7 @@ public sealed class PhotoWorkspaceWindow : Window
         var template = selectedTemplate?.Canvas ?? getTemplate?.Invoke();
         if (template is null) { ShowToast("请先选择模板"); return; }
         await appliedSession.StopPendingPreviewAsync();
-        var edit = new WMWorkspaceTemplateEdit(template.ID, Global.CanvasSerialize(template));
+        var edit = WMWorkspaceTemplateEdit.FromCanvas(template, template.Path);
         await host.Controller.SetModeAsync(WMWorkspaceMode.Template);
         if (host.Controller.State.Media.Count > 0)
         {

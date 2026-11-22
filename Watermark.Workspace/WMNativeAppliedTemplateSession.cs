@@ -15,6 +15,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     private string? requestedJson;
     private string? loadedJson;
     private string? submittedJson;
+    private string? requestedPrimaryPath, loadedPrimaryPath, submittedPrimaryPath;
     private bool disposed, includeCommitted;
     private Owner? owner;
     private sealed record Owner(string? SessionId, long Generation, string? MediaId);
@@ -37,15 +38,19 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         if (!active) { Detach(); return false; }
         var edit = state.TemplateEdit!;
         if (Editor is null || owner != nextOwner || templateId != edit.TemplateId
-            || loadedJson != edit.CanvasJson && requestedJson != edit.CanvasJson && submittedJson != edit.CanvasJson)
+            || loadedJson != edit.CanvasJson && requestedJson != edit.CanvasJson && submittedJson != edit.CanvasJson
+            || loadedPrimaryPath != edit.DefaultPrimaryPath && requestedPrimaryPath != edit.DefaultPrimaryPath && submittedPrimaryPath != edit.DefaultPrimaryPath)
         {
             Detach(); owner = nextOwner; templateId = edit.TemplateId; loadedJson = requestedJson = edit.CanvasJson;
-            Editor = WMTemplateEditorState.Create(Global.ReadConfig(edit.CanvasJson!));
+            loadedPrimaryPath = requestedPrimaryPath = edit.DefaultPrimaryPath;
+            var canvas = Global.ReadConfig(edit.CanvasJson!); canvas.Path = edit.DefaultPrimaryPath ?? "";
+            Editor = WMTemplateEditorState.Create(canvas);
             requestedJson = Global.CanvasSerialize(Editor.Draft);
             Editor.DetailedChanged += OnEditorChanged;
             Changed?.Invoke();
         }
-        else if (requestedJson == edit.CanvasJson) loadedJson = edit.CanvasJson;
+        else if (requestedJson == edit.CanvasJson && requestedPrimaryPath == edit.DefaultPrimaryPath)
+        { loadedJson = edit.CanvasJson; loadedPrimaryPath = edit.DefaultPrimaryPath; }
         return true;
     }
 
@@ -54,10 +59,10 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         if (disposed || IsCommitting || Editor is null || templateId is null || !Matches(owner)) return;
         Changed?.Invoke();
         var json = Global.CanvasSerialize(Editor.Draft);
-        if (requestedJson == json && !change.Kind.HasFlag(WMTemplateChangeKind.Resource)) return;
-        requestedJson = json;
+        if (requestedJson == json && requestedPrimaryPath == Editor.Draft.Path && !change.Kind.HasFlag(WMTemplateChangeKind.Resource)) return;
+        requestedJson = json; requestedPrimaryPath = Editor.Draft.Path;
         latest?.Cancel(); latest?.Dispose(); latest = new CancellationTokenSource();
-        var task = PreviewAsync(new(templateId, json), owner!, latest.Token);
+        var task = PreviewAsync(new(templateId, json, Editor.Draft.Path), owner!, latest.Token);
         lock (gate) pending.Add(task);
         _ = ObserveAsync(task);
     }
@@ -73,10 +78,10 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
             await Task.Delay(100, token).ConfigureAwait(false);
             if (!Matches(expected) || (!includeCommitted && !controller.State.HasTransientEdits)
                 || controller.State.HasTransientEdits && controller.State.TransientEditMode != WMWorkspaceMode.Template || controller.State.TemplateId != edit.TemplateId) return;
-            submittedJson = edit.CanvasJson;
+            submittedJson = edit.CanvasJson; submittedPrimaryPath = edit.DefaultPrimaryPath;
             await controller.PreviewTemplateAsync(edit, controller.State.ApplyScope, token, expected.Generation, expected.MediaId).ConfigureAwait(false);
-            if (!disposed && templateId == edit.TemplateId && controller.State.TemplateEdit?.CanvasJson == edit.CanvasJson)
-                loadedJson = edit.CanvasJson;
+            if (!disposed && templateId == edit.TemplateId && controller.State.TemplateEdit == edit)
+            { loadedJson = edit.CanvasJson; loadedPrimaryPath = edit.DefaultPrimaryPath; }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) { if (!disposed && !token.IsCancellationRequested) Failed?.Invoke(ex.Message); }
@@ -101,7 +106,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         var expected = owner; var editor = Editor;
         if (editor.IsTransactionActive) editor.CommitTransaction();
         IsCommitting = true; Changed?.Invoke(); latest?.Cancel();
-        var edit = new WMWorkspaceTemplateEdit(templateId, Global.CanvasSerialize(editor.Draft));
+        var edit = new WMWorkspaceTemplateEdit(templateId, Global.CanvasSerialize(editor.Draft), editor.Draft.Path);
         var scope = controller.State.ApplyScope;
         try
         {
@@ -129,6 +134,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         latest?.Cancel(); latest?.Dispose(); latest = null;
         if (Editor is not null) Editor.DetailedChanged -= OnEditorChanged;
         Editor = null; owner = null; templateId = requestedJson = loadedJson = submittedJson = null;
+        requestedPrimaryPath = loadedPrimaryPath = submittedPrimaryPath = null;
     }
     public async ValueTask DisposeAsync()
     {

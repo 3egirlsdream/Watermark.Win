@@ -288,7 +288,7 @@ public sealed class WMWorkspaceController
                 var initialTemplateId = opened.TemplateId;
                 var canvas = await Global.GetCanvas(initialTemplateId).WaitAsync(epochToken).ConfigureAwait(false)
                              ?? throw new InvalidOperationException("会话使用的模板已不存在。");
-                var canvasJson = await templateSnapshots.CreateAsync(
+                var selection = await templateSnapshots.CreateSelectionAsync(
                     opened, initialTemplateId, canvas, epochToken).ConfigureAwait(false);
                 var mediaIds = opened.Media.Select(item => item.Id).ToArray();
                 opened = AppendTransaction(
@@ -296,7 +296,7 @@ public sealed class WMWorkspaceController
                     "应用模板",
                     WMImageOperationKind.Template,
                     mediaIds,
-                    new WMWorkspaceTemplateSelection(initialTemplateId, canvasJson));
+                    selection);
                 opened = NextRevision(opened);
                 await sessionStore.SaveAsync(opened, epochToken).ConfigureAwait(false);
             }
@@ -1097,9 +1097,11 @@ public sealed class WMWorkspaceController
         // layout and selecting the template again cannot fall back to legacy
         // geometry.
         var previewCanvas = WMTemplateEditorState.Create(canvas).Draft;
+        var defaultPath = Path.Combine(Global.AppPath.TemplatesFolder, edit.TemplateId, "default.jpg");
         return new WMWorkspaceTemplateEdit(
             edit.TemplateId,
-            Global.CanvasSerialize(previewCanvas));
+            Global.CanvasSerialize(previewCanvas),
+            edit.DefaultPrimaryPath ?? (File.Exists(defaultPath) ? defaultPath : ""));
     }
 
     public Task CommitTemplateAsync(
@@ -1125,15 +1127,15 @@ public sealed class WMWorkspaceController
                 changed = true;
             }
             if (!changed && string.IsNullOrWhiteSpace(edit.CanvasJson)) return;
-            string? canvasJson = null;
+            var selection = new WMWorkspaceTemplateSelection(templateId, null);
             if (!string.IsNullOrWhiteSpace(templateId))
             {
                 var canvas = string.IsNullOrWhiteSpace(edit.CanvasJson)
                     ? await Global.GetCanvas(templateId).WaitAsync(context.Token).ConfigureAwait(false)
                     : Global.ReadConfig(edit.CanvasJson);
                 if (canvas is null) throw new InvalidOperationException("所选模板已不存在。");
-                canvasJson = await templateSnapshots.CreateAsync(
-                    context.Session, templateId, canvas, context.Token).ConfigureAwait(false);
+                selection = await templateSnapshots.CreateSelectionAsync(
+                    context.Session, templateId, canvas, context.Token, edit.DefaultPrimaryPath).ConfigureAwait(false);
             }
             var updated = context.Session with
             {
@@ -1145,7 +1147,7 @@ public sealed class WMWorkspaceController
                 templateId is null ? "移除模板" : "应用模板",
                 WMImageOperationKind.Template,
                 targetIds,
-                new WMWorkspaceTemplateSelection(templateId, canvasJson));
+                selection);
             updated = NextRevision(updated);
             var currentTemplate = GetEffectiveTemplateId(updated, updated.CurrentMediaId);
             var intent = CommitSession(context.Epoch, updated, clearColorDraft: false, value => value with
@@ -4237,9 +4239,10 @@ public sealed class WMWorkspaceController
             return templateId is null ? null : new WMWorkspaceTemplateEdit(templateId, null);
         var media = value.Media.FirstOrDefault(item => item.Id == mediaId)
                     ?? Catalog(value).FirstOrDefault(item => item.Id == mediaId);
+        var selection = media is null ? null : GetEffectiveTemplateSelection(value, media);
         return new WMWorkspaceTemplateEdit(
-            templateId,
-            media is null ? null : GetEffectiveTemplateSnapshotJson(value, media));
+            templateId, selection?.CanvasJson,
+            WMTemplateSnapshotService.ResolveDefaultPrimaryPath(value, selection?.DefaultPrimaryResource));
     }
 
     private static WMColorRecipe? GetEffectiveColorRecipe(WMWorkspaceSession value, string? mediaId)
@@ -4503,7 +4506,7 @@ public sealed class WMWorkspaceController
         return value.Operations.Where(item => !transactionOperationIds.Contains(item.Id)).ToArray();
     }
 
-    private static string? GetEffectiveTemplateSnapshotJson(
+    private static WMWorkspaceTemplateSelection? GetEffectiveTemplateSelection(
         WMWorkspaceSession value,
         WMWorkspaceMedia media)
     {
@@ -4515,7 +4518,7 @@ public sealed class WMWorkspaceController
             try
             {
                 return System.Text.Json.JsonSerializer
-                    .Deserialize<WMWorkspaceTemplateSelection>(operation.ParametersJson)?.CanvasJson;
+                    .Deserialize<WMWorkspaceTemplateSelection>(operation.ParametersJson);
             }
             catch (System.Text.Json.JsonException)
             {

@@ -155,6 +155,92 @@ public sealed class MobileTemplateTests : IDisposable
         try { await category.SelectTemplateAsync(library.Library.Templates[0].ID); Assert.True(await category.ApplyAsync()); await category.SelectTemplateAsync(null); category.Present(host.Controller.State); Assert.Null(category.AppliedTemplateSession.Editor); Assert.True(Button(category, "应用模板设置").IsEffectivelyVisible); Assert.True(await category.ApplyAsync()); Assert.Null(host.Controller.State.TemplateId); }
         finally { window.Close(); category.Dispose(); await category.PendingDisposal; }
     }
+    [AvaloniaTheory]
+    [InlineData(WMApplyScope.Current)]
+    [InlineData(WMApplyScope.Selected)]
+    public async Task DefaultPrimaryReplacement_ImmediateApplyReopenUndoClearAndExportKeepOwnedResources(WMApplyScope scope)
+    {
+        await using var library = await LibraryAsync(); await using var host = await HostAsync();
+        await host.Controller.ImportMediaAsync([Source(Photo("second-target.png", SKColors.Green))]);
+        await host.Controller.SelectMediaAsync(host.Controller.State.Media.Single(item => item.DisplayName == "second-target.png").Id);
+        var imported = Photo("picked-primary.png", SKColors.Blue);
+        var assets = new Assets { Items = [new("asset", WMPosterAssetSource.Device, "image/png", "picked.png", imported, "", 1)] };
+        var sessionId = host.Controller.State.SessionId!;
+        string originalSnapshot, blueSnapshot;
+        using (var category = new MobileTemplateCategory(host, library, assets))
+        {
+            await category.SelectTemplateAsync(library.Library.Templates[0].ID);
+            category.Settings.Mutate("已有默认主图", canvas => WMPosterAssetSlots.FindPrimary(canvas)!.DefaultAssetId = "default");
+            await category.ApplyAsync();
+            originalSnapshot = host.Controller.State.TemplateEdit!.DefaultPrimaryPath!;
+            Assert.True(File.Exists(originalSnapshot));
+            Assert.Equal(originalSnapshot, category.AppliedTemplateSession.Editor!.Draft.Path);
+            var json = host.Controller.State.TemplateEdit.CanvasJson;
+            Assert.True(await category.ChoosePrimaryAsync());
+            Assert.Equal(json, Global.CanvasSerialize(category.AppliedTemplateSession.Editor!.Draft));
+            Assert.False(category.AppliedTemplateSession.Editor.IsDirty); // Existing runtime-only editor contract.
+            Assert.True(category.AppliedTemplateSession.HasEdits);
+            Assert.True(await category.SetScopeAsync(scope) || scope == WMApplyScope.Current);
+            var before = host.Metrics.Snapshot();
+            Assert.True(await category.ApplyAsync()); // Before the 100ms preview task can publish.
+            AssertStages(before, host.Metrics.Snapshot(), 0);
+            blueSnapshot = host.Controller.State.TemplateEdit!.DefaultPrimaryPath!;
+            Assert.NotEqual(imported, blueSnapshot);
+            Assert.StartsWith(Path.Combine(root, "sessions", sessionId, "snapshots"), blueSnapshot);
+            Assert.Equal(await File.ReadAllBytesAsync(imported), await File.ReadAllBytesAsync(blueSnapshot));
+            Assert.Equal(blueSnapshot, category.AppliedTemplateSession.Editor!.Draft.Path);
+            var session = (await host.Sessions.OpenAsync(sessionId)).Session!;
+            var selection = System.Text.Json.JsonSerializer.Deserialize<WMWorkspaceTemplateSelection>(session.Transactions[^1].EffectiveOperations.Single().ParametersJson)!;
+            Assert.StartsWith("snapshots/templates/", selection.DefaultPrimaryResource);
+            Assert.DoesNotContain('\\', selection.DefaultPrimaryResource!);
+            var editor = category.AppliedTemplateSession.Editor!;
+            var settled = host.Metrics.Snapshot();
+            category.Settings.Mutate("仅改运行时资源", canvas => canvas.Path = originalSnapshot);
+            await category.AppliedTemplateSession.WaitForPreviewAsync(); category.Present(host.Controller.State);
+            Assert.Same(editor, category.AppliedTemplateSession.Editor);
+            Assert.Equal(originalSnapshot, host.Controller.State.TemplateEdit!.DefaultPrimaryPath);
+            editor.Undo(); await category.AppliedTemplateSession.WaitForPreviewAsync(); category.Present(host.Controller.State);
+            Assert.Same(editor, category.AppliedTemplateSession.Editor);
+            Assert.Equal(blueSnapshot, host.Controller.State.TemplateEdit!.DefaultPrimaryPath);
+            AssertStages(settled, host.Metrics.Snapshot(), 0);
+            await category.AppliedTemplateSession.DiscardAsync();
+            category.Dispose(); await category.PendingDisposal;
+        }
+        File.Delete(imported);
+        await host.Controller.CloseAsync(); Assert.True(await host.OpenAsync(sessionId));
+        Assert.Equal(blueSnapshot, host.Controller.State.TemplateEdit!.DefaultPrimaryPath);
+        await host.Controller.UndoAsync(); Assert.Equal(originalSnapshot, host.Controller.State.TemplateEdit!.DefaultPrimaryPath);
+        await host.Controller.RedoAsync(); Assert.Equal(blueSnapshot, host.Controller.State.TemplateEdit!.DefaultPrimaryPath);
+        var current = host.Controller.State.CurrentMediaId!;
+        if (scope == WMApplyScope.Selected)
+        {
+            await host.Controller.SelectMediaAsync(host.Controller.State.Media.First(item => item.Id != current).Id);
+            Assert.Equal(blueSnapshot, host.Controller.State.TemplateEdit!.DefaultPrimaryPath);
+            await host.Controller.SelectMediaAsync(current);
+        }
+        await host.Controller.RemoveMediaAsync([host.Controller.State.Media.First(item => item.Id != current).Id]);
+        Assert.Equal(blueSnapshot, host.Controller.State.TemplateEdit!.DefaultPrimaryPath);
+        using (var category = new MobileTemplateCategory(host, library, assets))
+        {
+            Assert.Equal(blueSnapshot, category.AppliedTemplateSession.Editor!.Draft.Path);
+            category.Settings.Mutate("清除默认主图", canvas => { canvas.Path = ""; WMPosterAssetSlots.FindPrimary(canvas)!.DefaultAssetId = null; });
+            Assert.True(await category.ApplyAsync());
+            category.Dispose(); await category.PendingDisposal;
+        }
+        await host.Controller.CloseAsync(); Assert.True(await host.OpenAsync(sessionId));
+        Assert.Equal("", host.Controller.State.TemplateEdit!.DefaultPrimaryPath);
+        await host.Controller.UndoAsync(); Assert.Equal(blueSnapshot, host.Controller.State.TemplateEdit!.DefaultPrimaryPath);
+        var request = new WMExportRequest([current], WMExportFormat.Png16, null, 100, WMExportDestinationKind.SystemPicker)
+        { DestinationDirectory = Path.Combine(root, "default-primary-exports") };
+        var exported = await host.Controller.ExportAsync(request); Assert.True(exported.IsSuccess, host.Controller.State.ErrorMessage);
+        var output = Assert.Single(exported.Items).DestinationHandle!;
+        using var bitmap = SKBitmap.Decode(output);
+        Assert.Equal(120, bitmap.Width); Assert.Equal(80, bitmap.Height);
+        Assert.Equal(SKColors.Green, bitmap.GetPixel(60, 40)); // Source photo still owns the primary binding.
+        var completed = host.Metrics.Snapshot(); Assert.True((await host.Controller.ExportAsync(request)).IsSuccess);
+        AssertStages(completed, host.Metrics.Snapshot(), 0);
+    }
+
     private MobileWorkspaceDock Dock(WMNativeWorkspaceHost host, WMNativeTemplateLibraryHost library, MobileWorkspaceThumbnailCache cache, Assets assets, IWMHapticFeedback? haptic = null) => new(host, new Dictionary<WMWorkspaceMode,Func<MobileWorkspaceCategory>>
     { [WMWorkspaceMode.Template] = () => new MobileTemplateCategory(host, library, assets, haptic), [WMWorkspaceMode.ColorGrade] = () => new MobileColorCategory(host, new EmptyPicker(), new MobileOverlayHost()), [WMWorkspaceMode.MultiFrame] = () => new MobileMultiFrameCategory(host, cache), [WMWorkspaceMode.Collage] = () => new MobileCollageCategory(host, cache) }, haptic);
     private async Task<WMNativeTemplateLibraryHost> LibraryAsync()

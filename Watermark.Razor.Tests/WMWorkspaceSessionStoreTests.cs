@@ -539,6 +539,34 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         Assert.NotNull(restored.ActiveJobCheckpoint?.ErrorMessage);
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("escape")]
+    [InlineData("absolute")]
+    public async Task DefaultPrimarySnapshot_MissingOrUnsafeResourceUsesExistingRecovery(string resourceKind)
+    {
+        var store = CreateStore(new WMWorkspacePerformanceCounters());
+        var source = CreateImage("primary-recovery.png", 32, 24);
+        var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
+        var session = Opened(await store.OpenAsync(id));
+        var resource = resourceKind switch
+        {
+            "escape" => "../primary-recovery.png",
+            "absolute" => source,
+            _ => "snapshots/templates/missing/resources/default.png"
+        };
+        var operation = WMImageOperation.Create(WMImageOperationKind.Template,
+            [session.Media[0].Artifact.Id], [Guid.NewGuid().ToString("N")],
+            new WMWorkspaceTemplateSelection("template", Global.CanvasSerialize(new WMCanvas()), resource));
+        await store.SaveAsync(session with { Revision = session.Revision + 1, Operations = [operation] });
+        var result = await store.OpenAsync(id);
+        Assert.Equal(WMWorkspaceOpenStatus.MissingTemplateResource, result.Status);
+        Assert.Contains(operation.Id, Assert.Single(result.Issues).AffectedIds);
+        var recovered = Opened(await store.RecoverAsync(id, WMWorkspaceRecoveryAction.RemoveTemplateOperation, [operation.Id]));
+        Assert.DoesNotContain(recovered.Operations, item => item.Kind == WMImageOperationKind.Template);
+        Assert.True(File.Exists(source));
+    }
+
     private WMWorkspaceSessionStore CreateStore(IWMWorkspacePerformanceCounters metrics)
     {
         var capabilities = new WMStaticImagingCapabilities(WMImagingCapabilities.MobileDisabled);

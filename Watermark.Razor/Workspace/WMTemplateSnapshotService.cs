@@ -18,16 +18,30 @@ public sealed class WMTemplateSnapshotService
         WMWorkspaceSession session,
         string templateId,
         WMCanvas source,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        (await CreateSelectionAsync(session, templateId, source, cancellationToken, defaultPrimaryPath: "").ConfigureAwait(false)).CanvasJson!;
+
+    public async Task<WMWorkspaceTemplateSelection> CreateSelectionAsync(
+        WMWorkspaceSession session,
+        string templateId,
+        WMCanvas source,
+        CancellationToken cancellationToken = default,
+        string? defaultPrimaryPath = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrWhiteSpace(templateId);
         ArgumentNullException.ThrowIfNull(source);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var canvas = Global.ReadConfig(Global.CanvasSerialize(source));
         var templateDirectory = Path.Combine(Global.AppPath.TemplatesFolder, templateId);
         var references = EnumerateReferences(canvas, templateDirectory);
-        if (references.Length == 0) return Global.CanvasSerialize(canvas);
+        var primaryPath = defaultPrimaryPath ?? (!string.IsNullOrWhiteSpace(source.Path)
+            ? source.Path
+            : canvas.HasPrimaryImage && File.Exists(Path.Combine(templateDirectory, "default.jpg"))
+                ? Path.Combine(templateDirectory, "default.jpg") : "");
+        if (references.Length == 0 && string.IsNullOrWhiteSpace(primaryPath))
+            return new(templateId, Global.CanvasSerialize(canvas), "");
 
         var sessionDirectory = ResolveSessionDirectory(session);
         var snapshotDirectory = Path.Combine(
@@ -54,11 +68,24 @@ public sealed class WMTemplateSnapshotService
                 reference.Rewrite(immutablePath);
             }
 
+            string primaryResource = "";
+            if (!string.IsNullOrWhiteSpace(primaryPath))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var resolved = ResolveResourcePath(primaryPath, templateDirectory, null)
+                    ?? throw new FileNotFoundException("模板默认主图不存在。", primaryPath);
+                if (!copied.TryGetValue(resolved, out var immutablePath))
+                {
+                    immutablePath = await CopyResourceAsync(resolved, resourceDirectory, cancellationToken).ConfigureAwait(false);
+                    copied[resolved] = immutablePath;
+                }
+                primaryResource = Path.GetRelativePath(sessionDirectory, immutablePath).Replace('\\', '/');
+            }
             var json = Global.CanvasSerialize(canvas);
             var configPath = Path.Combine(snapshotDirectory, "config.json");
             await WriteAtomicAsync(configPath, Encoding.UTF8.GetBytes(json), cancellationToken)
                 .ConfigureAwait(false);
-            return json;
+            return new(templateId, json, primaryResource);
         }
         catch
         {
@@ -115,13 +142,30 @@ public sealed class WMTemplateSnapshotService
                 .Select(font => new ResourceReference(font.Read()!, font.Write, false, true)))
             .ToArray();
 
+    internal static string? ResolveDefaultPrimaryPath(WMWorkspaceSession session, string? resource)
+    {
+        if (resource is null || resource.Length == 0) return resource;
+        var relative = resource.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        if (Path.IsPathRooted(relative)) throw new InvalidDataException("模板默认主图快照路径无效。");
+        var root = Path.GetFullPath(ResolveSessionDirectory(session));
+        var snapshotRoot = Path.Combine(root, "snapshots", "templates") + Path.DirectorySeparatorChar;
+        var resolved = Path.GetFullPath(Path.Combine(root, relative));
+        if (!resolved.StartsWith(snapshotRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new InvalidDataException("模板默认主图快照路径超出了会话资源目录。");
+        return resolved;
+    }
+
     private static string ResolveSessionDirectory(WMWorkspaceSession session)
     {
-        var artifact = session.Media.FirstOrDefault()?.Artifact
+        var artifact = (session.MediaCatalog.FirstOrDefault() ?? session.Media.FirstOrDefault())?.Artifact
                        ?? throw new InvalidOperationException("没有可用于建立模板快照的素材。");
         var artifactPath = artifact.PreviewPath ?? artifact.FilePath;
         var artifactDirectory = Directory.GetParent(artifactPath)
                                 ?? throw new InvalidOperationException("素材路径没有有效目录。");
+        // Derived posters/collages live more than one directory below the session.
+        // Catalog order survives removal of the first visible photo.
+        for (var directory = artifactDirectory; directory is not null; directory = directory.Parent)
+            if (directory.Name == session.Id) return directory.FullName;
         return artifactDirectory.Parent?.FullName ?? artifactDirectory.FullName;
     }
 

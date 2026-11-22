@@ -85,7 +85,7 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
         Host.Controller.SetApplyScope(scope);
         if (applied.Editor is { } editor && State.HasTransientEdits)
         {
-            var generation = State.SessionGeneration; var mediaId = State.CurrentMediaId; var edit = new WMWorkspaceTemplateEdit(State.TemplateId, Global.CanvasSerialize(editor.Draft));
+            var generation = State.SessionGeneration; var mediaId = State.CurrentMediaId; var edit = WMWorkspaceTemplateEdit.FromCanvas(editor.Draft, editor.Draft.Path);
             await applied.StopPendingPreviewAsync(); token.ThrowIfCancellationRequested();
             if (!IsCurrent || State.Mode != Mode) throw new OperationCanceledException(token);
             await Host.Controller.PreviewTemplateAsync(edit, scope, token, generation, mediaId);
@@ -103,8 +103,13 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
         if (!CanEdit || State.CurrentMedia?.Artifact.SourceOperation == WMImageOperationKind.Template) return Task.FromResult(false);
         WMWorkspaceTemplateEdit edit;
         if (id is null) edit = new(null, null);
-        else if (State.TemplateId == id && applied.Editor is not null) edit = new(id, Global.CanvasSerialize(applied.Editor.Draft));
-        else if (library.Library.Templates.FirstOrDefault(item => item.ID == id)?.Canvas is { } canvas) edit = new(id, Global.CanvasSerialize(WMTemplateEditorState.Create(canvas).Draft));
+        else if (State.TemplateId == id && applied.Editor is not null) edit = WMWorkspaceTemplateEdit.FromCanvas(applied.Editor.Draft, applied.Editor.Draft.Path);
+        else if (library.Library.Templates.FirstOrDefault(item => item.ID == id)?.Canvas is { } canvas)
+        {
+            var path = Path.Combine(Path.GetDirectoryName(library.ConfigPath(id))!, "default.jpg");
+            edit = WMWorkspaceTemplateEdit.FromCanvas(WMTemplateEditorState.Create(canvas).Draft,
+                !string.IsNullOrWhiteSpace(canvas.Path) ? canvas.Path : File.Exists(path) ? path : "");
+        }
         else return Task.FromResult(false);
         selection?.Cancel(); var cancellation = CancellationTokenSource.CreateLinkedTokenSource(LifetimeToken); selection = cancellation;
         applied.Reset(); PendingSelection = PreviewSelectionAsync(edit, State.SessionGeneration, cancellation); return PendingSelection;
@@ -138,7 +143,7 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
     }
     public async Task<bool> ApplyAsync()
     {
-        if (!CanEdit || !State.HasTransientEdits && applied.Editor?.IsDirty != true) return false;
+        if (!CanEdit || !State.HasTransientEdits && !applied.HasEdits) return false;
         try { if (applied.Editor is not null) await applied.CommitAsync(LifetimeToken); else await Host.Controller.CommitTemplateAsync(State.TemplateEdit ?? new(null, null), State.ApplyScope, LifetimeToken, State.SessionGeneration); if (!IsCurrent) return false; Haptic?.Perform(); ShowNotice("模板已应用"); Present(State); return true; }
         catch (OperationCanceledException) { return false; }
         catch (Exception ex) { ShowNotice(ex.Message, true); return false; }
@@ -161,7 +166,7 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
         foreach (var button in buttons) button.IsEnabled = CanEdit && picker.IsVisible;
         var applyParent = applied.Editor is null ? picker : (StackPanel)Settings.Views[WMMobileEditorTool.TemplateCanvasImage];
         if (!ReferenceEquals(apply.Parent, applyParent)) { if (apply.Parent is StackPanel previous) previous.Children.Remove(apply); applyParent.Children.Add(apply); }
-        apply.IsVisible = Sidebar; apply.IsEnabled = CanEdit && (state.HasTransientEdits || applied.Editor?.IsDirty == true); ((TextBlock)apply.Content!).Text = state.ApplyScope == WMApplyScope.Selected ? $"应用模板到 {state.Media.Count(item => item.IsSelected)} 张图片" : "应用模板到当前图片";
+        apply.IsVisible = Sidebar; apply.IsEnabled = CanEdit && (state.HasTransientEdits || applied.HasEdits); ((TextBlock)apply.Content!).Text = state.ApplyScope == WMApplyScope.Selected ? $"应用模板到 {state.Media.Count(item => item.IsSelected)} 张图片" : "应用模板到当前图片";
     }
     private void BuildCards(WMWorkspaceState state)
     {

@@ -734,6 +734,8 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                     operation.ParametersJson,
                     JsonOptions);
                 if (string.IsNullOrWhiteSpace(selection?.CanvasJson)) continue;
+                var defaultPath = WMTemplateSnapshotService.ResolveDefaultPrimaryPath(session, selection.DefaultPrimaryResource);
+                if (!string.IsNullOrWhiteSpace(defaultPath) && !File.Exists(defaultPath)) missing.Add(operation.Id);
                 var canvas = Global.ReadConfig(selection.CanvasJson);
                 foreach (var control in Global.EnumerateControls(canvas))
                 {
