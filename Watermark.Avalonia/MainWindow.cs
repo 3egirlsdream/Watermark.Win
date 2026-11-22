@@ -238,23 +238,11 @@ public sealed class MainWindow : Window
     {
         if (saving || editingContent || pickingResource || layers.IsBusy || editor.IsTransactionActive
             || WMControlTree.Find(editor.Draft, id) is not WMText { IsLocked: false } text) return;
-        var origin = editor; var draft = origin.Draft;
+        var origin = editor;
         editingContent = true; RefreshToolbar();
         try
         {
-            var sources = WMControlTree.Flatten(draft)
-                .Where(node => WMPosterAssetSlots.Find(draft, node)?.Purpose == WMPosterAssetPurpose.Photo)
-                .ToDictionary(node => node.ID, node => string.IsNullOrWhiteSpace(node.Name) ? "照片" : node.Name);
-            if (draft.HasPrimaryImage) sources[draft.ID] = draft.Name;
-            using var content = new TextContentEditor(text, sources);
-            var dialog = new Window { Title = "编辑文字内容", Width = 980, Height = 760, MinWidth = 360, MinHeight = 480,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner, SystemDecorations = SystemDecorations.None,
-                Content = content, ShowInTaskbar = false };
-            content.Completed += () => dialog.Close(true); content.Cancelled += () => dialog.Close(false);
-            if (!await dialog.ShowDialog<bool>(this) || !ReferenceEquals(editor, origin) || !ReferenceEquals(origin.Draft, draft)
-                || WMControlTree.Find(draft, id) is not WMText { IsLocked: false } current) return;
-            origin.Mutate("配置拍摄信息", () => { current.Exifs = content.CopyEntries(); current.BindedContainerId = content.BoundContainerId; },
-                WMTemplateChangeKind.Resource | WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint, [id]);
+            await NativeTextContentDialog.EditAsync(this, origin, id, () => ReferenceEquals(editor, origin));
         }
         finally { editingContent = false; RefreshToolbar(); }
     }

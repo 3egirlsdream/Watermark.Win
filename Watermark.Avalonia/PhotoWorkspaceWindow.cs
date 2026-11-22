@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Rendering;
 using Watermark.Razor.Workspace;
@@ -44,6 +45,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
     private readonly HashSet<MainWindow> designers = [];
     private readonly Grid workspacePage;
+    private readonly Grid applicationContent;
     private readonly Grid libraryPage;
     private readonly Grid previewColumn;
     private readonly Grid mediaPane;
@@ -79,6 +81,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly CheckBox appliedScope = new() { FontSize = 11 };
     private readonly Button appliedCommit;
     private bool syncingAppliedScope;
+    private bool editingApplied;
     private readonly CropControls cropControls = new();
     private readonly ScrollViewer cropSettings;
     private readonly ScrollViewer normalSettings;
@@ -132,7 +135,7 @@ public sealed class PhotoWorkspaceWindow : Window
         {
             if (closed || closing || host.Controller.State.Activity == WMWorkspaceActivity.Loading) return;
             gpuCapabilityGeneration = host.Controller.State.SessionGeneration;
-            await RunAsync(() => host.Controller.SetColorPreviewCapabilityAsync(capability));
+            await RunAsync(() => host.Controller.SetColorPreviewCapabilityAsync(capability), allowWhileEditing: true);
         };
         gpuPreview.PerformanceMeasured += async sample => { if (!closed && !closing) await host.Controller.RecordColorPreviewPerformanceAsync(sample); };
         gpuPreview.FrameChanged += () => { if (!closed && !closing) Refresh(); };
@@ -166,15 +169,15 @@ public sealed class PhotoWorkspaceWindow : Window
             else { if (area == WMCacheArea.LogoLibrary) resourcesPage.ResetPreviewCache(); await templateLibrary.Library.ForceReloadAsync(); RefreshLibrary(); }
         };
         Title = "轻影 / Watermark"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
-        var root = new Grid { RowDefinitions = new RowDefinitions("44,*") };
+        var root = applicationContent = new Grid { RowDefinitions = new RowDefinitions("44,*") };
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.White };
         var leading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 6) };
         leading.Children.Add(Command("image-square", "导入图片", ImportAsync)); blockedForRecovery.Add(leading); toolbar.Children.Add(leading);
         modeTitle.VerticalAlignment = VerticalAlignment.Center; modeTitle.HorizontalAlignment = HorizontalAlignment.Left;
         modeTitle.Margin = new Thickness(12, 0); toolbar.Children.Add(At(modeTitle, 1));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(10, 6) };
-        undo = Command("arrow-counter-clockwise", "撤销", () => host.Controller.UndoAsync()); actions.Children.Add(undo);
-        redo = Command("arrow-clockwise", "重做", () => host.Controller.RedoAsync()); actions.Children.Add(redo);
+        undo = Command("arrow-counter-clockwise", "撤销", () => MoveHistoryAsync(false)); actions.Children.Add(undo);
+        redo = Command("arrow-clockwise", "重做", () => MoveHistoryAsync(true)); actions.Children.Add(redo);
         compare = new ToggleButton { Content = "对比原图", MinHeight = 30, FontSize = 12,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
             Classes = { "compare" } };
@@ -296,6 +299,9 @@ public sealed class PhotoWorkspaceWindow : Window
         appliedScope.IsCheckedChanged += (_, _) => { if (!syncingAppliedScope) host.Controller.SetApplyScope(appliedScope.IsChecked == true ? WMApplyScope.Selected : WMApplyScope.Current); };
         appliedInspector.GetFrame = () => appliedCanvas.CurrentFrame; appliedInspector.ReportError = error => ShowToast(error, true);
         appliedInspector.PickResourceAsync = PickInspectorResourceAsync;
+        appliedInspector.DuplicateRequested = DuplicateAppliedLayer;
+        appliedInspector.DeleteRequested = id => RunAsync(() => DeleteAppliedLayerAsync(id));
+        appliedInspector.EditTextContentRequested = id => RunAsync(() => EditAppliedTextAsync(id));
         work.Children.Add(colorControls); colorControls.IsVisible = false;
         work.Children.Add(multiFrameControls); multiFrameControls.IsVisible = false;
         work.Children.Add(collageControls); collageControls.IsVisible = false;
@@ -343,6 +349,7 @@ public sealed class PhotoWorkspaceWindow : Window
         var overlay = new Grid(); overlay.Children.Add(root);
         overlay.Children.Add(toast); Content = overlay;
         host.Controller.Changed += OnStateChanged;
+        KeyDown += HandleWorkspaceShortcut;
         templateLibrary.Library.Changed += OnLibraryChanged;
         SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 240 : 280); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 300 : 320); };
         Opened += async (_, _) => await RunAsync(async () => { if (workingRoot is null) await application.Settings.LoadAsync(); await host.CreateAsync(); initialized = true; Refresh(); await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); if (workingRoot is null) _ = RefreshStoredAccountAsync(); });
@@ -350,7 +357,7 @@ public sealed class PhotoWorkspaceWindow : Window
         {
             if (closed) return;
             e.Cancel = true;
-            if (closing) return;
+            if (closing || editingApplied) return;
             closing = true;
             host.Controller.CancelCurrentOperation();
             try
@@ -404,9 +411,9 @@ public sealed class PhotoWorkspaceWindow : Window
         button.Click += async (_, _) => await RunAsync(command); return button;
     }
 
-    private async Task RunAsync(Func<Task> command)
+    private async Task RunAsync(Func<Task> command, bool allowWhileEditing = false)
     {
-        if (closed || closing) return;
+        if (closed || closing || editingApplied && !allowWhileEditing) return;
         try { await command(); }
         catch (OperationCanceledException) { ShowToast("已取消"); }
         catch (Exception ex) { ShowToast(ex.Message, true); }
@@ -682,12 +689,13 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private void Refresh()
     {
+        applicationContent.IsEnabled = !editingApplied;
         var state = host.Controller.State;
         if (state.Activity != WMWorkspaceActivity.Loading && state.SessionId is not null
             && gpuCapabilityGeneration != state.SessionGeneration && gpuPreview.Capability is { } capability)
         {
             gpuCapabilityGeneration = state.SessionGeneration;
-            _ = RunAsync(() => host.Controller.SetColorPreviewCapabilityAsync(capability));
+            _ = RunAsync(() => host.Controller.SetColorPreviewCapabilityAsync(capability), allowWhileEditing: true);
         }
         if (state.Recovery is null && state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
         lastError = state.ErrorMessage;
@@ -880,7 +888,72 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private async Task<string?> PickInspectorResourceAsync(InspectorResourceKind kind)
     {
-        return await NativeResourcePicker.PickAsync(this, kind, application.Resources);
+        if (!CanEditApplied) return null;
+        editingApplied = true; Refresh();
+        try { return await NativeResourcePicker.PickAsync(this, kind, application.Resources); }
+        finally { editingApplied = false; if (!closed) Refresh(); }
+    }
+
+    private bool CanEditApplied => !closed && !closing && !editingApplied && !appliedSession.IsCommitting
+        && appliedSession.Editor is { IsTransactionActive: false };
+
+    private void DuplicateAppliedLayer(string id)
+    {
+        if (!CanEditApplied) return;
+        try { TemplateLayerCommands.Duplicate(appliedSession.Editor!, id); }
+        catch (Exception ex) { ShowToast(ex.Message, true); }
+    }
+
+    private async Task DeleteAppliedLayerAsync(string id)
+    {
+        if (!CanEditApplied) return;
+        var origin = appliedSession.Editor!;
+        editingApplied = true; Refresh();
+        try
+        {
+            await TemplateLayerCommands.DeleteAsync(origin, id,
+                (name, count) => ConfirmAsync("删除图层", $"删除“{name}”及其 {count} 个子图层？删除后仍可通过撤销恢复。"),
+                () => !closed && !closing && !appliedSession.IsCommitting && ReferenceEquals(appliedSession.Editor, origin));
+        }
+        finally { editingApplied = false; if (!closed) Refresh(); }
+    }
+
+    private async Task EditAppliedTextAsync(string id)
+    {
+        if (!CanEditApplied) return;
+        var origin = appliedSession.Editor!;
+        editingApplied = true; Refresh();
+        try
+        {
+            await NativeTextContentDialog.EditAsync(this, origin, id,
+                () => !closed && !closing && !appliedSession.IsCommitting && ReferenceEquals(appliedSession.Editor, origin));
+        }
+        finally { editingApplied = false; if (!closed) Refresh(); }
+    }
+
+    private Task MoveHistoryAsync(bool forward)
+    {
+        if (closed || closing || editingApplied || appliedSession.IsCommitting) return Task.CompletedTask;
+        if (appliedSession.Editor is { } editor)
+        {
+            if (!editor.IsTransactionActive) { if (forward) editor.Redo(); else editor.Undo(); }
+            return Task.CompletedTask;
+        }
+        return forward ? host.Controller.RedoAsync() : host.Controller.UndoAsync();
+    }
+
+    private async void HandleWorkspaceShortcut(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Source is Control source && (source is TextBox or NumericUpDown
+            || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
+        if (closed || closing || editingApplied || appliedSession.IsCommitting) return;
+        var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (command && e.Key is Key.Z or Key.Y)
+        { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }
+        else if (e.Key == Key.Escape && appliedSession.Editor?.IsTransactionActive == true)
+        { e.Handled = true; appliedCanvas.CancelGesture(); }
+        else if (e.Key == Key.Delete && appliedSession.Editor?.SelectedControlId is { } id)
+        { e.Handled = true; await RunAsync(() => DeleteAppliedLayerAsync(id)); }
     }
     private async Task OpenAppliedDesignerAsync()
     {
@@ -903,11 +976,13 @@ public sealed class PhotoWorkspaceWindow : Window
             if (editor is null) appliedInspector.Clear(); else appliedInspector.Display(editor);
         }
         appliedCanvas.IsVisible = active && !state.IsComparingOriginal;
-        appliedCanvas.IsHitTestVisible = !appliedSession.IsCommitting && (state.TemplateLayout is not null || editor?.IsTransactionActive == true);
-        appliedSettings.IsEnabled = !appliedSession.IsCommitting;
+        appliedCanvas.IsHitTestVisible = !editingApplied && !appliedSession.IsCommitting && (state.TemplateLayout is not null || editor?.IsTransactionActive == true);
+        appliedSettings.IsEnabled = !editingApplied && !appliedSession.IsCommitting;
         appliedSettings.IsVisible = active && !showingExport;
         if (active)
         {
+            undo.IsEnabled = !editingApplied && !appliedSession.IsCommitting && editor is { IsTransactionActive: false, CanUndo: true };
+            redo.IsEnabled = !editingApplied && !appliedSession.IsCommitting && editor is { IsTransactionActive: false, CanRedo: true };
             normalSettings.IsVisible = false;
             preview.IsVisible = state.IsComparingOriginal;
             emptyPreview.IsVisible = false;

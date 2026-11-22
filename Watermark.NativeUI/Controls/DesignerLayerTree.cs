@@ -202,32 +202,23 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         if (!CanEdit || Find(id) is not { } node) return;
         try
         {
-            IWMControl? copy = null;
-            editor!.Mutate("复制图层", () => { copy = WMControlTree.Duplicate(editor.Draft, id); copy.Name = DisplayName(node) + " 副本"; },
-                WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order | WMTemplateChangeKind.Paint, [id]);
-            editor.Select(copy!.ID); Refresh();
+            TemplateLayerCommands.Duplicate(editor!, id); Refresh();
         }
         catch (Exception ex) { Failed?.Invoke(ex.Message); }
     }
     public async Task DeleteAsync(string id)
     {
         if (!CanEdit || Find(id) is not { } node) return;
-        var origin = editor!; var draft = origin.Draft;
+        var origin = editor!;
         try
         {
-            var descendants = node is WMContainer container ? CountDescendants(container) : 0;
-            if (descendants > 0)
+            await TemplateLayerCommands.DeleteAsync(origin, id, async (name, descendants) =>
             {
                 IsBusy = true; BusyChanged?.Invoke();
-                bool approved;
-                try { approved = await ConfirmDeleteAsync(DisplayName(node), descendants); }
+                try { return await ConfirmDeleteAsync(name, descendants); }
                 finally { IsBusy = false; BusyChanged?.Invoke(); }
-                if (!approved || disposed || !ReferenceEquals(origin, editor) || !ReferenceEquals(draft, origin.Draft)) return;
-            }
-            if (!CanEdit || Find(id) is null) return;
-            var parent = WMControlTree.FindParent(draft, id)?.ID;
-            origin.Mutate("删除图层", () => WMControlTree.Remove(draft, id), WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order | WMTemplateChangeKind.Paint, [id]);
-            origin.Select(parent); Refresh();
+            }, () => ReferenceEquals(origin, editor) && CanEdit);
+            Refresh();
         }
         catch (Exception ex) { if (!disposed) Failed?.Invoke(ex.Message); }
     }
@@ -251,12 +242,6 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         items.Add(Menu("trash", "删除", () => DeleteAsync(id)));
         var menu = new ContextMenu { ItemsSource = items }; current.View.ContextMenu = menu; menu.Open(current.View);
     }
-    private static int CountDescendants(WMContainer container)
-    {
-        var pending = new Stack<IWMControl>(container.Controls); var seen = new HashSet<IWMControl>(ReferenceEqualityComparer.Instance);
-        while (pending.TryPop(out var node)) { if (!seen.Add(node)) continue; if (node is WMContainer child) foreach (var descendant in child.Controls) pending.Push(descendant); }
-        return seen.Count;
-    }
     private static MenuItem Menu(string icon, string label, Func<Task> action)
     { var item = new MenuItem { Header = label, Icon = new PhosphorIcon(icon) { Width = 15, Height = 15 } }; item.Click += async (_, _) => await action(); return item; }
     private static Button ActionButton(string icon, string? text, string label, Action action)
@@ -270,7 +255,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     }
     private static Button Icon(string icon, string label, string id, Action action, int size = 24)
     { var button = ActionButton(icon, null, label, action); button.Width = button.Height = button.MinHeight = size; AutomationProperties.SetAutomationId(button, id); return button; }
-    private static string DisplayName(IWMControl node) => string.IsNullOrWhiteSpace(node.Name) ? node switch { WMContainer => "未命名容器", WMText => "未命名文字", WMLogo => "未命名图标", _ => "未命名分割线" } : node.Name;
+    private static string DisplayName(IWMControl node) => TemplateLayerCommands.DisplayName(node);
     private static string NodeIcon(IWMControl node) => node switch { WMContainer => "folder", WMText => "text-t", WMLogo => "image", _ => "minus" };
     private static IBrush Brush(string color) => new SolidColorBrush(global::Avalonia.Media.Color.Parse(color));
     private sealed record LayerRow(Border View, string? Parent, int Index, int Depth, Action<bool> Select);

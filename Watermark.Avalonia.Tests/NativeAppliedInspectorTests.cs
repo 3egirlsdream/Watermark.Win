@@ -1,0 +1,246 @@
+using System.Reflection;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class NativeAppliedInspectorTests : IDisposable
+{
+    private readonly string root = Path.Combine(Path.GetTempPath(), "wm-applied-inspector-" + Guid.NewGuid().ToString("N"));
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TextDialog_CancelsOrCommitsOnceAndDraftHistoryStaysSeparateFromImageHistory(bool complete)
+    {
+        await using var context = await OpenAsync(); var editor = context.Editor;
+        await context.SelectAsync("TEXT");
+        var history = editor.HistoryCount; var imageHistory = context.Host.Controller.State.History.Count;
+        var before = context.Host.Metrics.Snapshot(); Click(context.Inspector, "编辑文字内容");
+        await Until(() => context.Window.OwnedWindows.Any()); var dialog = Assert.Single(context.Window.OwnedWindows);
+        var view = Assert.IsType<TextContentEditor>(dialog.Content);
+        var literal = ByName<TextBox>(view, "自定义文字"); literal.Focus(); literal.SelectAll(); dialog.KeyTextInput("AFTER");
+        Assert.Equal("AFTER", view.PreviewText);
+        AssertStages(before, context.Host.Metrics.Snapshot(), 0);
+        Assert.False(ByName<Button>(context.Window, "应用模板").IsEffectivelyEnabled);
+        Click(context.Window, "应用模板"); Click(context.Window, "取消预览"); Click(context.Inspector, "复制");
+        context.Window.Close(); await Task.Delay(20);
+        Assert.True(context.Window.IsVisible); Assert.True(dialog.IsVisible); Assert.Equal(history, editor.HistoryCount);
+        Click(view, complete ? "完成" : "取消"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
+        await context.Session.WaitForPreviewAsync();
+        Assert.Equal(complete ? "AFTER" : "BEFORE", ((WMText)WMControlTree.Find(editor.Draft, "TEXT")!).Exifs[0].Prefix);
+        Assert.Equal(history + (complete ? 1 : 0), editor.HistoryCount);
+        Assert.Equal(imageHistory, context.Host.Controller.State.History.Count);
+        AssertStages(before, context.Host.Metrics.Snapshot(), complete ? 1 : 0);
+        Assert.Equal("BEFORE", ((WMText)WMControlTree.Find(context.Original, "TEXT")!).Exifs[0].Prefix);
+        if (!complete) return;
+
+        await Until(() => ByName<Button>(context.Window, "撤销").IsEnabled);
+        Click(context.Window, "撤销"); await context.Session.WaitForPreviewAsync();
+        Assert.Equal("BEFORE", ((WMText)WMControlTree.Find(editor.Draft, "TEXT")!).Exifs[0].Prefix);
+        Assert.True(context.Host.Controller.State.HasTransientEdits); Assert.Equal(imageHistory, context.Host.Controller.State.History.Count);
+        await Until(() => ByName<Button>(context.Window, "重做").IsEnabled);
+        context.Surface.Focus(); context.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control | RawInputModifiers.Shift);
+        await context.Session.WaitForPreviewAsync();
+        Assert.Equal("AFTER", ((WMText)WMControlTree.Find(editor.Draft, "TEXT")!).Exifs[0].Prefix);
+        var preview = context.Host.Controller.State.PreviewUrl; var ready = context.Host.Metrics.Snapshot();
+        Click(context.Window, "应用模板"); await Until(() => !context.Host.Controller.State.HasTransientEdits);
+        Assert.Equal(imageHistory + 1, context.Host.Controller.State.History.Count);
+        Assert.Equal(preview, context.Host.Controller.State.PreviewUrl); AssertStages(ready, context.Host.Metrics.Snapshot(), 0);
+    }
+
+    [AvaloniaFact]
+    public async Task DuplicateAndLeafDelete_UseCanonicalSlotsAndToolbarUndoRedo()
+    {
+        await using var context = await OpenAsync(); var editor = context.Editor;
+        await context.SelectAsync("LOGO"); var history = editor.HistoryCount; var imageHistory = context.Host.Controller.State.History.Count;
+        var slots = editor.Draft.PosterManifest.AssetSlots.Count;
+        Click(context.Inspector, "复制"); var copyId = editor.SelectedControlId;
+        Assert.NotNull(copyId); Assert.NotEqual("LOGO", copyId);
+        Assert.Equal(history + 1, editor.HistoryCount); Assert.Equal(slots + 1, editor.Draft.PosterManifest.AssetSlots.Count);
+        var copy = Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, copyId!));
+        var original = WMControlTree.Find(editor.Draft, "LOGO")!;
+        Assert.NotNull(original.PosterMetadata); Assert.NotNull(copy.PosterMetadata);
+        Assert.NotEqual(original.PosterMetadata.AssetSlotId, copy.PosterMetadata.AssetSlotId);
+        Assert.NotSame(original, copy); Assert.NotSame(original.Style, copy.Style); Assert.NotSame(original.PosterMetadata, copy.PosterMetadata);
+        await context.SelectAsync(copyId!); await context.Session.WaitForPreviewAsync();
+        var before = context.Host.Metrics.Snapshot(); Click(context.Inspector, "删除");
+        await Until(() => !Field<bool>(context.Window, "editingApplied")); await context.Session.WaitForPreviewAsync();
+        Assert.Null(WMControlTree.Find(editor.Draft, copyId!)); Assert.Equal(slots, editor.Draft.PosterManifest.AssetSlots.Count);
+        Assert.Equal(history + 2, editor.HistoryCount); Assert.Empty(context.Window.OwnedWindows);
+        Assert.Equal(imageHistory, context.Host.Controller.State.History.Count);
+        AssertStages(before, context.Host.Metrics.Snapshot(), 0); // The original graph is already cached.
+        Click(context.Window, "撤销"); await context.Session.WaitForPreviewAsync();
+        Assert.NotNull(WMControlTree.Find(editor.Draft, copyId!)); Assert.Equal(slots + 1, editor.Draft.PosterManifest.AssetSlots.Count);
+        await Until(() => ByName<Button>(context.Window, "重做").IsEnabled);
+        Click(context.Window, "重做"); await context.Session.WaitForPreviewAsync(); Assert.Null(WMControlTree.Find(editor.Draft, copyId!));
+        Assert.True(context.Host.Controller.State.HasTransientEdits); Assert.Equal(imageHistory, context.Host.Controller.State.History.Count);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NonemptyContainerDelete_RequiresConfirmationAndRemainsUndoable(bool approve)
+    {
+        await using var context = await OpenAsync(); var editor = context.Editor;
+        await context.SelectAsync("GROUP"); var history = editor.HistoryCount; var before = context.Host.Metrics.Snapshot();
+        Click(context.Inspector, "删除"); await Until(() => context.Window.OwnedWindows.Any());
+        var dialog = Assert.Single(context.Window.OwnedWindows); Assert.Equal("删除图层", dialog.Title);
+        Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("1 个子图层") == true);
+        Assert.False(context.Surface.IsEffectivelyEnabled); context.Window.Close(); Assert.True(context.Window.IsVisible);
+        Click(dialog, approve ? "确定" : "取消"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
+        await context.Session.WaitForPreviewAsync();
+        Assert.Equal(history + (approve ? 1 : 0), editor.HistoryCount);
+        Assert.Equal(!approve, WMControlTree.Find(editor.Draft, "GROUP") is not null);
+        Assert.Equal(!approve, WMControlTree.Find(editor.Draft, "TEXT") is not null);
+        AssertStages(before, context.Host.Metrics.Snapshot(), approve ? 1 : 0);
+        if (approve)
+        {
+            await Until(() => ByName<Button>(context.Window, "撤销").IsEnabled);
+            Click(context.Window, "撤销"); await context.Session.WaitForPreviewAsync();
+            Assert.NotNull(WMControlTree.Find(editor.Draft, "GROUP")); Assert.NotNull(WMControlTree.Find(editor.Draft, "TEXT"));
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("undo")]
+    [InlineData("edit")]
+    [InlineData("selection")]
+    [InlineData("transaction")]
+    [InlineData("detach")]
+    public async Task TextDialog_DiscardsLateCompletionWhenItsOriginHasChanged(string change)
+    {
+        await using var context = await OpenAsync(); var editor = context.Editor;
+        if (change == "undo") editor.Mutate("预先编辑", () => editor.Draft.Name = "Changed", WMTemplateChangeKind.Selection);
+        await context.SelectAsync("TEXT"); Click(context.Inspector, "编辑文字内容");
+        await Until(() => context.Window.OwnedWindows.Any()); var dialog = Assert.Single(context.Window.OwnedWindows);
+        var view = Assert.IsType<TextContentEditor>(dialog.Content); var literal = ByName<TextBox>(view, "自定义文字"); literal.Focus(); literal.SelectAll(); dialog.KeyTextInput("STALE");
+        if (change == "undo") editor.Undo();
+        else if (change == "edit") editor.Mutate("外部变化", () => editor.Draft.Name = "Latest", WMTemplateChangeKind.Selection);
+        else if (change == "selection") editor.Select("LOGO");
+        else if (change == "transaction") editor.BeginTransaction("外部事务");
+        else await context.Host.Controller.DiscardTransientEditsAsync();
+        if (change == "detach") await Until(() => context.Session.Editor is null);
+        var history = editor.HistoryCount; Click(view, "完成"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
+        Assert.Equal(history, editor.HistoryCount);
+        Assert.Equal("BEFORE", ((WMText)WMControlTree.Find(editor.Draft, "TEXT")!).Exifs[0].Prefix);
+        if (editor.IsTransactionActive) editor.CancelTransaction();
+    }
+
+    [AvaloniaTheory]
+    [InlineData("undo")]
+    [InlineData("edit")]
+    [InlineData("selection")]
+    [InlineData("transaction")]
+    [InlineData("detach")]
+    public async Task DeleteConfirmation_CannotRemoveAChangedOrDetachedDraft(string change)
+    {
+        await using var context = await OpenAsync(); var editor = context.Editor;
+        if (change == "undo") editor.Mutate("预先编辑", () => editor.Draft.Name = "Changed", WMTemplateChangeKind.Selection);
+        await context.SelectAsync("GROUP"); Click(context.Inspector, "删除");
+        await Until(() => context.Window.OwnedWindows.Any()); var dialog = Assert.Single(context.Window.OwnedWindows);
+        if (change == "undo") editor.Undo();
+        else if (change == "edit") editor.Mutate("外部变化", () => editor.Draft.Name = "Latest", WMTemplateChangeKind.Selection);
+        else if (change == "selection") editor.Select("LOGO");
+        else if (change == "transaction") editor.BeginTransaction("外部事务");
+        else await context.Host.Controller.DiscardTransientEditsAsync();
+        if (change == "detach") await Until(() => context.Session.Editor is null);
+        var history = editor.HistoryCount; Click(dialog, "确定"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
+        Assert.Equal(history, editor.HistoryCount); Assert.NotNull(WMControlTree.Find(editor.Draft, "GROUP"));
+        Assert.NotNull(WMControlTree.Find(editor.Draft, "TEXT"));
+        if (editor.IsTransactionActive) editor.CancelTransaction();
+    }
+
+    [AvaloniaFact]
+    public async Task ResourceArrivalWithoutJsonChanges_InvalidatesOnlyTheExistingCanonicalPreview()
+    {
+        await using var context = await OpenAsync(); var editor = context.Editor;
+        var history = editor.HistoryCount; var json = Global.CanvasSerialize(editor.Draft);
+        var before = context.Host.Metrics.Snapshot(); var oldPixels = Preview(context.Host);
+        var path = ((WMLogo)WMControlTree.Find(editor.Draft, "LOGO")!).Path;
+        using (var bitmap = new SKBitmap(64, 64)) { bitmap.Erase(SKColors.LimeGreen); using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, png.ToArray()); }
+        editor.NotifyResourceAvailable("LOGO"); await context.Session.WaitForPreviewAsync();
+        Assert.Equal(json, Global.CanvasSerialize(editor.Draft)); Assert.Equal(history, editor.HistoryCount);
+        Assert.NotEqual(oldPixels, Preview(context.Host)); AssertStages(before, context.Host.Metrics.Snapshot(), 1);
+        var ready = context.Host.Metrics.Snapshot(); var preview = context.Host.Controller.State.PreviewUrl;
+        await context.Session.CommitAsync(); Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
+        AssertStages(ready, context.Host.Metrics.Snapshot(), 0);
+    }
+
+    [AvaloniaFact]
+    public async Task FocusedTextField_KeepsItsOwnUndoAndLockedLayersCannotBeDeleted()
+    {
+        await using var context = await OpenAsync(); var editor = context.Editor;
+        await context.SelectAsync("TEXT"); var before = editor.HistoryCount;
+        var input = context.Inspector.GetVisualDescendants().OfType<TextBox>().First(); input.Focus();
+        context.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(before, editor.HistoryCount); Assert.True(context.Host.Controller.State.HasTransientEdits);
+        editor.Mutate("锁定", () => WMControlTree.Find(editor.Draft, "TEXT")!.IsLocked = true, WMTemplateChangeKind.Selection);
+        await context.SelectAsync("TEXT"); var history = editor.HistoryCount; Click(context.Inspector, "删除");
+        Assert.NotNull(WMControlTree.Find(editor.Draft, "TEXT")); Assert.Equal(history, editor.HistoryCount);
+        Assert.Empty(context.Window.OwnedWindows);
+    }
+
+    private async Task<Context> OpenAsync()
+    {
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "source.png");
+        using (var bitmap = new SKBitmap(480, 320)) { bitmap.Erase(SKColors.Coral); using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, png.ToArray()); }
+        var logoPath = Path.Combine(root, "graphic.png"); File.Copy(path, logoPath);
+        var document = new WMCanvas { ID = "QUICK-TEMPLATE", Name = "快捷属性验收", LayoutSchemaVersion = 2,
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }, ImageProperties = new() { Show = true } };
+        WMPosterAssetSlots.EnsurePrimary(document);
+        document.Children.Add(new WMContainer { ID = "GROUP", Name = "文字分组", Style = new() { Position = WMPosition.Absolute,
+            Width = WMStyleLength.Percent(80), Height = WMStyleLength.Percent(35), Top = WMStyleLength.Percent(20), Left = WMStyleLength.Percent(10) },
+            Controls = [new WMText { ID = "TEXT", FontSize = 6, Exifs = [new() { Prefix = "BEFORE" }] }] });
+        var logo = new WMLogo { ID = "LOGO", Name = "图标", Path = logoPath, AutoSetLogo = false, Style = new() { Position = WMPosition.Absolute,
+            Width = WMStyleLength.Percent(10), Height = WMStyleLength.Percent(10), Left = WMStyleLength.Percent(80), Top = WMStyleLength.Percent(75) } };
+        document.Children.Add(logo); WMPosterAssetSlots.SetReplaceable(document, logo, true);
+        var window = new PhotoWorkspaceWindow(() => document, Path.Combine(root, "workbench")); window.Show();
+        try
+        {
+            await Until(() => Field<bool>(window, "initialized")); var host = Field<WMNativeWorkspaceHost>(window, "host");
+            await host.Controller.ImportMediaAsync([new WMPhotoImportSource("source.png", _ => Task.FromResult<Stream>(File.OpenRead(path)))]);
+            Click(window, "应用编辑器当前模板"); var session = Field<WMNativeAppliedTemplateSession>(window, "appliedSession");
+            await Until(() => session.Editor is not null && Field<TemplateCanvas>(window, "appliedCanvas").CurrentFrame is not null);
+            return new(window, host, session, Field<TemplateInspector>(window, "appliedInspector"), Field<TemplateCanvas>(window, "appliedCanvas"), document);
+        }
+        catch { window.Close(); await Until(() => !window.IsVisible); throw; }
+    }
+    private sealed record Context(PhotoWorkspaceWindow Window, WMNativeWorkspaceHost Host, WMNativeAppliedTemplateSession Session,
+        TemplateInspector Inspector, TemplateCanvas Surface, WMCanvas Original) : IAsyncDisposable
+    {
+        public WMTemplateEditorState Editor => Session.Editor!;
+        public async Task SelectAsync(string id)
+        {
+            Editor.Select(id); await Task.Delay(20);
+            await Until(() => Inspector.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.Text == WMControlTree.Find(Editor.Draft, id)?.Name
+                || id == "TEXT" && Inspector.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑文字内容"));
+        }
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(false);
+            await Until(() => !Field<bool>(Window, "editingApplied")); Window.Close(); await Until(() => !Window.IsVisible);
+        }
+    }
+    private static T Field<T>(object value, string name) => (T)value.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(value)!;
+    private static byte[] Preview(WMNativeWorkspaceHost host)
+    { using var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!); using var buffer = new MemoryStream(); stream!.CopyTo(buffer); return buffer.ToArray(); }
+    private static T ByName<T>(Control owner, string name) where T : Control => Assert.Single(owner.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetName(control) == name);
+    private static void Click(Control owner, string name) => Assert.Single(owner.GetVisualDescendants().OfType<Button>(),
+        button => AutomationProperties.GetName(button) == name || button.Content as string == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static async Task Until(Func<bool> ready) { var end = DateTime.UtcNow.AddSeconds(15); while (!ready() && DateTime.UtcNow < end) await Task.Delay(10); Assert.True(ready()); }
+    private static void AssertStages(WMWorkspaceMetricSnapshot before, WMWorkspaceMetricSnapshot after, int count)
+    { foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(count, after.Calls.GetValueOrDefault(stage) - before.Calls.GetValueOrDefault(stage)); }
+    public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
+}

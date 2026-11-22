@@ -35,19 +35,19 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
             Detach(); templateId = edit.TemplateId; loadedJson = requestedJson = edit.CanvasJson;
             Editor = WMTemplateEditorState.Create(Global.ReadConfig(edit.CanvasJson!));
             requestedJson = Global.CanvasSerialize(Editor.Draft);
-            Editor.Changed += OnEditorChanged;
+            Editor.DetailedChanged += OnEditorChanged;
             Changed?.Invoke();
         }
         else if (requestedJson == edit.CanvasJson) loadedJson = edit.CanvasJson;
         return true;
     }
 
-    private void OnEditorChanged()
+    private void OnEditorChanged(WMTemplateChangeSet change)
     {
         if (disposed || IsCommitting || Editor is null || templateId is null) return;
         Changed?.Invoke();
         var json = Global.CanvasSerialize(Editor.Draft);
-        if (requestedJson == json) return;
+        if (requestedJson == json && !change.Kind.HasFlag(WMTemplateChangeKind.Resource)) return;
         requestedJson = json;
         latest?.Cancel(); latest?.Dispose(); latest = new CancellationTokenSource();
         var task = PreviewAsync(new(templateId, json), controller.State.SessionId, latest.Token);
@@ -110,7 +110,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     private void Detach()
     {
         latest?.Cancel(); latest?.Dispose(); latest = null;
-        if (Editor is not null) Editor.Changed -= OnEditorChanged;
+        if (Editor is not null) Editor.DetailedChanged -= OnEditorChanged;
         Editor = null; templateId = requestedJson = loadedJson = submittedJson = null;
     }
     public async ValueTask DisposeAsync()
