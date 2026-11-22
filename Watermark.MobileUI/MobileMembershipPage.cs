@@ -1,0 +1,164 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Documents;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Watermark.Avalonia;
+using Watermark.Razor.Workspace;
+
+namespace Watermark.MobileUI;
+
+/// <summary>The original mobile membership page; all order, launch, recovery and entitlement decisions remain in IWMMembershipService.</summary>
+public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IDisposable
+{
+    private readonly IWMMembershipService membership;
+    private readonly IWMAccountService accounts;
+    private readonly IWMExternalActionService external;
+    private readonly IWMHostCapabilities capabilities;
+    private readonly MobileShell shell;
+    private readonly CancellationTokenSource lifetime=new();
+    private readonly HashSet<Task> operations=[];
+    private readonly StackPanel page=new();
+    private readonly Border frame=new(){MaxWidth=980,HorizontalAlignment=HorizontalAlignment.Stretch};
+    private readonly Grid hero=new(){ColumnDefinitions=new("Auto,*"),ColumnSpacing=18};
+    private readonly Border heroFrame;
+    private readonly MobileMembershipMark mark=new();
+    private readonly TextBlock title=MobileVisuals.Text("水印相框软件会员",32,weight:FontWeight.Bold),heroTitle=MobileVisuals.Text("",24,Brushes.White,FontWeight.Bold),status=MobileVisuals.Text("",14,MobileVisuals.Brush("#B3FFFFFF"));
+    private readonly Button login,refresh,agreement;
+    private readonly Grid planGrid=new(){ColumnSpacing=12,RowSpacing=12};
+    private readonly StackPanel planStrip=new(){Orientation=Orientation.Horizontal,Spacing=10,AreHorizontalSnapPointsRegular=true};
+    private readonly ScrollViewer planScroll;
+    private readonly Border planHost=new(){Margin=new(0,24,0,0)};
+    private readonly List<PlanCard> planCards=[];
+    private readonly Grid benefits=new(){ColumnSpacing=12,RowSpacing=12,Margin=new(0,18)};
+    private readonly TextBlock pendingMessage=MobileVisuals.Text("",12,MobileVisuals.Brush("#28764A"));
+    private readonly Border pendingFrame;
+    private readonly Grid header=new(){ColumnDefinitions=new("48,*"),ColumnSpacing=14};
+    private readonly Button back;
+    private CancellationTokenSource? context;
+    private Thickness safe;
+    private string? owner,orderId;
+    private long contextVersion,cardVersion;
+    private bool disposed,loading,purchasing,querying,retryReconcile;
+    public bool IsBusy=>purchasing;
+    public bool IsWorking=>loading||purchasing||querying;
+    public bool IsRestricted=>capabilities.IsMacAppStore;
+    public string? OrderId=>orderId;
+    public Task PendingLoad{get;private set;}=Task.CompletedTask;
+    public Task PendingAction{get;private set;}=Task.CompletedTask;
+    public Task PendingDisposal{get;private set;}=Task.CompletedTask;
+    public event Action<string,bool>? Notice;
+    public event Action? Paid;
+    private bool Current=>!disposed&&ReferenceEquals(shell.CurrentPage,this);
+    private sealed record PlanCard(WMMembershipPlan Plan,Border Frame,Button Button,Grid Content,Border? Badge);
+    public MobileMembershipPage(IWMMembershipService membership,IWMAccountService accounts,IWMExternalActionService external,IWMHostCapabilities capabilities,MobileShell shell)
+    {
+        this.membership=membership;this.accounts=accounts;this.external=external;this.capabilities=capabilities;this.shell=shell;Focusable=true;Background=MobileVisuals.Page;TopLevel.SetAutoSafeAreaPadding(this,false);
+        back=MobileApplicationForms.Action("返回上一页","");back.Content=MobileVisuals.Icon("arrow-left",24);back.Width=back.Height=back.MinHeight=48;back.VerticalAlignment=VerticalAlignment.Center;back.CornerRadius=new(14);back.Background=Brushes.White;back.BorderBrush=MobileVisuals.Divider;back.BorderThickness=new(1);back.Click+=async(_,_)=>await shell.BackAsync();header.Children.Add(back);
+        var titles=new StackPanel{Spacing=2,VerticalAlignment=VerticalAlignment.Center};titles.Children.Add(MobileVisuals.Text("MEMBERSHIP",10.88,MobileVisuals.Brush("#A66C13"),FontWeight.ExtraBold));title.TextWrapping=TextWrapping.Wrap;titles.Children.Add(title);Grid.SetColumn(titles,1);header.Children.Add(titles);page.Children.Add(header);
+        hero.Children.Add(mark);var heroCopy=new StackPanel{Spacing=6,VerticalAlignment=VerticalAlignment.Center};heroTitle.TextWrapping=status.TextWrapping=TextWrapping.Wrap;heroCopy.Children.Add(heroTitle);heroCopy.Children.Add(status);Grid.SetColumn(heroCopy,1);hero.Children.Add(heroCopy);
+        heroFrame=new(){Child=hero,CornerRadius=new(22),BorderBrush=MobileVisuals.Brush("#24FFDA91"),BorderThickness=new(1),Background=new LinearGradientBrush{StartPoint=new(0,0,RelativeUnit.Relative),EndPoint=new(1,1,RelativeUnit.Relative),GradientStops={new(Color.Parse("#111A2C"),0),new(Color.Parse("#293D5D"),1)}},BoxShadow=new(new BoxShadow{Blur=36,OffsetY=16,Color=Color.Parse("#21111A2C")})};page.Children.Add(heroFrame);
+        login=Action("登录后选择会员套餐","sign-in",()=>OpenLogin());login.Margin=new(0,24,0,0);page.Children.Add(login);
+        planScroll=new(){Content=planStrip,HorizontalSnapPointsType=SnapPointsType.Mandatory,HorizontalSnapPointsAlignment=SnapPointsAlignment.Near,HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled};page.Children.Add(planHost);
+        foreach(var (icon,name,detail) in new[]{("images","批量工作台","多素材统一应用模板和调色"),("cloud-arrow-down","市场模板","解锁更多高质量创作模板"),("speedometer","高效处理","获得更完整的批量能力")})
+        {
+            var content=new Grid{ColumnDefinitions=new("34,*"),RowDefinitions=new("Auto,Auto"),RowSpacing=5};content.Children.Add(MobileVisuals.Icon(icon,24,MobileVisuals.Brush("#A96E16")));var nameText=MobileVisuals.Text(name,16,weight:FontWeight.Bold);Grid.SetColumn(nameText,1);content.Children.Add(nameText);var description=MobileVisuals.Text(detail,12,MobileVisuals.Muted);description.TextWrapping=TextWrapping.Wrap;Grid.SetColumn(description,1);Grid.SetRow(description,1);content.Children.Add(description);var card=MobileApplicationForms.Card(content,16);card.Padding=new(18);benefits.Children.Add(card);
+        }
+        page.Children.Add(benefits);refresh=Action("刷新会员支付状态","arrows-clockwise",()=>PendingAction=RefreshPaymentAsync());refresh.Background=Brushes.White;refresh.BorderBrush=MobileVisuals.Divider;refresh.BorderThickness=new(1);SetActionText(refresh,"我已完成支付，刷新状态",MobileVisuals.Primary);page.Children.Add(refresh);
+        pendingMessage.TextWrapping=TextWrapping.Wrap;pendingMessage.TextAlignment=TextAlignment.Center;pendingFrame=new(){Child=pendingMessage,Background=MobileVisuals.Brush("#EDF8F2"),CornerRadius=new(12),Padding=new(16,12),Margin=new(0,18,0,0),MaxWidth=560,HorizontalAlignment=HorizontalAlignment.Stretch};page.Children.Add(pendingFrame);
+        agreement=MobileApplicationForms.Action("会员服务协议","《会员服务协议》",foreground:MobileVisuals.Primary);agreement.MinHeight=16.704;agreement.FontSize=11.52;agreement.Padding=new(1,0);
+        if(agreement.Content is TextBlock agreementLabel){agreementLabel.FontSize=11.52;agreementLabel.FontWeight=FontWeight.Bold;}
+        agreement.Click+=(_,_)=>PendingAction=OpenAgreementAsync();
+        var notice=new TextBlock{FontSize=11.52,LineHeight=16.704,Foreground=MobileVisuals.Muted,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new(12,20,12,0),Inlines=new InlineCollection{new Run("开通或续费会员即表示您已阅读并同意"),new InlineUIContainer(agreement)}};
+        page.Children.Add(notice);
+        frame.Child=page;Content=new ScrollViewer{Content=frame,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden};accounts.Changed+=AccountChanged;SizeChanged+=(_,_)=>Resize();AttachedToVisualTree+=(_,_)=>{Resize();PendingLoad=ActivateAsync();};DetachedFromVisualTree+=(_,_)=>{if(!purchasing)CancelContext();};owner=Owner();RefreshView();
+    }
+    private string? Owner(){var state=accounts.State;return state.IsAuthenticated?state.UserId??"user:"+state.UserName:null;}
+    private Task Run(Func<Task> action){var task=action();operations.Add(task);_=Observe(task);return task;}
+    private async Task Observe(Task task){try{await task;}catch{}finally{operations.Remove(task);}}
+    private void CancelContext(){contextVersion++;context?.Cancel();context?.Dispose();context=null;loading=querying=false;}
+    private (long Version,CancellationToken Token,string? Owner) BeginContext(){CancelContext();context=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);return(contextVersion,context.Token,Owner());}
+    private bool Matches((long Version,CancellationToken Token,string? Owner) request)=>!disposed&&!request.Token.IsCancellationRequested&&contextVersion==request.Version&&Owner()==request.Owner&&!IsRestricted;
+    public Task ActivateAsync()=>Run(async()=>
+    {
+        if(disposed||purchasing||IsWorking)return;if(IsRestricted){await Task.Yield();if(Current)await shell.BackAsync();return;}owner=Owner();RefreshView();if(owner is null)return;
+        var request=BeginContext();loading=true;RefreshBusy();
+        try{var result=await membership.ReconcilePendingAsync(request.Token);if(Matches(request)&&result is not null)Apply(result);}
+        catch(OperationCanceledException){}catch(Exception ex){if(Matches(request)){retryReconcile=true;Report(ex.Message,true);}}
+        finally{if(Matches(request)){loading=false;RefreshBusy();}}
+    });
+    public Task PurchaseAsync(string planId)=>Run(async()=>
+    {
+        if(!Current||IsWorking||IsRestricted)return;if(!accounts.State.IsAuthenticated){OpenLogin();return;}if(!membership.Plans.Any(x=>x.Id==planId))return;
+        var request=BeginContext();purchasing=true;RefreshBusy();
+        try{var result=await membership.PurchaseAsync(planId,request.Token);if(Matches(request))Apply(result);}
+        catch(OperationCanceledException){}catch(Exception ex){if(Matches(request))Report(ex.Message,true);}
+        finally{if(!disposed&&request.Version==contextVersion){purchasing=false;RefreshBusy();}}
+    });
+    public Task RefreshPaymentAsync()=>Run(async()=>
+    {
+        if(!Current||IsWorking||IsRestricted)return;if(string.IsNullOrWhiteSpace(orderId)){if(retryReconcile)await ActivateAsync();return;}
+        var id=orderId;var request=BeginContext();querying=true;RefreshBusy();
+        try{var result=await membership.RefreshAsync(id,request.Token);if(Matches(request))Apply(result);}
+        catch(OperationCanceledException){}catch(Exception ex){if(Matches(request))Report(ex.Message,true);}
+        finally{if(Matches(request)){querying=false;RefreshBusy();}}
+    });
+    private void Apply(WMMembershipResult result)
+    {
+        retryReconcile=false;orderId=result.State==WMMembershipPaymentState.Pending?result.OrderId??orderId:null;
+        if(result.State==WMMembershipPaymentState.Pending)pendingMessage.Text=result.Message;
+        else{pendingMessage.Text="";Report(result.Message,result.State==WMMembershipPaymentState.Failed);if(result.State==WMMembershipPaymentState.Paid)Paid?.Invoke();}
+        RefreshView();
+    }
+    private void AccountChanged()=>Dispatcher.UIThread.Post(()=>
+    {
+        if(disposed)return;var next=Owner();var changed=next!=owner;if(changed){CancelContext();purchasing=false;owner=next;orderId=null;pendingMessage.Text="";retryReconcile=false;}
+        RefreshView();if(changed&&Current)PendingLoad=ActivateAsync();
+    });
+    public void OpenLogin(){if(!Current||IsWorking||IsRestricted)return;var account=new MobileAccountPage(accounts,external,shell);if(!shell.Push(account,handlesBottomSafeArea:true))account.Dispose();}
+    public Task OpenAgreementAsync()=>Run(async()=>{if(disposed||IsRestricted)return;try{await external.OpenUrlAsync("https://thankful.top/membership-agreement");}catch(Exception ex){Report(ex.Message,true);}});
+    private void Report(string message,bool error=false){if(disposed)return;shell.ShowToast(message,error);Notice?.Invoke(message,error);}
+    private void RefreshView()
+    {
+        if(disposed)return;page.IsVisible=!IsRestricted;var state=accounts.State;heroTitle.Text=state.IsVip?"会员权益已生效":"让每次创作更从容";status.Text=state.IsVip?(state.ExpiresAt is null?"感谢你的支持。":$"有效期至 {state.ExpiresAt:yyyy-MM-dd}"):"模板、批量和高质量导出能力，都在同一工作台中。";
+        login.IsVisible=!state.IsAuthenticated;planHost.IsVisible=state.IsAuthenticated;BuildPlans();RefreshBusy();Resize();
+    }
+    private void BuildPlans()
+    {
+        cardVersion++;foreach(var card in planCards){if(card.Frame.Parent is Panel parent)parent.Children.Remove(card.Frame);}planCards.Clear();var version=cardVersion;
+        foreach(var plan in IsRestricted?Array.Empty<WMMembershipPlan>():membership.Plans)
+        {
+            var copy=new StackPanel{Spacing=5,HorizontalAlignment=HorizontalAlignment.Center};var name=MobileVisuals.Text(plan.Name,16,weight:FontWeight.Bold);name.HorizontalAlignment=HorizontalAlignment.Center;copy.Children.Add(name);var description=MobileVisuals.Text(plan.Description,13.33,MobileVisuals.Muted);description.TextWrapping=TextWrapping.Wrap;description.TextAlignment=TextAlignment.Center;copy.Children.Add(description);
+            var layout=new Grid{RowDefinitions=new("*,Auto"),RowSpacing=8};layout.Children.Add(copy);var price=MobileVisuals.Text($"¥{plan.Price:0.##}",21.6,MobileVisuals.Brush("#9A6414"),FontWeight.Bold);price.HorizontalAlignment=HorizontalAlignment.Center;Grid.SetRow(price,1);layout.Children.Add(price);
+            var content=new Grid();content.Children.Add(layout);Border? badge=null;if(plan.Recommended){badge=new(){Child=MobileVisuals.Text("推荐",10.4,Brushes.White,FontWeight.ExtraBold),Background=MobileVisuals.Brush("#DBA34B"),CornerRadius=new(0,14,0,14),Padding=new(11,5),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top};content.Children.Add(badge);}
+            var button=MobileApplicationForms.Action("会员套餐 "+plan.Name,"");button.Content=content;button.Background=Brushes.White;button.BorderBrush=plan.Recommended?MobileVisuals.Brush("#DBA34B"):MobileVisuals.Divider;button.BorderThickness=new(plan.Recommended?2:1);button.CornerRadius=new(16);button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Click+=(_,_)=>{if(version==cardVersion)PendingAction=PurchaseAsync(plan.Id);};
+            var border=new Border{Child=button};if(plan.Recommended)border.BoxShadow=new(new BoxShadow{Blur=30,OffsetY=10,Color=Color.Parse("#1FA66C13")});planCards.Add(new(plan,border,button,content,badge));
+        }
+    }
+    private void RefreshBusy()
+    {
+        foreach(var card in planCards)card.Button.IsEnabled=!IsWorking;login.IsEnabled=!IsWorking;refresh.IsEnabled=!IsWorking;refresh.IsVisible=!IsRestricted&&(orderId is not null||retryReconcile);pendingFrame.IsVisible=!IsRestricted&&orderId is not null&&!string.IsNullOrWhiteSpace(pendingMessage.Text);back.IsEnabled=!purchasing;
+        SetActionText(refresh,retryReconcile&&orderId is null?"重新检查会员状态":"我已完成支付，刷新状态",MobileVisuals.Primary);if(!IsWorking)MobileApplicationForms.RestoreFocus(this,shell,lifetime.Token);
+    }
+    private Button Action(string name,string icon,Action action)
+    {
+        var body=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};body.Children.Add(MobileVisuals.Icon(icon,24,Brushes.White));body.Children.Add(MobileVisuals.Text(name,16,Brushes.White,FontWeight.SemiBold));var button=MobileApplicationForms.Action(name,"");button.Content=body;button.Background=MobileVisuals.Primary;button.Padding=new(22,0);button.MinHeight=48;button.CornerRadius=new(14);button.HorizontalAlignment=HorizontalAlignment.Center;button.Click+=(_,_)=>{if(Current)action();};return button;
+    }
+    private static void SetActionText(Button button,string text,IBrush color){if(button.Content is StackPanel row){if(row.Children[0] is Control icon)global::Avalonia.Controls.Documents.TextElement.SetForeground(icon,color);if(row.Children[1] is TextBlock label){label.Text=text;label.Foreground=color;}}}
+    public Task<bool> CanLeaveAsync()=>Task.FromResult(!purchasing);
+    public void ApplySafeArea(Thickness padding){safe=padding;Resize();}
+    private void Resize()
+    {
+        var width=Bounds.Width;var phone=width<720;var horizontal=Math.Clamp(width*.04,18,48);frame.Padding=new(Math.Max(horizontal,safe.Left),Math.Max(phone?16:Math.Clamp(width*.04,22,52),safe.Top),Math.Max(horizontal,safe.Right),Math.Max(100,safe.Bottom));title.FontSize=Math.Clamp(width*.04,25.6,36);header.Margin=new(0,0,0,phone?12:24);heroFrame.Padding=new(phone?16:Math.Clamp(width*.05,24,42));hero.ColumnSpacing=phone?12:18;mark.SetPresentation(false,phone);heroTitle.FontSize=phone?17.28:Math.Clamp(width*.04,20.8,32);status.FontSize=phone?11.52:16;
+        var target=phone?(Control)planScroll:planGrid;
+        if(!ReferenceEquals(planHost.Child,target)){planHost.Child=null;planGrid.Children.Clear();planStrip.Children.Clear();planHost.Child=target;}
+        planHost.Margin=phone?new(-18,12,-18,0):new(0,24,0,0);planStrip.Margin=new(18,2,18,12);planGrid.ColumnDefinitions=new("*,*,*");planGrid.RowDefinitions=new(string.Join(',',Enumerable.Repeat("Auto",Math.Max(1,(planCards.Count+2)/3))));
+        for(var i=0;i<planCards.Count;i++){var card=planCards[i];if(card.Frame.Parent is Panel parent&&!ReferenceEquals(parent,phone?planStrip:planGrid))parent.Children.Remove(card.Frame);var host=phone?(Panel)planStrip:planGrid;if(!host.Children.Contains(card.Frame))host.Children.Add(card.Frame);card.Frame.Width=phone?Math.Max(154,width*.72):double.NaN;card.Button.MinHeight=phone?116:160;card.Button.Padding=phone?new(14,17):new(16,24);card.Content.MinHeight=card.Button.MinHeight-card.Button.Padding.Top-card.Button.Padding.Bottom-card.Button.BorderThickness.Top-card.Button.BorderThickness.Bottom;if(card.Badge is{} badge)badge.Margin=new(0,-card.Button.Padding.Top-1,-card.Button.Padding.Right-1,0);Grid.SetColumn(card.Frame,i%3);Grid.SetRow(card.Frame,i/3);}
+        benefits.ColumnDefinitions=new(phone?"*":"*,*,*");benefits.RowDefinitions=new(phone?"Auto,Auto,Auto":"Auto");for(var i=0;i<benefits.Children.Count;i++){Grid.SetColumn(benefits.Children[i],phone?0:i);Grid.SetRow(benefits.Children[i],phone?i:0);if(benefits.Children[i] is Border card){card.Padding=new(phone?14:18);if(card.Child is Grid body){body.ColumnDefinitions=new(phone?"34,*":"*");body.RowDefinitions=new(phone?"Auto,Auto":"Auto,Auto,Auto");for(var j=0;j<body.Children.Count;j++){Grid.SetColumn(body.Children[j],phone&&j>0?1:0);Grid.SetRow(body.Children[j],phone?(j==2?1:0):j);}}}
+    }
+    }
+    public void Dispose(){if(disposed)return;disposed=true;accounts.Changed-=AccountChanged;lifetime.Cancel();CancelContext();PendingDisposal=DrainAsync();async Task DrainAsync(){while(operations.Count>0){try{await Task.WhenAll(operations.ToArray());}catch{}await Task.Yield();}lifetime.Dispose();}}
+}

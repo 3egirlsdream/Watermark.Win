@@ -23,6 +23,8 @@ public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IDisposab
     private readonly MobileMaintenanceActions maintenance;
     private readonly MobileShell shell;
     private readonly Func<MobileProfileDestination,Control> pageFactory;
+    private readonly IWMMembershipService membershipService;
+    private readonly IWMHostCapabilities capabilities;
     private readonly IWMHapticFeedback? haptic;
     private readonly IWMSystemBackDispatcher? back;
     private readonly NativeMarketImageCache avatars;
@@ -46,12 +48,12 @@ public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IDisposab
     public Task PendingAvatar{get;private set;}=Task.CompletedTask;
     public Task PendingDisposal{get;private set;}=Task.CompletedTask;
     private bool Current=>!disposed&&ReferenceEquals(shell.CurrentPage,this);
-    public MobileProfilePage(IWMAccountService accounts,IWMAppSettingsService settings,IWMAdminDashboardService admin,MobileMaintenanceActions maintenance,MobileShell shell,Func<MobileProfileDestination,Control> pageFactory,IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null,Func<string,CancellationToken,Task<Bitmap?>>? avatarLoader=null)
+    public MobileProfilePage(IWMAccountService accounts,IWMAppSettingsService settings,IWMAdminDashboardService admin,MobileMaintenanceActions maintenance,MobileShell shell,Func<MobileProfileDestination,Control> pageFactory,IWMMembershipService membershipService,IWMHostCapabilities capabilities,IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null,Func<string,CancellationToken,Task<Bitmap?>>? avatarLoader=null)
     {
-        this.accounts=accounts;this.settings=settings;this.admin=admin;this.maintenance=maintenance;this.shell=shell;this.pageFactory=pageFactory;this.haptic=haptic;this.back=back;avatars=new(avatarLoader);TopLevel.SetAutoSafeAreaPadding(this,false);
+        this.accounts=accounts;this.settings=settings;this.admin=admin;this.maintenance=maintenance;this.shell=shell;this.pageFactory=pageFactory;this.membershipService=membershipService;this.capabilities=capabilities;this.haptic=haptic;this.back=back;avatars=new(avatarLoader);TopLevel.SetAutoSafeAreaPadding(this,false);
         Background=MobileVisuals.Page;Focusable=true;var heading=new StackPanel{Margin=new(4,5,4,17),Spacing=3};heading.Children.Add(MobileVisuals.Text("账户与应用",10.08,MobileVisuals.Primary,FontWeight.ExtraBold));heading.Children.Add(MobileVisuals.Text("我的",27.2,weight:FontWeight.Bold));page.Children.Add(heading);
         var avatarGrid=new Grid();avatarGrid.Children.Add(avatarFallback);avatarGrid.Children.Add(avatar);AutomationProperties.SetAutomationId(avatar,"profile-avatar");identity.Children.Add(new Border{Child=avatarGrid,Width=56,Height=56,CornerRadius=new(17),ClipToBounds=true,Background=new LinearGradientBrush{StartPoint=new(0,0,RelativeUnit.Relative),EndPoint=new(1,1,RelativeUnit.Relative),GradientStops={new(global::Avalonia.Media.Color.Parse("#E8F1FF"),0),new(global::Avalonia.Media.Color.Parse("#D7E7FF"),1)}}});Grid.SetColumn(identityText,1);identity.Children.Add(identityText);var identityCard=MobileApplicationForms.Card(identity,16);AutomationProperties.SetAutomationId(identityCard,"profile-identity");page.Children.Add(identityCard);
-        var memberBody=new Grid{ColumnDefinitions=new("42,*,24"),ColumnSpacing=12};memberBody.Children.Add(MobileVisuals.Icon("crown",32,MobileVisuals.Brush("#FFE2A2")));var copy=new StackPanel{Spacing=4,VerticalAlignment=VerticalAlignment.Center};copy.Children.Add(MobileVisuals.Text("解锁轻影会员",13.12,Brushes.White,FontWeight.Bold));copy.Children.Add(MobileVisuals.Text("批量处理、更多模板与创作者权益",9.92,MobileVisuals.Brush("#A3B0C5")));Grid.SetColumn(copy,1);memberBody.Children.Add(copy);var arrow=MobileVisuals.Icon("arrow-right",24,MobileVisuals.Brush("#FFE2A2"));Grid.SetColumn(arrow,2);memberBody.Children.Add(arrow);
+        var memberBody=new Grid{ColumnDefinitions=new("42,*,24"),ColumnSpacing=12};memberBody.Children.Add(new MobileMembershipMark(compact:true));var copy=new StackPanel{Spacing=4,VerticalAlignment=VerticalAlignment.Center};copy.Children.Add(MobileVisuals.Text("解锁轻影会员",13.12,Brushes.White,FontWeight.Bold));copy.Children.Add(MobileVisuals.Text("批量处理、更多模板与创作者权益",9.92,MobileVisuals.Brush("#A3B0C5")));Grid.SetColumn(copy,1);memberBody.Children.Add(copy);var arrow=MobileVisuals.Icon("arrow-right",24,MobileVisuals.Brush("#FFE2A2"));Grid.SetColumn(arrow,2);memberBody.Children.Add(arrow);
         membership=MobileApplicationForms.Action("解锁轻影会员","");membership.Content=memberBody;membership.Background=new LinearGradientBrush{GradientStops={new(global::Avalonia.Media.Color.Parse("#111A2C"),0),new(global::Avalonia.Media.Color.Parse("#293D5D"),1)}};membership.MinHeight=76;membership.Padding=new(14,12);membership.CornerRadius=new(16);membership.Margin=new(0,12,0,0);membership.HorizontalContentAlignment=HorizontalAlignment.Stretch;membership.Click+=(_,_)=>OpenDestination(MobileProfileDestination.Membership);page.Children.Add(membership);
         Group("资源管理");var resources=new StackPanel();resources.Children.Add(Row("模板与收藏","管理本地、市场和收藏模板","grid-four","blue",()=>PendingAction=NavigateTemplatesAsync()));resources.Children.Add(Row("图标与字体","管理模板使用的个人素材","shapes","amber",()=>OpenDestination(MobileProfileDestination.Resources)));cacheButton=Row("缓存空间",cacheDescription,"database","green",()=>PendingAction=maintenance.ClearCacheAsync(WMCacheArea.Temporary),last:true);resources.Children.Add(cacheButton);page.Children.Add(MobileApplicationForms.Card(resources,14));
         Group("应用");var application=new StackPanel();application.Children.Add(Row("应用设置","EXIF、并发、隐私和缓存选项","gear","slate",OpenSettings));application.Children.Add(Row("诊断与日志","查看设备能力并导出脱敏日志","cpu","blue",()=>OpenDestination(MobileProfileDestination.Diagnostics)));
@@ -78,7 +80,7 @@ public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IDisposab
         while(identity.Children.Count>2)identity.Children.RemoveAt(2);Control action;
         if(state.IsAuthenticated)action=new Border{Child=MobileVisuals.Text(state.IsVip?"会员":"免费版",10.4,MobileVisuals.Brush(state.IsVip?"#9B5B0D":"#687386"),FontWeight.Bold),Background=MobileVisuals.Brush(state.IsVip?"#FFF2D9":"#F6F8FB"),CornerRadius=new(8),Padding=new(9,6),VerticalAlignment=VerticalAlignment.Center};
         else{var login=MobileApplicationForms.Action("登录","登录",MobileVisuals.Primary,Brushes.White);login.MinHeight=42;login.VerticalAlignment=VerticalAlignment.Center;login.CornerRadius=new(10);login.Padding=new(14,0);login.Click+=(_,_)=>OpenAccount(NativeAccountMode.Login);action=login;}
-        Grid.SetColumn(action,2);identity.Children.Add(action);membership.IsVisible=!state.IsVip;adminButton.IsVisible=admin.IsAuthorized;RefreshMaintenance();
+        Grid.SetColumn(action,2);identity.Children.Add(action);membership.IsVisible=!state.IsVip&&!capabilities.IsMacAppStore;adminButton.IsVisible=admin.IsAuthorized;RefreshMaintenance();
         var next=state.IsAuthenticated?state.AvatarUrl:null;var retry=next==avatarUrl&&avatar.Source is null&&PendingAvatar.IsCompleted&&!string.IsNullOrWhiteSpace(next);
         if(next!=avatarUrl||retry){if(retry)avatars.Clear();avatarUrl=next;PendingAvatar=LoadAvatarAsync(next,++avatarVersion);avatarOperations.Add(PendingAvatar);_=ObserveAvatar(PendingAvatar);}
     }
@@ -98,6 +100,11 @@ public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IDisposab
     private void PushDestination(MobileProfileDestination destination)
     {
         if(disposed)return;if(destination==MobileProfileDestination.Admin&&!admin.IsAuthorized){shell.ShowToast("当前账号没有运营看板权限。",true);return;}
+        if(destination==MobileProfileDestination.Membership)
+        {
+            if(capabilities.IsMacAppStore){if(Current)OpenSettings();return;}
+            Push(new MobileMembershipPage(membershipService,accounts,maintenance.External,capabilities,shell));return;
+        }
         try{Push(pageFactory(destination));}catch(Exception ex){shell.ShowToast(ex.Message,true);}
     }
     private void Push(Control next){if(!shell.Push(next,handlesBottomSafeArea:true)&&next is IDisposable owner)owner.Dispose();}
