@@ -16,6 +16,7 @@ public interface IMobileWorkspaceTools : IDisposable
 {
     Control View { get; }
     bool IsBusy { get; }
+    WMNativeAppliedTemplateSession? AppliedTemplateSession => null;
     WMMobileToolPresentation Presentation { get; }
     event Action? PresentationChanged;
     event Action? CropRequested;
@@ -100,8 +101,8 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
             BoxShadow = new BoxShadows(new BoxShadow { OffsetY = -14, Blur = 38, Color = Color.Parse("#2E081220") }) };
         Grid.SetRow(panel, 2); root.Children.Add(panel); page.Children.Add(root); Content = page;
         Export = new MobileExportSession(host, shell.Dialogs, async () => { await shell.BackAsync(); }, haptic, systemBack); Export.Notice += Notice;
-        back.Click += async (_, _) => await shell.BackAsync(); undo.Click += async (_, _) => await RunAsync(token => host.Controller.UndoAsync(token));
-        redo.Click += async (_, _) => await RunAsync(token => host.Controller.RedoAsync(token));
+        back.Click += async (_, _) => await shell.BackAsync(); undo.Click += async (_, _) => await UndoAsync();
+        redo.Click += async (_, _) => await RedoAsync();
         compare.Click += async (_, _) => await RunAsync(token => host.Controller.SetCompareOriginalAsync(!host.Controller.State.IsComparingOriginal, token), false);
         export.Click += async (_, _) => await OpenExportAsync(); apply.Click += async (_, _) => await ApplyCurrentEditAsync(); cancel.Click += async (_, _) => await CancelCurrentEditAsync();
         tools.PresentationChanged += ToolsChanged; tools.CropRequested += RequestCrop; tools.Notice += Notice; host.Controller.Changed += StateChanged;
@@ -135,13 +136,13 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
     }
     public async Task<bool> OpenExportAsync()
     {
-        if (disposed || !IsCurrent() || acting || Crop is not null || tools.IsBusy || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return false;
+        if (disposed || !IsCurrent() || acting || HasDraft(host.Controller.State) || Crop is not null || tools.IsBusy || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return false;
         Preview.CancelPress(); return await Export.ShowAsync(Bounds.Size);
     }
     private async void RequestCrop() => await OpenCropAsync();
     public async Task<bool> OpenCropAsync()
     {
-        if (disposed || !IsCurrent() || IsBusy || Crop is not null || host.Controller.State.HasTransientEdits) return false;
+        if (disposed || !IsCurrent() || IsBusy || Crop is not null || HasDraft(host.Controller.State)) return false;
         Preview.CancelPress();
         var editor = new MobileCropEditor(host, _ => { CloseCrop(); return Task.CompletedTask; }, haptic, systemBack);
         Crop = editor; editor.Notice += Notice; acting = true; Refresh();
@@ -159,11 +160,15 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         Crop = null; page.Children.Remove(editor); editor.Notice -= Notice; editor.Dispose(); root.IsVisible = true;
         if (!disposed) Refresh();
     }
+    private bool HasDraft(WMWorkspaceState state) => state.HasTransientEdits || tools.AppliedTemplateSession?.HasEdits == true;
+    public Task<bool> UndoAsync() => RunAsync(token => { if (tools.AppliedTemplateSession?.Editor is { CanUndo: true } editor && HasDraft(host.Controller.State)) { editor.Undo(); return Task.CompletedTask; } return host.Controller.UndoAsync(token); });
+    public Task<bool> RedoAsync() => RunAsync(token => { if (tools.AppliedTemplateSession?.Editor is { CanRedo: true } editor && HasDraft(host.Controller.State)) { editor.Redo(); return Task.CompletedTask; } return host.Controller.RedoAsync(token); });
     public Task<bool> ApplyCurrentEditAsync() => RunAsync(async token =>
     {
         var state = host.Controller.State;
-        if (!state.HasTransientEdits) return;
-        switch (state.TransientEditMode)
+        if (!HasDraft(state)) return;
+        if (state.Mode == WMWorkspaceMode.Template && tools.AppliedTemplateSession?.Editor is not null) await tools.AppliedTemplateSession.CommitAsync(token);
+        else switch (state.TransientEditMode)
         {
             case WMWorkspaceMode.Template when state.TemplateEdit is { } edit:
                 await host.Controller.CommitTemplateAsync(edit, state.ApplyScope, token);
@@ -176,13 +181,19 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         }
         if (!disposed && IsCurrent() && host.Controller.State.ErrorMessage is null) haptic?.Perform();
     });
-    public Task<bool> CancelCurrentEditAsync() => RunAsync(async token => { await host.Controller.DiscardTransientEditsAsync(token); if (!disposed && IsCurrent()) haptic?.Perform(); });
+    public Task<bool> CancelCurrentEditAsync() => RunAsync(async token =>
+    {
+        if (host.Controller.State.Mode == WMWorkspaceMode.Template && tools.AppliedTemplateSession?.Editor is not null) await tools.AppliedTemplateSession.DiscardAsync(token);
+        else await host.Controller.DiscardTransientEditsAsync(token, generation);
+        if (!disposed && IsCurrent()) haptic?.Perform();
+    });
     public bool TryHandleBack()
     {
         if (disposed || !IsCurrent() || shell.Dialogs.Count > 0) return false;
+        if (tools.TryHandleBack()) return true;
         if (IsBusy) return true;
         if (Crop is { } crop) { _ = crop.CancelAsync(); return true; }
-        if (host.Controller.State.HasTransientEdits) { _ = CancelCurrentEditAsync(); return true; }
+        if (HasDraft(host.Controller.State)) { _ = CancelCurrentEditAsync(); return true; }
         if (host.Controller.State.IsComparingOriginal) { _ = RunAsync(token => host.Controller.SetCompareOriginalAsync(false, token), false); return true; }
         return tools.TryHandleBack();
     }
@@ -191,7 +202,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         if (disposed || !IsCurrent()) return true;
         if (IsBusy) return false;
         if (Crop is { } crop) { await crop.CancelAsync(); return false; }
-        if (host.Controller.State.HasTransientEdits) { await CancelCurrentEditAsync(); return false; }
+        if (HasDraft(host.Controller.State)) { await CancelCurrentEditAsync(); return false; }
         if (host.Controller.State.IsComparingOriginal) { await RunAsync(token => host.Controller.SetCompareOriginalAsync(false, token), false); return false; }
         if (tools.TryHandleBack()) return false;
         Preview.CancelPress(); await host.Controller.CloseAsync(); return true;
@@ -212,8 +223,10 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
             panel.IsEnabled = actions.IsEnabled = false; back.IsEnabled = true; title.Text = "会话已切换"; subtitle.Text = "返回创作页继续"; return;
         }
         panel.IsEnabled = actions.IsEnabled = true;
-        var transient = state.HasTransientEdits; var locked = IsBusy || Crop is not null;
-        undo.IsEnabled = !locked && !transient && state.CanUndo; redo.IsEnabled = !locked && !transient && state.CanRedo;
+        var transient = HasDraft(state); var locked = IsBusy || Crop is not null;
+        var localEditor = tools.AppliedTemplateSession?.Editor;
+        undo.IsEnabled = !locked && (transient ? localEditor is { IsTransactionActive: false, CanUndo: true } : state.CanUndo);
+        redo.IsEnabled = !locked && (transient ? localEditor is { IsTransactionActive: false, CanRedo: true } : state.CanRedo);
         compare.IsEnabled = !locked && !transient && state.CurrentMedia is not null;
         export.IsEnabled = !acting && Crop is null && !transient && state.Media.Count > 0 && !tools.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
         apply.IsVisible = transient && !sidebar; cancel.IsVisible = transient; apply.IsEnabled = cancel.IsEnabled = !locked; back.IsEnabled = !IsBusy;
@@ -275,7 +288,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         toolbar.Height = 44 + safeArea.Top; toolbar.Padding = new Thickness(Math.Max(narrow ? 4 : 6, safeArea.Left), safeArea.Top, Math.Max(narrow ? 4 : 6, safeArea.Right), 0);
         titleBox.IsVisible = !narrow; titleBox.MaxWidth = width > height && height <= 560 && width < 1024 ? 180 : Math.Min(width * .30, 128);
         actions.Spacing = narrow ? 2 : 4; foreach (var button in new[] { undo, redo }) button.Width = narrow ? 29 : 30;
-        apply.IsVisible = host.Controller.State.HasTransientEdits && !sidebar;
+        apply.IsVisible = HasDraft(host.Controller.State) && !sidebar;
         ((StackPanel)apply.Content!).Children.OfType<TextBlock>().Single().IsVisible = !narrow;
         ((StackPanel)apply.Content!).Spacing = 3; apply.Padding = new Thickness(narrow ? 7 : 8, 0); cancel.Padding = new Thickness(narrow ? 3 : 5, 0);
         export.MinWidth = narrow ? 50 : 54; export.Padding = new Thickness(narrow ? 7 : 8, 0); mediaScroll.Margin = new Thickness(0, 0, 0, sidebar ? 0 : 1);

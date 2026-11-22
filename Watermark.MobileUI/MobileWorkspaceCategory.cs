@@ -29,6 +29,7 @@ public abstract class MobileWorkspaceCategory : UserControl, IDisposable
     protected bool CanEdit => IsCurrent && State.Mode == Mode && !IsBusy && !State.ExportTool.IsBusy
         && !State.MultiFrameTool.IsBusy && !State.CollageTool.IsBusy && (!State.HasTransientEdits || State.TransientEditMode == Mode);
     public abstract WMWorkspaceMode Mode { get; }
+    public virtual WMNativeAppliedTemplateSession? AppliedTemplateSession => null;
     public abstract IReadOnlyList<MobileWorkspaceTool> Tools { get; }
     public WMMobileEditorTool ActiveTool { get; private set; }
     public WMMobileToolPresentation Presentation => new(Mode, ActiveTool, Tools.First(item => item.Tool == ActiveTool).Space);

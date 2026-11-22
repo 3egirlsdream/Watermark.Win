@@ -40,6 +40,7 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
     public bool IsBusy => changing || current.IsBusy;
     public WMMobileToolPresentation Presentation => current.Presentation;
     public MobileWorkspaceCategory CurrentCategory => current;
+    public WMNativeAppliedTemplateSession? AppliedTemplateSession => current.AppliedTemplateSession;
     public event Action? PresentationChanged;
     public event Action? CropRequested;
     public event Action<string, bool>? Notice;
@@ -97,7 +98,7 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
     private bool ModeDisabled(WMWorkspaceMode mode)
     {
         var state = host.Controller.State;
-        return state.Mode != mode && (IsBusy || state.HasTransientEdits || state.ExportTool.IsBusy || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy
+        return state.Mode != mode && (IsBusy || state.HasTransientEdits || AppliedTemplateSession?.HasEdits == true || state.ExportTool.IsBusy || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy
             || state.Mode is WMWorkspaceMode.Crop or WMWorkspaceMode.TemplateDesign || mode == WMWorkspaceMode.ColorGrade && !host.ColorEngine.Capability.IsAvailable);
     }
     public void Present(WMWorkspaceState state)

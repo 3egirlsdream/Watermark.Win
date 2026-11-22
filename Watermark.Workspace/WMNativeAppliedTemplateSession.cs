@@ -15,24 +15,31 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     private string? requestedJson;
     private string? loadedJson;
     private string? submittedJson;
-    private bool disposed;
+    private bool disposed, includeCommitted;
+    private Owner? owner;
+    private sealed record Owner(string? SessionId, long Generation, string? MediaId);
+    private static Owner Identity(WMWorkspaceState state) => new(state.SessionId, state.SessionGeneration, state.CurrentMediaId);
+    private bool Matches(Owner? expected) => !disposed && expected is not null && expected == Identity(controller.State) && controller.State.Mode == WMWorkspaceMode.Template;
     public WMTemplateEditorState? Editor { get; private set; }
     public bool IsCommitting { get; private set; }
+    public bool HasEdits => Editor is { } editor && (editor.IsDirty || editor.CanUndo || editor.CanRedo || editor.IsTransactionActive);
     public event Action? Changed;
     public event Action<string>? Failed;
 
-    public bool Present(WMWorkspaceState state)
+    public bool Present(WMWorkspaceState state, bool includeCommitted = false)
     {
         if (disposed) return false;
-        var active = state.Mode == WMWorkspaceMode.Template && state.HasTransientEdits
-            && state.TransientEditMode == WMWorkspaceMode.Template
+        this.includeCommitted = includeCommitted;
+        var nextOwner = Identity(state);
+        var active = nextOwner == Identity(controller.State) && state.Mode == WMWorkspaceMode.Template
+            && (includeCommitted && !state.HasTransientEdits || state.HasTransientEdits && state.TransientEditMode == WMWorkspaceMode.Template)
             && state.TemplateEdit is { TemplateId.Length: > 0, CanvasJson.Length: > 0 };
         if (!active) { Detach(); return false; }
         var edit = state.TemplateEdit!;
-        if (Editor is null || templateId != edit.TemplateId
+        if (Editor is null || owner != nextOwner || templateId != edit.TemplateId
             || loadedJson != edit.CanvasJson && requestedJson != edit.CanvasJson && submittedJson != edit.CanvasJson)
         {
-            Detach(); templateId = edit.TemplateId; loadedJson = requestedJson = edit.CanvasJson;
+            Detach(); owner = nextOwner; templateId = edit.TemplateId; loadedJson = requestedJson = edit.CanvasJson;
             Editor = WMTemplateEditorState.Create(Global.ReadConfig(edit.CanvasJson!));
             requestedJson = Global.CanvasSerialize(Editor.Draft);
             Editor.DetailedChanged += OnEditorChanged;
@@ -44,13 +51,13 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
 
     private void OnEditorChanged(WMTemplateChangeSet change)
     {
-        if (disposed || IsCommitting || Editor is null || templateId is null) return;
+        if (disposed || IsCommitting || Editor is null || templateId is null || !Matches(owner)) return;
         Changed?.Invoke();
         var json = Global.CanvasSerialize(Editor.Draft);
         if (requestedJson == json && !change.Kind.HasFlag(WMTemplateChangeKind.Resource)) return;
         requestedJson = json;
         latest?.Cancel(); latest?.Dispose(); latest = new CancellationTokenSource();
-        var task = PreviewAsync(new(templateId, json), controller.State.SessionId, latest.Token);
+        var task = PreviewAsync(new(templateId, json), owner!, latest.Token);
         lock (gate) pending.Add(task);
         _ = ObserveAsync(task);
     }
@@ -59,15 +66,15 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         try { await task.ConfigureAwait(false); }
         finally { lock (gate) pending.Remove(task); }
     }
-    private async Task PreviewAsync(WMWorkspaceTemplateEdit edit, string? sessionId, CancellationToken token)
+    private async Task PreviewAsync(WMWorkspaceTemplateEdit edit, Owner expected, CancellationToken token)
     {
         try
         {
             await Task.Delay(100, token).ConfigureAwait(false);
-            if (disposed || controller.State.SessionId != sessionId || !controller.State.HasTransientEdits
-                || controller.State.TransientEditMode != WMWorkspaceMode.Template || controller.State.TemplateId != edit.TemplateId) return;
+            if (!Matches(expected) || (!includeCommitted && !controller.State.HasTransientEdits)
+                || controller.State.HasTransientEdits && controller.State.TransientEditMode != WMWorkspaceMode.Template || controller.State.TemplateId != edit.TemplateId) return;
             submittedJson = edit.CanvasJson;
-            await controller.PreviewTemplateAsync(edit, controller.State.ApplyScope, token).ConfigureAwait(false);
+            await controller.PreviewTemplateAsync(edit, controller.State.ApplyScope, token, expected.Generation, expected.MediaId).ConfigureAwait(false);
             if (!disposed && templateId == edit.TemplateId && controller.State.TemplateEdit?.CanvasJson == edit.CanvasJson)
                 loadedJson = edit.CanvasJson;
         }
@@ -85,33 +92,43 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     }
     public async Task StopPendingPreviewAsync()
     { latest?.Cancel(); await WaitForPreviewAsync(); }
+    public void Reset() => Detach();
     public async Task CommitAsync(CancellationToken token = default)
     {
         if (Editor is null || templateId is null || IsCommitting || disposed) return;
+        token.ThrowIfCancellationRequested();
+        if (!Matches(owner)) throw new OperationCanceledException("模板编辑会话已切换。", token);
+        var expected = owner; var editor = Editor;
+        if (editor.IsTransactionActive) editor.CommitTransaction();
         IsCommitting = true; Changed?.Invoke(); latest?.Cancel();
-        var editor = Editor;
         var edit = new WMWorkspaceTemplateEdit(templateId, Global.CanvasSerialize(editor.Draft));
         var scope = controller.State.ApplyScope;
         try
         {
             await WaitForPreviewAsync();
-            await controller.CommitTemplateAsync(edit, scope, token);
+            token.ThrowIfCancellationRequested();
+            if (!Matches(expected)) throw new OperationCanceledException("模板编辑会话已切换。", token);
+            await controller.CommitTemplateAsync(edit, scope, token, expected!.Generation, expected.MediaId);
             if (controller.State.ErrorMessage is { Length: > 0 } error) throw new InvalidOperationException(error);
-            Detach(); editor.MarkSaved();
+            if (Matches(expected) && ReferenceEquals(Editor, editor)) { Detach(); editor.MarkSaved(); }
         }
         finally { IsCommitting = false; if (!disposed) Changed?.Invoke(); }
     }
     public async Task DiscardAsync(CancellationToken token = default)
     {
         if (IsCommitting || disposed) return;
+        token.ThrowIfCancellationRequested(); var expected = owner;
         await StopPendingPreviewAsync();
-        await controller.DiscardTransientEditsAsync(token);
+        token.ThrowIfCancellationRequested();
+        if (!Matches(expected)) throw new OperationCanceledException("模板编辑会话已切换。", token);
+        Detach();
+        await controller.DiscardTransientEditsAsync(token, expected!.Generation, expected.MediaId);
     }
     private void Detach()
     {
         latest?.Cancel(); latest?.Dispose(); latest = null;
         if (Editor is not null) Editor.DetailedChanged -= OnEditorChanged;
-        Editor = null; templateId = requestedJson = loadedJson = submittedJson = null;
+        Editor = null; owner = null; templateId = requestedJson = loadedJson = submittedJson = null;
     }
     public async ValueTask DisposeAsync()
     {

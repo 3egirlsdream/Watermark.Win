@@ -218,6 +218,24 @@ public sealed class NativeAppliedTemplateTests : IDisposable
         finally { window.Close(); await UntilAsync(() => !window.IsVisible); }
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task OldAppliedSession_CannotCommitOrDiscardAfterReopenOrMediaSwitch(bool commit, bool reopen)
+    {
+        await using var host = await HostAsync(); await host.Controller.ImportMediaAsync([Source(Photo("other.png", SKColors.Blue))]); var template = Template();
+        await host.Controller.PreviewTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Current);
+        await using var session = new WMNativeAppliedTemplateSession(host.Controller); session.Present(host.Controller.State, includeCommitted: true);
+        session.Editor!.Mutate("未完成的边距", () => session.Editor.Draft.BorderThickness.Bottom = 25);
+        var id = host.Controller.State.SessionId!;
+        if (reopen) await host.OpenAsync(id); else await host.Controller.SelectMediaAsync(host.Controller.State.Media.First(item => item.Id != host.Controller.State.CurrentMediaId).Id);
+        var before = host.Controller.State; var metrics = host.Metrics.Snapshot();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => commit ? session.CommitAsync() : session.DiscardAsync()); await session.WaitForPreviewAsync();
+        Assert.Equal(before.SessionGeneration, host.Controller.State.SessionGeneration); Assert.Equal(before.CurrentMediaId, host.Controller.State.CurrentMediaId); Assert.Equal(before.HistoryCursor, host.Controller.State.HistoryCursor); Assert.Equal(before.TemplateEdit, host.Controller.State.TemplateEdit); AssertStages(metrics, host.Metrics.Snapshot(), 0);
+    }
+
     private static async Task UntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(15);

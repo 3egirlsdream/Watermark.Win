@@ -1031,7 +1031,8 @@ public sealed class WMWorkspaceController
     public async Task PreviewTemplateAsync(
         WMWorkspaceTemplateEdit edit,
         WMApplyScope scope,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        long? requiredGeneration = null, string? requiredMediaId = null)
     {
         ArgumentNullException.ThrowIfNull(edit);
         cancellationToken.ThrowIfCancellationRequested();
@@ -1042,6 +1043,7 @@ public sealed class WMWorkspaceController
         long intent;
         lock (gate)
         {
+            if (requiredGeneration.HasValue && requiredGeneration != epoch || requiredMediaId is not null && requiredMediaId != session?.CurrentMediaId) throw new OperationCanceledException("模板编辑会话已切换。", cancellationToken);
             if (closed || session is null || epochCancellation is null)
                 throw new InvalidOperationException("工作台会话尚未打开。");
             currentEpoch = epoch;
@@ -1103,9 +1105,11 @@ public sealed class WMWorkspaceController
     public Task CommitTemplateAsync(
         WMWorkspaceTemplateEdit edit,
         WMApplyScope scope,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        long? requiredGeneration = null, string? requiredMediaId = null) =>
         RunDurableCommandAsync(async context =>
         {
+            if (requiredGeneration.HasValue && requiredGeneration != context.Epoch || requiredMediaId is not null && requiredMediaId != context.Session.CurrentMediaId) throw new OperationCanceledException("模板编辑会话已切换。", context.Token);
             ArgumentNullException.ThrowIfNull(edit);
             var templateId = edit.TemplateId;
             var targetIds = ResolveTargetMediaIds(context.Session, scope);
@@ -1156,7 +1160,7 @@ public sealed class WMWorkspaceController
             await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
         }, cancellationToken);
 
-    public Task DiscardTransientEditsAsync(CancellationToken cancellationToken = default)
+    public Task DiscardTransientEditsAsync(CancellationToken cancellationToken = default, long? requiredGeneration = null, string? requiredMediaId = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         WMWorkspaceSession current;
@@ -1165,6 +1169,7 @@ public sealed class WMWorkspaceController
         long intent;
         lock (gate)
         {
+            if (requiredGeneration.HasValue && requiredGeneration != epoch || requiredMediaId is not null && requiredMediaId != session?.CurrentMediaId) throw new OperationCanceledException("模板编辑会话已切换。", cancellationToken);
             if (closed || session is null || epochCancellation is null) return Task.CompletedTask;
             colorReferenceRevision++; colorReferences.Cancel();
             current = session;

@@ -1883,6 +1883,29 @@ public sealed class WMWorkspaceControllerTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("preview", true)]
+    [InlineData("preview", false)]
+    [InlineData("commit", true)]
+    [InlineData("commit", false)]
+    [InlineData("discard", true)]
+    [InlineData("discard", false)]
+    public async Task TemplateCommands_RejectOldGenerationOrMediaBeforeChangingAnyState(string command, bool reopen)
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var controller = new WMWorkspaceController(new MultiSessionStore(SessionWithTwoMedia("owned")), new StrictlyIncreasingRenderCoordinator(previewPath), new NoopObjectUrlRegistry(), CreatePreviewService(), null!, null!);
+        await controller.OpenAsync("owned"); var generation = controller.State.SessionGeneration; var mediaId = controller.State.CurrentMediaId;
+        if (reopen) await controller.OpenAsync("owned"); else await controller.SelectMediaAsync("media-2");
+        var before = controller.State;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => command switch
+        {
+            "preview" => controller.PreviewTemplateAsync(new(null, null), WMApplyScope.Current, default, generation, mediaId),
+            "commit" => controller.CommitTemplateAsync(new(null, null), WMApplyScope.Current, default, generation, mediaId),
+            _ => controller.DiscardTransientEditsAsync(default, generation, mediaId)
+        });
+        Assert.Same(before, controller.State); Assert.Equal(0, controller.State.HistoryCursor); await controller.CloseAsync();
+    }
+
     private static WMWorkspaceController CreateController(RecordingSessionStore store)
     {
         var profiles = new TestExecutionProfileProvider();

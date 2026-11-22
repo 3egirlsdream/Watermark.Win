@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -12,15 +13,19 @@ using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Controls;
 
-public sealed class InspectorColorField : StackPanel
+public sealed class InspectorColorField : StackPanel, IDisposable
 {
     public ColorView Palette { get; }
     public TextBox Hex { get; }
     public Button Swatch { get; }
     private bool syncing;
+    private readonly Flyout? flyout;
+    private readonly Popup? popup;
+    public bool IsPaletteOpen => popup?.IsOpen ?? flyout?.IsOpen == true;
+    private bool disposed;
 
     public InspectorColorField(string label, string? value, Action<string> changed, Action begin, Action end,
-        Action cancel, Action<string> error)
+        Action cancel, Action<string> error, bool useOverlay = false)
     {
         Spacing = 5;
         Children.Add(new TextBlock { Text = label, FontSize = 11 });
@@ -45,13 +50,30 @@ public sealed class InspectorColorField : StackPanel
         Hex = new TextBox { Text = value ?? "", MinHeight = 30, FontSize = 12 };
         AutomationProperties.SetName(Hex, label);
         Grid.SetColumn(Hex, 1); row.Children.Add(Swatch); row.Children.Add(Hex); Children.Add(row);
-        var flyout = new Flyout { Content = Palette };
-        Swatch.Click += (_, _) => flyout.ShowAt(Swatch);
-        flyout.Opened += (_, _) => begin();
-        flyout.Closed += (_, _) => end();
+        if (useOverlay)
+        {
+            Palette.Width = Palette.MaxWidth = 320;
+            // ColorSlider thumbs extend beyond their tracks; retain that inset before
+            // scaling the complete picker to a phone viewport.
+            var view = new Viewbox { Child = new Border { Child = Palette, Padding = new Thickness(10, 0) },
+                Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+            var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            popup = new Popup { Child = new Border { Child = scroll, Background = Brushes.White, Padding = new Thickness(8), CornerRadius = new CornerRadius(12) },
+                PlacementTarget = Swatch, Placement = PlacementMode.TopEdgeAlignedLeft, ShouldUseOverlayLayer = true, IsLightDismissEnabled = true, OverlayDismissEventPassThrough = false };
+            void ResizePalette()
+            {
+                var size = TopLevel.GetTopLevel(this)?.ClientSize ?? new Size(390, 480);
+                view.Width = Math.Max(200, Math.Min(340, size.Width - 32)); scroll.MaxHeight = Math.Max(180, size.Height - 32);
+            }
+            popup.Opened += (_, _) => { ResizePalette(); begin(); };
+            SizeChanged += (_, _) => { if (!disposed && popup.IsOpen) ResizePalette(); };
+            popup.Closed += (_, _) => end(); Children.Add(popup);
+        }
+        else { flyout = new Flyout { Content = Palette }; flyout.Opened += (_, _) => begin(); flyout.Closed += (_, _) => end(); }
+        Swatch.Click += (_, _) => { if (disposed) return; if (popup is not null) popup.IsOpen = !popup.IsOpen; else flyout!.ShowAt(Swatch); };
         Palette.ColorChanged += (_, e) =>
         {
-            if (syncing) return;
+            if (syncing || disposed || !IsEffectivelyEnabled) return;
             fill.Background = new SolidColorBrush(e.NewColor);
             Hex.Text = ToRgba(e.NewColor);
             begin();
@@ -60,10 +82,11 @@ public sealed class InspectorColorField : StackPanel
         Palette.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
-            cancel(); flyout.Hide(); e.Handled = true;
+            cancel(); ClosePalette(); e.Handled = true;
         };
         void Commit()
         {
+            if (syncing || disposed || !IsEffectivelyEnabled) return;
             if (!WMTemplateColor.TryParse(Hex.Text, out var next)) { error("请输入有效的十六进制颜色。"); return; }
             var color = FromSkia(next);
             if (color == Palette.Color) return;
@@ -75,6 +98,18 @@ public sealed class InspectorColorField : StackPanel
         Hex.LostFocus += (_, _) => Commit();
         Hex.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Commit(); e.Handled = true; } };
     }
+
+    public void Present(string? value, bool force = false)
+    {
+        var color = WMTemplateColor.TryParse(value, out var parsed) ? FromSkia(parsed) : Colors.Transparent;
+        if (!force && color == Palette.Color) return;
+        syncing = true;
+        try { Palette.Color = color; Hex.Text = value ?? ""; ((Border)Swatch.Content!).Background = new SolidColorBrush(color); }
+        finally { syncing = false; }
+    }
+    public void ClosePalette() { if (popup is not null) popup.IsOpen = false; else flyout?.Hide(); }
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { ClosePalette(); base.OnDetachedFromVisualTree(e); }
+    public void Dispose() { if (disposed) return; disposed = true; ClosePalette(); }
 
     private static Color FromSkia(SKColor color) => Color.FromArgb(color.Alpha, color.Red, color.Green, color.Blue);
     private static string ToRgba(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}{color.A:X2}";
