@@ -22,7 +22,8 @@ public sealed class InspectorColorField : StackPanel, IDisposable
     private readonly Flyout? flyout;
     private readonly Popup? popup;
     public bool IsPaletteOpen => popup?.IsOpen ?? flyout?.IsOpen == true;
-    private bool disposed;
+    private bool disposed, flushingText;
+    private Action commitText = () => { };
 
     public InspectorColorField(string label, string? value, Action<string> changed, Action begin, Action end,
         Action cancel, Action<string> error, bool useOverlay = false)
@@ -86,8 +87,9 @@ public sealed class InspectorColorField : StackPanel, IDisposable
         };
         void Commit()
         {
-            if (syncing || disposed || !IsEffectivelyEnabled) return;
+            if (syncing || disposed || !IsEffectivelyEnabled && !flushingText) return;
             if (!WMTemplateColor.TryParse(Hex.Text, out var next)) { error("请输入有效的十六进制颜色。"); return; }
+            TextValidated?.Invoke();
             var color = FromSkia(next);
             if (color == Palette.Color) return;
             syncing = true;
@@ -95,9 +97,15 @@ public sealed class InspectorColorField : StackPanel, IDisposable
             finally { syncing = false; }
             changed(ToRgba(color));
         }
+        commitText = Commit;
         Hex.LostFocus += (_, _) => Commit();
         Hex.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Commit(); e.Handled = true; } };
     }
+
+    public event Action? TextValidated;
+
+    public void CommitPendingText(bool force = false)
+    { if (disposed) return; flushingText = force; try { commitText(); } finally { flushingText = false; } }
 
     public void Present(string? value, bool force = false)
     {

@@ -7,13 +7,16 @@ using Avalonia.Layout;
 namespace Watermark.Avalonia.Controls;
 
 /// <summary>The desktop inspector's range and numeric entry share one gesture.</summary>
-public sealed class InspectorNumericField : Grid
+public sealed class InspectorNumericField : Grid, INativeNumericPresentation
 {
     private bool syncing;
     private bool active;
     private readonly Action begin;
     private readonly Action end;
     private readonly Action cancel;
+    public Control View => this;
+    public void CloseEditor() => End();
+    public void Dispose() => End();
     public Slider Track { get; }
     public NumericUpDown Number { get; }
 

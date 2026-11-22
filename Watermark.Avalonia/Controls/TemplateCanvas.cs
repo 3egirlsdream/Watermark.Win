@@ -14,6 +14,11 @@ namespace Watermark.Avalonia.Controls;
 
 public sealed class TemplateCanvas : Control, IDisposable
 {
+    public static readonly StyledProperty<double> ViewportInsetProperty = AvaloniaProperty.Register<TemplateCanvas, double>(nameof(ViewportInset), 40);
+    public static readonly StyledProperty<IBrush> StageBackgroundProperty = AvaloniaProperty.Register<TemplateCanvas, IBrush>(nameof(StageBackground), new SolidColorBrush(Color.Parse("#ECEEF2")));
+    static TemplateCanvas() => AffectsRender<TemplateCanvas>(ViewportInsetProperty, StageBackgroundProperty);
+    public double ViewportInset { get => GetValue(ViewportInsetProperty); set => SetValue(ViewportInsetProperty, Math.Max(0, double.IsFinite(value) ? value : 40)); }
+    public IBrush StageBackground { get => GetValue(StageBackgroundProperty); set => SetValue(StageBackgroundProperty, value); }
     private Bitmap? bitmap;
     private bool ownsBitmap;
     private WMTemplateLayoutSnapshot? previewLayout;
@@ -152,8 +157,8 @@ public sealed class TemplateCanvas : Control, IDisposable
     private Matrix ViewMatrix()
     {
         if (frame is null) return Matrix.Identity;
-        var scale = Math.Max(.01, Math.Min((Bounds.Width - 80) / frame.CanvasWidth,
-            (Bounds.Height - 80) / frame.CanvasHeight)) * zoom;
+        var scale = Math.Max(.01, Math.Min((Bounds.Width - 2 * ViewportInset) / frame.CanvasWidth,
+            (Bounds.Height - 2 * ViewportInset) / frame.CanvasHeight)) * zoom;
         return Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(
             (Bounds.Width - frame.CanvasWidth * scale) / 2 + pan.X,
             (Bounds.Height - frame.CanvasHeight * scale) / 2 + pan.Y);
@@ -161,7 +166,7 @@ public sealed class TemplateCanvas : Control, IDisposable
 
     public override void Render(DrawingContext context)
     {
-        context.FillRectangle(new SolidColorBrush(Color.Parse("#ECEEF2")), new Rect(Bounds.Size));
+        context.FillRectangle(StageBackground, new Rect(Bounds.Size));
         if (frame is null || bitmap is null) return;
         view = ViewMatrix();
         using (context.PushTransform(view))
@@ -436,7 +441,7 @@ public sealed class TemplateCanvas : Control, IDisposable
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled) CancelGesture();
+        if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled || change.Property == ViewportInsetProperty) CancelGesture();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

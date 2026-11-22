@@ -11,6 +11,7 @@ public sealed partial class TextContentEditor
 {
     private void RenderSettings()
     {
+        foreach (var field in settingEditors) field.Dispose(); settingEditors.Clear(); settingErrors.Clear();
         settings.Children.Clear(); if (selected is not { } entry) return;
         var panel = new StackPanel { Spacing = 12 };
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
@@ -81,7 +82,7 @@ public sealed partial class TextContentEditor
     private Control TextField(string label, string? value, Action<string> set, bool readOnly = false)
     {
         var row = new StackPanel { Spacing = 5 }; row.Children.Add(Caption(label, 10, "#748197"));
-        var input = new TextBox { Text = value ?? "", MinHeight = 32, FontSize = 12, Padding = new Thickness(8, 0), VerticalContentAlignment = VerticalAlignment.Center, IsReadOnly = readOnly };
+        var input = new TextBox { Text = value ?? "", MinHeight = mobileStyle ? 40 : 32, FontSize = 12, Padding = new Thickness(8, 0), VerticalContentAlignment = VerticalAlignment.Center, IsReadOnly = readOnly };
         AutomationProperties.SetName(input, label);
         if (!readOnly) input.PropertyChanged += (_, change) => { if (change.Property == TextBox.TextProperty) { set(input.Text ?? ""); Changed(); } };
         row.Children.Add(input); return row;
@@ -94,6 +95,7 @@ public sealed partial class TextContentEditor
         var row = new StackPanel { Spacing = 5 }; row.Children.Add(Caption(label, 10, "#748197"));
         var input = new ComboBox { ItemsSource = items, SelectedItem = items.First(item => EqualityComparer<T>.Default.Equals(item.Value, value)),
             MinHeight = 32, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
+        if (mobileStyle) { input.MinHeight = 40; input.TemplateApplied += (_, e) => { if (e.NameScope.Find<global::Avalonia.Controls.Primitives.Popup>("PART_Popup") is { } popup) popup.ShouldUseOverlayLayer = true; }; }
         AutomationProperties.SetName(input, label);
         input.SelectionChanged += (_, _) => { if (input.SelectedItem is Item<T> item && !EqualityComparer<T>.Default.Equals(value, item.Value)) { value = item.Value; set(value); Changed(); } };
         row.Children.Add(input); return row;
@@ -115,13 +117,20 @@ public sealed partial class TextContentEditor
             panel.Children.Add(Switch(name + "斜体", style.IsItalic, value => style.IsItalic = value));
             panel.Children.Add(Choice(name + "字体", style.FontFamily ?? "", new[] { ("", "跟随文字组件") }.Concat(fonts.Select(font => (font, font))), value => style.FontFamily = value));
             var old = style.FontColor;
-            panel.Children.Add(new InspectorColorField(name + "颜色", style.FontColor, value => style.FontColor = value,
-                () => old = style.FontColor, () => { }, () => style.FontColor = old, error => toast.Show(error, true)));
+            var validation = new TextBlock { IsVisible = false, FontSize = 10, Foreground = Brush("#BA3346"), TextWrapping = TextWrapping.Wrap };
+            settingErrors.Add(validation);
+            var color = new InspectorColorField(name + "颜色", style.FontColor, value => style.FontColor = value,
+                () => old = style.FontColor, () => { }, () => style.FontColor = old, error => { if (mobileStyle) { validation.Text = error; validation.IsVisible = true; } else toast.Show(error, true); }, useOverlay: mobileStyle);
+            color.TextValidated += () => validation.IsVisible = false;
+            if (mobileStyle) { color.Hex.MinHeight = color.Hex.Height = 40; color.Hex.VerticalContentAlignment = VerticalAlignment.Center; color.Hex.HorizontalContentAlignment = HorizontalAlignment.Center; color.Hex.TextAlignment = TextAlignment.Center; }
+            settingEditors.Add(color); panel.Children.Add(color); panel.Children.Add(validation);
             var previousSize = style.FontSize;
-            InspectorNumericField? size = null;
-            size = new InspectorNumericField(name + "字号", style.FontSize, 0, 25, .1, value => style.FontSize = value,
+            INativeNumericPresentation? size = null;
+            var request = new NativeNumericRequest(name + "字号", style.FontSize, 0, 25, .1, value => style.FontSize = value,
                 () => previousSize = style.FontSize, () => { }, () => { style.FontSize = previousSize; size!.SetValue(previousSize); });
-            panel.Children.Add(size);
+            size = numericFactory?.Invoke(request) ?? new InspectorNumericField(request.Label, request.Value, request.Minimum, request.Maximum, request.Step,
+                request.Changed, request.Begin, request.End, request.Cancel);
+            settingEditors.Add(size); panel.Children.Add(size.View);
         }
         parent.Children.Add(Card(panel, 12));
     }

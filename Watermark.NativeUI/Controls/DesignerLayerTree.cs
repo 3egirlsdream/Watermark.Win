@@ -26,6 +26,9 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     private string? editingId;
     private TextBox? renameBox;
     private bool rebuilding, disposed;
+    public bool MobileStyle { get; }
+    private readonly global::Avalonia.Controls.Primitives.Popup mobileMenu = new() { ShouldUseOverlayLayer = true, IsLightDismissEnabled = true, OverlayDismissEventPassThrough = false };
+    public bool TryHandleBack() { if (mobileMenu.IsOpen) { mobileMenu.IsOpen = false; return true; } if (dragPointer is not null) { EndDrag(); return true; } return false; }
     public bool IsBusy { get; private set; }
     public event Action? BusyChanged;
     public event Action<string>? Failed;
@@ -33,9 +36,10 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     public Func<string, int, Task<bool>> ConfirmDeleteAsync { get; set; } = (_, _) => Task.FromResult(false);
     public Func<WMDesignSceneFrame?> GetFrame { get; set; } = () => null;
 
-    public DesignerLayerTree()
+    public DesignerLayerTree(bool mobileStyle = false)
     {
-        RowDefinitions = new RowDefinitions("48,*"); Background = Brush("#F8F9FB"); Focusable = true;
+        MobileStyle = mobileStyle;
+        RowDefinitions = new RowDefinitions(mobileStyle ? "52,*" : "48,*"); Background = Brush("#F8F9FB"); Focusable = true;
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(14, 0, 10, 0) };
         var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         title.Children.Add(new TextBlock { Text = "图层", FontSize = 13, FontWeight = FontWeight.Bold }); title.Children.Add(count); header.Children.Add(title);
@@ -44,10 +48,13 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         menu.ItemsSource = new[] { ("folder", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
             ("image", "图标", typeof(WMLogo)), ("minus", "分割线", typeof(WMLine)) }
             .Select(item => Menu(item.Item1, item.Item2, () => AddAsync(item.Item3, null))).ToArray();
-        add.ContextMenu = menu; add.Click += (_, _) => menu.Open(add); Grid.SetColumn(add, 1); header.Children.Add(add);
+        if (MobileStyle) add.Click += (_, _) => OpenMobileMenu(add, new[] { ("text-t", "文字", typeof(WMText)), ("image", "图片", typeof(WMLogo)), ("square", "形状", typeof(WMContainer)), ("minus", "线条", typeof(WMLine)) }.Select(item => (item.Item1, item.Item2, (Func<Task>)(() => AddAsync(item.Item3, null)))));
+        else { add.ContextMenu = menu; add.Click += (_, _) => menu.Open(add); }
+        Grid.SetColumn(add, 1); header.Children.Add(add);
         Children.Add(new Border { Child = header, BorderBrush = Brush("#DCE1E8"), BorderThickness = new Thickness(0, 0, 0, 1) });
         scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 1); Children.Add(scroll);
+        if (MobileStyle) Children.Add(mobileMenu);
         hoverTimer.Tick += (_, _) => ExpandHovered();
         scrollTimer.Tick += (_, _) => AutoScroll();
     }
@@ -56,7 +63,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     {
         if (disposed) return;
         var changedDocument = !ReferenceEquals(editor, state);
-        if (changedDocument) { EndDrag(); collapsed.Clear(); editingId = null; rowStamps = []; editor = state; }
+        if (changedDocument) { mobileMenu.IsOpen = false; EndDrag(); collapsed.Clear(); editingId = null; rowStamps = []; editor = state; }
         Refresh(changedDocument);
     }
 
@@ -72,6 +79,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             return;
         }
         rowStamps = next;
+        mobileMenu.IsOpen = false;
         rebuilding = true;
         try
         {
@@ -106,19 +114,19 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     private void AddRow(IWMControl node, string? parent, int index, int depth)
     {
         var id = node.ID; var selected = editor!.SelectedControlId == id;
-        var row = new Border { Height = 32, Padding = new Thickness(3 + depth * 14, 0, 3, 0), CornerRadius = new CornerRadius(5),
+        var row = new Border { Height = MobileStyle ? 44 : 32, Padding = new Thickness(3 + depth * 14, 0, 3, 0), CornerRadius = new CornerRadius(5),
             Background = Brush(selected ? "#DFEAFA" : "#00FFFFFF"), Focusable = true };
         AutomationProperties.SetAutomationId(row, "layer-row-" + id); AutomationProperties.SetName(row, DisplayName(node));
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("18,16,18,*,Auto"), ColumnSpacing = 3 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(MobileStyle ? "28,22,24,*,Auto" : "18,16,18,*,Auto"), ColumnSpacing = 3 };
         if (node is WMContainer)
         {
-            var toggle = Icon(collapsed.Contains(id) ? "caret-right" : "caret-down", "折叠或展开容器", "collapse-" + id, () => ToggleCollapsed(id), 18);
+            var toggle = Icon(collapsed.Contains(id) ? "caret-right" : "caret-down", "折叠或展开容器", "collapse-" + id, () => ToggleCollapsed(id), MobileStyle ? 28 : 18);
             grid.Children.Add(toggle);
         }
         var grip = new PhosphorIcon("dots-six") { Width = 14, Height = 14, RenderTransform = new RotateTransform(90), RenderTransformOrigin = RelativePoint.Center,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(grip, Brush("#98A2AF"));
-        var drag = new Border { Width = 16, Background = Brushes.Transparent, Cursor = new Cursor(node.IsLocked ? StandardCursorType.No : StandardCursorType.SizeAll), Child = grip, Opacity = node.IsLocked ? .45 : 1 };
+        var drag = new Border { Width = MobileStyle ? 22 : 16, Background = Brushes.Transparent, Cursor = new Cursor(node.IsLocked ? StandardCursorType.No : StandardCursorType.SizeAll), Child = grip, Opacity = node.IsLocked ? .45 : 1 };
         AutomationProperties.SetAutomationId(drag, "drag-" + id); AutomationProperties.SetName(drag, node.IsLocked ? "图层已锁定" : "拖动图层");
         drag.PointerPressed += (_, e) => StartDrag(id, e); Grid.SetColumn(drag, 1); grid.Children.Add(drag);
         var symbol = new PhosphorIcon(NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
@@ -127,7 +135,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         TextBlock? caption = null;
         if (editingId == id)
         {
-            renameBox = new TextBox { Text = DisplayName(node), Height = 24, MinHeight = 24, Padding = new Thickness(5, 0), FontSize = 12,
+            renameBox = new TextBox { Text = DisplayName(node), Height = MobileStyle ? 40 : 24, MinHeight = MobileStyle ? 40 : 24, Padding = new Thickness(5, 0), FontSize = 12,
                 VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, BorderBrush = Brush("#4F83CC") };
             AutomationProperties.SetName(renameBox, "图层名称"); var input = renameBox;
             input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { CommitRename(id, input.Text); e.Handled = true; }
@@ -137,23 +145,24 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         }
         else
         {
-            var name = caption = new TextBlock { Text = DisplayName(node), FontSize = 12, Foreground = Brush(selected ? "#164F9B" : "#3D4959"),
+            var name = caption = new TextBlock { Text = DisplayName(node), FontSize = MobileStyle ? 13 : 12, Foreground = Brush(selected ? "#164F9B" : "#3D4959"),
                 VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = node.Enabled ? 1 : .48 };
             ToolTip.SetTip(name, DisplayName(node)); name.DoubleTapped += (_, e) => { BeginRename(id); e.Handled = true; }; Grid.SetColumn(name, 3); grid.Children.Add(name);
         }
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var copy = Icon("copy", "复制图层", "copy-" + id, () => Duplicate(id));
         var delete = Icon("trash", "删除图层", "delete-" + id, () => _ = DeleteAsync(id));
-        actions.Children.Add(copy); actions.Children.Add(delete);
-        actions.Children.Add(Icon(node.Enabled ? "eye" : "eye-slash", "显示或隐藏图层", "visible-" + id, () => Mutate(id, "切换图层可见性", n => n.Enabled = !n.Enabled, WMTemplateChangeKind.Paint)));
-        actions.Children.Add(Icon(node.IsLocked ? "lock" : "lock-open", "锁定或解锁图层", "lock-" + id, () => Mutate(id, "切换图层锁定", n => n.IsLocked = !n.IsLocked, WMTemplateChangeKind.Selection)));
+        if (MobileStyle) actions.Children.Add(Icon("dots-three", "更多图层操作", "more-" + id, () => ShowContext(id), 40));
+        else { actions.Children.Add(copy); actions.Children.Add(delete); }
+        actions.Children.Add(Icon(node.Enabled ? "eye" : "eye-slash", "显示或隐藏图层", "visible-" + id, () => Mutate(id, "切换图层可见性", n => n.Enabled = !n.Enabled, WMTemplateChangeKind.Paint), MobileStyle ? 40 : 24));
+        actions.Children.Add(Icon(node.IsLocked ? "lock" : "lock-open", "锁定或解锁图层", "lock-" + id, () => Mutate(id, "切换图层锁定", n => n.IsLocked = !n.IsLocked, WMTemplateChangeKind.Selection), MobileStyle ? 40 : 24));
         Grid.SetColumn(actions, 4); grid.Children.Add(actions); row.Child = grid;
         void ShowActions(bool show) { copy.Opacity = delete.Opacity = show ? 1 : 0; copy.IsHitTestVisible = delete.IsHitTestVisible = show; }
         ShowActions(selected); row.PointerEntered += (_, _) => { ShowActions(true); if (!selected && candidate?.View != row) row.Background = Brush("#EEF1F5"); };
         row.PointerExited += (_, _) => { ShowActions(selected); if (!selected && candidate?.View != row) row.Background = Brushes.Transparent; };
         row.PointerPressed += (_, e) =>
         {
-            if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed && e.Source is Control source
+            if ((e.Pointer.Type == PointerType.Touch || e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) && e.Source is Control source
                 && !source.GetSelfAndVisualAncestors().Any(v => v is Button or TextBox || ReferenceEquals(v, drag)))
             { editor?.Select(id); if (rows.TryGetValue(id, out var current)) current.View.Focus(); }
         };
@@ -240,10 +249,27 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         if (WMControlTree.FindParent(editor.Draft, id) is not null && node.Style.Position == WMPosition.Absolute)
             items.Add(Menu("rows", "加入自动布局", () => { Mutate(id, "加入自动布局", n => { n.Style.Position = WMPosition.Static; n.Style.Top = n.Style.Right = n.Style.Bottom = n.Style.Left = null; n.Style.Transform = new WMTransform(); }, WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint); return Task.CompletedTask; }));
         items.Add(Menu("trash", "删除", () => DeleteAsync(id)));
-        var menu = new ContextMenu { ItemsSource = items }; current.View.ContextMenu = menu; menu.Open(current.View);
+        if (MobileStyle)
+        {
+            OpenMobileMenu(current.View, items.Select(item => (item.Icon is Control { Tag: string icon } ? icon : "dots-three", item.Header?.ToString() ?? "", (Func<Task>)(() => { item.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent)); return Task.CompletedTask; }))));
+        }
+        else { var menu = new ContextMenu { ItemsSource = items }; current.View.ContextMenu = menu; menu.Open(current.View); }
     }
+    private void OpenMobileMenu(Control target, IEnumerable<(string Icon, string Label, Func<Task> Action)> commands)
+    {
+        mobileMenu.IsOpen = false;
+        var panel = new StackPanel { MinWidth = 170, Spacing = 2 };
+        foreach (var command in commands)
+        {
+            var button = ActionButton(command.Icon, command.Label, command.Label, () => { }); button.MinHeight = 40; button.Padding = new Thickness(12, 0); button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.Click += async (_, _) => { mobileMenu.IsOpen = false; try { await command.Action(); } catch (Exception ex) { Failed?.Invoke(ex.Message); } }; panel.Children.Add(button);
+        }
+        mobileMenu.Child = new Border { Child = panel, Background = Brushes.White, CornerRadius = new CornerRadius(10), Padding = new Thickness(6) };
+        mobileMenu.PlacementTarget = target; mobileMenu.IsOpen = true;
+    }
+
     private static MenuItem Menu(string icon, string label, Func<Task> action)
-    { var item = new MenuItem { Header = label, Icon = new PhosphorIcon(icon) { Width = 15, Height = 15 } }; item.Click += async (_, _) => await action(); return item; }
+    { var item = new MenuItem { Header = label, Icon = new PhosphorIcon(icon) { Width = 15, Height = 15, Tag = icon } }; item.Click += async (_, _) => await action(); return item; }
     private static Button ActionButton(string icon, string? text, string label, Action action)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
@@ -274,5 +300,5 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         }
         Append(canvas.Children, null); return result;
     }
-    public void Dispose() { if (disposed) return; disposed = true; EndDrag(); editor = null; }
+    public void Dispose() { if (disposed) return; disposed = true; mobileMenu.IsOpen = false; EndDrag(); editor = null; }
 }

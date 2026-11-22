@@ -297,6 +297,7 @@ public sealed class PhotoWorkspaceWindow : Window
         appliedCommit.Classes.Add("color-action"); appliedCommit.Background = Brush("#1769D2"); appliedCommit.Foreground = Brushes.White; appliedFooter.Children.Add(appliedCommit);
         Grid.SetRow(appliedFooter, 1); appliedSettings.Children.Add(appliedFooter); work.Children.Add(appliedSettings);
         appliedScope.IsCheckedChanged += (_, _) => { if (!syncingAppliedScope) host.Controller.SetApplyScope(appliedScope.IsChecked == true ? WMApplyScope.Selected : WMApplyScope.Current); };
+        appliedInspector.PrimarySourceSize = () => host.Controller.State.CurrentMedia?.Artifact is { } source ? (source.Width, source.Height) : null;
         appliedInspector.GetFrame = () => appliedCanvas.CurrentFrame; appliedInspector.ReportError = error => ShowToast(error, true);
         appliedInspector.PickResourceAsync = PickInspectorResourceAsync;
         appliedInspector.DuplicateRequested = DuplicateAppliedLayer;

@@ -24,6 +24,8 @@ public sealed class MobileCanvasControls : IDisposable
     private readonly List<MobileNumericField> fields = [];
     private readonly List<InspectorColorField> colors = [];
     private readonly List<Control> inputs = [];
+    private readonly List<Action> inputCommits = [];
+    private readonly List<TextBlock> inputErrors = [];
     private WMTemplateEditorState? presented, transaction;
     private bool syncing, disposed;
     public IReadOnlyDictionary<WMMobileEditorTool, Control> Views { get; }
@@ -65,21 +67,11 @@ public sealed class MobileCanvasControls : IDisposable
     private (int Width, int Height) Dimensions(WMCanvas canvas)
     { var size = sourceSize?.Invoke() ?? (canvas.CanvasSizing.ReferenceWidth, canvas.CanvasSizing.ReferenceHeight); return (Math.Max(1,size.Item1),Math.Max(1,size.Item2)); }
     private double ReadPrimaryAspect(WMCanvas canvas)
-    {
-        var crop = WMPosterAssetSlots.FindPrimary(canvas)?.Crop; if (crop?.Settings is not { } settings) return crop?.AspectRatio ?? 0;
-        var size = Dimensions(canvas); var sourceAspect = settings.QuarterTurns % 2 == 0 ? size.Width/(double)size.Height : size.Height/(double)size.Width;
-        var aspect = settings.VisibleWidth * sourceAspect / settings.VisibleHeight;
-        return Math.Abs(aspect-sourceAspect) < .000001 ? 0 : aspect;
-    }
+    { var crop = WMPosterAssetSlots.FindPrimary(canvas)?.Crop; var size = Dimensions(canvas); return crop is null ? 0 : WMPosterCropEditor.ReadAspect(crop, size.Width, size.Height); }
     private void SetPrimaryAspect(WMCanvas canvas, double value)
-    {
-        var crop = WMPosterAssetSlots.EnsurePrimary(canvas).Crop; var size = Dimensions(canvas); var prior = crop.ResolveSettings(size.Width,size.Height);
-        var plane = prior.QuarterTurns % 2 == 0 ? size : (size.Height,size.Width);
-        var requested = new WMPosterAssetCrop { AspectRatio = value }.ResolveSettings(plane.Item1,plane.Item2);
-        crop.SetSettings(requested with { CenterX=prior.CenterX, CenterY=prior.CenterY, QuarterTurns=prior.QuarterTurns, FlipHorizontal=prior.FlipHorizontal, FlipVertical=prior.FlipVertical, StraightenDegrees=prior.StraightenDegrees },size.Width,size.Height);
-    }
+    { var size = Dimensions(canvas); WMPosterCropEditor.SetAspect(WMPosterAssetSlots.EnsurePrimary(canvas).Crop, size.Width, size.Height, value); }
     private void SetPrimaryRotation(WMCanvas canvas, double value)
-    { var crop=WMPosterAssetSlots.EnsurePrimary(canvas).Crop; var size=Dimensions(canvas); crop.SetSettings(crop.ResolveSettings(size.Width,size.Height) with { StraightenDegrees=value },size.Width,size.Height); }
+    { var size = Dimensions(canvas); WMPosterCropEditor.SetRotation(WMPosterAssetSlots.EnsurePrimary(canvas).Crop, size.Width, size.Height, value); }
     private static StackPanel Section(string title) { var result = new StackPanel { Spacing = 10 }; result.Children.Add(MobileVisuals.Text(title, 12, MobileDockVisuals.Ink, FontWeight.Bold)); return result; }
     private static TextBlock Hint(string text) => new() { Text = text, FontSize = 10, Foreground = MobileDockVisuals.Muted, TextWrapping = TextWrapping.Wrap };
     public void Mutate(string label, Action<WMCanvas> change)
@@ -121,20 +113,23 @@ public sealed class MobileCanvasControls : IDisposable
     { var button = MobileVisuals.Button(name, MobileVisuals.Text(text, 11)); button.Classes.Add("color-action"); button.MinHeight = 30; button.CornerRadius = new CornerRadius(10); button.Padding = new Thickness(6, 0); button.HorizontalContentAlignment = HorizontalAlignment.Center; button.Click += (_, _) => { if (button.IsEffectivelyEnabled && canEdit()) action(); }; inputs.Add(button); return button; }
     private void Color(StackPanel parent, string label, Func<WMCanvas, string?> read, Action<WMCanvas, string> write)
     {
-        var validation = Hint(""); validation.Foreground = MobileVisuals.Brush("#BA3346"); validation.IsVisible = false;
+        var validation = Hint(""); inputErrors.Add(validation); validation.Foreground = MobileVisuals.Brush("#BA3346"); validation.IsVisible = false;
         var field = new InspectorColorField(label, "#FFFFFFFF", value => { Mutate(label, c => write(c, value)); validation.IsVisible = false; }, () => Begin(label), () => End(), () => End(true), error => { validation.Text = error; validation.IsVisible = true; }, useOverlay: true);
         field.Hex.Height = field.Hex.MinHeight = 40; field.Hex.VerticalContentAlignment = VerticalAlignment.Center; field.Hex.HorizontalContentAlignment = HorizontalAlignment.Center; field.Hex.TextAlignment = TextAlignment.Center;
+        field.TextValidated += () => validation.IsVisible = false;
         colors.Add(field); inputs.Add(field); parent.Children.Add(field); parent.Children.Add(validation); presenters.Add((c, _, reset) => { field.Present(read(c), reset); if (reset) validation.IsVisible = false; });
     }
     private void Ratio(StackPanel parent, string label, Func<WMCanvas, string> read, Action<WMCanvas, string> write, Func<WMCanvas, bool>? visible = null)
     {
-        var panel = new StackPanel { Spacing = 4 }; panel.Children.Add(MobileVisuals.Text(label, 10, MobileDockVisuals.Muted)); var input = new TextBox { MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center }; AutomationProperties.SetName(input, label); panel.Children.Add(input); var validation = Hint(""); validation.Foreground = MobileVisuals.Brush("#BA3346"); validation.IsVisible = false; panel.Children.Add(validation); inputs.Add(input); parent.Children.Add(panel);
+        var panel = new StackPanel { Spacing = 4 }; panel.Children.Add(MobileVisuals.Text(label, 10, MobileDockVisuals.Muted)); var input = new TextBox { MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center }; AutomationProperties.SetName(input, label); panel.Children.Add(input); var validation = Hint(""); inputErrors.Add(validation); validation.Foreground = MobileVisuals.Brush("#BA3346"); validation.IsVisible = false; panel.Children.Add(validation); inputs.Add(input); parent.Children.Add(panel);
         void Commit()
         {
-            if (syncing || disposed || !canEdit() || getEditor() is not { } editor || input.Text == read(editor.Draft)) return;
+            if (syncing || disposed || !canEdit() || getEditor() is not { } editor) return;
+            if (input.Text == read(editor.Draft)) { validation.IsVisible = false; ValidationMessage = null; return; }
             try { editor.Mutate(label, () => write(editor.Draft, input.Text ?? ""), Changes); validation.IsVisible = false; ValidationMessage = null; Present(); }
             catch (Exception ex) { validation.Text = ValidationMessage = ex.Message; validation.IsVisible = true; }
         }
+        inputCommits.Add(Commit);
         input.LostFocus += (_, _) => Commit(); input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Commit(); e.Handled = true; } };
         presenters.Add((c, _, reset) => { panel.IsVisible = visible?.Invoke(c) ?? true; if (reset || !input.IsKeyboardFocusWithin) input.Text = read(c); if (reset) { validation.IsVisible = false; ValidationMessage = null; } });
     }
@@ -153,6 +148,9 @@ public sealed class MobileCanvasControls : IDisposable
         try { if (reset) { CloseEditors(); presented = editor; } foreach (var input in inputs) input.IsEnabled = editor is not null && canEdit(); if (editor is not null) foreach (var present in presenters) present(editor.Draft, canEdit(), reset); }
         finally { syncing = false; }
     }
+    public bool CommitPendingInputs()
+    { foreach (var commit in inputCommits.ToArray()) commit(); foreach (var color in colors) color.CommitPendingText(force: true); return !inputErrors.Any(error => error.IsEffectivelyVisible); }
+
     public bool TryHandleBack() { foreach (var color in colors) if (color.IsPaletteOpen) { color.ClosePalette(); return true; } foreach (var field in fields) if (field.IsPickerOpen) { field.ClosePicker(true); return true; } return false; }
     public void CloseEditors() { foreach (var field in fields) field.ClosePicker(); foreach (var color in colors) color.ClosePalette(); End(); }
     public void Dispose() { if (disposed) return; CloseEditors(); disposed = true; foreach (var field in fields) field.Dispose(); foreach (var color in colors) color.Dispose(); }

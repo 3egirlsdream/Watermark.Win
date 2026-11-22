@@ -159,7 +159,7 @@ public sealed partial class TemplateInspector
         Number("垂直坐标", t.OffsetYPercent, -100, 100, .1, value => { t.OffsetYPercent = value; Constrain(); }, WMTemplateChangeKind.Geometry);
         Number("旋转 °", t.Rotation, -180, 179.9, .1, value => { t.Rotation = value; Constrain(); }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint);
         Toggle("保持宽高比例", keepTransformRatio, value => keepTransformRatio = value, WMTemplateChangeKind.Selection);
-        InspectorNumericField? scaleY = null;
+        INativeNumericPresentation? scaleY = null;
         var scaleX = Number("水平缩放", t.ScaleX, .1, 4, .01, value =>
         {
             t.ScaleX = value;

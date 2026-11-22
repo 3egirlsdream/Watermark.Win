@@ -30,14 +30,28 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private WMExifConfigInfo? selected;
     private WMTextFieldCategory category = WMTextFieldCategory.Common;
     private bool syncing, libraryOpen, showStyles, disposed;
+    private readonly bool mobileStyle;
+    private readonly Func<NativeNumericRequest, INativeNumericPresentation>? numericFactory;
+    private readonly List<IDisposable> settingEditors = [];
+    private readonly List<TextBlock> settingErrors = [];
+    private bool? reportedLibrary;
+    public bool IsFieldLibraryOpen => libraryOpen;
+    public event Action<bool>? FieldLibraryChanged;
+    public bool TryHandleBack()
+    {
+        if (!libraryOpen) return false;
+        libraryOpen = false; ResizePanes(); return true;
+    }
     public string BoundContainerId { get; private set; }
     public IReadOnlyList<WMExifConfigInfo> Entries => entries;
     public string PreviewText => WMTextContentPreview.Resolve(entries);
     public event Action? Completed;
     public event Action? Cancelled;
 
-    public TextContentEditor(WMText text, IReadOnlyDictionary<string, string>? sources = null, IEnumerable<string>? fontNames = null)
+    public TextContentEditor(WMText text, IReadOnlyDictionary<string, string>? sources = null, IEnumerable<string>? fontNames = null, bool mobileStyle = false,
+        Func<NativeNumericRequest, INativeNumericPresentation>? numericFactory = null)
     {
+        this.mobileStyle = mobileStyle; this.numericFactory = numericFactory;
         entries = (text.Exifs ?? []).Select(WMTextContentFields.CloneEntry).ToList(); selected = entries.FirstOrDefault();
         BoundContainerId = text.BindedContainerId ?? "";
         if (string.IsNullOrWhiteSpace(BoundContainerId) && sources?.Count > 0) BoundContainerId = sources.First().Key;
@@ -53,7 +67,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         title.Children.Add(new TextBlock { Text = "编辑文字内容", FontWeight = FontWeight.Bold, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center });
         count.HorizontalAlignment = HorizontalAlignment.Center; title.Children.Add(count); Grid.SetColumn(title, 1); header.Children.Add(title);
-        var done = Command("完成", null, () => Completed?.Invoke()); done.Foreground = Brush("#176FD1"); done.FontWeight = FontWeight.Bold;
+        var done = Command("完成", null, Complete); done.Foreground = Brush("#176FD1"); done.FontWeight = FontWeight.Bold;
         done.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(done, 2); header.Children.Add(done);
         Children.Add(new Border { Child = header, Background = Brushes.White, BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(0, 0, 0, 1) });
 
@@ -97,25 +111,35 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         SizeChanged += (_, _) => ResizePanes();
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) { if (libraryOpen && Bounds.Width < 720) { libraryOpen = false; ResizePanes(); } else Cancelled?.Invoke(); e.Handled = true; }
-            else if (e.Key == Key.Enter && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta))) { Completed?.Invoke(); e.Handled = true; }
+            if (e.Key == Key.Escape) { if (libraryOpen && (mobileStyle || Bounds.Width < 720)) { libraryOpen = false; ResizePanes(); } else Cancelled?.Invoke(); e.Handled = true; }
+            else if (e.Key == Key.Enter && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta))) { Complete(); e.Handled = true; }
         };
         RebuildComposer(); RenderSettings(); RenderFields(); UpdatePreview();
     }
 
+    public bool CommitPendingInputs()
+    {
+        foreach (var field in settingEditors.OfType<InspectorColorField>()) field.CommitPendingText(force: true);
+        foreach (var field in settingEditors.OfType<INativeNumericPresentation>()) field.CloseEditor();
+        if (!settingErrors.Any(error => error.IsVisible)) return true;
+        if (libraryOpen) { libraryOpen = false; ResizePanes(); }
+        return false;
+    }
+    private void Complete() { if (!disposed && CommitPendingInputs()) Completed?.Invoke(); }
     public List<WMExifConfigInfo> CopyEntries() => entries.Select(WMTextContentFields.CloneEntry).ToList();
     private void ResizePanes()
     {
-        var narrow = Bounds.Width < 720;
+        var narrow = mobileStyle || Bounds.Width < 720;
         panes.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "1.12*,.88*");
         Grid.SetColumn(library, narrow ? 0 : 1); library.IsVisible = !narrow || libraryOpen; composeScroll.IsVisible = !narrow || !libraryOpen;
+        if (reportedLibrary != libraryOpen) { reportedLibrary = libraryOpen; FieldLibraryChanged?.Invoke(libraryOpen); }
     }
     private void AddLiteral() => Insert(new() { Prefix = entries.Count == 0 ? "文字" : "自定义文字", SeparatorAfter = " " });
     private void Insert(WMExifConfigInfo entry)
     {
         if (disposed) return;
         entries.Insert(selected is null ? entries.Count : entries.IndexOf(selected) + 1, entry); selected = entry;
-        if (Bounds.Width < 720) { libraryOpen = false; ResizePanes(); }
+        if (mobileStyle || Bounds.Width < 720) { libraryOpen = false; ResizePanes(); }
         RebuildComposer(); RenderSettings(); RenderFields(); UpdatePreview();
     }
     private void Select(WMExifConfigInfo entry)
@@ -225,5 +249,5 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         var button = new Button { Content = CommandContent(label, icon), Classes = { "tool" }, Padding = new Thickness(8, 0), MinHeight = 32, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(button, label); ToolTip.SetTip(button, label); button.Click += (_, _) => action(); return button;
     }
-    public void Dispose() { disposed = true; toast.Dispose(); }
+    public void Dispose() { if (disposed) return; disposed = true; foreach (var field in settingEditors) field.Dispose(); settingEditors.Clear(); toast.Dispose(); }
 }

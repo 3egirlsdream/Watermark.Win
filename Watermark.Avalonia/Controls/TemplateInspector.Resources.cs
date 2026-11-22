@@ -13,6 +13,7 @@ public sealed partial class TemplateInspector
 
     private void FontPicker(WMText text)
     {
+        if (!Show(Watermark.Razor.Workspace.WMTemplateMobileInspectorSection.TextTypography)) return;
         var choices = new List<Choice<string>> { new(Global.DefaultFont, "默认字体") };
         choices.AddRange(FontNames().Append(text.FontFamily).Where(name => !string.IsNullOrWhiteSpace(name) && name != Global.DefaultFont)
             .Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.CurrentCulture)
@@ -21,15 +22,30 @@ public sealed partial class TemplateInspector
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 7 };
         var input = new ComboBox { ItemsSource = choices, SelectedItem = choices.FirstOrDefault(item => item.Value == text.FontFamily),
             HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 30, FontSize = 12, VerticalContentAlignment = VerticalAlignment.Center };
+        if (MobileStyle)
+        {
+            input.MinHeight = 40;
+            input.TemplateApplied += (_, e) => { if (e.NameScope.Find<global::Avalonia.Controls.Primitives.Popup>("PART_Popup") is { } popup) popup.ShouldUseOverlayLayer = true; };
+        }
         AutomationProperties.SetName(input, "字体");
-        input.SelectionChanged += (_, _) => { if (input.SelectedItem is Choice<string> item && text.FontFamily != item.Value)
+        var current = CurrentContext();
+        input.SelectionChanged += (_, _) => { if (current() && input.SelectedItem is Choice<string> item && text.FontFamily != item.Value)
             Write("修改字体", () => text.FontFamily = item.Value, WMTemplateChangeKind.Resource | LayoutPaint, true); };
         row.Children.Add(input);
         var import = new Button { Content = "导入", MinHeight = 30, FontSize = 11, Padding = new Thickness(10, 0),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "tool" } };
         AutomationProperties.SetName(import, "导入字体");
-        import.Click += async (_, _) => { try { await PickForCurrentAsync(InspectorResourceKind.Font, "替换字体", path => text.FontFamily = path); } catch (Exception ex) { if (!disposed) ReportError(ex.Message); } };
+        import.Click += async (_, _) => { if (!current()) return; try { await PickForCurrentAsync(InspectorResourceKind.Font, "替换字体", path => text.FontFamily = path); } catch (Exception ex) { if (!disposed) ReportError(ex.Message); } };
         Grid.SetColumn(import, 1); row.Children.Add(import); panel.Children.Add(row); group.Children.Add(panel);
+    }
+
+    public Func<(int Width, int Height)?> PrimarySourceSize { get; set; } = () => null;
+    private readonly NativeImageDimensions cropDimensions = new();
+    private (int Width, int Height) CropSourceSize()
+    {
+        if (Selected is null && PrimarySourceSize() is { Width: > 0, Height: > 0 } primary) return primary;
+        var path = Selected switch { WMLogo logo => logo.Path, WMContainer container => container.Path, _ => editor.Draft.Path };
+        return cropDimensions.Read(path, editor.Draft.CanvasSizing.ReferenceWidth, editor.Draft.CanvasSizing.ReferenceHeight);
     }
 
     private async Task PickForCurrentAsync(InspectorResourceKind kind, string label, Action<string> set)

@@ -17,7 +17,7 @@ public sealed partial class TemplateInspector
                 throw new ArgumentException("请输入有效的十六进制颜色。");
             container.BackgroundColor = string.IsNullOrWhiteSpace(value) ? null : value;
         });
-        Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
+        if (!MobileStyle || sectionFilter is null) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
         BuildAssetSlot(container);
         Section("图片效果");
         Toggle("显示图片", container.ContainerProperties.Show, value => container.ContainerProperties.Show = value);
@@ -42,7 +42,7 @@ public sealed partial class TemplateInspector
     private void BuildLogo(WMLogo logo)
     {
         Section("图片");
-        Resource("图片素材", logo.Path, value => { logo.Path = value; logo.AutoSetLogo = false; }, () => logo.Path = "");
+        if (!MobileStyle || sectionFilter is null) Resource("图片素材", logo.Path, value => { logo.Path = value; logo.AutoSetLogo = false; }, () => logo.Path = "");
         Toggle("白色转透明", logo.White2Transparent, value => logo.White2Transparent = value, WMTemplateChangeKind.Resource | LayoutPaint);
         Toggle("自动识别品牌 Logo", logo.AutoSetLogo, value => logo.AutoSetLogo = value, WMTemplateChangeKind.Resource | LayoutPaint);
         // Interaction preferences are not template mutations and do not add undo entries.
@@ -69,9 +69,12 @@ public sealed partial class TemplateInspector
     private void BuildText(WMText text)
     {
         Section("文字");
+        if (!MobileStyle || sectionFilter is null)
+        {
         group.Children.Add(new TextBlock { Text = "文字内容", FontSize = 11 });
         group.Children.Add(new TextBlock { Text = WMTextContentPreview.Resolve(text.Exifs), FontSize = 11, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis });
         Button("编辑文字内容", "pencil", async () => { if (EditTextContentRequested is not null) await EditTextContentRequested(text.ID); });
+        }
         FontPicker(text);
         Number("字号", text.FontSize, .1, 25, .1, value => text.FontSize = value);
         Number("字距", text.LetterSpacing, -1, 3, .01, value => text.LetterSpacing = value);
@@ -138,7 +141,10 @@ public sealed partial class TemplateInspector
     private void BuildAssetFit(WMPosterAssetSlot slot)
     {
         Options("图片填充", slot.Fit, new[] { (WMPosterAssetFit.Cover, "覆盖"), (WMPosterAssetFit.Contain, "完整显示"), (WMPosterAssetFit.Fill, "拉伸") }, value => slot.Fit = value);
-        Number("裁切比例", slot.Crop.AspectRatio, 0, 10, .01, value => { slot.Crop.Settings = null; slot.Crop.AspectRatio = value; });
-        Number("微调旋转", slot.Crop.RotationDegrees, -30, 30, .1, value => { slot.Crop.Settings = null; slot.Crop.RotationDegrees = value; });
+        var size = CropSourceSize();
+        Number("裁切比例", WMPosterCropEditor.ReadAspect(slot.Crop, size.Width, size.Height), 0, 10, .01,
+            value => WMPosterCropEditor.SetAspect(slot.Crop, size.Width, size.Height, value));
+        Number("微调旋转", slot.Crop.Settings?.StraightenDegrees ?? slot.Crop.RotationDegrees, -30, 30, .1,
+            value => WMPosterCropEditor.SetRotation(slot.Crop, size.Width, size.Height, value));
     }
 }

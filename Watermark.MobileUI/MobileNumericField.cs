@@ -12,7 +12,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The native counterpart of WmNumericSlider's touch presentation. External value changes are silent.</summary>
-public sealed class MobileNumericField : Grid, IDisposable
+public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INativeNumericPresentation
 {
     public static readonly StyledProperty<string> LabelProperty = AvaloniaProperty.Register<MobileNumericField, string>(nameof(Label), "");
     public static readonly StyledProperty<string> UnitProperty = AvaloniaProperty.Register<MobileNumericField, string>(nameof(Unit), "");
@@ -34,6 +34,9 @@ public sealed class MobileNumericField : Grid, IDisposable
     private IDisposable? backRegistration;
     private Gesture? gesture;
     private bool ready, disposed, applyingInput, interacting, keyboardToggle;
+    public Control View => this;
+    public void SetValue(double value) => Value = value;
+    public void CloseEditor() => ClosePicker();
     public Button Trigger { get; }
     public bool IsPickerOpen => picker.IsOpen;
     public bool IsInteracting => interacting;

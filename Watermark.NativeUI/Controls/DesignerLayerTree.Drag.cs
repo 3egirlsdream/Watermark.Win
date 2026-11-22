@@ -47,16 +47,16 @@ public sealed partial class DesignerLayerTree
 
     private void StartDrag(string id, PointerPressedEventArgs e)
     {
-        if (!CanEdit || Find(id) is not { IsLocked: false } || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || GetFrame() is null) return;
+        if (!CanEdit || dragPointer is not null || Find(id) is not { IsLocked: false } || e.Pointer.Type != PointerType.Touch && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || GetFrame() is null) return;
         EndDrag(); draggedId = id; dragPointer = e.Pointer; dragStart = lastPoint = e.GetPosition(this);
-        e.Pointer.Capture(this); Focus(); e.Handled = true;
+        e.Pointer.Capture(this); Focus(); e.PreventGestureRecognition(); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
         if (!ReferenceEquals(dragPointer, e.Pointer) || draggedId is null) return;
         lastPoint = e.GetPosition(this);
-        if (!dragging && ((Vector)(lastPoint - dragStart)).Length < 4) return;
+        if (!dragging && ((Vector)(lastPoint - dragStart)).Length < (e.Pointer.Type == PointerType.Touch ? 8 : 4)) return;
         dragging = true; UpdateCandidate(lastPoint); scrollTimer.Start(); e.Handled = true;
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -70,11 +70,19 @@ public sealed partial class DesignerLayerTree
         }
         base.OnPointerReleased(e);
     }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { EndDrag(); base.OnPointerCaptureLost(e); }
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (ReferenceEquals(dragPointer, e.Pointer)) EndDrag(); base.OnPointerCaptureLost(e); }
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.Key == Key.Escape && dragPointer is not null) { EndDrag(); e.Handled = true; }
         base.OnKeyDown(e);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    { mobileMenu.IsOpen = false; EndDrag(); base.OnDetachedFromVisualTree(e); }
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled) { mobileMenu.IsOpen = false; EndDrag(); }
     }
 
     private DropCandidate? Locate(Point point)
