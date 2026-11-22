@@ -47,6 +47,13 @@ cmake -DWMI_ROOT="$PWD" -DWMI_EXTRACT=ON \
 Missing archives and checksum mismatches fail immediately. Generated build and
 stage files remain in ignored `native/build` and `native/stage` directories.
 
+An explicit, optional download command is available for maintainers and CI:
+`pwsh -File native/scripts/fetch-locked-dependencies.ps1`. It uses only the
+locked source URLs, verifies every SHA-256 before publication, reuses valid
+archives and refuses to replace a mismatched existing file. Partial downloads
+use unique temporary files and are cleaned on failure. This command is never
+called by application builds or by the offline preparation step.
+
 Host smoke build
 ----------------
 
@@ -110,6 +117,13 @@ dotnet publish Watermark.Avalonia -c Release -r osx-arm64 --self-contained true
 These are build/validation entry points, not evidence of macOS acceptance.
 The desktop dylibs and Avalonia behavior must be built and verified on macOS
 before release. The current Windows environment cannot execute that gate.
+
+The independent `.github/workflows/avalonia-macos.yml` uses matching macOS 15
+ARM64 and Intel runners. Each builds and executes its own native slice, runs
+the complete unfiltered .NET 8/10 test parity gate and the four real RAW camera
+checks, then publishes the selected RID and checks its dylib hash. Test logs,
+reports and binaries are retained as workflow artifacts. The workflow has not
+yet been pushed or run remotely; its presence is not a successful macOS gate.
 
 Android builds
 --------------
