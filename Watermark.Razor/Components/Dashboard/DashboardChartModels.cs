@@ -42,12 +42,24 @@ public static class DashboardChartMath
 
         return string.Join(' ', values.Select((value, index) =>
         {
-            var x = values.Length == 1
-                ? ChartLeft + ChartWidth / 2
-                : ChartLeft + index * (ChartWidth / (values.Length - 1));
-            var y = ChartTop + ChartHeight - Math.Max(0, value) / Math.Max(1, maximum) * ChartHeight;
+            var (x, y) = Point(values, index, Math.Max(1, maximum));
             return $"{x.ToString("0.##", CultureInfo.InvariantCulture)},{y.ToString("0.##", CultureInfo.InvariantCulture)}";
         }));
+    }
+
+    public static (double X, double Y) Point(double[] values, int index, double maximum) =>
+        (values.Length == 1 ? ChartLeft + ChartWidth / 2 : ChartLeft + index * ChartWidth / Math.Max(1, values.Length - 1),
+            ChartTop + ChartHeight - Math.Max(0, values[index]) / maximum * ChartHeight);
+
+    public static (double X, double Y, double Width, double Height) Bar(
+        IReadOnlyList<DashboardChartSeries> series, int seriesIndex, int valueIndex, int valueCount, double maximum)
+    {
+        var groupWidth = ChartWidth / Math.Max(1, valueCount);
+        var availableWidth = groupWidth * .72;
+        var barWidth = Math.Max(2, availableWidth / Math.Max(1, series.Count));
+        var height = Math.Max(0, series[seriesIndex].Values[valueIndex]) / maximum * ChartHeight;
+        return (ChartLeft + valueIndex * groupWidth + (groupWidth - availableWidth) / 2 + seriesIndex * barWidth,
+            ChartTop + ChartHeight - height, barWidth, height);
     }
 
     public static IReadOnlyList<int> LabelIndexes(int count, int maximumLabels = 6)

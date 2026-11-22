@@ -110,23 +110,10 @@
     private bool HasValues => Series.SelectMany(x => x.Values ?? []).Any(x => x > 0);
 
     private (double X, double Y) Point(double[] values, int index)
-    {
-        var x = values.Length == 1
-            ? DashboardChartMath.ChartLeft + DashboardChartMath.ChartWidth / 2
-            : DashboardChartMath.ChartLeft + index * DashboardChartMath.ChartWidth / Math.Max(1, values.Length - 1);
-        var y = DashboardChartMath.ChartTop + DashboardChartMath.ChartHeight - Math.Max(0, values[index]) / Maximum * DashboardChartMath.ChartHeight;
-        return (x, y);
-    }
+        => DashboardChartMath.Point(values, index, Maximum);
 
     private (double X, double Y, double Width, double Height) Bar(int seriesIndex, int valueIndex, int valueCount)
-    {
-        var groupWidth = DashboardChartMath.ChartWidth / Math.Max(1, valueCount);
-        var availableWidth = groupWidth * 0.72;
-        var barWidth = Math.Max(2, availableWidth / Math.Max(1, Series.Count));
-        var x = DashboardChartMath.ChartLeft + valueIndex * groupWidth + (groupWidth - availableWidth) / 2 + seriesIndex * barWidth;
-        var height = Math.Max(0, Series[seriesIndex].Values[valueIndex]) / Maximum * DashboardChartMath.ChartHeight;
-        return (x, DashboardChartMath.ChartTop + DashboardChartMath.ChartHeight - height, barWidth, height);
-    }
+        => DashboardChartMath.Bar(Series, seriesIndex, valueIndex, valueCount, Maximum);
 
     private string LabelAt(int index) => index >= 0 && index < Labels.Count ? Labels[index] : (index + 1).ToString(CultureInfo.InvariantCulture);
     private string FormatValue(double value) => Currency ? $"¥{value:N2}" : $"{value:N0}{ValueSuffix}";

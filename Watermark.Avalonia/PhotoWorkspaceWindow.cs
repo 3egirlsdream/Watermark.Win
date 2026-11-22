@@ -30,6 +30,9 @@ public sealed class PhotoWorkspaceWindow : Window
     private readonly PreferencesControls preferencesPage;
     private readonly ResourceLibraryControls resourcesPage;
     private readonly DiagnosticsControls diagnosticsPage;
+    private readonly AdminDashboardControls adminPage;
+    private readonly MenuItem adminMenu;
+    private readonly Button adminNavigation;
     private readonly Button accountButton;
     private readonly HashSet<Window> accountDialogs = [];
     private bool marketInitialized;
@@ -112,7 +115,8 @@ public sealed class PhotoWorkspaceWindow : Window
 
     public PhotoWorkspaceWindow(Func<WMCanvas>? getTemplate = null, string? workingRoot = null, string? libraryRoot = null,
         IWMAccountService? accounts = null, IWMTemplateMarketplaceService? marketplace = null,
-        NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null)
+        NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null,
+        IWMAdminDashboardService? adminDashboard = null)
     {
         this.getTemplate = getTemplate;
         // Child editors close asynchronously after their save/discard decision. Own the
@@ -127,6 +131,11 @@ public sealed class PhotoWorkspaceWindow : Window
         appliedSession.Failed += error => Dispatcher.UIThread.Post(() => ShowToast(error, true));
         templateLibrary = new WMNativeTemplateLibraryHost(libraryRoot ?? (workingRoot is null ? NativeApplicationPaths.DataRoot : Path.Combine(workingRoot, "native-resources")));
         this.accounts = accounts ?? new WMAccountService(new APIHelper(), NativeDesktopIdentity.Key);
+        adminPage = new AdminDashboardControls(adminDashboard ?? new WMAdminDashboardService(new APIHelper(), this.accounts));
+        adminPage.Notice += ShowToast; adminPage.ReturnRequested += () => { ShowLibrary(false); return Task.CompletedTask; };
+        adminMenu = new MenuItem { Header = "管理面板" };
+        adminMenu.Click += async (_, _) => await RunAsync(ShowAdminAsync);
+        adminNavigation = Command("chart-line", "管理面板", ShowAdminAsync);
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions);
         preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmOnUiAsync);
         preferencesPage.Notice += ShowToast; preferencesPage.OpenAccount += OpenAccountAsync; preferencesPage.OpenMembership += OpenMembershipAsync; preferencesPage.OpenResources += ShowResourcesAsync;
@@ -177,6 +186,7 @@ public sealed class PhotoWorkspaceWindow : Window
         Menu("模板市场", ShowMarketAsync);
         Menu("设置", ShowPreferencesAsync); Menu("图标与字体", ShowResourcesAsync); Menu("会员与权益", OpenMembershipAsync);
         Menu("诊断与日志", ShowDiagnosticsAsync);
+        menu.Items.Add(adminMenu);
         Menu("导入模板", ImportTemplateAsync); Menu("空白模板编辑器", () => { OpenDesigner(new MainWindow(defaultTemplatesRoot: templateLibrary.TemplatesRoot)); return Task.CompletedTask; });
         more.ContextMenu = menu; more.Click += (_, _) => menu.Open(more); actions.Children.Add(more);
         accountButton = Command("user-circle", "登录", OpenAccountMenuAsync); actions.Children.Add(accountButton);
@@ -225,10 +235,12 @@ public sealed class PhotoWorkspaceWindow : Window
         libraryNavigation.Children.Add(Command("squares-four", "我的模板", () => { ShowLibrary(true); return Task.CompletedTask; }));
         libraryNavigation.Children.Add(Command("storefront", "模板市场", ShowMarketAsync)); libraryPage.Children.Add(libraryNavigation);
         libraryNavigation.Children.Add(Command("gear", "设置", ShowPreferencesAsync));
+        libraryNavigation.Children.Add(adminNavigation);
         Grid.SetRow(templatePage, 1); libraryPage.Children.Add(templatePage); Grid.SetRow(marketPage, 1); marketPage.IsVisible = false; libraryPage.Children.Add(marketPage);
         Grid.SetRow(preferencesPage, 1); preferencesPage.IsVisible = false; libraryPage.Children.Add(preferencesPage);
         Grid.SetRow(resourcesPage, 1); resourcesPage.IsVisible = false; libraryPage.Children.Add(resourcesPage);
         Grid.SetRow(diagnosticsPage, 1); diagnosticsPage.IsVisible = false; libraryPage.Children.Add(diagnosticsPage);
+        Grid.SetRow(adminPage, 1); adminPage.IsVisible = false; libraryPage.Children.Add(adminPage);
         pages.Children.Add(libraryPage); Grid.SetRow(pages, 1); root.Children.Add(pages);
         ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
         var settings = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
@@ -338,6 +350,7 @@ public sealed class PhotoWorkspaceWindow : Window
                 // asynchronous, so the compositor can still render this window until Close.
                 Content = null;
                 await diagnosticsPage.DisposeAsync();
+                await adminPage.DisposeAsync();
                 await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose();
                 this.accounts.Changed -= OnAccountChanged; await marketPage.DisposeAsync();
                 preferencesPage.Dispose(); resourcesPage.Dispose();
@@ -424,6 +437,7 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private void ShowLibrary(bool visible)
     {
+        HideAdmin();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = visible; workspacePage.IsVisible = !visible; libraryPage.IsVisible = visible;
         if (visible) { templatePage.IsVisible = true; marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; }
@@ -432,6 +446,7 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private async Task ShowMarketAsync()
     {
+        HideAdmin();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true; templatePage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; marketPage.IsVisible = true;
         marketPage.RefreshDownloads();
@@ -440,6 +455,7 @@ public sealed class PhotoWorkspaceWindow : Window
 
     private async Task ShowPreferencesAsync()
     {
+        HideAdmin();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
         templatePage.IsVisible = marketPage.IsVisible = resourcesPage.IsVisible = false; preferencesPage.IsVisible = true;
@@ -447,6 +463,7 @@ public sealed class PhotoWorkspaceWindow : Window
     }
     private async Task ShowResourcesAsync()
     {
+        HideAdmin();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
         templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = false; resourcesPage.IsVisible = true;
@@ -454,9 +471,20 @@ public sealed class PhotoWorkspaceWindow : Window
     }
     private async Task ShowDiagnosticsAsync()
     {
+        HideAdmin();
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
         templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false;
         diagnosticsPage.IsVisible = true; await diagnosticsPage.ActivateAsync();
+    }
+    private void HideAdmin() { adminPage.Deactivate(); adminPage.IsVisible = false; }
+    private async Task ShowAdminAsync()
+    {
+        adminPage.RefreshAuthorization();
+        if (!adminPage.Session.IsAuthorized) { ShowToast("当前账号没有管理员权限。", true); return; }
+        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
+        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
+        templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false;
+        adminPage.IsVisible = true; await adminPage.ActivateAsync();
     }
     private async Task OpenMembershipAsync()
     {
@@ -473,6 +501,8 @@ public sealed class PhotoWorkspaceWindow : Window
     private void OnAccountChanged() => Dispatcher.UIThread.Post(() => { if (!closed) { RefreshAccount(); marketPage.RefreshAccount(); } });
     private void RefreshAccount()
     {
+        adminPage.RefreshAuthorization();
+        adminMenu.IsVisible = adminNavigation.IsVisible = adminPage.Session.IsAuthorized;
         var state = accounts.State; var label = state.IsAuthenticated ? state.DisplayName : "登录";
         if (label.Length > 10) label = label[..10] + "…";
         if (accountButton.Content is StackPanel body && body.Children.LastOrDefault() is TextBlock text) text.Text = label;
@@ -485,6 +515,7 @@ public sealed class PhotoWorkspaceWindow : Window
         var summary = new MenuItem { Header = $"{accounts.State.DisplayName} · {(accounts.State.IsVip ? "会员" : "普通用户")} · {accounts.State.Coins} 影币", IsEnabled = false }; menu.Items.Add(summary);
         void Item(string label, Func<Task> command) { var item = new MenuItem { Header = label }; item.Click += async (_, _) => await RunAsync(command); menu.Items.Add(item); }
         Item("会员与权益", OpenMembershipAsync); Item("设置", ShowPreferencesAsync);
+        if (adminPage.Session.IsAuthorized) Item("管理面板", ShowAdminAsync);
         Item("刷新账户", () => accounts.RefreshAsync()); Item("修改密码", () => OpenAccountAsync(NativeAccountMode.ChangePassword)); Item("注销账号", () => OpenAccountAsync(NativeAccountMode.Delete));
         Item("退出登录", async () => { if (await ConfirmAsync("退出登录", "确认退出当前账号？")) { await accounts.SignOutAsync(); ShowToast("已退出登录"); } });
         accountButton.ContextMenu = menu; menu.Open(accountButton); return Task.CompletedTask;
