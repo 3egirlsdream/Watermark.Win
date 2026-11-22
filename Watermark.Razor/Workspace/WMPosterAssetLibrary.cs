@@ -268,7 +268,7 @@ public sealed class WMPosterAssetLibrary(
     {
         try
         {
-            using var codec = SKCodec.Create(path);
+            using var codec = WMImageBitmap.OpenCodec(path);
             if (codec is null) return default;
             var width = codec.Info.Width;
             var height = codec.Info.Height;
@@ -325,7 +325,7 @@ public sealed class WMPosterAssetLibrary(
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var decodeMeasurement = metrics.Measure(WMWorkspaceMetricStage.Decode);
-            using var codec = SKCodec.Create(sourcePath);
+            using var codec = WMImageBitmap.OpenCodec(sourcePath);
             if (codec is null) return false;
             var sourceInfo = codec.Info;
             var scale = Math.Min(1f, 320f / Math.Max(sourceInfo.Width, sourceInfo.Height));

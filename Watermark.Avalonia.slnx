@@ -7,5 +7,6 @@
   <Project Path="Watermark.Razor.Tests/Watermark.Razor.Tests.csproj" />
   <Project Path="Watermark.Avalonia/Watermark.Avalonia.csproj" />
   <Project Path="Watermark.Avalonia.GpuChecks/Watermark.Avalonia.GpuChecks.csproj" />
+  <Project Path="Watermark.Avalonia.RawChecks/Watermark.Avalonia.RawChecks.csproj" />
   <Project Path="Watermark.Avalonia.Tests/Watermark.Avalonia.Tests.csproj" />
 </Solution>

@@ -148,6 +148,20 @@ bootstrap vcpkg or access the network.
 `build-libraw-windows-all.ps1` remains available as a compatibility entry point
 for the same build.
 
+Offline preparation also handles a fresh checkout containing only the tracked
+LibRaw licence files: the presence of that directory alone does not imply that
+the source archive has been extracted. Source validation follows extraction.
+Each child checks the actual ARM64 compiler path, so an unavailable target
+toolchain cannot silently use the x64 compiler or replace the ARM64 artifact.
+
+Windows file arguments use strict UTF-8 to UTF-16 conversion and extended paths
+before LibRaw and LibTIFF calls; cancelled TIFF publication uses the same wide
+path. The x64 binary has been rebuilt and passed five native tests, including
+Unicode/long-path TIFF readback and cancellation, and real four-camera RAW
+acceptance. The existing ARM64 binary has not yet been rebuilt for this path
+fix because the current machine lacks MSVC ARM64 target tools. ABI readiness
+alone does not establish source revision parity between these artifacts.
+
 Subsequent runs reuse the generated dependency build and stage directories. Use
 `-Clean` after changing toolchains, compiler flags or locked dependency sources;
 use `-SkipTests` for a faster local iteration.

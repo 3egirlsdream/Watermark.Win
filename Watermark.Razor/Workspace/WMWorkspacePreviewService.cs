@@ -136,7 +136,7 @@ public sealed class WMWorkspacePreviewService(
     {
         SKBitmap current;
         using (metrics.Measure(WMWorkspaceMetricStage.Decode))
-        using (var codec = SKCodec.Create(sourcePath)
+        using (var codec = WMImageBitmap.OpenCodec(sourcePath)
                            ?? throw new InvalidOperationException($"无法读取图片：{Path.GetFileName(sourcePath)}"))
         using (var decoded = SKBitmap.Decode(codec)
                              ?? throw new InvalidOperationException($"无法解码图片：{Path.GetFileName(sourcePath)}"))
@@ -246,7 +246,7 @@ public sealed class WMWorkspacePreviewService(
         try
         {
             if (!File.Exists(path) || new FileInfo(path).Length == 0) return false;
-            using var codec = SKCodec.Create(path);
+            using var codec = WMImageBitmap.OpenCodec(path);
             if (codec is null || codec.Info.Width <= 0 || codec.Info.Height <= 0) return false;
             width = codec.Info.Width;
             height = codec.Info.Height;

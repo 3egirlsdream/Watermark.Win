@@ -52,7 +52,7 @@ $AbiVersions = foreach ($Key in $RequiredArtifactKeys) {
     if ($null -eq $Candidate -or $null -eq $Candidate.Value.nativeAbiVersion) { 0 }
     else { [int]$Candidate.Value.nativeAbiVersion }
 }
-$Manifest.artifactSetAbiVersion = ($AbiVersions | Measure-Object -Minimum).Minimum
+$Manifest.artifactSetAbiVersion = [int]($AbiVersions | Measure-Object -Minimum).Minimum
 $Manifest.artifactSetReady = ($AbiVersions | Where-Object { $_ -ne 4 }).Count -eq 0
 $DesktopReady = $true
 foreach ($Key in @("windowsX64", "windowsArm64", "macosX64", "macosArm64")) {

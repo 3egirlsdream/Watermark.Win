@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
@@ -52,6 +53,30 @@ int main() {
     for (std::size_t i = 0; i < row.size(); ++i) {
         if (row[i] != samples[i]) return 8;
     }
+#if defined(_WIN32)
+    const auto root = std::filesystem::temp_directory_path() /
+        ("wmi-tiff-paths-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    auto deep = root / std::filesystem::u8path(u8"\u8f7b\u5f71\u5bfc\u51fa");
+    while (deep.wstring().size() < 300) deep /= "long-directory-component";
+    const auto extended_root = std::filesystem::path(L"\\\\?\\" + root.wstring());
+    std::filesystem::create_directories(std::filesystem::path(L"\\\\?\\" + deep.wstring()));
+    const auto filename = deep / std::filesystem::u8path(u8"\u56fe\u7247.tiff");
+    const auto utf8 = filename.u8string();
+    const auto extended = L"\\\\?\\" + filename.wstring();
+    writer = nullptr;
+    if (wmi_tiff16_open(utf8.c_str(), 4, 3, 3, 0, &writer) != WMI_OK || writer == nullptr) return 11;
+    if (wmi_tiff16_write(writer, 0, 3, samples.data(), nullptr) != WMI_OK || wmi_tiff16_close(writer, 1) != WMI_OK) return 12;
+    image = TIFFOpenW(extended.c_str(), "r");
+    if (image == nullptr || TIFFReadScanline(image, row.data(), 0, 0) < 0) return 13;
+    TIFFClose(image);
+    for (std::size_t i = 0; i < row.size(); ++i) if (row[i] != samples[i]) return 14;
+    std::filesystem::remove(std::filesystem::path(extended));
+    writer = nullptr;
+    if (wmi_tiff16_open(utf8.c_str(), 4, 3, 3, 0, &writer) != WMI_OK || wmi_tiff16_close(writer, 0) != WMI_OK) return 15;
+    if (std::filesystem::exists(std::filesystem::path(extended))) return 16;
+    std::filesystem::remove_all(extended_root);
+    std::cout << "TIFF16 UTF-8/long-path publication and cancellation passed\n";
+#endif
     std::cout << "TIFF16 Deflate/predictor round-trip passed\n";
     return 0;
 }

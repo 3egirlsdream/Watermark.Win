@@ -289,7 +289,7 @@ public sealed class WMPosterApplicationProcessor(
         }
         else
         {
-            using var codec = SKCodec.Create(outputPath)
+            using var codec = WMImageBitmap.OpenCodec(outputPath)
                               ?? throw new InvalidDataException("缓存的海报渲染产物无法读取。");
             width = codec.Info.Width;
             height = codec.Info.Height;

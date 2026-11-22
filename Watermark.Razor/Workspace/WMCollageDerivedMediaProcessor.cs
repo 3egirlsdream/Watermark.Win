@@ -136,7 +136,7 @@ public sealed class WMCollageDerivedMediaProcessor(
                 result.Add(linear.Orientation is >= 5 and <= 8 ? (linear.Height, linear.Width) : (linear.Width, linear.Height));
                 continue;
             }
-            using var codec = SKCodec.Create(path)
+            using var codec = WMImageBitmap.OpenCodec(path)
                               ?? throw new InvalidDataException($"无法读取素材：{Path.GetFileName(path)}");
             var swap = codec.EncodedOrigin is SKEncodedOrigin.LeftTop
                 or SKEncodedOrigin.RightTop
@@ -162,7 +162,7 @@ public sealed class WMCollageDerivedMediaProcessor(
                 try { return ApplyOrientation(bitmap, (SKEncodedOrigin)linear.Orientation); }
                 finally { bitmap.Dispose(); }
             }
-            using var codec = SKCodec.Create(path)
+            using var codec = WMImageBitmap.OpenCodec(path)
                               ?? throw new InvalidDataException($"无法读取素材：{Path.GetFileName(path)}");
             var decoded = SKBitmap.Decode(codec)
                           ?? throw new InvalidDataException($"无法解码素材：{Path.GetFileName(path)}");

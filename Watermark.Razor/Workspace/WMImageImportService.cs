@@ -213,7 +213,7 @@ public sealed class WMImageImportService
 
             int width;
             int height;
-            using (var codec = SKCodec.Create(stagedPath)
+            using (var codec = WMImageBitmap.OpenCodec(stagedPath)
                                ?? throw new InvalidDataException($"无法读取海报素材：{source.DisplayName}"))
             {
                 var swap = codec.EncodedOrigin is SKEncodedOrigin.LeftTop
@@ -331,7 +331,7 @@ public sealed class WMImageImportService
             else
             {
                 using (metrics.Measure(WMWorkspaceMetricStage.Decode))
-                using (var codec = SKCodec.Create(staged.LocalPath)
+                using (var codec = WMImageBitmap.OpenCodec(staged.LocalPath)
                                    ?? throw new InvalidOperationException($"无法读取图片：{Path.GetFileName(staged.OriginalReference)}"))
                 using (var decoded = SKBitmap.Decode(codec)
                                    ?? throw new InvalidOperationException($"无法解码图片：{Path.GetFileName(staged.OriginalReference)}"))

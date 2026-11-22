@@ -16,6 +16,12 @@
 #include <unordered_map>
 #include <vector>
 
+#if defined(_WIN32)
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 #if defined(WMI_HAS_LIBRAW)
 #include <libraw/libraw.h>
 #endif
@@ -27,6 +33,44 @@ namespace {
 thread_local std::string last_error;
 
 void set_error(const char* message) { last_error = message == nullptr ? "" : message; }
+#if defined(_WIN32)
+std::wstring windows_path(const char* utf8) {
+    try {
+        const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8, -1, nullptr, 0);
+        if (count <= 1) return {};
+        std::wstring value(static_cast<size_t>(count), L'\0');
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8, -1, value.data(), count) == 0) return {};
+        value.resize(static_cast<size_t>(count - 1));
+        std::replace(value.begin(), value.end(), L'/', L'\\');
+        if (value.rfind(L"\\\\?\\", 0) == 0) return value;
+        const DWORD size = GetFullPathNameW(value.c_str(), 0, nullptr, nullptr);
+        if (size == 0) return {};
+        std::wstring absolute(size, L'\0');
+        const DWORD written = GetFullPathNameW(value.c_str(), size, absolute.data(), nullptr);
+        if (written == 0 || written >= size) return {};
+        absolute.resize(written);
+        return absolute.rfind(L"\\\\", 0) == 0 ? L"\\\\?\\UNC\\" + absolute.substr(2) : L"\\\\?\\" + absolute;
+    } catch (...) { return {}; }
+}
+#endif
+#if defined(WMI_HAS_LIBRAW)
+int open_raw(LibRaw& processor, const char* path) {
+#if defined(_WIN32)
+    const auto wide = windows_path(path);
+    return wide.empty() ? LIBRAW_IO_ERROR : processor.open_file(wide.c_str());
+#else
+    return processor.open_file(path);
+#endif
+}
+#endif
+void remove_output(const std::string& path) {
+#if defined(_WIN32)
+    const auto wide = windows_path(path.c_str());
+    if (!wide.empty()) DeleteFileW(wide.c_str());
+#else
+    std::remove(path.c_str());
+#endif
+}
 bool cancelled(const wmi_callbacks* callbacks) {
     return callbacks != nullptr && callbacks->is_cancelled != nullptr
         && callbacks->is_cancelled(callbacks->user_data) != 0;
@@ -273,7 +317,7 @@ wmi_status wmi_probe_raw(const char* path, wmi_raw_info* info) {
 #if defined(WMI_HAS_LIBRAW)
     try {
         LibRaw processor;
-        const int status = processor.open_file(path);
+        const int status = open_raw(processor, path);
         if (status != LIBRAW_SUCCESS) {
             set_error(libraw_strerror(status));
             return status == LIBRAW_FILE_UNSUPPORTED ? WMI_UNSUPPORTED : WMI_CORRUPTED_INPUT;
@@ -314,7 +358,7 @@ wmi_status wmi_decode_raw_rgb16(const char* path, const wmi_decode_options* opti
         processor.imgdata.params.med_passes = 0;
         processor.imgdata.params.bright = 1.0f / std::max(1.0f, options->highlight_headroom);
         if (options->apply_orientation == 0) processor.imgdata.params.user_flip = 0;
-        int status = processor.open_file(path);
+        int status = open_raw(processor, path);
         if (status == LIBRAW_SUCCESS && options->max_edge > 0) {
             const int source_max_edge = std::max(processor.imgdata.sizes.iwidth, processor.imgdata.sizes.iheight);
             processor.imgdata.params.half_size = source_max_edge > options->max_edge * 2 ? 1 : 0;
@@ -687,7 +731,12 @@ wmi_status wmi_tiff16_open(const char* path, int32_t width, int32_t height,
 #if defined(WMI_HAS_TIFF)
     auto* state = new (std::nothrow) tiff_writer_state{};
     if (state == nullptr) return WMI_OUT_OF_MEMORY;
+#if defined(_WIN32)
+    const auto wide = windows_path(path);
+    state->file = wide.empty() ? nullptr : TIFFOpenW(wide.c_str(), big_tiff != 0 ? "w8" : "w");
+#else
     state->file = TIFFOpen(path, big_tiff != 0 ? "w8" : "w");
+#endif
     if (state->file == nullptr) { delete state; set_error("Unable to create TIFF output."); return WMI_IO_ERROR; }
     state->path = path; state->width = width; state->height = height; state->channels = channels; state->next_row = 0;
     TIFFSetField(state->file, TIFFTAG_IMAGEWIDTH, static_cast<uint32_t>(width));
@@ -753,7 +802,7 @@ wmi_status wmi_tiff16_close(wmi_tiff_writer writer, int32_t commit) {
     TIFFClose(state->file);
     const std::string path = state->path;
     delete state;
-    if (commit == 0 || !complete) { std::remove(path.c_str()); return commit == 0 ? WMI_OK : WMI_IO_ERROR; }
+    if (commit == 0 || !complete) { remove_output(path); return commit == 0 ? WMI_OK : WMI_IO_ERROR; }
     return WMI_OK;
 #else
     (void)commit; return WMI_UNSUPPORTED;

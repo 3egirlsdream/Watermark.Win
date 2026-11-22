@@ -13,7 +13,8 @@ public sealed record WMRenderPlan(
     WMImageArtifact BaseArtifact,
     IReadOnlyList<WMRenderPlanStep> Steps,
     WMImageArtifact CurrentArtifact,
-    string? ColorInputFingerprint = null)
+    string? ColorInputFingerprint = null,
+    string? GraphFingerprint = null)
 {
     public WMImageArtifact ColorInputArtifact => BaseArtifact with { ContentHash = ColorInputFingerprint ?? BaseArtifact.ContentHash };
     public bool RequiresReplay => Steps.Count > 0;
@@ -54,7 +55,7 @@ public sealed record WMCompiledRenderPlan(
     string? ColorInputFingerprint = null)
 {
     public WMImageArtifact ColorInputArtifact => BaseArtifact with { ContentHash = ColorInputFingerprint ?? BaseArtifact.ContentHash };
-    public WMRenderPlan ToRenderPlan() => new(BaseArtifact, Steps, BaseArtifact, ColorInputFingerprint);
+    public WMRenderPlan ToRenderPlan() => new(BaseArtifact, Steps, BaseArtifact, ColorInputFingerprint, GraphFingerprint);
 }
 
 public sealed record WMRenderedArtifact(

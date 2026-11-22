@@ -23,7 +23,8 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
 
     public WMNativeWorkspaceHost(string root, IWMExportSink? exportSink = null,
         IWMTemplateRenderer? templateRenderer = null, IWMColorPresetLibrary? colorPresetLibrary = null,
-        IWMImageStackEngine? imageStackEngine = null, IWMWorkspaceTraceStore? traceStore = null)
+        IWMImageStackEngine? imageStackEngine = null, IWMWorkspaceTraceStore? traceStore = null,
+        IWMPhotoDecoder? photoDecoder = null, IWMTiff16Encoder? tiff16Encoder = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var nativeCapabilities = new WMNativeImagingCapabilities();
@@ -42,19 +43,19 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         var color = new WMColorGradeOperationProcessor(scheduler, lookMapper, analysis, colorPipeline);
         var templates = new WMTemplateOperationProcessor(renderer, scheduler, highPrecisionRenderer);
         var fastJpeg = new WMFastJpegExportService(renderer, color, scheduler, Metrics);
+        var cache = new WMArtifactCache();
         var highPrecision = new WMFullResolutionRenderPipeline(templates, color, scheduler,
             highPrecisionTemplateRenderer: highPrecisionRenderer,
-            tiff16Encoder: new WMNativeTiff16Encoder(), fastJpegExportService: fastJpeg, metrics: Metrics);
+            tiff16Encoder: tiff16Encoder ?? new WMNativeTiff16Encoder(), fastJpegExportService: fastJpeg, metrics: Metrics, persistentCache: cache);
         var export = new WMFullResolutionRenderService(fastJpeg, execution, highPrecision);
+        photoDecoder ??= new WMCompositePhotoDecoder(new WMNativePhotoDecoder(), new WMSkiaPhotoDecoder());
         var importer = new WMImageImportService(new WMLocalSourceStager(copyLocalSources: true),
-            new WMMetadataExtractorReader(), Metrics,
-            new WMCompositePhotoDecoder(new WMNativePhotoDecoder(), new WMSkiaPhotoDecoder()));
+            new WMMetadataExtractorReader(), Metrics, photoDecoder);
         var stacks = imageStackEngine ?? new WMMultiFrameStackEngine(
             new WMLocalSourceStager(copyLocalSources: true), new WMMetadataExtractorReader(),
-            new WMCompositePhotoDecoder(new WMNativePhotoDecoder(), new WMSkiaPhotoDecoder()),
+            photoDecoder,
             new WMNativeFrameAligner(), new WMNativeFullResolutionTileWarper(), new WMMultiFramePreviewEngine());
         Sessions = new WMWorkspaceSessionStore(importer, execution, root);
-        var cache = new WMArtifactCache();
         resources = new WMObjectUrlRegistry(Surfaces, Metrics);
         var preview = new WMWorkspacePreviewService(renderer, color, scheduler, execution, Metrics, cache);
         Controller = new WMWorkspaceController(Sessions, coordinator, resources, preview, export,
