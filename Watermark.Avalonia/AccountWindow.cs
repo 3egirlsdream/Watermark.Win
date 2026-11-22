@@ -10,8 +10,6 @@ using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
 
-public enum NativeAccountMode { Login, Register, Recover, ChangePassword, Delete }
-
 /// <summary>Native presentation of WMDesktopAccountDialog; authentication stays in IWMAccountService.</summary>
 public sealed class AccountWindow : Window
 {

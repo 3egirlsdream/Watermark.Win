@@ -16,7 +16,10 @@
     <PackageReference Include="System.Management" Version="8.0.0" />
     <ProjectReference Include="../Watermark.Editor/Watermark.Editor.csproj" />
     <ProjectReference Include="../Watermark.Workspace/Watermark.Workspace.csproj" />
-    <Compile Include="../Watermark.Razor/Components/Compatibility/WmPhosphorIconPaths.g.cs" Link="Icons/PhosphorPaths.cs" />
+    <ProjectReference Include="../Watermark.NativeUI/Watermark.NativeUI.csproj" />
+    <Compile Remove="Controls/**/*.cs;Rendering/**/*.cs" />
+    <AvaloniaXaml Remove="Controls/**/*.axaml" />
+    <AvaloniaResource Remove="Controls/**/*.axaml" />
     <Content Include="../Watermark.Razor/wwwroot/vendor/phosphor/LICENSE" Link="licenses/Phosphor-LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../THIRD-PARTY-NOTICES" Link="THIRD-PARTY-NOTICES" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" Link="licenses/LibRaw-CDDL-1.0.txt" CopyToOutputDirectory="PreserveNewest" />

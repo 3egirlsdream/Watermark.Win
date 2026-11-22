@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Watermark.Avalonia</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
+    <ProjectReference Include="../Watermark.Workspace/Watermark.Workspace.csproj" />
+    <!-- Preserve source locations and namespaces while desktop and mobile share controls. -->
+    <Compile Include="../Watermark.Avalonia/Controls/**/*.cs" Link="Controls/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Watermark.Avalonia/Rendering/**/*.cs" Link="Rendering/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Watermark.Razor/Components/Compatibility/WmPhosphorIconPaths.g.cs" Link="Icons/PhosphorPaths.cs" />
+    <AvaloniaResource Include="../Watermark.Avalonia/Controls/**/*.axaml" Link="Controls/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

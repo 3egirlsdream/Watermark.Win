@@ -45,5 +45,3 @@ public sealed class NativeDiagnosticReportExporter(Window owner) : IWMDiagnostic
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 }
-
-public sealed record NativeDiagnosticsServices(IWMImagingDiagnosticsService Capabilities, IWMWorkspaceTraceStore Traces, IWMDiagnosticReportExporter Reports);
