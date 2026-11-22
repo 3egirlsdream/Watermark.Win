@@ -23,6 +23,7 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
     private readonly Dictionary<WMMobileEditorTool, (Button Button, Border Icon, TextBlock Label)> toolButtons = [];
     private readonly Grid root = new() { RowDefinitions = new RowDefinitions("*,78,Auto") };
     private readonly ScrollViewer content = new();
+    private readonly Border contentInset = new();
     private readonly StackPanel rail = new() { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(8, 4, 22, 4) };
     private readonly Border railFrame, modesFrame;
     private readonly StackPanel phoneModes = new() { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(12, 4, 12, 0) };
@@ -51,7 +52,7 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
             if (!factories.ContainsKey(mode.Mode)) throw new ArgumentException($"缺少 {mode.Label} 分类面板。", nameof(factories));
         sessionId = host.Controller.State.SessionId ?? throw new InvalidOperationException("请先打开图片会话。"); generation = host.Controller.State.SessionGeneration;
         Background = MobileVisuals.Brush("#F4F4F4");
-        content.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled; root.Children.Add(content);
+        content.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled; content.Content = contentInset; root.Children.Add(content);
         railFrame = new Border { Child = MobileDockVisuals.Rail(rail), Background = MobileVisuals.Brush("#FAFAFB"), BorderBrush = MobileVisuals.Brush("#14252525"), BorderThickness = new Thickness(0, 1, 0, 0) };
         Grid.SetRow(railFrame, 1); root.Children.Add(railFrame);
         foreach (var (mode, label, _) in modes)
@@ -62,7 +63,7 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
         modesFrame = new Border { Child = MobileDockVisuals.Rail(phoneModes), BorderBrush = MobileVisuals.Brush("#14252525"), BorderThickness = new Thickness(0, 1, 0, 0) };
         Grid.SetRow(modesFrame, 2); root.Children.Add(modesFrame); Content = root;
         current = GetCategory(host.Controller.State.Mode is WMWorkspaceMode.Crop or WMWorkspaceMode.TemplateDesign ? WMWorkspaceMode.Template : host.Controller.State.Mode);
-        content.Content = current; BuildRail(); SizeChanged += (_, _) => ResizeRail(); Present(host.Controller.State);
+        contentInset.Child = current; BuildRail(); SizeChanged += (_, _) => { ResizeRail(); ResizeViewport(); }; Present(host.Controller.State);
     }
     private MobileWorkspaceCategory GetCategory(WMWorkspaceMode mode)
     {
@@ -102,11 +103,11 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
     public void Present(WMWorkspaceState state)
     {
         if (disposed) return;
-        if (!IsCurrent || state.SessionId != sessionId || state.SessionGeneration != generation) { current.Deactivate(); content.Content = null; IsEnabled = false; return; }
+        if (!IsCurrent || state.SessionId != sessionId || state.SessionGeneration != generation) { current.Deactivate(); contentInset.Child = null; IsEnabled = false; return; }
         IsEnabled = true;
         if (factories.ContainsKey(state.Mode) && current.Mode != state.Mode)
         {
-            current.Deactivate(); current = GetCategory(state.Mode); content.Content = null; current.SetLayout(sidebar); content.Content = current; content.Offset = new Vector(); BuildRail(); PresentationChanged?.Invoke();
+            current.Deactivate(); current = GetCategory(state.Mode); contentInset.Child = null; current.SetLayout(sidebar); contentInset.Child = current; content.Offset = new Vector(); ResizeViewport(); BuildRail(); PresentationChanged?.Invoke();
         }
         current.Present(state);
         content.IsEnabled = railFrame.IsEnabled = !changing;
@@ -160,6 +161,12 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
         var width = Math.Max(48, (Bounds.Width - safeArea.Left - safeArea.Right - 30 - 2 * (toolButtons.Count - 1)) / toolButtons.Count);
         foreach (var (button, _, _) in toolButtons.Values) button.Width = width;
     }
+    private void ResizeViewport()
+    {
+        if (disposed || current is null) return;
+        current.SetViewport(new Size(Math.Max(0, Bounds.Width - contentInset.Padding.Left - contentInset.Padding.Right),
+            Math.Max(0, Bounds.Height - (sidebar ? 54 : 130 + safeArea.Bottom) - contentInset.Padding.Top - contentInset.Padding.Bottom)));
+    }
     public void SetLayout(bool sidebar, Thickness safeArea)
     {
         if (disposed) return;
@@ -181,14 +188,14 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
         var landscape = !sidebar && TopLevel.GetTopLevel(this)?.ClientSize is { Width: var width, Height: var height } && width > height && height <= 560;
         phoneModes.Margin = new Thickness(12 + safeArea.Left, 4, 12 + safeArea.Right, 0); rail.Margin = new Thickness(8 + safeArea.Left, 4, 22 + safeArea.Right, 4);
         sideModes.Margin = new Thickness(12, 0, 12 + safeArea.Right, 0);
-        content.Padding = sidebar ? new Thickness(14, 15, 14 + safeArea.Right, 20 + safeArea.Bottom) : new Thickness(14 + safeArea.Left, landscape ? 6 : 10, 14 + safeArea.Right, landscape ? 6 : 8);
-        current.SetLayout(sidebar); Present(host.Controller.State);
+        contentInset.Padding = sidebar ? new Thickness(14, 15, 14 + safeArea.Right, 20 + safeArea.Bottom) : new Thickness(14 + safeArea.Left, landscape ? 6 : 10, 14 + safeArea.Right, landscape ? 6 : 8);
+        current.SetLayout(sidebar); ResizeViewport(); Present(host.Controller.State);
     }
     public bool TryHandleBack() => IsCurrent && current.TryHandleBack();
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { current.Deactivate(); base.OnDetachedFromVisualTree(e); }
     public void Dispose()
     {
-        if (disposed) return; disposed = true; lifetime.Cancel(); content.Content = null;
+        if (disposed) return; disposed = true; lifetime.Cancel(); contentInset.Child = null; content.Content = null;
         foreach (var category in categories.Values) { category.Changed -= CategoryChanged; category.Notice -= ForwardNotice; category.Dispose(); }
         categories.Clear(); rail.Children.Clear(); toolButtons.Clear(); lifetime.Dispose(); Content = null;
     }

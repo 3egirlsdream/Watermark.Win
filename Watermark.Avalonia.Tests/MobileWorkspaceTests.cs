@@ -300,6 +300,7 @@ public sealed class MobileWorkspaceTests : IDisposable
         public bool Sidebar; public Thickness SafeArea; public int PresentCount, Disposals;
         public event Action? PresentationChanged;
         public event Action? CropRequested { add { } remove { } }
+        public event Action<string, bool>? Notice { add { } remove { } }
         public void Present(WMWorkspaceState state) => PresentCount++;
         public void SetLayout(bool sidebar, Thickness safeArea) { Sidebar = sidebar; SafeArea = safeArea; }
         public bool TryHandleBack() => false;

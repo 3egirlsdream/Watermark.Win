@@ -19,6 +19,7 @@ public interface IMobileWorkspaceTools : IDisposable
     WMMobileToolPresentation Presentation { get; }
     event Action? PresentationChanged;
     event Action? CropRequested;
+    event Action<string, bool>? Notice;
     void Present(WMWorkspaceState state);
     void SetLayout(bool sidebar, Thickness safeArea);
     bool TryHandleBack();
@@ -103,7 +104,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
         redo.Click += async (_, _) => await RunAsync(token => host.Controller.RedoAsync(token));
         compare.Click += async (_, _) => await RunAsync(token => host.Controller.SetCompareOriginalAsync(!host.Controller.State.IsComparingOriginal, token), false);
         export.Click += async (_, _) => await OpenExportAsync(); apply.Click += async (_, _) => await ApplyCurrentEditAsync(); cancel.Click += async (_, _) => await CancelCurrentEditAsync();
-        tools.PresentationChanged += ToolsChanged; tools.CropRequested += RequestCrop; host.Controller.Changed += StateChanged;
+        tools.PresentationChanged += ToolsChanged; tools.CropRequested += RequestCrop; tools.Notice += Notice; host.Controller.Changed += StateChanged;
         SizeChanged += (_, _) => Resize(); backRegistration = systemBack?.Register(TryHandleBack);
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { if (systemBack is null) { e.Handled = TryHandleBack(); if (!e.Handled) { _ = shell.BackAsync(); e.Handled = true; } } else e.Handled = systemBack.TryDispatch(); } };
         Refresh();
@@ -314,7 +315,7 @@ public sealed class MobileWorkspacePage : UserControl, IMobileNavigationGuard, I
     public void Dispose()
     {
         if (disposed) return; disposed = true; host.Controller.Changed -= StateChanged; backRegistration?.Dispose(); lifetime.Cancel();
-        tools.PresentationChanged -= ToolsChanged; tools.CropRequested -= RequestCrop; Export.Notice -= Notice; Export.Dispose(); CloseCrop();
+        tools.PresentationChanged -= ToolsChanged; tools.CropRequested -= RequestCrop; tools.Notice -= Notice; Export.Notice -= Notice; Export.Dispose(); CloseCrop();
         Preview.Notice -= Notice; Preview.Dispose(); panel.Child = null; tools.Dispose(); ClearThumbnails();
         thumbnails.Notice -= Notice; thumbnails.Dispose(); lifetime.Dispose(); Content = null;
     }

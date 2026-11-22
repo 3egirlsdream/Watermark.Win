@@ -42,6 +42,8 @@ public sealed class WMWorkspaceController
     private readonly WMDurableCommandQueue durableCommands = new();
     private readonly WMTransientPreviewCoordinator transientPreviews = new();
     private readonly WMTransientPreviewCoordinator gpuPreviews = new();
+    private readonly WMTransientPreviewCoordinator colorReferences = new();
+    private long colorReferenceRevision;
     private readonly WMWorkspaceJobCoordinator jobs = new();
     private readonly WMWorkspaceRecoveryService recoveryService;
     private readonly SemaphoreSlim lifecycleLock = new(1, 1);
@@ -1156,6 +1158,7 @@ public sealed class WMWorkspaceController
 
     public Task DiscardTransientEditsAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         WMWorkspaceSession current;
         WMWorkspaceMode? transientMode;
         long currentEpoch;
@@ -1163,6 +1166,7 @@ public sealed class WMWorkspaceController
         lock (gate)
         {
             if (closed || session is null || epochCancellation is null) return Task.CompletedTask;
+            colorReferenceRevision++; colorReferences.Cancel();
             current = session;
             transientMode = state.TransientEditMode;
             currentEpoch = epoch;
@@ -1181,7 +1185,7 @@ public sealed class WMWorkspaceController
                 ColorGradeTool = state.ColorGradeTool with
                 {
                     Draft = CloneRecipe(GetEffectiveColorRecipe(current, current.CurrentMediaId))
-                            ?? new WMColorRecipe { Name = "工作台调整" }
+                            ?? new WMColorRecipe { Name = "工作台调整" }, IsBusy = false
                 },
                 MultiFrameTool = state.MultiFrameTool with
                 {
@@ -1232,8 +1236,12 @@ public sealed class WMWorkspaceController
 
     public Task UpdateColorDraftAsync(
         WMColorRecipe recipe,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => UpdateColorDraftCore(recipe, cancellationToken);
+
+    private Task UpdateColorDraftCore(WMColorRecipe recipe, CancellationToken cancellationToken,
+        long? requiredEpoch = null, long? requiredReference = null, string? selectedPreset = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(recipe);
         EnsureColorEngineAvailable();
         var normalized = NormalizeRecipe(recipe);
@@ -1243,8 +1251,12 @@ public sealed class WMWorkspaceController
         var useGpu = false;
         lock (gate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (requiredEpoch.HasValue && (!IsCurrentLocked(requiredEpoch.Value, null) || requiredReference != colorReferenceRevision))
+                throw new OperationCanceledException("参考图会话已失效。", cancellationToken);
             if (closed || session is null || epochCancellation is null)
                 throw new InvalidOperationException("工作台会话尚未打开。");
+            if (!requiredReference.HasValue) { colorReferenceRevision++; colorReferences.Cancel(); }
             currentEpoch = epoch;
             useGpu = colorPipelineCompiler is not null && gpuColorPreviewAvailable == true;
             if (useGpu)
@@ -1260,6 +1272,7 @@ public sealed class WMWorkspaceController
                 ColorGradeTool = state.ColorGradeTool with
                 {
                     Draft = CloneRecipe(normalized)!,
+                    SelectedPresetId = selectedPreset ?? state.ColorGradeTool.SelectedPresetId,
                     IsBusy = false
                 },
                 HasTransientEdits = true,
@@ -1625,10 +1638,12 @@ public sealed class WMWorkspaceController
         WMApplyScope scope,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         EnsureColorEngineAvailable();
         WMColorRecipe recipe;
         lock (gate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             transientPreviews.Cancel();
             gpuPreviews.Cancel();
             recipe = CloneRecipe(draftColorRecipe ?? state.ColorGradeTool.Draft)!;
@@ -1639,39 +1654,47 @@ public sealed class WMWorkspaceController
     public Task ImportColorReferenceAsync(
         IWMPhotoImportSource source,
         CancellationToken cancellationToken = default) =>
-        ImportColorReferenceCoreAsync(source, commit: true, cancellationToken);
+        StartColorReferenceImport(source, commit: true, cancellationToken);
 
     public Task ImportColorReferenceDraftAsync(
         IWMPhotoImportSource source,
         CancellationToken cancellationToken = default) =>
-        ImportColorReferenceCoreAsync(source, commit: false, cancellationToken);
+        StartColorReferenceImport(source, commit: false, cancellationToken);
 
-    private async Task ImportColorReferenceCoreAsync(
+    private Task StartColorReferenceImport(
         IWMPhotoImportSource source,
         bool commit,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
+        cancellationToken.ThrowIfCancellationRequested();
         EnsureColorEngineAvailable();
         if (colorReferenceService is null)
             throw new PlatformNotSupportedException("当前宿主未注册参考图导入服务。");
-        string sessionId;
-        long currentEpoch;
         lock (gate)
         {
-            sessionId = session?.Id ?? throw new InvalidOperationException("工作台会话尚未打开。");
-            currentEpoch = epoch;
+            if (closed || session is null || epochCancellation is null) throw new InvalidOperationException("工作台会话尚未打开。");
+            var cancellation = colorReferences.ReplaceDebounce(cancellationToken, epochCancellation.Token);
+            var revision = ++colorReferenceRevision;
             state = state with
             {
                 ColorGradeTool = state.ColorGradeTool with { IsBusy = true }
             };
+            // Register under the epoch lock, before Close can start draining owned work.
+            var task = ImportColorReferenceCoreAsync(source, commit, session.Id, epoch, revision, cancellation, cancellation.Token);
+            TrackOwned(task);
+            Changed.Invoke(State);
+            return task;
         }
-        Changed.Invoke(State);
+    }
+
+    private async Task ImportColorReferenceCoreAsync(IWMPhotoImportSource source, bool commit, string sessionId,
+        long currentEpoch, long revision, CancellationTokenSource cancellation, CancellationToken token)
+    {
         try
         {
-            var imported = await colorReferenceService.ImportAsync(
-                sessionId, source, cancellationToken).ConfigureAwait(false);
-            await PublishColorReferenceAsync(imported, currentEpoch, cancellationToken).ConfigureAwait(false);
+            var imported = await colorReferenceService!.ImportAsync(sessionId, source, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             var recipe = new WMColorRecipe
             {
                 Name = Path.GetFileNameWithoutExtension(imported.DisplayName),
@@ -1685,34 +1708,54 @@ public sealed class WMWorkspaceController
                 },
                 Grade = new WMColorGradeSettings()
             };
-            await UpdateColorDraftAsync(recipe, cancellationToken).ConfigureAwait(false);
+            await PublishColorReferenceAsync(imported, recipe, currentEpoch, revision, token).ConfigureAwait(false);
             if (commit)
-                await CommitColorDraftAsync(State.ApplyScope, cancellationToken).ConfigureAwait(false);
+                await CommitColorDraftAsync(State.ApplyScope, token).ConfigureAwait(false);
         }
         finally
         {
-            TryUpdate(currentEpoch, null, value => value with
+            colorReferences.Complete(cancellation);
+            cancellation.Dispose();
+            TryUpdate(currentEpoch, null, value => revision == colorReferenceRevision ? value with
             {
                 ColorGradeTool = value.ColorGradeTool with { IsBusy = false }
-            });
+            } : value);
         }
     }
 
     public Task ClearColorReferenceAsync(CancellationToken cancellationToken = default) =>
-        ClearColorReferenceCoreAsync(commit: true, cancellationToken);
+        StartClearColorReference(commit: true, cancellationToken);
 
     public Task ClearColorReferenceDraftAsync(CancellationToken cancellationToken = default) =>
-        ClearColorReferenceCoreAsync(commit: false, cancellationToken);
+        StartClearColorReference(commit: false, cancellationToken);
+
+    private Task StartClearColorReference(bool commit, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            if (closed || session is null || epochCancellation is null) throw new InvalidOperationException("工作台会话尚未打开。");
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, epochCancellation.Token);
+            var task = ClearColorReferenceCoreAsync(commit, cancellation, cancellation.Token);
+            TrackOwned(task); return task;
+        }
+    }
 
     private async Task ClearColorReferenceCoreAsync(
         bool commit,
+        CancellationTokenSource cancellation,
         CancellationToken cancellationToken)
     {
+        using var ownedCancellation = cancellation;
         cancellationToken.ThrowIfCancellationRequested();
         WMObjectUrlLease? lease;
         WMColorRecipe recipe;
+        Task update;
         lock (gate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (closed || session is null || epochCancellation is null) throw new InvalidOperationException("工作台会话尚未打开。");
+            colorReferenceRevision++; colorReferences.Cancel();
             lease = colorReferenceLease;
             colorReferenceLease = null;
             colorReferencePath = null;
@@ -1726,33 +1769,44 @@ public sealed class WMWorkspaceController
                 ColorGradeTool = state.ColorGradeTool with
                 {
                     Draft = recipe,
-                    Reference = new WMColorReferenceState(null, null)
+                    Reference = new WMColorReferenceState(null, null), IsBusy = false
                 }
             };
+            update = UpdateColorDraftAsync(recipe, CancellationToken.None);
         }
+        // Update the draft before yielding to URL disposal, so a later import cannot be overwritten.
         if (lease is not null) await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
+        await update.ConfigureAwait(false);
         if (commit)
-            await CommitColorGradeAsync(recipe, State.ApplyScope, cancellationToken).ConfigureAwait(false);
-        else
-            await UpdateColorDraftAsync(recipe, cancellationToken).ConfigureAwait(false);
+            await CommitColorDraftAsync(State.ApplyScope, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task SaveColorPresetAsync(
-        string name,
-        CancellationToken cancellationToken = default)
+    public Task SaveColorPresetAsync(string name, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         EnsureColorEngineAvailable();
-        if (colorPresetLibrary is null)
-            throw new PlatformNotSupportedException("当前宿主未注册调色预设服务。");
-        WMColorRecipe recipe;
+        if (colorPresetLibrary is null) throw new PlatformNotSupportedException("当前宿主未注册调色预设服务。");
         lock (gate)
         {
-            recipe = CloneRecipe(draftColorRecipe ?? state.ColorGradeTool.Draft)!;
+            if (closed || session is null || epochCancellation is null) throw new InvalidOperationException("工作台会话尚未打开。");
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, epochCancellation.Token);
+            var recipe = CloneRecipe(draftColorRecipe ?? state.ColorGradeTool.Draft)!;
             if (!string.IsNullOrWhiteSpace(name)) recipe.Name = name.Trim();
+            var task = SaveColorPresetCoreAsync(recipe, colorReferencePath, epoch, cancellation, cancellation.Token);
+            TrackOwned(task); return task;
         }
-        await colorPresetLibrary.SaveAsync(recipe, colorReferencePath, cancellationToken)
-            .ConfigureAwait(false);
-        RefreshColorPresets(recipe.Id);
+    }
+
+    private async Task SaveColorPresetCoreAsync(WMColorRecipe recipe, string? referencePath, long currentEpoch,
+        CancellationTokenSource cancellation, CancellationToken token)
+    {
+        try
+        {
+            await colorPresetLibrary!.SaveAsync(recipe, referencePath, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            RefreshColorPresets(recipe.Id, currentEpoch);
+        }
+        finally { cancellation.Dispose(); }
     }
 
     public Task DeleteColorPresetAsync(
@@ -1767,20 +1821,23 @@ public sealed class WMWorkspaceController
         return Task.CompletedTask;
     }
 
-    public async Task ApplyColorPresetAsync(
+    public Task PreviewColorPresetAsync(
         string presetId,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         EnsureColorEngineAvailable();
-        var preset = State.ColorGradeTool.Presets.FirstOrDefault(item => item.Id == presetId)
-                     ?? throw new KeyNotFoundException("调色预设不存在。");
         lock (gate)
-            state = state with
-            {
-                ColorGradeTool = state.ColorGradeTool with { SelectedPresetId = presetId }
-            };
-        Changed.Invoke(State);
-        await UpdateColorDraftAsync(preset, cancellationToken).ConfigureAwait(false);
+        {
+            var preset = state.ColorGradeTool.Presets.FirstOrDefault(item => item.Id == presetId)
+                         ?? throw new KeyNotFoundException("调色预设不存在。");
+            return UpdateColorDraftCore(preset, cancellationToken, selectedPreset: presetId);
+        }
+    }
+
+    public async Task ApplyColorPresetAsync(string presetId, CancellationToken cancellationToken = default)
+    {
+        await PreviewColorPresetAsync(presetId, cancellationToken).ConfigureAwait(false);
         await CommitColorDraftAsync(State.ApplyScope, cancellationToken).ConfigureAwait(false);
     }
 
@@ -2675,16 +2732,11 @@ public sealed class WMWorkspaceController
 
     private async Task PublishColorReferenceAsync(
         WMColorReferenceImport imported,
+        WMColorRecipe recipe,
         long requiredEpoch,
+        long revision,
         CancellationToken cancellationToken)
     {
-        WMObjectUrlLease? previous;
-        lock (gate)
-        {
-            previous = colorReferenceLease;
-            colorReferenceLease = null;
-        }
-        if (previous is not null) await objectUrls.ReleaseAsync(previous).ConfigureAwait(false);
         await using var stream = new FileStream(
             imported.FilePath,
             FileMode.Open,
@@ -2692,37 +2744,44 @@ public sealed class WMWorkspaceController
             FileShare.Read,
             64 * 1024,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var version = Interlocked.Increment(ref nextBlobVersion);
         var lease = await objectUrls.PublishAsync(
-            "workspace:color-reference",
-            Interlocked.Increment(ref nextBlobVersion),
+            $"workspace:color-reference:{version}",
+            version,
             stream,
             MimeFromPath(imported.FilePath),
             cancellationToken).ConfigureAwait(false);
-        if (lease is null) return;
-        if (!IsCurrent(requiredEpoch))
-        {
-            await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
-            return;
-        }
+        if (lease is null) throw new OperationCanceledException("参考图发布已失效。", cancellationToken);
+        WMObjectUrlLease? previous = null;
+        var accepted = false;
         lock (gate)
         {
-            colorReferenceLease = lease;
-            colorReferencePath = imported.FilePath;
-            colorReferenceName = imported.DisplayName;
-        }
-        TryUpdate(requiredEpoch, null, value => value with
-        {
-            ColorGradeTool = value.ColorGradeTool with
+            if (!cancellationToken.IsCancellationRequested && IsCurrentLocked(requiredEpoch, null) && revision == colorReferenceRevision)
             {
-                Reference = new WMColorReferenceState(imported.DisplayName, lease.Url)
+                previous = colorReferenceLease;
+                colorReferenceLease = lease;
+                colorReferencePath = imported.FilePath;
+                colorReferenceName = imported.DisplayName;
+                state = state with { ColorGradeTool = state.ColorGradeTool with { Reference = new(imported.DisplayName, lease.Url) } };
+                // This lock is the publication point; cancellation after acceptance must not leave half a reference.
+                _ = UpdateColorDraftCore(recipe, CancellationToken.None, requiredEpoch, revision);
+                accepted = true;
             }
-        });
+        }
+        if (!accepted)
+        {
+            await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
+            throw new OperationCanceledException("参考图会话已失效。", cancellationToken);
+        }
+        // Keep the displayed old lease alive until its replacement and draft are published together.
+        if (previous is not null) await objectUrls.ReleaseAsync(previous).ConfigureAwait(false);
     }
 
-    private void RefreshColorPresets(string? selectedPresetId)
+    private void RefreshColorPresets(string? selectedPresetId, long? requiredEpoch = null)
     {
         var presets = colorPresetLibrary?.Load() ?? [];
-        UpdateCurrent(value => value with
+        var currentEpoch = requiredEpoch ?? epoch;
+        TryUpdate(currentEpoch, null, value => value with
         {
             ColorGradeTool = value.ColorGradeTool with
             {
@@ -3893,6 +3952,7 @@ public sealed class WMWorkspaceController
         }
         jobs.Cancel();
         cancellation?.Cancel();
+        colorReferences.Cancel();
         transientPreviews.Cancel();
         gpuPreviews.Cancel();
         renderCoordinator.CancelPreview();

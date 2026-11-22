@@ -23,6 +23,7 @@ public abstract class MobileWorkspaceCategory : UserControl, IDisposable
     private bool disposed, running;
     protected WMNativeWorkspaceHost Host { get; }
     protected IWMHapticFeedback? Haptic { get; }
+    protected CancellationToken LifetimeToken => lifetime.Token;
     protected WMWorkspaceState State => Host.Controller.State;
     protected bool IsCurrent => !disposed && State.SessionId == sessionId && State.SessionGeneration == generation;
     protected bool CanEdit => IsCurrent && State.Mode == Mode && !IsBusy && !State.ExportTool.IsBusy
@@ -35,6 +36,8 @@ public abstract class MobileWorkspaceCategory : UserControl, IDisposable
     protected abstract bool ControllerJobIsBusy { get; }
     protected abstract WMWorkspaceJobKind JobKind { get; }
     public bool Sidebar { get; private set; }
+    protected Size Viewport { get; private set; }
+    public void SetViewport(Size size) { Viewport = size; Present(State); }
     protected bool Landscape => !Sidebar && TopLevel.GetTopLevel(this)?.ClientSize is { Width: var width, Height: var height } && width > height && height <= 560;
     public Task<bool> PendingOperation { get; private set; } = Task.FromResult(false);
     public event Action? Changed;
@@ -75,10 +78,12 @@ public abstract class MobileWorkspaceCategory : UserControl, IDisposable
         IsEnabled = true; PresentCore(state);
     }
     protected abstract void PresentCore(WMWorkspaceState state);
-    protected async Task<bool> ChangeAsync(Func<CancellationToken, Task> command)
+    protected void NotifyChanged() { if (IsCurrent) { Present(State); Changed?.Invoke(); } }
+    protected void ShowNotice(string message, bool error = false) { if (IsCurrent) Notice?.Invoke(message, error); }
+    protected async Task<bool> ChangeAsync(Func<CancellationToken, Task> command, bool feedback = true)
     {
         if (!CanEdit) return false;
-        try { await command(lifetime.Token); if (!IsCurrent) return false; Haptic?.Perform(); Present(State); return true; }
+        try { await command(lifetime.Token); if (!IsCurrent) return false; if (feedback) Haptic?.Perform(); Present(State); return true; }
         catch (OperationCanceledException) { return false; }
         catch (Exception ex) { if (IsCurrent) Notice?.Invoke(ex.Message, true); return false; }
     }

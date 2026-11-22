@@ -1724,6 +1724,165 @@ public sealed class WMWorkspaceControllerTests : IDisposable
         Assert.Equal(0, urls.ActiveLeaseCount);
     }
 
+    [Theory]
+    [InlineData("replace")]
+    [InlineData("clear")]
+    [InlineData("edit")]
+    [InlineData("discard")]
+    [InlineData("close")]
+    public async Task ReferenceImport_LateIgnoringCancellationCannotOverwriteNewerWork(string action)
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var service = new GatedReferenceService(previewPath); var urls = new TrackingOwnerObjectUrlRegistry();
+        var controller = new WMWorkspaceController(new MultiSessionStore(Session("reference", "media") with { Mode = WMWorkspaceMode.ColorGrade }, Session("next", "next-media")),
+            new StrictlyIncreasingRenderCoordinator(previewPath), urls, CreatePreviewService(), null!, null!, colorReferenceService: service);
+        Assert.True(await controller.OpenAsync("reference"));
+        await using var firstSource = new WMPhotoImportSource("old.png", _ => Task.FromResult<Stream>(new MemoryStream([1])));
+        var first = controller.ImportColorReferenceDraftAsync(firstSource); Assert.True(controller.State.ColorGradeTool.IsBusy); Assert.Single(service.Requests);
+        Task<bool>? opening = null;
+        if (action == "replace")
+        {
+            await using var newerSource = new WMPhotoImportSource("new.png", _ => Task.FromResult<Stream>(new MemoryStream([2])));
+            var newer = controller.ImportColorReferenceDraftAsync(newerSource); Assert.True(service.Requests[0].Token.IsCancellationRequested);
+            // The old completion must not clear the newer request's busy state.
+            service.Requests[0].Release.SetResult(); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+            Assert.True(controller.State.ColorGradeTool.IsBusy); service.Requests[1].Release.SetResult(); await newer;
+        }
+        else
+        {
+            if (action == "clear") await controller.ClearColorReferenceDraftAsync();
+            if (action == "edit") await controller.UpdateColorDraftAsync(new WMColorRecipe { Name = "manual", Grade = new() { Exposure = 1.5f } });
+            if (action == "discard") await controller.DiscardTransientEditsAsync();
+            if (action == "close") { opening = controller.OpenAsync("next"); Assert.False(opening.IsCompleted); }
+            Assert.True(service.Requests[0].Token.IsCancellationRequested);
+            service.Requests[0].Release.SetResult(); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        }
+        if (opening is not null) Assert.True(await opening);
+        Assert.False(controller.State.ColorGradeTool.IsBusy);
+        if (action == "replace")
+        {
+            Assert.Equal("new.png", controller.State.ColorGradeTool.Reference.DisplayName); Assert.Equal("new.png", controller.State.ColorGradeTool.Draft.ReferenceProfile!.SourceName);
+            Assert.True(urls.IsActive(controller.State.ColorGradeTool.Reference.PreviewUrl)); Assert.Equal(1, urls.ActiveOwnerCountByPrefix("workspace:color-reference:"));
+            Assert.Equal(1, urls.PublishCountByPrefix("workspace:color-reference:"));
+        }
+        else
+        {
+            Assert.Null(controller.State.ColorGradeTool.Reference.PreviewUrl); Assert.Null(controller.State.ColorGradeTool.Draft.ReferenceProfile);
+            Assert.Equal(0, urls.PublishCountByPrefix("workspace:color-reference:"));
+            if (action == "edit") Assert.Equal(1.5f, controller.State.ColorGradeTool.Draft.Grade.Exposure);
+            if (action == "close") { Assert.Equal("next", controller.State.SessionId); Assert.False(controller.State.HasTransientEdits); }
+        }
+        Assert.Equal(0, controller.State.HistoryCursor); await controller.CloseAsync(); Assert.Equal(0, urls.ActiveLeaseCount);
+    }
+
+    [Fact]
+    public async Task CanceledColorDraft_DoesNotChangeDraftOrBeginPreview()
+    {
+        var controller = CreateController(new RecordingSessionStore(new WMWorkspaceSession { Id = "cancel-color", Mode = WMWorkspaceMode.ColorGrade }));
+        Assert.True(await controller.OpenAsync("cancel-color")); var before = controller.State;
+        using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => controller.UpdateColorDraftAsync(new WMColorRecipe { Name = "late" }, cancellation.Token));
+        Assert.Same(before, controller.State); await controller.CloseAsync();
+    }
+
+    [Fact]
+    public async Task ReferencePublication_KeepsDisplayedLeaseUntilReplacementAndReleasesOnlyStaleCandidate()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]); var urls = new GatedReferenceRegistry();
+        var controller = new WMWorkspaceController(new RecordingSessionStore(Session("publication", "media") with { Mode = WMWorkspaceMode.ColorGrade }),
+            new StrictlyIncreasingRenderCoordinator(previewPath), urls, CreatePreviewService(), null!, null!, colorReferenceService: new ImmediateReferenceService(previewPath));
+        await controller.OpenAsync("publication");
+        await using var firstSource = new WMPhotoImportSource("first.png", _ => Task.FromResult<Stream>(new MemoryStream([1])));
+        await using var secondSource = new WMPhotoImportSource("second.png", _ => Task.FromResult<Stream>(new MemoryStream([2])));
+        await using var thirdSource = new WMPhotoImportSource("third.png", _ => Task.FromResult<Stream>(new MemoryStream([3])));
+        await controller.ImportColorReferenceDraftAsync(firstSource); var original = controller.State.ColorGradeTool.Reference.PreviewUrl;
+        urls.HoldNext = true; var second = controller.ImportColorReferenceDraftAsync(secondSource); await urls.Entered.Task;
+        Assert.Equal(original, controller.State.ColorGradeTool.Reference.PreviewUrl); Assert.True(urls.Inner.IsActive(original));
+        await controller.ImportColorReferenceDraftAsync(thirdSource); var latest = controller.State.ColorGradeTool.Reference.PreviewUrl;
+        Assert.NotEqual(original, latest); Assert.False(urls.Inner.IsActive(original)); Assert.True(urls.Inner.IsActive(latest));
+        urls.Release.SetResult(); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        Assert.Equal(latest, controller.State.ColorGradeTool.Reference.PreviewUrl); Assert.True(urls.Inner.IsActive(latest)); Assert.Equal(1, urls.Inner.ActiveOwnerCountByPrefix("workspace:color-reference:"));
+        Assert.Equal("third.png", controller.State.ColorGradeTool.Draft.ReferenceProfile!.SourceName); await controller.CloseAsync(); Assert.Equal(0, urls.ActiveLeaseCount);
+    }
+
+    [Fact]
+    public async Task PresetSave_CloseCancelsAndDrainsIgnoringLibraryWithoutSelectingPresetInNextSession()
+    {
+        var library = new GatedPresetLibrary();
+        var controller = new WMWorkspaceController(new MultiSessionStore(new WMWorkspaceSession { Id = "save", Mode = WMWorkspaceMode.ColorGrade }, new WMWorkspaceSession { Id = "next" }),
+            new NoopRenderCoordinator(), new NoopObjectUrlRegistry(), CreatePreviewService(), null!, null!, colorPresetLibrary: library);
+        await controller.OpenAsync("save"); var saving = controller.SaveColorPresetAsync("old preset"); await library.Entered.Task;
+        var opening = controller.OpenAsync("next"); Assert.True(library.Token.IsCancellationRequested); Assert.False(opening.IsCompleted);
+        library.Release.SetResult(); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => saving); Assert.True(await opening);
+        Assert.Null(controller.State.ColorGradeTool.SelectedPresetId); Assert.Equal("next", controller.State.SessionId); await controller.CloseAsync();
+    }
+
+    [Fact]
+    public async Task ClearReference_CloseDrainsReleaseAndRejectsCommitIntoNextSession()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]); var urls = new GatedReleaseRegistry();
+        var controller = new WMWorkspaceController(new MultiSessionStore(Session("clear", "media") with { Mode = WMWorkspaceMode.ColorGrade }, Session("next", "next-media")),
+            new StrictlyIncreasingRenderCoordinator(previewPath), urls, CreatePreviewService(), null!, null!, colorReferenceService: new ImmediateReferenceService(previewPath));
+        await controller.OpenAsync("clear"); await using var source = new WMPhotoImportSource("ref.png", _ => Task.FromResult<Stream>(new MemoryStream([1])));
+        await controller.ImportColorReferenceDraftAsync(source); var clearing = controller.ClearColorReferenceAsync(); await urls.Entered.Task;
+        var opening = controller.OpenAsync("next"); Assert.False(opening.IsCompleted); urls.Release.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => clearing); Assert.True(await opening);
+        Assert.Equal("next", controller.State.SessionId); Assert.False(controller.State.HasTransientEdits); Assert.Equal(0, controller.State.HistoryCursor); Assert.Null(controller.State.ColorGradeTool.Draft.ReferenceProfile);
+        await controller.CloseAsync(); Assert.Equal(0, urls.ActiveLeaseCount);
+    }
+
+    private sealed class GatedReleaseRegistry : IWMObjectUrlRegistry
+    {
+        private readonly TrackingOwnerObjectUrlRegistry inner = new();
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int ActiveLeaseCount => inner.ActiveLeaseCount;
+        public ValueTask<WMObjectUrlLease?> PublishAsync(string ownerKey, long ownerVersion, Stream content, string mimeType, CancellationToken cancellationToken = default) => inner.PublishAsync(ownerKey, ownerVersion, content, mimeType, cancellationToken);
+        public async ValueTask ReleaseAsync(WMObjectUrlLease lease) { if (lease.OwnerKey.StartsWith("workspace:color-reference:")) { Entered.TrySetResult(); await Release.Task; } await inner.ReleaseAsync(lease); }
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
+    }
+
+    private sealed class ImmediateReferenceService(string path) : IWMColorReferenceService
+    {
+        public Task<WMColorReferenceImport> ImportAsync(string sessionId, IWMPhotoImportSource source, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new WMColorReferenceImport(source.DisplayName, path, new() { SourceName = source.DisplayName }));
+    }
+    private sealed class GatedReferenceRegistry : IWMObjectUrlRegistry
+    {
+        public TrackingOwnerObjectUrlRegistry Inner { get; } = new(); public bool HoldNext;
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int ActiveLeaseCount => Inner.ActiveLeaseCount;
+        public async ValueTask<WMObjectUrlLease?> PublishAsync(string ownerKey, long ownerVersion, Stream content, string mimeType, CancellationToken cancellationToken = default)
+        {
+            var lease = await Inner.PublishAsync(ownerKey, ownerVersion, content, mimeType, CancellationToken.None);
+            if (ownerKey.StartsWith("workspace:color-reference:") && HoldNext) { HoldNext = false; Entered.TrySetResult(); await Release.Task; }
+            return lease;
+        }
+        public ValueTask ReleaseAsync(WMObjectUrlLease lease) => Inner.ReleaseAsync(lease);
+        public ValueTask DisposeAsync() => Inner.DisposeAsync();
+    }
+    private sealed class GatedPresetLibrary : IWMColorPresetLibrary
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously); public CancellationToken Token;
+        public IReadOnlyList<WMColorRecipe> Load() => [];
+        public async Task SaveAsync(WMColorRecipe recipe, string? referenceImagePath, CancellationToken cancellationToken = default) { Token = cancellationToken; Entered.TrySetResult(); await Release.Task; }
+        public bool Delete(string id) => false;
+        public string? GetReferenceThumbnailPath(WMColorRecipe recipe) => null;
+    }
+
+    private sealed class GatedReferenceService(string path) : IWMColorReferenceService
+    {
+        public List<(CancellationToken Token, TaskCompletionSource Release)> Requests { get; } = [];
+        public async Task<WMColorReferenceImport> ImportAsync(string sessionId, IWMPhotoImportSource source, CancellationToken cancellationToken = default)
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); Requests.Add((cancellationToken, release));
+            await release.Task; // Deliberately ignore cancellation, as some platform decoders do.
+            return new(source.DisplayName, path, new WMColorReferenceProfile { SourceName = source.DisplayName });
+        }
+    }
+
     private static WMWorkspaceController CreateController(RecordingSessionStore store)
     {
         var profiles = new TestExecutionProfileProvider();

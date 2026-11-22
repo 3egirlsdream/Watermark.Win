@@ -1,9 +1,8 @@
-using System.Text.Json;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace.Components;
 
-internal static class WMWorkspacePanelMutations
+public static class WMWorkspacePanelMutations
 {
     public static WMColorRecipe SetColorValue(WMColorRecipe source, string key, float value)
     {
@@ -58,5 +57,5 @@ internal static class WMWorkspacePanelMutations
     }
 
     private static WMColorRecipe Clone(WMColorRecipe value) =>
-        JsonSerializer.Deserialize<WMColorRecipe>(JsonSerializer.Serialize(value))!;
+        WMColorRecipeSnapshot.Copy(value)!;
 }

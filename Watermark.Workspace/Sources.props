@@ -1,5 +1,7 @@
 <Project>
   <ItemGroup>
+    <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMColorCurvePresets.cs" />
+    <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/Components/WMWorkspacePanelMutations.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Components/Dashboard/DashboardChartModels.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMObjectUrlRegistry.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMApplicationServices.cs" />
