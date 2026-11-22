@@ -318,6 +318,13 @@ public sealed class NativeMarketImageCache : IDisposable
         try
         {
             if (loader is not null) bitmap = await loader(url, token);
+            else if(url.StartsWith("data:image/",StringComparison.OrdinalIgnoreCase))
+            {
+                const int limit=16*1024*1024;var separator=url.IndexOf(',');
+                if(separator<0||separator>256||url.Length>(long)limit*4/3+260||!url.AsSpan(0,separator).EndsWith(";base64",StringComparison.OrdinalIgnoreCase))return null;
+                var bytes=Convert.FromBase64String(url[(separator+1)..]);if(bytes.Length>limit)return null;
+                using var stream=new MemoryStream(bytes);token.ThrowIfCancellationRequested();bitmap=Bitmap.DecodeToWidth(stream,360);
+            }
             else
             {
                 if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return null;

@@ -248,7 +248,7 @@ public sealed class WMAccountService : IWMAccountService
             ex?.GetType().FullName, ex is null ? null : $"0x{ex.HResult:X8}", StackTrace: ex?.StackTrace))
         ?? Task.CompletedTask;
 
-    private static string? ValidateEmailAndPassword(string email, string password)
+    public static string? ValidateEmailAndPassword(string email, string password)
     {
         if (!IsEmail(email)) return "邮箱格式不正确。";
         return password.Length < 9 ? "密码至少需要9个字符。" : null;
