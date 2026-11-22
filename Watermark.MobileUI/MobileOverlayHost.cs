@@ -36,9 +36,9 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         session = new MobileDialog<T>(value => Close(entry!, value), canDismiss ?? (() => true), (bottom, style) =>
         {
             if (disposed || entry is null || !entries.Contains(entry)) return false;
-            entry.BottomSheet = bottom; StyleFrame(frame, bottom, style); ResizeFrames(); return true;
+            entry.BottomSheet = bottom; entry.Fullscreen=style?.Fullscreen==true;StyleFrame(frame, bottom, style); ResizeFrames(); return true;
         });
-        entry = new(layer, frame, bottomSheet, session.Dismiss, () => session.Finish(default), focused);
+        entry = new(layer, frame, bottomSheet, session.Dismiss, () => session.Finish(default), focused){Fullscreen=appearance?.Fullscreen==true};
         foreach (var item in entries) item.Layer.IsEnabled = false;
         entries.Add(entry); Children.Add(layer); ResizeFrames(); IsVisible = true; Changed?.Invoke();
         Dispatcher.UIThread.Post(() =>
@@ -65,6 +65,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     private static void StyleFrame(Border frame, bool bottomSheet, MobileOverlayAppearance? appearance)
     {
         frame.Background = appearance?.Background ?? Brushes.White;
+        if(appearance?.Fullscreen==true){frame.CornerRadius=new(0);frame.HorizontalAlignment=HorizontalAlignment.Stretch;frame.VerticalAlignment=VerticalAlignment.Stretch;frame.MaxWidth=double.PositiveInfinity;frame.Margin=new(0);return;}
         frame.CornerRadius = appearance?.Corners ?? (bottomSheet ? new CornerRadius(18, 18, 0, 0) : new CornerRadius(14));
         frame.HorizontalAlignment = bottomSheet ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
         frame.VerticalAlignment = bottomSheet ? VerticalAlignment.Bottom : VerticalAlignment.Center;
@@ -104,8 +105,8 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     {
         foreach (var entry in entries)
         {
-            entry.Frame.MaxHeight = Math.Max(0, Bounds.Height - 24 - (entry.BottomSheet ? 0 : bottomSafeArea));
-            entry.Frame.Padding = new Thickness(0, 0, 0, entry.BottomSheet ? bottomSafeArea : 0);
+            entry.Frame.MaxHeight = Math.Max(0, entry.Fullscreen?Bounds.Height:Bounds.Height - 24 - (entry.BottomSheet ? 0 : bottomSafeArea));
+            entry.Frame.Padding = new Thickness(0, 0, 0, !entry.Fullscreen&&entry.BottomSheet ? bottomSafeArea : 0);
         }
     }
     public void Dispose()
@@ -118,13 +119,14 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         public Grid Layer { get; } = layer;
         public Border Frame { get; } = frame;
         public bool BottomSheet { get; set; } = bottomSheet;
+        public bool Fullscreen {get;set;}
         public Func<bool> Dismiss { get; } = dismiss;
         public Action Abort { get; } = abort;
         public Control? PreviousFocus { get; } = previousFocus;
     }
 }
 
-public sealed record MobileOverlayAppearance(CornerRadius Corners, IBrush Background, double MaximumWidth = 560);
+public sealed record MobileOverlayAppearance(CornerRadius Corners, IBrush Background, double MaximumWidth = 560,bool Fullscreen=false);
 
 public sealed class MobileDialog<T>
 {

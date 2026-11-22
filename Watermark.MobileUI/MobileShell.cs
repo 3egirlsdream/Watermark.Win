@@ -120,7 +120,7 @@ public sealed class MobileShell : UserControl, IDisposable
         if (pages.Count == 0 && Section == MobileSection.Create) return CurrentPage is IMobileNavigationGuard { IsBusy: true };
         _ = BackAsync(); return true;
     }
-    public void ShowToast(string message, bool error = false) { if (!disposed) toast.Show(message, error); }
+    public void ShowToast(string message, bool error = false, string? actionLabel = null, Action? action = null) { if (!disposed) toast.Show(message, error, actionLabel, action); }
 
     public void ApplySafeArea(Thickness padding)
     {

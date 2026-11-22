@@ -84,12 +84,14 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         finally { lifecycle.Release(); }
     }
 
-    public async Task<bool> OpenAsync(string sessionId, CancellationToken token = default)
+    public Task<bool> OpenAsync(string sessionId, CancellationToken token = default) => OpenCoreAsync(sessionId,null,token);
+    public Task<bool> OpenWithTemplateAsync(string sessionId,WMWorkspaceTemplateEdit template,CancellationToken token=default) => OpenCoreAsync(sessionId,template,token);
+    private async Task<bool> OpenCoreAsync(string sessionId,WMWorkspaceTemplateEdit? template,CancellationToken token)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
         await lifecycle.WaitAsync(linked.Token).ConfigureAwait(false);
-        try { return await Controller.OpenAsync(sessionId, linked.Token).ConfigureAwait(false); }
+        try { return template is null?await Controller.OpenAsync(sessionId, linked.Token).ConfigureAwait(false):await Controller.OpenWithTemplateAsync(sessionId,template,linked.Token).ConfigureAwait(false); }
         finally { lifecycle.Release(); }
     }
 

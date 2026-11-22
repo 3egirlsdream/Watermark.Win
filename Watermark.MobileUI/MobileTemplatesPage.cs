@@ -1,0 +1,151 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.Runtime.CompilerServices;
+using Watermark.Avalonia.Controls;
+using Watermark.Editor;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+
+namespace Watermark.MobileUI;
+public enum MobileTemplateTab { Local,Market,Favorites }
+
+/// <summary>The retained mobile templates root. All persistence, market rules and rendering use the existing services.</summary>
+public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IDisposable
+{
+    private readonly WMNativeTemplateLibraryHost library;
+    private readonly IWMTemplateMarketplaceService market;
+    private readonly WMNativeWorkspaceHost workspace;
+    private readonly IWMPosterAssetLibrary assets;
+    private readonly IWMPhotoPicker picker;
+    private readonly MobileShell shell;
+    private readonly Func<string,CancellationToken,Task> openWorkspace;
+    private readonly Func<string,Stream?> openAssetPreview;
+    private readonly IWMHapticFeedback? haptic;
+    private readonly IWMSystemBackDispatcher? back;
+    private readonly WMTemplateMarketFeedStore feeds;
+    private readonly NativeMarketImageCache remoteImages;
+    private readonly NativePreviewBitmapCache localImages=new();
+    private readonly Dictionary<string,NativePreviewBitmapCache.Lease> localLeases=new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource lifetime=new();
+    private readonly HashSet<Task> operations=[];
+    private readonly Grid root=new(){RowDefinitions=new("Auto,Auto,Auto,*"),RowSpacing=0,Background=MobileVisuals.Brush("#F8F9FB")};
+    private readonly Grid heading=new(){ColumnDefinitions=new("Auto,*,38"),ColumnSpacing=10,MinHeight=38};
+    private readonly TextBox search=new(){FontSize=12.48,MinHeight=34,BorderThickness=new(0),Background=Brushes.Transparent,Padding=new(0),VerticalContentAlignment=VerticalAlignment.Center};
+    private readonly Button headerAction,clearSearch,more;
+    private readonly UniformGrid tabs=new(){Columns=3};
+    private readonly StackPanel categories=new(){Orientation=Orientation.Horizontal,Spacing=12};
+    private readonly Dictionary<MobileTemplateTab,Button> tabButtons=[];
+    private readonly Dictionary<WMTemplateMarketCategory,Button> categoryButtons=[];
+    private readonly StackPanel contents=new(){Spacing=14};
+    private readonly WrapPanel cards=new(){Orientation=Orientation.Horizontal};
+    private readonly ScrollViewer scroll;
+    private readonly List<ImageSlot> imageSlots=[];
+    private readonly List<WMZipedTemplate> favorites=[];
+    private readonly HashSet<string> favoriteIds=new(StringComparer.OrdinalIgnoreCase);
+    private sealed class FeaturedSelection{public string? Id;}
+    private readonly ConditionalWeakTable<WMTemplateMarketFeedState,FeaturedSelection> featured=new();
+    private WMTemplateMarketFeedState? active;
+    private CancellationTokenSource? context,debounce;
+    private MobileDialog<bool>? detail;
+    private WMTemplateList? selectedLocal;
+    private WMZipedTemplate? selectedCloud;
+    private Action? closeOwned;
+    private string localSearch="",favoriteSearch="";
+    private string? favoriteError,undoToken;
+    private bool loadingLocal,favoritesLoaded,loadingFavorites,acting,disposed,syncingSearch,resizeQueued,imagesQueued,restoringMarket;
+    private long contextVersion,cardVersion,accountVersion;
+    private Thickness safeArea;
+    private double contentWidth;
+    public MobileTemplateTab Tab{get;private set;}
+    public bool IsBusy=>acting;
+    public Task PendingLoad{get;private set;}=Task.CompletedTask;
+    public Task PendingAction{get;private set;}=Task.CompletedTask;
+    public Task PendingDisposal{get;private set;}=Task.CompletedTask;
+    public event Action? LoginRequested;
+    public event Action<string,bool>? Notice;
+    private bool IsCurrent=>!disposed&&ReferenceEquals(shell.CurrentPage,this);
+    private sealed record ImageSlot(Control Owner,Image Image,string Url,bool Local,string? TemplateId=null){public bool Requested;public long RequestVersion;}
+    public MobileTemplatesPage(WMNativeTemplateLibraryHost library,IWMTemplateMarketplaceService market,WMNativeWorkspaceHost workspace,
+        IWMPosterAssetLibrary assets,IWMPhotoPicker picker,MobileShell shell,Func<string,CancellationToken,Task> openWorkspace,
+        IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null,Func<string,Stream?>? openAssetPreview=null,
+        Func<string,CancellationToken,Task<Bitmap?>>? marketImageLoader=null,WMTemplateMarketFeedStore? feedStore=null)
+    {
+        this.library=library;this.market=market;this.workspace=workspace;this.assets=assets;this.picker=picker;this.shell=shell;this.openWorkspace=openWorkspace;
+        this.haptic=haptic;this.back=back;this.openAssetPreview=openAssetPreview??workspace.Surfaces.OpenRead;feeds=feedStore??new();remoteImages=new(marketImageLoader);
+        TopLevel.SetAutoSafeAreaPadding(this,false);var title=MobileVisuals.Text("模板",23.2,weight:FontWeight.ExtraBold);heading.Children.Add(title);
+        var query=new Grid{ColumnDefinitions=new("27,*,32")};query.Children.Add(MobileVisuals.Icon("magnifying-glass",18,MobileVisuals.Muted));Grid.SetColumn(search,1);query.Children.Add(search);
+        clearSearch=IconButton("清除搜索","x-circle",32);clearSearch.Click+=(_,_)=>search.Text="";Grid.SetColumn(clearSearch,2);query.Children.Add(clearSearch);
+        var searchFrame=new Border{Child=query,Background=Brushes.White,BorderBrush=MobileVisuals.Divider,BorderThickness=new(1),CornerRadius=new(999),Padding=new(11,0,5,0),MinHeight=36};Grid.SetColumn(searchFrame,1);heading.Children.Add(searchFrame);
+        headerAction=IconButton("新建模板","plus",38);headerAction.Classes.Remove("tool");headerAction.Classes.Add("color-action");headerAction.CornerRadius=new(19);headerAction.Click+=(_,_)=>{if(Tab==MobileTemplateTab.Local)PendingAction=CreateTemplateAsync();else PendingLoad=RefreshAsync();};Grid.SetColumn(headerAction,2);heading.Children.Add(headerAction);root.Children.Add(heading);
+        foreach(var (tab,label) in new[]{(MobileTemplateTab.Local,"我的"),(MobileTemplateTab.Market,"市场"),(MobileTemplateTab.Favorites,"收藏")})
+        {var button=TextButton("模板来源 "+label,label);button.MinHeight=32;button.FontSize=11.84;button.CornerRadius=new(7);button.Click+=(_,_)=>PendingLoad=SelectTabAsync(tab);tabs.Children.Add(button);tabButtons[tab]=button;}
+        var tabFrame=new Border{Child=tabs,Background=MobileVisuals.Brush("#F0F2F5"),BorderBrush=MobileVisuals.Divider,BorderThickness=new(1),Padding=new(1),CornerRadius=new(7),Margin=new(0,12,0,0)};Grid.SetRow(tabFrame,1);root.Children.Add(tabFrame);
+        foreach(var (category,label) in new[]{(WMTemplateMarketCategory.Recommended,"推荐"),(WMTemplateMarketCategory.Popular,"热门"),(WMTemplateMarketCategory.Latest,"最新"),(WMTemplateMarketCategory.Collage,"拼图")})
+        {var button=TextButton("市场分类 "+label,label);button.MinHeight=26;button.MinWidth=50;button.Padding=new(13,0);button.CornerRadius=new(13);button.BorderBrush=MobileVisuals.Divider;button.BorderThickness=new(1);button.Click+=(_,_)=>PendingLoad=ActivateMarketAsync(category,feeds.Search);categories.Children.Add(button);categoryButtons[category]=button;}
+        categories.Margin=new(0,12,0,4);Grid.SetRow(categories,2);root.Children.Add(categories);
+        more=TextButton("继续浏览市场模板","继续浏览");more.MinHeight=40;more.Click+=(_,_)=>PendingLoad=LoadMoreAsync();
+        scroll=new ScrollViewer{Content=contents,Margin=new(0,14,0,0),HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden};Grid.SetRow(scroll,3);root.Children.Add(scroll);Content=root;
+        search.TextChanged+=(_,_)=>SearchChanged();AutomationProperties.SetName(search,"搜索模板名称");AutomationProperties.SetAutomationId(scroll,"mobile-template-scroll");
+        scroll.ScrollChanged+=(_,e)=>{if(!restoringMarket&&Tab==MobileTemplateTab.Market&&active is not null)active.ScrollTop=scroll.Offset.Y;QueueVisibleImages();if(!restoringMarket&&e.OffsetDelta.Y>0&&Tab==MobileTemplateTab.Market&&scroll.Extent.Height-scroll.Offset.Y-scroll.Viewport.Height<640)PendingLoad=LoadMoreAsync();};
+        library.Library.Changed+=LibraryChanged;SizeChanged+=(_,_)=>Resize();AttachedToVisualTree+=(_,_)=>{Resize();PendingLoad=ActivateCurrentAsync();};DetachedFromVisualTree+=(_,_)=>Deactivate();
+        RefreshChrome();Resize();
+    }
+    private static Button IconButton(string name,string icon,double size){var button=MobileVisuals.Button(name,MobileVisuals.Icon(icon,20));button.Width=button.MinHeight=button.Height=size;button.HorizontalContentAlignment=HorizontalAlignment.Center;return button;}
+    private static Button TextButton(string name,string text){var button=MobileVisuals.Button(name,MobileVisuals.Text(text,11.84));button.HorizontalContentAlignment=HorizontalAlignment.Center;return button;}
+    private void ShowNotice(string message,bool error=false,string? actionLabel=null,Action? action=null){if(disposed)return;shell.ShowToast(message,error,actionLabel,action);Notice?.Invoke(message,error);}
+    private void Track(Task task){operations.Add(task);_=ObserveAsync(task);}
+    private async Task ObserveAsync(Task task){try{await task;}catch{}finally{operations.Remove(task);}}
+    private Task RunTracked(Func<Task> action){var task=action();Track(task);return task;}
+    private void LibraryChanged()=>Dispatcher.UIThread.Post(()=>{if(!disposed&&Tab==MobileTemplateTab.Local)BuildCards();});
+    private Task ActivateCurrentAsync()=>Tab switch{MobileTemplateTab.Local=>ReloadLocalAsync(),MobileTemplateTab.Market=>ActivateMarketAsync(feeds.SelectedCategory,feeds.Search),_=>LoadFavoritesAsync()};
+    public Task SelectTabAsync(MobileTemplateTab tab)=>RunTracked(async()=>
+    {
+        if(disposed||acting||Tab==tab||!Enum.IsDefined(tab))return;if(Tab==MobileTemplateTab.Market&&active is not null)active.ScrollTop=scroll.Offset.Y;CloseDetails();CancelContext();active=null;Tab=tab;syncingSearch=true;search.Text=tab switch{MobileTemplateTab.Local=>localSearch,MobileTemplateTab.Market=>feeds.Search,_=>favoriteSearch};syncingSearch=false;
+        scroll.Offset=new();haptic?.Perform();RefreshChrome();await ActivateCurrentAsync();
+    });
+    public Task RefreshAsync()=>RunTracked(async()=>{if(disposed||acting)return;if(Tab==MobileTemplateTab.Local)await ReloadLocalAsync(true);else if(Tab==MobileTemplateTab.Market)await ActivateMarketAsync(feeds.SelectedCategory,feeds.Search,true);else await LoadFavoritesAsync(true);});
+    public Task ReloadLocalAsync(bool force=false)=>RunTracked(async()=>
+    {if(disposed)return;loadingLocal=true;BuildCards();try{await library.Library.GetOrRefreshAsync(force,lifetime.Token);}catch(OperationCanceledException){}catch(Exception ex){ShowNotice(ex.Message,true);}finally{loadingLocal=false;if(!disposed)BuildCards();}});
+    private void RefreshChrome()
+    {
+        if(disposed)return;foreach(var (tab,button) in tabButtons){button.IsEnabled=!acting;button.Background=tab==Tab?Brushes.White:Brushes.Transparent;((TextBlock)button.Content!).Foreground=tab==Tab?MobileVisuals.Primary:MobileVisuals.Ink;}
+        categories.IsVisible=Tab==MobileTemplateTab.Market;foreach(var (category,button) in categoryButtons){button.IsEnabled=!acting;button.Background=category==feeds.SelectedCategory?MobileVisuals.Primary:Brushes.White;((TextBlock)button.Content!).Foreground=category==feeds.SelectedCategory?Brushes.White:MobileVisuals.Ink;}
+        headerAction.IsVisible=Tab!=MobileTemplateTab.Favorites;headerAction.IsEnabled=!acting&&(Tab!=MobileTemplateTab.Market||active?.IsLoading!=true);headerAction.Content=MobileVisuals.Icon(Tab==MobileTemplateTab.Local?"plus":"arrows-clockwise",20,Tab==MobileTemplateTab.Local?Brushes.White:MobileVisuals.Primary);headerAction.Background=Tab==MobileTemplateTab.Local?MobileVisuals.Primary:Brushes.White;
+        heading.ColumnDefinitions=new(Tab==MobileTemplateTab.Favorites?"Auto,*":"Auto,*,38");heading.ColumnSpacing=Tab==MobileTemplateTab.Favorites?31:10;
+        AutomationProperties.SetName(headerAction,Tab==MobileTemplateTab.Local?"新建模板":"刷新市场模板");ToolTip.SetTip(headerAction,Tab==MobileTemplateTab.Local?"新建模板":"刷新市场模板");search.IsEnabled=!acting;search.Watermark=Tab==MobileTemplateTab.Market?"搜索模板":"搜索模板名称";AutomationProperties.SetName(search,search.Watermark);clearSearch.IsVisible=!string.IsNullOrEmpty(search.Text);
+    }
+    private void SearchChanged()
+    {
+        if(syncingSearch||disposed)return;RefreshChrome();debounce?.Cancel();debounce?.Dispose();debounce=null;
+        if(Tab==MobileTemplateTab.Local){localSearch=search.Text??"";BuildCards();return;}if(Tab==MobileTemplateTab.Favorites){favoriteSearch=search.Text??"";BuildCards();return;}
+        feeds.Search=search.Text??"";context?.Cancel();active?.InvalidatePendingLoad();var cancellation=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);debounce=cancellation;
+        PendingLoad=RunTracked(async()=>{try{await Task.Delay(250,cancellation.Token);if(!disposed&&!cancellation.IsCancellationRequested&&Tab==MobileTemplateTab.Market)await ActivateMarketAsync(feeds.SelectedCategory,feeds.Search);}catch(OperationCanceledException){}});
+    }
+    private void CancelContext(){contextVersion++;context?.Cancel();context?.Dispose();context=null;debounce?.Cancel();debounce?.Dispose();debounce=null;active?.InvalidatePendingLoad();loadingFavorites=false;}
+    public void ApplySafeArea(Thickness padding){safeArea=padding;Resize();}
+    private void Resize()
+    {
+        if(disposed||resizeQueued)return;resizeQueued=true;
+        try{var wide=Bounds.Width>=720;var inset=wide?Math.Max(28,(Bounds.Width-920)/2):16;root.Margin=new(Math.Max(inset,safeArea.Left),Math.Max(wide?38:14,safeArea.Top),Math.Max(inset,safeArea.Right),wide?80:34);
+            contentWidth=Math.Max(150,Bounds.Width-root.Margin.Left-root.Margin.Right);var columns=Bounds.Width>=1024?4:wide?3:2;var gap=wide?16:8;var cardWidth=Math.Floor((contentWidth-gap*(columns-1))/columns);
+            var index=0;foreach(var child in cards.Children){child.Width=cardWidth;child.Margin=new(0,0,++index%columns==0?0:gap,wide?22:16);if(child is Button{Content:StackPanel body}&&body.Children[0] is Border preview)preview.Height=cardWidth*1.25;}
+            if(contents.Children.FirstOrDefault() is Button{Tag:"featured",Content:StackPanel featuredBody}&&featuredBody.Children[1] is Border hero)hero.Height=Math.Max(70,(contentWidth-18)/(Bounds.Width>=1024?4:wide?3.2:2.17));
+            QueueVisibleImages();ResizeDetails();ResizeOwnedForm();
+        }finally{resizeQueued=false;}
+    }
+    private void Deactivate(){CancelContext();foreach(var slot in imageSlots){slot.Image.Source=null;slot.Requested=false;slot.RequestVersion++;}foreach(var lease in localLeases.Values)lease.Dispose();localLeases.Clear();remoteImages.SetVisibleUrls([]);}
+    public Task<bool> CanLeaveAsync()=>Task.FromResult(!acting);
+    public void RefreshAccount(){accountVersion++;favoritesLoaded=false;favoriteIds.Clear();favorites.Clear();favoriteError=null;if(Tab==MobileTemplateTab.Favorites){CancelContext();PendingLoad=LoadFavoritesAsync(true);}else BuildCards();}
+    public void Dispose()
+    {
+        if(disposed)return;disposed=true;lifetime.Cancel();CancelContext();closeOwned?.Invoke();CloseDetails();library.Library.Changed-=LibraryChanged;contents.Children.Clear();imageSlots.Clear();remoteImages.Dispose();foreach(var lease in localLeases.Values)lease.Dispose();localLeases.Clear();localImages.Dispose();Content=null;
+        PendingDisposal=DrainAsync();async Task DrainAsync(){while(operations.Count>0){try{await Task.WhenAll(operations.ToArray());}catch{}await Task.Yield();}lifetime.Dispose();}
+    }
+}

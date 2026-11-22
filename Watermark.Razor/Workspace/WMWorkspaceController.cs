@@ -182,7 +182,17 @@ public sealed partial class WMWorkspaceController
             await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
         }, cancellationToken);
 
-    public async Task<bool> OpenAsync(string sessionId, CancellationToken cancellationToken = default)
+    public Task<bool> OpenAsync(string sessionId, CancellationToken cancellationToken = default) =>
+        OpenCoreAsync(sessionId, null, cancellationToken);
+
+    /// <summary>Uses the supplied library document in the existing initial-template transaction, before the first preview.</summary>
+    public Task<bool> OpenWithTemplateAsync(string sessionId, WMWorkspaceTemplateEdit template, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        return OpenCoreAsync(sessionId, template, cancellationToken);
+    }
+
+    private async Task<bool> OpenCoreAsync(string sessionId, WMWorkspaceTemplateEdit? initialTemplate, CancellationToken cancellationToken)
     {
         await RecordLogSafeAsync(
             WMDiagnosticLogLevel.Information,
@@ -286,10 +296,14 @@ public sealed partial class WMWorkspaceController
             try
             {
                 var initialTemplateId = opened.TemplateId;
-                var canvas = await Global.GetCanvas(initialTemplateId).WaitAsync(epochToken).ConfigureAwait(false)
-                             ?? throw new InvalidOperationException("会话使用的模板已不存在。");
+                if (initialTemplate is not null && initialTemplate.TemplateId != initialTemplateId)
+                    throw new InvalidOperationException("初始模板与工作台会话不一致。");
+                var canvas = initialTemplate?.CanvasJson is { Length: > 0 } json
+                    ? Global.ReadConfig(json)
+                    : await Global.GetCanvas(initialTemplateId).WaitAsync(epochToken).ConfigureAwait(false);
+                if (canvas is null) throw new InvalidOperationException("会话使用的模板已不存在。");
                 var selection = await templateSnapshots.CreateSelectionAsync(
-                    opened, initialTemplateId, canvas, epochToken).ConfigureAwait(false);
+                    opened, initialTemplateId, canvas, epochToken, initialTemplate?.DefaultPrimaryPath).ConfigureAwait(false);
                 var mediaIds = opened.Media.Select(item => item.Id).ToArray();
                 opened = AppendTransaction(
                     opened with { TemplateId = null },

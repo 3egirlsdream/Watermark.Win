@@ -273,7 +273,7 @@ public sealed class TemplateMarketControls : Grid, IDisposable, IAsyncDisposable
 }
 
 /// <summary>One bounded fetch/decode per URL; all preview owners die with their view.</summary>
-internal sealed class NativeMarketImageCache : IDisposable
+public sealed class NativeMarketImageCache : IDisposable
 {
     private const int MaximumCachedPreviews = 192;
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(25) };
