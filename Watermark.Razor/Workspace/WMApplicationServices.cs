@@ -540,6 +540,7 @@ public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfi
         {
             await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, true))
                 await content.CopyToAsync(output, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             File.Move(temporary, target, true);
             return new WMResourceResult(true, "导入完成。");
         }

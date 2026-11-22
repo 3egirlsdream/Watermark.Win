@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Controls.Documents;
+using Avalonia.VisualTree;
 using Watermark.Razor.Components.Compatibility;
 
 namespace Watermark.Avalonia.Controls;
@@ -22,6 +23,6 @@ public sealed class PhosphorIcon : Control
     public override void Render(DrawingContext context)
     {
         using (context.PushTransform(Matrix.CreateScale(Bounds.Width / 256, Bounds.Height / 256)))
-            context.DrawGeometry(IsEffectivelyEnabled ? TextElement.GetForeground(this) : DisabledForeground, null, geometry);
+            context.DrawGeometry(IsEffectivelyEnabled || this.GetVisualAncestors().OfType<Button>().FirstOrDefault()?.Classes.Contains("color-action") == true ? TextElement.GetForeground(this) : DisabledForeground, null, geometry);
     }
 }

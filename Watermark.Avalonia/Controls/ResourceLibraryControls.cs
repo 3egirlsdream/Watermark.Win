@@ -10,11 +10,10 @@ using Watermark.Razor.Workspace;
 namespace Watermark.Avalonia.Controls;
 
 /// <summary>Native icon/font management; persistence and font preview generation remain shared.</summary>
-public sealed class ResourceLibraryControls : Grid, IDisposable
+public sealed class ResourceLibraryControls : Grid, IDisposable, IAsyncDisposable
 {
-    private readonly IWMResourceLibraryService resources;
+    private readonly NativeResourceLibrarySession session;
     private readonly Func<string, string, Task<bool>> confirm;
-    private readonly CancellationTokenSource lifetime = new();
     private readonly WrapPanel cards = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(17, 13, 17, 21) };
     private readonly TextBlock summary = new() { FontSize = 10, Foreground = Brushes.SlateGray, VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid empty = new() { MinHeight = 360, Margin = new Thickness(24, 20, 24, 28), VerticalAlignment = VerticalAlignment.Top };
@@ -23,13 +22,12 @@ public sealed class ResourceLibraryControls : Grid, IDisposable
     private readonly Button fonts;
     private readonly Button refresh;
     private readonly Dictionary<string, (string Source, Bitmap Bitmap)> bitmaps = new(StringComparer.Ordinal);
-    private IReadOnlyList<WMResourceItem> items = [];
-    private CancellationTokenSource? reload;
-    private long version;
-    private WMResourceKind kind;
-    private bool busy;
-    private bool loading;
+    private IReadOnlyList<WMResourceItem> items => session.Items;
+    private WMResourceKind kind => session.Kind;
+    private bool busy => session.IsBusy;
+    private bool loading => session.IsLoading;
     private bool disposed;
+    public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     private readonly bool selectionMode;
     public event Action<WMResourceItem>? Selected;
     public event Action<string, bool>? Notice;
@@ -37,7 +35,7 @@ public sealed class ResourceLibraryControls : Grid, IDisposable
 
     public ResourceLibraryControls(IWMResourceLibraryService resources, Func<string, string, Task<bool>> confirm, bool selectionMode = false)
     {
-        this.resources = resources; this.confirm = confirm; this.selectionMode = selectionMode;
+        session = new(resources); session.Changed += SessionChanged; session.Notice += Report; session.AssetsChanged += NotifyAssetsChanged; this.confirm = confirm; this.selectionMode = selectionMode;
         Background = Brush("#F7F8FA"); RowDefinitions = new RowDefinitions("Auto,48,*");
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(26, 22, 26, 18), ColumnSpacing = 16 };
         var copy = new StackPanel { Spacing = 5 }; copy.Children.Add(Label("ASSETS", 9, "#8B96A6")); copy.Children.Add(new TextBlock { Text = selectionMode ? "选择图片资源" : "图标与字体", FontSize = 21, FontWeight = FontWeight.SemiBold }); copy.Children.Add(Label(selectionMode ? "选择个人图标，或导入本地 PNG、JPEG 图片。" : "统一管理模板设计器可用的本地图标和字体资源。", 11, "#778397")); heading.Children.Add(copy);
@@ -52,67 +50,24 @@ public sealed class ResourceLibraryControls : Grid, IDisposable
         var body = new Grid(); body.Children.Add(new ScrollViewer { Content = cards }); body.Children.Add(empty); Grid.SetRow(body, 2); Children.Add(body);
         SizeChanged += (_, _) => ResizeCards(); Render();
     }
-    public async Task SelectKindAsync(WMResourceKind selected)
-    {
-        if (busy || disposed) return; if (kind != selected) items = []; kind = selected; await ReloadAsync();
-    }
-    public async Task ReloadAsync()
-    {
-        if (disposed) return;
-        reload?.Cancel(); reload?.Dispose(); reload = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        var token = reload.Token; var loadVersion = ++version; var selected = kind; loading = true; Render();
-        try
-        {
-            var loaded = await resources.ListAsync(selected, token); token.ThrowIfCancellationRequested();
-            if (loadVersion != version || disposed) return;
-            items = loaded; ClearStaleBitmaps();
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { if (!disposed && loadVersion == version) Report(ex.Message, true); }
-        finally { if (!disposed && loadVersion == version) { loading = false; Render(); } }
-    }
+    public Task SelectKindAsync(WMResourceKind selected) => session.SelectKindAsync(selected);
+    public Task ReloadAsync() => session.ReloadAsync();
+    public Task ActivateAsync() => session.ActivateAsync();
+    public void Deactivate() => session.Deactivate();
     public void ResetPreviewCache()
     {
-        if (disposed) return; version++; reload?.Cancel(); cards.Children.Clear(); items = [];
-        foreach (var value in bitmaps.Values) value.Bitmap.Dispose(); bitmaps.Clear();
+        if (disposed) return; cards.Children.Clear();
+        foreach (var value in bitmaps.Values) value.Bitmap.Dispose(); bitmaps.Clear(); session.Reset();
     }
-    private async Task ImportAsync()
+    private Task ImportAsync() => session.ImportAsync((kind, token) => TopLevel.GetTopLevel(this) is { } top ? NativeResourceImport.PickAsync(top, kind, token) : Task.FromResult<NativeResourceImportFile?>(null));
+    private Task DeleteAsync(WMResourceItem item) => session.DeleteAsync(item, (title, message, _) => confirm(title, message));
+    private Task DownloadAsync(WMResourceItem item) => session.DownloadAsync(item);
+    private Task NotifyAssetsChanged() => !disposed && AssetsChanged is { } changed ? changed() : Task.CompletedTask;
+    private void SessionChanged()
     {
-        if (busy || disposed || TopLevel.GetTopLevel(this) is not { } top) return;
-        var selected = kind;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = selected == WMResourceKind.Logo ? "导入图标" : "导入字体", FileTypeFilter = [new FilePickerFileType(selected == WMResourceKind.Logo ? "PNG / JPEG" : "TTF / OTF") { Patterns = selected == WMResourceKind.Logo ? ["*.png", "*.jpg", "*.jpeg"] : ["*.ttf", "*.otf"] }] });
-        if (files.FirstOrDefault() is not { } file || disposed) return;
-        busy = true; Render();
-        try
-        {
-            await using var stream = await file.OpenReadAsync();
-            if (stream.CanSeek && stream.Length > 32 * 1024 * 1024) { Report("资源文件不能超过 32 MB。", true); return; }
-            var result = await resources.ImportAsync(selected, file.Name, stream, lifetime.Token); await CompleteMutationAsync(result);
-        }
-        finally { busy = false; if (!disposed) Render(); }
-    }
-    private async Task DeleteAsync(WMResourceItem item)
-    {
-        if (busy || disposed) return;
-        busy = true; Render();
-        try
-        {
-            if (!await confirm("删除资源", $"确定删除“{item.Name}”吗？使用该资源的旧模板可能无法完整显示。") || disposed) return;
-            await CompleteMutationAsync(await resources.DeleteAsync(item.Kind, item.Id, lifetime.Token));
-        }
-        finally { busy = false; if (!disposed) Render(); }
-    }
-    private async Task DownloadAsync(WMResourceItem item)
-    {
-        if (busy || disposed) return; busy = true; Render();
-        try { await CompleteMutationAsync(await resources.DownloadFontAsync(item.Name, lifetime.Token)); }
-        finally { busy = false; if (!disposed) Render(); }
-    }
-    private async Task CompleteMutationAsync(WMResourceResult result)
-    {
-        Report(result.Message, !result.Succeeded);
-        if (!result.Succeeded || disposed) return;
-        await ReloadAsync(); if (AssetsChanged is not null) await AssetsChanged();
+        if (disposed) return;
+        if (!global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) { global::Avalonia.Threading.Dispatcher.UIThread.Post(SessionChanged); return; }
+        cards.Children.Clear(); ClearStaleBitmaps(); Render();
     }
     private void Render()
     {
@@ -195,7 +150,8 @@ public sealed class ResourceLibraryControls : Grid, IDisposable
     private static IBrush Brush(string color) => new SolidColorBrush(global::Avalonia.Media.Color.Parse(color));
     public void Dispose()
     {
-        if (disposed) return; disposed = true; version++; reload?.Cancel(); reload?.Dispose(); lifetime.Cancel(); lifetime.Dispose();
-        cards.Children.Clear(); foreach (var value in bitmaps.Values) value.Bitmap.Dispose(); bitmaps.Clear();
+        if (disposed) return; disposed = true; session.Changed -= SessionChanged; session.Notice -= Report; session.AssetsChanged -= NotifyAssetsChanged;
+        cards.Children.Clear(); foreach (var value in bitmaps.Values) value.Bitmap.Dispose(); bitmaps.Clear(); PendingDisposal = session.DisposeAsync().AsTask();
     }
+    public async ValueTask DisposeAsync() { Dispose(); await PendingDisposal; }
 }

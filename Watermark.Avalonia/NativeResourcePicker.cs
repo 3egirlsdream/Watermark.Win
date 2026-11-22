@@ -50,7 +50,7 @@ public static class NativeResourcePicker
         dialog.Opened += async (_, _) => { loading = library.ReloadAsync(); await loading; };
         dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) { dialog.Close(null); e.Handled = true; } };
         var selected = await dialog.ShowDialog<string?>(owner);
-        library.Dispose(); await loading;
+        library.Dispose(); await loading; await library.PendingDisposal;
         return selected;
     }
 

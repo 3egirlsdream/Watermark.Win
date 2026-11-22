@@ -275,7 +275,7 @@ public sealed class TemplateMarketControls : Grid, IDisposable, IAsyncDisposable
 /// <summary>One bounded fetch/decode per URL; all preview owners die with their view.</summary>
 public sealed class NativeMarketImageCache : IDisposable
 {
-    private const int MaximumCachedPreviews = 192;
+    private readonly int maximumCachedPreviews, maximumBytes, decodeWidth;
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(25) };
     private readonly SemaphoreSlim slots = new(4);
     private sealed record Entry(Task<Bitmap?> Task, CancellationTokenSource Cancellation) { public long LastAccess { get; set; } }
@@ -284,7 +284,11 @@ public sealed class NativeMarketImageCache : IDisposable
     private long access;
     private readonly Func<string, CancellationToken, Task<Bitmap?>>? loader;
     private bool disposed;
-    public NativeMarketImageCache(Func<string, CancellationToken, Task<Bitmap?>>? loader) => this.loader = loader;
+    public NativeMarketImageCache(Func<string, CancellationToken, Task<Bitmap?>>? loader, int maximumBytes = 16 * 1024 * 1024, int decodeWidth = 360, int maximumCachedPreviews = 192)
+    {
+        if (maximumBytes <= 0 || decodeWidth <= 0 || maximumCachedPreviews <= 0) throw new ArgumentOutOfRangeException(nameof(maximumBytes));
+        this.loader = loader; this.maximumBytes = maximumBytes; this.decodeWidth = decodeWidth; this.maximumCachedPreviews = maximumCachedPreviews;
+    }
     public Task<Bitmap?> GetAsync(string url, CancellationToken token)
     {
         if (disposed) return Task.FromResult<Bitmap?>(null);
@@ -303,7 +307,7 @@ public sealed class NativeMarketImageCache : IDisposable
     private void Trim()
     {
         foreach (var (url, entry) in pending.Where(pair => !visible.Contains(pair.Key) && pair.Value.Task.IsCompleted).OrderBy(pair => pair.Value.LastAccess).ToArray())
-        { if (pending.Count <= Math.Max(MaximumCachedPreviews, visible.Count)) break; Remove(url, entry); }
+        { if (pending.Count <= Math.Max(maximumCachedPreviews, visible.Count)) break; Remove(url, entry); }
     }
     private void Remove(string url, Entry entry)
     {
@@ -320,21 +324,21 @@ public sealed class NativeMarketImageCache : IDisposable
             if (loader is not null) bitmap = await loader(url, token);
             else if(url.StartsWith("data:image/",StringComparison.OrdinalIgnoreCase))
             {
-                const int limit=16*1024*1024;var separator=url.IndexOf(',');
+                var limit=maximumBytes;var separator=url.IndexOf(',');
                 if(separator<0||separator>256||url.Length>(long)limit*4/3+260||!url.AsSpan(0,separator).EndsWith(";base64",StringComparison.OrdinalIgnoreCase))return null;
                 var bytes=Convert.FromBase64String(url[(separator+1)..]);if(bytes.Length>limit)return null;
-                using var stream=new MemoryStream(bytes);token.ThrowIfCancellationRequested();bitmap=Bitmap.DecodeToWidth(stream,360);
+                using var stream=new MemoryStream(bytes);token.ThrowIfCancellationRequested();bitmap=Bitmap.DecodeToWidth(stream,decodeWidth);
             }
             else
             {
                 if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return null;
                 using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token); response.EnsureSuccessStatusCode();
-                const int limit = 16 * 1024 * 1024;
+                var limit = maximumBytes;
                 if (response.Content.Headers.ContentLength > limit) return null;
                 await using var stream = await response.Content.ReadAsStreamAsync(token); using var bytes = new MemoryStream();
                 var buffer = new byte[16384]; int read;
                 while ((read = await stream.ReadAsync(buffer, token)) > 0) { if (bytes.Length + read > limit) return null; bytes.Write(buffer, 0, read); }
-                token.ThrowIfCancellationRequested(); bytes.Position = 0; bitmap = Bitmap.DecodeToWidth(bytes, 360);
+                token.ThrowIfCancellationRequested(); bytes.Position = 0; bitmap = Bitmap.DecodeToWidth(bytes, decodeWidth);
             }
             if (disposed || token.IsCancellationRequested) { bitmap?.Dispose(); return null; }
             return bitmap;

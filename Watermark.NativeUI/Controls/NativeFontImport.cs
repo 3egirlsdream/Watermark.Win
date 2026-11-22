@@ -12,13 +12,7 @@ public static class NativeFontImport
     {
         var name = Path.GetFileName(fileName);
         if (Path.GetExtension(name).ToLowerInvariant() is not ".ttf" and not ".otf") throw new IOException("字体仅支持 TTF 和 OTF。");
-        using var bytes = new MemoryStream();
-        var buffer = new byte[81920]; int length;
-        while ((length = await content.ReadAsync(buffer, token)) > 0)
-        {
-            if (bytes.Length + length > 32 * 1024 * 1024) throw new IOException("资源文件不能超过 32 MB。");
-            await bytes.WriteAsync(buffer.AsMemory(0, length), token);
-        }
+        using var bytes = await NativeResourceImport.ReadAsync(content, token);
         var directory = fontDirectory ?? Global.AppPath.FontFolder;
         var hash = SHA256.HashData(bytes.GetBuffer().AsSpan(0, (int)bytes.Length));
         async Task<bool> SameFile(string candidate)

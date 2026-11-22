@@ -255,7 +255,7 @@ public sealed class PhotoWorkspaceWindow : Window
         libraryNavigation.Children.Add(adminNavigation);
         Grid.SetRow(templatePage, 1); libraryPage.Children.Add(templatePage); Grid.SetRow(marketPage, 1); marketPage.IsVisible = false; libraryPage.Children.Add(marketPage);
         Grid.SetRow(preferencesPage, 1); preferencesPage.IsVisible = false; libraryPage.Children.Add(preferencesPage);
-        Grid.SetRow(resourcesPage, 1); resourcesPage.IsVisible = false; libraryPage.Children.Add(resourcesPage);
+        Grid.SetRow(resourcesPage, 1); resourcesPage.IsVisible = false; resourcesPage.Deactivate(); libraryPage.Children.Add(resourcesPage);
         Grid.SetRow(diagnosticsPage, 1); diagnosticsPage.IsVisible = false; libraryPage.Children.Add(diagnosticsPage);
         Grid.SetRow(adminPage, 1); adminPage.IsVisible = false; libraryPage.Children.Add(adminPage);
         pages.Children.Add(libraryPage); Grid.SetRow(pages, 1); root.Children.Add(pages);
@@ -376,7 +376,7 @@ public sealed class PhotoWorkspaceWindow : Window
                 await adminPage.DisposeAsync();
                 await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose();
                 this.accounts.Changed -= OnAccountChanged; await marketPage.DisposeAsync();
-                preferencesPage.Dispose(); resourcesPage.Dispose();
+                preferencesPage.Dispose(); await resourcesPage.DisposeAsync();
                 await host.DisposeAsync();
                 templateLibrary.Library.Changed -= OnLibraryChanged;
                 await templateLibrary.DisposeAsync();
@@ -461,7 +461,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private void ShowLibrary(bool visible)
     {
         HideAdmin();
-        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
+        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false; resourcesPage.Deactivate();
         showingLibrary = visible; workspacePage.IsVisible = !visible; libraryPage.IsVisible = visible;
         if (visible) { templatePage.IsVisible = true; marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; }
         RefreshLibrary();
@@ -471,7 +471,7 @@ public sealed class PhotoWorkspaceWindow : Window
     {
         HideAdmin();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
-        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true; templatePage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; marketPage.IsVisible = true;
+        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true; templatePage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate(); marketPage.IsVisible = true;
         marketPage.RefreshDownloads();
         if (!marketInitialized) { marketInitialized = true; await marketPage.ActivateAsync(WMTemplateMarketCategory.Recommended, ""); }
     }
@@ -481,7 +481,7 @@ public sealed class PhotoWorkspaceWindow : Window
         HideAdmin();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
-        templatePage.IsVisible = marketPage.IsVisible = resourcesPage.IsVisible = false; preferencesPage.IsVisible = true;
+        templatePage.IsVisible = marketPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate(); preferencesPage.IsVisible = true;
         await preferencesPage.LoadAsync();
     }
     private async Task ShowResourcesAsync()
@@ -490,13 +490,13 @@ public sealed class PhotoWorkspaceWindow : Window
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
         templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = false; resourcesPage.IsVisible = true;
-        await resourcesPage.ReloadAsync();
+        await resourcesPage.ActivateAsync();
     }
     private async Task ShowDiagnosticsAsync()
     {
         HideAdmin();
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
-        templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false;
+        templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate();
         diagnosticsPage.IsVisible = true; await diagnosticsPage.ActivateAsync();
     }
     private void HideAdmin() { adminPage.Deactivate(); adminPage.IsVisible = false; }
@@ -506,7 +506,7 @@ public sealed class PhotoWorkspaceWindow : Window
         if (!adminPage.Session.IsAuthorized) { ShowToast("当前账号没有管理员权限。", true); return; }
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
-        templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false;
+        templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate();
         adminPage.IsVisible = true; await adminPage.ActivateAsync();
     }
     private async Task OpenMembershipAsync()
