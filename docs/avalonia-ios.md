@@ -11,6 +11,14 @@
 - 更新进入原 App Store 地址，独立于 Mac App Store 平台身份，不能调用 Android 更新或安装入口。支付保持原 iOS 的“不支持支付宝启动”结果，没有沿用旧代码中的演示 Apple Pay 商户配置，也没有模拟支付成功。
 - 原生影像 XCFramework 强制链接 ABI 4 的真机 arm64 与模拟器 arm64/x64 切片；许可证随包携带。应用图标从原 `appicon.svg` 通过既有 Resizetizer 9.0.12 的 SVG/Skia 渲染器生成 1024px RGB PNG，不带 Alpha 通道。主题使用编译后的 XAML；保留解释器以支持现有动态元数据路径。
 
+## 原生影像回调
+
+RAW 母版与预览、星点对齐、变形、叠栈、TIFF16 和 OCIO 共用 `WMNativeCallbackScope`。传给 C ABI 的只有 `UserData`、静态 `UnmanagedCallersOnly` Cdecl 函数指针和空的进度指针；每次操作以独立 `GCHandle` 保留取消令牌及托管输出目标，直到同步原生调用及全部回调返回才释放。取消返回原状态码，托管异常不穿过原生栈。已有解码、缩放、重放、编码和缓存入口不变。
+
+选择静态入口依据 [Microsoft 回调限制](https://learn.microsoft.com/en-us/dotnet/api/objcruntime.monopinvokecallbackattribute?view=net-ios-26.5-10.0)、[UnmanagedCallersOnly 约束](https://learn.microsoft.com/en-us/dotnet/api/system.runtime.interopservices.unmanagedcallersonlyattribute?view=net-10.0) 和 [macios 注册器的解释器/JIT 设计](https://github.com/dotnet/macios/blob/main/docs/managed-static-registrar.md)。9 项新增检查覆盖 ABI 布局、独立取消、GC 后状态保留、16 位样本与掩码传递、异常隔离、释放后的调用保护，以及真实原生变形的取消和逐像素结果；.NET 8/10 分别执行，完整门禁现为 2033 项，零跳过。该 Windows 验证仍不能代替下述 iOS AOT/解释器实机验收。
+
+Windows x64 实拍验收重跑 DNG、NEF、CR3、ORF，各只打开/解码原片一次，三种格式共享操作重放产物，重复导出不再解码、缩放、重放或编码；取消无残留且会话可恢复。12 个 JPEG/PNG16/TIFF16 文件与此前通过结果逐个比较 SHA-256，全部字节相同。报告分别为 `artifacts/test-results/native-callback-raw-checks.json` 和 `native-callback-raw-parity.json`；完整五组测试为 `artifacts/test-results/avalonia-ci/dee9982a7868422c9b8bdc614fda7cc9/summary.json`。这些实拍结论仅适用于当前 Windows x64 影像库。
+
 ## Windows 上的检查
 
 ```powershell
@@ -20,7 +28,7 @@
 
 第二条命令使用真实 iOS 工作负载、UIKit/Photos 引用和生产源文件编译三个 RID，并验证原生库哈希、ABI 与依赖。Windows 未连接 Mac 时 SDK 会明确报告禁用链接：结果中的 `nativeLinked`、`runtimeExecuted` 为 `false`，不能视为可安装包或实机验证。
 
-本次本机使用 SDK 10.0.400 / iOS 26.5.10301。三组托管检查结果在 `artifacts/test-results/ios-host/b10675a10f0b49b2a259ca9b11fcbbf0/summary.json`；最终源文件检查以 `artifacts/test-results/ios-host-validation.json` 为准。共享和原生回归新增提供方生命周期、取消、文件所有权、后台输入与 App Store 更新检查，原模板和渲染断言未修改。
+本次本机使用 SDK 10.0.400 / iOS 26.5.10301。静态回调改造后的三组托管检查结果在 `artifacts/test-results/ios-host/b2c3e82633a4476e8e93de733ac083cb/summary.json`；回调回归汇总为 `artifacts/test-results/native-callback-validation.json`。共享和原生回归包含提供方生命周期、取消、文件所有权、后台输入与 App Store 更新检查，原模板和渲染断言未修改。
 
 ## Mac 链接与首屏检查
 
