@@ -186,6 +186,43 @@ jobs:
           --no-restore
           -m:1
 
+      - name: Install the native Android SDK
+        if: matrix.configuration == 'Release'
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.401
+      - name: Use Java 21 for the native host
+        if: matrix.configuration == 'Release'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Use Python for native artifact checks
+        if: matrix.configuration == 'Release'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build the Avalonia Android host and reject incompatible native packaging
+        if: matrix.configuration == 'Release'
+        run: |
+          dotnet new globaljson --sdk-version 10.0.401 --roll-forward latestPatch --force
+          dotnet workload install android --version 10.0.401
+          dotnet build Watermark.Avalonia.Android/Watermark.Avalonia.Android.csproj -c Release -m:1
+          python -m unittest discover -s native/tests -p test_android_page_sizes.py -v
+          python native/scripts/verify-android-page-sizes.py \
+            --apk Watermark.Avalonia.Android/bin/Release/net10.0-android/com.top.thankful.watermark.andorid-Signed.apk \
+            --report artifacts/test-results/android-16kb-apk.json
+      - name: Upload native Android packaging evidence
+        if: always() && matrix.configuration == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-android-16kb
+          path: |
+            artifacts/test-results/android-16kb-apk.json
+            Watermark.Avalonia.Android/bin/Release/net10.0-android/*-Signed.apk
+          if-no-files-found: error
+          retention-days: 14
+
   apple:
     name: ${{ matrix.name }} Debug
     runs-on: macos-15

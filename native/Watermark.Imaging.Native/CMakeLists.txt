@@ -34,6 +34,12 @@ add_library(watermark_imaging ${WMI_LIBRARY_TYPE}
   src/watermark_color_ocio.cpp)
 target_include_directories(watermark_imaging PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_definitions(watermark_imaging PRIVATE WMI_BUILDING_LIBRARY=1)
+if(ANDROID)
+  # NDK r26 is pinned for reproducibility. Its default is 4KB; both flags are
+  # needed for LOAD and RELRO boundaries on 16KB Android devices.
+  target_link_options(watermark_imaging PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
+  add_link_options("-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
+endif()
 
 if(WMI_ENABLE_LIBRAW)
   if(WMI_LIBRAW_ROOT)

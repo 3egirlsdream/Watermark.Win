@@ -15,11 +15,17 @@
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
     <PublishTrimmed>false</PublishTrimmed>
     <RunAOTCompilation>false</RunAOTCompilation>
+    <WarningsAsErrors>$(WarningsAsErrors);XA0141;XA4301</WarningsAsErrors>
     <!-- Keep JNI callbacks registered after incremental builds as well as clean builds. -->
     <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" Version="11.3.23" />
+    <!-- Keep the original 88.1 rendering ABI; replace only its 4KB Android native assets. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Android" Version="2.88.9" ExcludeAssets="all" />
+    <!-- android -> linux RID fallback must not shadow the explicit Bionic native libraries. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" ExcludeAssets="all" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="8.3.1.1" ExcludeAssets="all" />
     <PackageReference Include="Chi.MauiBinding.Android.AliPay" Version="15.8.11" />
     <ProjectReference Include="../Watermark.MobileUI/Watermark.MobileUI.csproj" />
     <!-- One platform implementation serves the old and native hosts. The native branch has no MAUI dependency. -->
@@ -34,10 +40,15 @@
     <AndroidAsset Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" LogicalName="licenses/LibRaw-COPYRIGHT.txt" Link="Assets/licenses/LibRaw-COPYRIGHT.txt" />
     <AndroidAsset Include="../native/third_party/tiff-4.7.2/LICENSE.md" LogicalName="licenses/LibTIFF-4.7.2.txt" Link="Assets/licenses/LibTIFF-4.7.2.txt" />
     <AndroidAsset Include="../native/licenses/OCIO-DEPENDENCIES.txt" LogicalName="licenses/OCIO-DEPENDENCIES.txt" Link="Assets/licenses/OCIO-DEPENDENCIES.txt" />
+    <AndroidAsset Include="../native/licenses/SkiaSharp-2.88.9-LICENSE.txt" LogicalName="licenses/SkiaSharp-2.88.9-LICENSE.txt" Link="Assets/licenses/SkiaSharp-2.88.9-LICENSE.txt" />
+    <AndroidAsset Include="../native/licenses/SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt" LogicalName="licenses/SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt" Link="Assets/licenses/SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt" />
     <AndroidNativeLibrary Include="../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so" Abi="arm64-v8a" />
     <AndroidNativeLibrary Include="../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so" Abi="x86_64" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/arm64-v8a/libSkiaSharp.so" Abi="arm64-v8a" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/x86_64/libSkiaSharp.so" Abi="x86_64" />
   </ItemGroup>
   <Target Name="ValidateNativeMobileImaging" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so') Or !Exists('../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so')" Text="Build both pinned Android imaging libraries before packaging the native mobile host." />
+    <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libSkiaSharp.so') Or !Exists('../native/artifacts/android/x86_64/libSkiaSharp.so')" Text="Rebuild the pinned SkiaSharp 2.88.9 Android libraries with 16KB alignment before packaging." />
   </Target>
 </Project>

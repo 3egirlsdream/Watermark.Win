@@ -1,2 +1,5 @@
 # The slider source contract is also executed on Windows checkouts.
 Watermark.Razor/Components/Mac/MacInspectorSlider.razor.css text eol=lf
+
+# Preserve upstream Skia license/notice bytes, including their original formatting.
+native/licenses/SkiaSharp-2.88.9-*.txt -text whitespace=-blank-at-eol,-blank-at-eof

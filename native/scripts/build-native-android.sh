@@ -81,6 +81,7 @@ build_abi() {
     -Wl,--start-group "$stage/lib/libraw_r.a" "$stage/lib/libtiff.a" \
     "${ocio_libraries[@]}" -Wl,--end-group -llog -ldl -lm \
     -Wl,--no-undefined -Wl,-soname,libWatermark.Imaging.Native.so \
+    -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
     -o "$ROOT/native/artifacts/android/$abi/libWatermark.Imaging.Native.so"
   "$TOOLCHAIN/bin/llvm-strip" --strip-unneeded \
     "$ROOT/native/artifacts/android/$abi/libWatermark.Imaging.Native.so"

@@ -69,6 +69,8 @@ global.json
 /native/third_party/minizip-ng-4.0.10/
 /native/third_party/zlib-1.3.2/
 /native/third_party/sse2neon-227cc413fb2d50b2a10073087be96b59d5364aea/
+/native/third_party/skia-4bed689c9c9eb77a120c6a9d54af6a572c85d1c2/
+/native/**/__pycache__/
 Watermark.Razor.Tests/bin
 Watermark.Razor.Tests/obj
 /Watermark.Andorid/ReleasePackages/
