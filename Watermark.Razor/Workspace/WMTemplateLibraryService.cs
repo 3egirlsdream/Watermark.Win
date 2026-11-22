@@ -44,7 +44,7 @@ public sealed class WMTemplateLibraryEntry
 /// </summary>
 public class WMTemplateLibraryService : IAsyncDisposable
 {
-    private const int PreviewPipelineVersion = 3;
+    private const int PreviewPipelineVersion = 4;
     private const string PreviewMimeType = "image/jpeg";
     private readonly IWMWatermarkHelper helper;
     private readonly IWMObjectUrlRegistry objectUrls;

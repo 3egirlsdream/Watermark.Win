@@ -21,7 +21,7 @@ public sealed record WMFullResolutionRenderRequest(
 
 public sealed class WMFastJpegExportService
 {
-    public const int PipelineVersion = 4;
+    public const int PipelineVersion = 5;
 
     private readonly IWMTemplateRenderer templateRenderer;
     private readonly WMColorGradeOperationProcessor colorProcessor;

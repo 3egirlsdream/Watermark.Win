@@ -217,7 +217,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
         WMImageArtifact artifact,
         IReadOnlyList<WMRenderPlanStep> steps, CancellationToken token)
     {
-        var builder = new StringBuilder("wm-render-graph-v2|")
+        var builder = new StringBuilder("wm-render-graph-v3|")
             .Append(artifact.SourceFingerprint?.StableId ?? artifact.ContentHash ?? artifact.Id)
             .Append('|').Append(WMColorPipelineVersion.Current);
         var colorInput = new StringBuilder(builder.ToString());

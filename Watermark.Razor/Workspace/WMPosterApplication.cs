@@ -185,7 +185,7 @@ public sealed class WMPosterApplicationProcessor(
     IWMExecutionProfileProvider executionProfiles,
     IWMWorkspacePerformanceCounters metrics) : IWMPosterApplicationProcessor
 {
-    private const int PipelineVersion = 1;
+    private const int PipelineVersion = 2;
 
     public async Task<IReadOnlyList<WMDerivedMediaOutput>> ExecuteAsync(
         WMPosterApplicationPlan plan,
