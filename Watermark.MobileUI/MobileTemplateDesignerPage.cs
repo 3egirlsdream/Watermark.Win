@@ -28,6 +28,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     private readonly CancellationTokenSource lifetime = new();
     private readonly WMNativeDesignerSession renderer;
     private readonly NativeTemplateInstancePresenter? instancePreview;
+    private readonly WMNativeTemplateDraftSession? draftSession;
     private long LatestPreviewVersion => instancePreview?.LatestVersion ?? renderer.LatestVersion;
     private readonly NativeImageDimensions imageDimensions = new();
     private readonly Grid root = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Background = MobileVisuals.Brush("#EEF1F5") };
@@ -79,14 +80,18 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         Func<string, Stream?> openAssetPreview, MobileShell shell, IWMHapticFeedback? haptic = null,
         IWMSystemBackDispatcher? systemBack = null, Func<WMCanvas, CancellationToken, Task>? applyInstance = null,
         Func<CancellationToken, Task<string>>? fontForNewText = null,
-        Func<InspectorResourceKind, CancellationToken, Task<string?>>? resourcePicker = null, NativeTemplateInstancePresenter? instancePreview = null)
+        Func<InspectorResourceKind, CancellationToken, Task<string?>>? resourcePicker = null, NativeTemplateInstancePresenter? instancePreview = null,
+        WMNativeTemplateDraftSession? draftSession = null)
     {
         this.library = library; this.assets = assets; this.openAssetPreview = openAssetPreview; this.shell = shell;
         this.haptic = haptic; back = systemBack; this.instancePreview = instancePreview;
         applyInstance ??= instancePreview is null ? null : instancePreview.CommitAsync; this.applyInstance = applyInstance;
+        if (draftSession is not null && applyInstance is not null) throw new ArgumentException("模板草稿与当前图片实例不能共用设计器会话。", nameof(draftSession));
+        this.draftSession = draftSession;
         this.fontForNewText = fontForNewText ?? EnsureDefaultFontAsync; this.resourcePicker = resourcePicker ?? PickResourceAsync;
         TopLevel.SetAutoSafeAreaPadding(this, false);
-        Editor = WMTemplateEditorState.Create(document); savedPrimaryPath = Editor.Draft.Path; Canvas.Editor = Editor;
+        Editor = draftSession?.Editor ?? WMTemplateEditorState.Create(document); savedPrimaryPath = draftSession?.Document.Path ?? Editor.Draft.Path; Canvas.Editor = Editor;
+        observedSelection = Editor.SelectedControlId;
         renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         var commands = new Grid { ColumnDefinitions = new ColumnDefinitions("36,*,36,36,36,64"), Height = 51, Margin = new Thickness(3, 0) };
         exit = Command("返回上一页", "caret-left", 36); commands.Children.Add(exit); Grid.SetColumn(name, 1); commands.Children.Add(name); name.Margin = new Thickness(2, 0); name.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -114,6 +119,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         AssetCropTools.LayoutChanged += Resize; AssetCrop.ApplyRequested += () => _ = ConfirmAssetAsync(); AssetCrop.CancelRequested += BackToAssets;
         exit.Click += async (_, _) => await shell.BackAsync(); undo.Click += (_, _) => Undo(); redo.Click += (_, _) => Redo(); save.Click += (_, _) => PendingSave = SaveAsync();
         Editor.Changed += EditorChanged; Editor.DetailedChanged += DetailedChanged;
+        if (draftSession is not null) draftSession.Failed += DraftFailed;
         SizeChanged += (_, _) => Resize(); backRegistration = back?.Register(TryHandleBack);
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { e.Handled = TryHandleBack(); if (!e.Handled) { _ = shell.BackAsync(); e.Handled = true; } } };
         BuildRail(); Refresh(); QueueRender(WMTemplateChangeSet.Initial());
@@ -121,6 +127,8 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     private static Button Command(string label, string icon, double width)
     { var button = MobileVisuals.Button(label, MobileVisuals.Icon(icon, 20)); button.Width = width; button.Height = button.MinHeight = 44; button.HorizontalContentAlignment = HorizontalAlignment.Center; button.CornerRadius = new CornerRadius(11); return button; }
     private void ShowNotice(string message, bool error = false) { if (disposed) return; shell.ShowToast(message, error); Notice?.Invoke(message, error); }
+    private void DraftFailed(string message) => ShowNotice(message, true);
+    public Task FlushDraftAsync(CancellationToken token = default) => draftSession?.FlushAsync(token) ?? Task.CompletedTask;
     private WMDesignSceneFrame? CurrentFrame() => !disposed && PendingRender.IsCompleted && presentedVersion == LatestPreviewVersion ? Canvas.CurrentFrame : null;
     private void DetailedChanged(WMTemplateChangeSet change) { if (!disposed && !change.IsSelectionOnly && change.Phase != WMTemplateChangePhase.Begin) QueueRender(change); }
     private void QueueRender(WMTemplateChangeSet change)
@@ -254,9 +262,13 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         {
             await WaitForRenderAsync(); token.ThrowIfCancellationRequested();
             if (applyInstance is not null) await applyInstance(WMTemplateEditorState.Create(Editor.Draft).Draft, token);
-            else { await library.Store.SaveAsync(Editor.Draft, library.TemplatesRoot); library.Library.Invalidate(Editor.Draft.ID); await library.Library.RefreshChangedAsync(token); }
+            else
+            {
+                async Task SaveTemplate() { await library.Store.SaveAsync(Editor.Draft, library.TemplatesRoot); library.Library.Invalidate(Editor.Draft.ID); await library.Library.RefreshChangedAsync(token); }
+                if (draftSession is not null) await draftSession.SaveAsync(SaveTemplate, token); else await SaveTemplate();
+            }
             token.ThrowIfCancellationRequested(); if (disposed) return false;
-            Editor.MarkSaved(); savedPrimaryPath = Editor.Draft.Path; Saved?.Invoke(Editor.Draft.ID); ShowNotice(applyInstance is null ? "模板已保存" : "当前图片模板已应用"); return true;
+            if (draftSession is null) Editor.MarkSaved(); savedPrimaryPath = Editor.Draft.Path; Saved?.Invoke(Editor.Draft.ID); ShowNotice(applyInstance is null ? "模板已保存" : "当前图片模板已应用"); return true;
         }
         catch (OperationCanceledException) { return false; }
         catch (Exception ex) { ShowNotice(ex.Message, true); return false; }
@@ -297,7 +309,9 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         var dialog = shell.Dialogs.Show<string>(body);
         foreach (var (choice, label) in new[] { ("save", "保存并退出"), ("discard", "放弃更改"), ("continue", "继续编辑") })
         { var button = MobileVisuals.Button(label, MobileVisuals.Text(label, 13, choice == "save" ? Brushes.White : MobileVisuals.Ink)); button.HorizontalContentAlignment = HorizontalAlignment.Center; button.CornerRadius = new CornerRadius(9); button.Background = choice == "save" ? MobileVisuals.Primary : MobileVisuals.Brush("#EEF1F5"); button.Click += (_, _) => dialog.Close(choice); body.Children.Add(button); }
-        var result = await dialog.Result; if (disposed) return true; return result == "discard" || result == "save" && await SaveAsync();
+        var result = await dialog.Result; if (disposed) return true;
+        if (result == "discard") { if (draftSession is not null) await draftSession.DiscardAsync(lifetime.Token); return true; }
+        return result == "save" && await SaveAsync();
     }
     public void ClosePanel() { CloseInputs(); CancelAsset(); CloseText(); DetachPanel(); presentation.ClosePanel(); Refresh(); }
     private void Refresh()
@@ -460,7 +474,20 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     {
         if (disposed) return; disposed = true; lifetime.Cancel(); operation?.Cancel(); backRegistration?.Dispose();
         Editor.Changed -= EditorChanged; Editor.DetailedChanged -= DetailedChanged; DetachPanel(); CancelAsset(); CloseText(); canvasSettings.Dispose(); inspector.Dispose(); layers.Dispose(); Canvas.Dispose(); AssetCrop.Dispose(); AssetCropTools.Dispose();
+        if (draftSession is not null) draftSession.Failed -= DraftFailed;
         PendingDisposal = DisposeAsync();
-        async Task DisposeAsync() { await Task.WhenAll(requests.ToArray()); await renderer.DisposeAsync(); if (instancePreview is not null) await instancePreview.DisposeAsync(); lifetime.Dispose(); }
+        async Task DisposeAsync()
+        {
+            try { await Task.WhenAll(requests.ToArray()); }
+            finally
+            {
+                try { await renderer.DisposeAsync(); }
+                finally
+                {
+                    try { if (instancePreview is not null) await instancePreview.DisposeAsync(); }
+                    finally { try { if (draftSession is not null) await draftSession.DisposeAsync(); } finally { lifetime.Dispose(); } }
+                }
+            }
+        }
     }
 }

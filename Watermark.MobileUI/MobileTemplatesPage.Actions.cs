@@ -110,14 +110,42 @@ public sealed partial class MobileTemplatesPage
     public Task EditLocalAsync(string id)=>RunTracked(async()=>
     {
         if(!IsCurrent||acting)return;CloseDetails();acting=true;UpdateBusy();
+        MobileTemplateDesignerPage? editor=null;WMWorkspaceState? opened=null;var transferred=false;
         try
         {
             var document=await WMTemplateDocument.LoadAsync(library.ConfigPath(id),lifetime.Token);
-            if(!IsCurrent)return;var editor=new MobileTemplateDesignerPage(document,library,assets,openAssetPreview,shell,haptic,back);
-            shell.Push(editor,handlesBottomSafeArea:true);
+            if(!IsCurrent)return;
+            var existing=await workspace.Sessions.FindTemplateDesignAsync(id,lifetime.Token);
+            if(!IsCurrent)return;
+            if(existing is not null)
+            {
+                if(!await workspace.OpenAsync(existing.Id,lifetime.Token))throw new IOException(workspace.Controller.State.ErrorMessage??"无法打开模板设计会话。");
+                opened=workspace.Controller.State;
+                if(!IsCurrent)return;
+                editor=await MobileTemplateWorkspaceLauncher.CreateAsync(workspace,library,assets,openAssetPreview,shell,haptic,back,lifetime.Token);
+            }
+            else
+            {
+                var draft=WMNativeTemplateDraftSession.Create(workspace,document);
+                try{editor=new(document,library,assets,openAssetPreview,shell,haptic,back,draftSession:draft);}
+                catch{await draft.DisposeAsync();throw;}
+            }
+            if(!IsCurrent||editor is null)return;
+            transferred=shell.Push(editor,handlesBottomSafeArea:true);
         }
         catch(OperationCanceledException){}catch(Exception ex){ShowNotice(ex.Message,true);}
-        finally{acting=false;UpdateBusy();}
+        finally
+        {
+            try
+            {
+                if(!transferred)
+                {
+                    if(editor is not null){editor.Dispose();await editor.PendingDisposal;}
+                    else if(opened is not null)await workspace.Controller.CloseIfCurrentAsync(opened.SessionId!,opened.SessionGeneration);
+                }
+            }
+            finally{acting=false;UpdateBusy();}
+        }
     });
 
     public Task UseLocalAsync(string id)=>RunTracked(async()=>

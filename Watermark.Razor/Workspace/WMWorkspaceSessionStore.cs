@@ -461,6 +461,18 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         finally { sessionLock.Release(); }
     }
 
+    public async Task<WMWorkspaceSession?> FindTemplateDesignAsync(string templateId, CancellationToken token = default)
+    {
+        await CleanupExpiredAsync(token).ConfigureAwait(false);
+        foreach (var directory in new DirectoryInfo(root).EnumerateDirectories().Where(item => IsSessionId(item.Name)).OrderByDescending(item => item.LastWriteTimeUtc))
+        {
+            token.ThrowIfCancellationRequested();
+            var opened = await OpenAsync(directory.Name, token).ConfigureAwait(false);
+            if (opened.IsOpened && opened.Session is { Mode: WMWorkspaceMode.TemplateDesign } candidate && candidate.TemplateId == templateId) return candidate;
+        }
+        return null;
+    }
+
     public async Task<IReadOnlyList<WMWorkspaceSession>> ListRecentAsync(
         int take = 5,
         CancellationToken token = default)

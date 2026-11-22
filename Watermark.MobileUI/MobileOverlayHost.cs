@@ -83,8 +83,9 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         top.Dismiss(); return true; // A busy dialog consumes back while it protects its operation.
     }
 
-    public async Task<bool> ConfirmAsync(string title, string message, string confirmText = "确定")
+    public async Task<bool> ConfirmAsync(string title, string message, string confirmText = "确定", CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var panel = new StackPanel { Margin = new Thickness(22), Spacing = 18 };
         panel.Children.Add(MobileVisuals.Text(title, 18, weight: FontWeight.SemiBold));
         panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 14, Foreground = MobileVisuals.Muted });
@@ -96,8 +97,9 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         no.CornerRadius = yes.CornerRadius = new CornerRadius(10);
         actions.Children.Add(no); Grid.SetColumn(yes, 1); actions.Children.Add(yes); panel.Children.Add(actions);
         var session = Show<bool>(panel);
+        using var cancellation = cancellationToken.Register(() => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => session.Close(false)));
         no.Click += (_, _) => session.Close(false); yes.Click += (_, _) => session.Close(true);
-        return await session.Result;
+        var result = await session.Result; cancellationToken.ThrowIfCancellationRequested(); return result;
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e) { base.OnSizeChanged(e); ResizeFrames(); }

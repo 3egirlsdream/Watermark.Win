@@ -132,15 +132,16 @@ public sealed class MobileApplicationView : UserControl, IMobileAsyncPage, IAsyn
                     return;
                 }
                 linked.Token.ThrowIfCancellationRequested();
-                if (!disposed) await PushWorkspaceAsync();
+                if (!disposed) await PushWorkspaceAsync(linked.Token);
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
             catch (Exception ex) { Notice(ex.Message, true); }
             finally { opening = false; }
         });
     }
-    private async Task PushWorkspaceAsync()
+    private async Task PushWorkspaceAsync(CancellationToken token = default)
     {
+        if (services.Workspace.Controller.State.Mode == WMWorkspaceMode.TemplateDesign) { await PushTemplateWorkspaceAsync(token); return; }
         var host = services.Workspace; var thumbnails = new MobileWorkspaceThumbnailCache(host);
         MobileWorkspaceDock? dock = null; MobileWorkspacePage? page = null;
         try
@@ -164,6 +165,25 @@ public sealed class MobileApplicationView : UserControl, IMobileAsyncPage, IAsyn
                 else { dock?.Dispose(); if (dock is not null) await dock.PendingDisposal; thumbnails.Dispose(); }
             }
             finally { await host.Controller.CloseAsync(); }
+            throw;
+        }
+    }
+    private async Task PushTemplateWorkspaceAsync(CancellationToken token)
+    {
+        var host = services.Workspace; var state = host.Controller.State; MobileTemplateDesignerPage? page = null;
+        try
+        {
+            page = await MobileTemplateWorkspaceLauncher.CreateAsync(host, services.Templates, services.Assets, OpenPreview, Shell!, services.Haptic, services.Back, token);
+            if (disposed || page is null || !Shell!.Push(page, handlesBottomSafeArea: true))
+            {
+                if (page is not null) { page.Dispose(); await page.PendingDisposal; }
+                else await host.Controller.CloseIfCurrentAsync(state.SessionId!, state.SessionGeneration);
+            }
+        }
+        catch
+        {
+            try { if (page is not null) { page.Dispose(); await page.PendingDisposal; } }
+            finally { await host.Controller.CloseIfCurrentAsync(state.SessionId!, state.SessionGeneration); }
             throw;
         }
     }

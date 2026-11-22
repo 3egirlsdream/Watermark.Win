@@ -313,9 +313,10 @@ public sealed class TemplateCanvas : Control, IDisposable
     {
         var matrix = World(bounds) * view;
         if (!matrix.TryInvert(out var inverse)) return false;
-        if (!touch) return new Rect(0, 0, Math.Max(6, bounds.Width), Math.Max(6, bounds.Height)).Contains(point.Transform(inverse));
-        var width = Math.Max(bounds.Width, 44 / Math.Max(.001, new Vector(matrix.M11, matrix.M12).Length));
-        var height = Math.Max(bounds.Height, 44 / Math.Max(.001, new Vector(matrix.M21, matrix.M22).Length));
+        var minimum = touch ? 44 : LiveControl(bounds.ControlId) is WMLine ? 20 : 0;
+        if (minimum == 0) return new Rect(0, 0, Math.Max(6, bounds.Width), Math.Max(6, bounds.Height)).Contains(point.Transform(inverse));
+        var width = Math.Max(bounds.Width, minimum / Math.Max(.001, new Vector(matrix.M11, matrix.M12).Length));
+        var height = Math.Max(bounds.Height, minimum / Math.Max(.001, new Vector(matrix.M21, matrix.M22).Length));
         return new Rect((bounds.Width - width) / 2, (bounds.Height - height) / 2, width, height).Contains(point.Transform(inverse));
     }
 

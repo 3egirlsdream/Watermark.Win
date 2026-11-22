@@ -135,6 +135,8 @@ public sealed partial class WMWorkspaceController
         get { lock (gate) return state; }
     }
 
+    public long SessionGeneration { get { lock (gate) return epoch; } }
+
     public WMColorEngineCapability ColorEngineCapability =>
         colorEngine?.Capability
         ?? new WMColorEngineCapability(
@@ -146,6 +148,11 @@ public sealed partial class WMWorkspaceController
     public bool IsSessionOpen(string sessionId)
     {
         lock (gate) return !closed && session is not null && session.Id == sessionId;
+    }
+
+    public bool IsSessionOpen(string sessionId, long generation)
+    {
+        lock (gate) return !closed && session?.Id == sessionId && epoch == generation;
     }
 
     public string? GetMediaPreviewUrl(string mediaId)
@@ -169,12 +176,7 @@ public sealed partial class WMWorkspaceController
         {
             if (context.Session.Mode != WMWorkspaceMode.TemplateDesign)
                 throw new InvalidOperationException("当前会话不是模板设计模式。");
-            var updated = NextRevision(context.Session with
-            {
-                TemplateDraft = draft with { UpdatedAtUtc = DateTime.UtcNow }
-            });
-            CommitPassiveSession(context.Epoch, updated, value => value);
-            await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
+            await ReplaceTemplateDraftAsync(context, draft).ConfigureAwait(false);
         }, cancellationToken);
     }
 
@@ -182,13 +184,39 @@ public sealed partial class WMWorkspaceController
         RunDurableCommandAsync(async context =>
         {
             if (context.Session.TemplateDraft is null) return;
-            var updated = NextRevision(context.Session with { TemplateDraft = null });
-            CommitPassiveSession(context.Epoch, updated, value => value);
-            await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
+            await ReplaceTemplateDraftAsync(context, null).ConfigureAwait(false);
         }, cancellationToken);
+
+    /// <summary>A retired designer must never overwrite or clear the next designer's draft.</summary>
+    public async Task<bool> TrySetTemplateDraftAsync(string sessionId, long generation,
+        WMWorkspaceTemplateDraft? draft, CancellationToken cancellationToken = default)
+    {
+        var applied = false;
+        if (!IsSessionOpen(sessionId, generation)) return false;
+        try { await RunDurableCommandAsync(async context =>
+        {
+            if (context.Epoch != generation || context.Session.Id != sessionId || context.Session.Mode != WMWorkspaceMode.TemplateDesign) return;
+            if (draft is not null && draft.TemplateId != context.Session.TemplateId)
+                throw new InvalidDataException("模板草稿与当前会话不一致。");
+            if (draft is not null || context.Session.TemplateDraft is not null) await ReplaceTemplateDraftAsync(context, draft).ConfigureAwait(false);
+            applied = true;
+        }, cancellationToken).ConfigureAwait(false); }
+        catch (InvalidOperationException) when (!IsSessionOpen(sessionId, generation)) { return false; }
+        return applied;
+    }
+
+    private async Task ReplaceTemplateDraftAsync(CommandContext context, WMWorkspaceTemplateDraft? draft)
+    {
+        var updated = NextRevision(context.Session with { TemplateDraft = draft is null ? null : draft with { UpdatedAtUtc = DateTime.UtcNow } });
+        CommitPassiveSession(context.Epoch, updated, value => value);
+        await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
+    }
 
     public Task<bool> OpenAsync(string sessionId, CancellationToken cancellationToken = default) =>
         OpenCoreAsync(sessionId, null, cancellationToken);
+
+    public Task<bool> OpenIfCurrentAsync(string sessionId, long generation, CancellationToken cancellationToken = default) =>
+        OpenCoreAsync(sessionId, null, cancellationToken, generation);
 
     /// <summary>Uses the supplied library document in the existing initial-template transaction, before the first preview.</summary>
     public Task<bool> OpenWithTemplateAsync(string sessionId, WMWorkspaceTemplateEdit template, CancellationToken cancellationToken = default)
@@ -197,7 +225,7 @@ public sealed partial class WMWorkspaceController
         return OpenCoreAsync(sessionId, template, cancellationToken);
     }
 
-    private async Task<bool> OpenCoreAsync(string sessionId, WMWorkspaceTemplateEdit? initialTemplate, CancellationToken cancellationToken)
+    private async Task<bool> OpenCoreAsync(string sessionId, WMWorkspaceTemplateEdit? initialTemplate, CancellationToken cancellationToken, long? expectedGeneration = null)
     {
         await RecordLogSafeAsync(
             WMDiagnosticLogLevel.Information,
@@ -209,6 +237,7 @@ public sealed partial class WMWorkspaceController
         await lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (expectedGeneration.HasValue) { lock (gate) { if (epoch != expectedGeneration.Value) return false; } }
             await CloseEpochAsync().ConfigureAwait(false);
             lock (gate)
             {
@@ -1898,6 +1927,9 @@ public sealed partial class WMWorkspaceController
                 historyCount)
         });
 
+    public bool TryUpdateTemplateDesignState(long generation, WMTemplateDesignToolState design) =>
+        TryUpdate(generation, null, value => value.Mode == WMWorkspaceMode.TemplateDesign ? value with { TemplateDesign = design } : value);
+
     public Task UpdateMultiFrameDraftAsync(
         WMMultiFrameDraft draft,
         CancellationToken cancellationToken = default)
@@ -3059,6 +3091,13 @@ public sealed partial class WMWorkspaceController
     {
         await lifecycleLock.WaitAsync().ConfigureAwait(false);
         try { await CloseEpochAsync().ConfigureAwait(false); }
+        finally { lifecycleLock.Release(); }
+    }
+
+    public async Task CloseIfCurrentAsync(string sessionId, long generation)
+    {
+        await lifecycleLock.WaitAsync().ConfigureAwait(false);
+        try { if (IsSessionOpen(sessionId, generation)) await CloseEpochAsync().ConfigureAwait(false); }
         finally { lifecycleLock.Release(); }
     }
 

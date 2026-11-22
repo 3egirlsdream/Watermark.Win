@@ -217,6 +217,45 @@ public sealed class TemplateCanvasTouchTests : IDisposable
         Assert.False(fixture.Editor.IsTransactionActive); Assert.Equal(1, fixture.Editor.HistoryCount);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, .5, -9)]
+    [InlineData(false, .5, 9)]
+    [InlineData(false, 2, -9)]
+    [InlineData(false, 2, 9)]
+    [InlineData(true, .5, -9)]
+    [InlineData(true, .5, 9)]
+    [InlineData(true, 2, -9)]
+    [InlineData(true, 2, 9)]
+    public async Task ThinLine_MouseDragHasACenteredTwentyPixelTargetAtAnyZoomWithoutChangingItsRaster(bool vertical, double zoom, double offset)
+    {
+        await using var fixture = await CreateAsync("line"); var editor = fixture.Editor; var canvas = fixture.Canvas;
+        editor.Mutate("细线", () =>
+        {
+            var line = (WMLine)editor.Draft.Children[0]; line.Thickness = 1;
+            if (vertical) { line.Orientation = Watermark.Shared.Enums.Orientation.Vertical; line.Style.Height = line.Style.Width; line.Style.Width = WMStyleLength.Auto(); }
+        });
+        using var initial = await fixture.Renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()); canvas.Present(initial!); canvas.SetZoom(zoom);
+        var original = Global.CanvasSerialize(editor.Draft); var pixels = Pixels(initial!.Surface); var metrics = fixture.Renderer.Metrics;
+        var start = Center(fixture) + (vertical ? new Vector(offset, 0) : new Vector(0, offset)); var end = start + new Vector(18, 22);
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        Mouse(fixture, pointer, start, InputElement.PointerPressedEvent); Assert.Equal("NODE", editor.SelectedControlId); Assert.True(editor.IsTransactionActive);
+        Mouse(fixture, pointer, end, InputElement.PointerMovedEvent); Mouse(fixture, pointer, end, InputElement.PointerReleasedEvent);
+        Assert.False(editor.IsTransactionActive); Assert.Equal(1, ((WMLine)editor.Draft.Children[0]).Thickness); Assert.Equal(metrics, fixture.Renderer.Metrics);
+        Assert.True(editor.Undo()); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        using var restored = await fixture.Renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()); Assert.Equal(pixels, Pixels(restored!.Surface));
+    }
+
+    private static void Mouse(Fixture fixture, IPointer pointer, Point point, global::Avalonia.Interactivity.RoutedEvent routedEvent)
+    {
+        var released = routedEvent == InputElement.PointerReleasedEvent;
+        var properties = new PointerPointProperties(released ? RawInputModifiers.None : RawInputModifiers.LeftMouseButton,
+            released ? PointerUpdateKind.LeftButtonReleased : routedEvent == InputElement.PointerPressedEvent ? PointerUpdateKind.LeftButtonPressed : PointerUpdateKind.Other);
+        fixture.Canvas.RaiseEvent(routedEvent == InputElement.PointerPressedEvent
+            ? new PointerPressedEventArgs(fixture.Canvas, pointer, fixture.Window, point, 0, properties, KeyModifiers.None)
+            : released ? new PointerReleasedEventArgs(fixture.Canvas, pointer, fixture.Window, point, 1, properties, KeyModifiers.None, MouseButton.Left)
+                : new PointerEventArgs(routedEvent, fixture.Canvas, pointer, fixture.Window, point, 1, properties, KeyModifiers.None));
+    }
+
     private async Task<Fixture> CreateAsync(string kind)
     {
         Directory.CreateDirectory(root); var path = Path.Combine(root, "logo.png");
