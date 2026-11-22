@@ -241,6 +241,47 @@ public sealed class MobileTemplateTests : IDisposable
         AssertStages(completed, host.Metrics.Snapshot(), 0);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FullInstanceEditor_NavigatesFromTheRealDock_AndReturnsWithoutDuplicateRenderingOrBitmapDecode(bool complete)
+    {
+        await using var library=await LibraryAsync(); await using var host=await HostAsync(); using var shell=new MobileShell(_=>new Border()); using var cache=new MobileWorkspaceThumbnailCache(host);
+        using var dock=Dock(host,library,cache,new Assets()); using var workspace=new MobileWorkspacePage(host,shell,dock,thumbnailCache:cache); shell.Push(workspace,handlesBottomSafeArea:true); var window=Show(shell,393,870);
+        MobileTemplateDesignerPage? designer=null;
+        try
+        {
+            var category=Assert.IsType<MobileTemplateCategory>(dock.CurrentCategory); var id=library.Library.Templates[0].ID;
+            Assert.True(await category.SelectTemplateAsync(id));
+            var painted=DateTime.UtcNow.AddSeconds(10); while(workspace.Preview.DisplayedUrl!=host.Controller.State.PreviewUrl && DateTime.UtcNow<painted)await Task.Delay(10); window.UpdateLayout();
+            Assert.Equal(host.Controller.State.PreviewUrl,workspace.Preview.DisplayedUrl);
+            var config=File.ReadAllBytes(library.ConfigPath(id)); var state=host.Controller.State; var metrics=host.Metrics.Snapshot(); var decoded=workspace.Preview.DecodeCount;
+            Click(category,"完整编辑当前图片模板");
+            var deadline=DateTime.UtcNow.AddSeconds(10); while(shell.CurrentPage is not MobileTemplateDesignerPage && DateTime.UtcNow<deadline)await Task.Delay(10);
+            designer=Assert.IsType<MobileTemplateDesignerPage>(shell.CurrentPage); await designer.WaitForRenderAsync(); window.UpdateLayout();
+            Assert.Equal(2,shell.NavigationDepth); Assert.False(workspace.TryHandleBack()); Assert.Empty(window.OwnedWindows);
+            Assert.Equal(decoded,workspace.Preview.DecodeCount); AssertStages(metrics,host.Metrics.Snapshot(),0); Assert.Same(state,host.Controller.State);
+            designer.Editor.Mutate("实例留白",()=>designer.Editor.Draft.BorderThickness.Bottom=13); await designer.WaitForRenderAsync();
+            Assert.Same(state,host.Controller.State); AssertStages(metrics,host.Metrics.Snapshot(),1); var settled=host.Metrics.Snapshot(); var settledDecode=workspace.Preview.DecodeCount;
+            if(complete)Assert.True(await designer.SaveAsync());
+            else { var leaving=shell.BackAsync(); Click(shell.Dialogs,"放弃更改"); Assert.True(await leaving); }
+            await designer.PendingDisposal; await Task.Delay(20); window.UpdateLayout();
+            Assert.Same(workspace,shell.CurrentPage); Assert.Equal(1,shell.NavigationDepth); Assert.Equal(config,File.ReadAllBytes(library.ConfigPath(id)));
+            Assert.Equal(settledDecode,workspace.Preview.DecodeCount); AssertStages(settled,host.Metrics.Snapshot(),0);
+            Assert.Equal(state.History.Count+(complete?1:0),host.Controller.State.History.Count);
+            if(complete)
+            {
+                Assert.False(host.Controller.State.HasTransientEdits); Assert.Equal(13,Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!).BorderThickness.Bottom);
+                var committed=host.Controller.State; var reused=host.Metrics.Snapshot(); var decodedAfterCommit=workspace.Preview.DecodeCount;
+                Assert.True(await workspace.OpenTemplateDesignerAsync()); designer=Assert.IsType<MobileTemplateDesignerPage>(shell.CurrentPage); await designer.WaitForRenderAsync();
+                Assert.Equal(decodedAfterCommit,workspace.Preview.DecodeCount); AssertStages(reused,host.Metrics.Snapshot(),0); Assert.True(await shell.BackAsync()); await designer.PendingDisposal;
+                Assert.Same(committed,host.Controller.State); Assert.Same(workspace,shell.CurrentPage);
+            }
+            else Assert.Same(state,host.Controller.State);
+        }
+        finally { designer?.Dispose(); if(designer is not null)await designer.PendingDisposal; window.Close(); }
+    }
+
     private MobileWorkspaceDock Dock(WMNativeWorkspaceHost host, WMNativeTemplateLibraryHost library, MobileWorkspaceThumbnailCache cache, Assets assets, IWMHapticFeedback? haptic = null) => new(host, new Dictionary<WMWorkspaceMode,Func<MobileWorkspaceCategory>>
     { [WMWorkspaceMode.Template] = () => new MobileTemplateCategory(host, library, assets, haptic), [WMWorkspaceMode.ColorGrade] = () => new MobileColorCategory(host, new EmptyPicker(), new MobileOverlayHost()), [WMWorkspaceMode.MultiFrame] = () => new MobileMultiFrameCategory(host, cache), [WMWorkspaceMode.Collage] = () => new MobileCollageCategory(host, cache) }, haptic);
     private async Task<WMNativeTemplateLibraryHost> LibraryAsync()

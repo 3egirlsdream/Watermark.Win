@@ -191,6 +191,29 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Empty(context.Window.OwnedWindows);
     }
 
+    [AvaloniaFact]
+    public async Task FullInstanceEditor_BorrowsTheWorkspaceBitmapAndExactLayout_AndAppliesItsCachedArtifact()
+    {
+        await using var context=await OpenAsync(); var state=context.Host.Controller.State; var metrics=context.Host.Metrics.Snapshot();
+        var pixels=Field<NativePreviewBitmapCache>(context.Window,"previewPixels"); var decoded=pixels.DecodeCount;
+        Click(context.Window,"完整编辑"); await Until(()=>context.Window.OwnedWindows.OfType<MainWindow>().Any()); var designer=Assert.Single(context.Window.OwnedWindows.OfType<MainWindow>());
+        try
+        {
+            await Until(()=>Field<Task>(designer,"renderTask").IsCompleted && Field<TemplateCanvas>(designer,"canvas").CurrentFrame is not null);
+            var surface=Field<TemplateCanvas>(designer,"canvas"); Assert.Equal(context.Surface.CurrentFrame!.CanvasWidth,surface.CurrentFrame!.CanvasWidth);
+            Assert.Equal(context.Surface.CurrentFrame.CanvasHeight,surface.CurrentFrame.CanvasHeight); Assert.Equal(decoded,pixels.DecodeCount); AssertStages(metrics,context.Host.Metrics.Snapshot(),0);
+            Assert.Same(state,context.Host.Controller.State);
+            var editor=Field<WMTemplateEditorState>(designer,"editor"); editor.Mutate("实例边距",()=>editor.Draft.BorderThickness.Bottom=17);
+            await Until(()=>Field<Task>(designer,"renderTask").IsCompleted); var ready=context.Host.Metrics.Snapshot(); var readyDecode=pixels.DecodeCount;
+            AssertStages(metrics,ready,1); Assert.Same(state,context.Host.Controller.State);
+            Click(designer,"应用到工作台"); await Until(()=>!designer.IsVisible); await Task.Delay(20);
+            AssertStages(ready,context.Host.Metrics.Snapshot(),0); Assert.Equal(readyDecode,pixels.DecodeCount);
+            Assert.False(context.Host.Controller.State.HasTransientEdits); Assert.Equal(state.History.Count+1,context.Host.Controller.State.History.Count);
+            Assert.Equal(17,Global.ReadConfig(context.Host.Controller.State.TemplateEdit!.CanvasJson!).BorderThickness.Bottom);
+        }
+        finally { if(designer.IsVisible){Field<WMTemplateEditorState>(designer,"editor").MarkSaved();await designer.RequestCloseAsync();} }
+    }
+
     private async Task<Context> OpenAsync()
     {
         Directory.CreateDirectory(root);

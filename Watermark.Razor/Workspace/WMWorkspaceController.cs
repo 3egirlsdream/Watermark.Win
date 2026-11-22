@@ -11,7 +11,7 @@ namespace Watermark.Razor.Workspace;
 /// checked independently so work from a closed or superseded session cannot
 /// save or publish UI state.
 /// </summary>
-public sealed class WMWorkspaceController
+public sealed partial class WMWorkspaceController
 {
     private const string PreviewOwner = "workspace:preview";
     private const string OriginalOwner = "workspace:original";
@@ -1108,10 +1108,10 @@ public sealed class WMWorkspaceController
         WMWorkspaceTemplateEdit edit,
         WMApplyScope scope,
         CancellationToken cancellationToken = default,
-        long? requiredGeneration = null, string? requiredMediaId = null) =>
+        long? requiredGeneration = null, string? requiredMediaId = null, long? requiredRevision = null) =>
         RunDurableCommandAsync(async context =>
         {
-            if (requiredGeneration.HasValue && requiredGeneration != context.Epoch || requiredMediaId is not null && requiredMediaId != context.Session.CurrentMediaId) throw new OperationCanceledException("模板编辑会话已切换。", context.Token);
+            if (requiredGeneration.HasValue && requiredGeneration != context.Epoch || requiredMediaId is not null && requiredMediaId != context.Session.CurrentMediaId || requiredRevision.HasValue && requiredRevision != context.Session.Revision) throw new OperationCanceledException("模板编辑会话已切换。", context.Token);
             ArgumentNullException.ThrowIfNull(edit);
             var templateId = edit.TemplateId;
             var targetIds = ResolveTargetMediaIds(context.Session, scope);
@@ -3513,6 +3513,15 @@ public sealed class WMWorkspaceController
         return task;
     }
 
+    private async Task<(WMCompiledRenderPlan Plan, string? ColorUnavailableReason)> CompileSettledPreviewPlanAsync(
+        WMWorkspaceSession snapshot, string mediaId, CancellationToken token)
+    {
+        var plan = await renderPlanCompiler.CompileAsync(snapshot, mediaId, WMRenderTarget.SettledPreview(), token).ConfigureAwait(false);
+        var reason = TryGetColorEngineUnavailable(out var unavailable) && plan.Steps.Any(step => step.Operation.Kind == WMImageOperationKind.ColorGrade) ? unavailable : null;
+        if (reason is not null) plan = await renderPlanCompiler.CompileAsync(snapshot, mediaId, WMRenderTarget.InteractiveBase(), token).ConfigureAwait(false);
+        return (plan, reason);
+    }
+
     private async Task QueuePreviewCoreAsync(
         WMWorkspaceSession previewSession,
         long currentEpoch,
@@ -3548,22 +3557,8 @@ public sealed class WMWorkspaceController
         string? fingerprint = null;
         try
         {
-            var compiledPlan = await renderPlanCompiler.CompileAsync(
-                previewSession,
-                media.Id,
-                WMRenderTarget.SettledPreview(),
-                token).ConfigureAwait(false);
-            var colorUnavailableReason = TryGetColorEngineUnavailable(out var unavailableReason)
-                ? unavailableReason
-                : null;
-            if (colorUnavailableReason is not null
-                && compiledPlan.Steps.Any(step => step.Operation.Kind == WMImageOperationKind.ColorGrade))
-            {
-                compiledPlan = await renderPlanCompiler.CompileAsync(
-                    previewSession,
-                    media.Id,
-                    WMRenderTarget.InteractiveBase(),
-                    token).ConfigureAwait(false);
+            var (compiledPlan, colorUnavailableReason) = await CompileSettledPreviewPlanAsync(previewSession, media.Id, token).ConfigureAwait(false);
+            if (colorUnavailableReason is not null)
                 TryUpdate(currentEpoch, intent, value => value with
                 {
                     ErrorMessage = colorUnavailableReason,
@@ -3573,7 +3568,6 @@ public sealed class WMWorkspaceController
                         FallbackReason = colorUnavailableReason
                     }
                 });
-            }
             var hasTemplate = compiledPlan.Steps.Any(step =>
                 step.Operation.Kind == WMImageOperationKind.Template);
             var hasColorRecipe = compiledPlan.Steps.Any(step =>
@@ -3652,7 +3646,7 @@ public sealed class WMWorkspaceController
                     expiredPreviewLease = reusedLease ? null : retiredPreviewLease;
                     if (!reusedLease) { retiredPreviewLease = previewLease; previewLease = lease; }
                     previewLeaseFingerprint = fingerprint;
-                    settledPreviewArtifact = preview with { Fingerprint = fingerprint };
+                    settledPreviewArtifact = preview with { Fingerprint = fingerprint, Version = version };
                     compareLease = RetireObsoleteOriginalLocked();
                     replacedArtifactLease = previewArtifactLease;
                     previewArtifactLease = candidateArtifactLease;

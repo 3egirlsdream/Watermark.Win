@@ -48,5 +48,7 @@
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMWorkspaceRenderCoordinator.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMWorkspaceSessionStore.cs" />
     <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMWorkspaceTraceStore.cs" />
+    <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMWorkspaceController.InstanceDesigner.cs" />
+    <WMWorkspaceSource Include="$(MSBuildThisFileDirectory)../Watermark.Razor/Workspace/WMTemplateInstanceDesignerSession.cs" />
   </ItemGroup>
 </Project>

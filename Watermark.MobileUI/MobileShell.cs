@@ -6,6 +6,8 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 
@@ -92,7 +94,7 @@ public sealed class MobileShell : UserControl, IDisposable
     {
         if (disposed || navigating || Dialogs.Count > 0) return false;
         if (roots.Values.Contains(page) || pages.Any(entry => ReferenceEquals(entry.Content, page))) throw new ArgumentException("页面已经在导航栈中。", nameof(page));
-        pages.Add(new(page, canLeave, handlesBottomSafeArea)); Refresh(); return true;
+        pages.Add(new(page, canLeave, handlesBottomSafeArea, TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)); Refresh(); return true;
     }
 
     public async Task<bool> BackAsync()
@@ -105,7 +107,7 @@ public sealed class MobileShell : UserControl, IDisposable
         {
             var page = pages[^1];
             if (!await CanLeaveAsync(page) || disposed) return false;
-            pageHost.Child = null; pages.RemoveAt(pages.Count - 1); DisposePage(page.Content); Refresh(); return true;
+            pageHost.Child = null; pages.RemoveAt(pages.Count - 1); DisposePage(page.Content); Refresh(); QueuePageFocus(page.PreviousFocus); return true;
         }
         catch (Exception ex) { if (!disposed) ShowToast(ex.Message, true); return false; }
         finally { navigating = false; if (!disposed) RefreshInteraction(); }
@@ -135,7 +137,9 @@ public sealed class MobileShell : UserControl, IDisposable
 
     private void Refresh()
     {
+        var changed = !ReferenceEquals(pageHost.Child,CurrentPage);
         pageHost.Child = CurrentPage; navigation.IsVisible = pages.Count == 0;
+        if(changed) QueuePageFocus();
         foreach (var (section, button) in tabs)
         {
             var active = section == Section; var color = active ? MobileVisuals.Primary : MobileVisuals.Brush("#697586");
@@ -147,6 +151,16 @@ public sealed class MobileShell : UserControl, IDisposable
         }
         ApplySafeArea(safeArea); RefreshInteraction(); Changed?.Invoke();
     }
+    private void QueuePageFocus(Control? previous = null)
+    {
+        var target=CurrentPage;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if(disposed || !ReferenceEquals(CurrentPage,target) || Dialogs.Count>0 || !target.IsEffectivelyVisible || !target.IsEffectivelyEnabled) return;
+            if(previous is { IsEffectivelyVisible:true, IsEffectivelyEnabled:true } && previous.GetVisualRoot()==this.GetVisualRoot()) { previous.Focus(); return; }
+            if(!target.IsKeyboardFocusWithin) { target.Focusable=true; target.Focus(); }
+        },DispatcherPriority.Loaded);
+    }
     private void RefreshInteraction() => body.IsEnabled = !navigating && Dialogs.Count == 0;
     private static string Label(MobileSection section) => section switch { MobileSection.Create => "创作", MobileSection.Templates => "模板", _ => "我的" };
     private static Task<bool> CanLeaveAsync(Page page) => page.CanLeave?.Invoke()
@@ -155,6 +169,7 @@ public sealed class MobileShell : UserControl, IDisposable
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        QueuePageFocus();
         if (disposed) return;
         insets = TopLevel.GetTopLevel(this)?.InsetsManager;
         if (insets is null) return;
@@ -173,5 +188,5 @@ public sealed class MobileShell : UserControl, IDisposable
         foreach (var page in pages) DisposePage(page.Content); pages.Clear();
         foreach (var root in roots.Values.Distinct()) if (root is IDisposable disposable) disposable.Dispose(); roots.Clear();
     }
-    private sealed record Page(Control Content, Func<Task<bool>>? CanLeave, bool HandlesBottomSafeArea);
+    private sealed record Page(Control Content, Func<Task<bool>>? CanLeave, bool HandlesBottomSafeArea, Control? PreviousFocus);
 }

@@ -20,7 +20,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     private readonly TextBlock empty = MobileVisuals.Text("", 12, MobileVisuals.Brush("#788496"));
     private readonly Border original;
     private readonly StackPanel updating;
-    private readonly Dictionary<string, Bitmap> bitmaps = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, NativePreviewBitmapCache.Lease> bitmaps = new(StringComparer.Ordinal);
     private readonly HashSet<string> failed = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource lifetime = new();
     private readonly NativeColorPreview gpu;
@@ -33,9 +33,11 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     private bool pressRequested, disposed, paused;
     private string? pressSession, pressMedia;
     private long pressGeneration;
-    public int DecodeCount { get; private set; }
+    public NativePreviewBitmapCache BitmapCache { get; } = new();
+    public int DecodeCount => BitmapCache.DecodeCount;
     public int CachedBitmapCount => bitmaps.Count;
     public bool HasImage => image.Source is not null;
+    public string? DisplayedUrl { get; private set; }
     public event Action<string, bool>? Notice;
 
     public MobileWorkspacePreview(WMNativeWorkspaceHost host)
@@ -82,7 +84,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
             if (url is not null) wanted.Add(url);
         // A compare press switches between two retained bitmaps. Selection, checkbox,
         // progress and viewport changes do not re-decode either published surface.
-        image.Source = GetBitmap(state.PreviewUrl);
+        image.Source = GetBitmap(state.PreviewUrl); DisplayedUrl = image.Source is null ? null : state.PreviewUrl;
         var coloring = !pause && state.Mode == WMWorkspaceMode.ColorGrade && !state.IsComparingOriginal && state.CurrentMediaId is not null;
         gpu.IsVisible = coloring;
         gpu.Present(coloring ? state.PreviewPresentation : null, url => GetBitmap(url) is { } bitmap ? NativeColorSource.Capture(url, bitmap) : null);
@@ -99,12 +101,13 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     private Bitmap? GetBitmap(string? url)
     {
         if (url is null || failed.Contains(url)) return null;
-        if (bitmaps.TryGetValue(url, out var cached)) return cached;
+        if (bitmaps.TryGetValue(url, out var cached)) { if(url==host.Controller.State.PreviewUrl)BitmapCache.AssociatePublished(cached,host,host.Controller.State); return cached.Bitmap; }
         try
         {
-            using var stream = host.Surfaces.OpenRead(url);
-            if (stream is null) return null;
-            var bitmap = new Bitmap(stream); DecodeCount++; bitmaps[url] = bitmap; return bitmap;
+            var bitmap = url == host.Controller.State.PreviewUrl ? BitmapCache.AcquirePublished(host,host.Controller.State)
+                : BitmapCache.Acquire(url,()=>host.Surfaces.OpenRead(url));
+            if (bitmap is null) return null;
+            bitmaps[url] = bitmap; return bitmap.Bitmap;
         }
         catch (Exception ex) { failed.Add(url); Notice?.Invoke(ex.Message, true); return null; }
     }
@@ -180,6 +183,6 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     {
         if (disposed) return; CancelPress(); disposed = true; lifetime.Cancel(); lifetime.Dispose();
         gpu.CapabilityChanged -= CapabilityChanged; gpu.FrameChanged -= UpdateVisibility; gpu.PerformanceMeasured -= PerformanceMeasured; gpu.Dispose();
-        image.Source = null; foreach (var bitmap in bitmaps.Values) bitmap.Dispose(); bitmaps.Clear(); failed.Clear(); Content = null;
+        image.Source = null; foreach (var bitmap in bitmaps.Values) bitmap.Dispose(); bitmaps.Clear(); BitmapCache.Dispose(); failed.Clear(); Content = null;
     }
 }

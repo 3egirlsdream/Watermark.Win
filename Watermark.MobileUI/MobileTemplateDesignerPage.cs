@@ -27,6 +27,8 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     private readonly Func<InspectorResourceKind, CancellationToken, Task<string?>> resourcePicker;
     private readonly CancellationTokenSource lifetime = new();
     private readonly WMNativeDesignerSession renderer;
+    private readonly NativeTemplateInstancePresenter? instancePreview;
+    private long LatestPreviewVersion => instancePreview?.LatestVersion ?? renderer.LatestVersion;
     private readonly NativeImageDimensions imageDimensions = new();
     private readonly Grid root = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Background = MobileVisuals.Brush("#EEF1F5") };
     private readonly Grid workspace = new() { RowDefinitions = new RowDefinitions("*,Auto") };
@@ -77,10 +79,11 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         Func<string, Stream?> openAssetPreview, MobileShell shell, IWMHapticFeedback? haptic = null,
         IWMSystemBackDispatcher? systemBack = null, Func<WMCanvas, CancellationToken, Task>? applyInstance = null,
         Func<CancellationToken, Task<string>>? fontForNewText = null,
-        Func<InspectorResourceKind, CancellationToken, Task<string?>>? resourcePicker = null)
+        Func<InspectorResourceKind, CancellationToken, Task<string?>>? resourcePicker = null, NativeTemplateInstancePresenter? instancePreview = null)
     {
         this.library = library; this.assets = assets; this.openAssetPreview = openAssetPreview; this.shell = shell;
-        this.haptic = haptic; back = systemBack; this.applyInstance = applyInstance;
+        this.haptic = haptic; back = systemBack; this.instancePreview = instancePreview;
+        applyInstance ??= instancePreview is null ? null : instancePreview.CommitAsync; this.applyInstance = applyInstance;
         this.fontForNewText = fontForNewText ?? EnsureDefaultFontAsync; this.resourcePicker = resourcePicker ?? PickResourceAsync;
         TopLevel.SetAutoSafeAreaPadding(this, false);
         Editor = WMTemplateEditorState.Create(document); savedPrimaryPath = Editor.Draft.Path; Canvas.Editor = Editor;
@@ -97,11 +100,12 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         panel = new Border { Child = panelContent, Background = MobileVisuals.Brush("#F4F4F4"), CornerRadius = new CornerRadius(11, 11, 0, 0), ClipToBounds = true, BorderBrush = MobileVisuals.Divider, BorderThickness = new Thickness(0, 1, 0, 0) }; Grid.SetRow(panel, 1); workspace.Children.Add(panel); Grid.SetRow(workspace, 1); root.Children.Add(workspace);
         rail = new Border { Background = MobileVisuals.Brush("#FAFAFB"), BorderBrush = MobileVisuals.Divider, BorderThickness = new Thickness(0, 1, 0, 0), Child = new ScrollViewer { Content = toolButtons, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled } }; Grid.SetRow(rail, 2); root.Children.Add(rail); Content = root;
         canvasSettings = new MobileCanvasControls(() => Editor, () => CanEdit, haptic, systemBack,
-            () => imageDimensions.Read(Editor.Draft.Path, Editor.Draft.CanvasSizing.ReferenceWidth, Editor.Draft.CanvasSizing.ReferenceHeight));
+            () => instancePreview?.SourceSize ?? imageDimensions.Read(Editor.Draft.Path, Editor.Draft.CanvasSizing.ReferenceWidth, Editor.Draft.CanvasSizing.ReferenceHeight));
         canvasSettings.Notice += ShowNotice; canvasSettings.ChoosePrimaryRequested += ChoosePrimary;
         inspector = new TemplateInspector { MobileStyle = true, NumericFactory = request => MobileDesignerFields.Create(request, haptic, back),
             ReportError = message => ShowNotice(message, true), GetFrame = CurrentFrame, PickResourceAsync = PickForInspectorAsync,
             DeleteRequested = layers.DeleteAsync, DuplicateRequested = layers.Duplicate, EditTextContentRequested = id => OpenTextAsync(id) };
+        if (instancePreview is not null) inspector.PrimarySourceSize = () => instancePreview.SourceSize;
         inspector.Display(Editor);
         layers.GetFrame = CurrentFrame; layers.AddRequested = AddAsync;
         layers.ConfirmDeleteAsync = (label, count) => shell.Dialogs.ConfirmAsync("删除图层", $"删除“{label}”及其 {count} 个子图层？删除后仍可通过撤销恢复。", "删除");
@@ -117,18 +121,34 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     private static Button Command(string label, string icon, double width)
     { var button = MobileVisuals.Button(label, MobileVisuals.Icon(icon, 20)); button.Width = width; button.Height = button.MinHeight = 44; button.HorizontalContentAlignment = HorizontalAlignment.Center; button.CornerRadius = new CornerRadius(11); return button; }
     private void ShowNotice(string message, bool error = false) { if (disposed) return; shell.ShowToast(message, error); Notice?.Invoke(message, error); }
-    private WMDesignSceneFrame? CurrentFrame() => !disposed && PendingRender.IsCompleted && presentedVersion == renderer.LatestVersion ? Canvas.CurrentFrame : null;
+    private WMDesignSceneFrame? CurrentFrame() => !disposed && PendingRender.IsCompleted && presentedVersion == LatestPreviewVersion ? Canvas.CurrentFrame : null;
     private void DetailedChanged(WMTemplateChangeSet change) { if (!disposed && !change.IsSelectionOnly && change.Phase != WMTemplateChangePhase.Begin) QueueRender(change); }
     private void QueueRender(WMTemplateChangeSet change)
     {
-        rendering = true; Refresh(); var request = renderer.RenderAsync(Editor.Draft, change, lifetime.Token); var version = renderer.LatestVersion;
+        rendering = true; Refresh();
+        var request = instancePreview is null ? renderer.RenderAsync(Editor.Draft, change, lifetime.Token) : null;
+        var boundRequest = instancePreview?.RenderAsync(Editor.Draft, change, lifetime.Token); var version = LatestPreviewVersion;
         PendingRender = PresentAsync(); Track(PendingRender);
         async Task PresentAsync()
         {
-            try { using var result = await request; if (disposed || result is null || result.Version != renderer.LatestVersion) return; Canvas.Present(result); presentedVersion = result.Version; status.IsVisible = false; }
+            try
+            {
+                if (boundRequest is not null)
+                {
+                    var bound = await boundRequest;
+                    if (disposed || bound is null || !instancePreview!.Present(Canvas,bound)) return;
+                    presentedVersion = bound.Version;
+                }
+                else
+                {
+                    using var result = await request!; if (disposed || result is null || result.Version != renderer.LatestVersion) return;
+                    Canvas.Present(result); presentedVersion = result.Version;
+                }
+                status.IsVisible = false;
+            }
             catch (OperationCanceledException) { }
             catch (Exception ex) { if (!disposed) { status.Text = "预览暂不可用"; status.IsVisible = true; ShowNotice(ex.Message, true); } }
-            finally { if (!disposed && version == renderer.LatestVersion) rendering = false; if (!disposed) Refresh(); }
+            finally { if (!disposed && version == LatestPreviewVersion) rendering = false; if (!disposed) Refresh(); }
         }
     }
     private void Track(Task task) { requests.Add(task); _ = ObserveAsync(task); }
@@ -441,6 +461,6 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         if (disposed) return; disposed = true; lifetime.Cancel(); operation?.Cancel(); backRegistration?.Dispose();
         Editor.Changed -= EditorChanged; Editor.DetailedChanged -= DetailedChanged; DetachPanel(); CancelAsset(); CloseText(); canvasSettings.Dispose(); inspector.Dispose(); layers.Dispose(); Canvas.Dispose(); AssetCrop.Dispose(); AssetCropTools.Dispose();
         PendingDisposal = DisposeAsync();
-        async Task DisposeAsync() { await Task.WhenAll(requests.ToArray()); await renderer.DisposeAsync(); lifetime.Dispose(); }
+        async Task DisposeAsync() { await Task.WhenAll(requests.ToArray()); await renderer.DisposeAsync(); if (instancePreview is not null) await instancePreview.DisposeAsync(); lifetime.Dispose(); }
     }
 }

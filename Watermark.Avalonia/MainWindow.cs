@@ -37,12 +37,17 @@ public sealed class MainWindow : Window
     private readonly TaskCompletionSource closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly string? defaultTemplatesRoot;
     private readonly Func<WMCanvas, Task>? applyInstance;
+    private readonly NativeTemplateInstancePresenter? instancePreview;
+    private long LatestPreviewVersion => instancePreview?.LatestVersion ?? renderer.LatestVersion;
     public event Action<string>? TemplateSaved;
 
     public MainWindow(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null,
-        Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null)
+        Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null, NativeTemplateInstancePresenter? instancePreview = null)
     {
+        this.instancePreview = instancePreview;
+        applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitAsync(draft);
         this.applyInstance = applyInstance;
+        if (instancePreview is not null) inspector.PrimarySourceSize = () => instancePreview.SourceSize;
         resourceLibrary = resources ?? new WMResourceLibraryService(new APIHelper());
         this.defaultTemplatesRoot = defaultTemplatesRoot;
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
@@ -75,7 +80,7 @@ public sealed class MainWindow : Window
         root.Children.Add(toolbar);
         var work = editorWorkspace = new Grid { ColumnDefinitions = new ColumnDefinitions("248,*,300") };
         layers.AddRequested = AddAsync;
-        layers.GetFrame = () => renderTask.IsCompleted && presentedVersion == renderer.LatestVersion ? canvas.CurrentFrame : null;
+        layers.GetFrame = () => renderTask.IsCompleted && presentedVersion == LatestPreviewVersion ? canvas.CurrentFrame : null;
         layers.ConfirmDeleteAsync = (name, descendants) => NativeDialogs.ConfirmAsync(this, "删除图层", $"删除“{name}”及其 {descendants} 个子图层？删除后仍可通过撤销恢复。");
         layers.Failed += message => ShowToast(message, true);
         layers.BusyChanged += RefreshToolbar;
@@ -112,8 +117,10 @@ public sealed class MainWindow : Window
                 if (!ownerCloseApproved && !await ConfirmDiscardAsync()) return;
                 inspector.Dispose();
                 layers.Dispose();
+                var instanceDisposal = instancePreview?.DisposeAsync().AsTask();
                 await renderTask;
                 await renderer.DisposeAsync();
+                if (instanceDisposal is not null) await instanceDisposal;
                 canvas.Dispose();
                 toast.Dispose();
                 closeApproved = true;
@@ -187,6 +194,12 @@ public sealed class MainWindow : Window
     {
         try
         {
+            if (instancePreview is not null)
+            {
+                var bound = await instancePreview.RenderAsync(editor.Draft, change);
+                if (bound is null || closeApproved || !instancePreview.Present(canvas, bound)) return;
+                presentedVersion = bound.Version; status.Text = $"{bound.Artifact.Width} × {bound.Artifact.Height}"; return;
+            }
             var requestedRenderer = renderer;
             using var result = await requestedRenderer.RenderAsync(editor.Draft, change);
             if (result is null || closeApproved || !ReferenceEquals(renderer, requestedRenderer)
@@ -249,7 +262,7 @@ public sealed class MainWindow : Window
 
     private async Task NewAsync()
     {
-        if (saving || editingContent || pickingResource || layers.IsBusy) return;
+        if (applyInstance is not null || saving || editingContent || pickingResource || layers.IsBusy) return;
         if (!await ConfirmDiscardAsync()) return;
         await renderTask;
         await renderer.DisposeAsync();
@@ -259,7 +272,7 @@ public sealed class MainWindow : Window
 
     private async Task OpenAsync()
     {
-        if (saving || editingContent || pickingResource || layers.IsBusy) return;
+        if (applyInstance is not null || saving || editingContent || pickingResource || layers.IsBusy) return;
         if (!await ConfirmDiscardAsync()) return;
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
@@ -285,6 +298,8 @@ public sealed class MainWindow : Window
     {
         if (applyInstance is not null)
         {
+            if (!inspector.CommitPendingInputs()) return;
+            inspector.CloseEditors(); if (instancePreview is not null) await renderTask;
             await applyInstance(editor.Draft); editor.MarkSaved();
             saving = false; RefreshToolbar();
             await RequestCloseAsync(); return;
@@ -315,14 +330,18 @@ public sealed class MainWindow : Window
     private async Task ExportAsync()
     {
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        { Title = "导出当前预览", SuggestedFileName = editor.Draft.Name + ".jpg", DefaultExtension = "jpg" });
+        { Title = "导出当前预览", SuggestedFileName = editor.Draft.Name + (instancePreview is null ? ".jpg" : ".png"), DefaultExtension = instancePreview is null ? "jpg" : "png" });
         if (file is null) return;
         await renderTask;
-        var result = await renderer.FlushAsync();
-        if (result is null) return;
-        await using var output = await file.OpenWriteAsync();
-        output.SetLength(0);
-        await output.WriteAsync(result.ImageBytes);
+        var current = instancePreview?.Current;
+        WMDesignRenderResult? result = null;
+        if (instancePreview is not null)
+        { if (current is null || current.Version != instancePreview.LatestVersion || !instancePreview.IsCurrent) throw new InvalidOperationException("当前实例预览已失效，请重新打开编辑器。"); }
+        else { result = await renderer.FlushAsync(); if (result is null) return; }
+        await using var output = await file.OpenWriteAsync(); output.SetLength(0);
+        if (current is not null)
+        { await using var input = File.OpenRead(current.Artifact.FilePath); await input.CopyToAsync(output); }
+        else await output.WriteAsync(result!.ImageBytes);
         ShowToast("预览已导出");
     }
 

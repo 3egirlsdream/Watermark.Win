@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Watermark.Razor.Workspace;
+using Watermark.Avalonia.Controls;
 
 namespace Watermark.MobileUI;
 
@@ -43,6 +44,9 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
     public WMNativeAppliedTemplateSession? AppliedTemplateSession => current.AppliedTemplateSession;
     public event Action? PresentationChanged;
     public event Action? CropRequested;
+    public event Action? TemplateDesignerRequested;
+    private void OpenTemplateDesigner() { if(IsCurrent && !IsBusy) TemplateDesignerRequested?.Invoke(); }
+    public Task<MobileTemplateDesignerPage?> CreateTemplateDesignerAsync(MobileShell shell,NativePreviewBitmapCache cache) => IsCurrent && current is MobileTemplateCategory template ? template.CreateInstanceDesignerAsync(shell,cache) : Task.FromResult<MobileTemplateDesignerPage?>(null);
     public event Action<string, bool>? Notice;
     private bool IsCurrent => !disposed && host.Controller.State.SessionId == sessionId && host.Controller.State.SessionGeneration == generation;
 
@@ -71,6 +75,7 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
         if (categories.TryGetValue(mode, out var existing)) return existing;
         var category = factories[mode]();
         if (category.Mode != mode) { category.Dispose(); throw new ArgumentException("分类工厂返回了不同类型的面板。", nameof(factories)); }
+        if(category is MobileTemplateCategory template) template.FullEditorRequested += OpenTemplateDesigner;
         category.Changed += CategoryChanged; category.Notice += ForwardNotice; categories.Add(mode, category); return category;
     }
     private void ForwardNotice(string message, bool error) { if (IsCurrent) Notice?.Invoke(message, error); }
@@ -197,7 +202,7 @@ public sealed class MobileWorkspaceDock : UserControl, IMobileWorkspaceTools
     public void Dispose()
     {
         if (disposed) return; disposed = true; lifetime.Cancel(); contentInset.Child = null; content.Content = null;
-        foreach (var category in categories.Values) { category.Changed -= CategoryChanged; category.Notice -= ForwardNotice; category.Dispose(); }
+        foreach (var category in categories.Values) { if(category is MobileTemplateCategory template) template.FullEditorRequested -= OpenTemplateDesigner; category.Changed -= CategoryChanged; category.Notice -= ForwardNotice; category.Dispose(); }
         categories.Clear(); rail.Children.Clear(); toolButtons.Clear(); lifetime.Dispose(); Content = null;
     }
 }

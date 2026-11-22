@@ -107,6 +107,8 @@ public sealed class PhotoWorkspaceWindow : Window
     private string? cropSourceUrl;
     private bool wasCropping;
     private readonly Dictionary<string, (string Url, Bitmap Bitmap)> thumbnails = new(StringComparer.Ordinal);
+    private readonly NativePreviewBitmapCache previewPixels = new();
+    private NativePreviewBitmapCache.Lease? displayedPixels;
     private Bitmap? displayed;
     private string? displayedUrl;
     private string? mediaSignature;
@@ -380,7 +382,7 @@ public sealed class PhotoWorkspaceWindow : Window
                 await templateLibrary.DisposeAsync();
                 foreach (var bitmap in templateBitmaps.Values) bitmap.Dispose(); templateBitmaps.Clear();
                 host.Controller.Changed -= OnStateChanged;
-                displayed?.Dispose(); displayed = null;
+                displayedPixels?.Dispose(); displayedPixels = null; displayed = null; previewPixels.Dispose();
                 foreach (var thumbnail in thumbnails.Values) thumbnail.Bitmap.Dispose();
                 thumbnails.Clear();
                 cropCanvas.Dispose();
@@ -773,13 +775,13 @@ public sealed class PhotoWorkspaceWindow : Window
         caption.IsVisible = !cropping && state.PreviewUrl is null;
         emptyPreview.IsVisible = caption.IsVisible;
         var replacedPreview = !string.Equals(displayedUrl, state.PreviewUrl, StringComparison.Ordinal);
-        Bitmap? previousPreview = null;
+        NativePreviewBitmapCache.Lease? previousPreview = null;
         if (replacedPreview)
         {
-            using var stream = state.PreviewUrl is { } url ? host.Surfaces.OpenRead(url) : null;
-            var next = stream is null ? null : new Bitmap(stream);
-            previousPreview = displayed; preview.Source = next; displayed = next; displayedUrl = state.PreviewUrl;
+            var next = previewPixels.AcquirePublished(host,state);
+            previousPreview = displayedPixels; displayedPixels = next; preview.Source = displayed = next?.Bitmap; displayedUrl = state.PreviewUrl;
         }
+        if (displayedPixels is not null) previewPixels.AssociatePublished(displayedPixels,host,state);
         gpuPreview.IsVisible = coloring && !state.IsComparingOriginal && state.CurrentMediaId is not null;
         gpuPreview.Present(coloring ? state.PreviewPresentation : null, url =>
         {
@@ -958,13 +960,17 @@ public sealed class PhotoWorkspaceWindow : Window
     }
     private async Task OpenAppliedDesignerAsync()
     {
-        await appliedSession.StopPendingPreviewAsync();
-        if (appliedSession.Editor is not { } editor) return;
-        OpenDesigner(new MainWindow(WMTemplateEditorState.Create(editor.Draft).Draft, applyInstance: async canvas =>
+        if (!CanEditApplied) return;
+        var expectedEditor = appliedSession.Editor;
+        await appliedSession.WaitForPreviewAsync();
+        if (!CanEditApplied || appliedSession.Editor is not { } editor || !ReferenceEquals(expectedEditor,editor)) return;
+        var instance = new NativeTemplateInstancePresenter(host.Controller.BeginTemplateInstanceDesign(),previewPixels);
+        try
         {
-            await host.Controller.CommitTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(canvas, canvas.Path), host.Controller.State.ApplyScope);
-            ThrowWorkspaceError(); ShowToast("当前图片模板已应用");
-        }, resources: application.Resources), modal: true);
+            OpenDesigner(new MainWindow(WMTemplateEditorState.Create(editor.Draft).Draft, applyInstance: async draft =>
+            { await instance.CommitAsync(draft); ThrowWorkspaceError(); ShowToast("当前图片模板已应用"); }, resources: application.Resources, instancePreview: instance), modal: true);
+        }
+        catch { await instance.DisposeAsync(); throw; }
     }
 
     private void RefreshAppliedTemplate(WMWorkspaceState state, bool replacedPreview)

@@ -109,6 +109,20 @@ public sealed class MobileShellTests
         Assert.True(dispatcher.TryDispatch()); await Task.Delay(10); Assert.Equal(0, shell.NavigationDepth); Assert.Equal(1, child.Disposals);
     }
 
+    [AvaloniaFact]
+    public async Task PushedPage_ReceivesKeyboardBackWithoutAnExtraTap_AndRestoresTheLaunchingControl()
+    {
+        var launch=new Button { Content="打开编辑" }; using var shell=new MobileShell(_=>new Border { Child=launch });
+        var window=new Window { Width=393,Height=800,Content=shell }; window.Show(); window.UpdateLayout();
+        try
+        {
+            launch.Focus(); var child=new Border { Child=new TextBlock { Text="新页面" } }; Assert.True(shell.Push(child));
+            await Until(()=>child.IsFocused); window.KeyPressQwerty(PhysicalKey.Escape,RawInputModifiers.None);
+            await Until(()=>shell.NavigationDepth==0 && launch.IsFocused); Assert.True(launch.IsEffectivelyVisible);
+        }
+        finally { window.Close(); }
+    }
+
     private static Button ByName(Control owner, string name) => Assert.Single(owner.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == name);
     private static async Task Until(Func<bool> ready) { var end = DateTime.UtcNow.AddSeconds(10); while (!ready() && DateTime.UtcNow < end) await Task.Delay(10); Assert.True(ready()); }
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

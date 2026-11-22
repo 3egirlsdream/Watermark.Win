@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Watermark.Razor.Workspace;
+using Watermark.Avalonia.Controls;
 using Watermark.Shared.Models;
 
 namespace Watermark.MobileUI;
@@ -31,7 +32,10 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
     private readonly Dictionary<string, (string Url, Bitmap Image)> thumbnails = [];
     private readonly Dictionary<WMMobileEditorTool, (Control Settings, Control Empty)> panels = [];
     private readonly List<Button> buttons = [];
-    private readonly Button scopeCurrent, scopeSelected, apply;
+    private readonly Button scopeCurrent, scopeSelected, apply, editInstance;
+    private readonly IWMSystemBackDispatcher? back;
+    private readonly Func<string,Stream?> openAssetPreview;
+    public event Action? FullEditorRequested;
     private readonly StackPanel picker;
     private string? signature;
     private CancellationTokenSource? selection, operation;
@@ -50,9 +54,9 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
     public Task<bool> PendingAsset { get; private set; } = Task.FromResult(false);
 
     public MobileTemplateCategory(WMNativeWorkspaceHost host, WMNativeTemplateLibraryHost library, IWMPosterAssetLibrary assets,
-        IWMHapticFeedback? haptic = null, IWMSystemBackDispatcher? back = null) : base(host, haptic)
+        IWMHapticFeedback? haptic = null, IWMSystemBackDispatcher? back = null, Func<string,Stream?>? openAssetPreview = null) : base(host, haptic)
     {
-        this.library = library; this.assets = assets; applied = new WMNativeAppliedTemplateSession(host.Controller);
+        this.library = library; this.assets = assets; this.back = back; this.openAssetPreview = openAssetPreview ?? host.Surfaces.OpenRead; applied = new WMNativeAppliedTemplateSession(host.Controller);
         Settings = new MobileCanvasControls(() => applied.Editor, () => CanEdit && applied.Editor is not null, haptic, back, () => (State.CurrentMedia?.Artifact.Width ?? 6000, State.CurrentMedia?.Artifact.Height ?? 6000));
         Settings.Notice += ShowNotice; Settings.ChoosePrimaryRequested += ChoosePrimary;
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
@@ -60,6 +64,11 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
         scopeCurrent = Scope("当前图片", WMApplyScope.Current); scopeSelected = Scope("已选", WMApplyScope.Selected); scopes.Children.Add(scopeCurrent); scopes.Children.Add(scopeSelected);
         var scopeFrame = new Border { Child = scopes, Background = MobileVisuals.Brush("#EFEFF0"), CornerRadius = new CornerRadius(11), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(scopeFrame, 1); heading.Children.Add(scopeFrame);
         picker = new StackPanel(); picker.Children.Add(heading); picker.Children.Add(MobileDockVisuals.Rail(cards)); var pickerView = new Grid(); pickerView.Children.Add(picker); pickerView.Children.Add(unavailable);
+        var editContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        editContent.Children.Add(MobileVisuals.Icon("pencil",16)); editContent.Children.Add(MobileVisuals.Text("完整编辑",11));
+        editInstance = MobileVisuals.Button("完整编辑当前图片模板",editContent); editInstance.MinHeight = 40; editInstance.HorizontalContentAlignment = HorizontalAlignment.Center;
+        editInstance.Background = Brushes.White; editInstance.CornerRadius = new CornerRadius(9); editInstance.BorderBrush = MobileVisuals.Divider; editInstance.BorderThickness = new Thickness(1);
+        editInstance.Click += (_,_) => { if(editInstance.IsEffectivelyEnabled) FullEditorRequested?.Invoke(); }; picker.Children.Add(editInstance);
         var views = new List<(WMMobileEditorTool, Control)> { (WMMobileEditorTool.TemplatePicker, pickerView) };
         foreach (var (tool, settings) in Settings.Views)
         {
@@ -158,6 +167,7 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
             else ((TextBlock)((StackPanel)panel.Empty).Children[1]).Text = "请先为当前图片选择模板";
         }
         picker.IsVisible = state.CurrentMedia?.Artifact.SourceOperation != WMImageOperationKind.Template; unavailable.IsVisible = !picker.IsVisible;
+        editInstance.IsVisible = picker.IsVisible && applied.Editor is not null; editInstance.IsEnabled = CanEdit && applied.Editor is { IsTransactionActive: false };
         count.Text = $"{library.Library.Templates.Count} 个模板"; scopeCurrent.IsEnabled = scopeSelected.IsEnabled = CanEdit;
         ((TextBlock)scopeSelected.Content!).Text = $"已选 {state.Media.Count(item => item.IsSelected)}";
         scopeCurrent.Background = state.ApplyScope == WMApplyScope.Current ? Brushes.White : Brushes.Transparent; scopeSelected.Background = state.ApplyScope == WMApplyScope.Selected ? Brushes.White : Brushes.Transparent;
@@ -186,6 +196,16 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
             var panel = new StackPanel { Spacing = 4 }; panel.Children.Add(frame); var text = MobileVisuals.Text(name, 9.28, MobileDockVisuals.Muted); text.TextAlignment = TextAlignment.Center; text.TextTrimming = TextTrimming.CharacterEllipsis; panel.Children.Add(text);
             var button = MobileVisuals.Button("预览模板 " + name, panel); button.Classes.Add("color-action"); button.Width = width; button.HorizontalContentAlignment = HorizontalAlignment.Center; button.Click += async (_, _) => { if (button.IsEffectivelyEnabled) await SelectTemplateAsync(id); }; buttons.Add(button); cards.Children.Add(button);
         }
+    }
+    public async Task<MobileTemplateDesignerPage?> CreateInstanceDesignerAsync(MobileShell shell,NativePreviewBitmapCache cache)
+    {
+        if(!CanEdit || applied.Editor is not { IsTransactionActive: false } editor) return null;
+        if(!Settings.CommitPendingInputs()) return null; Settings.CloseEditors();
+        await PendingSelection.WaitAsync(LifetimeToken); await applied.WaitForPreviewAsync();
+        if(!CanEdit || !ReferenceEquals(editor,applied.Editor) || editor.IsTransactionActive) return null;
+        var presenter = new NativeTemplateInstancePresenter(Host.Controller.BeginTemplateInstanceDesign(),cache);
+        try { return new MobileTemplateDesignerPage(editor.Draft,library,assets,openAssetPreview,shell,Haptic,back,instancePreview:presenter); }
+        catch { await presenter.DisposeAsync();throw; }
     }
     public override bool SelectTool(WMMobileEditorTool tool) { if (tool != ActiveTool) Settings.CloseEditors(); return base.SelectTool(tool); }
     public override bool TryHandleBack() { if (Settings.TryHandleBack()) return true; if (busy) { operation?.Cancel(); return true; } return false; }
