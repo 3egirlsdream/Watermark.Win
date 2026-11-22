@@ -17,6 +17,10 @@ public sealed class CropCanvas : Control, IDisposable
     private int sourceWidth = 1, sourceHeight = 1;
     private WMCropSettings settings = WMCropSettings.Identity;
     private WMCropSettings? gesture;
+    private IPointer? activePointer;
+    private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
+    private Pinch? pinch;
+    private bool disposed;
     private Point start;
     private Rect startRect;
     private Matrix gesturePlane;
@@ -36,6 +40,7 @@ public sealed class CropCanvas : Control, IDisposable
 
     public void SetSource(string? key, Stream? content, int width, int height)
     {
+        if (disposed) return;
         if (key == sourceKey && width == sourceWidth && height == sourceHeight) return;
         var next = content is null ? null : new Bitmap(content);
         if (next is not null) SourceDecodeCount++;
@@ -46,13 +51,15 @@ public sealed class CropCanvas : Control, IDisposable
 
     public void SetSettings(WMCropSettings value)
     {
+        if (disposed) return;
         var normalized = WMCropPlanner.Normalize(value, sourceWidth, sourceHeight);
         if (settings == normalized) return;
+        CancelPointers();
         if (settings.QuarterTurns != normalized.QuarterTurns) FitView();
         settings = normalized; InvalidateVisual();
     }
 
-    public void FitView() { zoom = 1; pan = default; gesture = null; InvalidateVisual(); }
+    public void FitView() { CancelPointers(); zoom = 1; pan = default; InvalidateVisual(); }
 
     private (WMCropTransformPlan Plan, Matrix Source, Matrix Plane, Rect Selection) Layout()
     {
@@ -127,20 +134,49 @@ public sealed class CropCanvas : Control, IDisposable
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (source is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        Focus(); var layout = Layout(); start = e.GetPosition(this); startRect = layout.Selection;
+        if (disposed || !IsEffectivelyEnabled || source is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (e.Pointer.Type == PointerType.Touch)
+        {
+            e.PreventGestureRecognition(); e.Handled = true;
+            if (touches.ContainsKey(e.Pointer.Id) || touches.Count >= 2 || activePointer is { Type: not PointerType.Touch }) return;
+            touches[e.Pointer.Id] = (e.Pointer, e.GetPosition(this));
+            e.Pointer.Capture(this);
+            if (touches.Count == 2)
+            {
+                var points = touches.Values.Select(item => item.Position).ToArray();
+                pinch = new(settings, zoom, pan, Layout().Selection.Center,
+                    Midpoint(points[0], points[1]), Math.Max(1, ((Vector)(points[1] - points[0])).Length));
+                gesture = null; activePointer = null; return;
+            }
+        }
+        else if (activePointer is not null || touches.Count > 0) return;
+        Focus(); StartGesture(e.Pointer, e.GetPosition(this));
+        e.Pointer.Capture(this); e.PreventGestureRecognition(); e.Handled = true;
+    }
+
+    private void StartGesture(IPointer pointer, Point position, bool forcePan = false)
+    {
+        var layout = Layout(); start = position; startRect = layout.Selection;
         var nearest = Handles(startRect).OrderBy(item => ((Vector)(item.Point - start)).Length).First();
-        handle = ((Vector)(nearest.Point - start)).Length <= 13 ? nearest.Name : startRect.Contains(start) ? "move" : "pan";
+        var radius = pointer.Type == PointerType.Touch ? 22 : 13;
+        handle = forcePan ? "pan" : ((Vector)(nearest.Point - start)).Length <= radius ? nearest.Name : startRect.Contains(start) ? "move" : "pan";
         gesture = settings; gesturePlane = layout.Plane; initialPan = pan;
-        e.Pointer.Capture(this); e.Handled = true;
+        activePointer = pointer;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (disposed || !IsEffectivelyEnabled || source is null) return;
         var position = e.GetPosition(this);
+        if (touches.TryGetValue(e.Pointer.Id, out var touch))
+        {
+            touches[e.Pointer.Id] = (touch.Pointer, position);
+            if (pinch is not null) { UpdatePinch(); e.Handled = true; return; }
+        }
         if (gesture is null)
         {
+            if (e.Pointer.Type == PointerType.Touch) return;
             var rect = Layout().Selection;
             var nearest = Handles(rect).OrderBy(item => ((Vector)(item.Point - position)).Length).First();
             var hit = ((Vector)(nearest.Point - position)).Length <= 13 ? nearest.Name : rect.Contains(position) ? "move" : "pan";
@@ -149,6 +185,7 @@ public sealed class CropCanvas : Control, IDisposable
                 "n" or "s" => StandardCursorType.SizeNorthSouth, "move" => StandardCursorType.SizeAll, _ => StandardCursorType.Hand });
             return;
         }
+        if (activePointer != e.Pointer) return;
         var delta = (Vector)(position - start);
         var planeDelta = (Vector)(position.Transform(gesturePlane.Invert()) - start.Transform(gesturePlane.Invert()));
         var pw = gesture.QuarterTurns % 2 == 0 ? sourceWidth : sourceHeight;
@@ -188,13 +225,61 @@ public sealed class CropCanvas : Control, IDisposable
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    { base.OnPointerReleased(e); gesture = null; e.Pointer.Capture(null); e.Handled = true; }
+    {
+        base.OnPointerReleased(e);
+        if (activePointer != e.Pointer && !touches.ContainsKey(e.Pointer.Id)) return;
+        ReleasePointer(e.Pointer);
+        if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
+        e.Handled = true;
+    }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { base.OnPointerCaptureLost(e); gesture = null; }
+    { base.OnPointerCaptureLost(e); ReleasePointer(e.Pointer); }
+
+    private void ReleasePointer(IPointer pointer)
+    {
+        var removed = touches.Remove(pointer.Id);
+        if (activePointer == pointer) { gesture = null; activePointer = null; }
+        if (!removed) return;
+        pinch = null;
+        // Rebase the surviving finger. Lifting a finger never moves or resizes the crop.
+        if (touches.Count == 1)
+        { var remaining = touches.Values.Single(); StartGesture(remaining.Pointer, remaining.Position, true); }
+    }
+    private static Point Midpoint(Point first, Point second) => new((first.X + second.X) / 2, (first.Y + second.Y) / 2);
+    private void UpdatePinch()
+    {
+        if (pinch is not { } initial || touches.Count != 2) return;
+        var points = touches.Values.Select(item => item.Position).ToArray();
+        var midpoint = Midpoint(points[0], points[1]);
+        var nextZoom = Math.Clamp(initial.Zoom * Math.Max(1, ((Vector)(points[1] - points[0])).Length) / initial.Distance, .25, 12);
+        var factor = nextZoom / initial.Zoom; zoom = nextZoom;
+        var viewportCenter = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        pan = initial.Pan * factor + (Vector)(viewportCenter - initial.Midpoint) * (factor - 1) + (Vector)(midpoint - initial.Midpoint);
+        var layout = Layout(); var center = initial.SelectionCenter.Transform(layout.Plane.Invert());
+        Publish(initial.Settings with { VisibleWidth = initial.Settings.VisibleWidth / factor,
+            VisibleHeight = initial.Settings.VisibleHeight / factor,
+            CenterX = center.X / layout.Plan.PlaneWidth, CenterY = center.Y / layout.Plan.PlaneHeight });
+        pan += (Vector)(initial.SelectionCenter - Layout().Selection.Center); InvalidateVisual();
+    }
+    private void CancelPointers()
+    {
+        var pointers = touches.Values.Select(item => item.Pointer).Append(activePointer).OfType<IPointer>().Distinct().ToArray();
+        touches.Clear(); activePointer = null; gesture = null; pinch = null;
+        foreach (var pointer in pointers) if (ReferenceEquals(pointer.Captured, this)) pointer.Capture(null);
+    }
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    { CancelPointers(); base.OnDetachedFromVisualTree(e); }
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    { CancelPointers(); base.OnSizeChanged(e); }
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled) CancelPointers();
+    }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
-        base.OnPointerWheelChanged(e); if (source is null) return;
+        base.OnPointerWheelChanged(e); if (disposed || source is null || touches.Count > 0) return;
         var old = Layout().Selection.Center;
         var nextZoom = Math.Clamp(zoom * Math.Pow(1.12, e.Delta.Y), .25, 12);
         var factor = nextZoom / zoom; zoom = nextZoom;
@@ -204,7 +289,7 @@ public sealed class CropCanvas : Control, IDisposable
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        base.OnKeyDown(e);
+        base.OnKeyDown(e); if (disposed) return;
         if (e.Key == Key.Enter) ApplyRequested?.Invoke();
         else if (e.Key == Key.Escape) CancelRequested?.Invoke();
         else if (e.Key == Key.F) FitView();
@@ -223,5 +308,6 @@ public sealed class CropCanvas : Control, IDisposable
     private void Publish(WMCropSettings next)
     { settings = WMCropPlanner.Normalize(next, sourceWidth, sourceHeight); InvalidateVisual(); SettingsChanged?.Invoke(settings); }
 
-    public void Dispose() { source?.Dispose(); source = null; sourceKey = null; gesture = null; }
+    public void Dispose() { if (disposed) return; disposed = true; CancelPointers(); source?.Dispose(); source = null; sourceKey = null; }
+    private sealed record Pinch(WMCropSettings Settings, double Zoom, Vector Pan, Point SelectionCenter, Point Midpoint, double Distance);
 }
