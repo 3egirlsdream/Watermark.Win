@@ -63,7 +63,7 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task MobileDiagnostics_SafeAreaIsOwnedOnceAndWideContentIsCenteredAt720Pixels()
     {
-        await using var f=await Fixture.CreateAsync(1100,900);var page=await OpenDiagnostics(f);f.Shell.ApplySafeArea(new(0,24,0,20));f.Window.UpdateLayout();var back=Button(page,"返回上一页");Assert.Equal(18+24,back.TranslatePoint(default,f.Window)!.Value.Y);Assert.Equal((1100-720)/2d+18,back.TranslatePoint(default,f.Window)!.Value.X);var scroll=(ScrollViewer)page.Content!;var frame=(Border)scroll.Content!;Assert.Equal(116,frame.Padding.Bottom);
+        await using var f=await Fixture.CreateAsync(1100,900);var page=await OpenDiagnostics(f);f.Shell.ApplySafeArea(new(0,24,0,20));f.Window.UpdateLayout();var back=Button(page,"返回上一页");Assert.Equal(18+24,back.TranslatePoint(default,f.Window)!.Value.Y);Assert.Equal(220+(1100-220-720)/2d+18,back.TranslatePoint(default,f.Window)!.Value.X);var scroll=(ScrollViewer)page.Content!;var frame=(Border)scroll.Content!;Assert.Equal(116,frame.Padding.Bottom);
     }
     [AvaloniaFact]
     public async Task MobileDiagnostics_RoutesFromProfileAndSettingsReturnToTheirActualCaller()

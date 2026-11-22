@@ -191,8 +191,9 @@ public sealed partial class MobileProfileAccountTests
     public async Task MobileApplication_ForwardsSafeAreaThroughTheGateToTheNativeShellWithoutDuplicateTopPadding(int width, int height)
     {
         await using var f = await ApplicationFixture.CreateAsync(width: width, height: height); f.View.ApplySafeArea(new(8, 59, 12, 34)); f.Window.UpdateLayout();
-        var button = Button(f.View.Shell!, "创作"); var nav = button.GetVisualAncestors().OfType<Border>().First();
-        Assert.Equal(108, nav.Bounds.Height); Assert.Equal(34, nav.Padding.Bottom);
+        var nav = Assert.Single(f.View.Shell!.GetVisualDescendants().OfType<Border>(), item => AutomationProperties.GetAutomationId(item) == "mobile-app-navigation");
+        Assert.Equal(width < 720 ? 108 : height, nav.Bounds.Height); Assert.Equal(34, nav.Padding.Bottom);
+        if (width >= 720) Assert.Equal(width < 1024 ? 84 : 220, nav.Bounds.Width);
         var home = Assert.IsType<MobileCreateControls>(f.View.Shell!.CurrentPage); Assert.Equal(new Thickness(0), home.Padding);
         var primary = Button(home, "导入照片开始创作"); var point = primary.TranslatePoint(default, f.Window)!.Value;
         Assert.True(point.X >= 8); Assert.True(point.X + primary.Bounds.Width <= width - 12); Assert.Empty(f.Window.OwnedWindows);

@@ -116,6 +116,6 @@ public sealed class MobileProfilePage:UserControl,IMobileSafeAreaAware,IMobileAs
     }
     private void Push(Control next){if(!shell.Push(next,handlesBottomSafeArea:true)&&next is IDisposable owner)owner.Dispose();}
     public void ApplySafeArea(Thickness padding){safe=padding;Resize();}
-    private void Resize(){var wide=Bounds.Width>=720;var inset=wide?Math.Max(32,(Bounds.Width-720)/2):16;page.Margin=new(Math.Max(inset,safe.Left),Math.Max(wide?46:22,safe.Top),Math.Max(inset,safe.Right),Math.Max(wide?120:30,safe.Bottom));}
+    private void Resize(){var viewport=MobileViewport.Width(this);var wide=viewport>=720;var inset=wide?Math.Max(32,(viewport-720)/2):16;page.Margin=new(Math.Max(inset,safe.Left),Math.Max(wide?46:22,safe.Top),Math.Max(inset,safe.Right),Math.Max(wide?120:30,safe.Bottom));}
     public void Dispose(){if(disposed)return;disposed=true;accounts.Changed-=AccountChanged;maintenance.Changed-=MaintenanceChanged;lifetime.Cancel();avatar.Source=null;avatars.Dispose();PendingDisposal=DrainAsync();async Task DrainAsync(){while(avatarOperations.Count>0){try{await Task.WhenAll(avatarOperations.ToArray());}catch{}await Task.Yield();}lifetime.Dispose();}}
 }

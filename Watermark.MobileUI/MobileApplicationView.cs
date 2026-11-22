@@ -48,6 +48,7 @@ public sealed class MobileApplicationView : UserControl, IMobileAsyncPage, IAsyn
     public MobileShell? Shell { get; private set; }
     public Task PendingAction { get; private set; } = Task.CompletedTask;
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
+    public Task PendingRecents { get; private set; } = Task.CompletedTask;
 
     public MobileApplicationView(MobileApplicationServices services)
     {
@@ -61,8 +62,26 @@ public sealed class MobileApplicationView : UserControl, IMobileAsyncPage, IAsyn
         Shell = new(CreateRoot, services.Back);
         maintenance = new(services.Cache, services.Updates, services.External, Shell, services.IsAndroid);
         maintenance.CacheCleared += CacheCleared;
+        Shell.SettingsRequested += OpenSettings;
+        Shell.RecentSessionRequested += OpenRecent;
+        PendingRecents = operations.Run(async () =>
+        {
+            try { var recent = await services.Workspace.Sessions.ListRecentAsync(3, lifetime.Token); if (!disposed) Shell.SetRecentSessions(recent); }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            catch (Exception ex) { Notice(ex.Message, true); }
+        });
         return Shell;
     }
+    private void OpenSettings() => PendingAction = operations.Run(async () =>
+    {
+        if (disposed || Shell is null || Shell.CurrentPage is MobileSettingsPage) return;
+        if (await Shell.NavigateAsync(MobileSection.Profile, resetCurrent: true) && !disposed) profile?.OpenSettings();
+    });
+    private void OpenRecent(string id) => PendingAction = operations.Run(async () =>
+    {
+        if (disposed || Shell is null) return;
+        if (await Shell.NavigateAsync(MobileSection.Create, resetCurrent: true) && !disposed) await OpenWorkspaceAsync(id);
+    });
     private Control CreateRoot(MobileSection section)
     {
         switch (section)

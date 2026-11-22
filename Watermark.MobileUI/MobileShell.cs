@@ -14,6 +14,12 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 public enum MobileSection { Create, Templates, Profile }
+public enum MobileNavigationItem { Create, Templates, Profile, Settings }
+/// <summary>Ordinary routes keep the original app shell. Editors and workspaces own the full viewport.</summary>
+public interface IMobileAppShellPage
+{
+    MobileNavigationItem? NavigationItem { get; }
+}
 public interface IMobileAsyncPage : IDisposable
 {
     Task PendingDisposal { get; }
@@ -41,7 +47,12 @@ public sealed class MobileShell : UserControl, IMobileAsyncPage, IAsyncDisposabl
     private readonly Dictionary<MobileSection, Control> roots = [];
     private readonly List<Page> pages = [];
     private readonly Dictionary<MobileSection, Button> tabs = [];
-    private readonly Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto") };
+    private readonly UniformGrid navigationButtons = new() { Columns = 3 };
+    private readonly StackPanel navigationContent = new();
+    private readonly ScrollViewer sidebarScroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+    private readonly StackPanel recents = new() { Spacing = 5, Margin = new(0, 24, 0, 0) };
+    private readonly Button brand, settings;
+    private readonly Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), ColumnDefinitions = new("Auto,*") };
     private readonly Border pageHost = new();
     private readonly Border navigation;
     private readonly NativeToast toast = new();
@@ -53,7 +64,13 @@ public sealed class MobileShell : UserControl, IMobileAsyncPage, IAsyncDisposabl
     public Control CurrentPage => pages.Count == 0 ? roots[Section] : pages[^1].Content;
     public int NavigationDepth => pages.Count;
     public bool IsNavigating => navigating;
+    public bool IsNavigationVisible => !disposed && (pages.Count == 0 || CurrentPage is IMobileAppShellPage);
+    private bool Wide => Bounds.Width >= 720;
+    private bool Expanded => Bounds.Width >= 1024;
+    private MobileNavigationItem? ActiveNavigation => CurrentPage is IMobileAppShellPage route ? route.NavigationItem : pages.Count == 0 ? (MobileNavigationItem)Section : null;
     public event Action? Changed;
+    public event Action? SettingsRequested;
+    public event Action<string>? RecentSessionRequested;
 
     public MobileShell(Func<MobileSection, Control> createRoot, IWMSystemBackDispatcher? systemBack = null)
     {
@@ -62,26 +79,31 @@ public sealed class MobileShell : UserControl, IMobileAsyncPage, IAsyncDisposabl
         FontFamily = new FontFamily("Microsoft YaHei UI, PingFang SC, sans-serif"); FontSize = 14;
         TopLevel.SetAutoSafeAreaPadding(this, false);
         body.Children.Add(pageHost);
-        var buttons = new UniformGrid { Columns = 3 };
         foreach (var section in Enum.GetValues<MobileSection>())
         {
-            var button = MobileVisuals.Button(Label(section), new Border()); button.MinHeight = 70;
+            var button = MobileApplicationForms.Action(Label(section), ""); button.MinHeight = 70;
             button.HorizontalContentAlignment = HorizontalAlignment.Center;
-            button.Click += async (_, _) => await NavigateAsync(section); tabs[section] = button; buttons.Children.Add(button);
+            button.Click += async (_, _) => await NavigateAsync(section); tabs[section] = button; navigationButtons.Children.Add(button);
         }
-        navigation = new Border { Child = buttons, Background = MobileVisuals.Brush("#FAFBFD"),
+        brand = MobileApplicationForms.Action("轻影创作", ""); brand.Click += async (_, _) => await NavigateAsync(MobileSection.Create);
+        brand.HorizontalContentAlignment = HorizontalAlignment.Center; brand.Margin = new(0, 0, 0, 24); brand.Padding = new(0); brand.Background = Brushes.Transparent;
+        settings = MobileApplicationForms.Action("设置", ""); settings.Click += (_, _) => { if (!disposed && !navigating && Dialogs.Count == 0 && ActiveNavigation != MobileNavigationItem.Settings) SettingsRequested?.Invoke(); };
+        navigationContent.Children.Add(brand); navigationContent.Children.Add(navigationButtons); navigationContent.Children.Add(settings); navigationContent.Children.Add(recents);
+        navigation = new Border { Child = navigationContent, Background = MobileVisuals.Brush("#FAFBFD"),
             BorderBrush = MobileVisuals.Divider, BorderThickness = new Thickness(0, 1, 0, 0) };
+        AutomationProperties.SetAutomationId(navigation, "mobile-app-navigation");
         Grid.SetRow(navigation, 1); body.Children.Add(navigation);
         var root = new Grid(); root.Children.Add(body); root.Children.Add(Dialogs); root.Children.Add(toast); Content = root;
         Dialogs.Changed += RefreshInteraction;
         roots[MobileSection.Create] = createRoot(MobileSection.Create); Refresh();
         backRegistration = this.systemBack.Register(TryHandleBack);
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) e.Handled = this.systemBack.TryDispatch(); };
+        SizeChanged += (_, _) => { if (!disposed) RefreshNavigation(); };
     }
 
-    public async Task<bool> NavigateAsync(MobileSection section)
+    public async Task<bool> NavigateAsync(MobileSection section, bool resetCurrent = false)
     {
-        if (disposed || navigating || Dialogs.Count > 0 || pages.Count == 0 && Section == section) return false;
+        if (disposed || navigating || Dialogs.Count > 0 || !resetCurrent && pages.Count == 0 && Section == section) return false;
         navigating = true; RefreshInteraction();
         try
         {
@@ -132,13 +154,15 @@ public sealed class MobileShell : UserControl, IMobileAsyncPage, IAsyncDisposabl
 
     public void ApplySafeArea(Thickness padding)
     {
+        if (disposed) return;
         safeArea = new Thickness(Math.Max(0, padding.Left), Math.Clamp(padding.Top, 0, 59), Math.Max(0, padding.Right), Math.Clamp(padding.Bottom, 0, 34));
+        var pageSafeArea = IsNavigationVisible && !Wide ? new Thickness(safeArea.Left, safeArea.Top, safeArea.Right, 0) : safeArea;
         if (!disposed && CurrentPage is IMobileSafeAreaAware aware)
-        { pageHost.Padding = new Thickness(0); aware.ApplySafeArea(safeArea); }
+        { pageHost.Padding = new Thickness(0); aware.ApplySafeArea(pageSafeArea); }
         else pageHost.Padding = new Thickness(safeArea.Left, safeArea.Top, safeArea.Right,
-            pages.Count > 0 && !pages[^1].HandlesBottomSafeArea ? safeArea.Bottom : 0);
-        navigation.Height = 74 + safeArea.Bottom;
-        navigation.Padding = new Thickness(Math.Max(12, safeArea.Left), 4, Math.Max(12, safeArea.Right), safeArea.Bottom);
+            pages.Count > 0 && !pages[^1].HandlesBottomSafeArea ? pageSafeArea.Bottom : 0);
+        navigation.Height = Wide ? double.NaN : 74 + safeArea.Bottom;
+        navigation.Padding = Wide ? new Thickness(Math.Max(Expanded ? 18 : 10, safeArea.Left), Math.Max(Expanded ? 24 : 18, safeArea.Top), Expanded ? 18 : 10, safeArea.Bottom) : new Thickness(Math.Max(Bounds.Width < 359 ? 6 : 12, safeArea.Left), 4, Math.Max(Bounds.Width < 359 ? 6 : 12, safeArea.Right), safeArea.Bottom);
         Dialogs.Margin = new Thickness(safeArea.Left, safeArea.Top, safeArea.Right, 0); Dialogs.BottomSafeArea = safeArea.Bottom;
         toast.Margin = new Thickness(16 + safeArea.Left, 0, 16 + safeArea.Right, 18 + safeArea.Bottom);
     }
@@ -146,18 +170,69 @@ public sealed class MobileShell : UserControl, IMobileAsyncPage, IAsyncDisposabl
     private void Refresh()
     {
         var changed = !ReferenceEquals(pageHost.Child,CurrentPage);
-        pageHost.Child = CurrentPage; navigation.IsVisible = pages.Count == 0;
+        pageHost.Child = CurrentPage;
         if(changed) QueuePageFocus();
+        RefreshNavigation(); RefreshInteraction(); Changed?.Invoke();
+    }
+    private void RefreshNavigation()
+    {
+        var sidebar = Wide && IsNavigationVisible;
+        if (Wide && !ReferenceEquals(navigation.Child, sidebarScroll)) { navigation.Child = null; sidebarScroll.Content = navigationContent; navigation.Child = sidebarScroll; }
+        else if (!Wide && !ReferenceEquals(navigation.Child, navigationContent)) { navigation.Child = null; sidebarScroll.Content = null; navigation.Child = navigationContent; }
+        Grid.SetColumn(pageHost, sidebar ? 1 : 0); Grid.SetColumnSpan(pageHost, sidebar ? 1 : 2); Grid.SetColumn(navigation, 0); Grid.SetColumnSpan(navigation, sidebar ? 1 : 2); Grid.SetRow(navigation, Wide ? 0 : 1);
+        navigation.IsVisible = IsNavigationVisible; navigation.Width = Wide ? Expanded ? 220 : 84 : double.NaN;
+        navigation.Background = MobileVisuals.Brush(Wide ? "#FAFFFFFF" : "#FAFBFD"); navigation.BorderThickness = Wide ? new(0, 0, 1, 0) : new(0, 1, 0, 0);
+        navigationContent.Spacing = 0; navigationButtons.Columns = Wide ? 1 : 3; navigationButtons.Rows = Wide ? 3 : 1;
+        brand.IsVisible = settings.IsVisible = Wide; recents.IsVisible = Expanded && recents.Children.Count > 0;
+        var mark = MobileVisuals.Text("影", 16, Brushes.White, FontWeight.ExtraBold); mark.TextAlignment = TextAlignment.Center;
+        var symbol = new Border { Child = mark, Width = Expanded ? 48 : 44, Height = Expanded ? 48 : 44, CornerRadius = new(13), Background = MobileVisuals.Primary };
+        var brandName = MobileVisuals.Text("轻影", Expanded ? 16 : 11.52, weight: FontWeight.Bold);
+        brand.Margin = Expanded ? new(4, 0, 4, 30) : new(0, 0, 0, 24);
+        brand.HorizontalContentAlignment = Expanded ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+        if (Expanded)
+        {
+            var brandContent = new Grid { ColumnDefinitions = new("48,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 2, RowSpacing = 2 };
+            Grid.SetRowSpan(symbol, 2); brandContent.Children.Add(symbol); Grid.SetColumn(brandName, 1); brandContent.Children.Add(brandName);
+            var subtitle = MobileVisuals.Text("Litograph", 10.24, MobileVisuals.Muted); Grid.SetColumn(subtitle, 1); Grid.SetRow(subtitle, 1); brandContent.Children.Add(subtitle); brand.Content = brandContent;
+        }
+        else { brandName.TextAlignment = TextAlignment.Center; brand.Content = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center, Children = { symbol, brandName } }; }
         foreach (var (section, button) in tabs)
         {
-            var active = section == Section; var color = active ? MobileVisuals.Primary : MobileVisuals.Brush("#697586");
-            var content = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            content.Children.Add(MobileVisuals.Icon(section switch { MobileSection.Create => "image-square", MobileSection.Templates => "squares-four", _ => "user" }, 30, color, active ? "regular" : "light"));
-            var label = MobileVisuals.Text(Label(section), 11.52, color, active ? FontWeight.Bold : FontWeight.SemiBold);
-            label.HorizontalAlignment = HorizontalAlignment.Center; content.Children.Add(label); button.Content = content;
-            AutomationProperties.SetHelpText(button, active ? "当前页面" : "切换页面");
+            var active = ActiveNavigation == (MobileNavigationItem)section || !Wide && section == MobileSection.Profile && ActiveNavigation == MobileNavigationItem.Settings;
+            PresentNavigationButton(button, Label(section), section switch { MobileSection.Create => "image-square", MobileSection.Templates => Wide ? "grid-four" : "squares-four", _ => "user" }, active);
         }
-        ApplySafeArea(safeArea); RefreshInteraction(); Changed?.Invoke();
+        PresentNavigationButton(settings, "设置", "sliders-horizontal", ActiveNavigation == MobileNavigationItem.Settings);
+        ApplySafeArea(safeArea);
+    }
+    private void PresentNavigationButton(Button button, string label, string icon, bool active)
+    {
+        var color = active ? MobileVisuals.Primary : MobileVisuals.Brush(Wide ? "#7B8798" : "#697586");
+        var content = new StackPanel { Orientation = Wide && Expanded ? Orientation.Horizontal : Orientation.Vertical, Spacing = Wide ? Expanded ? 10 : 4 : 2, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(new Border { Child = MobileVisuals.Icon(icon, Wide ? 24 : 30, color, !Wide && !active ? "light" : "regular"), Width = Wide ? 34 : 50, Height = Wide ? 34 : 38, CornerRadius = new(Wide ? 11 : 0), Background = Wide && !Expanded && active ? MobileVisuals.Brush("#EAF2FF") : Brushes.Transparent });
+        var text = MobileVisuals.Text(label, Wide && Expanded ? 12.8 : 11.52, color, active ? FontWeight.Bold : FontWeight.SemiBold); text.HorizontalAlignment = Wide && Expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center; content.Children.Add(text);
+        button.Content = content; button.MinHeight = Wide ? Expanded ? 50 : 64 : 70; button.Margin = Wide ? new(0, 0, 0, 6) : new(0); button.CornerRadius = new(Wide ? 14 : 0);
+        button.Padding = Wide ? Expanded ? new(10, 7) : new(4, 6) : new(8, 4, 8, 3); button.HorizontalContentAlignment = Wide && Expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        button.Background = active && Wide && Expanded ? MobileVisuals.Brush("#EAF2FF") : Brushes.Transparent;
+        AutomationProperties.SetHelpText(button, active ? "当前页面" : "切换页面");
+    }
+    public void SetRecentSessions(IReadOnlyList<WMWorkspaceSession> sessions)
+    {
+        if (disposed) return; recents.Children.Clear();
+        var visible = sessions.Where(item => item.Mode != WMWorkspaceMode.TemplateDesign).Take(3).ToArray();
+        if (visible.Length > 0)
+        {
+            recents.Children.Add(new Border { Height = 1, Background = MobileVisuals.Divider, Margin = new(0, 0, 0, 13) });
+            var title = MobileVisuals.Text("最近会话", 10.24, MobileVisuals.Muted, FontWeight.Bold); title.Margin = new(8, 0, 8, 5); recents.Children.Add(title);
+            foreach (var session in visible)
+            {
+                var label = session.MediaCatalog.FirstOrDefault()?.DisplayName ?? session.Media.FirstOrDefault()?.DisplayName ?? "未命名会话";
+                var button = MobileApplicationForms.Action("打开最近会话 " + label, ""); AutomationProperties.SetAutomationId(button, "recent-session-" + session.Id); ToolTip.SetTip(button, label);
+                var content = new Grid { ColumnDefinitions = new("22,*"), ColumnSpacing = 8 }; content.Children.Add(MobileVisuals.Icon("image", 18, MobileVisuals.Muted));
+                var text = MobileVisuals.Text(label, 10.88, MobileVisuals.Muted); text.TextTrimming = TextTrimming.CharacterEllipsis; Grid.SetColumn(text, 1); content.Children.Add(text);
+                button.Content = content; button.MinHeight = 40; button.Padding = new(8, 6); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.Click += (_, _) => { if (!disposed && !navigating && Dialogs.Count == 0) RecentSessionRequested?.Invoke(session.Id); }; recents.Children.Add(button);
+            }
+        }
+        RefreshNavigation();
     }
     private void QueuePageFocus(Control? previous = null)
     {

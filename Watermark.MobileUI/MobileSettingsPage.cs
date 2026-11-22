@@ -12,8 +12,10 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The five original mobile settings cards, using the same settings, account and maintenance services.</summary>
-public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
+public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage, IMobileAppShellPage
 {
+    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Settings;
+
     private readonly IWMAccountService accounts;
     private readonly IWMAppSettingsService settings;
     private readonly MobileMaintenanceActions maintenance;
@@ -119,7 +121,7 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
     public void ApplySafeArea(Thickness padding){safe=padding;Resize();}
     private void Resize()
     {
-        var wide=Bounds.Width>=720;page.Margin=new(Math.Max(wide?32:16,safe.Left),Math.Max(wide?48:22,safe.Top),Math.Max(wide?32:16,safe.Right),Math.Max(wide?100:48,safe.Bottom));var columns=wide?2:1;cards.ColumnDefinitions=new(wide?"*,*":"*");cards.RowDefinitions=new(string.Join(',',Enumerable.Repeat("Auto",(cards.Children.Count+columns-1)/columns)));
+        var wide=MobileViewport.Width(this)>=720;page.Margin=new(Math.Max(wide?32:16,safe.Left),Math.Max(wide?48:22,safe.Top),Math.Max(wide?32:16,safe.Right),Math.Max(wide?100:48,safe.Bottom));var columns=wide?2:1;cards.ColumnDefinitions=new(wide?"*,*":"*");cards.RowDefinitions=new(string.Join(',',Enumerable.Repeat("Auto",(cards.Children.Count+columns-1)/columns)));
         for(var i=0;i<cards.Children.Count;i++){Grid.SetColumn(cards.Children[i],i%columns);Grid.SetRow(cards.Children[i],i/columns);cards.Children[i].MinHeight=Bounds.Width>=1024&&i<2?250:0;}
     }
     public void Dispose(){if(disposed)return;disposed=true;accounts.Changed-=AccountChanged;maintenance.Changed-=MaintenanceChanged;lifetime.Cancel();confirmation?.Dispose();threads.Dispose();PendingDisposal=DrainAsync();async Task DrainAsync(){while(operations.Count>0){try{await Task.WhenAll(operations.ToArray());}catch{}await Task.Yield();}lifetime.Dispose();}}

@@ -12,8 +12,10 @@ using static Watermark.Avalonia.NativeDiagnosticsFormatting;
 namespace Watermark.MobileUI;
 
 /// <summary>Original mobile diagnostics layout, using the same owned session and report path as desktop.</summary>
-public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IMobileAsyncPage
+public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IMobileAsyncPage, IMobileAppShellPage
 {
+    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Settings;
+
     private readonly NativeDiagnosticsSession session;
     private readonly MobileShell shell;
     private readonly CancellationTokenSource lifetime = new();
@@ -153,9 +155,9 @@ public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, I
     public void ApplySafeArea(Thickness padding) { safe = padding; Resize(); }
     private void Resize()
     {
-        var next = Bounds.Width >= 720; var changed = wide != next; wide = next;
+        var viewport = MobileViewport.Width(this); var next = viewport >= 720; var changed = wide != next; wide = next;
         frame.Padding = new(Math.Max(18, safe.Left), 18 + safe.Top, Math.Max(18, safe.Right), 96 + safe.Bottom);
-        var stacked = Bounds.Width <= 420; toolbar.ColumnDefinitions = new(stacked ? "*" : "*,Auto"); toolbar.RowDefinitions = new(stacked ? "Auto,Auto" : "Auto"); Grid.SetColumn(clear, stacked ? 0 : 1); Grid.SetRow(clear, stacked ? 1 : 0); clear.MinHeight = stacked ? 48 : 58;
+        var stacked = viewport <= 420; toolbar.ColumnDefinitions = new(stacked ? "*" : "*,Auto"); toolbar.RowDefinitions = new(stacked ? "Auto,Auto" : "Auto"); Grid.SetColumn(clear, stacked ? 0 : 1); Grid.SetRow(clear, stacked ? 1 : 0); clear.MinHeight = stacked ? 48 : 58;
         if (changed || session.Snapshot is null) Render();
     }
     public void Dispose()

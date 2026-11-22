@@ -135,10 +135,10 @@ public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationG
     private void Resize()
     {
         if(disposed||resizeQueued)return;resizeQueued=true;
-        try{var wide=Bounds.Width>=720;var inset=wide?Math.Max(28,(Bounds.Width-920)/2):16;root.Margin=new(Math.Max(inset,safeArea.Left),Math.Max(wide?38:14,safeArea.Top),Math.Max(inset,safeArea.Right),wide?80:34);
-            contentWidth=Math.Max(150,Bounds.Width-root.Margin.Left-root.Margin.Right);var columns=Bounds.Width>=1024?4:wide?3:2;var gap=wide?16:8;var cardWidth=Math.Floor((contentWidth-gap*(columns-1))/columns);
+        try{var viewport=MobileViewport.Width(this);var wide=viewport>=720;var inset=wide?Math.Max(28,(viewport-920)/2):16;root.Margin=new(Math.Max(inset,safeArea.Left),Math.Max(wide?38:14,safeArea.Top),Math.Max(inset,safeArea.Right),wide?80:34);
+            contentWidth=Math.Max(150,Bounds.Width-root.Margin.Left-root.Margin.Right);var columns=viewport>=1024?4:wide?3:2;var gap=wide?16:8;var cardWidth=Math.Floor((contentWidth-gap*(columns-1))/columns);
             var index=0;foreach(var child in cards.Children){child.Width=cardWidth;child.Margin=new(0,0,++index%columns==0?0:gap,wide?22:16);if(child is Button{Content:StackPanel body}&&body.Children[0] is Border preview)preview.Height=cardWidth*1.25;}
-            if(contents.Children.FirstOrDefault() is Button{Tag:"featured",Content:StackPanel featuredBody}&&featuredBody.Children[1] is Border hero)hero.Height=Math.Max(70,(contentWidth-18)/(Bounds.Width>=1024?4:wide?3.2:2.17));
+            if(contents.Children.FirstOrDefault() is Button{Tag:"featured",Content:StackPanel featuredBody}&&featuredBody.Children[1] is Border hero)hero.Height=Math.Max(70,(contentWidth-18)/(viewport>=1024?4:wide?3.2:2.17));
             QueueVisibleImages();ResizeDetails();ResizeOwnedForm();
         }finally{resizeQueued=false;}
     }

@@ -12,8 +12,10 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile membership page; all order, launch, recovery and entitlement decisions remain in IWMMembershipService.</summary>
-public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
+public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage, IMobileAppShellPage
 {
+    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Profile;
+
     private readonly IWMMembershipService membership;
     private readonly IWMAccountService accounts;
     private readonly IWMExternalActionService external;
@@ -152,7 +154,7 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
     public void ApplySafeArea(Thickness padding){safe=padding;Resize();}
     private void Resize()
     {
-        var width=Bounds.Width;var phone=width<720;var horizontal=Math.Clamp(width*.04,18,48);frame.Padding=new(Math.Max(horizontal,safe.Left),Math.Max(phone?16:Math.Clamp(width*.04,22,52),safe.Top),Math.Max(horizontal,safe.Right),Math.Max(100,safe.Bottom));title.FontSize=Math.Clamp(width*.04,25.6,36);header.Margin=new(0,0,0,phone?12:24);heroFrame.Padding=new(phone?16:Math.Clamp(width*.05,24,42));hero.ColumnSpacing=phone?12:18;mark.SetPresentation(false,phone);heroTitle.FontSize=phone?17.28:Math.Clamp(width*.04,20.8,32);status.FontSize=phone?11.52:16;
+        var width=MobileViewport.Width(this);var phone=width<720;var horizontal=Math.Clamp(width*.04,18,48);frame.Padding=new(Math.Max(horizontal,safe.Left),Math.Max(phone?16:Math.Clamp(width*.04,22,52),safe.Top),Math.Max(horizontal,safe.Right),Math.Max(100,safe.Bottom));title.FontSize=Math.Clamp(width*.04,25.6,36);header.Margin=new(0,0,0,phone?12:24);heroFrame.Padding=new(phone?16:Math.Clamp(width*.05,24,42));hero.ColumnSpacing=phone?12:18;mark.SetPresentation(false,phone);heroTitle.FontSize=phone?17.28:Math.Clamp(width*.04,20.8,32);status.FontSize=phone?11.52:16;
         var target=phone?(Control)planScroll:planGrid;
         if(!ReferenceEquals(planHost.Child,target)){planHost.Child=null;planGrid.Children.Clear();planStrip.Children.Clear();planHost.Child=target;}
         planHost.Margin=phone?new(-18,12,-18,0):new(0,24,0,0);planStrip.Margin=new(18,2,18,12);planGrid.ColumnDefinitions=new("*,*,*");planGrid.RowDefinitions=new(string.Join(',',Enumerable.Repeat("Auto",Math.Max(1,(planCards.Count+2)/3))));

@@ -13,8 +13,10 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile resource manager, sharing commands, storage and bounded preview decoding.</summary>
-public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage
+public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage, IMobileAppShellPage
 {
+    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Settings;
+
     private readonly NativeResourceLibrarySession session;
     private readonly MobileShell shell;
     private readonly Func<WMResourceKind, CancellationToken, Task<NativeResourceImportFile?>> picker;
@@ -180,13 +182,13 @@ public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, I
     public void ApplySafeArea(Thickness padding) { safe = padding; Resize(); }
     private void Resize()
     {
-        var width = Bounds.Width; var horizontal = Math.Clamp(width * .04, 16, 46); frame.Padding = new(Math.Max(horizontal, safe.Left), Math.Max(width < 720 ? 18 : Math.Clamp(width * .04, 18, 48), safe.Top), Math.Max(horizontal, safe.Right), Math.Max(104, safe.Bottom)); frame.MinHeight = Bounds.Height;
+        var width = MobileViewport.Width(this); var horizontal = Math.Clamp(width * .04, 16, 46); frame.Padding = new(Math.Max(horizontal, safe.Left), Math.Max(width < 720 ? 18 : Math.Clamp(width * .04, 18, 48), safe.Top), Math.Max(horizontal, safe.Right), Math.Max(104, safe.Bottom)); frame.MinHeight = Bounds.Height;
         heading.FontSize = Math.Clamp(width * .04, 24, 34.4); heading.LineHeight = heading.FontSize * 1.05; header.Margin = new(0, 0, 0, width < 720 ? 18 : 20);
         var narrow = width <= 390; overview.ColumnDefinitions = new(narrow ? "42,*,76" : "44,*,Auto"); overview.ColumnSpacing = narrow ? 9 : 12; overviewFrame.Padding = new(narrow ? 11 : 13); overviewIcon.Width = overviewIcon.Height = narrow ? 42 : 44; import.MinWidth = narrow ? 76 : 88; import.Padding = new(narrow ? 9 : 13, 0);
         ArrangeCards(); QueueImages();
     }
     private void ArrangeCards()
-    { var columns = Bounds.Width >= 1024 ? 3 : Bounds.Width >= 720 ? 2 : 1; cards.ColumnDefinitions = new(string.Join(',', Enumerable.Repeat("*", columns))); cards.RowDefinitions = new(string.Join(',', Enumerable.Repeat("Auto", Math.Max(1, (cards.Children.Count + columns - 1) / columns)))); for (var i = 0; i < cards.Children.Count; i++) { Grid.SetColumn(cards.Children[i], i % columns); Grid.SetRow(cards.Children[i], i / columns); } }
+    { var columns = MobileViewport.Width(this) >= 1024 ? 3 : MobileViewport.Width(this) >= 720 ? 2 : 1; cards.ColumnDefinitions = new(string.Join(',', Enumerable.Repeat("*", columns))); cards.RowDefinitions = new(string.Join(',', Enumerable.Repeat("Auto", Math.Max(1, (cards.Children.Count + columns - 1) / columns)))); for (var i = 0; i < cards.Children.Count; i++) { Grid.SetColumn(cards.Children[i], i % columns); Grid.SetRow(cards.Children[i], i / columns); } }
     public void Dispose()
     {
         if (disposed) return; disposed = true; session.Changed -= SessionChanged; session.Notice -= Report; session.AssetsChanged -= NotifyAssetsChanged; lifetime.Cancel(); confirmation?.Dispose(); ClearSources(); logoImages.Dispose(); fontImages.Dispose(); PendingDisposal = DrainAsync();

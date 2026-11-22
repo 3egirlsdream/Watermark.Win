@@ -42,6 +42,8 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
     private int renderedWidth = -1, queued;
     private bool syncing, disposed;
     public WMAdminDashboardSession Session { get; }
+    public Func<double>? LayoutViewportWidth { get; init; }
+    private double ViewportWidth => LayoutViewportWidth?.Invoke() ?? Bounds.Width;
     public event Func<Task>? ReturnRequested;
     public event Action<string, bool>? Notice;
 
@@ -122,7 +124,7 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
         if (disposed) return;
         var authorized = Session.IsAuthorized; shell.IsVisible = authorized; denied.IsVisible = !authorized;
         if (!authorized) { content.Children.Clear(); renderedData = null; renderedStatus = null; return; }
-        var width = Bounds.Width; var inset = Math.Clamp(width * .03, 18, 44);
+        var width = ViewportWidth; var inset = Math.Clamp(width * .03, 18, 44);
         header.Margin = new Thickness(inset, 24, inset, 18); navigation.Margin = new Thickness(inset, 0);
         title.FontSize = Math.Clamp(width * .03, 27, 38); content.Margin = new Thickness(inset, 22, inset, 42);
         filters.Margin = new Thickness(inset, 12);
@@ -245,22 +247,22 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
     {
         var body = new StackPanel { Margin = new Thickness(18, 17, 18, 15) };
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,16") }; top.Children.Add(Text(label, 11, "#73756F")); var glyph = new PhosphorIcon(icon) { Width = 16, Height = 16 }; global::Avalonia.Controls.Documents.TextElement.SetForeground(glyph, Brush(color)); Grid.SetColumn(glyph, 1); top.Children.Add(glyph); body.Children.Add(top);
-        var number = Text(value, Math.Clamp(Bounds.Width * .024, 22, 31), mono: true); number.Margin = new Thickness(0, 15, 0, 8); body.Children.Add(number); body.Children.Add(Text(note, 10, "#989A94"));
+        var number = Text(value, Math.Clamp(ViewportWidth * .024, 22, 31), mono: true); number.Margin = new Thickness(0, 15, 0, 8); body.Children.Add(number); body.Children.Add(Text(note, 10, "#989A94"));
         var stack = new Grid(); stack.Children.Add(body); stack.Children.Add(new Border { Height = 3, Width = 34, Background = Brush(color), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(18, 0, 0, 0) });
         var card = Card(stack, 0, 14); card.MinHeight = 132; return card;
     }
     private Border Metrics(params (string Label, string Value, string Note)[] values)
     {
-        var commerce = values.Length == 3; var columns = Bounds.Width <= 470 ? 1 : Bounds.Width <= 720 ? commerce ? 1 : 2 : values.Length;
+        var commerce = values.Length == 3; var columns = ViewportWidth <= 470 ? 1 : ViewportWidth <= 720 ? commerce ? 1 : 2 : values.Length;
         var grid = Columns(columns, 0);
-        if (!commerce && Bounds.Width <= 720) grid.RowSpacing = 18;
+        if (!commerce && ViewportWidth <= 720) grid.RowSpacing = 18;
         if (commerce && columns == 3) grid.ColumnDefinitions[0].Width = new GridLength(1.5, GridUnitType.Star);
         for (var i = 0; i < values.Length; i++)
         {
             var text = values[i]; var body = new StackPanel { Spacing = commerce ? 5 : 4, Margin = commerce ? new Thickness(28, 23) : new Thickness(24, 4) };
             body.Children.Add(Text(text.Label, commerce ? 11 : 12, commerce ? "#9EFFFFFF" : "#777973"));
             body.Children.Add(Text(text.Value, commerce ? 30 : 28, commerce ? "#FFFFFF" : "#222A35", mono: true)); body.Children.Add(Text(text.Note, commerce ? 10 : 11, commerce ? "#73FFFFFF" : "#9B9C96"));
-            var leftBorder = commerce ? i % columns != 0 : i > 0 && (Bounds.Width > 720 || i % 2 != 0);
+            var leftBorder = commerce ? i % columns != 0 : i > 0 && (ViewportWidth > 720 || i % 2 != 0);
             var border = new Border { Child = body, BorderBrush = Brush(commerce ? "#1FFFFFFF" : "#21222A35"), BorderThickness = new Thickness(leftBorder ? 1 : 0, commerce && i >= columns ? 1 : 0, 0, 0) };
             if (commerce && i == 0) border.Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 1, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative), GradientStops = new GradientStops { new(Color.Parse("#61CB5D78"), 0), new(Colors.Transparent, 1) } };
             Add(grid, border, i, columns);

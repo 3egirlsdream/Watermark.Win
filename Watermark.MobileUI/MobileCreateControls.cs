@@ -106,11 +106,11 @@ public sealed class MobileCreateControls : UserControl, IMobileAsyncPage, IMobil
     }
     private void ResizeCards()
     {
-        var wide = Bounds.Width >= 720; var columns = wide ? 4 : 2;
-        var inset = wide ? Math.Max(32, (Bounds.Width - 860) / 2) : 20;
+        var viewport = MobileViewport.Width(this); var wide = viewport >= 720; var columns = wide ? 4 : 2;
+        var inset = wide ? Math.Max(32, (viewport - 860) / 2) : 20;
         var left = Math.Max(inset, safeArea.Left); var right = Math.Max(inset, safeArea.Right);
         page.Margin = new Thickness(left, Math.Max(wide ? 48 : 22, safeArea.Top) + 8, right, wide ? 120 : 28);
-        pageTitle.FontSize = Math.Clamp(Bounds.Width * .07, 28, 37.6); pageTitle.MaxWidth = wide ? 520 : 280;
+        pageTitle.FontSize = Math.Clamp(viewport * .07, 28, 37.6); pageTitle.MaxWidth = wide ? 520 : 280;
         modes.ColumnDefinitions = new ColumnDefinitions(string.Join(',', Enumerable.Repeat("*", columns)));
         modes.RowDefinitions = new RowDefinitions(columns == 4 ? "Auto" : "Auto,Auto");
         for (var index = 0; index < modes.Children.Count; index++) { Grid.SetColumn(modes.Children[index], index % columns); Grid.SetRow(modes.Children[index], index / columns); }

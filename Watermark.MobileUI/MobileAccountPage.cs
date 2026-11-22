@@ -13,8 +13,10 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile account page. The shared account service owns all credential and server changes.</summary>
-public sealed class MobileAccountPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
+public sealed class MobileAccountPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage, IMobileAppShellPage
 {
+    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Profile;
+
     private readonly IWMAccountService accounts;
     private readonly IWMExternalActionService external;
     private readonly MobileShell shell;
@@ -120,6 +122,6 @@ public sealed class MobileAccountPage:UserControl,IMobileNavigationGuard,IMobile
     private void ClearSecrets()=>password.Text=oldPassword.Text=confirmPassword.Text=code.Text="";
     public Task<bool> CanLeaveAsync()=>Task.FromResult(!busy);
     public void ApplySafeArea(Thickness padding){safe=padding;Resize();}
-    private void Resize(){var wide=Bounds.Width>=720;page.Margin=new(Math.Max(wide?32:18,safe.Left),Math.Max(wide?54:22,safe.Top),Math.Max(wide?32:18,safe.Right),Math.Max(wide?100:48,safe.Bottom));card.Padding=new(wide?30:22);}
+    private void Resize(){var wide=MobileViewport.Width(this)>=720;page.Margin=new(Math.Max(wide?32:18,safe.Left),Math.Max(wide?54:22,safe.Top),Math.Max(wide?32:18,safe.Right),Math.Max(wide?100:48,safe.Bottom));card.Padding=new(wide?30:22);}
     public void Dispose(){if(disposed)return;disposed=true;lifetime.Cancel();confirmation?.Dispose();timer.Stop();ClearSecrets();PendingDisposal=DrainAsync();async Task DrainAsync(){try{await PendingAction;}finally{ClearSecrets();lifetime.Dispose();}}}
 }

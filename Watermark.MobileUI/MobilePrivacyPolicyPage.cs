@@ -14,8 +14,10 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>Native reader for the exact local policy asset used by the original iframe.</summary>
-public sealed class MobilePrivacyPolicyPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage
+public sealed class MobilePrivacyPolicyPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage, IMobileAppShellPage
 {
+    public MobileNavigationItem? NavigationItem => null;
+
     private readonly IWMExternalActionService external;
     private readonly Func<Task> returnAsync;
     private readonly Action<string, bool> notice;
