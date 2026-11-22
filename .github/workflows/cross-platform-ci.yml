@@ -281,7 +281,7 @@ jobs:
           ${{ matrix.properties }}
 
   windows:
-    name: Windows Debug
+    name: Windows .NET 8 / Avalonia .NET 10
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -333,3 +333,33 @@ jobs:
         run: dotnet restore Watermark.Win/Watermark.Win.csproj
       - name: Build Windows host
         run: dotnet build Watermark.Win/Watermark.Win.csproj --configuration Debug --no-restore -m:1
+      - name: Install Avalonia SDK and .NET 8 test runtime
+        uses: actions/setup-dotnet@v5
+        id: avalonia-dotnet
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Pin .NET 10 SDK for the complete test gate
+        shell: pwsh
+        run: dotnet new globaljson --sdk-version "${{ steps.avalonia-dotnet.outputs.dotnet-version }}" --roll-forward latestPatch --force
+      - name: Restore Avalonia and both shared test frameworks
+        run: dotnet restore Watermark.Avalonia.slnx
+      - name: Test the complete Avalonia solution without filters or skips
+        shell: pwsh
+        run: ./scripts/test-avalonia.ps1 -Configuration Release -NoRestore
+      - name: Verify desktop native packaging contracts
+        shell: pwsh
+        run: |
+          $CMakeDirectory = Split-Path (Get-Command cmake -ErrorAction Stop).Source
+          ./native/tests/verify-desktop-packaging.ps1 -CMakeDirectory $CMakeDirectory
+      - name: Publish the native desktop host
+        run: dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj --configuration Release --no-restore --output artifacts/test-results/avalonia-publish
+      - name: Upload complete test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-windows-test-results
+          path: artifacts/test-results/avalonia-ci/**
+          if-no-files-found: error
+          retention-days: 14

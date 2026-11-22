@@ -1,0 +1,26 @@
+param(
+    [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
+    [string]$ResultsDirectory,
+    [switch]$NoRestore
+)
+$ErrorActionPreference = 'Stop'
+$Repository = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if (-not $ResultsDirectory) { $ResultsDirectory = Join-Path $Repository 'artifacts/test-results/avalonia-ci' }
+$RunDirectory = Join-Path ([IO.Path]::GetFullPath($ResultsDirectory)) ([Guid]::NewGuid().ToString('N'))
+Push-Location $Repository
+try {
+    $Sdk = & dotnet --version
+    if ($LASTEXITCODE -ne 0 -or [int]($Sdk -split '[.-]')[0] -lt 10) { throw 'The complete Avalonia test gate requires .NET SDK 10 or newer.' }
+    $Arguments = @('test', 'Watermark.Avalonia.slnx', '--configuration', $Configuration, '-m:1', '--verbosity', 'minimal', '--logger', 'trx', '--results-directory', $RunDirectory)
+    if ($NoRestore) { $Arguments += '--no-restore' }
+    & dotnet @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Avalonia solution tests failed. Results: $RunDirectory" }
+
+    $Summary = & (Join-Path $PSScriptRoot 'Get-AvaloniaTestResults.ps1') -RunDirectory $RunDirectory
+    & (Join-Path $PSScriptRoot 'Test-AvaloniaResultValidation.ps1') -RunDirectory $RunDirectory
+    $Summary | Add-Member -NotePropertyName sdk -NotePropertyValue $Sdk
+    $Summary | Add-Member -NotePropertyName configuration -NotePropertyValue $Configuration
+    [IO.File]::WriteAllText((Join-Path $RunDirectory 'summary.json'), ($Summary | ConvertTo-Json -Depth 5))
+    Write-Host "Avalonia: $($Summary.passed) tests passed across $($Summary.groups.Count) required framework groups; zero skipped; .NET 8/10 cases match. Results: $RunDirectory"
+}
+finally { Pop-Location }
