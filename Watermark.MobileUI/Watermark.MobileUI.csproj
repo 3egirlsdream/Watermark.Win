@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Watermark.NativeUI/Watermark.NativeUI.csproj" />
+    <AvaloniaResource Include="../Watermark.Razor/wwwroot/img/create/*.webp" Link="Assets/Create/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

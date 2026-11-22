@@ -4,6 +4,7 @@
   <Project Path="Watermark.Editor/Watermark.Editor.csproj" />
   <Project Path="Watermark.Workspace/Watermark.Workspace.csproj" />
   <Project Path="Watermark.NativeUI/Watermark.NativeUI.csproj" />
+  <Project Path="Watermark.MobileUI/Watermark.MobileUI.csproj" />
   <Project Path="Watermark.Razor/Watermark.Razor.csproj" />
   <Project Path="Watermark.Razor.Tests/Watermark.Razor.Tests.csproj" />
   <Project Path="Watermark.Avalonia/Watermark.Avalonia.csproj" />

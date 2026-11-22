@@ -11,9 +11,10 @@ public sealed class PhosphorIcon : Control
     private static readonly IBrush DisabledForeground = new SolidColorBrush(Color.Parse("#9AA6B5"));
     private readonly Geometry geometry;
     static PhosphorIcon() => AffectsRender<PhosphorIcon>(TextElement.ForegroundProperty, IsEffectivelyEnabledProperty);
-    public PhosphorIcon(string name)
+    public PhosphorIcon(string name) : this(name, "regular") { }
+    public PhosphorIcon(string name, string weight)
     {
-        geometry = Geometry.Parse(WmPhosphorIconPaths.Get(name));
+        geometry = Geometry.Parse(WmPhosphorIconPaths.Get(name, weight));
         Width = Height = 18;
         IsHitTestVisible = false;
     }
