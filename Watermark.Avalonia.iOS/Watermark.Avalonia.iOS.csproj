@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>14.2</SupportedOSPlatformVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">ios-arm64</RuntimeIdentifier>
+    <ApplicationId>com.top.thankful.watermark.andorid</ApplicationId>
+    <ApplicationTitle>轻影</ApplicationTitle>
+    <ApplicationDisplayVersion>1.2.26</ApplicationDisplayVersion>
+    <ApplicationVersion>10</ApplicationVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PublishTrimmed>false</PublishTrimmed>
+    <!-- Preserve the shared reflection-based metadata/template paths on iOS's AOT-only runtime. -->
+    <UseInterpreter>true</UseInterpreter>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.iOS" Version="11.3.23" />
+    <ProjectReference Include="../Watermark.MobileUI/Watermark.MobileUI.csproj" />
+    <NativeReference Include="../native/artifacts/ios/Watermark.Imaging.Native.xcframework">
+      <Kind>Framework</Kind>
+      <ForceLoad>true</ForceLoad>
+      <IsCxx>true</IsCxx>
+      <Frameworks>Accelerate</Frameworks>
+      <LinkerFlags>-lz</LinkerFlags>
+    </NativeReference>
+    <BundleResource Include="../THIRD-PARTY-NOTICES" Link="THIRD-PARTY-NOTICES" />
+    <BundleResource Include="../Watermark.Razor/wwwroot/vendor/phosphor/LICENSE" Link="licenses/Phosphor-LICENSE" />
+    <BundleResource Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" Link="licenses/LibRaw-CDDL-1.0.txt" />
+    <BundleResource Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" Link="licenses/LibRaw-COPYRIGHT.txt" />
+    <BundleResource Include="../native/third_party/tiff-4.7.2/LICENSE.md" Link="licenses/LibTIFF-4.7.2.txt" />
+    <BundleResource Include="../native/licenses/OCIO-DEPENDENCIES.txt" Link="licenses/OCIO-DEPENDENCIES.txt" />
+  </ItemGroup>
+  <Target Name="ValidateNativeIOSImaging" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('../native/artifacts/ios/Watermark.Imaging.Native.xcframework/ios-arm64/libWatermark.Imaging.Native-device.a') Or !Exists('../native/artifacts/ios/Watermark.Imaging.Native.xcframework/ios-arm64_x86_64-simulator/libWatermark.Imaging.Native-simulator.a')" Text="Build and verify the pinned iOS device and simulator imaging libraries before packaging." />
+  </Target>
+</Project>

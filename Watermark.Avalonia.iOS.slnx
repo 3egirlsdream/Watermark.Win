@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="Watermark.Shared/Watermark.Shared.csproj" />
+  <Project Path="Watermark.Editor/Watermark.Editor.csproj" />
+  <Project Path="Watermark.Workspace/Watermark.Workspace.csproj" />
+  <Project Path="Watermark.NativeUI/Watermark.NativeUI.csproj" />
+  <Project Path="Watermark.MobileUI/Watermark.MobileUI.csproj" />
+  <Project Path="Watermark.Avalonia.iOS/Watermark.Avalonia.iOS.csproj" />
+</Solution>

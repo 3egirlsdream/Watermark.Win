@@ -49,6 +49,11 @@ public sealed class MobileApplicationView : UserControl, IMobileAsyncPage, IAsyn
     public Task PendingAction { get; private set; } = Task.CompletedTask;
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     public Task PendingRecents { get; private set; } = Task.CompletedTask;
+    public Task SuspendAsync(CancellationToken token = default) => disposed ? Task.CompletedTask : operations.Run(async () =>
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, token);
+        if (Shell?.CurrentPage is MobileTemplateDesignerPage editor) await editor.SuspendAsync(linked.Token);
+    });
 
     public MobileApplicationView(MobileApplicationServices services)
     {

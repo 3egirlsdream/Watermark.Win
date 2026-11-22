@@ -87,6 +87,10 @@ public sealed class MainActivity : AvaloniaMainActivity<AndroidApplication>
     }
     public override void OnRequestPermissionsResult(int requestCode, string[] names, Permission[] results)
     { base.OnRequestPermissionsResult(requestCode, names, results); permissions.Complete(requestCode, results.Length > 0 && results.All(result => result == Permission.Granted)); }
+    protected override void OnStop()
+    {
+        base.OnStop(); _ = AndroidApplication.SuspendAsync();
+    }
     protected override void OnDestroy()
     {
         photos.Dispose(); documents.Dispose(); permissions.Dispose();

@@ -129,6 +129,12 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     private void ShowNotice(string message, bool error = false) { if (disposed) return; shell.ShowToast(message, error); Notice?.Invoke(message, error); }
     private void DraftFailed(string message) => ShowNotice(message, true);
     public Task FlushDraftAsync(CancellationToken token = default) => draftSession?.FlushAsync(token) ?? Task.CompletedTask;
+    public Task SuspendAsync(CancellationToken token = default)
+    {
+        if (disposed) return Task.CompletedTask;
+        Canvas.CancelGesture(); CommitCanvasName(); inspector.CommitPendingInputs(); canvasSettings.CommitPendingInputs(); CloseInputs();
+        return FlushDraftAsync(token);
+    }
     private WMDesignSceneFrame? CurrentFrame() => !disposed && PendingRender.IsCompleted && presentedVersion == LatestPreviewVersion ? Canvas.CurrentFrame : null;
     private void DetailedChanged(WMTemplateChangeSet change) { if (!disposed && !change.IsSelectionOnly && change.Phase != WMTemplateChangePhase.Begin) QueueRender(change); }
     private void QueueRender(WMTemplateChangeSet change)

@@ -52,5 +52,11 @@ public sealed class AndroidApplication : global::Avalonia.Application
         static async Task DrainAsync(Task previous, Task current)
         { try { await Task.WhenAll(previous, current); } catch (Exception ex) { global::Android.Util.Log.Warn("Litograph", "Application shutdown: " + ex.GetType().Name); } }
     }
+    public static async Task SuspendAsync()
+    {
+        try { await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () => { if (Current is AndroidApplication app && app.host?.ApplicationView is { } view) await view.SuspendAsync(); }); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { global::Android.Util.Log.Warn("Litograph", "Background save: " + ex.GetType().Name); }
+    }
     private sealed class AndroidCapabilities : IWMHostCapabilities { public bool IsMacAppStore => false; }
 }

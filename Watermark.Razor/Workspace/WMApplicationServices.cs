@@ -666,6 +666,7 @@ public interface IWMAppUpdateService
 public interface IWMAppUpdateHost
 {
     bool IsMacAppStore { get; }
+    bool UsesAppStore => IsMacAppStore;
     Version GetVersion();
     string UpdateVersion { get; }
     string UpdateMessage { get; }
@@ -697,7 +698,7 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
     public async Task<WMUpdateState> CheckAsync(CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (client.IsMacAppStore)
+        if (client.UsesAppStore)
         {
             try
             {
@@ -750,7 +751,7 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
     public async Task<WMResourceResult> StartUpdateAsync(CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (client.IsMacAppStore)
+        if (client.UsesAppStore)
         {
             await CheckAsync(token).ConfigureAwait(false);
             return new WMResourceResult(!State.HasError, State.Message ?? "请在 App Store 查看更新。");
