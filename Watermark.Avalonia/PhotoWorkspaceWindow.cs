@@ -640,7 +640,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private void OpenDesigner(MainWindow designer, bool modal = false)
     {
         designers.Add(designer); designer.Closed += (_, _) => designers.Remove(designer);
-        designer.TemplateSaved += saved => { templateLibrary.Library.Invalidate(saved); _ = RunAsync(() => templateLibrary.Library.RefreshChangedAsync()); };
+        // Library-owned saves already refreshed the entry. Rescan external save roots
+        // without invalidating and publishing the same fingerprint a second time.
+        designer.TemplateSaved += saved => { _ = RunAsync(() => templateLibrary.Library.RefreshChangedAsync()); };
         if (modal) _ = designer.ShowDialog(this); else designer.Show(this);
     }
 

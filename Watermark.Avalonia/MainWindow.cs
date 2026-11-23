@@ -363,7 +363,9 @@ public sealed class MainWindow : Window
 
     private async Task<bool> ConfirmDiscardAsync()
     {
-        if (!editor.IsDirty) return true;
+        var validInputs = inspector.CommitPendingInputs();
+        inspector.CloseEditors();
+        if (validInputs && !editor.IsDirty) return true;
         var dialog = new Window { Title = "未保存的修改", Width = 360, Height = 160, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var content = new StackPanel { Margin = new Thickness(20), Spacing = 18 };
         content.Children.Add(new TextBlock { Text = "当前模板有未保存的修改，是否放弃？" });

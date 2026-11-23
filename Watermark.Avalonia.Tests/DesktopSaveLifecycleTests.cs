@@ -20,6 +20,49 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-desktop-save-" + Guid.NewGuid().ToString("N"));
 
+    [AvaloniaTheory]
+    [InlineData("名称", "关闭前的新名称", true)]
+    [InlineData("画布比例", "3:2", true)]
+    [InlineData("背景颜色", "#102030FF", true)]
+    [InlineData("宽度（像素）", "512", true)]
+    [InlineData("画布比例", "not-a-value", false)]
+    [InlineData("背景颜色", "not-a-value", false)]
+    public async Task Close_OffersContinueOrDiscardForTheFocusedInputWithoutWriting(string label, string value, bool valid)
+    {
+        await using var fixture = await CreateAsync();
+        var input = Input(fixture.Window, label); input.BringIntoView(); fixture.Window.UpdateLayout(); Assert.True(input.Focus());
+        var snapshot = Global.CanvasSerialize(fixture.Editor.Draft);
+        input.Text = value;
+        fixture.Window.Close();
+        await Until(() => !fixture.Window.IsVisible || fixture.Window.OwnedWindows.Any());
+        Assert.True(fixture.Window.IsVisible, "Closing must not silently discard a focused editor.");
+        var dialog = Assert.Single(fixture.Window.OwnedWindows);
+        Assert.Equal(valid ? 2 : 1, fixture.Editor.HistoryCount);
+        if (!valid)
+        {
+            Assert.Equal(snapshot, Global.CanvasSerialize(fixture.Editor.Draft));
+            Assert.Contains(fixture.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible
+                && (text.Text?.Contains("正数") == true || text.Text?.Contains("十六进制") == true));
+        }
+        dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == "继续编辑")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => !fixture.Window.OwnedWindows.Any());
+        Assert.True(fixture.Window.IsVisible); Assert.Equal(0, fixture.Calls);
+        fixture.Window.Close();
+        await Until(() => fixture.Window.OwnedWindows.Any());
+        dialog = Assert.Single(fixture.Window.OwnedWindows);
+        dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == "放弃修改")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => !fixture.Window.IsVisible);
+        Assert.Equal(0, fixture.Calls); Assert.False(File.Exists(fixture.Config));
+    }
+
+    private static async Task Until(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!condition()) await Task.Delay(10, timeout.Token);
+    }
+
     [AvaloniaFact]
     public async Task SavingWhilePersistenceIsPending_CannotStartAnotherWrite()
     {
@@ -217,8 +260,12 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         public async ValueTask DisposeAsync()
         {
             await WaitForSaveCount(Calls);
-            Editor.MarkSaved();
-            Assert.True(await Window.RequestCloseAsync());
+            if (!Window.IsVisible) return;
+            // Approve only fixture teardown; the cases above exercise the real dialog choices.
+            typeof(MainWindow).GetField("ownerCloseApproved", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Window, true);
+            foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(true);
+            Window.Close();
+            await Until(() => !Window.IsVisible);
         }
     }
     public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }

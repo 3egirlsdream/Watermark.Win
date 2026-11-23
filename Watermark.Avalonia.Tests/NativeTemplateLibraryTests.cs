@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using SkiaSharp;
+using System.Reflection;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
 using Watermark.Razor.Workspace;
@@ -19,6 +20,62 @@ namespace Watermark.Avalonia.Tests;
 public sealed class NativeTemplateLibraryTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-library", Guid.NewGuid().ToString("N"));
+
+    [AvaloniaFact]
+    public async Task WorkbenchDesignerSave_GeneratesAndPublishesOneLibraryPreviewAndReleasesThePreviousSurface()
+    {
+        Assert.False(Global.IsMobile);
+        var data = Path.Combine(root, "resources");
+        var document = Template("单次预览");
+        await new WMTemplateStore().SaveAsync(document, Path.Combine(data, "Templates"));
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: data);
+        MainWindow? designer = null;
+        window.Show();
+        try
+        {
+            await WaitForAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑模板 单次预览"));
+            var library = (WMNativeTemplateLibraryHost)typeof(PhotoWorkspaceWindow)
+                .GetField("templateLibrary", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            await library.Library.EnsurePreviewAsync(document.ID);
+            await WaitForAsync(() => Assert.Single(library.Library.Templates).Src.Length > 0);
+            var previous = Assert.Single(library.Library.Templates).Src;
+            var before = library.Metrics.Snapshot();
+            window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "编辑模板 单次预览")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForAsync(() => window.OwnedWindows.OfType<MainWindow>().Any());
+            designer = Assert.Single(window.OwnedWindows.OfType<MainWindow>());
+            await ((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(designer)!)
+                .WaitAsync(TimeSpan.FromSeconds(15));
+            var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            designer.TemplateSaved += _ => saved.TrySetResult();
+            var color = designer.GetVisualDescendants().OfType<TextBox>().Single(input => AutomationProperties.GetName(input) == "背景颜色");
+            color.BringIntoView(); Assert.True(color.Focus()); color.Text = "#102030FF";
+            designer.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "保存")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await saved.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            // Queue behind the workbench's save notification refresh, then await the current
+            // entry rather than accepting an older preview that finished during that refresh.
+            await library.Library.RefreshChangedAsync();
+            await library.Library.EnsurePreviewAsync(document.ID);
+            await WaitForAsync(() => Assert.Single(library.Library.Templates) is { Src.Length: > 0 } item
+                && item.Canvas.BackgroundColor == "#102030FF");
+            var after = library.Metrics.Snapshot();
+            Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay) + 1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));
+            Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode) + 1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+            Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate) + 1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate));
+            Assert.Equal(1, library.Surfaces.Count);
+            Assert.False(library.Surfaces.TryGet(previous, out _));
+        }
+        finally
+        {
+            if (designer?.IsVisible == true)
+            {
+                designer.GetVisualDescendants().OfType<TemplateCanvas>().Single().Editor!.MarkSaved();
+                Assert.True(await designer.RequestCloseAsync());
+            }
+            window.Close(); await WaitForAsync(() => !window.IsVisible);
+        }
+    }
 
     [Fact]
     public async Task ClosingLibrary_WaitsForTheCanonicalRenderAndNeverPublishesCanceledBytes()
