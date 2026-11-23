@@ -44,7 +44,7 @@ public sealed class WMTemplateLibraryEntry
 /// </summary>
 public class WMTemplateLibraryService : IAsyncDisposable
 {
-    private const int PreviewPipelineVersion = 4;
+    private const int PreviewPipelineVersion = 5;
     private const string PreviewMimeType = "image/jpeg";
     private readonly IWMWatermarkHelper helper;
     private readonly IWMObjectUrlRegistry objectUrls;
@@ -252,7 +252,12 @@ public class WMTemplateLibraryService : IAsyncDisposable
                 && existing.Fingerprint == fingerprint
                 && !invalidated.Contains(pair.Key)
                 && !invalidated.Contains(existing.TemplateId))
+            {
+                // Retain ready leases across byte-identical saves, while still allowing
+                // a failed preview to recover on the next desktop refresh.
+                if (existing.LoadState == WMTemplateLoadState.Error && !Global.IsMobile) QueuePreview(pair.Key);
                 continue;
+            }
 
             if (existing is not null)
                 await ReleaseEntryLeaseAsync(existing).ConfigureAwait(false);
@@ -464,14 +469,16 @@ public class WMTemplateLibraryService : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             var info = new FileInfo(file);
             builder.Append('|').Append(Path.GetRelativePath(folder, file))
-                .Append(':').Append(info.Length)
-                .Append(':').Append(info.LastWriteTimeUtc.Ticks);
+                .Append(':').Append(info.Length);
             if (string.Equals(info.Name, "config.json", StringComparison.OrdinalIgnoreCase))
             {
+                // The atomic store rewrites this file even when its bytes are unchanged.
+                // Its content hash already detects changes, including same-size edits.
                 await using var stream = File.OpenRead(file);
                 builder.Append(':').Append(Convert.ToHexString(
                     await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false)));
             }
+            else builder.Append(':').Append(info.LastWriteTimeUtc.Ticks);
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }

@@ -43,7 +43,8 @@ public sealed class WMNativeTemplateLibraryHost : IAsyncDisposable
             if (!replaceExisting && File.Exists(ConfigPath(canvas.ID)))
                 throw new IOException("同 ID 模板已存在，请确认替换后再导入。");
             await Store.SaveAsync(canvas, TemplatesRoot).ConfigureAwait(false);
-            Library.Invalidate(canvas.ID);
+            // UpdateFilesAsync refreshes the content/resource fingerprint. Explicit
+            // invalidation would also replace a ready lease for an identical save.
         }, token).ConfigureAwait(false);
     }
 

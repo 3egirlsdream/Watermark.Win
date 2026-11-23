@@ -21,6 +21,64 @@ public sealed class NativeTemplateLibraryTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-library", Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdenticalSave_PreservesTheReadyPreviewAndItsLease(bool nativeHost)
+    {
+        await using var host = new WMNativeTemplateLibraryHost(root);
+        var canvas = Template("重复保存");
+        await host.Store.SaveAsync(canvas, host.TemplatesRoot);
+        File.SetLastWriteTimeUtc(host.ConfigPath(canvas.ID), DateTime.UtcNow.AddDays(-1));
+        await host.Library.RefreshChangedAsync();
+        await WaitForAsync(() => host.Library.Templates.SingleOrDefault()?.Src is { Length: > 0 });
+        var first = Assert.Single(host.Library.Templates);
+        var before = host.Metrics.Snapshot();
+        var persisted = await File.ReadAllBytesAsync(host.ConfigPath(canvas.ID));
+        for (var save = 0; save < 2; save++)
+        {
+            if (nativeHost) await host.SaveAsync(first.Canvas);
+            else
+            {
+                await host.Library.UpdateFilesAsync(_ => host.Store.SaveAsync(first.Canvas, host.TemplatesRoot));
+            }
+            await host.Library.EnsurePreviewAsync(canvas.ID);
+            await WaitForAsync(() => host.Library.Templates.SingleOrDefault()?.Src is { Length: > 0 });
+            var current = Assert.Single(host.Library.Templates);
+            Assert.Equal(persisted, await File.ReadAllBytesAsync(host.ConfigPath(canvas.ID)));
+            Assert.Same(first.Canvas, current.Canvas);
+            Assert.Equal(first.Src, current.Src);
+            Assert.Equal(before.Calls, host.Metrics.Snapshot().Calls);
+            Assert.Equal(1, host.Surfaces.Count);
+            Assert.True(host.Surfaces.TryGet(first.Src, out _));
+        }
+    }
+
+    [Fact]
+    public async Task SameLengthConfigChange_WithPreservedTimestampStillReplacesThePreview()
+    {
+        await using var host = new WMNativeTemplateLibraryHost(root);
+        var canvas = Template("内容变化");
+        await host.Store.SaveAsync(canvas, host.TemplatesRoot);
+        await host.Library.RefreshChangedAsync();
+        await WaitForAsync(() => host.Library.Templates.SingleOrDefault()?.Src is { Length: > 0 });
+        var first = Assert.Single(host.Library.Templates);
+        var config = host.ConfigPath(canvas.ID);
+        var timestamp = File.GetLastWriteTimeUtc(config);
+        var json = await File.ReadAllTextAsync(config);
+        var changed = json.Replace("#FFFFFFFF", "#102030FF", StringComparison.Ordinal);
+        Assert.NotEqual(json, changed); Assert.Equal(json.Length, changed.Length);
+        var before = host.Metrics.Snapshot();
+        await File.WriteAllTextAsync(config, changed); File.SetLastWriteTimeUtc(config, timestamp);
+        await host.Library.RefreshChangedAsync();
+        await WaitForAsync(() => host.Library.Templates.SingleOrDefault()?.Src is { Length: > 0 } src && src != first.Src);
+        var current = Assert.Single(host.Library.Templates);
+        Assert.Equal("#102030FF", current.Canvas.BackgroundColor);
+        Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay) + 1, host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));
+        Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode) + 1, host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+        Assert.False(host.Surfaces.TryGet(first.Src, out _)); Assert.Equal(1, host.Surfaces.Count);
+    }
+
     [AvaloniaFact]
     public async Task WorkbenchDesignerSave_GeneratesAndPublishesOneLibraryPreviewAndReleasesThePreviousSurface()
     {
@@ -65,6 +123,19 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate) + 1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate));
             Assert.Equal(1, library.Surfaces.Count);
             Assert.False(library.Surfaces.TryGet(previous, out _));
+            var ready = Assert.Single(library.Library.Templates);
+            var json = await File.ReadAllBytesAsync(library.ConfigPath(document.ID));
+            var savedAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            designer.TemplateSaved += _ => savedAgain.TrySetResult();
+            designer.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "保存")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await savedAgain.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await library.Library.RefreshChangedAsync();
+            await library.Library.EnsurePreviewAsync(document.ID);
+            Assert.Equal(json, await File.ReadAllBytesAsync(library.ConfigPath(document.ID)));
+            Assert.Equal(ready.Src, Assert.Single(library.Library.Templates).Src);
+            Assert.Equal(after.Calls, library.Metrics.Snapshot().Calls);
+            Assert.Equal(1, library.Surfaces.Count);
         }
         finally
         {
