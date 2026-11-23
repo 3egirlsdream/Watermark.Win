@@ -231,7 +231,9 @@ public sealed class MobileDesignerTests : IDisposable
         var saved = await WMTemplateDocument.LoadAsync(fixture.Library.ConfigPath(page.Editor.Draft.ID));
         Assert.Equal("最后的模板名称", saved.Name); Assert.Equal(6000, saved.CanvasSizing.ReferenceWidth); Assert.Equal(4000, saved.CanvasSizing.ReferenceHeight);
         Assert.Equal(before.DecodeCount + 1, page.Metrics!.DecodeCount); Assert.Equal(0, page.Metrics.EncodeCount); // One necessary render at the new aspect/target size.
-        var settled = page.Metrics; Assert.True(await page.SaveAsync()); Assert.Equal(settled, page.Metrics);
+        var settled = page.Metrics;
+        Assert.True(await page.SaveAsync(), $"Repeated save: Busy={page.IsBusy}; Transaction={page.Editor.IsTransactionActive}; Pointer={page.Canvas.IsInteracting}; Notices={string.Join(';', notices)}");
+        Assert.Equal(settled, page.Metrics);
     }
 
     [AvaloniaFact]

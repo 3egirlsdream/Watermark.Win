@@ -58,6 +58,8 @@ public class WMTemplateLibraryService : IAsyncDisposable
     private readonly string previewRoot;
     private readonly string templatesRoot;
     private bool workerRunning;
+    private bool workerPaused;
+    private string? activePreviewKey;
     private CancellationTokenSource workerCancellation = new();
     private Task? workerTask;
     private long nextPreviewVersion;
@@ -107,10 +109,11 @@ public class WMTemplateLibraryService : IAsyncDisposable
     public async Task ForceReloadAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        await StopWorkerAsync().ConfigureAwait(false);
         await refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            await PauseWorkerAsync().ConfigureAwait(false);
             ClearQueue();
             WMTemplateLibraryEntry[] previous;
             lock (entries)
@@ -125,9 +128,44 @@ public class WMTemplateLibraryService : IAsyncDisposable
         }
         finally
         {
+            lock (queueGate) workerPaused = false;
             refreshLock.Release();
+            StartWorker();
         }
-        StartWorker();
+    }
+
+    /// <summary>Drain preview readers before an atomic template directory update, then refresh the same index.</summary>
+    public async Task UpdateFilesAsync(Func<CancellationToken, Task> update, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        ObjectDisposedException.ThrowIf(disposed, this);
+        await refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            await PauseWorkerAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            await update(cancellationToken).ConfigureAwait(false);
+            await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (queueGate) workerPaused = false;
+            refreshLock.Release();
+            StartWorker();
+        }
+    }
+
+    private async Task PauseWorkerAsync()
+    {
+        lock (queueGate)
+        {
+            workerPaused = true;
+            // The worker already dequeued this key. Resume its demand if the update fails,
+            // is canceled, or changes another template; a ready/new entry is skipped normally.
+            if (activePreviewKey is { } key && queued.Add(key)) previewQueue.Enqueue(key);
+        }
+        await StopWorkerAsync().ConfigureAwait(false);
     }
 
     public async Task RefreshChangedAsync(CancellationToken cancellationToken = default)
@@ -269,10 +307,10 @@ public class WMTemplateLibraryService : IAsyncDisposable
     {
         lock (queueGate)
         {
-            if (disposed || workerRunning || previewQueue.Count == 0) return;
+            if (disposed || workerPaused || workerRunning || previewQueue.Count == 0) return;
             workerRunning = true;
+            workerTask = ProcessQueueAsync(workerCancellation.Token);
         }
-        workerTask = ProcessQueueAsync(workerCancellation.Token);
     }
 
     private async Task ProcessQueueAsync(CancellationToken cancellationToken)
@@ -287,6 +325,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
                     if (previewQueue.Count == 0) return;
                     key = previewQueue.Dequeue();
                     queued.Remove(key);
+                    activePreviewKey = key;
                 }
                 WMTemplateLibraryEntry? entry;
                 lock (entries) entries.TryGetValue(key, out entry);
@@ -299,7 +338,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
         }
         finally
         {
-            lock (queueGate) workerRunning = false;
+            lock (queueGate) { activePreviewKey = null; workerRunning = false; }
         }
     }
 

@@ -631,7 +631,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         var path = templateLibrary.ConfigPath(id);
         var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
-        OpenDesigner(new MainWindow(document, path, templateLibrary.TemplatesRoot, resources: application.Resources));
+        OpenDesigner(new MainWindow(document, path, templateLibrary.TemplatesRoot, resources: application.Resources,
+            saveTemplate: (draft, root) => Path.GetRelativePath(templateLibrary.TemplatesRoot, Path.GetFullPath(root)) == "."
+                ? templateLibrary.SaveAsync(draft)
+                : new WMTemplateStore().SaveAsync(draft, root)));
     }
 
     private void OpenDesigner(MainWindow designer, bool modal = false)

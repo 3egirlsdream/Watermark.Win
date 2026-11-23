@@ -30,8 +30,17 @@ public sealed class WMNativeTemplateLibraryHost : IAsyncDisposable
         var target = ConfigPath(canvas.ID);
         if (!replaceExisting && File.Exists(target)) throw new IOException("同 ID 模板已存在，请确认替换后再导入。");
         token.ThrowIfCancellationRequested();
-        await Store.SaveAsync(canvas, TemplatesRoot).ConfigureAwait(false);
-        Library.Invalidate(canvas.ID); await Library.RefreshChangedAsync(token).ConfigureAwait(false); return canvas.ID;
+        await SaveAsync(canvas, token).ConfigureAwait(false); return canvas.ID;
+    }
+
+    public async Task SaveAsync(WMCanvas canvas, CancellationToken token = default)
+    {
+        await Library.UpdateFilesAsync(async cancellation =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            await Store.SaveAsync(canvas, TemplatesRoot).ConfigureAwait(false);
+            Library.Invalidate(canvas.ID);
+        }, token).ConfigureAwait(false);
     }
 
     public string ConfigPath(string id)

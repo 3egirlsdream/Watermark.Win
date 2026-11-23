@@ -37,16 +37,19 @@ public sealed class MainWindow : Window
     private readonly TaskCompletionSource closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly string? defaultTemplatesRoot;
     private readonly Func<WMCanvas, Task>? applyInstance;
+    private readonly Func<WMCanvas, string, Task>? saveTemplate;
     private readonly NativeTemplateInstancePresenter? instancePreview;
     private long LatestPreviewVersion => instancePreview?.LatestVersion ?? renderer.LatestVersion;
     public event Action<string>? TemplateSaved;
 
     public MainWindow(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null,
-        Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null, NativeTemplateInstancePresenter? instancePreview = null)
+        Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null, NativeTemplateInstancePresenter? instancePreview = null,
+        Func<WMCanvas, string, Task>? saveTemplate = null)
     {
         this.instancePreview = instancePreview;
         applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitAsync(draft);
         this.applyInstance = applyInstance;
+        this.saveTemplate = saveTemplate;
         if (instancePreview is not null) inspector.PrimarySourceSize = () => instancePreview.SourceSize;
         resourceLibrary = resources ?? new WMResourceLibraryService(new APIHelper());
         this.defaultTemplatesRoot = defaultTemplatesRoot;
@@ -322,7 +325,8 @@ public sealed class MainWindow : Window
             if (!string.Equals(Path.GetFileName(templateDirectory), editor.Draft.ID, StringComparison.OrdinalIgnoreCase))
                 root = templateDirectory;
         }
-        await new WMTemplateStore().SaveAsync(editor.Draft, root);
+        if (saveTemplate is not null) await saveTemplate(editor.Draft, root);
+        else await new WMTemplateStore().SaveAsync(editor.Draft, root);
         templateDirectory = Path.Combine(root, editor.Draft.ID);
         editor.MarkSaved();
         RebuildPanels();

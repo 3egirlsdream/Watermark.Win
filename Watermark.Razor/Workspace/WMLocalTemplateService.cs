@@ -102,34 +102,38 @@ public sealed class WMLocalTemplateService
         }
     }
 
-    public Task<WMLocalTemplateResult> DeleteLocalAsync(string templateId, CancellationToken cancellationToken = default)
+    public async Task<WMLocalTemplateResult> DeleteLocalAsync(string templateId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ValidateId(templateId);
         var source = Path.Combine(templatesRoot, templateId);
         if (!Directory.Exists(source))
-            return Task.FromResult(new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: "本地模板已不存在。"));
+            return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: "本地模板已不存在。");
         try
         {
-            var trashRoot = Path.Combine(basePath, "Cache", "template-trash");
-            Directory.CreateDirectory(trashRoot);
-            var target = Path.Combine(trashRoot, $"{templateId}-{Guid.NewGuid():N}");
-            Directory.Move(source, target);
             var token = Guid.NewGuid().ToString("N");
-            lock (deletionGate) pendingDeletions[token] = new DeletedTemplate(templateId, source, target);
-            templateLibrary.Invalidate(templateId);
-            return Task.FromResult(new WMLocalTemplateResult(
+            await templateLibrary.UpdateFilesAsync(_ =>
+            {
+                var trashRoot = Path.Combine(basePath, "Cache", "template-trash");
+                Directory.CreateDirectory(trashRoot);
+                var target = Path.Combine(trashRoot, $"{templateId}-{Guid.NewGuid():N}");
+                Directory.Move(source, target);
+                lock (deletionGate) pendingDeletions[token] = new DeletedTemplate(templateId, source, target);
+                templateLibrary.Invalidate(templateId);
+                return Task.CompletedTask;
+            }, cancellationToken).ConfigureAwait(false);
+            return new WMLocalTemplateResult(
                 WMTemplateMarketplaceStatus.Succeeded,
                 templateId,
-                token));
+                token);
         }
         catch (Exception ex)
         {
-            return Task.FromResult(new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: ex.Message));
+            return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: ex.Message);
         }
     }
 
-    public Task<WMLocalTemplateResult> UndoDeleteLocalAsync(
+    public async Task<WMLocalTemplateResult> UndoDeleteLocalAsync(
         string undoToken,
         CancellationToken cancellationToken = default)
     {
@@ -138,27 +142,31 @@ public sealed class WMLocalTemplateService
         lock (deletionGate)
         {
             if (!pendingDeletions.Remove(undoToken, out item))
-                return Task.FromResult(new WMLocalTemplateResult(
+                return new WMLocalTemplateResult(
                     WMTemplateMarketplaceStatus.Failed,
-                    Message: "撤销操作已过期。"));
+                    Message: "撤销操作已过期。");
         }
         try
         {
-            if (!Directory.Exists(item.TrashPath))
-                throw new DirectoryNotFoundException("回收区中的模板已不存在。");
-            if (Directory.Exists(item.OriginalPath)) throw new IOException("同 ID 模板已存在，请先移走新模板再恢复。");
-            Directory.Move(item.TrashPath, item.OriginalPath);
-            templateLibrary.Invalidate(item.TemplateId);
-            return Task.FromResult(new WMLocalTemplateResult(
+            await templateLibrary.UpdateFilesAsync(_ =>
+            {
+                if (!Directory.Exists(item.TrashPath))
+                    throw new DirectoryNotFoundException("回收区中的模板已不存在。");
+                if (Directory.Exists(item.OriginalPath)) throw new IOException("同 ID 模板已存在，请先移走新模板再恢复。");
+                Directory.Move(item.TrashPath, item.OriginalPath);
+                templateLibrary.Invalidate(item.TemplateId);
+                return Task.CompletedTask;
+            }, cancellationToken).ConfigureAwait(false);
+            return new WMLocalTemplateResult(
                 WMTemplateMarketplaceStatus.Succeeded,
-                item.TemplateId));
+                item.TemplateId);
         }
         catch (Exception ex)
         {
             lock (deletionGate) pendingDeletions[undoToken] = item;
-            return Task.FromResult(new WMLocalTemplateResult(
+            return new WMLocalTemplateResult(
                 WMTemplateMarketplaceStatus.Failed,
-                Message: ex.Message));
+                Message: ex.Message);
         }
     }
 

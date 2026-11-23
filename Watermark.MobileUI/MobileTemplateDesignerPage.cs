@@ -276,7 +276,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
             if (applyInstance is not null) await applyInstance(WMTemplateEditorState.Create(Editor.Draft).Draft, token);
             else
             {
-                async Task SaveTemplate() { await library.Store.SaveAsync(Editor.Draft, library.TemplatesRoot); library.Library.Invalidate(Editor.Draft.ID); await library.Library.RefreshChangedAsync(token); }
+                Task SaveTemplate() => library.SaveAsync(Editor.Draft, token);
                 if (draftSession is not null) await draftSession.SaveAsync(SaveTemplate, token); else await SaveTemplate();
             }
             token.ThrowIfCancellationRequested(); if (disposed) return false;
