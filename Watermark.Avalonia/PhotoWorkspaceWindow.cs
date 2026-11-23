@@ -124,8 +124,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
     public PhotoWorkspaceWindow(Func<WMCanvas>? getTemplate = null, string? workingRoot = null, string? libraryRoot = null,
         IWMAccountService? accounts = null, IWMTemplateMarketplaceService? marketplace = null,
         NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null,
-        IWMAdminDashboardService? adminDashboard = null)
+        IWMAdminDashboardService? adminDashboard = null, Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader = null)
     {
+        this.commonImageLoader = commonImageLoader;
         this.getTemplate = getTemplate;
         // Child editors close asynchronously after their save/discard decision. Own the
         // sequence here instead of Avalonia's synchronous child-first close traversal.
@@ -150,8 +151,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         this.accounts = accounts ?? new WMAccountService(new APIHelper(), NativeDesktopIdentity.Key);
         adminPage = new AdminDashboardControls(adminDashboard ?? new WMAdminDashboardService(new APIHelper(), this.accounts));
         adminPage.Notice += ShowToast; adminPage.ReturnRequested += () => { ShowLibrary(false); return Task.CompletedTask; };
-        adminMenu = new MenuItem { Header = "管理面板" };
-        adminMenu.Click += async (_, _) => await RunAsync(ShowAdminAsync);
+        adminMenu = MoreCommand("运营看板", "squares-four", ShowAdminAsync);
         adminNavigation = Command("chart-line", "管理面板", ShowAdminAsync);
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions);
         preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmOnUiAsync);
@@ -197,18 +197,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         exportButton.Classes.Add("color-action"); exportButton.Background = Brush("#1769D2"); exportButton.Foreground = Brushes.White; actions.Children.Add(exportButton);
         blockedForRecovery.Add(exportButton);
         var more = ToolbarCommand(ICONS.Setting, "更多", () => Task.CompletedTask);
-        var menu = new ContextMenu();
-        void Menu(string label, Func<Task> command)
-        { var item = new MenuItem { Header = label }; item.Click += async (_, _) => await RunAsync(command); menu.Items.Add(item); }
-        Menu("新建工作台", CreateWorkspaceAsync); Menu("最近工作台", OpenRecentAsync);
-        Menu("拼接图片", () => ChangeModeAsync(WMWorkspaceMode.Collage));
-        Menu("我的模板", () => { ShowLibrary(true); return Task.CompletedTask; }); Menu("新建模板", CreateTemplateAsync);
-        Menu("模板市场", ShowMarketAsync);
-        Menu("设置", ShowPreferencesAsync); Menu("图标与字体", ShowResourcesAsync); Menu("会员与权益", OpenMembershipAsync);
-        Menu("诊断与日志", ShowDiagnosticsAsync);
-        menu.Items.Add(adminMenu);
-        Menu("导入模板", ImportTemplateAsync); Menu("空白模板编辑器", () => { OpenDesigner(new MainWindow(defaultTemplatesRoot: templateLibrary.TemplatesRoot, resources: application.Resources)); return Task.CompletedTask; });
-        more.ContextMenu = menu; more.Click += (_, _) => menu.Open(more); actions.Children.Add(more);
+        moreMenu = CreateMoreMenu(); more.ContextMenu = moreMenu;
+        more.Click += (_, _) => { PrepareMoreMenu(); moreMenu.Open(more); }; actions.Children.Add(more);
         accountButton = ToolbarCommand("user-circle", "登录", OpenAccountMenuAsync); actions.Children.Add(accountButton);
         this.accounts.Changed += OnAccountChanged; RefreshAccount();
         toolbar.Children.Add(At(actions, 2));
@@ -363,6 +353,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         Opened += async (_, _) => await RunAsync(async () => { if (workingRoot is null) await application.Settings.LoadAsync(); await host.CreateAsync(); initialized = true; Refresh(); await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); if (workingRoot is null) _ = RefreshStoredAccountAsync(); });
         Closing += async (_, e) =>
         {
+            moreMenu.Close();
             historyMenu.Close();
             if (closed) return;
             e.Cancel = true;
@@ -372,6 +363,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             try
             {
                 if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } accountDialog) { accountDialog.Activate(); return; }
+                foreach (var commonImage in commonImageWindows.ToArray()) await commonImage.DisposeAsync();
                 foreach (var designer in designers.ToArray())
                     if (!await designer.RequestCloseAsync()) return;
                 // Remove image consumers before releasing their owned bitmaps. Closing is
