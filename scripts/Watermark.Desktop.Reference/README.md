@@ -1,5 +1,7 @@
 # 原版桌面视觉参照
 
+加载圆环使用 `http://127.0.0.1:5127/spinner-compare`，直接渲染原预览中的 `MProgressCircular`，把旋转和虚线伸缩动画暂停在十二个时间点（0–2800ms，含 1400ms 循环边界）。执行 `python scripts/capture-desktop-spinner-baseline.py`，采集实际 SVG viewBox、圆心、半径、线宽、颜色、CSS 矩阵、虚线长度/偏移和关键帧；浏览器再把原圆和计算后的变换序列化成独立 SVG，生成 1×/2× PNG 对照。这些 PNG 是矢量组件的浏览器光栅化产物，未截取完整页面，不包含原生测量值。单时间点如 `/?preview&busy&spinner-ms=700`。Masa CSS 固定为仓库引用的 1.11.9，并记录其 SHA-256；原版源组件和主题保持原样。
+
 调色参数面板使用 `http://127.0.0.1:5127/color-inspector-compare`，直接渲染原 `WMDesktopModeInspector` 的 ColorGrade 分支、MacSlider 和紧凑曲线组件，共 18 个状态，覆盖 310/340/420px、基础参数、四通道曲线、HSL、参考图、自动值、禁用、无图及短窗口滚动。运行 `python scripts/capture-desktop-color-inspector-baseline.py`，基准仅来自原版 DOM，保留实际读数、计算颜色及七个原版源码哈希。单状态如 `/?color-inspector&case=reference-310-740&w=310&h=740`；静态渲染前通过参照专用激活器设置原组件展开分类和通道，组件标记与 CSS 保持原样。输入样本由两个对照项目共用，不含原生测量数据，也不调用照片处理管道。
 
 多帧参数面板使用 `http://127.0.0.1:5127/multi-inspector-compare`，直接渲染原 `WMDesktopModeInspector` 的 MultiFrame 分支，采集 310/340/420px、空素材、银河、能力受限、运行中、14 帧滚动、高级设置展开及短窗口到底部共 12 个状态。运行 `python scripts/capture-desktop-multi-inspector-baseline.py`，基准仅来自原版 DOM。单状态如 `/?multi-inspector&w=340&h=820&sky&advanced`，可附加 `&empty`、`&many`、`&unavailable`、`&busy`、`&scroll=bottom`；脚本只为原生 `<details>` 设置 open 属性，关闭时排除其未显示后代的布局记录。所有状态含 Masa 动态主题，不调用合成引擎。

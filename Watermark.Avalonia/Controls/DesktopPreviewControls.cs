@@ -9,10 +9,8 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
-using Watermark.Razor.Components.Compatibility;
 using Watermark.Razor.Workspace;
 using Color = Avalonia.Media.Color;
-using Path = Avalonia.Controls.Shapes.Path;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -26,7 +24,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     private readonly Border toolbar, originalBadge, busyFrame;
     private readonly TextBlock mode = Text("模板预览", 12, "#3B4658", 720);
     private readonly Button hold, exif;
-    private readonly Path spinner;
+    private readonly DesktopLoadingSpinner spinner;
     private IPointer? pointer;
     private Control? captureTarget;
     private Key? heldKey;
@@ -34,6 +32,8 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     private string? mediaIdentity;
     private long frameGeneration;
     private bool framePending;
+    private TimeSpan busyElapsed;
+    private TimeSpan? previousBusyFrame;
     private readonly List<Visual> visibilityAncestors = [];
     public Button EmptyImportButton { get; }
     public TextBlock EmptyCaption { get; } = Text("导入图片开始编辑", 13, "#6B7280");
@@ -70,7 +70,8 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         AutomationProperties.SetAutomationId(toolbar, "desktop-preview-toolbar");
         originalBadge = new Border { Child = Text("原图", 11, "#FFFFFF"), Background = Brush("#C71F2937"), CornerRadius = new CornerRadius(999), Padding = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 14, 14), IsHitTestVisible = false }; root.Children.Add(originalBadge);
         AutomationProperties.SetAutomationId(originalBadge, "desktop-preview-original");
-        spinner = new Path { Data = Geometry.Parse(WmPhosphorIconPaths.Get("spinner-gap", "regular")), Fill = Brush("#1976D2"), Width = 24, Height = 24, Stretch = Stretch.Uniform, RenderTransform = new RotateTransform(), RenderTransformOrigin = RelativePoint.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        spinner = new DesktopLoadingSpinner { HorizontalAlignment = HorizontalAlignment.Center };
+        AutomationProperties.SetAutomationId(spinner, "desktop-preview-spinner");
         var progress = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center }; progress.Children.Add(spinner); progress.Children.Add(Text("正在更新", 11, "#64748B"));
         busyFrame = new Border { Child = progress, Background = Brush("#E0FFFFFF"), BorderBrush = Brush("#141F2937"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(13, 10), IsHitTestVisible = false, BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 8, Blur = 24, Color = Color.Parse("#1F1F2937") }) };
         busyLayer = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
@@ -90,11 +91,12 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         hold.LostFocus += (_, _) => EndComparison();
         AttachedToVisualTree += (_, _) =>
         {
+            if (disposed) return;
             foreach (var ancestor in this.GetVisualAncestors())
             { visibilityAncestors.Add(ancestor); ancestor.PropertyChanged += AncestorVisibilityChanged; }
             UpdateBusyAnimation();
         };
-        DetachedFromVisualTree += (_, _) => { EndComparison(); StopBusyAnimation(); UnhookVisibility(); };
+        DetachedFromVisualTree += (_, _) => { EndComparison(); StopBusyAnimation(reset: true); UnhookVisibility(); };
         Present(null, false, "模板预览", false, false, false);
     }
 
@@ -103,11 +105,16 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         if (disposed) return;
         if (!string.Equals(mediaIdentity, identity, StringComparison.Ordinal) || !hasPreview || !enableCompare) EndComparison();
         mediaIdentity = identity; canCompare = hasPreview && enableCompare;
+        if (busyLayer.IsVisible != (hasPreview && busy)) StopBusyAnimation(reset: true);
         mode.Text = label; surface.IsVisible = hasPreview; emptyFrame.IsVisible = !hasPreview; toolbar.IsVisible = hasPreview; originalBadge.IsVisible = hasPreview && original; busyLayer.IsVisible = busyFrame.IsVisible = hasPreview && busy;
         hold.IsEnabled = canCompare; exif.IsEnabled = hasPreview;
         UpdateBusyAnimation();
     }
-    private void StopBusyAnimation() { frameGeneration++; framePending = false; }
+    private void StopBusyAnimation(bool reset = false)
+    {
+        frameGeneration++; framePending = false; previousBusyFrame = null;
+        if (reset) { busyElapsed = TimeSpan.Zero; spinner.Elapsed = TimeSpan.Zero; }
+    }
     private void AncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     { if (change.Property == IsVisibleProperty) UpdateBusyAnimation(); }
     private void UnhookVisibility()
@@ -117,7 +124,8 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     }
     private void UpdateBusyAnimation()
     {
-        if (disposed || !busyLayer.IsVisible || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top)
+        if (disposed || !busyLayer.IsVisible) { StopBusyAnimation(reset: true); return; }
+        if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top)
         { StopBusyAnimation(); return; }
         if (framePending) return;
         var generation = frameGeneration; framePending = true;
@@ -126,7 +134,8 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
             if (generation != frameGeneration) return;
             framePending = false;
             if (disposed || !busyLayer.IsVisible || !IsEffectivelyVisible) { StopBusyAnimation(); return; }
-            ((RotateTransform)spinner.RenderTransform!).Angle = time.TotalMilliseconds % 1000 * .36;
+            if (previousBusyFrame is { } previous && time > previous) busyElapsed += time - previous;
+            previousBusyFrame = time; spinner.Elapsed = busyElapsed;
             // The framebuffer contains earlier card pixels after a partial repaint.
             // Repaint the preview's existing scene before sampling it; this blits
             // existing image/GPU surfaces and never asks the photo pipeline to render.
@@ -161,7 +170,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
             if (ReferenceEquals(captureTarget, target) && !new Rect(target.Bounds.Size).Contains(args.GetPosition(target))) EndComparison();
         };
     }
-    public void Dispose() { if (disposed) return; EndComparison(); disposed = true; StopBusyAnimation(); UnhookVisibility(); busyLayer.IsVisible = false; }
+    public void Dispose() { if (disposed) return; EndComparison(); disposed = true; StopBusyAnimation(reset: true); UnhookVisibility(); busyLayer.IsVisible = false; }
     private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));
     private static TextBlock Text(string text, double size, string color, int weight = 400) => new NativeCssTextBlock { Text = text, FontSize = size, LineHeight = size * 1.5, FontWeight = (FontWeight)weight, Foreground = Brush(color) };
     private static Button Button(string name, Control content) { var button = new Button { Content = content, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } }; AutomationProperties.SetName(button, name); return button; }

@@ -19,6 +19,7 @@
   <Import Project="../native/Avalonia.Skia.Source.props" />
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopExportBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopPreviewBrowserBaseline.json" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Fixtures/DesktopSpinnerBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopChromeBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopSidebarBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopTemplateSidebarBrowserBaseline.json" /></ItemGroup>

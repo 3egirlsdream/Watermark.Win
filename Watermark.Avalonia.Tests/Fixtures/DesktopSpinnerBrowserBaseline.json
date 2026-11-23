@@ -1,0 +1,1068 @@
+{
+  "provenance": "Actual original MProgressCircular in WMDesktopPreviewWorkspace, complete Masa theme and original CSS. Browser animations are paused at explicit currentTime values; browser-rendered PNGs serialize the original circle plus computed SVG/CSS transforms into a standalone vector artifact. These are not full-page screenshots. No native measurements are used.",
+  "sourceHashes": {
+    "Watermark.Razor/Components/Desktop/WMDesktopPreviewWorkspace.razor": "579CA1F6508ECAB810AE6CAC4D875301AA96D404F0826EA7E0324E054AC13F16",
+    "Watermark.Razor/Components/Desktop/WMDesktopPreviewWorkspace.razor.css": "844919E2A2ADF9F96BB078FEECEDDDFB4311FD1383D4CD2B66884AEFF9CDDD7B",
+    "Watermark.Win/wwwroot/css/app.css": "B124AF77A308A275B1E9F12348B91FC4158FE923EF23768188A2DC43606DFE46"
+  },
+  "masaVersion": "1.11.9",
+  "masaStylesheetSha256": "0120FE2BE071AAE873F792F5402793E6F8C7798BCAE31138CC82996D55BE2320",
+  "cases": [
+    {
+      "milliseconds": 0,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "1px, 200px",
+      "dashOffset": "0px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(1, 0, 0, 1, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(1, 0, 0, 1, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"0px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"1px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAYklEQVR4AezSsQnAIBCF4XeZImVGScgk2SyDhOgmtm6hFtfKVa8Q3oFYKPz44QbyKBACi0hEoUB4Yd1fdO8tjVWYLziH30ELNOAx4KIF/mrvVy3TAvBRwCHmm4jmNn6yPlEHAAD//2lbEIwAAAAGSURBVAMAdFwLMYWzUoAAAAAASUVORK5CYII=",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA3UlEQVR4AeySwQnDMAxF5U6RY7pJoN2rdJIu0oI3aY7ZwpEOPghy+8RC5IcI2wFJ1nu5SfKHA0QLpAEaAAnwFwIBwuk0ACMEC9AACBBOpwEYIViABkCAcDoNwAjBAjQAAoTTr2QAhnVKgXQGnlNbHlP7W9g+3QBN5KUqZwvdf9INoBdfNPo7Zxyg9tvrWtMNUETeevHVwvbpBvhupf62crewfboBlLx7OYDDEXCggQDoriUNOBwBBxoIgO5a0oDDEXCggQDoriUNOBz9MHClgYGwD1vRwCGWgR/TG9gBAAD//39mpJYAAAAGSURBVAMA/y8YYePYpdUAAAAASUVORK5CYII="
+      }
+    },
+    {
+      "milliseconds": 175,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "13.787px, 200px",
+      "dashOffset": "-1.93743px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"-1.93743px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"13.787px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAmklEQVR4AexSwQ3CMAw8wxJ5wiYRMAibNEzCJBQ2obzoFuZO4lEhJKuq4GUrp8iRc75cvMKPIxuEBqdFaVHoQFiQU5QWhQ6EBTlF/7NoV/wofHZc/Ae1+GZf/GrAmegWNxDhoXil2k5YA3eSVmJwg3ZMY9YLpFSEDkhxo+ImMubtMtq2f9pD+RSzGvDi8MZNpAKJrR/txPOv6wUAAP//eHoq8AAAAAZJREFUAwBSDScsN6PhkgAAAABJRU5ErkJggg==",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAABY0lEQVR4AeySYW7CMAyFHbhEf03lJmXbQdhJYNeatNGbtNKkqbfIngdBESormWcB4lU1SoPjPH/PM7nxhw1c2kA6QAeMBDhCRoDm43TAjNBYgA4YAZqP0wEzQmMBOmAEaD5OB8wIjQXogBGg+fg9OWCG5VKADrhgLShKBwpguaTSAResBUXpQAEsl1Q64IK1oCgdKIDlkkoHXLAWFKUDBbBcUunAf2N9rOL6qYoR0el6qv7VONBUsYbobRDZyO6psV7tlqd/r6IBJT0X6SCzQeRvnX+MrX0aGLvpaE+Jq3BQjyCdqOdZ/XwmD/nG2Nq9ARWa4rmKzV70VomfEK462/chLN6+wqd+/BZuDUDoCnQ7FZoiiqQZPx6Vg0bkbCB+ediYWLg1ALpr3D05w8jRt98LDx9DeNWNc8OlAR2ZMwUk4YtS4am+SwPtEPog8oJLWkSfRauk8d8SYxIQfxaOmj/vNwAAAP//1fTLYwAAAAZJREFUAwC9eFFM31KlbwAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "milliseconds": 350,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "50.5px, 200px",
+      "dashOffset": "-7.5px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(0, 1, -1, 0, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(0, 1, -1, 0, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"-7.5px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"50.5px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAABYklEQVR4AbSV0XGDMBBEV6QJ/hJ3gpP0EagkuBJIH0lMKjGfNJHBu2dgAHvGI/uskZAQ0ltJd+gSXEmvaZ+/pX2Vpf3LlaEXP18UEExQlkMAKs7MOfCDdXTmvOWc97TPnoADe3MWrbrpgeK3Czu+R+eFgOCE7QdK8w9sfrqwJbwe+qKrSWAFrwVuutBGE1cTJoHZygUvVuNufjUBesrnQGi5cje4mIk8JgAlmFi7wolEwi2M7ld/d6FRp2ch/4SjDe426Im0fCYByMBEpT9W7plcmMAjjgdMErCjkbH57p4l4A6dAyVgnsOGHdX8o0eb3AnzPLUcG/KiL/HoTeUj7JAM3mOG5nbGn06aLoVMgKu3K4J1yXtJcQBeyQS0C/7J431UeYqYgFbLoLKbizBc7j1sMgmsRGQTC53czXiVa0h0WQhotnbCmLBhW2GypV3ussmZAMGWKVIwJm9ZS8z6bnkcAQAA///ztidSAAAABklEQVQDAKfNZqgUA6g6AAAAAElFTkSuQmCC",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAACwElEQVR4AdSZW1qDMBCFJ+gi+mZdiXjZh7CS4krahaitK7GPXYSK59SEj1ygrdaQ8DGmITGcPzMTboWcabubtRVsUc7a+ZmGPGqYPwFAcHU/a9ewVoksYc2FyDomxK8AIHxhRGOaSlh/n1+KRPPCSQA94Y0Mb9vnndoMN5+35SgAhgRmfK1ExoQLttWnyC3KaPtBgIdZWyKu36GohHl7K1JD9PXLTilYvdmprdfpHw+MAiBkKghch86P4zUEq9edWsUW3dczCMCZV1hZ+p31740RruuTFkEAiscMezOPYw3ER43xQ7PjATBhIdQTD2/cIlyeDg0Yu90DQMIuXREUH3NpdM8/VrcAkLQLdLZWG3ijSVU8tEoHwNDBTLvr/CbFsKFwYx0Afjyag7rcppawWpdVQLdIaPYROiurZ6KVPQD+eLOfeuiY+YR2EcS+m7hZzL5gKxg+KC2AXGYfuqUI3LtHvRmjiL9Y8SVy0x8gl+Q1mgs3/pEUb6YxhxJ6j5WZZj8CzPvSPkTyygFxHsCnfDiBlpN3esCacb2snjzQVP9AAOvcgWXVak+t4gFgWbVyIjXBrh4CWCGEDlewbHYPANeFvDyAK6974coLADdu7p1nmdNKxBBivFt5gIPu8wH7JGnQKoIwsryAPGhy8cIeAGHE9z1ZemEPwNjI1QsdwJAXUg+lDmDIC+iQdEJDH6X/WMgLTGj9xu6nU2J/LQBqw8cKvn22EjplCA+AzwM6obOA8ADoBYaShmC1M3qC38pSSuwgABVrCL7stTyBtv03M4AsUwAZBIBQ0RC8SrsQbK7wLeEdCV55IGyNZKMA1ECIUGKzjYawWmKQyZZanJsyxo2JjVft18iLUEjx3Wo1PsL/tR4FYE5PbxAEdSusAMY6DsffTwIw8gDBb8T0SA3xNcFMW+zyVwBGJISvaKY+RfkNAAD//28uSlsAAAAGSURBVAMALHLeYS79fokAAAAASUVORK5CYII="
+      }
+    },
+    {
+      "milliseconds": 525,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "87.213px, 200px",
+      "dashOffset": "-13.0626px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(-0.707107, 0.707107, -0.707107, -0.707107, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(-0.707107, 0.707107, -0.707107, -0.707107, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"-13.0626px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"87.213px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACAElEQVR4AayVQXLTQBBF/4gFS4oN5awiXwBOQGHHuQf2SazcgBtYcA6SiBsAF7CywsWKAwCT96fGjlNJXBVrpqZrulvq/7t7RppKB8ZkFOuzUZwjy9koXiMRWSPWV/jn56M4OQChJwkIXr6Q1kFaIQ0gW6A663P8q8hzv4vv0fmA4Px1fOUMCTaog1pAGuzp5SaEf9LYOr4FD1ukxm6IWTsW+968RzB7E9/Gl/ojydn2BBp0cbUJF183oROj24TeOr4WwoUJcfdITez32Ul8j76bO4Kzk3hKw374Cdk1BI8NZPuQmBCSqWN4r1bUl4SF4ZkIXFqIchY8V0N2F3rGMIljtiRgpWoNkQgo7ZMNpPOLrEfN/9JnAg3u07dEV+WjiDJHRKneOKtHiSvZYgQpHeGKEj5mtNYvZP3oJWOkKgxSwVRboX/fvJYQsEwgWvaBAuQjaSM5VWAAmpIl+Qm6UgW5NJUYf6V0IiXVJkhG3mx8w+desncEe87BDPyb0qkEqK18rJAxRsl5ajA2u6+cucWOUhLofca68R5kvcyS74fUIo5pV5yAtqRfBGvjzhQlYHMN7u9q908rRmBwep8uqRiUWiTGYAJ/P9xm11twfgnvrn6FG7DTHEzgexskt6Un8/ryd/iJvZuDCJw9SJ031Dfgfub40xxE4FMC8PTQJXULAAD//wM4hhYAAAAGSURBVAMATPPOMdSFu5gAAAAASUVORK5CYII=",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAEA0lEQVR4AdRZzW7TQBCedZE4Ii4oQqJyHwCJMwdISsWZN2j6JE2eJOHAnXNViEHi3gP3WCChcAKOSDTm+7Zrd3e9SeM0qTfWjvfH453v25ldr+1ENnB0O0V62ClOKa86xQgygUwhBYQ5hW28NoJefwNmdRdrEyhBA+BkT2SqRAYUESG4roikcnUwp7CN1/rQIxFNCmRO2deVavNzYwI0RqMlaJgkMGSNkyYFMgP0NWGfjXvADY0I0AiM6dHGvZtMKYnAm1PaaNLxSgSOHhYP0PmERpZ0nhciA8gJ9HqXIgcfZkoxp7CN1yAD9JFBQqkiQpshBb/tRgKvHxdPivvyW0S6Uj80aAKFHHycqSFkfD5TWTZTOdWZU9jGa5AhdDVBkDmBjtZDbqcUNi9WIbGUAMFfzuWb3bMpl8A1aNPWKCMpkBnDOz0QoVf8+zWJw0fFc/+CXV9IYAn4DCO4NnDbOMuGyBBEDgJEUpXIl2UkggQWgacBgO/R8KalJEIbft8g8Y6Y/HbWawQYdwibz7xoixLpweVDu20bZdoACc4Nu/uUmIjNbmS5RgCT5z0upJAqETwnYdWw5QJIjEMkgO3CN+0QwFI5goKz2qCjwV2Ch32dDAl/custi1YwJ4cA2voQO2XoaOthYxu0y7TNAbTbEA0OxoqAGX1bN9/WhLWN3FSei7z1dFIba0UASg4zMG9t5IGlSlydgMWf1F3uyaikCYT2H3DfmAoxCLzArYf9xE4B/JjYkIv4cRVgLG0exgtORACzXmw0AYBzls2YRh/YdDJe0GVz0pgThI8T+7gYTegAS5XoBVQYSsh0So86RTeBK17q6g6cENo2AUH9uAyhCj4aP1WVyAoA62PjZBYnhOYiDkupjjgLICX28iQm1iTG45+Ig1VEtAeQX6fyAXHdEneJHogboYUuEB11D1j60RUD0ZHTA35cRQe8BHQPMV+WTV4nEHCT0W0/wwqpn74WkjzByzT3GHz6ZkpkK++7lsFbFYGv9tBNOOLY959Aem28eTVkpDdw5T186HIOlPVdyFMbJEIq2xkCoU0no2dnCCD+T+3RZ/iwvhMEzOjXwmdnCGD0+bmHeEsZM3xYid4D+AIxIVBbsGJWL/lRE0DoMO79pdP52BUtAb4uInQcsPBC7UNblAQIHquMHzq5+itvxDuiI8CwCYCXvURenP9Sfzz8Eg0BbpUxYUeBsCH4/bMf6rsPnvUoCHDU+fcTgPoQJ+0V8nQReCpuhwB7XlEw6ov+fuYIm/2zn+rrsq5aJYCR54g7y6QBywn7bNnIG7125wB3kyUQk1d/P0MT1ug4Wase4HYAKw6fqhnyAZ6wjf9+tkqAQ8kPyQC+9g/E1gmQxG3kPwAAAP//OIqWhgAAAAZJREFUAwBGFItwm0BXnwAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "milliseconds": 700,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "100px, 200px",
+      "dashOffset": "-15px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(-1, 0, 0, -1, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(-1, 0, 0, -1, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"-15px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"100px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACHUlEQVR4AbSWXZbSQBCFq3UTvBlWYqLuQ1jJhJWA+1ATVwK+sQg1fl+TcOwBmYEDOV3T1T91b1dVUz1v4sJXz4bqw2x4+jgbOmSLDIi94zVri0+zob4AEWcJJuC3EdsU0UZEHRFVHD57xwvW1kOERE+HpdO/JwSe6B9gLXpAWsCab/uUfkfM1ZlbsrhBKsatnnkwxkUrCHQZw27cscNQ0Ob7Pq2+7lPvfL9PO3XmNhAuJWR+h1QcrAOj8KYgSLjLRpvGc4EcXBIJIWk4mKHUmyIvzwkaSDy17l/CLdYkwaPVREK/njYUBJ5YmRav7f9EfMHGUObbh37+Frlwi+gJ4creE4kcqsKDW0Cf20jCXPaC/r4eCKiQAwmCkL2/uwcSAPrDnjDV6Kr3lV8R/i6Cr3oIwZgH8OMxBPyaF6Ijm4d4APA7JEj27iEEKcKKG3w/M4EVlGrYnauGbLqqiYVBDhHXtM8EuPKZyZpqeKwhjG9qYOVqSt+a7EzAz3sFmlerJkF5A+Or22jrY9Rb/ATIBDIRt2MNGTe6/mrRBgxLdtB74GybCdSsorqFbk1vNUB/sZk38jc9rd6cpViT4ZHACd0aSTxFfgYxXps4xT0CqnsA18jblnlvTX4BwfAZZerQCgKn2LAiJ3N0C5aGC0g7BcBBQHXCYDjybWHc8nyefQFPCAAOc4JBI5HGzEmmoIaXIf8jwNqSfclDxX++vwAAAP//FzDq0AAAAAZJREFUAwAhf+juIFQ6wwAAAABJRU5ErkJggg==",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAEY0lEQVR4AeyabXbaOBSGxcwsIj9hJQMzs4+SlQRWArOPttCVhJ9ZRFv6PIrlWsIGTAPB55TjG31Yuvd9da9kW8of4Q1+04f9+J+H/ZPy78N+hWyQZ2SPmCrWeW9Fu/kbmI0qLiaQQANw82cIz6MQFkoIQXDTEMI4vP5MFeu8N6edRCIpyDyp67Vp/7+9CWhMowk0JgVG0vuKpCCzQNdGnb010KEXAY1gLI42fd/yGksEbz5ro4/iswg46irXyBHlu30IC+SRdrNvIUw+vYxGpop13kMW6NgibVdNRJttDcq6kwT+e9hPHXU66nKS7IqgBYpMPr+Mlsj648tou30Z7WxpqljnPWRJ20gQMo+0ie1Im9cYm5tzSBwlIHiMbJqaq3wCHkFXdb0SSUFmjXdm2NArZf9I4lRIdRKg4xzFbeDXjODFwEuUFZElRCbYK4nEkALLU9kvlTsJjEI46KQBwOv21P/N0kREG6VSsMyNhrLecicBbzYFJTNcvmzWXSOvDUiUgzSmbtU2JzoJAFglrhY78jMn4TUAt+mExBrA2m/ejnOiWWG+k4CACZcZMjFv41tKReJgTpTzoZPALcF22YLEEk9kJIgGX0fqLndNQJTfQ/jftCFjHqqrVL57Aq5OeKGcD9M0oe+egCONF+JiYr6SMcA/mCc1uW+pvJAt4cyFqagHQUCglRfMJonvZoMhoBdAbiiRxGvs03kwBITMZG4SCJQ/DIoAYL9IpCFO5kbxaPY+b0LqPoG1ofoaQvnx89sD4Za/aiVqmhyWB9LrQ4PBblBz4K8Q4sMr/PwNiwBP42ET4P3n75+D/5obVAgBOb7AkcaLJ/GXoRHIQoiQ2g6GAN/C2ackLli7rGYEXKZo6D5/2Zj273sR/9k+leEjoowA+5Fx55nGHkJkHWz8XsKgOqAH4SOemoDv1lYkgcRcj6Tye6ZgqT/iKxwxfMzXBNpelPBI296o/W4m7EAcYGCvqv7Irwk4IYir+kaFMJ59VfmbJ4SOYVwundk+UU1AdGwkuaWXNcB9nRur9rmWGNLYzrBgawvG7OM+I0CDwNrqRlLz061zY9X21xDBEw1l6OzYgi8jJBwQMJRaGsaN1cql18Bc69RGC/iANx7FVjesMgcErLchSkq2Jw8b7HupuOI5YQFaho3gO3fHWwkIglhbo2xmvinULTSkm5v1v5J31FnxntGRTVjKR8F7v5OAN91WJ5wm5Mtv0Ske8uS9/ViUDqcuR1zgDEZ8eLa0P+tc4igBlRpOkOg8iKs84qm7p+8+weOqlTwkUMUygOfIk6AdcftiI3vCUvbasdafdS5xkoDaJEFIHezVe68SQfi4j/9GoHcUgO4FqlgG8Aoxxm1fdc2S+vQzqz1SOItA6i8JvOFpohO8udSmJhenEFw46troo6QXARVX3vCoNR5WU7dGLr3iiDsofYEng70JpI6mkmHUHgVAaDhP9IyElOQhFwDFcnzSV6M9om88b1aP+i6RHwAAAP//mWuWLQAAAAZJREFUAwB0nNvT2yCCiwAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "milliseconds": 875,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "100px, 200px",
+      "dashOffset": "-29.0787px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(-0.707107, -0.707107, 0.707107, -0.707107, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(-0.707107, -0.707107, 0.707107, -0.707107, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"-29.0787px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"100px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACEElEQVR4AdSVQVIbMRBFv5QcIKuUWVlcIMkFUpnCOUCOMJwE5wa5gUnOAcQ5QrgAZoWLDcWSKkD8J4ZhDCxsj1mgkkZSq/t/dbekiXrl8nYIdga5Hn3Mn54GZMEDFEaDPHmqtMw8SBNF/R9t5a9d/ZZgZysPUfBiXQ1ycr9SzdJYlKw/BYuxW0sQsvblguJ0HmYerlSP5uEntjZKxpq6L7UQOH57nlVuMxTdr1Vvpd82BDw1mA6KJUEq7rnfVY+C5zdSwTBW/X2Qq2imusHcP5gH2Jvpeh0ktgSn5JEQDS2Q47dy3LF7qRkLAt1K32KQCpOkU7eNVO/6H0DGrjxWJRezFVYPe9dr6SEaCQJtujR5ALYQFLb3j6FioVfrHpzYTUgv1EXjIVNjz6Jj1CYE4Saak9senNhNCBejL0GDUe4WByeSELvCTU7u13pJu5syBs8O92oMtiMkxSv9ksQxTes+13JxcgHn2E8f3rRCcHARLsOVfui+VI3i/WzJLzZBIhLKQbWaUggYQ+K7/dnjhKI9OVnmv4AOutjYVmAcnYX2VWgJWDw8D8f25IPH3I30Tvpr44l3V15GywUgibRsjzXrnFjOqZl55wkMz9u6QIAUT0zyxcnCXQxr727iOWQZQMaWsV5C4fn4cB62uzsHi/aMACEkJMlv+7aNed/523EIWMa7qeVjt10DB3RZeKndAQAA//92tqdwAAAABklEQVQDAE20v684f7FMAAAAAElFTkSuQmCC",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAEOklEQVR4AexZwW4TMRCd3SJxBC4oQgJtPwCJM0jQloozf9DwJU2/pOHAGc5VaQMSnDlwbwQSClyAYyVa857j3e7MOmkatRtXysqO7fHs+D3P2Ovs5nLNryWBRTtw6YGlB8wMbHRc93nHOeSjjbvuseluNKeG0OYddwsGtzc7bq1x5xUJMpHdYLrIcnlzHomJBF7cc/fdTfkDgz0Ho22QWOu4QvRFEp+mkYgSIPiTU/lWs1WciljjctnXYJQNncgra5eeICYrZ7tBgGFjwFNPQGDgK1f8czDK+pnIuhmmAKaPxGbk0iCAsHlnlWiQs2PlV9XeH2WDiCcKYPtix1QEuGChoBYsDPVoEPJWEz3Bsc2gRcBYiRUBzHSv6hlXBjC0M662/8uxLQlg7NaRVASw75bbV9X/fpTZWKz62qpg7b02YxV1rBUBKClmYN7YDaDTeuLai2BZK7dcTwBxpcAD5RDu66NMIsEL3AGHNTAFgG+xjVIEceUbEi4wXljcBwiqCF5QmIDZbzaeALR9A6VPgbGvp/ITwVQQWx4JnwEZszOlHDAxlEpYBY83OVzxrJSEsh5rQZRGgdCuExC0t8oQqhBC+KFqJFYBWIuNi1l8LEm4oDTBA0EhsQJ4RRH4J5IsgQi2pgfCYpHrctED1wWrRCbXe0CFTPmITpFVBNuQHlAEbrTwz2veyYlg8wTmtdf6fXgaqw0HADwB5QEo2Qcb9NJIkYeu8EmszttQsifTNNCPUagzGx+6eWxv5RljrJ/crwohRMsgD1uTOmOgI7kwihw6+8TOXYiHIkUgxTACpu16PDB82PYEMONqHaCj8e8fsoWlMPuN8CEgT4CuACP1RgKMk1nMwGJfOPjwqQiwEvNC/d8/dRaRgeHQjou3JdULB+8BKgQvVB2UIXfhPhV7kLWWwth261SRUhEgqvxY3qK0C7oXDKGrvcStHKGjwGL0xos2RWD/d/Y3O5aXYv4TwFCrniB4rEkbOsOADfDOkiJAcSDxiPVaLkCiFU/Q2xHwspLLU2KrYfLVBgFKqbji5CHr9UwSWFR2R6irzF3nURm2DzmGNQLwD/Z+ZN+tnO0oAXbs/cy+ulN5wrrJ/IZ1xJky8rmbtLUicgQDasGiLdPAs38iAXYe/Mo+I+5uo65OrGj7kMKMeSKcPcjO0gw13kPgtBGbdZgYngceOjKVABUYTiDBNWFJsNsT4ewRCAEhd7kICZAKLJkpYx/yNnV5TwCunrC8B3mIvX51Utigv0rnEqBmSQKLy25r7C6zJwNQu9A7JEAAdSyZKWMfMm3EQNMOv5H1CJ6NWfJMBGiIJPDGeudEZBVgCILiS8u0SeAc4yJGZyZQGuUTm4MEInxyqwdfqTdj6WectmhzxnuU2oUJlHcHIn3M2joBYAZJht8UmEmqXDMsmSnrQ4/fnRkmGe5dJXDaKu1etPwPAAD//yKdTIMAAAAGSURBVAMAA8iLccQeA1IAAAAASUVORK5CYII="
+      }
+    },
+    {
+      "milliseconds": 1050,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "100px, 200px",
+      "dashOffset": "-69.5px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(9.92105e-16, -1, 1, 9.92105e-16, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(9.92105e-16, -1, 1, 9.92105e-16, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"-69.5px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"100px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAABcElEQVR4AbSV0XGDMBBET6QJ/mJ3gpP0EagEXAmkjyR2KjGfNJFR3mowA/F4sEFmtIN04nal06FLbOZ5SX0OytfU1+AE6hmXyfRVgZ7UO7MaVHjlYNOD123tQuAt9RmrPPSkYmm8WQWKX7PtV+d2Mt6KiQCrziE64JyBFpEdhMV35/agOXauxX5XGwSy1G8c4ZC3N6sg3n527qjxGgwCTyNyVrtfQzr2DQKEpsSYgTYmOXyW9KFRlpgzK2SMiYQtaOXibGLEXERjwG/PMnCwd2eI/OaQEJawA5R+5j5eMg+vBYFHhMd4JBBCo8NmHL1JIDrpmFAC4W+lE0I1nozRh3egCdk0jCJ1lEUf4iKbqkecQ9JnTzhotvMusZiA04zVhyuCd8W9pMJisZ4goF3wJ5/vozqmSBDQanWLjkVU1WKcySDwT0RnklEjTuymXCM0ETiLUHtVdxvGKpvVklKJb2gXArKKkJKpIr9DbCvbUvwBAAD//8TqjJ8AAAAGSURBVAMA20F3H9sZUMUAAAAASUVORK5CYII=",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAC60lEQVR4AdSZYZbSMBSFX9FF8BNWIlX3IaxkYCXgPlRwJYP/WIRav8tJOfOaUihCSXqaSZuE5N737kszycjudH0cV/NP42od0pb8lVSRtp/H1exOw0Td/BeBAFpgq8JsTe/zkAR4wrPuWWX2oodHpJsIYFVZugYtsJew1WQutetd34sAFn8BPAY1WdquvHZ4Z3Fl297NriIwG1cTgG8BsuwYYUfdBnYL2pV/zKbfD0VBKr8dCtVRff/7IgEF4DuzV4Zuk8pegAPYErCLH4diI8C7Q7HnNw+/OwkIPAC3bSgoXwB4KsBDgW3DcZZAB/gdwAsBb+tw6LJWAufAY/Ul4MuhQXaNFxFQwAI0kk1hVmL1VVdnz6iLCBCw+iA5LAKvwHSFibw4AprnweVmG7yxTBU8WO1EQNLB0s15fpeibAS8TicCPHypC0O+Ty1gAy6XgduszfpIZ+NaJvpyJMCfyPqpS6e2J9jN0H4zcLOwvnGNJB9yRyAX64PbRrggko8qckng91BzCd4a9Qj9T+qXkP8KeRaZPOAIUHBmHZ8mH/CaI/DbLG8Cz/znxG645AFn8TCt3tDVc34iAm7k92ZOUpb4FRH4myEBJyGm1Q+JG93BkwccAVebwcuIL+/PBs68YoCFW3PlOctpJpKE5AAnIwqbCzy1STKB1QwZOS8QyMtcvHAkgIy035OlF44EpI1cvXAiwAfsK0QiL6QupRMBLeLavECDpAMafNg93G2xoIAOO3ahVVqZIyBoHFZo99lJKWUSEYEgpWhWSpVEREBeQEo663LfBpWLhM7KUgrsVgICC4kVQa3NXicn6mZswesQe50CkbMEAGqBRCQn1ZHmIqIAj4hQOdTdSUAgILFBOjrnbXpC1dqWXEJk+ywSFwkIpQ442GqfnpGUmkzoyG1PqnCIxLjXD4M3VmGaVYA7j/Alf9hhdhfCXgTUkaZZvHE8I8YjkpYkVqpc9UOn3gTeAsQjG5GRxN6WD/n8DwAA//+aN/7xAAAABklEQVQDACBy/WHagrZQAAAAAElFTkSuQmCC"
+      }
+    },
+    {
+      "milliseconds": 1225,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "100px, 200px",
+      "dashOffset": "-109.921px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(0.707107, -0.707107, 0.707107, 0.707107, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(0.707107, -0.707107, 0.707107, 0.707107, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"-109.921px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"100px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAA3UlEQVR4AeyQzQ3CMAyFnV44Ii6ox3QBZii0g7QjMAFlknYQfjoCG7THLAHmWZAqSJFQRLklsuUXS/Ynv4QCXplyXqQ8IK/Idpdy9W08CPAg0vTKHLVSRC1AA0AH/L0RBLgY1d2JMizeMlGNjR1S498IqFzxEv+PCALIZG/UeDKqF9jZqFqA6I9IzQu6FWveQE8RDJgm30KAgMhFDVqaEtqjTvEzQDYJBBcdAcrkKunZnAVglwnIaltnBdilbo0A1w2vjhZ5bXGb0SLXDa+OFnltcZvRItcNr/67RU8AAAD//4exu7YAAAAGSURBVAMAxg85MbFCEAkAAAAASUVORK5CYII=",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAABrklEQVR4AeyUQU7DMBBFx2XBErFBFRJSeg1WaUGco+EikJM0BwEakNhzA7rMIWjNfCmp0OAUoiFOkCbKyPXYjuf9b3dCPT6LqV9eTf17HWtuVwjk/2rbXgEc0YoLTepIuV0ikGcQgK0Bk0495vBQ97c3gF8UhaJTwBwRAeSue/lEvQGUldt4onsi2tDPT+J4LlxhRzqB9AaAmp8qlz9WbrYlmnGBcwbKOABVYjwQe5DrU38SGP+W6hWg2Q1uPFSuZKCCA1BzQDFMxnNCDiX+mN5uzv0Fjx98owCEKgAUwxQMAmfgipyWbHf0sjjzl3Lga38wgKaIGiRnkBk7IkESN6HXQ04MDiBBAhD0saPbZp5sRwPQFMbHKmcI3I0mRVzk874jfvCYyIygyxC4GzhSGY4W/gDayholAIqt70aBFv22GC1AW8EybwBSkdh9cyC24nI/c0AqErtvDsRWXO7XwQG5dBx9AxjaB3PAHFAqYEdIKaB6uTmgllD5AXNAKaB6uTmgllD5AXNAKaB6uTmgllD5AXNAKaB6uTkQlDBi0hyIKHZwK3MgKEvE5L934BMAAP//51rF6wAAAAZJREFUAwADrXhhqCSogwAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "milliseconds": 1399,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "100px, 200px",
+      "dashOffset": "-124px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(0.99999, -0.00448797, 0.00448797, 0.99999, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(0.99999, -0.00448797, 0.00448797, 0.99999, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"-124px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"100px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAYElEQVR4AeySyw3AMAhDaafoOK3URTpaB8lnnGyROAwAJ98cxVxAeuiJ08hPgFSwFElRaiAdoF3Re817hwaYZg2pNADcdeSnAco4HuSjAbC9fwFcQ1SkKLLjPSlyDVFZAAAA//89+8+UAAAABklEQVQDAGzkDDGUEhSfAAAAAElFTkSuQmCC",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA5ElEQVR4AeySwQ3CMAxFHabIESahEjBIJ2EUYA+Qsgk9ZgkIzqEXq7cPRlZ/VKtyJdvxe91I8MMF/i2QBmgAJMBfCAQIl9MAjBBsQAMgQLicBmCEYAMaAAHC5TQAIwQb0AAIEC5fkwEY1lcaHHMbDrk9e5xy24cz0EQuSmLb4y1yDrdAv7jG/AwRFyjz7fV9C7fAS2TUi181piQSb4FS0/SoadTY3Wsq4QyIOVzAAHFPacAduRlIAwaIe0oD7sjNQBowQNxTGnBHbgbSgAHinv7GgOMaXMAR9uIoGljE4vgxvIEPAAAA//97HyK1AAAABklEQVQDAFo2GWGTgeVcAAAAAElFTkSuQmCC"
+      }
+    },
+    {
+      "milliseconds": 1400,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "1px, 200px",
+      "dashOffset": "0px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(1, 0, 0, 1, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(1, 0, 0, 1, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"0px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"1px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAYklEQVR4AezSsQnAIBCF4XeZImVGScgk2SyDhOgmtm6hFtfKVa8Q3oFYKPz44QbyKBACi0hEoUB4Yd1fdO8tjVWYLziH30ELNOAx4KIF/mrvVy3TAvBRwCHmm4jmNn6yPlEHAAD//2lbEIwAAAAGSURBVAMAdFwLMYWzUoAAAAAASUVORK5CYII=",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA3UlEQVR4AeySwQnDMAxF5U6RY7pJoN2rdJIu0oI3aY7ZwpEOPghy+8RC5IcI2wFJ1nu5SfKHA0QLpAEaAAnwFwIBwuk0ACMEC9AACBBOpwEYIViABkCAcDoNwAjBAjQAAoTTr2QAhnVKgXQGnlNbHlP7W9g+3QBN5KUqZwvdf9INoBdfNPo7Zxyg9tvrWtMNUETeevHVwvbpBvhupf62crewfboBlLx7OYDDEXCggQDoriUNOBwBBxoIgO5a0oDDEXCggQDoriUNOBz9MHClgYGwD1vRwCGWgR/TG9gBAAD//39mpJYAAAAGSURBVAMA/y8YYePYpdUAAAAASUVORK5CYII="
+      }
+    },
+    {
+      "milliseconds": 1575,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "13.787px, 200px",
+      "dashOffset": "-1.93743px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"-1.93743px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"13.787px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAmklEQVR4AexSwQ3CMAw8wxJ5wiYRMAibNEzCJBQ2obzoFuZO4lEhJKuq4GUrp8iRc75cvMKPIxuEBqdFaVHoQFiQU5QWhQ6EBTlF/7NoV/wofHZc/Ae1+GZf/GrAmegWNxDhoXil2k5YA3eSVmJwg3ZMY9YLpFSEDkhxo+ImMubtMtq2f9pD+RSzGvDi8MZNpAKJrR/txPOv6wUAAP//eHoq8AAAAAZJREFUAwBSDScsN6PhkgAAAABJRU5ErkJggg==",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAABY0lEQVR4AeySYW7CMAyFHbhEf03lJmXbQdhJYNeatNGbtNKkqbfIngdBESormWcB4lU1SoPjPH/PM7nxhw1c2kA6QAeMBDhCRoDm43TAjNBYgA4YAZqP0wEzQmMBOmAEaD5OB8wIjQXogBGg+fg9OWCG5VKADrhgLShKBwpguaTSAResBUXpQAEsl1Q64IK1oCgdKIDlkkoHXLAWFKUDBbBcUunAf2N9rOL6qYoR0el6qv7VONBUsYbobRDZyO6psV7tlqd/r6IBJT0X6SCzQeRvnX+MrX0aGLvpaE+Jq3BQjyCdqOdZ/XwmD/nG2Nq9ARWa4rmKzV70VomfEK462/chLN6+wqd+/BZuDUDoCnQ7FZoiiqQZPx6Vg0bkbCB+ediYWLg1ALpr3D05w8jRt98LDx9DeNWNc8OlAR2ZMwUk4YtS4am+SwPtEPog8oJLWkSfRauk8d8SYxIQfxaOmj/vNwAAAP//1fTLYwAAAAZJREFUAwC9eFFM31KlbwAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "milliseconds": 2800,
+      "width": 24,
+      "height": 24,
+      "viewBox": "21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364",
+      "cx": "43.63636363636364",
+      "cy": "43.63636363636364",
+      "radius": "20",
+      "contourLength": 124.85393524169922,
+      "strokeWidth": "3.63636px",
+      "dashArray": "1px, 200px",
+      "dashOffset": "0px",
+      "lineCap": "round",
+      "stroke": "rgb(67, 24, 255)",
+      "transform": "matrix(1, 0, 0, 1, 0, 0)",
+      "transformOrigin": "12px 12px",
+      "animations": [
+        {
+          "name": "progress-circular-rotate",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "linear",
+              "composite": "replace",
+              "transform": "rotate(0deg)",
+              "computedOffset": 0
+            },
+            {
+              "offset": 1,
+              "easing": "linear",
+              "composite": "auto",
+              "transform": "rotate(360deg)",
+              "computedOffset": 1
+            }
+          ]
+        },
+        {
+          "name": "progress-circular-dash",
+          "delay": 0,
+          "direction": "normal",
+          "duration": 1400,
+          "easing": "linear",
+          "endDelay": 0,
+          "fill": "none",
+          "iterationStart": 0,
+          "iterations": null,
+          "keyframes": [
+            {
+              "offset": 0,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "1px, 200px",
+              "strokeDashoffset": "0px",
+              "computedOffset": 0
+            },
+            {
+              "offset": 0.5,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-15px",
+              "computedOffset": 0.5
+            },
+            {
+              "offset": 1,
+              "easing": "ease-in-out",
+              "composite": "auto",
+              "strokeDasharray": "100px, 200px",
+              "strokeDashoffset": "-124px",
+              "computedOffset": 1
+            }
+          ]
+        }
+      ],
+      "serializedSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g transform=\"translate(12 12) matrix(1, 0, 0, 1, 0, 0) translate(-12 -12)\"><svg width=\"24\" height=\"24\" viewBox=\"21.81818181818182 21.81818181818182 43.63636363636364 43.63636363636364\"><circle stroke-dashoffset=\"0px\" fill=\"rgba(0, 0, 0, 0)\" cx=\"43.63636363636364\" cy=\"43.63636363636364\" r=\"20\" stroke-width=\"3.63636px\" stroke-dasharray=\"1px, 200px\" stroke=\"rgb(67, 24, 255)\" stroke-linecap=\"round\"></circle></svg></g></svg>",
+      "rasters": {
+        "1": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAYklEQVR4AezSsQnAIBCF4XeZImVGScgk2SyDhOgmtm6hFtfKVa8Q3oFYKPz44QbyKBACi0hEoUB4Yd1fdO8tjVWYLziH30ELNOAx4KIF/mrvVy3TAvBRwCHmm4jmNn6yPlEHAAD//2lbEIwAAAAGSURBVAMAdFwLMYWzUoAAAAAASUVORK5CYII=",
+        "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA3UlEQVR4AeySwQnDMAxF5U6RY7pJoN2rdJIu0oI3aY7ZwpEOPghy+8RC5IcI2wFJ1nu5SfKHA0QLpAEaAAnwFwIBwuk0ACMEC9AACBBOpwEYIViABkCAcDoNwAjBAjQAAoTTr2QAhnVKgXQGnlNbHlP7W9g+3QBN5KUqZwvdf9INoBdfNPo7Zxyg9tvrWtMNUETeevHVwvbpBvhupf62crewfboBlLx7OYDDEXCggQDoriUNOBwBBxoIgO5a0oDDEXCggQDoriUNOBz9MHClgYGwD1vRwCGWgR/TG9gBAAD//39mpJYAAAAGSURBVAMA/y8YYePYpdUAAAAASUVORK5CYII="
+      }
+    }
+  ]
+}
