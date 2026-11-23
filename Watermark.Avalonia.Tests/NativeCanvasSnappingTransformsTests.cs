@@ -1,0 +1,142 @@
+using Avalonia;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using SkiaSharp;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Enums;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed partial class NativeCanvasSnappingTests
+{
+    [AvaloniaFact]
+    public async Task AlmostStationaryEdge_DoesNotTurnSmallAttractionIntoAnEnormousResize()
+    {
+        await using var f = await CreateAsync(configure: doc => { doc.Children[0].Style.Left = WMStyleLength.Percent(50.1); doc.Children[0].Style.Transform.Rotation = .0001; });
+        using var pointer = NewPointer(false); var b = Bounds(f); var localView = Local(b) * f.Canvas.ViewTransform;
+        var start = new Point(b.Width, b.Height).Transform(localView); var end = new Point(b.Width + 33, b.Height + 21).Transform(localView);
+        Send(f, pointer, start, InputElement.PointerPressedEvent); Send(f, pointer, end, InputElement.PointerMovedEvent); Send(f, pointer, end, InputElement.PointerReleasedEvent);
+        using var result = await f.Renderer.RenderAsync(f.Editor.Draft, WMTemplateChangeSet.Initial());
+        var actual = result!.Frame.Layers.Single(layer => layer.NodeId == "NODE").Bounds;
+        Assert.Equal(b.Width + 33, actual.Width, 4); Assert.Equal(b.Height + 21, actual.Height, 4);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task LineResize_SnapsTheLengthWithoutChangingThicknessOrPerpendicularPosition(bool vertical)
+    {
+        await using var f = await CreateAsync(configure: doc =>
+        {
+            var style = doc.Children[0].Style; if (vertical) style.Width = WMStyleLength.Auto(); else style.Height = WMStyleLength.Auto();
+            doc.Children[0] = new WMLine { ID = "NODE", Thickness = 3, Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal, Color = "#AA0000FF", Style = style };
+        });
+        using var pointer = NewPointer(false); var b = Bounds(f); var scale = f.Canvas.ViewTransform.M11;
+        var start = new Point(b.X + (vertical ? b.Width / 2 : b.Width), b.Y + (vertical ? b.Height : b.Height / 2)).Transform(f.Canvas.ViewTransform);
+        var end = start + new Vector(vertical ? 4 : (b.ParentWidth / 2 - b.X - b.Width) * scale + 3,
+            vertical ? (b.ParentHeight / 2 - b.Y - b.Height) * scale + 3 : 4);
+        Send(f, pointer, start, InputElement.PointerPressedEvent); Send(f, pointer, end, InputElement.PointerMovedEvent); Send(f, pointer, end, InputElement.PointerReleasedEvent);
+        using var result = await f.Renderer.RenderAsync(f.Editor.Draft, WMTemplateChangeSet.Initial()); f.Canvas.Present(result!);
+        var actual = ScreenRect(f, Bounds(f)); var initial = ScreenRect(f, b); var middle = new Point(b.ParentWidth / 2, b.ParentHeight / 2).Transform(f.Canvas.ViewTransform);
+        if (vertical) { Assert.Equal(middle.Y, actual.Bottom, 4); Assert.Equal(initial.Top, actual.Top, 4); Assert.Equal(initial.Center.X, actual.Center.X, 4); Assert.Equal(initial.Width, actual.Width, 4); }
+        else { Assert.Equal(middle.X, actual.Right, 4); Assert.Equal(initial.Left, actual.Left, 4); Assert.Equal(initial.Center.Y, actual.Center.Y, 4); Assert.Equal(initial.Height, actual.Height, 4); }
+        Assert.Equal(3, Assert.IsType<WMLine>(Node(f)).Thickness); Assert.Equal(2, f.Editor.HistoryCount);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("logo", false)] [InlineData("logo", true)] [InlineData("text", false)] [InlineData("text", true)]
+    public async Task CornerResize_RetainsLogoAndTextRatiosAndFixedTextBorderInsets(string kind, bool border)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "watermark-snap-" + Guid.NewGuid().ToString("N") + ".png");
+        try
+        {
+            using (var image = new SKBitmap(24, 16)) { image.Erase(SKColors.Blue); using var data = image.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, data.ToArray()); }
+            await using var f = await CreateAsync(configure: doc =>
+            {
+                var style = doc.Children[0].Style; style.Height = WMStyleLength.Auto(); style.Width = WMStyleLength.Percent(15);
+                doc.Children[0] = kind == "logo" ? new WMLogo { ID = "NODE", Path = path, Style = style }
+                    : new WMText { ID = "NODE", Style = style, FontFamily = "Arial", FontSize = 2, EnableBorder = border, BorderWidth = 2, BorderPadding = 4, Exifs = [new() { Prefix = "Snap" }] };
+            });
+            using var pointer = NewPointer(false); var b = Bounds(f); var original = Global.CanvasSerialize(f.Editor.Draft);
+            var scale = f.Canvas.ViewTransform.M11; var inset = kind == "text" && border ? 12 * f.Canvas.CurrentFrame!.CanvasWidth / 1080 : 0;
+            var desiredWidth = b.ParentWidth / 2 - b.X; var ratio = (desiredWidth - inset) / (b.Width - inset);
+            var desiredHeight = (b.Height - inset) * ratio + inset;
+            var start = new Point(b.X + b.Width, b.Y + b.Height).Transform(f.Canvas.ViewTransform);
+            // Both raw pointer dimensions would be three viewport pixels too wide.
+            var end = start + new Vector((desiredWidth - b.Width) * scale + 3, (desiredHeight - b.Height) * scale);
+            Send(f, pointer, start, InputElement.PointerPressedEvent); Send(f, pointer, end, InputElement.PointerMovedEvent);
+            Assert.True(PinkPixels(f) > 10); Send(f, pointer, end, InputElement.PointerReleasedEvent);
+            using var result = await f.Renderer.RenderAsync(f.Editor.Draft, WMTemplateChangeSet.Initial()); f.Canvas.Present(result!);
+            var actual = ScreenRect(f, Bounds(f)); var initial = ScreenRect(f, b);
+            Assert.Equal(new Point(b.ParentWidth / 2, 0).Transform(f.Canvas.ViewTransform).X, actual.Right, 4);
+            Assert.Equal(initial.Left, actual.Left, 4); Assert.Equal(initial.Top, actual.Top, 4);
+            Assert.Equal(1, Node(f).Style.Transform.ScaleX); Assert.Equal(1, Node(f).Style.Transform.ScaleY);
+            if (Node(f) is WMText text)
+            {
+                Assert.Equal(2 * ratio, text.FontSize, 4); Assert.True(text.Style.Height.IsAuto); Assert.Equal(2, text.BorderWidth); Assert.Equal(4, text.BorderPadding);
+            }
+            else Assert.Equal(b.Width / b.Height, Bounds(f).Width / Bounds(f).Height, 4);
+            Assert.True(f.Editor.Undo()); Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task Drag_InvertsRotatedNonuniformParentTransformsAndPreservesTheOtherScreenAxis(bool touch)
+    {
+        await using var f = await NestedAsync(); using var pointer = NewPointer(touch); var b = Bounds(f);
+        var parent = f.Canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "PARENT").Bounds; var parentView = Local(parent) * f.Canvas.ViewTransform;
+        var initial = ScreenRect(f, b); var delta = new Point(31, 51).Transform(parentView) - new Point().Transform(parentView);
+        var targetX = initial.Right + delta.X; await PlaceTargetsAsync(f, targetX, null);
+        b = Bounds(f); var start = ScreenRect(f, b).Center; var end = start + (Vector)delta + new Vector(3, 0);
+        var before = Global.CanvasSerialize(f.Editor.Draft); var history = f.Editor.HistoryCount;
+        Send(f, pointer, start, InputElement.PointerPressedEvent); Send(f, pointer, end, InputElement.PointerMovedEvent);
+        var actual = ScreenRect(f, b with { Transform = Node(f).Style.Transform });
+        Assert.Equal(targetX, actual.Right, 4); Assert.Equal(initial.Top + delta.Y, actual.Top, 4);
+        Send(f, pointer, end, InputElement.PointerReleasedEvent); Assert.Equal(history + 1, f.Editor.HistoryCount);
+        Assert.True(f.Editor.Undo()); Assert.Equal(before, Global.CanvasSerialize(f.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(15)] [InlineData(20)]
+    public async Task CornerResize_SolvesScreenGuidesWithRotatedAndNonuniformParent(double rotation)
+    {
+        await using var f = await NestedAsync(rotation); using var pointer = NewPointer(false); var b = Bounds(f);
+        var parent = f.Canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "PARENT").Bounds;
+        var localView = Local(b) * Local(parent) * f.Canvas.ViewTransform;
+        var desired = new[] { new Point(), new Point(b.Width + 43, 0), new Point(0, b.Height + 29), new Point(b.Width + 43, b.Height + 29) }.Select(point => point.Transform(localView)).ToArray();
+        var right = desired.Max(p => p.X); var bottom = desired.Max(p => p.Y); await PlaceTargetsAsync(f, right, bottom);
+        var start = new Point(b.Width, b.Height).Transform(localView);
+        var end = new Point(b.Width + 43, b.Height + 29).Transform(localView) + new Vector(3, 2);
+        Send(f, pointer, start, InputElement.PointerPressedEvent); Send(f, pointer, end, InputElement.PointerMovedEvent);
+        Assert.True(PinkPixels(f) > 10); Send(f, pointer, end, InputElement.PointerReleasedEvent);
+        using var result = await f.Renderer.RenderAsync(f.Editor.Draft, WMTemplateChangeSet.Initial()); f.Canvas.Present(result!);
+        var actual = ScreenRect(f, Bounds(f)); Assert.Equal(right, actual.Right, 4); Assert.Equal(bottom, actual.Bottom, 4);
+        Assert.Equal(15 == rotation ? 15 : 20, Node(f).Style.Transform.Rotation); Assert.Equal(1, Node(f).Style.Transform.ScaleX);
+        var opposite = new Point().Transform(Local(Bounds(f)) * Local(parent) * f.Canvas.ViewTransform);
+        Assert.Equal(new Point().Transform(localView).X, opposite.X, 4); Assert.Equal(new Point().Transform(localView).Y, opposite.Y, 4);
+    }
+
+    private static Task<Fixture> NestedAsync(double rotation = 15) => CreateAsync(configure: doc =>
+    {
+        var node = doc.Children[0]; node.Style.Transform.Rotation = rotation;
+        node.Style.Width = WMStyleLength.Percent(25); node.Style.Height = WMStyleLength.Percent(30);
+        doc.Children.Clear(); var parent = new WMContainer { ID = "PARENT", Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(15), Top = WMStyleLength.Percent(15),
+            Width = WMStyleLength.Percent(70), Height = WMStyleLength.Percent(65), Transform = new() { Rotation = 25, ScaleX = 1.2, ScaleY = .7 } } };
+        parent.Controls.Add(node); doc.Children.Add(parent);
+    });
+    private static async Task PlaceTargetsAsync(Fixture f, double screenX, double? screenY)
+    {
+        var frame = f.Canvas.CurrentFrame!; var point = new Point(screenX, screenY ?? 0).Transform(f.Canvas.ViewTransform.Invert());
+        f.Editor.Mutate("Targets", () =>
+        {
+            f.Editor.Draft.Children.Add(new WMContainer { ID = "X", Transform = new(), IsLocked = true, Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(point.X / frame.CanvasWidth * 100),
+                Top = WMStyleLength.Percent(80), Width = WMStyleLength.Percent(2), Height = WMStyleLength.Percent(3) } });
+            if (screenY is not null) f.Editor.Draft.Children.Add(new WMContainer { ID = "Y", Transform = new(), Style = new() { Position = WMPosition.Absolute, Top = WMStyleLength.Percent(point.Y / frame.CanvasHeight * 100),
+                Left = WMStyleLength.Percent(80), Width = WMStyleLength.Percent(3), Height = WMStyleLength.Percent(2) } });
+        });
+        using var rendered = await f.Renderer.RenderAsync(f.Editor.Draft, WMTemplateChangeSet.Initial()); f.Canvas.Present(rendered!);
+    }
+}

@@ -119,6 +119,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         Canvas.RenameRequested += _ => inspector.FocusName();
         Canvas.DeleteRequested += id => _ = layers.DeleteAsync(id);
         Canvas.SaveRequested += () => PendingSave = SaveAsync();
+        Canvas.Snapped += () => haptic?.Perform();
         AssetCropTools = new MobileCropControls(haptic, systemBack); AssetCropTools.SetPosterStyle(true); AssetCropTools.SettingsChanged += PreviewCrop; AssetCrop.SettingsChanged += PreviewCrop;
         AssetCropTools.LayoutChanged += Resize; AssetCrop.ApplyRequested += () => _ = ConfirmAssetAsync(); AssetCrop.CancelRequested += BackToAssets;
         exit.Click += async (_, _) => await shell.BackAsync(); undo.Click += (_, _) => Undo(); redo.Click += (_, _) => Redo(); save.Click += (_, _) => PendingSave = SaveAsync();

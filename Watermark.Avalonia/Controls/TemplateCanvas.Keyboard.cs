@@ -59,6 +59,7 @@ public sealed partial class TemplateCanvas
     {
         base.OnKeyDown(e);
         if (disposed || !IsEffectivelyEnabled || e.Handled) return;
+        if (e.Key is Key.LeftAlt or Key.RightAlt) { snapAltPressed = true; ClearSnapGuides(); e.Handled = true; return; }
         if (e.Key == Key.Escape && IsInteracting) { CancelGesture(); e.Handled = true; return; }
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
         { MoveSelected(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1); e.Handled = true; return; }
@@ -86,6 +87,7 @@ public sealed partial class TemplateCanvas
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
+        if (e.Key is Key.LeftAlt or Key.RightAlt) { snapAltPressed = false; e.Handled = true; return; }
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down) { CommitKeyboardMove(); e.Handled = true; }
         else if (e.Key == Key.Space) { spacePressed = false; if (spacePanning) CancelGesture(); e.Handled = true; }
     }

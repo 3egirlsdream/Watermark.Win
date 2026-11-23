@@ -78,6 +78,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         ownsBitmap = true;
         frame = result.Frame;
         previewLayout = null;
+        RefreshSnapGuides();
         InvalidateVisual();
     }
 
@@ -97,6 +98,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         frame = new WMDesignSceneFrame(version, layout.CanvasWidth, layout.CanvasHeight,
             layout.ContentViewport, null, "", version, [], layers, true);
         previewLayout = layout;
+        RefreshSnapGuides();
         InvalidateVisual();
     }
 
@@ -134,6 +136,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         var pointers = touches.Values.Select(item => item.Pointer).Append(activePointer).OfType<IPointer>().Distinct().ToArray();
         touches.Clear(); activePointer = null; pinch = null; panning = false; spacePanning = false; spacePressed = false;
+        snapAltPressed = false;
         FinishKeyboardMove(false);
         FinishLayerGesture(false);
         foreach (var pointer in pointers)
@@ -145,6 +148,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         var owner = gestureEditor;
         var rotated = handle == "rotate";
+        EndSnapping();
         gestureEditor = null; gestureBounds = null; handle = null;
         if (owner?.IsTransactionActive == true)
         {
@@ -184,6 +188,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             context.DrawImage(bitmap, new Rect(0, 0, frame.CanvasWidth, frame.CanvasHeight));
         }
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId);
+        DrawSnapGuides(context);
         if (selected is not null && IsLayerVisible(selected)) DrawSelection(context, selected);
     }
 
@@ -318,18 +323,21 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         gestureTextInset = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText { EnableBorder: true } bordered
             ? 2d * (bordered.BorderWidth + bordered.BorderPadding) * frame.CanvasWidth / 1080d : 0;
         gestureEditor = Editor; applyingGesture = true;
-        if (handle == "rotate")
+        try
         {
-            var bounds = hit.Bounds; var transform = bounds.Transform;
-            var parent = frame.Layers.FirstOrDefault(layer => layer.NodeId == bounds.ParentId);
-            var inverse = ((parent is null ? Matrix.Identity : World(parent.Bounds)) * view).Invert();
-            rotationCenter = new Point(bounds.X + bounds.Width / 2 + transform.OffsetXPercent * bounds.ParentWidth / 100,
-                bounds.Y + bounds.Height / 2 + transform.OffsetYPercent * bounds.ParentHeight / 100);
-            var radial = point.Transform(inverse) - rotationCenter;
-            rotationPreviousAngle = Math.Atan2(radial.Y, radial.X); rotationDelta = 0;
+            BeginSnapping(hit.Bounds);
+            if (handle == "rotate")
+            {
+                var bounds = hit.Bounds; var transform = bounds.Transform;
+                var inverse = gestureParentView.Invert();
+                rotationCenter = new Point(bounds.X + bounds.Width / 2 + transform.OffsetXPercent * bounds.ParentWidth / 100,
+                    bounds.Y + bounds.Height / 2 + transform.OffsetYPercent * bounds.ParentHeight / 100);
+                var radial = point.Transform(inverse) - rotationCenter;
+                rotationPreviousAngle = Math.Atan2(radial.Y, radial.X); rotationDelta = 0;
+            }
+            Editor.BeginTransaction(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸",
+                handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]);
         }
-        try { Editor.BeginTransaction(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸",
-            handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]); }
         finally { applyingGesture = false; }
     }
 
@@ -377,12 +385,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (gestureBounds is not { } b || Editor is null) return;
         var control = WMControlTree.Find(Editor.Draft, b.ControlId);
         if (control is null) return;
-        var parent = frame?.Layers.FirstOrDefault(layer => layer.NodeId == b.ParentId);
-        var parentWorld = parent is null ? Matrix.Identity : World(parent.Bounds);
-        var inverse = (parentWorld * view).Invert();
+        var inverse = gestureParentView.Invert();
         var delta = point.Transform(inverse) - origin.Transform(inverse);
         if (handle is null && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
             delta = new Point(Math.Floor(delta.X / 10 + .5) * 10, Math.Floor(delta.Y / 10 + .5) * 10);
+        if (handle is null) delta = SnapTranslation(b, delta, e.KeyModifiers.HasFlag(KeyModifiers.Alt));
         var t = b.Transform;
         var rotation = t.Rotation;
         if (handle == "rotate")
@@ -428,21 +435,30 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     width = (b.Width - inset) * ratio + inset;
                     height = (b.Height - inset) * ratio + inset;
                 }
+                var ratioLocked = handle.Length == 2 && (control is WMText || control is WMLogo && Editor.IsLogoAspectRatioLocked(b.ControlId));
+                (width, height) = SnapResize(b, width, height, ratioLocked, inset, e.KeyModifiers.HasFlag(KeyModifiers.Alt));
+                ratio = Math.Abs((width - inset) / Math.Max(.01, b.Width - inset) - 1) > Math.Abs((height - inset) / Math.Max(.01, b.Height - inset) - 1)
+                    ? (width - inset) / Math.Max(.01, b.Width - inset) : (height - inset) / Math.Max(.01, b.Height - inset);
                 // Every pointer update is relative to pointer-down, not the previous update.
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
                 var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
                     (handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0) * (width - b.Width) * t.ScaleX / 2,
                     (handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0) * (height - b.Height) * t.ScaleY / 2));
-                MacCanvasResize.Apply(control, b, interaction with
+                var applied = MacCanvasResize.Apply(control, b, interaction with
                 {
                     Width = width, Height = height, Handle = handle,
                     CenterDeltaX = centerDelta.X, CenterDeltaY = centerDelta.Y,
                     KeepAspectRatio = Editor.IsLogoAspectRatioLocked(b.ControlId),
                     ResizeRatio = ratio
                 });
+                var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
+                    Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
+                ShowSnapGuides(Rectangle(resized, World(resized) * view), feedback: false);
             }
         }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
         finally { applyingGesture = false; }
+        if (handle is null) ShowSnapGuides(Rectangle(b with { Transform = control.Style.Transform }, World(b with { Transform = control.Style.Transform }) * view), feedback: true);
+        else if (handle != "rotate" && snapGuides.Count > 0) ShowSnapGuides(snapGuides[0].Moving, feedback: true);
         e.Handled = true;
     }
 
@@ -483,6 +499,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == SnappingEnabledProperty && !SnappingEnabled) ClearSnapGuides();
         if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled || change.Property == ViewportInsetProperty) CancelGesture();
     }
 

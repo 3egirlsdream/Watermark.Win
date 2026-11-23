@@ -22,6 +22,34 @@ public sealed class MobileDesignerTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-mobile-designer-" + Guid.NewGuid().ToString("N"));
 
     [AvaloniaFact]
+    public async Task TouchSnapping_UsesTheSharedCanvasAndOneHapticWithoutRenderingAgainOnCommit()
+    {
+        await using var fixture = await CreateAsync(); var page = fixture.Page; page.Editor.Select("LOGO");
+        var canvas = page.Canvas; var bounds = canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "LOGO").Bounds;
+        var start = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2).Transform(canvas.ViewTransform);
+        var end = start + new Vector((bounds.ParentWidth / 2 - bounds.X - bounds.Width / 2) * canvas.ViewTransform.M11 + 3, 0);
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, true);
+        void Send(Point point, RoutedEvent routed)
+        {
+            var position = canvas.TranslatePoint(point, fixture.Window)!.Value; var properties = new PointerPointProperties(RawInputModifiers.None,
+                routed == InputElement.PointerPressedEvent ? PointerUpdateKind.LeftButtonPressed : routed == InputElement.PointerReleasedEvent ? PointerUpdateKind.LeftButtonReleased : PointerUpdateKind.Other);
+            canvas.RaiseEvent(routed == InputElement.PointerPressedEvent ? new PointerPressedEventArgs(canvas, pointer, fixture.Window, position, 0, properties, KeyModifiers.None)
+                : routed == InputElement.PointerReleasedEvent ? new PointerReleasedEventArgs(canvas, pointer, fixture.Window, position, 1, properties, KeyModifiers.None, MouseButton.Left)
+                : new PointerEventArgs(routed, canvas, pointer, fixture.Window, position, 1, properties, KeyModifiers.None));
+        }
+        var before = page.Metrics!; Send(start, InputElement.PointerPressedEvent); Send(end, InputElement.PointerMovedEvent); await page.WaitForRenderAsync();
+        var moved = canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "LOGO").Bounds;
+        Assert.Equal(bounds.ParentWidth / 2, moved.X + moved.Width / 2 + moved.Transform.OffsetXPercent * moved.ParentWidth / 100, 4);
+        Assert.Equal(1, fixture.Haptic.Calls); Assert.Equal(before.DecodeCount, page.Metrics!.DecodeCount);
+        Assert.Equal(before.LayerRasterCount, page.Metrics.LayerRasterCount); Assert.Equal(before.CompositeCount + 1, page.Metrics.CompositeCount);
+        Assert.Equal(before.EncodeCount, page.Metrics.EncodeCount);
+        var ready = page.Metrics; Send(end - new Vector(1, 0), InputElement.PointerMovedEvent); await page.WaitForRenderAsync(); Assert.Equal(ready, page.Metrics);
+        Send(end, InputElement.PointerReleasedEvent); await page.WaitForRenderAsync();
+        Assert.Equal(1, fixture.Haptic.Calls); Assert.Equal(ready!.CompositeCount, page.Metrics!.CompositeCount); Assert.Equal(ready.EncodeCount, page.Metrics.EncodeCount);
+        Assert.Equal(2, page.Editor.HistoryCount); Assert.False(page.Editor.IsTransactionActive);
+    }
+
+    [AvaloniaFact]
     public async Task InspectorCopyAndDelete_WorkBeforeTheLayerPanelHasEverOpened()
     {
         await using var fixture = await CreateAsync(); var page = fixture.Page; page.Editor.Select("LOGO");
