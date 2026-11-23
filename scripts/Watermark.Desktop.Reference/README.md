@@ -1,5 +1,7 @@
 # 原版桌面视觉参照
 
+调色参数面板使用 `http://127.0.0.1:5127/color-inspector-compare`，直接渲染原 `WMDesktopModeInspector` 的 ColorGrade 分支、MacSlider 和紧凑曲线组件，共 18 个状态，覆盖 310/340/420px、基础参数、四通道曲线、HSL、参考图、自动值、禁用、无图及短窗口滚动。运行 `python scripts/capture-desktop-color-inspector-baseline.py`，基准仅来自原版 DOM，保留实际读数、计算颜色及七个原版源码哈希。单状态如 `/?color-inspector&case=reference-310-740&w=310&h=740`；静态渲染前通过参照专用激活器设置原组件展开分类和通道，组件标记与 CSS 保持原样。输入样本由两个对照项目共用，不含原生测量数据，也不调用照片处理管道。
+
 多帧参数面板使用 `http://127.0.0.1:5127/multi-inspector-compare`，直接渲染原 `WMDesktopModeInspector` 的 MultiFrame 分支，采集 310/340/420px、空素材、银河、能力受限、运行中、14 帧滚动、高级设置展开及短窗口到底部共 12 个状态。运行 `python scripts/capture-desktop-multi-inspector-baseline.py`，基准仅来自原版 DOM。单状态如 `/?multi-inspector&w=340&h=820&sky&advanced`，可附加 `&empty`、`&many`、`&unavailable`、`&busy`、`&scroll=bottom`；脚本只为原生 `<details>` 设置 open 属性，关闭时排除其未显示后代的布局记录。所有状态含 Masa 动态主题，不调用合成引擎。
 
 裁切参数面板使用 `http://127.0.0.1:5127/crop-inspector-compare`，测量原 `WMDesktopModeInspector` 的 Crop 分支：310/340/420px、短窗口、修改参数、展开拉直及无图片共 9 个状态。执行 `python scripts/capture-desktop-crop-inspector-baseline.py` 生成仅来自原版 DOM 的基准；单状态如 `/?crop-inspector&w=340&h=820&modified&expanded`，无图片使用 `&no-source`。静态 SSR 的展开状态由参照专用组件激活器在初次渲染前设置原组件字段，标记和 CSS 仍来自原组件；该工具不用于交互验收。

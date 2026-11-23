@@ -116,6 +116,7 @@
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/TemplateLibrary.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/CropInspector.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/MultiInspector.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/ColorInspector.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorParameters.axaml" />
   
 </Styles>

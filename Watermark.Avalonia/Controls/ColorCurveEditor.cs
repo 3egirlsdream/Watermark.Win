@@ -19,9 +19,12 @@ public sealed class ColorCurveEditor : Control, IDisposable
     private IPointer? pointer;
     private bool disposed;
     public bool MobileStyle { get; init; }
+    public bool DesktopInspectorStyle { get; init; }
     public event Action<IReadOnlyList<WMCurvePoint>>? PointsChanged;
     public IReadOnlyList<WMCurvePoint> Points => points.Select(p => new WMCurvePoint { X = p.X, Y = p.Y }).ToArray();
-    public Rect PlotBounds => new(18, 18, Math.Max(1, Bounds.Width - 36), Math.Max(1, Bounds.Height - 36));
+    public Rect PlotBounds => DesktopInspectorStyle ? new Rect((Bounds.Width-320*SvgScale)/2+18*SvgScale,(Bounds.Height-240*SvgScale)/2+18*SvgScale,284*SvgScale,204*SvgScale) : new(18, 18, Math.Max(1, Bounds.Width - 36), Math.Max(1, Bounds.Height - 36));
+    private double SvgScale=>Math.Max(.001,Math.Min(Bounds.Width/320,Bounds.Height/240));
+    protected override Size MeasureOverride(Size availableSize)=>DesktopInspectorStyle?new Size(double.IsFinite(availableSize.Width)?availableSize.Width:320,Math.Max(214,(double.IsFinite(availableSize.Width)?availableSize.Width:320)*.75)):base.MeasureOverride(availableSize);
 
     public ColorCurveEditor()
     {
@@ -52,6 +55,7 @@ public sealed class ColorCurveEditor : Control, IDisposable
 
     public override void Render(DrawingContext context)
     {
+        if(DesktopInspectorStyle){RenderDesktopInspector(context);return;}
         var plot = PlotBounds;
         var grid = new Pen(new SolidColorBrush(Color.Parse(MobileStyle ? "#21FFFFFF" : "#E1E5EC")), MobileStyle ? .8 : 1,
             MobileStyle ? new DashStyle([3d, 3d], 0) : null);
@@ -90,6 +94,21 @@ public sealed class ColorCurveEditor : Control, IDisposable
         for (var i = 0; i < points.Count; i++)
             context.DrawEllipse(MobileStyle ? new SolidColorBrush(Color.Parse("#FFC200")) : i == selected ? brush : Brushes.White,
                 new Pen(MobileStyle ? Brushes.White : brush, MobileStyle ? 2.4 : 2), Map(points[i]), MobileStyle ? 7 : 6, MobileStyle ? 7 : 6);
+    }
+
+    private void RenderDesktopInspector(DrawingContext context)
+    {
+        var scale=SvgScale;var plot=PlotBounds;var ox=(Bounds.Width-320*scale)/2;var oy=(Bounds.Height-240*scale)/2;
+        context.DrawRectangle(new SolidColorBrush(Color.Parse("#20252D")),null,new RoundedRect(new Rect(Bounds.Size),12));
+        var grid=new Pen(new SolidColorBrush(Color.Parse("#21FFFFFF")),.8*scale,new DashStyle([3d,3d],0));
+        for(var i=0;i<=4;i++){context.DrawLine(grid,new Point(plot.X+plot.Width*i/4,plot.Y),new Point(plot.X+plot.Width*i/4,plot.Bottom));context.DrawLine(grid,new Point(plot.X,plot.Y+plot.Height*i/4),new Point(plot.Right,plot.Y+plot.Height*i/4));}
+        var line=new SolidColorBrush(Color.Parse(channel switch{"R"=>"#FF8A80","G"=>"#73D99E","B"=>"#82ADFF",_=>"#F7F7F7"}));
+        var node=Color.Parse(channel switch{"R"=>"#EF5350","G"=>"#2CA56C","B"=>"#3478F6",_=>"#FFC200"});
+        var path=new StreamGeometry();using(var g=path.Open()){g.BeginFigure(Map(points[0]),false);for(var i=0;i<points.Count-1;i++){var prior=Map(points[Math.Max(0,i-1)]);var start=Map(points[i]);var end=Map(points[i+1]);var next=Map(points[Math.Min(points.Count-1,i+2)]);var min=Math.Min(start.Y,end.Y);var max=Math.Max(start.Y,end.Y);g.CubicBezierTo(new Point(Math.Clamp(start.X+(end.X-prior.X)/6,start.X,end.X),Math.Clamp(start.Y+(end.Y-prior.Y)/6,min,max)),new Point(Math.Clamp(end.X-(next.X-start.X)/6,start.X,end.X),Math.Clamp(end.Y-(next.Y-start.Y)/6,min,max)),end);}g.EndFigure(false);}
+        context.DrawGeometry(null,new Pen(line,2.2*scale, lineCap:PenLineCap.Round),path);
+        for(var i=0;i<points.Count;i++){var color=i==0||i==points.Count-1?Color.FromRgb((byte)(node.R*.9),(byte)(node.G*.9),(byte)(node.B*.9)):node;context.DrawEllipse(new SolidColorBrush(color),new Pen(i==selected&&IsKeyboardFocusWithin?new SolidColorBrush(Color.Parse("#5BA0FF")):Brushes.White,(i==selected&&IsKeyboardFocusWithin?3.5:2.4)*scale),Map(points[i]),7*scale,7*scale);}
+        var labels=new SolidColorBrush(Color.Parse("#8CFFFFFF"));
+        foreach(var(text,x,y)in new[]{("0",18d,237d),("255",294d,237d),("0",3d,222d),("255",1d,24d)}){var t=new FormattedText(text,System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface(DesktopColorTypography.Family),9*scale,labels);context.DrawText(t,new Point(ox+x*scale,oy+(y-9)*scale));}
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

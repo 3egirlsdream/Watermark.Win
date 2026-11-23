@@ -1240,7 +1240,7 @@ public sealed partial class WMWorkspaceController
                 ColorGradeTool = state.ColorGradeTool with
                 {
                     Draft = CloneRecipe(GetEffectiveColorRecipe(current, current.CurrentMediaId))
-                            ?? new WMColorRecipe { Name = "工作台调整" }, IsBusy = false
+                            ?? new WMColorRecipe { Name = "工作台调整" }, IsBusy = false, ReferenceImportPending = false
                 },
                 MultiFrameTool = state.MultiFrameTool with
                 {
@@ -1328,6 +1328,7 @@ public sealed partial class WMWorkspaceController
                 {
                     Draft = CloneRecipe(normalized)!,
                     SelectedPresetId = selectedPreset ?? state.ColorGradeTool.SelectedPresetId,
+                    ReferenceImportPending = requiredReference.HasValue && state.ColorGradeTool.ReferenceImportPending,
                     IsBusy = false
                 },
                 HasTransientEdits = true,
@@ -1733,7 +1734,7 @@ public sealed partial class WMWorkspaceController
             var revision = ++colorReferenceRevision;
             state = state with
             {
-                ColorGradeTool = state.ColorGradeTool with { IsBusy = true }
+                ColorGradeTool = state.ColorGradeTool with { IsBusy = true, ReferenceImportPending = true }
             };
             // Register under the epoch lock, before Close can start draining owned work.
             var task = ImportColorReferenceCoreAsync(source, commit, session.Id, epoch, revision, cancellation, cancellation.Token);
@@ -1773,7 +1774,7 @@ public sealed partial class WMWorkspaceController
             cancellation.Dispose();
             TryUpdate(currentEpoch, null, value => revision == colorReferenceRevision ? value with
             {
-                ColorGradeTool = value.ColorGradeTool with { IsBusy = false }
+                ColorGradeTool = value.ColorGradeTool with { IsBusy = false, ReferenceImportPending = false }
             } : value);
         }
     }
@@ -1824,7 +1825,7 @@ public sealed partial class WMWorkspaceController
                 ColorGradeTool = state.ColorGradeTool with
                 {
                     Draft = recipe,
-                    Reference = new WMColorReferenceState(null, null), IsBusy = false
+                    Reference = new WMColorReferenceState(null, null), IsBusy = false, ReferenceImportPending = false
                 }
             };
             update = UpdateColorDraftAsync(recipe, CancellationToken.None);

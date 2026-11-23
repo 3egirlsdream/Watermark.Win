@@ -502,7 +502,11 @@ public sealed record WMColorGradeToolState(
     IReadOnlyList<WMColorRecipe> Presets,
     string? SelectedPresetId,
     WMColorReferenceState Reference,
-    bool IsBusy);
+    bool IsBusy)
+{
+    /// <summary>The current reference import still owns analysis, commit or preview publication.</summary>
+    public bool ReferenceImportPending { get; init; }
+}
 
 public sealed record WMMultiFrameToolState(
     WMMultiFrameDraft Draft,

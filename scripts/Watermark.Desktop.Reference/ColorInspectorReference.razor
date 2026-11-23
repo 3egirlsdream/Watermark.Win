@@ -1,0 +1,14 @@
+@namespace OriginalReference
+@using Masa.Blazor
+@using Microsoft.AspNetCore.Components
+@using Watermark.Razor.Components.Desktop
+@using Watermark.Razor.Workspace
+@using Watermark.Shared.Models
+@using Watermark.Avalonia.Tests
+<MApp><div style="@($"width:{Width}px;height:{Height}px")"><WMDesktopModeInspector Mode="WMWorkspaceMode.ColorGrade" ColorRecipe="State.ColorGradeTool.Draft" ColorPresetCount="3" ColorReferenceUrl="@(DesktopColorInspectorSamples.Image(Name)?"/preview-image.svg":null)" ColorReferenceName="reference-camera-file.jpg" CanApplyColor="@(!Name.StartsWith("disabled"))" /></div></MApp>
+@code {
+    [Parameter] public int Width { get; set; } = 340;
+    [Parameter] public int Height { get; set; } = 820;
+    [Parameter] public string Name { get; set; } = "basic-340-820";
+    private WMWorkspaceState State=>DesktopColorInspectorSamples.Create(Name);
+}

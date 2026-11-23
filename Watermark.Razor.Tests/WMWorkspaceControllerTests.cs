@@ -1724,6 +1724,21 @@ public sealed class WMWorkspaceControllerTests : IDisposable
         Assert.Equal(0, urls.ActiveLeaseCount);
     }
 
+    [Fact]
+    public async Task ReferenceImport_PublicationRemainsPendingUntilCommittedPreviewIsReady()
+    {
+        await File.WriteAllBytesAsync(previewPath,[1,2,3]);var renderer=new BlockingSecondRenderCoordinator(previewPath);var urls=new TrackingOwnerObjectUrlRegistry();
+        var controller=new WMWorkspaceController(new MultiSessionStore(Session("reference-publication","media") with{Mode=WMWorkspaceMode.ColorGrade}),renderer,urls,CreatePreviewService(),null!,null!,colorReferenceService:new ImmediateReferenceService(previewPath));
+        Assert.True(await controller.OpenAsync("reference-publication"));await using var source=new WMPhotoImportSource("reference.png",_=>Task.FromResult<Stream>(new MemoryStream([1])));
+        var importing=controller.ImportColorReferenceAsync(source);
+        try
+        {
+            await renderer.SecondPreviewQueued.WaitAsync(TimeSpan.FromSeconds(5));Assert.NotNull(controller.State.ColorGradeTool.Reference.PreviewUrl);Assert.True(controller.State.ColorGradeTool.ReferenceImportPending);Assert.False(importing.IsCompleted);
+            renderer.ReleaseSecondPreview();await importing;Assert.False(controller.State.ColorGradeTool.ReferenceImportPending);Assert.Equal(WMWorkspaceActivity.PreviewReady,controller.State.Activity);Assert.True(urls.IsActive(controller.State.PreviewUrl));
+        }
+        finally{if(renderer.SecondPreviewQueued.IsCompletedSuccessfully && !importing.IsCompleted)renderer.ReleaseSecondPreview();await controller.CloseAsync();}
+    }
+
     [Theory]
     [InlineData("replace")]
     [InlineData("clear")]
@@ -1738,7 +1753,7 @@ public sealed class WMWorkspaceControllerTests : IDisposable
             new StrictlyIncreasingRenderCoordinator(previewPath), urls, CreatePreviewService(), null!, null!, colorReferenceService: service);
         Assert.True(await controller.OpenAsync("reference"));
         await using var firstSource = new WMPhotoImportSource("old.png", _ => Task.FromResult<Stream>(new MemoryStream([1])));
-        var first = controller.ImportColorReferenceDraftAsync(firstSource); Assert.True(controller.State.ColorGradeTool.IsBusy); Assert.Single(service.Requests);
+        var first = controller.ImportColorReferenceDraftAsync(firstSource); Assert.True(controller.State.ColorGradeTool.IsBusy); Assert.True(controller.State.ColorGradeTool.ReferenceImportPending); Assert.Single(service.Requests);
         Task<bool>? opening = null;
         if (action == "replace")
         {
@@ -1746,7 +1761,7 @@ public sealed class WMWorkspaceControllerTests : IDisposable
             var newer = controller.ImportColorReferenceDraftAsync(newerSource); Assert.True(service.Requests[0].Token.IsCancellationRequested);
             // The old completion must not clear the newer request's busy state.
             service.Requests[0].Release.SetResult(); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
-            Assert.True(controller.State.ColorGradeTool.IsBusy); service.Requests[1].Release.SetResult(); await newer;
+            Assert.True(controller.State.ColorGradeTool.IsBusy); Assert.True(controller.State.ColorGradeTool.ReferenceImportPending); service.Requests[1].Release.SetResult(); await newer;
         }
         else
         {
@@ -1758,7 +1773,7 @@ public sealed class WMWorkspaceControllerTests : IDisposable
             service.Requests[0].Release.SetResult(); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
         }
         if (opening is not null) Assert.True(await opening);
-        Assert.False(controller.State.ColorGradeTool.IsBusy);
+        Assert.False(controller.State.ColorGradeTool.IsBusy); Assert.False(controller.State.ColorGradeTool.ReferenceImportPending);
         if (action == "replace")
         {
             Assert.Equal("new.png", controller.State.ColorGradeTool.Reference.DisplayName); Assert.Equal("new.png", controller.State.ColorGradeTool.Draft.ReferenceProfile!.SourceName);

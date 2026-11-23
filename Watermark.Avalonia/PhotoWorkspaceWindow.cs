@@ -758,7 +758,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
         syncingAppliedScope = false;
         exportSettings.Present(state, host.Capabilities.Probe(WMImagingFeature.Png16).IsAvailable, host.Capabilities.Probe(WMImagingFeature.Tiff16).IsAvailable);
-        if (state.ColorGradeTool.Reference.PreviewUrl != referenceUrl)
+        // Publish an imported reference together with its completed preview. An
+        // intermediate import can otherwise expose the new thumbnail before the
+        // final preview bitmap is acquired, and decode a superseded reference.
+        if (state.ColorGradeTool.Reference.PreviewUrl != referenceUrl
+            && (!state.ColorGradeTool.ReferenceImportPending || state.ColorGradeTool.Reference.PreviewUrl is null))
         {
             using var stream = state.ColorGradeTool.Reference.PreviewUrl is { } url ? host.Surfaces.OpenRead(url) : null;
             var bitmap = stream is null ? null : Bitmap.DecodeToWidth(stream, 256);

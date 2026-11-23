@@ -144,6 +144,23 @@ public sealed class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_ColorInspectorLatestDraftAppliesOnceAndSavesWithoutRendering()
+    {
+        await using var fixture=await Fixture.Open(presets:new SidebarPresets());var window=fixture.Window;var host=fixture.Host;Assert.True(host.ColorEngine.Capability.IsAvailable);
+        await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade);host.Controller.SetApplyScope(WMApplyScope.Current);var tools=Field<ColorGradeControls>(window,"colorControls");await Until(()=>tools.IsEffectivelyVisible);window.UpdateLayout();
+        var history=host.Controller.State.History.Count;var url=host.Controller.State.PreviewUrl;var before=host.Metrics.Snapshot();
+        var exposure=tools.GetVisualDescendants().OfType<NumericUpDown>().Single(n=>AutomationProperties.GetName(n)=="曝光");for(var i=1;i<=20;i++)exposure.Value=i/20m;
+        await Until(()=>host.Controller.State.ColorGradeTool.Draft.Grade.Exposure==1&&host.Controller.State.Activity==WMWorkspaceActivity.PreviewReady&&host.Controller.State.PreviewUrl!=url);Assert.Equal(history,host.Controller.State.History.Count);
+        var preview=host.Metrics.Snapshot();foreach(var stage in new[]{WMWorkspaceMetricStage.Decode,WMWorkspaceMetricStage.Replay,WMWorkspaceMetricStage.Encode})Assert.Equal(before.Calls.GetValueOrDefault(stage)+1,preview.Calls.GetValueOrDefault(stage));
+        void Click(string name){var p=Center(Button(tools,name),window);window.MouseDown(p,MouseButton.Left);window.MouseUp(p,MouseButton.Left);}
+        await Until(()=>Button(tools,"应用到当前照片").IsEnabled);Click("应用到当前照片");await Until(()=>!host.Controller.State.HasTransientEdits&&host.Controller.State.History.Count==history+1&&host.Controller.State.Activity==WMWorkspaceActivity.PreviewReady);Assert.Equal(preview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+        var nameBeforeSave=host.Controller.State.ColorGradeTool.Draft.Name;Click("保存调色风格");await Until(()=>host.Controller.State.ColorGradeTool.Presets.Count==1);var saved=Assert.Single(host.Controller.State.ColorGradeTool.Presets);Assert.Equal(nameBeforeSave,saved.Name);Assert.Equal(1,saved.Grade.Exposure);Assert.Equal(history+1,host.Controller.State.History.Count);Assert.Equal(preview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+        Click("重置人工调整");await Until(()=>host.Controller.State.ColorGradeTool.Draft.Grade.Exposure==0&&host.Controller.State.HasTransientEdits);Assert.Equal(history+1,host.Controller.State.History.Count);
+        var cancel=tools.ContextMenu!.Items.OfType<MenuItem>().Single(m=>AutomationProperties.GetName(m)=="取消未应用调整");await Until(()=>cancel.IsEnabled);cancel.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Until(()=>!host.Controller.State.HasTransientEdits);Assert.Equal(history+1,host.Controller.State.History.Count);
+        var apply=Button(tools,"应用到当前照片");await host.Controller.SetModeAsync(WMWorkspaceMode.Template);await Until(()=>!tools.IsEffectivelyVisible);var settled=host.Metrics.Snapshot();apply.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));await Task.Delay(20);Assert.Equal(history+1,host.Controller.State.History.Count);Assert.Equal(settled.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_MultiInspectorSavesAndDiscardsDraftWithoutRenderingAndAppliesNativeMaster()
     {
         await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;
