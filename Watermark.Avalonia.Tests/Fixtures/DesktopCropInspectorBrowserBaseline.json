@@ -1,0 +1,4928 @@
+{
+  "provenance": "Original crop inspector, WMCropControls, Windows host CSS, Masa 1.11.9 MAppThemeStylesheet in Microsoft Edge. Expanded cases initialize only the original private straightenOpen flag through the SSR fixture component activator. No native measurements used.",
+  "sourceHashes": {
+    "Watermark.Razor/Components/Desktop/WMDesktopModeInspector.razor": "91CA01BAD41DAF77EFAA4A07F0FC6E324C282EA505BAC09B2E03ADBCEE4E522A",
+    "Watermark.Razor/Components/Desktop/WMDesktopModeInspector.razor.css": "757FEA58B8EC5996AA0625D62A11C4424EC280B58C172EF0F34F556671C7A870",
+    "Watermark.Razor/Workspace/Components/WMCropControls.razor": "1E0B396553F826DFAA3DEA3C9460466A450EA68ACE1EA1347389541482A623F8",
+    "Watermark.Razor/Workspace/Components/WMCropControls.razor.css": "558F3A99D927B8FB18AE43E1B0423562FFC04FEF3C330A4B3B7767ABC4EBB689",
+    "Watermark.Razor/Components/Mac/MacInspectorSlider.razor": "D4347C4DB2482AD3B43DB93120252529E7C96D96073C50F764C2F20ABC41628C",
+    "Watermark.Razor/Components/Mac/MacInspectorSlider.razor.css": "1457C5127D9C289C9D941254F497116D34EAF93714C159414686CB434FF59C89",
+    "Watermark.Win/wwwroot/css/app.css": "B124AF77A308A275B1E9F12348B91FC4158FE923EF23768188A2DC43606DFE46"
+  },
+  "cases": [
+    {
+      "name": "default-310-740",
+      "rects": {
+        ".mac-mode-inspector": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 310,
+            "height": 740
+          }
+        ],
+        ".crop-inspector-layout": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 309,
+            "height": 740
+          }
+        ],
+        ".inspector-scroll": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 309,
+            "height": 681
+          }
+        ],
+        ".inspector-block": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 283,
+            "height": 133.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 283,
+            "height": 320.25
+          }
+        ],
+        ".block-heading": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 283,
+            "height": 38.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 283,
+            "height": 38.25
+          }
+        ],
+        ".block-heading small": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 104.0078125,
+            "height": 16.5
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 75,
+            "height": 16.5
+          }
+        ],
+        ".block-heading h3": [
+          {
+            "x": 15,
+            "y": 33.5,
+            "width": 104.0078125,
+            "height": 18.75
+          },
+          {
+            "x": 15,
+            "y": 180.75,
+            "width": 75,
+            "height": 18.75
+          }
+        ],
+        ".count-pill": [
+          {
+            "x": 232,
+            "y": 19.125,
+            "width": 66,
+            "height": 28
+          }
+        ],
+        ".crop-summary": [
+          {
+            "x": 15,
+            "y": 62.25,
+            "width": 283,
+            "height": 85
+          }
+        ],
+        ".crop-summary > span": [
+          {
+            "x": 28,
+            "y": 75.25,
+            "width": 257,
+            "height": 15
+          }
+        ],
+        ".crop-summary > strong": [
+          {
+            "x": 28,
+            "y": 94.25,
+            "width": 257,
+            "height": 21
+          }
+        ],
+        ".crop-summary > small": [
+          {
+            "x": 28,
+            "y": 119.25,
+            "width": 257,
+            "height": 15
+          }
+        ],
+        ".wm-crop-controls": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 283,
+            "height": 272
+          }
+        ],
+        ".wm-crop-geometry": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 283,
+            "height": 139
+          }
+        ],
+        ".wm-crop-geometry button": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 89.6640625,
+            "height": 66
+          },
+          {
+            "x": 111.6640625,
+            "y": 209.5,
+            "width": 89.6640625,
+            "height": 66
+          },
+          {
+            "x": 208.328125,
+            "y": 209.5,
+            "width": 89.6640625,
+            "height": 66
+          },
+          {
+            "x": 15,
+            "y": 282.5,
+            "width": 89.6640625,
+            "height": 66
+          },
+          {
+            "x": 111.6640625,
+            "y": 282.5,
+            "width": 89.6640625,
+            "height": 66
+          }
+        ],
+        ".wm-crop-geometry button svg": [
+          {
+            "x": 47.828125,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 144.4921875,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 241.15625,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 47.828125,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 144.4921875,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          }
+        ],
+        ".wm-crop-geometry button > span": [
+          {
+            "x": 49.828125,
+            "y": 250,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 136.4921875,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 233.15625,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 49.828125,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 146.4921875,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          }
+        ],
+        ".wm-crop-straighten-button output": [
+          {
+            "x": 51.05078125,
+            "y": 285.5,
+            "width": 17.5546875,
+            "height": 13.5
+          }
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 283,
+            "height": 123
+          }
+        ],
+        ".wm-crop-aspects button": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 89.6640625,
+            "height": 58
+          },
+          {
+            "x": 111.6640625,
+            "y": 358.5,
+            "width": 89.6640625,
+            "height": 58
+          },
+          {
+            "x": 208.328125,
+            "y": 358.5,
+            "width": 89.6640625,
+            "height": 58
+          },
+          {
+            "x": 15,
+            "y": 423.5,
+            "width": 89.6640625,
+            "height": 58
+          },
+          {
+            "x": 111.6640625,
+            "y": 423.5,
+            "width": 89.6640625,
+            "height": 58
+          },
+          {
+            "x": 208.328125,
+            "y": 423.5,
+            "width": 89.6640625,
+            "height": 58
+          }
+        ],
+        ".wm-crop-aspect-symbol": [
+          {
+            "x": 47.328125,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 143.4921875,
+            "y": 371.5,
+            "width": 26,
+            "height": 19
+          },
+          {
+            "x": 240.65625,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 46.328125,
+            "y": 435.5,
+            "width": 27,
+            "height": 20
+          },
+          {
+            "x": 142.9921875,
+            "y": 436.5,
+            "width": 27,
+            "height": 19
+          },
+          {
+            "x": 239.65625,
+            "y": 439.5,
+            "width": 27,
+            "height": 16
+          }
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          {
+            "x": 49.828125,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 146.4921875,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 247.765625,
+            "y": 397.5,
+            "width": 10.78125,
+            "height": 15
+          },
+          {
+            "x": 52.5546875,
+            "y": 462.5,
+            "width": 14.5546875,
+            "height": 15
+          },
+          {
+            "x": 149.34375,
+            "y": 462.5,
+            "width": 14.3046875,
+            "height": 15
+          },
+          {
+            "x": 243.75,
+            "y": 462.5,
+            "width": 18.8125,
+            "height": 15
+          }
+        ],
+        ".inspector-footer": [
+          {
+            "x": 1,
+            "y": 681,
+            "width": 309,
+            "height": 59
+          }
+        ],
+        ".action-stack": [
+          {
+            "x": 15,
+            "y": 692,
+            "width": 281,
+            "height": 36
+          }
+        ],
+        ".primary-button": [
+          {
+            "x": 15,
+            "y": 692,
+            "width": 137,
+            "height": 36
+          }
+        ],
+        ".secondary-button": [
+          {
+            "x": 159,
+            "y": 692,
+            "width": 137,
+            "height": 36
+          }
+        ]
+      },
+      "texts": {
+        ".mac-mode-inspector": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".crop-inspector-layout": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".inspector-scroll": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".inspector-block": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°",
+          "Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".block-heading": [
+          "Crop & Geometry裁切图片当前照片",
+          "Geometry几何与比例"
+        ],
+        ".block-heading small": [
+          "Crop & Geometry",
+          "Geometry"
+        ],
+        ".block-heading h3": [
+          "裁切图片",
+          "几何与比例"
+        ],
+        ".count-pill": [
+          "当前照片"
+        ],
+        ".crop-summary": [
+          "输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°"
+        ],
+        ".crop-summary > span": [
+          "输出范围"
+        ],
+        ".crop-summary > strong": [
+          "600 × 400 px"
+        ],
+        ".crop-summary > small": [
+          "角度 0.0° · 旋转 0°"
+        ],
+        ".wm-crop-controls": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-geometry": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置"
+        ],
+        ".wm-crop-geometry button": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "0.0°拉直",
+          "重置"
+        ],
+        ".wm-crop-geometry button svg": [
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-geometry button > span": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "拉直",
+          "重置"
+        ],
+        ".wm-crop-straighten-button output": [
+          "0.0°"
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          "自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-aspects button": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".wm-crop-aspect-symbol": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".inspector-footer": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".action-stack": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".primary-button": [
+          "应用裁切"
+        ],
+        ".secondary-button": [
+          "取消"
+        ]
+      },
+      "primaryBackground": "rgb(67, 24, 255) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    },
+    {
+      "name": "default-340-820",
+      "rects": {
+        ".mac-mode-inspector": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 340,
+            "height": 820
+          }
+        ],
+        ".crop-inspector-layout": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 339,
+            "height": 820
+          }
+        ],
+        ".inspector-scroll": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 339,
+            "height": 761
+          }
+        ],
+        ".inspector-block": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 313,
+            "height": 133.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 313,
+            "height": 320.25
+          }
+        ],
+        ".block-heading": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 313,
+            "height": 38.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 313,
+            "height": 38.25
+          }
+        ],
+        ".block-heading small": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 104.0078125,
+            "height": 16.5
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 75,
+            "height": 16.5
+          }
+        ],
+        ".block-heading h3": [
+          {
+            "x": 15,
+            "y": 33.5,
+            "width": 104.0078125,
+            "height": 18.75
+          },
+          {
+            "x": 15,
+            "y": 180.75,
+            "width": 75,
+            "height": 18.75
+          }
+        ],
+        ".count-pill": [
+          {
+            "x": 262,
+            "y": 19.125,
+            "width": 66,
+            "height": 28
+          }
+        ],
+        ".crop-summary": [
+          {
+            "x": 15,
+            "y": 62.25,
+            "width": 313,
+            "height": 85
+          }
+        ],
+        ".crop-summary > span": [
+          {
+            "x": 28,
+            "y": 75.25,
+            "width": 287,
+            "height": 15
+          }
+        ],
+        ".crop-summary > strong": [
+          {
+            "x": 28,
+            "y": 94.25,
+            "width": 287,
+            "height": 21
+          }
+        ],
+        ".crop-summary > small": [
+          {
+            "x": 28,
+            "y": 119.25,
+            "width": 287,
+            "height": 15
+          }
+        ],
+        ".wm-crop-controls": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 313,
+            "height": 272
+          }
+        ],
+        ".wm-crop-geometry": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 313,
+            "height": 139
+          }
+        ],
+        ".wm-crop-geometry button": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 121.6640625,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 228.328125,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 15,
+            "y": 282.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 121.6640625,
+            "y": 282.5,
+            "width": 99.6640625,
+            "height": 66
+          }
+        ],
+        ".wm-crop-geometry button svg": [
+          {
+            "x": 52.828125,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 159.4921875,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 266.15625,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 52.828125,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 159.4921875,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          }
+        ],
+        ".wm-crop-geometry button > span": [
+          {
+            "x": 54.828125,
+            "y": 250,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 151.4921875,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 258.15625,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 54.828125,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 161.4921875,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          }
+        ],
+        ".wm-crop-straighten-button output": [
+          {
+            "x": 56.05078125,
+            "y": 285.5,
+            "width": 17.5546875,
+            "height": 13.5
+          }
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 313,
+            "height": 123
+          }
+        ],
+        ".wm-crop-aspects button": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 121.6640625,
+            "y": 358.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 228.328125,
+            "y": 358.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 15,
+            "y": 423.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 121.6640625,
+            "y": 423.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 228.328125,
+            "y": 423.5,
+            "width": 99.6640625,
+            "height": 58
+          }
+        ],
+        ".wm-crop-aspect-symbol": [
+          {
+            "x": 52.328125,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 158.4921875,
+            "y": 371.5,
+            "width": 26,
+            "height": 19
+          },
+          {
+            "x": 265.65625,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 51.328125,
+            "y": 435.5,
+            "width": 27,
+            "height": 20
+          },
+          {
+            "x": 157.9921875,
+            "y": 436.5,
+            "width": 27,
+            "height": 19
+          },
+          {
+            "x": 264.65625,
+            "y": 439.5,
+            "width": 27,
+            "height": 16
+          }
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          {
+            "x": 54.828125,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 161.4921875,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 272.765625,
+            "y": 397.5,
+            "width": 10.78125,
+            "height": 15
+          },
+          {
+            "x": 57.5546875,
+            "y": 462.5,
+            "width": 14.5546875,
+            "height": 15
+          },
+          {
+            "x": 164.34375,
+            "y": 462.5,
+            "width": 14.3046875,
+            "height": 15
+          },
+          {
+            "x": 268.75,
+            "y": 462.5,
+            "width": 18.8125,
+            "height": 15
+          }
+        ],
+        ".inspector-footer": [
+          {
+            "x": 1,
+            "y": 761,
+            "width": 339,
+            "height": 59
+          }
+        ],
+        ".action-stack": [
+          {
+            "x": 15,
+            "y": 772,
+            "width": 311,
+            "height": 36
+          }
+        ],
+        ".primary-button": [
+          {
+            "x": 15,
+            "y": 772,
+            "width": 152,
+            "height": 36
+          }
+        ],
+        ".secondary-button": [
+          {
+            "x": 174,
+            "y": 772,
+            "width": 152,
+            "height": 36
+          }
+        ]
+      },
+      "texts": {
+        ".mac-mode-inspector": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".crop-inspector-layout": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".inspector-scroll": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".inspector-block": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°",
+          "Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".block-heading": [
+          "Crop & Geometry裁切图片当前照片",
+          "Geometry几何与比例"
+        ],
+        ".block-heading small": [
+          "Crop & Geometry",
+          "Geometry"
+        ],
+        ".block-heading h3": [
+          "裁切图片",
+          "几何与比例"
+        ],
+        ".count-pill": [
+          "当前照片"
+        ],
+        ".crop-summary": [
+          "输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°"
+        ],
+        ".crop-summary > span": [
+          "输出范围"
+        ],
+        ".crop-summary > strong": [
+          "600 × 400 px"
+        ],
+        ".crop-summary > small": [
+          "角度 0.0° · 旋转 0°"
+        ],
+        ".wm-crop-controls": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-geometry": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置"
+        ],
+        ".wm-crop-geometry button": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "0.0°拉直",
+          "重置"
+        ],
+        ".wm-crop-geometry button svg": [
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-geometry button > span": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "拉直",
+          "重置"
+        ],
+        ".wm-crop-straighten-button output": [
+          "0.0°"
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          "自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-aspects button": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".wm-crop-aspect-symbol": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".inspector-footer": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".action-stack": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".primary-button": [
+          "应用裁切"
+        ],
+        ".secondary-button": [
+          "取消"
+        ]
+      },
+      "primaryBackground": "rgb(67, 24, 255) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    },
+    {
+      "name": "default-420-1000",
+      "rects": {
+        ".mac-mode-inspector": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 420,
+            "height": 1000
+          }
+        ],
+        ".crop-inspector-layout": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 419,
+            "height": 1000
+          }
+        ],
+        ".inspector-scroll": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 419,
+            "height": 941
+          }
+        ],
+        ".inspector-block": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 393,
+            "height": 133.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 393,
+            "height": 320.25
+          }
+        ],
+        ".block-heading": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 393,
+            "height": 38.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 393,
+            "height": 38.25
+          }
+        ],
+        ".block-heading small": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 104.0078125,
+            "height": 16.5
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 75,
+            "height": 16.5
+          }
+        ],
+        ".block-heading h3": [
+          {
+            "x": 15,
+            "y": 33.5,
+            "width": 104.0078125,
+            "height": 18.75
+          },
+          {
+            "x": 15,
+            "y": 180.75,
+            "width": 75,
+            "height": 18.75
+          }
+        ],
+        ".count-pill": [
+          {
+            "x": 342,
+            "y": 19.125,
+            "width": 66,
+            "height": 28
+          }
+        ],
+        ".crop-summary": [
+          {
+            "x": 15,
+            "y": 62.25,
+            "width": 393,
+            "height": 85
+          }
+        ],
+        ".crop-summary > span": [
+          {
+            "x": 28,
+            "y": 75.25,
+            "width": 367,
+            "height": 15
+          }
+        ],
+        ".crop-summary > strong": [
+          {
+            "x": 28,
+            "y": 94.25,
+            "width": 367,
+            "height": 21
+          }
+        ],
+        ".crop-summary > small": [
+          {
+            "x": 28,
+            "y": 119.25,
+            "width": 367,
+            "height": 15
+          }
+        ],
+        ".wm-crop-controls": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 393,
+            "height": 272
+          }
+        ],
+        ".wm-crop-geometry": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 393,
+            "height": 139
+          }
+        ],
+        ".wm-crop-geometry button": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 126.328125,
+            "height": 66
+          },
+          {
+            "x": 148.328125,
+            "y": 209.5,
+            "width": 126.3359375,
+            "height": 66
+          },
+          {
+            "x": 281.6640625,
+            "y": 209.5,
+            "width": 126.3359375,
+            "height": 66
+          },
+          {
+            "x": 15,
+            "y": 282.5,
+            "width": 126.328125,
+            "height": 66
+          },
+          {
+            "x": 148.328125,
+            "y": 282.5,
+            "width": 126.3359375,
+            "height": 66
+          }
+        ],
+        ".wm-crop-geometry button svg": [
+          {
+            "x": 66.1640625,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 199.4921875,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 332.828125,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 66.1640625,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 199.4921875,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          }
+        ],
+        ".wm-crop-geometry button > span": [
+          {
+            "x": 68.1640625,
+            "y": 250,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 191.4921875,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 324.828125,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 68.1640625,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 201.4921875,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          }
+        ],
+        ".wm-crop-straighten-button output": [
+          {
+            "x": 69.38671875,
+            "y": 285.5,
+            "width": 17.5546875,
+            "height": 13.5
+          }
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 393,
+            "height": 123
+          }
+        ],
+        ".wm-crop-aspects button": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 126.328125,
+            "height": 58
+          },
+          {
+            "x": 148.328125,
+            "y": 358.5,
+            "width": 126.3359375,
+            "height": 58
+          },
+          {
+            "x": 281.6640625,
+            "y": 358.5,
+            "width": 126.3359375,
+            "height": 58
+          },
+          {
+            "x": 15,
+            "y": 423.5,
+            "width": 126.328125,
+            "height": 58
+          },
+          {
+            "x": 148.328125,
+            "y": 423.5,
+            "width": 126.3359375,
+            "height": 58
+          },
+          {
+            "x": 281.6640625,
+            "y": 423.5,
+            "width": 126.3359375,
+            "height": 58
+          }
+        ],
+        ".wm-crop-aspect-symbol": [
+          {
+            "x": 65.6640625,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 198.4921875,
+            "y": 371.5,
+            "width": 26,
+            "height": 19
+          },
+          {
+            "x": 332.328125,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 64.6640625,
+            "y": 435.5,
+            "width": 27,
+            "height": 20
+          },
+          {
+            "x": 197.9921875,
+            "y": 436.5,
+            "width": 27,
+            "height": 19
+          },
+          {
+            "x": 331.328125,
+            "y": 439.5,
+            "width": 27,
+            "height": 16
+          }
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          {
+            "x": 68.1640625,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 201.4921875,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 339.4375,
+            "y": 397.5,
+            "width": 10.78125,
+            "height": 15
+          },
+          {
+            "x": 70.8828125,
+            "y": 462.5,
+            "width": 14.5546875,
+            "height": 15
+          },
+          {
+            "x": 204.34375,
+            "y": 462.5,
+            "width": 14.3046875,
+            "height": 15
+          },
+          {
+            "x": 335.421875,
+            "y": 462.5,
+            "width": 18.8125,
+            "height": 15
+          }
+        ],
+        ".inspector-footer": [
+          {
+            "x": 1,
+            "y": 941,
+            "width": 419,
+            "height": 59
+          }
+        ],
+        ".action-stack": [
+          {
+            "x": 15,
+            "y": 952,
+            "width": 391,
+            "height": 36
+          }
+        ],
+        ".primary-button": [
+          {
+            "x": 15,
+            "y": 952,
+            "width": 192,
+            "height": 36
+          }
+        ],
+        ".secondary-button": [
+          {
+            "x": 214,
+            "y": 952,
+            "width": 192,
+            "height": 36
+          }
+        ]
+      },
+      "texts": {
+        ".mac-mode-inspector": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".crop-inspector-layout": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".inspector-scroll": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".inspector-block": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°",
+          "Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".block-heading": [
+          "Crop & Geometry裁切图片当前照片",
+          "Geometry几何与比例"
+        ],
+        ".block-heading small": [
+          "Crop & Geometry",
+          "Geometry"
+        ],
+        ".block-heading h3": [
+          "裁切图片",
+          "几何与比例"
+        ],
+        ".count-pill": [
+          "当前照片"
+        ],
+        ".crop-summary": [
+          "输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°"
+        ],
+        ".crop-summary > span": [
+          "输出范围"
+        ],
+        ".crop-summary > strong": [
+          "600 × 400 px"
+        ],
+        ".crop-summary > small": [
+          "角度 0.0° · 旋转 0°"
+        ],
+        ".wm-crop-controls": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-geometry": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置"
+        ],
+        ".wm-crop-geometry button": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "0.0°拉直",
+          "重置"
+        ],
+        ".wm-crop-geometry button svg": [
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-geometry button > span": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "拉直",
+          "重置"
+        ],
+        ".wm-crop-straighten-button output": [
+          "0.0°"
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          "自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-aspects button": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".wm-crop-aspect-symbol": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".inspector-footer": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".action-stack": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".primary-button": [
+          "应用裁切"
+        ],
+        ".secondary-button": [
+          "取消"
+        ]
+      },
+      "primaryBackground": "rgb(67, 24, 255) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    },
+    {
+      "name": "short-310-400",
+      "rects": {
+        ".mac-mode-inspector": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 310,
+            "height": 400
+          }
+        ],
+        ".crop-inspector-layout": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 309,
+            "height": 400
+          }
+        ],
+        ".inspector-scroll": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 309,
+            "height": 341
+          }
+        ],
+        ".inspector-block": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 273,
+            "height": 133.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 273,
+            "height": 320.25
+          }
+        ],
+        ".block-heading": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 273,
+            "height": 38.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 273,
+            "height": 38.25
+          }
+        ],
+        ".block-heading small": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 104.0078125,
+            "height": 16.5
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 75,
+            "height": 16.5
+          }
+        ],
+        ".block-heading h3": [
+          {
+            "x": 15,
+            "y": 33.5,
+            "width": 104.0078125,
+            "height": 18.75
+          },
+          {
+            "x": 15,
+            "y": 180.75,
+            "width": 75,
+            "height": 18.75
+          }
+        ],
+        ".count-pill": [
+          {
+            "x": 222,
+            "y": 19.125,
+            "width": 66,
+            "height": 28
+          }
+        ],
+        ".crop-summary": [
+          {
+            "x": 15,
+            "y": 62.25,
+            "width": 273,
+            "height": 85
+          }
+        ],
+        ".crop-summary > span": [
+          {
+            "x": 28,
+            "y": 75.25,
+            "width": 247,
+            "height": 15
+          }
+        ],
+        ".crop-summary > strong": [
+          {
+            "x": 28,
+            "y": 94.25,
+            "width": 247,
+            "height": 21
+          }
+        ],
+        ".crop-summary > small": [
+          {
+            "x": 28,
+            "y": 119.25,
+            "width": 247,
+            "height": 15
+          }
+        ],
+        ".wm-crop-controls": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 273,
+            "height": 272
+          }
+        ],
+        ".wm-crop-geometry": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 273,
+            "height": 139
+          }
+        ],
+        ".wm-crop-geometry button": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 86.328125,
+            "height": 66
+          },
+          {
+            "x": 108.328125,
+            "y": 209.5,
+            "width": 86.3359375,
+            "height": 66
+          },
+          {
+            "x": 201.6640625,
+            "y": 209.5,
+            "width": 86.3359375,
+            "height": 66
+          },
+          {
+            "x": 15,
+            "y": 282.5,
+            "width": 86.328125,
+            "height": 66
+          },
+          {
+            "x": 108.328125,
+            "y": 282.5,
+            "width": 86.3359375,
+            "height": 66
+          }
+        ],
+        ".wm-crop-geometry button svg": [
+          {
+            "x": 46.1640625,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 139.4921875,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 232.828125,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 46.1640625,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 139.4921875,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          }
+        ],
+        ".wm-crop-geometry button > span": [
+          {
+            "x": 48.1640625,
+            "y": 250,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 131.4921875,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 224.828125,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 48.1640625,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 141.4921875,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          }
+        ],
+        ".wm-crop-straighten-button output": [
+          {
+            "x": 49.38671875,
+            "y": 285.5,
+            "width": 17.5546875,
+            "height": 13.5
+          }
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 273,
+            "height": 123
+          }
+        ],
+        ".wm-crop-aspects button": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 86.328125,
+            "height": 58
+          },
+          {
+            "x": 108.328125,
+            "y": 358.5,
+            "width": 86.3359375,
+            "height": 58
+          },
+          {
+            "x": 201.6640625,
+            "y": 358.5,
+            "width": 86.3359375,
+            "height": 58
+          },
+          {
+            "x": 15,
+            "y": 423.5,
+            "width": 86.328125,
+            "height": 58
+          },
+          {
+            "x": 108.328125,
+            "y": 423.5,
+            "width": 86.3359375,
+            "height": 58
+          },
+          {
+            "x": 201.6640625,
+            "y": 423.5,
+            "width": 86.3359375,
+            "height": 58
+          }
+        ],
+        ".wm-crop-aspect-symbol": [
+          {
+            "x": 45.6640625,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 138.4921875,
+            "y": 371.5,
+            "width": 26,
+            "height": 19
+          },
+          {
+            "x": 232.328125,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 44.6640625,
+            "y": 435.5,
+            "width": 27,
+            "height": 20
+          },
+          {
+            "x": 137.9921875,
+            "y": 436.5,
+            "width": 27,
+            "height": 19
+          },
+          {
+            "x": 231.328125,
+            "y": 439.5,
+            "width": 27,
+            "height": 16
+          }
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          {
+            "x": 48.1640625,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 141.4921875,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 239.4375,
+            "y": 397.5,
+            "width": 10.78125,
+            "height": 15
+          },
+          {
+            "x": 50.8828125,
+            "y": 462.5,
+            "width": 14.5546875,
+            "height": 15
+          },
+          {
+            "x": 144.34375,
+            "y": 462.5,
+            "width": 14.3046875,
+            "height": 15
+          },
+          {
+            "x": 235.421875,
+            "y": 462.5,
+            "width": 18.8125,
+            "height": 15
+          }
+        ],
+        ".inspector-footer": [
+          {
+            "x": 1,
+            "y": 341,
+            "width": 309,
+            "height": 59
+          }
+        ],
+        ".action-stack": [
+          {
+            "x": 15,
+            "y": 352,
+            "width": 281,
+            "height": 36
+          }
+        ],
+        ".primary-button": [
+          {
+            "x": 15,
+            "y": 352,
+            "width": 137,
+            "height": 36
+          }
+        ],
+        ".secondary-button": [
+          {
+            "x": 159,
+            "y": 352,
+            "width": 137,
+            "height": 36
+          }
+        ]
+      },
+      "texts": {
+        ".mac-mode-inspector": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".crop-inspector-layout": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".inspector-scroll": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".inspector-block": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°",
+          "Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".block-heading": [
+          "Crop & Geometry裁切图片当前照片",
+          "Geometry几何与比例"
+        ],
+        ".block-heading small": [
+          "Crop & Geometry",
+          "Geometry"
+        ],
+        ".block-heading h3": [
+          "裁切图片",
+          "几何与比例"
+        ],
+        ".count-pill": [
+          "当前照片"
+        ],
+        ".crop-summary": [
+          "输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°"
+        ],
+        ".crop-summary > span": [
+          "输出范围"
+        ],
+        ".crop-summary > strong": [
+          "600 × 400 px"
+        ],
+        ".crop-summary > small": [
+          "角度 0.0° · 旋转 0°"
+        ],
+        ".wm-crop-controls": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-geometry": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置"
+        ],
+        ".wm-crop-geometry button": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "0.0°拉直",
+          "重置"
+        ],
+        ".wm-crop-geometry button svg": [
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-geometry button > span": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "拉直",
+          "重置"
+        ],
+        ".wm-crop-straighten-button output": [
+          "0.0°"
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          "自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-aspects button": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".wm-crop-aspect-symbol": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".inspector-footer": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".action-stack": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".primary-button": [
+          "应用裁切"
+        ],
+        ".secondary-button": [
+          "取消"
+        ]
+      },
+      "primaryBackground": "rgb(67, 24, 255) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    },
+    {
+      "name": "modified-340-820",
+      "rects": {
+        ".mac-mode-inspector": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 340,
+            "height": 820
+          }
+        ],
+        ".crop-inspector-layout": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 339,
+            "height": 820
+          }
+        ],
+        ".inspector-scroll": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 339,
+            "height": 761
+          }
+        ],
+        ".inspector-block": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 313,
+            "height": 133.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 313,
+            "height": 320.25
+          }
+        ],
+        ".block-heading": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 313,
+            "height": 38.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 313,
+            "height": 38.25
+          }
+        ],
+        ".block-heading small": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 104.0078125,
+            "height": 16.5
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 75,
+            "height": 16.5
+          }
+        ],
+        ".block-heading h3": [
+          {
+            "x": 15,
+            "y": 33.5,
+            "width": 104.0078125,
+            "height": 18.75
+          },
+          {
+            "x": 15,
+            "y": 180.75,
+            "width": 75,
+            "height": 18.75
+          }
+        ],
+        ".count-pill": [
+          {
+            "x": 262,
+            "y": 19.125,
+            "width": 66,
+            "height": 28
+          }
+        ],
+        ".crop-summary": [
+          {
+            "x": 15,
+            "y": 62.25,
+            "width": 313,
+            "height": 85
+          }
+        ],
+        ".crop-summary > span": [
+          {
+            "x": 28,
+            "y": 75.25,
+            "width": 287,
+            "height": 15
+          }
+        ],
+        ".crop-summary > strong": [
+          {
+            "x": 28,
+            "y": 94.25,
+            "width": 287,
+            "height": 21
+          }
+        ],
+        ".crop-summary > small": [
+          {
+            "x": 28,
+            "y": 119.25,
+            "width": 287,
+            "height": 15
+          }
+        ],
+        ".wm-crop-controls": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 313,
+            "height": 272
+          }
+        ],
+        ".wm-crop-geometry": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 313,
+            "height": 139
+          }
+        ],
+        ".wm-crop-geometry button": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 121.6640625,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 228.328125,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 15,
+            "y": 282.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 121.6640625,
+            "y": 282.5,
+            "width": 99.6640625,
+            "height": 66
+          }
+        ],
+        ".wm-crop-geometry button svg": [
+          {
+            "x": 52.828125,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 159.4921875,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 266.15625,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 52.828125,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 159.4921875,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          }
+        ],
+        ".wm-crop-geometry button > span": [
+          {
+            "x": 54.828125,
+            "y": 250,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 151.4921875,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 258.15625,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 54.828125,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 161.4921875,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          }
+        ],
+        ".wm-crop-straighten-button output": [
+          {
+            "x": 53.19921875,
+            "y": 285.5,
+            "width": 23.2578125,
+            "height": 13.5
+          }
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 313,
+            "height": 123
+          }
+        ],
+        ".wm-crop-aspects button": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 121.6640625,
+            "y": 358.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 228.328125,
+            "y": 358.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 15,
+            "y": 423.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 121.6640625,
+            "y": 423.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 228.328125,
+            "y": 423.5,
+            "width": 99.6640625,
+            "height": 58
+          }
+        ],
+        ".wm-crop-aspect-symbol": [
+          {
+            "x": 52.328125,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 158.4921875,
+            "y": 371.5,
+            "width": 26,
+            "height": 19
+          },
+          {
+            "x": 265.65625,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 51.328125,
+            "y": 435.5,
+            "width": 27,
+            "height": 20
+          },
+          {
+            "x": 157.9921875,
+            "y": 436.5,
+            "width": 27,
+            "height": 19
+          },
+          {
+            "x": 264.65625,
+            "y": 439.5,
+            "width": 27,
+            "height": 16
+          }
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          {
+            "x": 54.828125,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 161.4921875,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 272.765625,
+            "y": 397.5,
+            "width": 10.78125,
+            "height": 15
+          },
+          {
+            "x": 57.5546875,
+            "y": 462.5,
+            "width": 14.5546875,
+            "height": 15
+          },
+          {
+            "x": 164.34375,
+            "y": 462.5,
+            "width": 14.3046875,
+            "height": 15
+          },
+          {
+            "x": 268.75,
+            "y": 462.5,
+            "width": 18.8125,
+            "height": 15
+          }
+        ],
+        ".inspector-footer": [
+          {
+            "x": 1,
+            "y": 761,
+            "width": 339,
+            "height": 59
+          }
+        ],
+        ".action-stack": [
+          {
+            "x": 15,
+            "y": 772,
+            "width": 311,
+            "height": 36
+          }
+        ],
+        ".primary-button": [
+          {
+            "x": 15,
+            "y": 772,
+            "width": 152,
+            "height": 36
+          }
+        ],
+        ".secondary-button": [
+          {
+            "x": 174,
+            "y": 772,
+            "width": 152,
+            "height": 36
+          }
+        ]
+      },
+      "texts": {
+        ".mac-mode-inspector": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".crop-inspector-layout": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".inspector-scroll": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".inspector-block": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°",
+          "Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".block-heading": [
+          "Crop & Geometry裁切图片当前照片",
+          "Geometry几何与比例"
+        ],
+        ".block-heading small": [
+          "Crop & Geometry",
+          "Geometry"
+        ],
+        ".block-heading h3": [
+          "裁切图片",
+          "几何与比例"
+        ],
+        ".count-pill": [
+          "当前照片"
+        ],
+        ".crop-summary": [
+          "输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°"
+        ],
+        ".crop-summary > span": [
+          "输出范围"
+        ],
+        ".crop-summary > strong": [
+          "347 × 231 px"
+        ],
+        ".crop-summary > small": [
+          "角度 17.2° · 旋转 90°"
+        ],
+        ".wm-crop-controls": [
+          "旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-geometry": [
+          "旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置"
+        ],
+        ".wm-crop-geometry button": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "17.2°拉直",
+          "重置"
+        ],
+        ".wm-crop-geometry button svg": [
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-geometry button > span": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "拉直",
+          "重置"
+        ],
+        ".wm-crop-straighten-button output": [
+          "17.2°"
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          "自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-aspects button": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".wm-crop-aspect-symbol": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".inspector-footer": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".action-stack": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".primary-button": [
+          "应用裁切"
+        ],
+        ".secondary-button": [
+          "取消"
+        ]
+      },
+      "primaryBackground": "rgb(67, 24, 255) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    },
+    {
+      "name": "open-340-820",
+      "rects": {
+        ".mac-mode-inspector": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 340,
+            "height": 820
+          }
+        ],
+        ".crop-inspector-layout": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 339,
+            "height": 820
+          }
+        ],
+        ".inspector-scroll": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 339,
+            "height": 761
+          }
+        ],
+        ".inspector-block": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 313,
+            "height": 133.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 313,
+            "height": 372.25
+          }
+        ],
+        ".block-heading": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 313,
+            "height": 38.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 313,
+            "height": 38.25
+          }
+        ],
+        ".block-heading small": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 104.0078125,
+            "height": 16.5
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 75,
+            "height": 16.5
+          }
+        ],
+        ".block-heading h3": [
+          {
+            "x": 15,
+            "y": 33.5,
+            "width": 104.0078125,
+            "height": 18.75
+          },
+          {
+            "x": 15,
+            "y": 180.75,
+            "width": 75,
+            "height": 18.75
+          }
+        ],
+        ".count-pill": [
+          {
+            "x": 262,
+            "y": 19.125,
+            "width": 66,
+            "height": 28
+          }
+        ],
+        ".crop-summary": [
+          {
+            "x": 15,
+            "y": 62.25,
+            "width": 313,
+            "height": 85
+          }
+        ],
+        ".crop-summary > span": [
+          {
+            "x": 28,
+            "y": 75.25,
+            "width": 287,
+            "height": 15
+          }
+        ],
+        ".crop-summary > strong": [
+          {
+            "x": 28,
+            "y": 94.25,
+            "width": 287,
+            "height": 21
+          }
+        ],
+        ".crop-summary > small": [
+          {
+            "x": 28,
+            "y": 119.25,
+            "width": 287,
+            "height": 15
+          }
+        ],
+        ".wm-crop-controls": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 313,
+            "height": 324
+          }
+        ],
+        ".wm-crop-geometry": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 313,
+            "height": 139
+          }
+        ],
+        ".wm-crop-geometry button": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 121.6640625,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 228.328125,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 15,
+            "y": 282.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 121.6640625,
+            "y": 282.5,
+            "width": 99.6640625,
+            "height": 66
+          }
+        ],
+        ".wm-crop-geometry button svg": [
+          {
+            "x": 52.828125,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 159.4921875,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 266.15625,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 52.828125,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 159.4921875,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          }
+        ],
+        ".wm-crop-geometry button > span": [
+          {
+            "x": 54.828125,
+            "y": 250,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 151.4921875,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 258.15625,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 54.828125,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 161.4921875,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          }
+        ],
+        ".wm-crop-straighten-button output": [
+          {
+            "x": 53.19921875,
+            "y": 285.5,
+            "width": 23.2578125,
+            "height": 13.5
+          }
+        ],
+        ".wm-crop-straighten": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 313,
+            "height": 42
+          }
+        ],
+        ".wm-crop-straighten > span": [
+          {
+            "x": 15,
+            "y": 371.25,
+            "width": 34,
+            "height": 16.5
+          }
+        ],
+        ".mac-inspector-slider": [
+          {
+            "x": 58,
+            "y": 358.5,
+            "width": 270,
+            "height": 42
+          }
+        ],
+        ".inspector-slider-range": [
+          {
+            "x": 58,
+            "y": 362.5,
+            "width": 184,
+            "height": 34
+          }
+        ],
+        ".inspector-number-field": [
+          {
+            "x": 252,
+            "y": 364.5,
+            "width": 76,
+            "height": 30
+          }
+        ],
+        ".inspector-number-input": [
+          {
+            "x": 261,
+            "y": 365.5,
+            "width": 51.484375,
+            "height": 28
+          }
+        ],
+        ".inspector-number-unit": [
+          {
+            "x": 314.484375,
+            "y": 371.25,
+            "width": 4.515625,
+            "height": 16.5
+          }
+        ],
+        ".wm-crop-aspects": [
+          {
+            "x": 15,
+            "y": 410.5,
+            "width": 313,
+            "height": 123
+          }
+        ],
+        ".wm-crop-aspects button": [
+          {
+            "x": 15,
+            "y": 410.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 121.6640625,
+            "y": 410.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 228.328125,
+            "y": 410.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 15,
+            "y": 475.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 121.6640625,
+            "y": 475.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 228.328125,
+            "y": 475.5,
+            "width": 99.6640625,
+            "height": 58
+          }
+        ],
+        ".wm-crop-aspect-symbol": [
+          {
+            "x": 52.328125,
+            "y": 422.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 158.4921875,
+            "y": 423.5,
+            "width": 26,
+            "height": 19
+          },
+          {
+            "x": 265.65625,
+            "y": 422.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 51.328125,
+            "y": 487.5,
+            "width": 27,
+            "height": 20
+          },
+          {
+            "x": 157.9921875,
+            "y": 488.5,
+            "width": 27,
+            "height": 19
+          },
+          {
+            "x": 264.65625,
+            "y": 491.5,
+            "width": 27,
+            "height": 16
+          }
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          {
+            "x": 54.828125,
+            "y": 449.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 161.4921875,
+            "y": 449.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 272.765625,
+            "y": 449.5,
+            "width": 10.78125,
+            "height": 15
+          },
+          {
+            "x": 57.5546875,
+            "y": 514.5,
+            "width": 14.5546875,
+            "height": 15
+          },
+          {
+            "x": 164.34375,
+            "y": 514.5,
+            "width": 14.3046875,
+            "height": 15
+          },
+          {
+            "x": 268.75,
+            "y": 514.5,
+            "width": 18.8125,
+            "height": 15
+          }
+        ],
+        ".inspector-footer": [
+          {
+            "x": 1,
+            "y": 761,
+            "width": 339,
+            "height": 59
+          }
+        ],
+        ".action-stack": [
+          {
+            "x": 15,
+            "y": 772,
+            "width": 311,
+            "height": 36
+          }
+        ],
+        ".primary-button": [
+          {
+            "x": 15,
+            "y": 772,
+            "width": 152,
+            "height": 36
+          }
+        ],
+        ".secondary-button": [
+          {
+            "x": 174,
+            "y": 772,
+            "width": 152,
+            "height": 36
+          }
+        ]
+      },
+      "texts": {
+        ".mac-mode-inspector": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".crop-inspector-layout": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".inspector-scroll": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".inspector-block": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°",
+          "Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".block-heading": [
+          "Crop & Geometry裁切图片当前照片",
+          "Geometry几何与比例"
+        ],
+        ".block-heading small": [
+          "Crop & Geometry",
+          "Geometry"
+        ],
+        ".block-heading h3": [
+          "裁切图片",
+          "几何与比例"
+        ],
+        ".count-pill": [
+          "当前照片"
+        ],
+        ".crop-summary": [
+          "输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°"
+        ],
+        ".crop-summary > span": [
+          "输出范围"
+        ],
+        ".crop-summary > strong": [
+          "347 × 231 px"
+        ],
+        ".crop-summary > small": [
+          "角度 17.2° · 旋转 90°"
+        ],
+        ".wm-crop-controls": [
+          "旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-geometry": [
+          "旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置"
+        ],
+        ".wm-crop-geometry button": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "17.2°拉直",
+          "重置"
+        ],
+        ".wm-crop-geometry button svg": [
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-geometry button > span": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "拉直",
+          "重置"
+        ],
+        ".wm-crop-straighten-button output": [
+          "17.2°"
+        ],
+        ".wm-crop-straighten": [
+          "拉直\n            \n        \n    °17.2°"
+        ],
+        ".wm-crop-straighten > span": [
+          "拉直"
+        ],
+        ".mac-inspector-slider": [
+          "°17.2°"
+        ],
+        ".inspector-slider-range": [
+          ""
+        ],
+        ".inspector-number-field": [
+          "°17.2°"
+        ],
+        ".inspector-number-input": [
+          ""
+        ],
+        ".inspector-number-unit": [
+          "°"
+        ],
+        ".wm-crop-aspects": [
+          "自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-aspects button": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".wm-crop-aspect-symbol": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".inspector-footer": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".action-stack": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".primary-button": [
+          "应用裁切"
+        ],
+        ".secondary-button": [
+          "取消"
+        ]
+      },
+      "primaryBackground": "rgb(67, 24, 255) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    },
+    {
+      "name": "open-310-600",
+      "rects": {
+        ".mac-mode-inspector": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 310,
+            "height": 600
+          }
+        ],
+        ".crop-inspector-layout": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 309,
+            "height": 600
+          }
+        ],
+        ".inspector-scroll": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 309,
+            "height": 541
+          }
+        ],
+        ".inspector-block": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 273,
+            "height": 133.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 273,
+            "height": 372.25
+          }
+        ],
+        ".block-heading": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 273,
+            "height": 38.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 273,
+            "height": 38.25
+          }
+        ],
+        ".block-heading small": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 104.0078125,
+            "height": 16.5
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 75,
+            "height": 16.5
+          }
+        ],
+        ".block-heading h3": [
+          {
+            "x": 15,
+            "y": 33.5,
+            "width": 104.0078125,
+            "height": 18.75
+          },
+          {
+            "x": 15,
+            "y": 180.75,
+            "width": 75,
+            "height": 18.75
+          }
+        ],
+        ".count-pill": [
+          {
+            "x": 222,
+            "y": 19.125,
+            "width": 66,
+            "height": 28
+          }
+        ],
+        ".crop-summary": [
+          {
+            "x": 15,
+            "y": 62.25,
+            "width": 273,
+            "height": 85
+          }
+        ],
+        ".crop-summary > span": [
+          {
+            "x": 28,
+            "y": 75.25,
+            "width": 247,
+            "height": 15
+          }
+        ],
+        ".crop-summary > strong": [
+          {
+            "x": 28,
+            "y": 94.25,
+            "width": 247,
+            "height": 21
+          }
+        ],
+        ".crop-summary > small": [
+          {
+            "x": 28,
+            "y": 119.25,
+            "width": 247,
+            "height": 15
+          }
+        ],
+        ".wm-crop-controls": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 273,
+            "height": 324
+          }
+        ],
+        ".wm-crop-geometry": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 273,
+            "height": 139
+          }
+        ],
+        ".wm-crop-geometry button": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 86.328125,
+            "height": 66
+          },
+          {
+            "x": 108.328125,
+            "y": 209.5,
+            "width": 86.3359375,
+            "height": 66
+          },
+          {
+            "x": 201.6640625,
+            "y": 209.5,
+            "width": 86.3359375,
+            "height": 66
+          },
+          {
+            "x": 15,
+            "y": 282.5,
+            "width": 86.328125,
+            "height": 66
+          },
+          {
+            "x": 108.328125,
+            "y": 282.5,
+            "width": 86.3359375,
+            "height": 66
+          }
+        ],
+        ".wm-crop-geometry button svg": [
+          {
+            "x": 46.1640625,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 139.4921875,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 232.828125,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 46.1640625,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 139.4921875,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          }
+        ],
+        ".wm-crop-geometry button > span": [
+          {
+            "x": 48.1640625,
+            "y": 250,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 131.4921875,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 224.828125,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 48.1640625,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 141.4921875,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          }
+        ],
+        ".wm-crop-straighten-button output": [
+          {
+            "x": 46.53515625,
+            "y": 285.5,
+            "width": 23.2578125,
+            "height": 13.5
+          }
+        ],
+        ".wm-crop-straighten": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 273,
+            "height": 42
+          }
+        ],
+        ".wm-crop-straighten > span": [
+          {
+            "x": 15,
+            "y": 371.25,
+            "width": 34,
+            "height": 16.5
+          }
+        ],
+        ".mac-inspector-slider": [
+          {
+            "x": 58,
+            "y": 358.5,
+            "width": 230,
+            "height": 42
+          }
+        ],
+        ".inspector-slider-range": [
+          {
+            "x": 58,
+            "y": 362.5,
+            "width": 144,
+            "height": 34
+          }
+        ],
+        ".inspector-number-field": [
+          {
+            "x": 212,
+            "y": 364.5,
+            "width": 76,
+            "height": 30
+          }
+        ],
+        ".inspector-number-input": [
+          {
+            "x": 221,
+            "y": 365.5,
+            "width": 51.484375,
+            "height": 28
+          }
+        ],
+        ".inspector-number-unit": [
+          {
+            "x": 274.484375,
+            "y": 371.25,
+            "width": 4.515625,
+            "height": 16.5
+          }
+        ],
+        ".wm-crop-aspects": [
+          {
+            "x": 15,
+            "y": 410.5,
+            "width": 273,
+            "height": 123
+          }
+        ],
+        ".wm-crop-aspects button": [
+          {
+            "x": 15,
+            "y": 410.5,
+            "width": 86.328125,
+            "height": 58
+          },
+          {
+            "x": 108.328125,
+            "y": 410.5,
+            "width": 86.3359375,
+            "height": 58
+          },
+          {
+            "x": 201.6640625,
+            "y": 410.5,
+            "width": 86.3359375,
+            "height": 58
+          },
+          {
+            "x": 15,
+            "y": 475.5,
+            "width": 86.328125,
+            "height": 58
+          },
+          {
+            "x": 108.328125,
+            "y": 475.5,
+            "width": 86.3359375,
+            "height": 58
+          },
+          {
+            "x": 201.6640625,
+            "y": 475.5,
+            "width": 86.3359375,
+            "height": 58
+          }
+        ],
+        ".wm-crop-aspect-symbol": [
+          {
+            "x": 45.6640625,
+            "y": 422.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 138.4921875,
+            "y": 423.5,
+            "width": 26,
+            "height": 19
+          },
+          {
+            "x": 232.328125,
+            "y": 422.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 44.6640625,
+            "y": 487.5,
+            "width": 27,
+            "height": 20
+          },
+          {
+            "x": 137.9921875,
+            "y": 488.5,
+            "width": 27,
+            "height": 19
+          },
+          {
+            "x": 231.328125,
+            "y": 491.5,
+            "width": 27,
+            "height": 16
+          }
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          {
+            "x": 48.1640625,
+            "y": 449.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 141.4921875,
+            "y": 449.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 239.4375,
+            "y": 449.5,
+            "width": 10.78125,
+            "height": 15
+          },
+          {
+            "x": 50.8828125,
+            "y": 514.5,
+            "width": 14.5546875,
+            "height": 15
+          },
+          {
+            "x": 144.34375,
+            "y": 514.5,
+            "width": 14.3046875,
+            "height": 15
+          },
+          {
+            "x": 235.421875,
+            "y": 514.5,
+            "width": 18.8125,
+            "height": 15
+          }
+        ],
+        ".inspector-footer": [
+          {
+            "x": 1,
+            "y": 541,
+            "width": 309,
+            "height": 59
+          }
+        ],
+        ".action-stack": [
+          {
+            "x": 15,
+            "y": 552,
+            "width": 281,
+            "height": 36
+          }
+        ],
+        ".primary-button": [
+          {
+            "x": 15,
+            "y": 552,
+            "width": 137,
+            "height": 36
+          }
+        ],
+        ".secondary-button": [
+          {
+            "x": 159,
+            "y": 552,
+            "width": 137,
+            "height": 36
+          }
+        ]
+      },
+      "texts": {
+        ".mac-mode-inspector": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".crop-inspector-layout": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".inspector-scroll": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".inspector-block": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°",
+          "Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".block-heading": [
+          "Crop & Geometry裁切图片当前照片",
+          "Geometry几何与比例"
+        ],
+        ".block-heading small": [
+          "Crop & Geometry",
+          "Geometry"
+        ],
+        ".block-heading h3": [
+          "裁切图片",
+          "几何与比例"
+        ],
+        ".count-pill": [
+          "当前照片"
+        ],
+        ".crop-summary": [
+          "输出范围\n                        347 × 231 px\n                        角度 17.2° · 旋转 90°"
+        ],
+        ".crop-summary > span": [
+          "输出范围"
+        ],
+        ".crop-summary > strong": [
+          "347 × 231 px"
+        ],
+        ".crop-summary > small": [
+          "角度 17.2° · 旋转 90°"
+        ],
+        ".wm-crop-controls": [
+          "旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置拉直\n            \n        \n    °17.2°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-geometry": [
+          "旋转\n        水平翻转\n        垂直翻转\n        17.2°拉直重置"
+        ],
+        ".wm-crop-geometry button": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "17.2°拉直",
+          "重置"
+        ],
+        ".wm-crop-geometry button svg": [
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-geometry button > span": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "拉直",
+          "重置"
+        ],
+        ".wm-crop-straighten-button output": [
+          "17.2°"
+        ],
+        ".wm-crop-straighten": [
+          "拉直\n            \n        \n    °17.2°"
+        ],
+        ".wm-crop-straighten > span": [
+          "拉直"
+        ],
+        ".mac-inspector-slider": [
+          "°17.2°"
+        ],
+        ".inspector-slider-range": [
+          ""
+        ],
+        ".inspector-number-field": [
+          "°17.2°"
+        ],
+        ".inspector-number-input": [
+          ""
+        ],
+        ".inspector-number-unit": [
+          "°"
+        ],
+        ".wm-crop-aspects": [
+          "自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-aspects button": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".wm-crop-aspect-symbol": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".inspector-footer": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".action-stack": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".primary-button": [
+          "应用裁切"
+        ],
+        ".secondary-button": [
+          "取消"
+        ]
+      },
+      "primaryBackground": "rgb(67, 24, 255) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    },
+    {
+      "name": "open-420-600",
+      "rects": {
+        ".mac-mode-inspector": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 420,
+            "height": 600
+          }
+        ],
+        ".crop-inspector-layout": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 419,
+            "height": 600
+          }
+        ],
+        ".inspector-scroll": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 419,
+            "height": 541
+          }
+        ],
+        ".inspector-block": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 383,
+            "height": 133.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 383,
+            "height": 372.25
+          }
+        ],
+        ".block-heading": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 383,
+            "height": 38.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 383,
+            "height": 38.25
+          }
+        ],
+        ".block-heading small": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 104.0078125,
+            "height": 16.5
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 75,
+            "height": 16.5
+          }
+        ],
+        ".block-heading h3": [
+          {
+            "x": 15,
+            "y": 33.5,
+            "width": 104.0078125,
+            "height": 18.75
+          },
+          {
+            "x": 15,
+            "y": 180.75,
+            "width": 75,
+            "height": 18.75
+          }
+        ],
+        ".count-pill": [
+          {
+            "x": 332,
+            "y": 19.125,
+            "width": 66,
+            "height": 28
+          }
+        ],
+        ".crop-summary": [
+          {
+            "x": 15,
+            "y": 62.25,
+            "width": 383,
+            "height": 85
+          }
+        ],
+        ".crop-summary > span": [
+          {
+            "x": 28,
+            "y": 75.25,
+            "width": 357,
+            "height": 15
+          }
+        ],
+        ".crop-summary > strong": [
+          {
+            "x": 28,
+            "y": 94.25,
+            "width": 357,
+            "height": 21
+          }
+        ],
+        ".crop-summary > small": [
+          {
+            "x": 28,
+            "y": 119.25,
+            "width": 357,
+            "height": 15
+          }
+        ],
+        ".wm-crop-controls": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 383,
+            "height": 324
+          }
+        ],
+        ".wm-crop-geometry": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 383,
+            "height": 139
+          }
+        ],
+        ".wm-crop-geometry button": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 123,
+            "height": 66
+          },
+          {
+            "x": 145,
+            "y": 209.5,
+            "width": 123,
+            "height": 66
+          },
+          {
+            "x": 275,
+            "y": 209.5,
+            "width": 123,
+            "height": 66
+          },
+          {
+            "x": 15,
+            "y": 282.5,
+            "width": 123,
+            "height": 66
+          },
+          {
+            "x": 145,
+            "y": 282.5,
+            "width": 123,
+            "height": 66
+          }
+        ],
+        ".wm-crop-geometry button svg": [
+          {
+            "x": 64.5,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 194.5,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 324.5,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 64.5,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 194.5,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          }
+        ],
+        ".wm-crop-geometry button > span": [
+          {
+            "x": 66.5,
+            "y": 250,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 186.5,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 316.5,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 66.5,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 196.5,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          }
+        ],
+        ".wm-crop-straighten-button output": [
+          {
+            "x": 67.72265625,
+            "y": 285.5,
+            "width": 17.5546875,
+            "height": 13.5
+          }
+        ],
+        ".wm-crop-straighten": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 383,
+            "height": 42
+          }
+        ],
+        ".wm-crop-straighten > span": [
+          {
+            "x": 15,
+            "y": 371.25,
+            "width": 34,
+            "height": 16.5
+          }
+        ],
+        ".mac-inspector-slider": [
+          {
+            "x": 58,
+            "y": 358.5,
+            "width": 340,
+            "height": 42
+          }
+        ],
+        ".inspector-slider-range": [
+          {
+            "x": 58,
+            "y": 362.5,
+            "width": 254,
+            "height": 34
+          }
+        ],
+        ".inspector-number-field": [
+          {
+            "x": 322,
+            "y": 364.5,
+            "width": 76,
+            "height": 30
+          }
+        ],
+        ".inspector-number-input": [
+          {
+            "x": 331,
+            "y": 365.5,
+            "width": 51.484375,
+            "height": 28
+          }
+        ],
+        ".inspector-number-unit": [
+          {
+            "x": 384.484375,
+            "y": 371.25,
+            "width": 4.515625,
+            "height": 16.5
+          }
+        ],
+        ".wm-crop-aspects": [
+          {
+            "x": 15,
+            "y": 410.5,
+            "width": 383,
+            "height": 123
+          }
+        ],
+        ".wm-crop-aspects button": [
+          {
+            "x": 15,
+            "y": 410.5,
+            "width": 123,
+            "height": 58
+          },
+          {
+            "x": 145,
+            "y": 410.5,
+            "width": 123,
+            "height": 58
+          },
+          {
+            "x": 275,
+            "y": 410.5,
+            "width": 123,
+            "height": 58
+          },
+          {
+            "x": 15,
+            "y": 475.5,
+            "width": 123,
+            "height": 58
+          },
+          {
+            "x": 145,
+            "y": 475.5,
+            "width": 123,
+            "height": 58
+          },
+          {
+            "x": 275,
+            "y": 475.5,
+            "width": 123,
+            "height": 58
+          }
+        ],
+        ".wm-crop-aspect-symbol": [
+          {
+            "x": 64,
+            "y": 422.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 193.5,
+            "y": 423.5,
+            "width": 26,
+            "height": 19
+          },
+          {
+            "x": 324,
+            "y": 422.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 63,
+            "y": 487.5,
+            "width": 27,
+            "height": 20
+          },
+          {
+            "x": 193,
+            "y": 488.5,
+            "width": 27,
+            "height": 19
+          },
+          {
+            "x": 323,
+            "y": 491.5,
+            "width": 27,
+            "height": 16
+          }
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          {
+            "x": 66.5,
+            "y": 449.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 196.5,
+            "y": 449.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 331.109375,
+            "y": 449.5,
+            "width": 10.78125,
+            "height": 15
+          },
+          {
+            "x": 69.21875,
+            "y": 514.5,
+            "width": 14.5546875,
+            "height": 15
+          },
+          {
+            "x": 199.34375,
+            "y": 514.5,
+            "width": 14.3046875,
+            "height": 15
+          },
+          {
+            "x": 327.09375,
+            "y": 514.5,
+            "width": 18.8125,
+            "height": 15
+          }
+        ],
+        ".inspector-footer": [
+          {
+            "x": 1,
+            "y": 541,
+            "width": 419,
+            "height": 59
+          }
+        ],
+        ".action-stack": [
+          {
+            "x": 15,
+            "y": 552,
+            "width": 391,
+            "height": 36
+          }
+        ],
+        ".primary-button": [
+          {
+            "x": 15,
+            "y": 552,
+            "width": 192,
+            "height": 36
+          }
+        ],
+        ".secondary-button": [
+          {
+            "x": 214,
+            "y": 552,
+            "width": 192,
+            "height": 36
+          }
+        ]
+      },
+      "texts": {
+        ".mac-mode-inspector": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置拉直\n            \n        \n    °0°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".crop-inspector-layout": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置拉直\n            \n        \n    °0°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".inspector-scroll": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置拉直\n            \n        \n    °0°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".inspector-block": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°",
+          "Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置拉直\n            \n        \n    °0°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".block-heading": [
+          "Crop & Geometry裁切图片当前照片",
+          "Geometry几何与比例"
+        ],
+        ".block-heading small": [
+          "Crop & Geometry",
+          "Geometry"
+        ],
+        ".block-heading h3": [
+          "裁切图片",
+          "几何与比例"
+        ],
+        ".count-pill": [
+          "当前照片"
+        ],
+        ".crop-summary": [
+          "输出范围\n                        600 × 400 px\n                        角度 0.0° · 旋转 0°"
+        ],
+        ".crop-summary > span": [
+          "输出范围"
+        ],
+        ".crop-summary > strong": [
+          "600 × 400 px"
+        ],
+        ".crop-summary > small": [
+          "角度 0.0° · 旋转 0°"
+        ],
+        ".wm-crop-controls": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置拉直\n            \n        \n    °0°\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-geometry": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置"
+        ],
+        ".wm-crop-geometry button": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "0.0°拉直",
+          "重置"
+        ],
+        ".wm-crop-geometry button svg": [
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-geometry button > span": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "拉直",
+          "重置"
+        ],
+        ".wm-crop-straighten-button output": [
+          "0.0°"
+        ],
+        ".wm-crop-straighten": [
+          "拉直\n            \n        \n    °0°"
+        ],
+        ".wm-crop-straighten > span": [
+          "拉直"
+        ],
+        ".mac-inspector-slider": [
+          "°0°"
+        ],
+        ".inspector-slider-range": [
+          ""
+        ],
+        ".inspector-number-field": [
+          "°0°"
+        ],
+        ".inspector-number-input": [
+          ""
+        ],
+        ".inspector-number-unit": [
+          "°"
+        ],
+        ".wm-crop-aspects": [
+          "自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-aspects button": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".wm-crop-aspect-symbol": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".inspector-footer": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".action-stack": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".primary-button": [
+          "应用裁切"
+        ],
+        ".secondary-button": [
+          "取消"
+        ]
+      },
+      "primaryBackground": "rgb(67, 24, 255) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    },
+    {
+      "name": "no-source-340-820",
+      "rects": {
+        ".mac-mode-inspector": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 340,
+            "height": 820
+          }
+        ],
+        ".crop-inspector-layout": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 339,
+            "height": 820
+          }
+        ],
+        ".inspector-scroll": [
+          {
+            "x": 1,
+            "y": 0,
+            "width": 339,
+            "height": 761
+          }
+        ],
+        ".inspector-block": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 313,
+            "height": 133.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 313,
+            "height": 320.25
+          }
+        ],
+        ".block-heading": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 313,
+            "height": 38.25
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 313,
+            "height": 38.25
+          }
+        ],
+        ".block-heading small": [
+          {
+            "x": 15,
+            "y": 14,
+            "width": 104.0078125,
+            "height": 16.5
+          },
+          {
+            "x": 15,
+            "y": 161.25,
+            "width": 75,
+            "height": 16.5
+          }
+        ],
+        ".block-heading h3": [
+          {
+            "x": 15,
+            "y": 33.5,
+            "width": 104.0078125,
+            "height": 18.75
+          },
+          {
+            "x": 15,
+            "y": 180.75,
+            "width": 75,
+            "height": 18.75
+          }
+        ],
+        ".count-pill": [
+          {
+            "x": 262,
+            "y": 19.125,
+            "width": 66,
+            "height": 28
+          }
+        ],
+        ".crop-summary": [
+          {
+            "x": 15,
+            "y": 62.25,
+            "width": 313,
+            "height": 85
+          }
+        ],
+        ".crop-summary > span": [
+          {
+            "x": 28,
+            "y": 75.25,
+            "width": 287,
+            "height": 15
+          }
+        ],
+        ".crop-summary > strong": [
+          {
+            "x": 28,
+            "y": 94.25,
+            "width": 287,
+            "height": 21
+          }
+        ],
+        ".crop-summary > small": [
+          {
+            "x": 28,
+            "y": 119.25,
+            "width": 287,
+            "height": 15
+          }
+        ],
+        ".wm-crop-controls": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 313,
+            "height": 272
+          }
+        ],
+        ".wm-crop-geometry": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 313,
+            "height": 139
+          }
+        ],
+        ".wm-crop-geometry button": [
+          {
+            "x": 15,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 121.6640625,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 228.328125,
+            "y": 209.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 15,
+            "y": 282.5,
+            "width": 99.6640625,
+            "height": 66
+          },
+          {
+            "x": 121.6640625,
+            "y": 282.5,
+            "width": 99.6640625,
+            "height": 66
+          }
+        ],
+        ".wm-crop-geometry button svg": [
+          {
+            "x": 52.828125,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 159.4921875,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 266.15625,
+            "y": 220,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 52.828125,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 159.4921875,
+            "y": 293,
+            "width": 24,
+            "height": 24
+          }
+        ],
+        ".wm-crop-geometry button > span": [
+          {
+            "x": 54.828125,
+            "y": 250,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 151.4921875,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 258.15625,
+            "y": 250,
+            "width": 40,
+            "height": 15
+          },
+          {
+            "x": 54.828125,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 161.4921875,
+            "y": 323,
+            "width": 20,
+            "height": 15
+          }
+        ],
+        ".wm-crop-straighten-button output": [
+          {
+            "x": 56.05078125,
+            "y": 285.5,
+            "width": 17.5546875,
+            "height": 13.5
+          }
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 313,
+            "height": 123
+          }
+        ],
+        ".wm-crop-aspects button": [
+          {
+            "x": 15,
+            "y": 358.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 121.6640625,
+            "y": 358.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 228.328125,
+            "y": 358.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 15,
+            "y": 423.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 121.6640625,
+            "y": 423.5,
+            "width": 99.6640625,
+            "height": 58
+          },
+          {
+            "x": 228.328125,
+            "y": 423.5,
+            "width": 99.6640625,
+            "height": 58
+          }
+        ],
+        ".wm-crop-aspect-symbol": [
+          {
+            "x": 52.328125,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 158.4921875,
+            "y": 371.5,
+            "width": 26,
+            "height": 19
+          },
+          {
+            "x": 265.65625,
+            "y": 370.5,
+            "width": 25,
+            "height": 20
+          },
+          {
+            "x": 51.328125,
+            "y": 435.5,
+            "width": 27,
+            "height": 20
+          },
+          {
+            "x": 157.9921875,
+            "y": 436.5,
+            "width": 27,
+            "height": 19
+          },
+          {
+            "x": 264.65625,
+            "y": 439.5,
+            "width": 27,
+            "height": 16
+          }
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          {
+            "x": 54.828125,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 161.4921875,
+            "y": 397.5,
+            "width": 20,
+            "height": 15
+          },
+          {
+            "x": 272.765625,
+            "y": 397.5,
+            "width": 10.78125,
+            "height": 15
+          },
+          {
+            "x": 57.5546875,
+            "y": 462.5,
+            "width": 14.5546875,
+            "height": 15
+          },
+          {
+            "x": 164.34375,
+            "y": 462.5,
+            "width": 14.3046875,
+            "height": 15
+          },
+          {
+            "x": 268.75,
+            "y": 462.5,
+            "width": 18.8125,
+            "height": 15
+          }
+        ],
+        ".inspector-footer": [
+          {
+            "x": 1,
+            "y": 761,
+            "width": 339,
+            "height": 59
+          }
+        ],
+        ".action-stack": [
+          {
+            "x": 15,
+            "y": 772,
+            "width": 311,
+            "height": 36
+          }
+        ],
+        ".primary-button": [
+          {
+            "x": 15,
+            "y": 772,
+            "width": 152,
+            "height": 36
+          }
+        ],
+        ".secondary-button": [
+          {
+            "x": 174,
+            "y": 772,
+            "width": 152,
+            "height": 36
+          }
+        ]
+      },
+      "texts": {
+        ".mac-mode-inspector": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        —\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".crop-inspector-layout": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        —\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9\n            \n            \n            应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".inspector-scroll": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        —\n                        角度 0.0° · 旋转 0°\n                Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".inspector-block": [
+          "Crop & Geometry裁切图片当前照片\n                    输出范围\n                        —\n                        角度 0.0° · 旋转 0°",
+          "Geometry几何与比例\n                    旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".block-heading": [
+          "Crop & Geometry裁切图片当前照片",
+          "Geometry几何与比例"
+        ],
+        ".block-heading small": [
+          "Crop & Geometry",
+          "Geometry"
+        ],
+        ".block-heading h3": [
+          "裁切图片",
+          "几何与比例"
+        ],
+        ".count-pill": [
+          "当前照片"
+        ],
+        ".crop-summary": [
+          "输出范围\n                        —\n                        角度 0.0° · 旋转 0°"
+        ],
+        ".crop-summary > span": [
+          "输出范围"
+        ],
+        ".crop-summary > strong": [
+          "—"
+        ],
+        ".crop-summary > small": [
+          "角度 0.0° · 旋转 0°"
+        ],
+        ".wm-crop-controls": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置\n                自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-geometry": [
+          "旋转\n        水平翻转\n        垂直翻转\n        0.0°拉直重置"
+        ],
+        ".wm-crop-geometry button": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "0.0°拉直",
+          "重置"
+        ],
+        ".wm-crop-geometry button svg": [
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-geometry button > span": [
+          "旋转",
+          "水平翻转",
+          "垂直翻转",
+          "拉直",
+          "重置"
+        ],
+        ".wm-crop-straighten-button output": [
+          "0.0°"
+        ],
+        ".wm-crop-straighten": [],
+        ".wm-crop-straighten > span": [],
+        ".mac-inspector-slider": [],
+        ".inspector-slider-range": [],
+        ".inspector-number-field": [],
+        ".inspector-number-input": [],
+        ".inspector-number-unit": [],
+        ".wm-crop-aspects": [
+          "自由\n                原始\n                1:1\n                4:3\n                3:2\n                16:9"
+        ],
+        ".wm-crop-aspects button": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".wm-crop-aspect-symbol": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ".wm-crop-aspects button > span:last-child": [
+          "自由",
+          "原始",
+          "1:1",
+          "4:3",
+          "3:2",
+          "16:9"
+        ],
+        ".inspector-footer": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".action-stack": [
+          "应用裁切\n            \n                    \n            \n            取消"
+        ],
+        ".primary-button": [
+          "应用裁切"
+        ],
+        ".secondary-button": [
+          "取消"
+        ]
+      },
+      "primaryBackground": "rgb(67, 24, 255) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    }
+  ]
+}

@@ -123,6 +123,27 @@ public sealed class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_CropInspectorKeepsActionsVisibleResetsItsPresentationAndCommitsOnce()
+    {
+        await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;window.Width=900;window.Height=600;window.UpdateLayout();
+        await host.Controller.BeginCropEditAsync();var canvas=Field<CropCanvas>(window,"cropCanvas");var tools=Field<CropControls>(window,"cropControls");await Until(()=>canvas.IsEffectivelyVisible);window.UpdateLayout();
+        void Click(Button button){var point=Center(button,window);window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);}
+        Control Id(string id)=>tools.GetVisualDescendants().OfType<Control>().Single(control=>AutomationProperties.GetAutomationId(control)==id);
+        var metrics=host.Metrics.Snapshot();var history=host.Controller.State.History.Count;var decodes=canvas.SourceDecodeCount;var previewDecodes=Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount;
+        Click(Button(tools,"拉直"));window.UpdateLayout();var angle=tools.GetVisualDescendants().OfType<NumericUpDown>().Single();
+        for(var i=1;i<=20;i++)angle.Value=i/10m;
+        await Until(()=>Math.Abs(host.Controller.State.CropTool.Draft.StraightenDegrees-2)<.001);window.UpdateLayout();
+        Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));Assert.Equal(decodes,canvas.SourceDecodeCount);Assert.Equal(previewDecodes,Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount);
+        ((ScrollViewer)Id("crop-inspector-scroll")).Offset=new Vector(0,80);window.UpdateLayout();var cancel=Button(tools,"取消");Assert.True(cancel.IsEffectivelyVisible);Click(cancel);
+        await Until(()=>!canvas.IsVisible&&!host.Controller.State.HasTransientEdits);Assert.Equal(history,host.Controller.State.History.Count);
+        await host.Controller.BeginCropEditAsync();await Until(()=>canvas.IsEffectivelyVisible);window.UpdateLayout();Assert.False(Id("crop-straighten").IsVisible);Assert.Equal(0,((ScrollViewer)Id("crop-inspector-scroll")).Offset.Y);Assert.Equal(decodes,canvas.SourceDecodeCount);
+        Click(Button(tools,"水平翻转"));await Until(()=>host.Controller.State.CropTool.Draft.FlipHorizontal);window.UpdateLayout();
+        var beforeApply=host.Metrics.Snapshot();var apply=Button(tools,"应用裁切");Click(apply);await Until(()=>!canvas.IsVisible&&!host.Controller.State.HasTransientEdits&&host.Controller.State.Activity==WMWorkspaceActivity.PreviewReady);
+        Assert.Equal(history+1,host.Controller.State.History.Count);foreach(var stage in new[]{WMWorkspaceMetricStage.Decode,WMWorkspaceMetricStage.Replay,WMWorkspaceMetricStage.Encode})Assert.Equal(beforeApply.Calls.GetValueOrDefault(stage)+1,host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+        var committed=host.Metrics.Snapshot();apply.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));await Task.Delay(20);Assert.Equal(history+1,host.Controller.State.History.Count);Assert.Equal(committed.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_AppliedCanvasDragRetainsItsPointerAndNeverStartsComparison()
     {
         await using var fixture = await Fixture.Open(); var window = fixture.Window;

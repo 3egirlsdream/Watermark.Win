@@ -1,4 +1,5 @@
 using OriginalReference;
+using Masa.Blazor;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
@@ -16,6 +17,8 @@ builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 
 builder.Services.AddWatermarkMasaBlazor();
 builder.Services.AddSingleton<IJSRuntime, NoJs>();
 builder.Services.AddSingleton<IWMHapticFeedback, NoHaptics>();
+builder.Services.AddScoped<ReferenceCropState>();
+builder.Services.AddScoped<IComponentActivator, ReferenceCropActivator>();
 builder.Services.AddSingleton<NavigationManager, LocalNavigation>();
 builder.Services.AddSingleton(new WMColorPreviewValidator(DispatchProxy.Create<IWMColorEngine, UnusedReferenceColorEngine>()));
 Global.DeviceType = DeviceType.Win;
@@ -26,6 +29,8 @@ app.MapGet("/measure.js", () => Results.File(Path.Combine(root, "scripts/Waterma
 app.MapGet("/preview-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/preview-measure.js"), "text/javascript"));
 app.MapGet("/chrome-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/chrome-measure.js"), "text/javascript"));
 app.MapGet("/sidebar-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/sidebar-measure.js"), "text/javascript"));
+app.MapGet("/crop-inspector-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/crop-inspector-measure.js"), "text/javascript"));
+app.MapGet("/crop-inspector-compare", () => Results.Content(CropInspectorBatch(), "text/html"));
 app.MapGet("/sidebar-compare", () => Results.Content(SidebarBatch(), "text/html"));
 app.MapGet("/template-sidebar-compare", () => Results.Content(TemplateSidebarBatch(), "text/html"));
 app.MapGet("/chrome-compare", () => Results.Content(ChromeBatch(), "text/html"));
@@ -59,6 +64,7 @@ var scope = Regex.Match(originalCss, @"\.main-workspace\[(b-[\w]+)\]").Groups[1]
 if (scope.Length == 0) throw new InvalidOperationException("Original scope not found.");
 app.MapGet("/", async (HttpContext context) =>
 {
+    context.RequestServices.GetRequiredService<ReferenceCropState>().Expanded = context.Request.Query.ContainsKey("expanded");
     await using var renderer = new HtmlRenderer(context.RequestServices, context.RequestServices.GetRequiredService<ILoggerFactory>());
     var markup = await renderer.Dispatcher.InvokeAsync(async () =>
     {
@@ -67,6 +73,14 @@ app.MapGet("/", async (HttpContext context) =>
             Destination = context.Request.Query.ContainsKey("directory") ? WMExportDestinationKind.SystemPicker : WMExportDestinationKind.PlatformDefault,
             DestinationDirectory = context.Request.Query.ContainsKey("directory") ? "C:/Synthetic/Export" : null };
         var results = context.Request.Query.ContainsKey("results") ? new[] { new WMExportItemResult("one", WMExportItemStatus.Succeeded, null, "one.jpg", "saved", null), new WMExportItemResult("two", WMExportItemStatus.Failed, null, "two.jpg", null, "磁盘已满") } : [];
+        if (context.Request.Query.ContainsKey("crop-inspector"))
+        {
+            var crop = await renderer.RenderComponentAsync<CropInspectorReference>(ParameterView.FromDictionary(new Dictionary<string, object> {
+                [nameof(CropInspectorReference.Width)] = int.TryParse(context.Request.Query["w"],out var cropWidth) ? Math.Clamp(cropWidth,200,1000) : 340,
+                [nameof(CropInspectorReference.Height)] = int.TryParse(context.Request.Query["h"],out var cropHeight) ? Math.Clamp(cropHeight,100,1500) : 820,
+                [nameof(CropInspectorReference.Modified)] = context.Request.Query.ContainsKey("modified"), [nameof(CropInspectorReference.NoSource)] = context.Request.Query.ContainsKey("no-source") }));
+            return crop.ToHtmlString();
+        }
         if (context.Request.Query.ContainsKey("sidebar"))
         {
             var sidebar = await renderer.RenderComponentAsync<SidebarReference>(ParameterView.FromDictionary(new Dictionary<string, object> {
@@ -102,15 +116,17 @@ app.MapGet("/", async (HttpContext context) =>
         return rendered.ToHtmlString();
     });
     var inspectorOnly = context.Request.Query.ContainsKey("inspector");
+    var themeStyles = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<MAppThemeStylesheet>()).ToHtmlString());
     return Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版桌面视觉参照</title>" +
         "<link rel='stylesheet' href='/host/css/app.css'><link rel='stylesheet' href='/_content/Masa.Blazor/css/masa-blazor.min.css'>" +
         "<link rel='stylesheet' href='/original-scoped.css'><link rel='stylesheet' href='/host/css/google.css'>" +
         "<link rel='stylesheet' href='/_content/Watermark.Razor/css/wm-toast.css'><link rel='stylesheet' href='/host/css/windows.css'>" +
-        "<style>.m-application,.m-application--wrap{height:100%;min-height:0!important}.reference-rail{background:#fff}.reference-library{background:#f7f8fa}.reference-preview{background:#edf0f4}" +
+        themeStyles + "<style>.m-application,.m-application--wrap{height:100%;min-height:0!important}.reference-rail{background:#fff}.reference-library{background:#f7f8fa}.reference-preview{background:#edf0f4}" +
         (inspectorOnly ? ".main-workspace{display:block!important}.reference-rail,.reference-library,.reference-preview{display:none}" : "") +
-        "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("sidebar") ? "/sidebar-measure.js" : context.Request.Query.ContainsKey("chrome") ? "/chrome-measure.js" : context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
+        "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("crop-inspector") ? "/crop-inspector-measure.js" : context.Request.Query.ContainsKey("sidebar") ? "/sidebar-measure.js" : context.Request.Query.ContainsKey("chrome") ? "/chrome-measure.js" : context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
 });
 await app.RunAsync("http://127.0.0.1:5127");
+static string CropInspectorBatch() => "<!doctype html><html><head><meta charset='utf-8'><title>轻影原版裁切参数测量</title></head><body><h2 id='status'>正在测量原版裁切参数</h2><script>const cases=[['default-310-740',310,740,''],['default-340-820',340,820,''],['default-420-1000',420,1000,''],['short-310-400',310,400,''],['modified-340-820',340,820,'&modified'],['open-340-820',340,820,'&modified&expanded'],['open-310-600',310,600,'&modified&expanded'],['open-420-600',420,600,'&expanded'],['no-source-340-820',340,820,'&no-source']];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版裁切参数测量';return;}const[id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=1280;frame.height=h;frame.style.border=0;frame.src='/?crop-inspector&w='+w+'&h='+h+'&id=crop-inspector-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
 static string TemplateSidebarBatch() => "<!doctype html><html><head><meta charset='utf-8'><title>轻影原版模板侧栏测量</title></head><body><h2 id='status'>正在测量原版模板侧栏</h2><script>const cases=[['cards-260-600',260,600,''],['cards-300-600',300,600,''],['selected-300-600',300,600,'&selected'],['empty-260-400',260,400,'&empty'],['empty-300-600',300,600,'&empty'],['missing-260-600',260,600,'&missing'],['many-300-300',300,300,'&many'],['many-260-600',260,600,'&many']];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版模板侧栏测量';return;}const[id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=w;frame.height=h;frame.style.border=0;frame.src='/?sidebar&mode=Template&w='+w+'&h='+h+'&id=template-sidebar-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
 static string FindRepository()
 {

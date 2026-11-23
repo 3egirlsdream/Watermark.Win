@@ -83,7 +83,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private bool syncingAppliedScope;
     private bool editingApplied;
     private readonly CropControls cropControls = new();
-    private readonly ScrollViewer cropSettings;
+    private readonly Border cropSettings;
     private readonly ScrollViewer normalSettings;
     private readonly DesktopExportControls exportSettings;
     private readonly TextBlock templateName = new() { FontWeight = FontWeight.SemiBold, FontSize = 15 };
@@ -266,7 +266,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         exportSettings.RunOrCancelRequested += async () => await RunAsync(() => ExportAsync());
         exportSettings.RetryRequested += async () => await RunAsync(() => ExportAsync(retry: true));
         normalSettings = new ScrollViewer { Content = settings, Background = Brush("#FBFBFC") };
-        cropSettings = new ScrollViewer { Content = cropControls, Background = Brush("#FBFBFC"), IsVisible = false };
+        cropSettings = new Border { Child = cropControls, IsVisible = false };
         work.Children.Add(normalSettings); work.Children.Add(cropSettings); work.Children.Add(exportSettings);
         appliedSettings = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Background = Brush("#FBFBFC"), IsVisible = false };
         appliedSettings.Children.Add(appliedInspector);
@@ -778,7 +778,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 cropCanvas.SetSource(sourceUrl, content, cropMedia.Artifact.Width, cropMedia.Artifact.Height);
                 cropSourceUrl = sourceUrl;
             }
-            if (!wasCropping) { cropCanvas.FitView(); cropCanvas.Focus(); }
+            if (!wasCropping) { cropControls.ResetPresentation(); cropCanvas.FitView(); cropCanvas.Focus(); }
             cropCanvas.SetSettings(state.CropTool.Draft);
             cropControls.Present(state.CropTool.Draft, cropMedia.Artifact.Width, cropMedia.Artifact.Height);
         }

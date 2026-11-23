@@ -17,14 +17,27 @@ var family = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetic
 var firstWeight = args.Length == 0 ? 400 : int.Parse(args[0]);
 var warm = new TextBlock { Text = "字体缓存 Abc123", FontFamily = family, FontWeight = (FontWeight)firstWeight };
 warm.Measure(Size.Infinity);
+var cropMode = args.Skip(1).Contains("crop");
+var globalBold = cropMode ? new Typeface(family, FontStyle.Normal, FontWeight.Bold).GlyphTypeface : null;
 var media = Enumerable.Range(0, 4).Select(i => new WMWorkspaceMedia { Id = i.ToString(), DisplayName = "fixture.jpg", OriginalReference = "never-read.jpg", Artifact = new WMImageArtifact { Id = i.ToString(), FilePath = "never-read.jpg" }, IsSelected = i % 2 == 0 }).ToArray();
 var strip = new DesktopMediaStrip(); strip.Present(media, "0", new HashSet<string>(), _ => null);
-var window = new Window { Width = 274, Height = 220, Content = strip }; window.Show(); window.UpdateLayout();
+var crop = cropMode ? new CropControls() : null;
+crop?.Present(new WMCropSettings { StraightenDegrees = 17.2 },600,400);
+var window = new Window { Width = cropMode ? 340 : 274, Height = cropMode ? 820 : 220, Content = cropMode ? crop : strip }; window.Show(); window.UpdateLayout();
 try
 {
-    var text = strip.GetVisualDescendants().OfType<TextBlock>().Single(control => AutomationProperties.GetAutomationId(control) == "desktop-media-count");
+    var text = (cropMode ? crop!.GetVisualDescendants() : strip.GetVisualDescendants()).OfType<TextBlock>().Single(control => AutomationProperties.GetAutomationId(control) == (cropMode ? "crop-angle-output" : "desktop-media-count"));
     var runs = text.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().Select(run => new { family = run.GlyphRun.GlyphTypeface.FamilyName, weight = (int)run.GlyphRun.GlyphTypeface.Weight, width = run.Size.Width }).ToArray();
-    Console.WriteLine(JsonSerializer.Serialize(new { firstWeight, text = text.Text, declaredWeight = (int)text.FontWeight, width = text.TextLayout.WidthIncludingTrailingWhitespace, height = text.TextLayout.Height, runs }));
+    if (!cropMode) Console.WriteLine(JsonSerializer.Serialize(new { firstWeight, text = text.Text, declaredWeight = (int)text.FontWeight, width = text.TextLayout.WidthIncludingTrailingWhitespace, height = text.TextLayout.Height, runs }));
+    else
+    {
+        var width = text.TextLayout.WidthIncludingTrailingWhitespace;var height = text.TextLayout.Height;
+        var same = ReferenceEquals(globalBold,new Typeface(family,FontStyle.Normal,FontWeight.Bold).GlyphTypeface);
+        window.Content = null; FontManager.Current.RemoveFontCollection(new Uri("fonts:watermark-css-system-style"));
+        var original = new TextBlock { Text="17.2°",FontFamily=family,FontWeight=FontWeight.Bold,FontSize=9 };
+        original.Measure(new Size(100,50));original.Arrange(new Rect(0,0,100,50));using var raster = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(100,50));raster.Render(original);
+        Console.WriteLine(JsonSerializer.Serialize(new { firstWeight,text=text.Text,declaredWeight=(int)text.FontWeight,width,height,runs,globalFaceUnchanged=same,globalFaceUsableAfterRemoval=ReferenceEquals(globalBold,new Typeface(family,FontStyle.Normal,FontWeight.Bold).GlyphTypeface) }));
+    }
 }
 finally { window.Close(); }
 

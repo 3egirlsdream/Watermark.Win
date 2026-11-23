@@ -1,0 +1,14 @@
+@namespace OriginalReference
+@using Masa.Blazor
+@using Microsoft.AspNetCore.Components
+@using Watermark.Razor.Components.Desktop
+@using Watermark.Razor.Workspace
+@using Watermark.Shared.Models
+<MApp><div style="@($"width:{Width}px;height:{Height}px")"><WMDesktopModeInspector Mode="WMWorkspaceMode.Crop" CropSettings="Settings" CropSourceWidth="@(NoSource ? 0 : 600)" CropSourceHeight="@(NoSource ? 0 : 400)" /></div></MApp>
+@code {
+    [Parameter] public int Width { get; set; } = 340;
+    [Parameter] public int Height { get; set; } = 820;
+    [Parameter] public bool Modified { get; set; }
+    [Parameter] public bool NoSource { get; set; }
+    private WMCropSettings Settings => Modified ? WMCropPlanner.Normalize(new WMCropSettings { QuarterTurns=1, FlipHorizontal=true, StraightenDegrees=17.2, VisibleWidth=.6, VisibleHeight=.6, AspectPreset=WMCropAspectPreset.ThreeTwo },600,400) : WMCropSettings.Identity;
+}
