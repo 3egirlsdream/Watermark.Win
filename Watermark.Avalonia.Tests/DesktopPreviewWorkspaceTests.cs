@@ -204,6 +204,26 @@ public sealed class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_SelectPopupChangesAndSavesConfigurationWithoutPhotoWork()
+    {
+        await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;
+        await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame);var tools=Field<MultiFrameControls>(window,"multiFrameControls");await Until(()=>tools.IsEffectivelyVisible);window.UpdateLayout();
+        var history=host.Controller.State.History.Count;var metrics=host.Metrics.Snapshot();var preview=host.Controller.State.PreviewUrl;var decodes=Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount;
+        void Tap(Control c){var p=Center(c,window);window.MouseDown(p,MouseButton.Left);window.MouseUp(p,MouseButton.Left);global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();window.UpdateLayout();}
+        Tap(Button(tools,"高级设置"));var scroll=tools.GetVisualDescendants().OfType<ScrollViewer>().Single(s=>AutomationProperties.GetAutomationId(s)=="multi-scroll");scroll.ScrollToEnd();window.UpdateLayout();
+        var select=tools.GetVisualDescendants().OfType<NativeSelect>().Single(c=>AutomationProperties.GetName(c)=="多帧合成算法");
+        var trigger=select.GetVisualDescendants().OfType<Button>().Single();Tap(trigger);Assert.True(select.IsDropDownOpen);
+        var popup=select.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.Popup>().Single();
+        Tap(popup.Child!.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="变亮 Lighten"));
+        await Until(()=>host.Controller.State.MultiFrameTool.Draft.Advanced!.Reduction==WMReductionMode.Lighten&&tools.IsEffectivelyEnabled);
+        Assert.False(select.IsDropDownOpen);Assert.False(host.Controller.State.MultiFrameTool.Draft.Advanced!.AutomaticReduction);
+        var save=tools.ContextMenu!.Items.OfType<MenuItem>().Single(m=>AutomationProperties.GetName(m)=="保存素材角色与参数");await Until(()=>save.IsEnabled);save.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Until(()=>!host.Controller.State.HasTransientEdits);
+        WMWorkspaceSession? saved=null;for(var i=0;i<100;i++){saved=(await host.Sessions.OpenAsync(host.Controller.State.SessionId!)).Session;if(saved?.MultiFrameConfiguration?.Advanced?.Reduction==WMReductionMode.Lighten)break;await Task.Delay(10);}
+        Assert.Equal(WMReductionMode.Lighten,saved!.MultiFrameConfiguration!.Advanced!.Reduction);Assert.False(saved.MultiFrameConfiguration.Advanced.AutomaticReduction);
+        Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(preview,host.Controller.State.PreviewUrl);Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));Assert.Equal(decodes,Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount);
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_AppliedCanvasDragRetainsItsPointerAndNeverStartsComparison()
     {
         await using var fixture = await Fixture.Open(); var window = fixture.Window;
