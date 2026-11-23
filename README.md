@@ -10,8 +10,10 @@
 
 原生入口：`dotnet run --project Watermark.Avalonia/Watermark.Avalonia.csproj`。
 
-最新全量 Release 门禁 **2403 项、零跳过**，原模板断言保留，.NET 8/10 用例一致。Android 首屏状态栏与完整安全区已修复，在实际 16KB 模拟器通过三按钮/手势导航与横竖屏四种组合；按钮与系统导航区不重叠，文字/图标居中误差最多 1 个物理像素。最终 APK 的 26 个原生库检查及 iOS 三个 RID 托管编译通过，iOS 完整链接和运行仍待验收。安全区检查与限制见 [Android 迁移说明](docs/avalonia-android.md)。
+最新全量 Release 门禁 **2420 项、零跳过**，原模板断言保留，.NET 8/10 用例一致。Android 首屏状态栏与完整安全区已修复，在实际 16KB 模拟器通过三按钮/手势导航与横竖屏四种组合；按钮与系统导航区不重叠，文字/图标居中误差最多 1 个物理像素。最终 APK 的 26 个原生库检查及 iOS 三个 RID 托管编译通过，iOS 完整链接和运行仍待验收。安全区检查与限制见 [Android 迁移说明](docs/avalonia-android.md)。
 独立解决方案：`Watermark.Avalonia.slnx`，不需要加载旧 MAUI 工作负载。
+
+桌面保存补齐输入提交和校验：名称、画布比例、颜色和数值仍聚焦时，Ctrl/Cmd+S 与保存按钮使用同一入口；先提交输入和结束本次参数编辑，再进入保存状态。非法比例或颜色在字段旁显示原有紧凑错误文字并阻止落盘，恢复原值后可直接保存，不产生多余历史。模板落盘仅等待最新的已有预览任务结束，编辑器重复保存不强制重绘当前场景；实例编辑保留原有直接应用回调的即时行为。Ctrl+Z/D 仍归文本输入框处理，保存中的重复点击和画布指针手势不会追加写入或取消手势。导入在等待读取结束后、同一文件更新锁内再次检查替换授权，排队期间新出现的同 ID 文件必须明确允许替换。17 项新增回归先复现焦点保存/校验及排队覆盖问题，修复后全量 2420 项、零跳过；证据见 `artifacts/test-results/desktop-save-validation.json`。全部功能和界面一致性继续验收，Mac 验证按用户要求跳过。
 
 字体原生崩溃已定位到 Avalonia 字体流包装对象在原生读取结束前被回收：原版在独立进程的原生调用 GC 压力下复现相同 `sk_stream_read` 访问冲突，保留并释放流的对照通过。当前固定 Avalonia.Skia 11.3.23 官方源码及 59 个 Git blob，仅将流声明改为 `using var`，保持签名身份、字体匹配和 Skia 88.1 ABI；构建检查拒绝旧 NuGet 程序集被再次选中。新增独立进程回归在同样压力下完成 512 次读取并校验四组字体字节哈希，GC 设置仅作用于测试子进程。完整 Release 门禁 2403 项、零跳过，.NET 8/10 用例一致；实际 GPU 九组像素、60 次动态调整与上下文重建、软件回退检查，Windows x64 发布及 Android Release/26 项 APK 检查通过。源码来源与维护方式见 [字体流修复说明](native/third_party/avalonia-skia-11.3.23/README.md)，证据见 `artifacts/test-results/font-lifetime-validation.json`。
 

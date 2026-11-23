@@ -295,6 +295,10 @@ public sealed class MainWindow : Window
     private async Task SaveAsync()
     {
         if (saving || editingContent || pickingResource || layers.IsBusy) return;
+        canvas.CommitKeyboardMove();
+        if (canvas.IsInteracting || !inspector.CommitPendingInputs()) return;
+        inspector.CloseEditors();
+        if (editor.IsTransactionActive) return;
         saving = true; RefreshToolbar();
         try { await SaveCoreAsync(); }
         finally { saving = false; RefreshToolbar(); }
@@ -304,11 +308,16 @@ public sealed class MainWindow : Window
     {
         if (applyInstance is not null)
         {
-            if (!inspector.CommitPendingInputs()) return;
-            inspector.CloseEditors(); if (instancePreview is not null) await renderTask;
+            if (instancePreview is not null) await renderTask;
             await applyInstance(editor.Draft); editor.MarkSaved();
             saving = false; RefreshToolbar();
             await RequestCloseAsync(); return;
+        }
+        while (true)
+        {
+            var latest = renderTask;
+            await latest;
+            if (ReferenceEquals(latest, renderTask)) break;
         }
         string root;
         if (templateDirectory is null && defaultTemplatesRoot is not null) root = defaultTemplatesRoot;
@@ -370,11 +379,11 @@ public sealed class MainWindow : Window
     private async void HandleShortcut(object? sender, KeyEventArgs e)
     {
         if (saving || editingContent || pickingResource || layers.IsBusy) { e.Handled = true; return; }
-        if (e.Source is TextBox or NumericUpDown) return;
+        var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if ((e.Source is TextBox or NumericUpDown) && !(command && e.Key == Key.S)) return;
         try
         {
             canvas.CommitKeyboardMove();
-            var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
             if (command && e.Key == Key.S) { e.Handled = true; await SaveAsync(); }
             else if (command && e.Key == Key.O) { e.Handled = true; await OpenAsync(); }
             else if (command && e.Key == Key.Z) { e.Handled = true; if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) editor.Redo(); else editor.Undo(); }

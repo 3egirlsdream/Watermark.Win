@@ -1,4 +1,5 @@
 using SkiaSharp;
+using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -14,6 +15,46 @@ namespace Watermark.Avalonia.Tests;
 public sealed class NativeTemplateFileUpdateTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-template-update-" + Guid.NewGuid().ToString("N"));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Import_RechecksReplacementPermissionAfterDrainingAReader(bool replaceExisting)
+    {
+        var helper = new FileReaderHelper(false);
+        await using var host = await CreateReadingHostAsync(helper);
+        var incoming = Document(); incoming.Name = "incoming"; incoming.Path = Path.Combine(root, "照片.png");
+        var external = Path.Combine(root, "external");
+        await new WMTemplateStore().SaveAsync(incoming, external);
+        var source = Path.Combine(external, incoming.ID, "config.json");
+        Assert.False(File.Exists(host.ConfigPath(incoming.ID)));
+        // Observe the actual cancellation request to prove that import passed its initial
+        // existence check and is waiting for the non-cancelable native reader to drain.
+        var cancellation = (CancellationTokenSource)typeof(WMTemplateLibraryService)
+            .GetField("workerCancellation", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host.Library)!;
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var observation = cancellation.Token.Register(() => paused.TrySetResult());
+        var importing = host.ImportAsync(source, replaceExisting);
+        string existingJson;
+        try
+        {
+            await paused.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            // Another filesystem owner publishes the same ID while the preview still owns
+            // its old file. This must not silently turn an import into an approved replace.
+            var existing = Document(); existing.ID = incoming.ID; existing.Name = "existing";
+            existing.Path = incoming.Path;
+            await host.Store.SaveAsync(existing, host.TemplatesRoot);
+            existingJson = await File.ReadAllTextAsync(host.ConfigPath(incoming.ID));
+        }
+        finally { helper.Release.TrySetResult(); }
+        if (replaceExisting) Assert.Equal(incoming.ID, await importing.WaitAsync(TimeSpan.FromSeconds(15)));
+        else
+        {
+            await Assert.ThrowsAsync<IOException>(() => importing);
+            Assert.Equal(existingJson, await File.ReadAllTextAsync(host.ConfigPath(incoming.ID)));
+        }
+        Assert.Equal(replaceExisting ? "incoming" : "existing", (await WMTemplateDocument.LoadAsync(host.ConfigPath(incoming.ID))).Name);
+    }
 
     [Theory]
     [InlineData(false)]
