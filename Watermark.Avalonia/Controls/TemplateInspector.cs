@@ -254,6 +254,13 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private void Options<T>(string label, T value, IEnumerable<(T Value, string Label)> values,
         Action<T> set, WMTemplateChangeKind kind = LayoutPaint, bool enabled = true)
     {
+        if (typeof(T).IsEnum)
+        {
+            var segmentContext = CurrentContext();
+            var segments = new InspectorOptionGroup<T>(label, value, InspectorOptions(values),
+                next => { if (segmentContext()) Write(label, () => set(next), kind, true); }) { IsEnabled = enabled };
+            AddField(segments, label); return;
+        }
         var choices = values.Select(pair => new Choice<T>(pair.Value, pair.Label)).ToArray();
         var row = new StackPanel { Spacing = 5 };
         row.Children.Add(new TextBlock { Text = label, FontSize = 11 });
@@ -269,6 +276,15 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         };
         row.Children.Add(input); AddField(row, label);
     }
+
+    private static IEnumerable<InspectorOption<T>> InspectorOptions<T>(IEnumerable<(T Value, string Label)> values) =>
+        values.Select(pair => new InspectorOption<T>(pair.Value, pair.Label, pair.Value switch
+        {
+            WMCanvasSizingMode.FollowPrimary => "image", WMCanvasSizingMode.Fixed => "frame-corners",
+            WMPosterAssetPurpose.Photo => "image", WMPosterAssetPurpose.Graphic => "shapes",
+            WMPosterAssetFit.Cover => "crop", WMPosterAssetFit.Contain => "corners-out", WMPosterAssetFit.Fill => "resize",
+            Watermark.Shared.Enums.Orientation.Horizontal => "rows", Watermark.Shared.Enums.Orientation.Vertical => "columns", _ => ""
+        }));
 
     private void Button(string label, string icon, Func<Task> action)
     {

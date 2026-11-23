@@ -249,7 +249,7 @@ public sealed class TemplateInspectorTests
         Toggle(inspector, "下锚定").IsChecked = true; Pump();
         SetNumber(inspector, "右 %", 7);
         SetNumber(inspector, "下 %", 9);
-        Choose(inspector, "排列方向", "垂直");
+        Choose(inspector, "排列方向", "纵向");
         Choose(inspector, "主轴对齐", "居中");
         SetNumber(inspector, "统一间距", 2);
         var persisted = Global.ReadConfig(Global.CanvasSerialize(editor.Draft)).Children[0];
@@ -270,7 +270,7 @@ public sealed class TemplateInspectorTests
         editor.Select("LINE");
         using var inspector = new TemplateInspector();
         var window = Show(inspector, editor);
-        Choose(inspector, "方向", "竖线");
+        Choose(inspector, "方向", "纵向");
         SetNumber(inspector, "长度 %", 48);
         var line = Assert.IsType<WMLine>(Global.ReadConfig(Global.CanvasSerialize(editor.Draft)).Children[0]);
         Assert.True(line.Style.Width.IsAuto);
@@ -336,6 +336,13 @@ public sealed class TemplateInspectorTests
 
     private static void Choose(TemplateInspector inspector, string label, string value)
     {
+        var segments = inspector.GetVisualDescendants().OfType<Control>().SingleOrDefault(control => AutomationProperties.GetName(control) == label
+            && control.GetVisualDescendants().OfType<RadioButton>().Any());
+        if (segments is not null)
+        {
+            Assert.Single(segments.GetVisualDescendants().OfType<RadioButton>(), button => AutomationProperties.GetName(button) == value).IsChecked = true;
+            Pump(); return;
+        }
         var input = Assert.Single(inspector.GetVisualDescendants().OfType<ComboBox>(), control => AutomationProperties.GetName(control) == label);
         input.SelectedItem = Assert.Single(input.Items, item => item?.ToString() == value);
         Pump();

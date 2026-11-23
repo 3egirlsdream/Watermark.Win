@@ -1,0 +1,43 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ControlTheme x:Key="InspectorOptionTheme" TargetType="RadioButton">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="PART_Surface" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="StackPanel.inspector-options:disabled">
+    <Setter Property="Opacity" Value="0.62" />
+  </Style>
+  <Style Selector="RadioButton.inspector-option">
+    <Setter Property="Theme" Value="{StaticResource InspectorOptionTheme}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="#777779" />
+    <Setter Property="FontWeight" Value="600" />
+  </Style>
+  <Style Selector="RadioButton.inspector-option:pointerover:not(:checked)">
+    <Setter Property="Background" Value="#7AFFFFFF" />
+    <Setter Property="Foreground" Value="#4B4B4D" />
+  </Style>
+  <Style Selector="RadioButton.inspector-option:checked">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Foreground" Value="#242426" />
+    <Setter Property="FontWeight" Value="760" />
+  </Style>
+  <Style Selector="RadioButton.inspector-option:checked /template/ Border#PART_Surface">
+    <Setter Property="BoxShadow" Value="0 4 10 0 #1A141923, 0 1 2 0 #12141923" />
+  </Style>
+  <Style Selector="RadioButton.inspector-option:focus-visible /template/ Border#PART_Surface">
+    <Setter Property="BorderBrush" Value="#4C82C6" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="RadioButton.inspector-option:disabled">
+    <Setter Property="Opacity" Value="0.46" />
+  </Style>
+</Styles>

@@ -103,7 +103,7 @@ public sealed partial class TemplateInspector
             Inset("左", style.Left, value => style.Left = value);
             Number("层叠顺序", style.ZIndex, -20, 20, 1, value => style.ZIndex = (int)value, LayoutPaint | WMTemplateChangeKind.Order);
         }
-        else Options("伸缩方式", style.Flex, new[] { (WMFlex.Initial, "初始"), (WMFlex.None, "不伸缩"), (WMFlex.Fill, "填满剩余空间") }, value => style.Flex = value);
+        else Options("伸缩方式", style.Flex, new[] { (WMFlex.None, "固定尺寸"), (WMFlex.Initial, "允许收缩"), (WMFlex.Fill, "填充剩余") }, value => style.Flex = value);
         Section("间距（相对画布短边）");
         Thickness("外边距", style.Margin);
         if (node is WMContainer)
@@ -112,11 +112,11 @@ public sealed partial class TemplateInspector
         if (node is WMContainer)
         {
             Section("连续布局");
-            Options("排列方向", style.FlexDirection, new[] { (Direction.Horizontal, "水平"), (Direction.Vertical, "垂直") }, value => style.FlexDirection = value);
+            Options("排列方向", style.FlexDirection, new[] { (Direction.Horizontal, "横向"), (Direction.Vertical, "纵向") }, value => style.FlexDirection = value);
             Toggle("反向排列", style.FlexReverse, value => style.FlexReverse = value);
-            Options("主轴对齐", style.JustifyContent, new[] { (WMJustifyContent.Start, "起始"), (WMJustifyContent.Center, "居中"),
+            Options("主轴对齐", style.JustifyContent, new[] { (WMJustifyContent.Start, "开始"), (WMJustifyContent.Center, "居中"),
                 (WMJustifyContent.End, "末尾") }, value => style.JustifyContent = value);
-            Options("交叉轴对齐", style.AlignItems, new[] { (WMAlignItems.Start, "起始"), (WMAlignItems.Center, "居中"), (WMAlignItems.End, "末尾"), (WMAlignItems.Baseline, "基线") }, value => style.AlignItems = value);
+            Options("交叉轴对齐", style.AlignItems, new[] { (WMAlignItems.Start, "开始"), (WMAlignItems.Center, "居中"), (WMAlignItems.End, "末尾"), (WMAlignItems.Baseline, "文字基线") }, value => style.AlignItems = value);
             Number("统一间距", style.Gap, 0, 25, .1, value => style.Gap = value);
         }
         Section("图层层级");

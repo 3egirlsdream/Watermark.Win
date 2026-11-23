@@ -21,6 +21,27 @@ public sealed class MobileDesignerTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-mobile-designer-" + Guid.NewGuid().ToString("N"));
 
+    [AvaloniaTheory]
+    [InlineData(320)] [InlineData(393)]
+    public async Task FixedInspectorOptions_UseOriginalSegmentsAndOneSharedRenderAtPhoneWidths(int width)
+    {
+        await using var fixture = await CreateAsync(width: width, configure: doc => doc.Children[0] = new WMContainer { ID = "GROUP", Style = doc.Children[0].Style });
+        var page = fixture.Page; page.Editor.Select("GROUP"); var id = page.Editor.SelectedControlId!;
+        Assert.True(await page.OpenToolAsync("flow")); fixture.Window.UpdateLayout(); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var options = Assert.Single(page.GetVisualDescendants().OfType<InspectorOptionGroup<Watermark.Shared.Enums.Orientation>>(), control => AutomationProperties.GetName(control) == "排列方向");
+        var radios = options.GetVisualDescendants().OfType<RadioButton>().ToArray(); Assert.Equal(new[] { "横向", "纵向" }, radios.Select(AutomationProperties.GetName));
+        Assert.Equal(2, options.GetVisualDescendants().OfType<PhosphorIcon>().Count()); Assert.All(radios, radio => Assert.True(radio.Bounds.Width > 75));
+        var before = page.Metrics!; var history = page.Editor.HistoryCount; var original = Global.CanvasSerialize(page.Editor.Draft); var haptics = fixture.Haptic.Calls;
+        radios[1].IsChecked = true; await page.WaitForRenderAsync(); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, WMControlTree.Find(page.Editor.Draft, id)!.Style.FlexDirection);
+        Assert.Equal(history + 1, page.Editor.HistoryCount); Assert.False(page.Editor.IsTransactionActive);
+        Assert.Equal(before.DecodeCount, page.Metrics!.DecodeCount); Assert.Equal(before.EncodeCount, page.Metrics.EncodeCount);
+        Assert.Equal(before.LayoutCount + 1, page.Metrics.LayoutCount); Assert.Equal(before.CompositeCount + 1, page.Metrics.CompositeCount);
+        Assert.Equal(haptics, fixture.Haptic.Calls); Assert.Empty(fixture.Window.OwnedWindows);
+        page.Undo(); await page.WaitForRenderAsync(); Assert.Equal(original, Global.CanvasSerialize(page.Editor.Draft));
+        radios[0].IsChecked = true; radios[1].IsChecked = true; await page.WaitForRenderAsync(); Assert.Equal(original, Global.CanvasSerialize(page.Editor.Draft));
+    }
+
     [AvaloniaFact]
     public async Task TouchSnapping_UsesTheSharedCanvasAndOneHapticWithoutRenderingAgainOnCommit()
     {
@@ -270,12 +291,13 @@ public sealed class MobileDesignerTests : IDisposable
     private async Task<Fixture> CreateAsync(int width = 393, int height = 870,
         Func<InspectorResourceKind, CancellationToken, Task<string?>>? resourcePicker = null,
         Func<WMCanvas,CancellationToken,Task>? applyInstance = null,
-        Func<CancellationToken,Task<string>>? fontForNewText = null)
+        Func<CancellationToken,Task<string>>? fontForNewText = null, Action<WMCanvas>? configure = null)
     {
         Directory.CreateDirectory(root); var original = Photo("original.png", SKColors.Red); var replacement = Photo("replacement.png", SKColors.Blue);
         var document = new WMCanvas { ID = Guid.NewGuid().ToString("N").ToUpperInvariant(), Name = "移动设计", LayoutSchemaVersion = 2,
             ImageProperties = new() { Show = false }, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }, BackgroundColor = "#FFFFFFFF",
             Children = [new WMLogo { ID = "LOGO", Path = original, Percent = 20, Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(20), Width = WMStyleLength.Percent(40), Height = WMStyleLength.Percent(35) } }] };
+        configure?.Invoke(document);
         var library = new WMNativeTemplateLibraryHost(Path.Combine(root, "library")); var assets = new Assets(new("blue", WMPosterAssetSource.Device, "image/png", "蓝色图片", replacement, "asset://blue", 1) { PixelWidth = 120, PixelHeight = 80 });
         var shell = new MobileShell(_ => new Border()); var haptic = new Haptic();
         var page = new MobileTemplateDesignerPage(document, library, assets, _ => File.OpenRead(replacement), shell, haptic,

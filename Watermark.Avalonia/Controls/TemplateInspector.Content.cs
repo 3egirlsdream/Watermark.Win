@@ -55,7 +55,7 @@ public sealed partial class TemplateInspector
     private void BuildLine(WMLine line)
     {
         Section("分割线");
-        Options("方向", line.Orientation, new[] { (Direction.Horizontal, "横线"), (Direction.Vertical, "竖线") }, value =>
+        Options("方向", line.Orientation, new[] { (Direction.Horizontal, "横向"), (Direction.Vertical, "纵向") }, value =>
         {
             var length = line.LengthPercent;
             line.Orientation = value;
@@ -140,7 +140,7 @@ public sealed partial class TemplateInspector
 
     private void BuildAssetFit(WMPosterAssetSlot slot)
     {
-        Options("图片填充", slot.Fit, new[] { (WMPosterAssetFit.Cover, "覆盖"), (WMPosterAssetFit.Contain, "完整显示"), (WMPosterAssetFit.Fill, "拉伸") }, value => slot.Fit = value);
+        Options("图片填充", slot.Fit, new[] { (WMPosterAssetFit.Cover, "覆盖"), (WMPosterAssetFit.Contain, "包含"), (WMPosterAssetFit.Fill, "拉伸") }, value => slot.Fit = value);
         var size = CropSourceSize();
         Number("裁切比例", WMPosterCropEditor.ReadAspect(slot.Crop, size.Width, size.Height), 0, 10, .01,
             value => WMPosterCropEditor.SetAspect(slot.Crop, size.Width, size.Height, value));
