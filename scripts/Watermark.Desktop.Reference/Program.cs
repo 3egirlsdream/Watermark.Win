@@ -17,6 +17,8 @@ builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 
 builder.Services.AddWatermarkMasaBlazor();
 builder.Services.AddSingleton<IJSRuntime, NoJs>();
 builder.Services.AddSingleton<IWMHapticFeedback, NoHaptics>();
+builder.Services.AddSingleton<IWMPhotoPicker, EmptyReferencePhotoPicker>();
+builder.Services.AddSingleton(DispatchProxy.Create<IWMTemplateMarketplaceService, UnusedReferenceMarketplace>());
 builder.Services.AddScoped<ReferenceCropState>();
 builder.Services.AddScoped<IComponentActivator, ReferenceCropActivator>();
 builder.Services.AddSingleton<NavigationManager, LocalNavigation>();
@@ -31,6 +33,8 @@ Directory.CreateDirectory(reports);
 app.MapGet("/measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/measure.js"), "text/javascript"));
 app.MapGet("/preview-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/preview-measure.js"), "text/javascript"));
 app.MapGet("/spinner-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/spinner-measure.js"), "text/javascript"));
+app.MapGet("/new-template-measure.js", () => Results.File(Path.Combine(root,"scripts/Watermark.Desktop.Reference/new-template-measure.js"),"text/javascript"));
+app.MapGet("/new-template-compare", () => Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版新建模板测量</title></head><body><h2 id='status'>正在测量新建模板</h2><script>const cases=['follow-400','fixed-400','fixed-no-primary-400','fixed-portrait-400','picked-follow-400','picked-fixed-400','error-fixed-400','busy-fixed-400','blank-follow-400','touch-follow-390','touch-fixed-390','touch-picked-fixed-390','touch-error-fixed-310','touch-busy-fixed-390'];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版新建模板测量';return;}const name=cases[i++];frame=document.createElement('iframe');frame.width=name.startsWith('touch')?700:1280;frame.height=1000;frame.style.border=0;frame.src='/?new-template-reference&case='+name+'&w='+name.split('-').at(-1);document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>","text/html"));
 app.MapGet("/editor-select-measure.js", () => Results.File(Path.Combine(root,"scripts/Watermark.Desktop.Reference/editor-select-measure.js"),"text/javascript"));
 app.MapGet("/editor-select-compare", () => Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版编辑器选择器测量</title></head><body><h2 id='status'>正在测量编辑器选择器</h2><script>const cases=['mac-font-340','mac-missing-340','mac-bind-340','content-980','style-240','style-missing-240','touch-mac-font-390','touch-mac-missing-390','touch-mac-bind-390','touch-content-390','touch-style-240','touch-style-missing-240'];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版编辑器选择器测量';return;}const name=cases[i++];frame=document.createElement('iframe');frame.width=name.startsWith('touch')?700:1280;frame.height=950;frame.style.border=0;frame.src='/?editor-select-reference&case='+name+'&w='+name.split('-').at(-1);document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>","text/html"));
 app.MapGet("/select-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/select-measure.js"), "text/javascript"));
@@ -77,6 +81,7 @@ var scope = Regex.Match(originalCss, @"\.main-workspace\[(b-[\w]+)\]").Groups[1]
 if (scope.Length == 0) throw new InvalidOperationException("Original scope not found.");
 app.MapGet("/", async (HttpContext context) =>
 {
+    context.RequestServices.GetRequiredService<ReferenceCropState>().NewTemplateCase=context.Request.Query.ContainsKey("new-template-reference")?context.Request.Query["case"].ToString():null;
     context.RequestServices.GetRequiredService<ReferenceCropState>().Expanded = context.Request.Query.ContainsKey("expanded");
     context.RequestServices.GetRequiredService<ReferenceCropState>().SelectCase = (context.Request.Query.ContainsKey("select-reference") || context.Request.Query.ContainsKey("editor-select-reference")) ? context.Request.Query["case"].ToString() : null;
     context.RequestServices.GetRequiredService<ReferenceCropState>().ColorCase = context.Request.Query.ContainsKey("color-inspector") ? context.Request.Query["case"].ToString() : null;
@@ -88,6 +93,8 @@ app.MapGet("/", async (HttpContext context) =>
             Destination = context.Request.Query.ContainsKey("directory") ? WMExportDestinationKind.SystemPicker : WMExportDestinationKind.PlatformDefault,
             DestinationDirectory = context.Request.Query.ContainsKey("directory") ? "C:/Synthetic/Export" : null };
         var results = context.Request.Query.ContainsKey("results") ? new[] { new WMExportItemResult("one", WMExportItemStatus.Succeeded, null, "one.jpg", "saved", null), new WMExportItemResult("two", WMExportItemStatus.Failed, null, "two.jpg", null, "磁盘已满") } : [];
+        if(context.Request.Query.ContainsKey("new-template-reference"))
+            return (await renderer.RenderComponentAsync<NewTemplateReference>(ParameterView.FromDictionary(new Dictionary<string,object>{[nameof(NewTemplateReference.Width)]=int.TryParse(context.Request.Query["w"],out var nw)?Math.Clamp(nw,100,1000):400}))).ToHtmlString();
         if(context.Request.Query.ContainsKey("editor-select-reference"))
             return (await renderer.RenderComponentAsync<EditorSelectReference>(ParameterView.FromDictionary(new Dictionary<string,object>{[nameof(EditorSelectReference.Name)]=context.Request.Query["case"].ToString(),[nameof(EditorSelectReference.Width)]=int.TryParse(context.Request.Query["w"],out var ew)?Math.Clamp(ew,100,1000):340}))).ToHtmlString();
         if (context.Request.Query.ContainsKey("select-reference"))
@@ -158,7 +165,7 @@ app.MapGet("/", async (HttpContext context) =>
         "<link rel='stylesheet' href='/_content/Watermark.Razor/css/wm-toast.css'><link rel='stylesheet' href='/host/css/windows.css'>" +
         themeStyles + "<style>.m-application,.m-application--wrap{height:100%;min-height:0!important}.reference-rail{background:#fff}.reference-library{background:#f7f8fa}.reference-preview{background:#edf0f4}" +
         (inspectorOnly ? ".main-workspace{display:block!important}.reference-rail,.reference-library,.reference-preview{display:none}" : "") +
-        "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("editor-select-reference") ? "/editor-select-measure.js" : context.Request.Query.ContainsKey("select-reference") ? "/select-measure.js" : context.Request.Query.ContainsKey("spinner-ms") ? "/spinner-measure.js" : context.Request.Query.ContainsKey("color-inspector") ? "/color-inspector-measure.js" : context.Request.Query.ContainsKey("multi-inspector") ? "/multi-inspector-measure.js" : context.Request.Query.ContainsKey("crop-inspector") ? "/crop-inspector-measure.js" : context.Request.Query.ContainsKey("sidebar") ? "/sidebar-measure.js" : context.Request.Query.ContainsKey("chrome") ? "/chrome-measure.js" : context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
+        "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("new-template-reference") ? "/new-template-measure.js" : context.Request.Query.ContainsKey("editor-select-reference") ? "/editor-select-measure.js" : context.Request.Query.ContainsKey("select-reference") ? "/select-measure.js" : context.Request.Query.ContainsKey("spinner-ms") ? "/spinner-measure.js" : context.Request.Query.ContainsKey("color-inspector") ? "/color-inspector-measure.js" : context.Request.Query.ContainsKey("multi-inspector") ? "/multi-inspector-measure.js" : context.Request.Query.ContainsKey("crop-inspector") ? "/crop-inspector-measure.js" : context.Request.Query.ContainsKey("sidebar") ? "/sidebar-measure.js" : context.Request.Query.ContainsKey("chrome") ? "/chrome-measure.js" : context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
 });
 await app.RunAsync("http://127.0.0.1:5127");
 static string ColorInspectorBatch()=>"<!doctype html><html><head><meta charset='utf-8'><title>轻影原版调色参数测量</title></head><body><h2 id='status'>正在测量原版调色参数</h2><script>const cases="+System.Text.Json.JsonSerializer.Serialize(Watermark.Avalonia.Tests.DesktopColorInspectorSamples.Names)+";let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版调色参数测量';return;}const name=cases[i++],parts=name.split('-');frame=document.createElement('iframe');frame.width=1280;frame.height=parts.at(-1);frame.style.border=0;frame.src='/?color-inspector&w='+parts.at(-2)+'&h='+parts.at(-1)+'&id=color-inspector-'+name+'&case='+name+(name.startsWith('scrolled')?'&scroll=bottom':'');document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
@@ -194,11 +201,27 @@ public class UnusedReferenceColorEngine : DispatchProxy
 sealed class NoHaptics : IWMHapticFeedback { public void Perform() { } }
 sealed class NoJs : IJSRuntime
 {
-    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
-    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken token, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+    internal static TValue Empty<TValue>()=>typeof(TValue)==typeof(IJSObjectReference)?(TValue)(object)new NoJsReference():default!;
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(Empty<TValue>());
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken token, object?[]? args) => ValueTask.FromResult(Empty<TValue>());
+}
+sealed class NoJsReference:IJSObjectReference
+{
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier,object?[]? args)=>ValueTask.FromResult(NoJs.Empty<TValue>());
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier,CancellationToken token,object?[]? args)=>ValueTask.FromResult(NoJs.Empty<TValue>());
+    public ValueTask DisposeAsync()=>ValueTask.CompletedTask;
 }
 sealed class LocalNavigation : NavigationManager
 {
     public LocalNavigation() { Initialize("http://127.0.0.1:5127/", "http://127.0.0.1:5127/"); }
     protected override void NavigateToCore(string uri, bool forceLoad) { }
+}
+
+sealed class EmptyReferencePhotoPicker:IWMPhotoPicker
+{
+    public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken cancellationToken=default,WMPhotoPickerPresentation presentation=WMPhotoPickerPresentation.SystemPhotoPicker)=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([]);
+}
+public class UnusedReferenceMarketplace:DispatchProxy
+{
+    protected override object? Invoke(MethodInfo? method,object?[]? args)=>throw new InvalidOperationException("Static reference must not invoke the marketplace or create templates.");
 }

@@ -258,8 +258,8 @@ public sealed class MobileTemplatesPageTests
     {
         await using var f=await Fixture.CreateAsync();var add=Button(f.Page,"新建模板");f.Window.MouseMove(add.TranslatePoint(add.Bounds.Center,f.Window)!.Value);f.Window.UpdateLayout();var addPresenter=add.GetVisualDescendants().OfType<ContentPresenter>().Single(x=>x.Name=="PART_ContentPresenter");Assert.Equal(global::Avalonia.Media.Color.Parse("#155FCF"),Assert.IsAssignableFrom<ISolidColorBrush>(addPresenter.Background).Color);
         var creating=f.Page.CreateTemplateAsync();f.Window.UpdateLayout();var button=Button(f.Shell.Dialogs,"创建并编辑");Assert.False(button.IsEnabled);
-        var presenter=button.GetVisualDescendants().OfType<ContentPresenter>().Single(x=>x.Name=="PART_ContentPresenter");Assert.Equal(global::Avalonia.Media.Color.Parse("#155FCF"),Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
-        Assert.Equal(HorizontalAlignment.Center,presenter.HorizontalContentAlignment);Assert.Equal(VerticalAlignment.Center,presenter.VerticalContentAlignment);Assert.True(button.Bounds.Width>0);Assert.True(button.Opacity>0);
+        var presenter=button.GetVisualDescendants().OfType<ContentPresenter>().Single(x=>x.Name=="PART_ContentPresenter");Assert.Equal(global::Avalonia.Media.Color.Parse("#4318FF"),Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
+        var label=Assert.IsAssignableFrom<TextBlock>(button.Content);Assert.Equal(TextAlignment.Center,label.TextAlignment);Assert.Equal(HorizontalAlignment.Stretch,presenter.HorizontalContentAlignment);Assert.Equal(VerticalAlignment.Center,presenter.VerticalContentAlignment);Assert.True(button.Bounds.Width>0);Assert.Equal(.38,button.Opacity);
         Assert.True(f.Shell.Dialogs.TryHandleBack());await creating;
     }
     [AvaloniaFact]

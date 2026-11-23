@@ -6,19 +6,23 @@ namespace Watermark.Avalonia.Controls;
 
 public readonly record struct DesktopSpinnerFrame(double RotationDegrees, double DashLength, double DashOffset);
 
-/// <summary>The original 24px Masa progress circle, advanced by the preview's frame clock.</summary>
+/// <summary>The original Masa progress circle. Its owner advances the UI clock.</summary>
 public sealed class DesktopLoadingSpinner : Control
 {
     public static readonly StyledProperty<TimeSpan> ElapsedProperty =
         AvaloniaProperty.Register<DesktopLoadingSpinner, TimeSpan>(nameof(Elapsed));
-    private static readonly IBrush Stroke = new SolidColorBrush(Color.Parse("#4318FF"));
-    private const double ViewBoxSize = 43.63636363636364, StrokeWidth = 3.6363636363636367;
-    private readonly EllipseGeometry circle = new(new Rect(ViewBoxSize - 20, ViewBoxSize - 20, 40, 40));
+    private readonly IBrush stroke;
+    private readonly double viewBoxSize,strokeWidth,size;
+    private readonly EllipseGeometry circle;
 
     static DesktopLoadingSpinner() => AffectsRender<DesktopLoadingSpinner>(ElapsedProperty);
-    public DesktopLoadingSpinner()
+    public DesktopLoadingSpinner():this(24,2) { }
+    public DesktopLoadingSpinner(double size,double width,IBrush? stroke=null)
     {
-        Width = Height = 24; IsHitTestVisible = false; UseLayoutRounding = false;
+        if(!double.IsFinite(size)||size<=0||!double.IsFinite(width)||width<=0||width>=size)throw new ArgumentOutOfRangeException(nameof(width));
+        this.size=size;viewBoxSize=40/(1-width/size);strokeWidth=viewBoxSize*width/size;this.stroke=stroke??new SolidColorBrush(Color.Parse("#4318FF"));
+        circle=new(new Rect(viewBoxSize-20,viewBoxSize-20,40,40));
+        Width = Height = size; IsHitTestVisible = false; UseLayoutRounding = false;
     }
     public TimeSpan Elapsed { get => GetValue(ElapsedProperty); set => SetValue(ElapsedProperty, value); }
     public DesktopSpinnerFrame Frame
@@ -43,10 +47,10 @@ public sealed class DesktopLoadingSpinner : Control
     public override void Render(DrawingContext context)
     {
         var frame = Frame;
-        var pen = new Pen { Brush = Stroke, Thickness = StrokeWidth, LineCap = PenLineCap.Round,
-            DashStyle = new DashStyle([frame.DashLength / StrokeWidth, 200 / StrokeWidth], frame.DashOffset / StrokeWidth) };
-        var transform = Matrix.CreateTranslation(-ViewBoxSize, -ViewBoxSize) * Matrix.CreateRotation(frame.RotationDegrees * Math.PI / 180)
-            * Matrix.CreateTranslation(ViewBoxSize / 2, ViewBoxSize / 2) * Matrix.CreateScale(24 / ViewBoxSize, 24 / ViewBoxSize);
+        var pen = new Pen { Brush = stroke, Thickness = strokeWidth, LineCap = PenLineCap.Round,
+            DashStyle = new DashStyle([frame.DashLength / strokeWidth, 200 / strokeWidth], frame.DashOffset / strokeWidth) };
+        var transform = Matrix.CreateTranslation(-viewBoxSize, -viewBoxSize) * Matrix.CreateRotation(frame.RotationDegrees * Math.PI / 180)
+            * Matrix.CreateTranslation(viewBoxSize / 2, viewBoxSize / 2) * Matrix.CreateScale(size / viewBoxSize, size / viewBoxSize);
         using (context.PushTransform(transform)) context.DrawGeometry(null, pen, circle);
     }
 }

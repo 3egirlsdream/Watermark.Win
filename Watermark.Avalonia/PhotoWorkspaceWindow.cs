@@ -68,7 +68,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private PhotoMetadataWindow? metadataWindow;
     private (string? Session, long Generation, string? Media, bool Restore)? heldComparison;
     private readonly NativeToast toast = new();
-    private readonly ComboBox scope = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly NativeSelect scope = new() { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly Button undo;
     private readonly Button redo;
     private readonly Button cancel;
@@ -623,7 +623,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task CreateTemplateAsync()
     {
-        var id = await new NewTemplateWindow(templateLibrary).ShowDialog<string?>(this);
+        await using var dialog = new NewTemplateWindow(templateLibrary);
+        var id = await dialog.ShowDialog<string?>(this);
         if (id is null) return;
         await templateLibrary.Library.RefreshChangedAsync(); await EditTemplateAsync(id);
     }

@@ -1,5 +1,7 @@
 # 原版桌面视觉参照
 
+新建模板使用 `http://127.0.0.1:5127/new-template-compare`，直接渲染原 `WMNewPosterTemplateDialog` 与 Masa 组件，覆盖桌面/触摸、310/390/400px、跟随主图、固定比例、关闭主图、已选图片、空名称、失败和创建中共 14 个状态。执行 `python scripts/capture-new-template-baseline.py` 保存原 DOM 几何、文字、计算样式及五个源码哈希。根卡片和按钮的部分 scoped CSS 实际未穿透组件边界，基准保留浏览器中生效的 4px 圆角、36px 按钮和紫色主题，不把预期 CSS 当作测量。静态 SSR 激活器只设置原组件私有状态；Masa 文本框依赖脚本的输入值/字形、legend 缺口、聚焦和动态校验不在此基准的证明范围，原生输入绑定另行检查。参照 JS 空模块仅供原组件静态释放使用，不修改产品组件或调用照片处理、市场服务。
+
 编辑器选择器使用 `http://127.0.0.1:5127/editor-select-compare`，直接渲染原 `MacSelectionInspector`、`ExifConfig` 和 `CompactFontStyleEditor` 的 12 组桌面/触摸状态，包含字体缺失、自定义日期/分隔符、旧来源、字体回退与窄字体栏。执行 `python scripts/capture-editor-select-baseline.py` 保存实际选项、文字、颜色、字体和几何；原生测试在采用这些控件的宿主中匹配原版调用宽度，检查选择器内部留白/行高/溢出，不据此宣称外层编辑器布局一致。参照进程使用独立的空字体目录 `artifacts/reference-select-fonts`，避免读取用户字体或生成其预览；样式组件所需字体文件名为纯字符串样本。
 
 下拉框使用 `http://127.0.0.1:5127/select-compare`，直接渲染原 `WmSelect<int?>`，采集 13 个浅色/深色、140/240/340px、选中、禁用/只读、空列表、12 项滚动、触摸尺寸和焦点状态。执行 `python scripts/capture-desktop-select-baseline.py` 保存原 DOM 的尺寸、计算样式及源码哈希；原生测量不参与基准生成。`content-240` 显式继承 `content-box`，复现实际多帧 inspector 的继承关系（按钮比声明宽度多 18px、高度多 2px，选项溢出形成横向滚动条）；普通页面继承 `border-box`。单状态如 `/?select-reference&case=content-240&w=240`。初始展开通过参照专用激活器设置原组件字段，焦点通过浏览器 focus 设置；该静态 SSR 工具不用于证明 Blazor 点击/键盘交互或全页面像素一致。

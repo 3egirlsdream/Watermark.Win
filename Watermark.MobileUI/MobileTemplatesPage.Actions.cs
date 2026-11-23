@@ -16,7 +16,7 @@ public sealed partial class MobileTemplatesPage
     private Border? ownedFormFrame;
     private Border PresentForm(Control form,bool creation)
     {
-        ownedFormFrame=new(){Child=form,Background=Brushes.White,BorderBrush=MobileVisuals.Divider,BorderThickness=new(1),CornerRadius=new(creation?10:16),HorizontalAlignment=creation?HorizontalAlignment.Center:HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Top,MaxWidth=creation?400:double.PositiveInfinity};
+        ownedFormFrame=new(){Child=form,Background=creation?Brushes.Transparent:Brushes.White,BorderBrush=creation?Brushes.Transparent:MobileVisuals.Divider,BorderThickness=new(creation?0:1),CornerRadius=new(creation?4:16),HorizontalAlignment=creation?HorizontalAlignment.Center:HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Top,MaxWidth=creation?400:double.PositiveInfinity};
         ResizeOwnedForm();return ownedFormFrame;
     }
     private void ResizeOwnedForm()
