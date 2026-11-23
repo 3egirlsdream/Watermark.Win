@@ -24,6 +24,8 @@ var reports = Path.Combine(root, "artifacts/test-results");
 Directory.CreateDirectory(reports);
 app.MapGet("/measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/measure.js"), "text/javascript"));
 app.MapGet("/preview-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/preview-measure.js"), "text/javascript"));
+app.MapGet("/chrome-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/chrome-measure.js"), "text/javascript"));
+app.MapGet("/chrome-compare", () => Results.Content(ChromeBatch(), "text/html"));
 app.MapGet("/preview-image.svg", () => Results.Content("<svg xmlns='http://www.w3.org/2000/svg' width='240' height='160'><rect width='240' height='160' fill='coral'/></svg>", "image/svg+xml"));
 app.MapGet("/preview-compare", () => Results.Content(PreviewBatch(), "text/html"));
 app.MapGet("/export-compare", () => Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版导出状态测量</title></head><body><h2 id='status'>正在测量原版导出状态</h2>" +
@@ -62,6 +64,16 @@ app.MapGet("/", async (HttpContext context) =>
             Destination = context.Request.Query.ContainsKey("directory") ? WMExportDestinationKind.SystemPicker : WMExportDestinationKind.PlatformDefault,
             DestinationDirectory = context.Request.Query.ContainsKey("directory") ? "C:/Synthetic/Export" : null };
         var results = context.Request.Query.ContainsKey("results") ? new[] { new WMExportItemResult("one", WMExportItemStatus.Succeeded, null, "one.jpg", "saved", null), new WMExportItemResult("two", WMExportItemStatus.Failed, null, "two.jpg", null, "磁盘已满") } : [];
+        if (context.Request.Query.ContainsKey("chrome"))
+        {
+            var chrome = await renderer.RenderComponentAsync<ChromeReference>(ParameterView.FromDictionary(new Dictionary<string, object> {
+                [nameof(ChromeReference.Rail)] = context.Request.Query.ContainsKey("rail"),
+                [nameof(ChromeReference.Viewport)] = int.TryParse(context.Request.Query["viewport"], out var viewport) ? viewport : 1360,
+                [nameof(ChromeReference.Width)] = int.TryParse(context.Request.Query["w"], out var chromeWidth) ? Math.Clamp(chromeWidth,100,4096) : 660,
+                [nameof(ChromeReference.Height)] = int.TryParse(context.Request.Query["h"], out var chromeHeight) ? Math.Clamp(chromeHeight,96,220) : 126,
+                [nameof(ChromeReference.Empty)] = context.Request.Query.ContainsKey("empty"), [nameof(ChromeReference.Missing)] = context.Request.Query.ContainsKey("missing"), [nameof(ChromeReference.Stars)] = context.Request.Query.ContainsKey("stars") }));
+            return chrome.ToHtmlString();
+        }
         if (context.Request.Query.ContainsKey("preview"))
         {
             var preview = await renderer.RenderComponentAsync<PreviewReference>(ParameterView.FromDictionary(new Dictionary<string, object> {
@@ -83,7 +95,7 @@ app.MapGet("/", async (HttpContext context) =>
         "<link rel='stylesheet' href='/_content/Watermark.Razor/css/wm-toast.css'><link rel='stylesheet' href='/host/css/windows.css'>" +
         "<style>.m-application,.m-application--wrap{height:100%;min-height:0!important}.reference-rail{background:#fff}.reference-library{background:#f7f8fa}.reference-preview{background:#edf0f4}" +
         (inspectorOnly ? ".main-workspace{display:block!important}.reference-rail,.reference-library,.reference-preview{display:none}" : "") +
-        "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
+        "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("chrome") ? "/chrome-measure.js" : context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
 });
 await app.RunAsync("http://127.0.0.1:5127");
 static string FindRepository()
@@ -97,6 +109,11 @@ static string PreviewBatch()
 {
     var cases = new object[][] { ["empty-274-390",274,390,"&empty"], ["empty-421-390",421,390,"&empty"], ["empty-580-673",580,673,"&empty"], ["empty-660-650",660,650,"&empty"], ["empty-1024-700",1024,700,"&empty"], ["image-274-390",274,390,""], ["image-580-673",580,673,""], ["image-660-650",660,650,""], ["busy-660-650",660,650,"&busy"], ["original-660-650",660,650,"&original"], ["color-660-650",660,650,"&color"] };
     return "<!doctype html><html><head><meta charset='utf-8'><title>轻影原版预览状态测量</title></head><body><h2 id='status'>正在测量原版预览状态</h2><script>const cases=" + System.Text.Json.JsonSerializer.Serialize(cases) + ";let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版预览状态测量';return;}const [id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=1280;frame.height=900;frame.style.border=0;frame.src='/?preview&w='+w+'&h='+h+'&id=preview-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
+}
+static string ChromeBatch()
+{
+    var cases = new object[][] { ["rail-900",900,430,"&rail&viewport=900"], ["rail-1120",1120,430,"&rail&viewport=1120"], ["rail-1121",1121,430,"&rail&viewport=1121"], ["rail-1360",1360,430,"&rail&viewport=1360"], ["media-empty-274-126",1360,430,"&w=274&h=126&empty"], ["media-empty-660-126",1360,430,"&w=660&h=126&empty"], ["media-image-274-126",1360,430,"&w=274&h=126"], ["media-image-421-220",1360,430,"&w=421&h=220"], ["media-image-660-126",1360,430,"&w=660&h=126"], ["media-stars-274-220",1360,430,"&w=274&h=220&stars"], ["media-missing-421-96",1360,430,"&w=421&h=96&missing"] };
+    return "<!doctype html><html><head><meta charset='utf-8'><title>轻影原版模式及素材栏测量</title></head><body><h2 id='status'>正在测量原版模式及素材栏</h2><script>const cases=" + System.Text.Json.JsonSerializer.Serialize(cases) + ";let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版模式及素材栏测量';return;}const [id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=w;frame.height=h;frame.style.border=0;frame.src='/?chrome&id=chrome-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
 }
 public class UnusedReferenceColorEngine : DispatchProxy
 {

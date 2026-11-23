@@ -148,6 +148,35 @@ public sealed class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_MediaSelectionAndStackBadgesReuseCachedThumbnails()
+    {
+        await using var fixture = await Fixture.Open(); var window = fixture.Window; var host = fixture.Host;
+        var ids = host.Controller.State.Media.Select(item => item.Id).ToArray();
+        await host.Controller.SelectMediaAsync(ids[1]); await host.Controller.SelectMediaAsync(ids[0]);
+        await Until(() => host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        var strip = Field<DesktopMediaStrip>(window, "mediaPane");
+        await Until(() => strip.GetVisualDescendants().OfType<CheckBox>().Count() == 2); window.UpdateLayout();
+        var thumbnails = Field<Dictionary<string, (string Url, Bitmap Bitmap)>>(window, "thumbnails");
+        var cached = thumbnails.ToDictionary(pair => pair.Key, pair => pair.Value.Bitmap); var before = host.Metrics.Snapshot();
+        var check = strip.GetVisualDescendants().OfType<CheckBox>().ElementAt(1); var point = Center(check, window);
+        window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+        await Until(() => !host.Controller.State.Media[1].IsSelected); Assert.Equal(ids[0], host.Controller.State.CurrentMediaId);
+        window.UpdateLayout();
+        var image = strip.GetVisualDescendants().OfType<Button>().Where(button => button is not CheckBox).ElementAt(1); point = Center(image, window);
+        window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); await Until(() => host.Controller.State.CurrentMediaId == ids[1]);
+        var roles = new Dictionary<string, WMFrameRole?> { [ids[0]] = WMFrameRole.Light, [ids[1]] = WMFrameRole.Dark };
+        int Badges() => strip.GetVisualDescendants().OfType<Border>().Count(control => AutomationProperties.GetAutomationId(control) == "desktop-media-star" && control.IsVisible);
+        await host.Controller.UpdateMultiFrameDraftAsync(host.Controller.State.MultiFrameTool.Draft with { Roles = roles }); await Until(() => Badges() == 2);
+        roles[ids[1]] = null; await host.Controller.UpdateMultiFrameDraftAsync(host.Controller.State.MultiFrameTool.Draft with { Roles = roles }); await Until(() => Badges() == 1);
+        await host.Controller.CommitMultiFrameDraftAsync();
+        foreach(var pair in cached) Assert.Same(pair.Value, thumbnails[pair.Key].Bitmap);
+        foreach(var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Scale, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(before.Calls.GetValueOrDefault(stage), host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+        var rail = Field<DesktopFeatureRail>(window, "featureRail");
+        window.Width = 1120; window.UpdateLayout(); await Until(() => rail.ModeButtons.Values.All(button => button.Width == 40)); window.UpdateLayout(); Assert.All(rail.ModeButtons.Values, button => Assert.Equal(40, button.Bounds.Width));
+        window.Width = 1121; window.UpdateLayout(); await Until(() => rail.ModeButtons.Values.All(button => button.Width == 42)); window.UpdateLayout(); Assert.All(rail.ModeButtons.Values, button => Assert.Equal(42, button.Bounds.Width));
+    }
+
+    [AvaloniaFact]
     public void ExifViewer_CopiesItsSnapshotPreservesValuesAndOffersAUsefulEmptyState()
     {
         var values = new Dictionary<string, string> { ["Z"] = "line 1\nline 2", ["A"] = "相机 · 50mm" };

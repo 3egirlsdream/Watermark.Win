@@ -41,14 +41,15 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly StackPanel modeSidebar = new() { Spacing = 10, Margin = new Thickness(12, 16) };
     private readonly ScrollViewer modeSidebarScroll;
     private string? modeSidebarSignature;
-    private readonly Dictionary<WMWorkspaceMode, Button> modeButtons = new();
+    private readonly DesktopFeatureRail featureRail = new();
+    private IReadOnlyDictionary<WMWorkspaceMode, Button> modeButtons => featureRail.ModeButtons;
     private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
     private readonly HashSet<MainWindow> designers = [];
     private readonly Grid workspacePage;
     private readonly Grid applicationContent;
     private readonly Grid libraryPage;
     private readonly Grid previewColumn;
-    private readonly Grid mediaPane;
+    private readonly DesktopMediaStrip mediaPane = new();
     private double mediaStripHeight = 126;
     private readonly Grid workspaceInspector;
     private readonly WorkspaceRecoveryControls recoveryControls = new();
@@ -63,13 +64,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly HashSet<string> restoringTemplates = new(StringComparer.Ordinal);
     private bool showingLibrary;
     private int libraryRefreshQueued;
-    private readonly WrapPanel mediaList = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
     private readonly Image preview = new() { Stretch = Stretch.Uniform };
     private readonly TextBlock caption;
     private readonly DesktopPreviewControls previewPane;
     private PhotoMetadataWindow? metadataWindow;
     private (string? Session, long Generation, string? Media, bool Restore)? heldComparison;
-    private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
     private readonly NativeToast toast = new();
     private readonly ComboBox scope = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button undo;
@@ -209,23 +208,14 @@ public sealed partial class PhotoWorkspaceWindow : Window
         blockedWhileCropping.AddRange(actions.Children.Where(control => control != cancel)); blockedWhileCropping.Add(leading);
         workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,300,*,340") };
         AutomationProperties.SetAutomationId(workspacePage, "desktop-workspace");
-        var rail = new StackPanel { Spacing = 6, Margin = new Thickness(7, 9) };
-        foreach (var item in new[] { (WMWorkspaceMode.Crop, "crop", "裁切"), (WMWorkspaceMode.Template, "swatches", "预设"), (WMWorkspaceMode.ColorGrade, "sliders-horizontal", "调色"), (WMWorkspaceMode.MultiFrame, "moon-stars", "多帧") })
-        {
-            var body = new StackPanel { Spacing = 1, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            body.Children.Add(new PhosphorIcon(item.Item2) { Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Center });
-            body.Children.Add(new TextBlock { Text = item.Item3, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center });
-            var button = new Button { Content = body, Width = 42, Height = 42, Padding = new Thickness(0), Classes = { "color-action" } };
-            AutomationProperties.SetName(button, "工作模式 " + item.Item3);
-            button.Click += async (_, _) => await RunAsync(() => ChangeModeAsync(item.Item1)); rail.Children.Add(button); modeButtons[item.Item1] = button;
-        }
-        workspacePage.Children.Add(new Border { Child = rail, Background = Brush("#EEF1F5"), BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(0, 0, 1, 0) });
+        featureRail.ModeRequested += async mode => await RunAsync(() => ChangeModeAsync(mode));
+        workspacePage.Children.Add(featureRail);
         var sidebar = new Grid { Background = Brush("#F7F8FA") }; sidebar.Children.Add(templateSidebar);
         modeSidebarScroll = new ScrollViewer { Content = modeSidebar, IsVisible = false }; sidebar.Children.Add(modeSidebarScroll);
         workspacePage.Children.Add(At(sidebar, 1));
-        mediaScroll = new ScrollViewer { Content = mediaList, Background = Brush("#F7F8FA"), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        mediaPane = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush("#F7F8FA") };
-        mediaPane.Children.Add(status); Grid.SetRow(mediaScroll, 1); mediaPane.Children.Add(mediaScroll);
+        mediaScroll = mediaPane.Scroller;
+        mediaPane.Selected += async id => await RunAsync(() => host.Controller.SelectMediaAsync(id));
+        mediaPane.Toggled += async id => await RunAsync(() => host.Controller.ToggleMediaSelectionAsync(id));
         var stage = new Grid { Background = Brush("#EDF0F4"), ClipToBounds = true };
         previewPane = new DesktopPreviewControls(preview, gpuPreview, appliedCanvas); emptyPreview = previewPane.EmptyImportButton; caption = previewPane.EmptyCaption;
         previewPane.ImportRequested += async () => await RunAsync(ImportAsync);
@@ -335,7 +325,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
         cropCanvas.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
         cropControls.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
         cropControls.ViewResetRequested += () => cropCanvas.FitView();
-        status.Margin = new Thickness(10, 7); status.FontSize = 11;
         var overlay = new Grid(); overlay.Children.Add(root);
         overlay.Children.Add(toast); Content = overlay;
         host.Controller.Changed += OnStateChanged;
@@ -343,7 +332,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         workspacePage.PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty && !workspacePage.IsVisible) previewPane.EndComparison(); };
         KeyDown += HandleWorkspaceShortcut;
         templateLibrary.Library.Changed += OnLibraryChanged;
-        SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 260 : 300); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 310 : 340); };
+        SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 260 : 300); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 310 : 340); featureRail.SetViewportWidth(Bounds.Width); };
         Opened += async (_, _) => await RunAsync(async () => { if (workingRoot is null) await application.Settings.LoadAsync(); await host.CreateAsync(); initialized = true; Refresh(); await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); if (workingRoot is null) _ = RefreshStoredAccountAsync(); });
         Closing += async (_, e) =>
         {
@@ -712,12 +701,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private void RefreshModeSidebar(WMWorkspaceState state)
     {
         var mode = state.TransientEditMode == WMWorkspaceMode.Crop ? WMWorkspaceMode.Crop : state.Mode;
-        foreach (var (kind, button) in modeButtons)
-        {
-            button.Background = mode == kind ? Brushes.White : Brushes.Transparent; button.Foreground = Brush(mode == kind ? "#155FCF" : "#5D6674");
-            button.BorderBrush = Brush(mode == kind ? "#B5CBEA" : "#00000000"); button.BorderThickness = new Thickness(mode == kind ? 1 : 0);
-            button.IsEnabled = !appliedSession.IsCommitting && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy && (kind != WMWorkspaceMode.ColorGrade || host.ColorEngine.Capability.IsAvailable);
-        }
+        featureRail.Present(mode, host.ColorEngine.Capability.IsAvailable, !appliedSession.IsCommitting && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy);
         modeTitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "调色工作台", WMWorkspaceMode.MultiFrame => "多帧合成", WMWorkspaceMode.Crop => "裁切与几何", WMWorkspaceMode.Collage => "拼接图片", _ => "模板预设" };
         modeSubtitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "参考风格与精细调色", WMWorkspaceMode.MultiFrame => "星轨 · 降噪 · 静态星空", WMWorkspaceMode.Crop => "裁切 · 旋转 · 拉直", WMWorkspaceMode.Collage => "照片排序与横纵拼接", _ => "统一海报模板" };
         templateSidebar.IsVisible = mode == WMWorkspaceMode.Template; modeSidebarScroll.IsVisible = !templateSidebar.IsVisible;
@@ -825,7 +809,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
             undo.IsEnabled = redo.IsEnabled = false; compare.IsEnabled = false; mediaScroll.IsEnabled = false;
         }
         cancel.IsEnabled |= state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy;
-        status.Text = state.CanCancel ? state.Message + $"  {state.Progress:0}%" : $"{state.Media.Count} 张图片 · 已选 {state.Media.Count(media => media.IsSelected)} 张";
         caption.IsVisible = !cropping && state.PreviewUrl is null;
         emptyPreview.IsVisible = caption.IsVisible;
         var replacedPreview = !string.Equals(displayedUrl, state.PreviewUrl, StringComparison.Ordinal);
@@ -854,31 +837,13 @@ public sealed partial class PhotoWorkspaceWindow : Window
             state.Activity is WMWorkspaceActivity.Previewing or WMWorkspaceActivity.Exporting || state.MultiFrameTool.IsBusy,
             state.IsComparingOriginal, previewPane.IsVisible && !appliedSession.IsCommitting && !editingApplied && state.CurrentMediaId is not null);
         var signature = state.SessionId + string.Join('|', state.Media.Select(media =>
-            $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}")) + state.CurrentMediaId;
+            $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}:{state.MultiFrameTool.Draft.Roles.GetValueOrDefault(media.Id)}")) + state.CurrentMediaId;
         if (signature == mediaSignature) { collageControls.Present(state, MediaThumbnail); return; }
-        mediaSignature = signature; mediaList.Children.Clear();
-        if (state.Media.Count == 0) mediaList.Children.Add(new Border { Child = new TextBlock { Text = "导入图片后，素材会显示在这里", FontSize = 11, Foreground = Brushes.SlateGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16) }, Height = 54, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Margin = new Thickness(4) });
+        mediaSignature = signature;
         var activeIds = state.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var removed in thumbnails.Keys.Where(id => !activeIds.Contains(id)).ToArray())
         { thumbnails[removed].Bitmap.Dispose(); thumbnails.Remove(removed); }
-        foreach (var media in state.Media)
-        {
-            var row = new Grid { Width = 108, Height = 76, Margin = new Thickness(4), ClipToBounds = true };
-            var selected = new CheckBox { IsChecked = media.IsSelected, VerticalAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(selected, "选择 " + media.DisplayName);
-            selected.IsCheckedChanged += async (_, _) => await RunAsync(() => host.Controller.ToggleMediaSelectionAsync(media.Id));
-            var content = new StackPanel { Spacing = 5 };
-            if (MediaThumbnail(media) is { } thumbnail)
-                content.Children.Add(new Image { Source = thumbnail, Height = 76, Width = 108, Stretch = Stretch.UniformToFill });
-
-            var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0), BorderThickness = new Thickness(1), BorderBrush = state.CurrentMediaId == media.Id ? Brush("#2F81FF") : Brush("#DFE4EA"), Background = Brushes.White };
-            AutomationProperties.SetName(button, media.DisplayName);
-            ToolTip.SetTip(button, media.DisplayName);
-            button.Click += async (_, _) => await RunAsync(() => host.Controller.SelectMediaAsync(media.Id));
-            selected.HorizontalAlignment = HorizontalAlignment.Left; selected.VerticalAlignment = VerticalAlignment.Top; selected.Margin = new Thickness(5); selected.MinWidth = 0;
-            row.Children.Add(button); row.Children.Add(selected); mediaList.Children.Add(row);
-        }
+        mediaPane.Present(state.Media, state.CurrentMediaId, state.Media.Where(item => state.MultiFrameTool.Draft.Roles.GetValueOrDefault(item.Id) is not null).Select(item => item.Id).ToHashSet(StringComparer.Ordinal), MediaThumbnail);
         collageControls.Present(state, MediaThumbnail);
     }
 

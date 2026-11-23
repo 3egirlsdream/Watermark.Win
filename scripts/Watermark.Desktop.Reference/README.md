@@ -1,5 +1,7 @@
 # 原版桌面视觉参照
 
+模式及素材栏对照入口为 `http://127.0.0.1:5127/chrome-compare`，依次在四个真实浏览器宽度及七种素材状态中渲染原 `WMDesktopFeatureRail`、`WMDesktopMediaStrip`。测量完成后运行 `python scripts/capture-desktop-chrome-baseline.py`，基准只读取原版 DOM 报告。单独查看用 `/?chrome&rail&viewport=900` 或 `/?chrome&w=274&h=220&stars`；其他素材状态可加 `&empty`、`&missing`。模式栏测量以 iframe 的真实宽度触发 CSS 断点，`viewport` 仅设置对应容器宽度；在独立窗口查看时也应使用对应视口。
+
 在 Windows 浏览器中渲染原版 `WMDesktopModeInspector`、`WMExportPanel`、Masa 按钮和公共数值组件，保留编译后的 CSS 隔离属性，按 WPF 宿主 `index.html` 的顺序加载原始样式。不会复制或修改组件 CSS。工作区外围使用最小四栏容器，挂载 `MainViewOSX` 的真实 CSS 隔离属性；它用于测量栏宽，不代表整个工作台的功能或视觉验收。
 
 从仓库根目录运行：
