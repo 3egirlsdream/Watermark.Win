@@ -36,7 +36,7 @@ public sealed partial class TemplateInspector
             ColorField("阴影颜色", image.ShadowColor, value => image.ShadowColor = value);
         }
         Toggle("背景模糊", image.EnableGaussianBlur, value => image.EnableGaussianBlur = value, kind | WMTemplateChangeKind.Backdrop);
-        if (image.EnableGaussianBlur) Number("模糊强度", image.GaussianDeep, 0, 100, 1, value => image.GaussianDeep = (int)value, kind | WMTemplateChangeKind.Backdrop);
+        if (image.EnableGaussianBlur) Number("模糊强度", image.GaussianDeep, 0, 60, 1, value => image.GaussianDeep = (int)value, kind | WMTemplateChangeKind.Backdrop);
     }
 
     private void BuildLogo(WMLogo logo)
@@ -61,8 +61,8 @@ public sealed partial class TemplateInspector
             line.Orientation = value;
             line.LengthPercent = length;
         });
-        Number("长度 %", line.LengthPercent, .1, 100, .1, value => line.LengthPercent = value);
-        Number("粗细", line.Thickness, 1, 100, 1, value => line.Thickness = (int)value);
+        Number("长度 %", line.LengthPercent, 1, 100, 1, value => line.LengthPercent = value);
+        Number("粗细", line.Thickness, 1, 20, 1, value => line.Thickness = (int)value);
         ColorField("颜色", line.Color, value => line.Color = value);
     }
 

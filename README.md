@@ -10,8 +10,10 @@
 
 原生入口：`dotnet run --project Watermark.Avalonia/Watermark.Avalonia.csproj`。
 
-最新全量 Release 门禁 **2095 项、零跳过**，原模板断言保留，.NET 8/10 用例一致。Android 首屏状态栏与完整安全区已修复，在实际 16KB 模拟器通过三按钮/手势导航与横竖屏四种组合；按钮与系统导航区不重叠，文字/图标居中误差最多 1 个物理像素。最终 APK 的 26 个原生库检查及 iOS 三个 RID 托管编译通过，iOS 完整链接和运行仍待验收。安全区检查与限制见 [Android 迁移说明](docs/avalonia-android.md)。
+最新全量 Release 门禁 **2102 项、零跳过**，原模板断言保留，.NET 8/10 用例一致。Android 首屏状态栏与完整安全区已修复，在实际 16KB 模拟器通过三按钮/手势导航与横竖屏四种组合；按钮与系统导航区不重叠，文字/图标居中误差最多 1 个物理像素。最终 APK 的 26 个原生库检查及 iOS 三个 RID 托管编译通过，iOS 完整链接和运行仍待验收。安全区检查与限制见 [Android 迁移说明](docs/avalonia-android.md)。
 独立解决方案：`Watermark.Avalonia.slnx`，不需要加载旧 MAUI 工作负载。
+
+模板属性核对补齐原 `DesignConfiguration` 的“边框等宽”入口：桌面与移动端共用四列上/下/左/右独立勾选项，移动端保持 40px 触摸高度，未启用主图时隐藏。写入原 `BorderSameWidth` 并复用共享裁边、预览和导出，没有新增渲染管道。另按当前 `MacSelectionInspector` 恢复桌面外框圆角 0–200px、留白 0–50%、模糊 0–60px，以及分割线粗细 1–20px、长度 1–100% 的原范围。7 项新增回归覆盖各方向的序列化/撤销/重做、过期输入保护、320px 移动布局、150→200px 圆角编辑，以及实际 136×96 成片；每次勾选只调用一次解码/重放/编码，应用复用预览、重复 PNG16 导出复用结果。完整门禁为 `artifacts/test-results/avalonia-ci/eee9b996434246e4bdf2a706f2c83309/summary.json`；Windows x64 发布和 Android Release/26 项 APK 原生库检查通过，汇总见 `artifacts/test-results/template-coverage-validation.json`。本轮未重新执行设备运行或完整截图对比，按用户要求不安排 Mac 验证。
 
 Windows ARM64 原生库已用 MSVC 19.51.36256 从当前源代码重新构建，补齐 Unicode/长路径修复；27 项 ABI 导出与 x64 一致，仍只导入 Windows 系统库。五个 ARM64 C++ 测试程序编译/链接成功，未在本机执行；x64 默认构建的五项原生测试通过且 DLL 哈希不变。完整 ARM64 Avalonia 发布包中的五个原生文件均为 ARM64，影像 DLL 与清单哈希一致；全量 2095 项、零跳过及 47 项打包检查通过。交叉构建可显式使用 Ninja/toolchain 并隔离缓存，覆盖 DLL 前检查 PE 架构；跨架构只跳过执行，继续编译测试。构建过程与验证边界见 [Windows ARM64 说明](docs/avalonia-windows-arm64.md)，汇总为 `artifacts/test-results/windows-arm64-validation.json`。本次按用户要求不安排 Mac 验证，不将其列为本轮等待项。
 

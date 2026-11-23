@@ -48,6 +48,12 @@ public sealed partial class TemplateInspector
         {
             Section("画布边距（相对主图短边）");
             Thickness("", canvas.BorderThickness, 0, 50, WMTemplateChangeKind.Canvas);
+            Section("边框等宽");
+            var current = CurrentContext();
+            group.Children.Add(new CanvasBorderWidthField(canvas.BorderSameWidth, (label, change) =>
+            {
+                if (current()) Write(label, () => change(canvas.BorderSameWidth), WMTemplateChangeKind.Canvas);
+            }, MobileStyle));
             Section("主图效果");
             BuildImageEffects(canvas.ImageProperties, WMTemplateChangeKind.Canvas);
         }
@@ -62,9 +68,9 @@ public sealed partial class TemplateInspector
             frame.AspectRatio = ratio;
             WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
         }, WMTemplateChangeKind.Canvas);
-        Number("内边距", frame.BorderPadding, 0, 100, 1, value => frame.BorderPadding = (int)value, WMTemplateChangeKind.Canvas);
+        Number("内边距", frame.BorderPadding, 0, 50, 1, value => frame.BorderPadding = (int)value, WMTemplateChangeKind.Canvas);
         Toggle("圆角", frame.EnableRadius, value => frame.EnableRadius = value, WMTemplateChangeKind.Canvas);
-        if (frame.EnableRadius) Number("圆角大小", frame.CornerRadius, 0, 100, 1, value => frame.CornerRadius = (int)value, WMTemplateChangeKind.Canvas);
+        if (frame.EnableRadius) Number("圆角大小", frame.CornerRadius, 0, 200, 1, value => frame.CornerRadius = (int)value, WMTemplateChangeKind.Canvas);
         Toggle("阴影", frame.EnableShadow, value => frame.EnableShadow = value, WMTemplateChangeKind.Canvas);
         if (frame.EnableShadow)
         {
@@ -72,7 +78,7 @@ public sealed partial class TemplateInspector
             ColorField("阴影颜色", frame.ShadowColor, value => frame.ShadowColor = value);
         }
         Toggle("背景模糊", frame.EnableGaussianBlur, value => frame.EnableGaussianBlur = value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop);
-        if (frame.EnableGaussianBlur) Number("模糊强度", frame.GaussianDeep, 0, 100, 1, value => frame.GaussianDeep = (int)value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop);
+        if (frame.EnableGaussianBlur) Number("模糊强度", frame.GaussianDeep, 0, 60, 1, value => frame.GaussianDeep = (int)value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop);
     }
 
     private void BuildStyle(IWMControl node)

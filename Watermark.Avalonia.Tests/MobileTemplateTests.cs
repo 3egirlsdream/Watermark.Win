@@ -20,6 +20,54 @@ namespace Watermark.Avalonia.Tests;
 public sealed class MobileTemplateTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-mobile-template-" + Guid.NewGuid().ToString("N"));
+    [AvaloniaFact]
+    public async Task EqualBorders_UseOriginalSharedCropAndReuseAppliedPreviewAndExport()
+    {
+        await using var library = await LibraryAsync(); await using var host = await HostAsync();
+        var haptic = new Haptic(); using var category = new MobileTemplateCategory(host, library, new Assets(), haptic);
+        var window = Show(category, 320, 700);
+        try
+        {
+            Assert.True(await category.SelectTemplateAsync(library.Library.Templates[0].ID));
+            category.SelectTool(WMMobileEditorTool.TemplateCanvasInsets);
+            var editor = category.AppliedTemplateSession.Editor!;
+            category.Settings.Mutate("不等边距", c => c.BorderThickness = new WMThickness(30, 10, 40, 20));
+            await category.AppliedTemplateSession.WaitForPreviewAsync(); window.UpdateLayout();
+            var field = Assert.Single(category.GetVisualDescendants().OfType<CanvasBorderWidthField>());
+            Assert.True(field.IsEffectivelyVisible);
+            var inputs = field.GetVisualDescendants().OfType<CheckBox>().ToArray();
+            Assert.Equal(4, inputs.Length); var feedback = haptic.Calls;
+            foreach (var input in inputs)
+            {
+                Assert.True(input.IsEffectivelyVisible); Assert.True(input.Bounds.Height >= 40);
+                var point = input.TranslatePoint(new Point(), field)!.Value;
+                Assert.InRange(point.X, 0, field.Bounds.Width - input.Bounds.Width);
+                var stages = host.Metrics.Snapshot(); var history = editor.HistoryCount;
+                input.IsChecked = true;
+                await category.AppliedTemplateSession.WaitForPreviewAsync();
+                AssertStages(stages, host.Metrics.Snapshot(), 1);
+                Assert.Equal(history + 1, editor.HistoryCount); Assert.False(editor.IsTransactionActive);
+            }
+            Assert.True(editor.Draft.BorderSameWidth.AllTrue); Assert.Equal(feedback + 4, haptic.Calls);
+            var preview = Bytes(host);
+            Assert.True(editor.Undo()); category.Settings.Present(); await category.AppliedTemplateSession.WaitForPreviewAsync();
+            Assert.False(editor.Draft.BorderSameWidth.Right); Assert.False(inputs[3].IsChecked);
+            Assert.True(editor.Redo()); category.Settings.Present(); await category.AppliedTemplateSession.WaitForPreviewAsync();
+            Assert.True(inputs[3].IsChecked); Assert.Equal(preview, Bytes(host)); Assert.Equal(feedback + 4, haptic.Calls);
+            var ready = host.Metrics.Snapshot(); Assert.True(await category.ApplyAsync());
+            AssertStages(ready, host.Metrics.Snapshot(), 0); Assert.Equal(preview, Bytes(host));
+            Assert.True(Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!).BorderSameWidth.AllTrue);
+            var request = new WMExportRequest([host.Controller.State.CurrentMediaId!], WMExportFormat.Png16, null, 100, WMExportDestinationKind.SystemPicker)
+            { DestinationDirectory = Path.Combine(root, "exports") };
+            var result = await host.Controller.ExportAsync(request); Assert.True(result.IsSuccess, host.Controller.State.ErrorMessage);
+            using var bitmap = SKBitmap.Decode(Assert.Single(result.Items).DestinationHandle!);
+            Assert.Equal(136, bitmap.Width); Assert.Equal(96, bitmap.Height); Assert.Equal(SKColors.Red, bitmap.GetPixel(68, 48));
+            var exported = host.Metrics.Snapshot(); Assert.True((await host.Controller.ExportAsync(request)).IsSuccess);
+            AssertStages(exported, host.Metrics.Snapshot(), 0);
+        }
+        finally { window.Close(); category.Dispose(); await category.PendingDisposal; }
+    }
+
     [AvaloniaTheory]
     [InlineData(320, 700, false)]
     [InlineData(932, 430, false)]

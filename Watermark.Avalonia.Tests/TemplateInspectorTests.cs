@@ -18,6 +18,71 @@ namespace Watermark.Avalonia.Tests;
 public sealed class TemplateInspectorTests
 {
     [AvaloniaFact]
+    public void FrameCornerRadius_AcceptsOriginalUpperRangeAndRestoresSavedValue()
+    {
+        var canvas = Canvas(); canvas.FrameProperties.Enabled = canvas.FrameProperties.EnableRadius = true;
+        canvas.FrameProperties.CornerRadius = 150;
+        var editor = WMTemplateEditorState.Create(canvas);
+        using var inspector = new TemplateInspector(); var window = Show(inspector, editor);
+        try
+        {
+            Assert.Equal(150m, Number(inspector, "圆角大小").Number.Value);
+            SetNumber(inspector, "圆角大小", 200);
+            Assert.Equal(200, editor.Draft.FrameProperties.CornerRadius);
+            Assert.Equal(200, Global.ReadConfig(Global.CanvasSerialize(editor.Draft)).FrameProperties.CornerRadius);
+            Assert.True(editor.Undo()); Pump();
+            Assert.Equal(150, editor.Draft.FrameProperties.CornerRadius);
+            Assert.Equal(150m, Number(inspector, "圆角大小").Number.Value);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("上")]
+    [InlineData("下")]
+    [InlineData("左")]
+    [InlineData("右")]
+    public void EqualBorderSide_RoundTripsIndependentlyAndUndoInvalidatesOldInputs(string side)
+    {
+        var canvas = Canvas(); WMPosterAssetSlots.EnsurePrimary(canvas);
+        var editor = WMTemplateEditorState.Create(canvas);
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        try
+        {
+            var field = Assert.Single(inspector.GetVisualDescendants().OfType<CanvasBorderWidthField>());
+            var inputs = field.GetVisualDescendants().OfType<CheckBox>().ToArray();
+            Assert.Equal(new[] { "上", "下", "左", "右" }, inputs.Select(input => input.Content));
+            Assert.All(inputs, input => Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, input.VerticalContentAlignment));
+            var input = Assert.Single(inputs, input => Equals(input.Content, side));
+            var before = editor.HistoryCount;
+            input.IsChecked = true; Pump();
+            Assert.Equal(before + 1, editor.HistoryCount);
+            Assert.False(editor.IsTransactionActive);
+            var restored = Global.ReadConfig(Global.CanvasSerialize(editor.Draft)).BorderSameWidth;
+            Assert.Equal(1, restored.TrueCount);
+            Assert.True(side switch { "上" => restored.Top, "下" => restored.Bottom, "左" => restored.Left, _ => restored.Right });
+            Assert.True(editor.Undo()); Pump();
+            Assert.False(editor.Draft.BorderSameWidth.AnyTrue);
+            input.IsChecked = false; input.IsChecked = true; Pump();
+            Assert.False(editor.Draft.BorderSameWidth.AnyTrue);
+            Assert.True(editor.Redo()); Pump();
+            Assert.Equal(1, editor.Draft.BorderSameWidth.TrueCount);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void EqualBorders_AreAbsentWithoutPrimaryImage()
+    {
+        var editor = WMTemplateEditorState.Create(Canvas());
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        try { Assert.Empty(inspector.GetVisualDescendants().OfType<CanvasBorderWidthField>()); }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void ColorPopup_UsesPhosphorTabsAndDoesNotDirtyTemplateOnOpenClose()
     {
         var editor = WMTemplateEditorState.Create(Canvas());

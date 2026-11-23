@@ -57,6 +57,14 @@ public sealed class MobileCanvasControls : IDisposable
         foreach (var (id, label) in new[] { ("Top", "上"), ("Right", "右"), ("Bottom", "下"), ("Left", "左") })
             Number(insets, label, c => id switch { "Top" => c.BorderThickness.Top, "Right" => c.BorderThickness.Right, "Bottom" => c.BorderThickness.Bottom, _ => c.BorderThickness.Left }, (c, value) => { switch (id) { case "Top": c.BorderThickness.Top = value; break; case "Right": c.BorderThickness.Right = value; break; case "Bottom": c.BorderThickness.Bottom = value; break; default: c.BorderThickness.Left = value; break; } }, 0, 50, 1, "%");
         insets.Spacing = 4; foreach (var field in insets.Children.OfType<MobileNumericField>()) field.MinHeight = 40;
+        var equalBorders = Section("边框等宽");
+        var borderSides = new CanvasBorderWidthField(new WMBorderSameWidth(), (label, change) =>
+        {
+            if (disposed || syncing || !canEdit() || getEditor() is null) return;
+            Mutate(label, c => change(c.BorderSameWidth)); haptic?.Perform();
+        }, touch: true);
+        equalBorders.Children.Add(borderSides); insets.Children.Add(equalBorders); inputs.Add(borderSides);
+        presenters.Add((c, _, _) => { equalBorders.IsVisible = c.HasPrimaryImage; borderSides.Present(c.BorderSameWidth); });
         Toggle(frame, "启用外框", c => c.FrameProperties.Enabled, (c, value) => c.FrameProperties.Enabled = value);
         Toggle(frame, "背景透明", c => c.FrameProperties.BeforeBkTransparent, (c, value) => c.FrameProperties.BeforeBkTransparent = value);
         Ratio(frame, "外层画幅比例", c => c.FrameProperties.AspectRatio?.ToString() ?? "", (c, value) => { var ratio = WMAspectRatio.Parse(value); if (!string.IsNullOrWhiteSpace(value) && ratio is null) throw new ArgumentException("外框比例请使用正数，例如 3:2。"); c.FrameProperties.AspectRatio = ratio; WMPosterTemplateMigration.SynchronizeCompatibilityProperties(c); }, c => c.FrameProperties.Enabled);
