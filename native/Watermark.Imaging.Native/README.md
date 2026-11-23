@@ -172,13 +172,24 @@ Windows file arguments use strict UTF-8 to UTF-16 conversion and extended paths
 before LibRaw and LibTIFF calls; cancelled TIFF publication uses the same wide
 path. The x64 binary has been rebuilt and passed five native tests, including
 Unicode/long-path TIFF readback and cancellation, and real four-camera RAW
-acceptance. The existing ARM64 binary has not yet been rebuilt for this path
-fix because the current machine lacks MSVC ARM64 target tools. ABI readiness
-alone does not establish source revision parity between these artifacts.
+acceptance. The ARM64 binary has now been cross-built from the same current
+sources using MSVC 19.51.36256, including the Unicode/long-path changes. Its 27
+ABI exports match x64, and only KERNEL32/WS2_32 are imported. All five ARM64
+native test executables compiled and linked; they were not executed on this
+x64 host. The ARM64 Avalonia publication also passed native PE architecture
+and imaging-library hash checks. See
+[Windows ARM64 verification](../../docs/avalonia-windows-arm64.md).
 
 Subsequent runs reuse the generated dependency build and stage directories. Use
 `-Clean` after changing toolchains, compiler flags or locked dependency sources;
 use `-SkipTests` for a faster local iteration.
+
+For a configured MSVC cross environment, `-CMakeToolchainFile <file>` selects
+Ninja and isolated `windows-<arch>-cross` build/stage directories. The explicit
+`-SkipTestExecution` flag still builds the test executables; the compatibility
+orchestrator uses it for ARM64 on x64. `-SkipTests` retains its older meaning of
+not building tests. Both paths verify the produced PE machine before replacing
+a packaged DLL. Application builds do not download compilers or dependencies.
 
 The verified outputs are written to:
 

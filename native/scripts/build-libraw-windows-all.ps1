@@ -21,6 +21,9 @@ param(
     [switch]$SkipTests,
 
     [Parameter(DontShow = $true)]
+    [switch]$SkipTestExecution,
+
+    [Parameter(DontShow = $true)]
     [switch]$Clean
 )
 
@@ -191,6 +194,7 @@ if ($ChildBuild) {
             Arch = $Arch
         }
         if ($SkipTests) { $buildParameters.SkipTests = $true }
+        if ($SkipTestExecution) { $buildParameters.SkipTestExecution = $true }
         if ($Clean) { $buildParameters.Clean = $true }
 
         Write-Step "Build Watermark.Imaging.Native.dll for $Arch"
@@ -246,7 +250,7 @@ try {
             "-VsInstallPath", $VsInstallPath,
             "-NoPause"
         )
-        if ($skipArchitectureTests) { $childArguments += "-SkipTests" }
+        if ($skipArchitectureTests) { $childArguments += "-SkipTestExecution" }
         if ($Clean) { $childArguments += "-Clean" }
         & $currentPowerShell @childArguments
         Assert-LastExitCode "$buildArch child build"
