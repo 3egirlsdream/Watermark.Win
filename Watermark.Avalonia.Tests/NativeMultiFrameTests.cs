@@ -31,7 +31,8 @@ public sealed class NativeMultiFrameTests(ITestOutputHelper output) : IDisposabl
         try
         {
             Button Button(string name) => Assert.Single(controls.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == name);
-            void Click(string name) => Button(name).RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            MenuItem Menu(string name) => Assert.Single(controls.GetVisualDescendants().OfType<Control>().Prepend(controls).Where(c=>c.ContextMenu is not null).SelectMany(c=>c.ContextMenu!.Items.OfType<MenuItem>()),m=>AutomationProperties.GetName(m)==name);
+            void Click(string name) { var button=controls.GetVisualDescendants().OfType<Button>().SingleOrDefault(b=>AutomationProperties.GetName(b)==name);if(button is not null)button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));else Menu(name).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); }
             Assert.Empty(changes); Assert.True(Button("应用合成").IsEnabled);
             Click("second.png Dark"); Assert.Equal(WMFrameRole.Dark, changes[^1].Roles["two"]); Assert.Equal(WMFrameRole.Light, source.Roles["two"]);
             Click("first.png 参考"); Assert.Equal("one", changes[^1].Advanced!.ReferenceMediaId);
@@ -45,7 +46,7 @@ public sealed class NativeMultiFrameTests(ITestOutputHelper output) : IDisposabl
             Assert.Equal(0, previews); Assert.Equal(0, applies);
             controls.Present(state); Click("预览合成"); Click("应用合成"); Assert.Equal(1, previews); Assert.Equal(1, applies);
             controls.Present(state with { MultiFrameTool = state.MultiFrameTool with { IsBusy = true } });
-            Assert.False(Button("应用合成").IsEnabled); Assert.False(Button("保存素材角色与参数").IsEnabled); Assert.True(Button("取消合成").IsEffectivelyEnabled);
+            Assert.False(Button("应用合成").IsEnabled); Assert.False(Menu("保存素材角色与参数").IsEnabled); Assert.True(Menu("取消合成").IsEnabled);
         }
         finally { window.Close(); }
     }

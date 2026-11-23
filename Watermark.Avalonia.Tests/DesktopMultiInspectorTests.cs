@@ -1,0 +1,92 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+public sealed class DesktopMultiInspectorTests
+{
+    [AvaloniaTheory]
+    [InlineData("default-310-740")][InlineData("default-340-820")][InlineData("default-420-1000")][InlineData("empty-310-600")][InlineData("empty-340-820")][InlineData("sky-340-820")]
+    [InlineData("unavailable-340-820")][InlineData("busy-340-820")][InlineData("many-310-600")][InlineData("advanced-340-820")][InlineData("advanced-310-1000")][InlineData("scrolled-310-400")]
+    public void MultiInspector_MatchesOriginalBrowserGeometry(string name)
+    {
+        using var json=JsonDocument.Parse(typeof(DesktopMultiInspectorTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopMultiInspectorBrowserBaseline.json")!);
+        var sample=json.RootElement.GetProperty("cases").EnumerateArray().Single(c=>c.GetProperty("name").GetString()==name);var parts=name.Split('-');
+        var view=new MultiFrameControls();view.Present(State(name));var window=new Window{Content=view,Width=int.Parse(parts[^2]),Height=int.Parse(parts[^1])};window.Show();window.UpdateLayout();
+        try
+        {
+            if(name.StartsWith("advanced")||name.StartsWith("scrolled")){view.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="高级设置").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));window.UpdateLayout();}
+            if(name.StartsWith("scrolled")){view.GetVisualDescendants().OfType<ScrollViewer>().Single(c=>AutomationProperties.GetAutomationId(c)=="multi-scroll").ScrollToEnd();window.UpdateLayout();}
+            IEnumerable<Control> Id(string id)=>view.GetVisualDescendants().OfType<Control>().Prepend(view).Where(c=>c.IsEffectivelyVisible&&AutomationProperties.GetAutomationId(c)==id);
+            var measured=new Dictionary<string,object[]>();var failures=new List<string>();
+            foreach(var(selector,id)in new[]{(".mac-mode-inspector","multi-inspector"),(".inspector-scroll","multi-scroll"),(".inspector-block","multi-block"),(".block-heading","multi-heading"),(".block-heading small","multi-kicker"),(".block-heading h3","multi-title"),(".count-pill","multi-count"),(".control-card","multi-hint-card"),(".hint-line","multi-hint"),(".multi-frame-workspace","multi-workspace"),(".capability-note","multi-capability"),(".capability-note strong","multi-capability-title"),(".capability-note span","multi-capability-message"),(".mode-grid","multi-modes"),(".mode-card","multi-mode-card"),(".mode-card strong","multi-mode-title"),(".mode-card span","multi-mode-detail"),(".stack-summary","multi-summary"),(".stack-summary > span","multi-summary-item"),(".frame-list","multi-frames"),(".frame-row","multi-frame-row"),(".frame-main strong","multi-frame-name"),(".role-toggle","multi-role-toggle"),(".role-toggle button","multi-role-button"),(".reference-button","multi-reference-button"),(".advanced","multi-advanced"),(".advanced summary","multi-advanced-toggle"),(".advanced-grid","multi-advanced-grid"),(".wm-select","multi-choice-field"),(".wm-select__label","multi-choice-label"),(".wm-select__trigger","multi-choice"),(".advanced-grid input[type=\"number\"]","multi-number"),(".advanced-grid .check","multi-check"),(".progress-panel","multi-progress"),(".m-progress-linear","multi-progress-bar"),(".multi-frame-workspace footer","multi-footer"),(".secondary-button","multi-preview"),(".primary-button","multi-apply")})
+            {
+                var actual=Id(id).Select(c=>new Rect(c.TranslatePoint(default,view)!.Value,c.Bounds.Size)).ToArray();measured[selector]=actual.Select(r=>(object)new{r.X,r.Y,r.Width,r.Height}).ToArray();var expected=sample.GetProperty("rects").GetProperty(selector).EnumerateArray().ToArray();
+                if(actual.Length!=expected.Length){failures.Add($"{selector}: count {actual.Length}/{expected.Length}");continue;}
+                for(var i=0;i<actual.Length;i++)foreach(var(axis,value)in new[]{("x",actual[i].X),("y",actual[i].Y),("width",actual[i].Width),("height",actual[i].Height)})if(!double.IsFinite(value)||Math.Abs(value-expected[i].GetProperty(axis).GetDouble())>.6)failures.Add($"{selector}[{i}].{axis}: {value:F4} / {expected[i].GetProperty(axis)}");
+            }
+            File.WriteAllText(Path.Combine(Root(),$"artifacts/test-results/native-multi-inspector-geometry-{name}.json"),JsonSerializer.Serialize(new{name,measured,failures}));Assert.True(failures.Count==0,string.Join(Environment.NewLine,failures));
+        }
+        finally{window.Close();}
+    }
+    internal static WMWorkspaceState State(string name)
+    {
+        var empty=name.StartsWith("empty");var sky=name.StartsWith("sky")||name.StartsWith("advanced-310");var many=name.StartsWith("many")||name.StartsWith("scrolled");
+        var media=empty?Array.Empty<WMWorkspaceMedia>():Enumerable.Range(0,many?14:4).Select(i=>new WMWorkspaceMedia{Id=$"media-{i}",DisplayName=i==3?"长文件名-camera-photo-image-1234.jpg":$"camera-{i}.jpg",OriginalReference="never-read.jpg",Artifact=new WMImageArtifact{Id=$"media-{i}",FilePath="never-read.jpg"}}).ToArray();
+        var mode=sky?WMStackMode.StaticSky:WMStackMode.StarTrail;var draft=new WMMultiFrameDraft(mode,media.ToDictionary(m=>m.Id,m=>(WMFrameRole?)(m.Id=="media-3"?WMFrameRole.Dark:WMFrameRole.Light)),sky,true,sky){Advanced=WMMultiFrameAdvancedDraft.CreateDefault(mode) with{ReferenceMediaId=empty?null:"media-1"}};
+        return new WMWorkspaceState{Media=media,Message="正在处理合成帧",MultiFrameTool=new(draft,new(WMImagingFeature.StarTrail,true,true,!name.StartsWith("unavailable"),long.MaxValue,long.MaxValue,name.StartsWith("unavailable")?"此设备暂不支持星点配准":null),name.StartsWith("busy"))};
+    }
+    [AvaloniaFact]
+    public void MultiInspector_RawInputKeepsCurrentRowsAndRejectsStaleAndBusyCommands()
+    {
+        var state=State("default");var view=new MultiFrameControls();view.Present(state);var window=new Window{Content=view,Width=340,Height=820};window.Show();window.UpdateLayout();
+        var changes=new List<WMMultiFrameDraft>();view.DraftChanged+=value=>{changes.Add(value);state=state with{MultiFrameTool=state.MultiFrameTool with{Draft=value}};view.Present(state);window.UpdateLayout();};
+        Button Button(string name)=>view.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)==name);
+        void Click(Button button){var p=button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),window)!.Value;window.MouseDown(p,MouseButton.Left);window.MouseUp(p,MouseButton.Left);}
+        try
+        {
+            Assert.Empty(changes);var original=state.MultiFrameTool.Draft;
+            var stale=Button("camera-0.jpg Dark");Click(stale);Assert.Equal(WMFrameRole.Dark,changes[^1].Roles["media-0"]);Assert.Equal(WMFrameRole.Light,original.Roles["media-0"]);
+            var retained=Button("camera-1.jpg 参考");Click(retained);Assert.Null(changes[^1].Advanced!.ReferenceMediaId);Click(retained);Assert.Equal("media-1",changes[^1].Advanced!.ReferenceMediaId);
+            var scroll=view.GetVisualDescendants().OfType<ScrollViewer>().Single(c=>AutomationProperties.GetAutomationId(c)=="multi-scroll");
+            Click(Button("高级设置"));window.UpdateLayout();scroll.Offset=new Vector(0,100);window.UpdateLayout();var offset=scroll.Offset;
+            view.Present(state with{Media=state.Media.Select(m=>m.Id=="media-1"?m with{DisplayName="renamed.jpg"}:m).ToArray()});window.UpdateLayout();Assert.Same(retained,Button("renamed.jpg 参考"));Assert.Equal(offset,scroll.Offset);
+            state=state with{Media=state.Media.Where(m=>m.Id!="media-0").ToArray()};view.Present(state);var count=changes.Count;stale.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));Assert.Equal(count,changes.Count);
+            state=state with{MultiFrameTool=state.MultiFrameTool with{IsBusy=true}};view.Present(state);Button("银河堆栈").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));Assert.Equal(count,changes.Count);
+            Assert.False(Button("应用合成").IsEnabled);Assert.False(Button("预览合成").IsEnabled);
+            var menus=view.ContextMenu!.Items.OfType<MenuItem>().ToArray();var cancelled=0;view.CancelRequested+=()=>cancelled++;menus.Single(m=>AutomationProperties.GetName(m)=="取消合成").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Assert.Equal(1,cancelled);
+            view.IsVisible=false;menus.Single(m=>AutomationProperties.GetName(m)=="取消合成").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Assert.Equal(1,cancelled);
+        }
+        finally{window.Close();}
+    }
+    [AvaloniaFact]
+    public void MultiInspector_AdvancedValuesAndConfigurationCommandsRemainExplicit()
+    {
+        var state=State("sky") with{TransientEditMode=WMWorkspaceMode.MultiFrame};var view=new MultiFrameControls();view.Present(state);var window=new Window{Content=view,Width=340,Height=820};window.Show();window.UpdateLayout();
+        var changes=new List<WMMultiFrameDraft>();view.DraftChanged+=changes.Add;
+        var saved=0;var discarded=0;var exported=0;view.SaveRequested+=()=>saved++;view.DiscardRequested+=()=>discarded++;view.ExportRequested+=()=>exported++;
+        try
+        {
+            var toggle=view.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="高级设置");toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));window.UpdateLayout();
+            var number=view.GetVisualDescendants().OfType<NumericUpDown>().Single(n=>AutomationProperties.GetName(n)=="Sigma Low");number.Value=2.4m;Assert.Equal(2.4,changes[^1].Advanced!.SigmaLow);
+            var reduction=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>AutomationProperties.GetName(c)=="多帧合成算法");Assert.True(reduction.IsEffectivelyEnabled);reduction.SelectedIndex=(int)WMReductionMode.Lighten;Assert.Equal(WMReductionMode.Lighten,changes[^1].Advanced!.Reduction);Assert.False(changes[^1].Advanced!.AutomaticReduction);
+            var repair=view.GetVisualDescendants().OfType<CheckBox>().Single(c=>AutomationProperties.GetName(c)=="坏点修复");repair.IsChecked=false;Assert.False(changes[^1].RepairHotPixels);
+            Assert.Equal((0,0,0),(saved,discarded,exported));
+            foreach(var label in new[]{"保存素材角色与参数","取消未保存配置","导出成片"})view.ContextMenu!.Items.OfType<MenuItem>().Single(m=>AutomationProperties.GetName(m)==label).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal((1,1,1),(saved,discarded,exported));
+            view.Present(state);Assert.Equal(3,changes.Count); // State refresh must not emit another transaction.
+        }
+        finally{window.Close();}
+    }
+    private static string Root()=>Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../.."));
+}

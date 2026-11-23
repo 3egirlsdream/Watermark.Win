@@ -1,192 +1,178 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>Native presentation of the desktop stack inspector; the shared controller owns all image work.</summary>
+/// <summary>Original desktop stack presentation. Shared controllers own all image work.</summary>
 public sealed class MultiFrameControls : UserControl
 {
-    private sealed record Option<T>(T Value, string Label) { public override string ToString() => Label; }
-    private readonly StackPanel content = new() { Spacing = 12, Margin = new Thickness(12, 14) };
-    private readonly StackPanel frames = new();
-    private readonly TextBlock summary = new() { Foreground = Brush("#64748B"), FontSize = 11, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock capability = new() { Foreground = Brush("#31577F"), TextWrapping = TextWrapping.Wrap };
+    private sealed record Option<T>(T Value,string Label){public override string ToString()=>Label;}
+    private sealed record Frame(Border Root,TextBlock Name,Button Light,Button Dark,Button Reference,MenuItem Exclude);
+    private static readonly FontFamily Families=new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
+    private readonly StackPanel content=new(){Spacing=10,Margin=new Thickness(14,14,12,32),VerticalAlignment=VerticalAlignment.Top},workspace=new(),frames=new(),advanced=new(){Spacing=10,IsVisible=false};
+    private readonly Dictionary<string,Frame> rows=new(StringComparer.Ordinal);
+    private readonly TextBlock count=Text("0 张",12,18,"#155FCF",760),capability=Text("",16,24,"#31577F"),progressText=Text("",12,18,"#1F2937");
+    private readonly SummaryPanel summary=new();
     private readonly Border capabilityCard;
-    private readonly TextBlock progressText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11 };
-    private readonly StackPanel progressPanel = new() { Spacing = 6, IsVisible = false };
-    private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 100, Height = 6 };
-    private readonly Button starTrail, staticSky, preview, apply, save, discard, export;
-    private readonly ComboBox alignment = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox reduction = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly NumericUpDown sigmaLow, sigmaHigh, iterations;
-    private readonly CheckBox automatic = new() { Content = "自动选择合成算法" };
-    private readonly CheckBox normalize = new() { Content = "曝光归一化" };
-    private readonly CheckBox repair = new() { Content = "坏点修复" };
-    private readonly CheckBox crop = new() { Content = "有效区域自动裁切" };
-    private readonly Dictionary<(string Id, string Choice), Button> roleButtons = new();
-    private WMMultiFrameDraft draft = new(WMStackMode.StarTrail, new Dictionary<string, WMFrameRole?>(), false, true, false);
-    private bool updating;
-    private string? mediaSignature;
-    private WMMultiFrameAdvancedDraft Advanced => draft.Advanced ?? WMMultiFrameAdvancedDraft.CreateDefault(draft.Mode);
+    private readonly StackPanel progressPanel=new(){Spacing=6,Margin=new Thickness(0,14,0,0),IsVisible=false};
+    private readonly Button starTrail,staticSky,preview,apply;
+    private readonly ComboBox alignment=Choice("多帧对齐方式"),reduction=Choice("多帧合成算法");
+    private readonly NumericUpDown sigmaLow,sigmaHigh,iterations;
+    private readonly CheckBox normalize=Check("曝光归一化"),repair=Check("坏点修复"),crop=Check("有效区域自动裁切");
+    private readonly MenuItem save,discard,export,cancel,automatic;
+    private WMMultiFrameDraft draft=new(WMStackMode.StarTrail,new Dictionary<string,WMFrameRole?>(),false,true,false);
+    private bool updating,busy;
+    private WMMultiFrameAdvancedDraft Advanced=>draft.Advanced??WMMultiFrameAdvancedDraft.CreateDefault(draft.Mode);
     public event Action<WMMultiFrameDraft>? DraftChanged;
-    public event Action? PreviewRequested;
-    public event Action? ApplyRequested;
-    public event Action? SaveRequested;
-    public event Action? DiscardRequested;
-    public event Action? CancelRequested;
-    public event Action? ExportRequested;
+    public event Action? PreviewRequested,ApplyRequested,SaveRequested,DiscardRequested,CancelRequested,ExportRequested;
 
     public MultiFrameControls()
     {
-        var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Background = Brush("#F7F8FA") };
-        var header = new StackPanel { Spacing = 3 };
-        header.Children.Add(new TextBlock { Text = "Multi-frame", Foreground = Brush("#7B8492"), FontSize = 11 });
-        header.Children.Add(new TextBlock { Text = "多帧影像", FontWeight = FontWeight.SemiBold, FontSize = 15 }); content.Children.Add(header);
-        content.Children.Add(Card(new TextBlock { Text = "可直接应用，或先用 1600px 代理预览；应用合成生成全分辨率 16-bit 母版。", Foreground = Brush("#64748B"), FontSize = 11, TextWrapping = TextWrapping.Wrap }));
-        capabilityCard = Card(capability); capabilityCard.Background = Brush("#EEF5FF"); content.Children.Add(capabilityCard);
-        starTrail = Mode("星轨", "Maximum · 不对齐", "shooting-star", WMStackMode.StarTrail);
-        staticSky = Mode("银河堆栈", "星点配准 · Sigma", "moon-stars", WMStackMode.StaticSky);
-        content.Children.Add(starTrail); content.Children.Add(staticSky); content.Children.Add(summary);
-        content.Children.Add(new Border { Child = new ScrollViewer { Content = frames, MaxHeight = 310 },
-            Background = Brushes.White, BorderBrush = Brush("#DDE1E7"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), MinHeight = 70 });
-        var advanced = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0) };
-        alignment.ItemsSource = new[] { new Option<WMAlignmentMode>(WMAlignmentMode.None, "不对齐"), new Option<WMAlignmentMode>(WMAlignmentMode.Stars, "星点配准") };
-        reduction.ItemsSource = new[] { new Option<WMReductionMode>(WMReductionMode.Maximum, "最大值 Maximum"), new Option<WMReductionMode>(WMReductionMode.Lighten, "变亮 Lighten"), new Option<WMReductionMode>(WMReductionMode.WinsorizedMean, "Winsorized Mean"), new Option<WMReductionMode>(WMReductionMode.SigmaClippedMean, "Sigma-Clipped Mean") };
-        AutomationProperties.SetName(alignment, "多帧对齐方式"); AutomationProperties.SetName(reduction, "多帧合成算法");
-        advanced.Children.Add(Label("对齐", alignment)); advanced.Children.Add(automatic); advanced.Children.Add(Label("合成算法", reduction));
-        sigmaLow = Number("Sigma Low", 1, 8, .1m, value => Advanced with { SigmaLow = (double)value });
-        sigmaHigh = Number("Sigma High", 1, 8, .1m, value => Advanced with { SigmaHigh = (double)value });
-        iterations = Number("迭代", 1, 5, 1, value => Advanced with { SigmaIterations = (int)value });
-        advanced.Children.Add(Label("Sigma Low", sigmaLow)); advanced.Children.Add(Label("Sigma High", sigmaHigh)); advanced.Children.Add(Label("迭代", iterations));
-        advanced.Children.Add(normalize); advanced.Children.Add(repair); advanced.Children.Add(crop);
-        alignment.SelectionChanged += (_, _) => { if (!updating && alignment.SelectedItem is Option<WMAlignmentMode> value) Change(draft with { Advanced = Advanced with { Alignment = value.Value } }); };
-        reduction.SelectionChanged += (_, _) => { if (!updating && reduction.SelectedItem is Option<WMReductionMode> value) Change(draft with { Advanced = Advanced with { Reduction = value.Value, AutomaticReduction = false } }); };
-        automatic.IsCheckedChanged += (_, _) => { if (!updating) Change(draft with { Advanced = Advanced with { AutomaticReduction = automatic.IsChecked == true } }); };
-        normalize.IsCheckedChanged += (_, _) => { if (!updating) Change(draft with { NormalizeExposure = normalize.IsChecked == true }); };
-        repair.IsCheckedChanged += (_, _) => { if (!updating) Change(draft with { RepairHotPixels = repair.IsChecked == true }); };
-        crop.IsCheckedChanged += (_, _) => { if (!updating) Change(draft with { AutoCrop = crop.IsChecked == true }); };
-        advanced.IsVisible = false;
-        var advancedHeading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        advancedHeading.Children.Add(new TextBlock { Text = "高级设置", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        var chevron = new PhosphorIcon("caret-down") { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(chevron, 1); advancedHeading.Children.Add(chevron);
-        var advancedToggle = Command(null, "高级设置", () =>
-        { advanced.IsVisible = !advanced.IsVisible; chevron.RenderTransform = new RotateTransform(advanced.IsVisible ? 180 : 0); });
-        advancedToggle.Content = advancedHeading; advancedToggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        advancedToggle.Background = Brushes.Transparent; advancedToggle.BorderThickness = new Thickness(0); advancedToggle.Padding = new Thickness(0);
-        var advancedCard = new StackPanel(); advancedCard.Children.Add(advancedToggle); advancedCard.Children.Add(advanced); content.Children.Add(Card(advancedCard));
-        progressPanel.Children.Add(progressText); progressPanel.Children.Add(progress);
-        progressPanel.Children.Add(Command("stop-circle", "取消合成", () => CancelRequested?.Invoke())); content.Children.Add(progressPanel);
-        root.Children.Add(new ScrollViewer { Content = content, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        var footer = new StackPanel { Margin = new Thickness(12), Spacing = 7 };
-        var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
-        preview = Command("eye", "预览合成", () => PreviewRequested?.Invoke());
-        apply = Command("stack", "应用合成", () => ApplyRequested?.Invoke()); apply.Background = Brush("#155FCF"); apply.Foreground = Brushes.White;
-        actions.Children.Add(preview); Grid.SetColumn(apply, 1); actions.Children.Add(apply); footer.Children.Add(actions);
-        save = Command("floppy-disk", "保存素材角色与参数", () => SaveRequested?.Invoke()); footer.Children.Add(save);
-        discard = Command("x", "取消未保存配置", () => DiscardRequested?.Invoke()); footer.Children.Add(discard);
-        export = Command("export", "导出成片", () => ExportRequested?.Invoke()); footer.Children.Add(export);
-        var footerBorder = new Border { Child = footer, BorderBrush = Brush("#DDE1E7"), BorderThickness = new Thickness(0, 1, 0, 0) };
-        Grid.SetRow(footerBorder, 1); root.Children.Add(footerBorder); Content = root;
+        UseLayoutRounding=false;ClipToBounds=true;FontFamily=Families;
+        var heading=new Grid{ColumnDefinitions=new("*,Auto")};var title=new StackPanel{Spacing=3,HorizontalAlignment=HorizontalAlignment.Left};
+        var kicker=Text("MULTI-FRAME",11,16.5,"#7B8492",760);var caption=Text("多帧影像",15,18.75,"#182131",760);title.Children.Add(kicker);title.Children.Add(caption);heading.Children.Add(title);
+        var pill=new Border{Child=count,Padding=new Thickness(8,4),Background=Brush("#1F2F81FF"),BorderBrush=Brush("#472F81FF"),BorderThickness=new(1),CornerRadius=new(999),VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(pill,1);heading.Children.Add(pill);content.Children.Add(heading);
+        var hint=Text("可直接应用，或先用 1600px 代理预览；“应用合成”始终重新生成全分辨率 16-bit 母版。",12,17.4,"#64748B");hint.TextWrapping=TextWrapping.Wrap;hint.Margin=new Thickness(0,2,0,12);var hintCard=Card(hint,12);content.Children.Add(hintCard);
+        var capabilityBody=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=12};var capabilityTitle=Text("配准能力受限",16,24,"#31577F",700);capabilityTitle.TextWrapping=TextWrapping.Wrap;capability.TextWrapping=TextWrapping.Wrap;capability.HorizontalAlignment=HorizontalAlignment.Left;capabilityBody.Children.Add(capabilityTitle);Grid.SetColumn(capability,1);capabilityBody.Children.Add(capability);
+        capabilityCard=Card(capabilityBody,0);capabilityCard.Padding=new Thickness(12,10);capabilityCard.Background=Brush("#EEF5FF");capabilityCard.BorderBrush=Brush("#C9DFFB");capabilityCard.Margin=new Thickness(0,14,0,0);capabilityCard.IsVisible=false;workspace.Children.Add(capabilityCard);
+        var modes=new StackPanel{Spacing=10};starTrail=Mode("星轨","Maximum · 不对齐",WMStackMode.StarTrail);staticSky=Mode("银河堆栈","星点配准 · Sigma",WMStackMode.StaticSky);modes.Children.Add(starTrail);modes.Children.Add(staticSky);var modeLayout=new Border{Child=modes,Padding=new Thickness(0,12)};workspace.Children.Add(modeLayout);
+        var summaryLayout=new Border{Child=summary,Padding=new Thickness(0,0,0,12)};workspace.Children.Add(summaryLayout);
+        var frameScroll=new ScrollViewer{Content=frames,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AllowAutoHide=false};ThinScroll(frameScroll,11);
+        var frameList=Card(frameScroll,0);frameList.MinHeight=96;frameList.MaxHeight=310;workspace.Children.Add(frameList);
+        alignment.ItemsSource=new[]{new Option<WMAlignmentMode>(WMAlignmentMode.None,"不对齐"),new Option<WMAlignmentMode>(WMAlignmentMode.Stars,"星点配准")};
+        reduction.ItemsSource=new[]{new Option<WMReductionMode>(WMReductionMode.Maximum,"最大值 Maximum"),new Option<WMReductionMode>(WMReductionMode.Lighten,"变亮 Lighten"),new Option<WMReductionMode>(WMReductionMode.WinsorizedMean,"Winsorized Mean"),new Option<WMReductionMode>(WMReductionMode.SigmaClippedMean,"Sigma-Clipped Mean")};
+        advanced.Children.Add(ChoiceLabel("对齐",alignment));advanced.Children.Add(ChoiceLabel("合成算法",reduction));
+        sigmaLow=Number("Sigma Low",1,8,.1m,v=>Advanced with{SigmaLow=(double)v});sigmaHigh=Number("Sigma High",1,8,.1m,v=>Advanced with{SigmaHigh=(double)v});iterations=Number("迭代",1,5,1,v=>Advanced with{SigmaIterations=(int)v});
+        advanced.Children.Add(NumberLabel("Sigma Low",sigmaLow));advanced.Children.Add(NumberLabel("Sigma High",sigmaHigh));advanced.Children.Add(NumberLabel("迭代",iterations));advanced.Children.Add(normalize);advanced.Children.Add(repair);advanced.Children.Add(crop);
+        alignment.SelectionChanged+=(_,_)=>{if(!updating&&alignment.SelectedItem is Option<WMAlignmentMode> o)Change(draft with{Advanced=Advanced with{Alignment=o.Value}});};
+        reduction.SelectionChanged+=(_,_)=>{if(!updating&&reduction.SelectedItem is Option<WMReductionMode> o)Change(draft with{Advanced=Advanced with{Reduction=o.Value,AutomaticReduction=false}});};
+        normalize.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{NormalizeExposure=normalize.IsChecked==true});};repair.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{RepairHotPixels=repair.IsChecked==true});};crop.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{AutoCrop=crop.IsChecked==true});};
+        var toggleBody=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};var marker=new PhosphorIcon("caret-right"){Width=10,Height=10,VerticalAlignment=VerticalAlignment.Center};toggleBody.Children.Add(marker);toggleBody.Children.Add(Text("高级设置",13,19.5,"#344054",700));
+        var toggle=Button("高级设置",()=>{advanced.IsVisible=!advanced.IsVisible;marker.RenderTransform=new RotateTransform(advanced.IsVisible?90:0);});toggle.Content=toggleBody;toggle.Height=19.5;
+        var advancedLayout=new Border{Child=advanced,Padding=new Thickness(0,12,0,0),IsVisible=false};advanced.PropertyChanged+=(_,e)=>{if(e.Property==IsVisibleProperty)advancedLayout.IsVisible=advanced.IsVisible;};var advancedBody=new StackPanel();advancedBody.Children.Add(toggle);advancedBody.Children.Add(advancedLayout);var advancedCard=Card(advancedBody,0);advancedCard.Padding=new Thickness(13,11);advancedCard.Margin=new Thickness(0,14,0,0);workspace.Children.Add(advancedCard);
+        var progressHeading=new Grid{ColumnDefinitions=new("80,*,Auto"),ColumnSpacing=8};progressHeading.Children.Add(Text("处理中",12,18,"#1F2937",700));Grid.SetColumn(progressText,1);progressHeading.Children.Add(progressText);progressPanel.Children.Add(progressHeading);
+        var progress=new ProgressBar{Height=6,MinHeight=0,IsIndeterminate=true,Foreground=Brush("#4318FF"),Background=Brush("#334318FF"),CornerRadius=new(999)};progressPanel.Children.Add(progress);var progressLayout=new Border{Child=progressPanel,Padding=new Thickness(0,14,0,0),IsVisible=false};progressPanel.Margin=new(0);progressPanel.PropertyChanged+=(_,e)=>{if(e.Property==IsVisibleProperty)progressLayout.IsVisible=progressPanel.IsVisible;};workspace.Children.Add(progressLayout);
+        preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),false);apply=ActionButton("应用合成",()=>ApplyRequested?.Invoke(),true);
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};actions.Children.Add(preview);actions.Children.Add(new Border{Child=apply,CornerRadius=new(4),BoxShadow=new BoxShadows(new BoxShadow{OffsetY=3,Blur=1,Spread=-2,Color=Color.Parse("#33000000")},[new BoxShadow{OffsetY=2,Blur=2,Color=Color.Parse("#24000000")},new BoxShadow{OffsetY=1,Blur=5,Color=Color.Parse("#1F000000")}])});
+        var footer=new Border{Child=actions,Padding=new Thickness(0,14),BorderBrush=Brush("#2464748B"),BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,16,0,0)};workspace.Children.Add(footer);content.Children.Add(workspace);
+        var scroll=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,AllowAutoHide=false};ThinScroll(scroll);
+        Content=new Border{Child=scroll,Background=Brush("#F7F8FA"),BorderBrush=Brush("#1A1F2937"),BorderThickness=new Thickness(1,0,0,0)};
+        // Native configuration commands remain available without extra layout rows.
+        // The original toolbar also retains export and active-job cancellation.
+        save=Menu("保存素材角色与参数",()=>SaveRequested?.Invoke());discard=Menu("取消未保存配置",()=>DiscardRequested?.Invoke());export=Menu("导出成片",()=>ExportRequested?.Invoke());cancel=Menu("取消合成",()=>CancelRequested?.Invoke());
+        automatic=Menu("自动选择合成算法",()=>Change(draft with{Advanced=Advanced with{AutomaticReduction=!Advanced.AutomaticReduction}}));
+        ContextMenu=new ContextMenu{ItemsSource=new object[]{save,discard,export,new Separator(),automatic,cancel}};
+        Id(this,"multi-inspector");Id(scroll,"multi-scroll");Id(content,"multi-block");Id(heading,"multi-heading");Id(kicker,"multi-kicker");Id(caption,"multi-title");Id(pill,"multi-count");Id(hintCard,"multi-hint-card");Id(hint,"multi-hint");Id(workspace,"multi-workspace");Id(capabilityCard,"multi-capability");Id(capabilityTitle,"multi-capability-title");Id(capability,"multi-capability-message");Id(modeLayout,"multi-modes");Id(summaryLayout,"multi-summary");Id(frameList,"multi-frames");Id(advancedCard,"multi-advanced");Id(toggle,"multi-advanced-toggle");Id(advancedLayout,"multi-advanced-grid");Id(progressLayout,"multi-progress");Id(progressHeading,"multi-progress-heading");Id(progress,"multi-progress-bar");Id(footer,"multi-footer");Id(preview,"multi-preview");Id(apply,"multi-apply");
     }
-
     public void Present(WMWorkspaceState state)
     {
-        updating = true;
+        updating=true;
         try
         {
-            draft = Copy(state.MultiFrameTool.Draft);
-            var busy = state.MultiFrameTool.IsBusy || state.CanCancel;
-            // Keep cancellation available while the remaining settings are locked.
-            foreach (var child in content.Children) child.IsEnabled = !busy || child == progressPanel;
-            export.IsEnabled = !busy;
-            Selected(starTrail, draft.Mode == WMStackMode.StarTrail, true); Selected(staticSky, draft.Mode == WMStackMode.StaticSky, true);
-            var lights = draft.Roles.Count(pair => pair.Value == WMFrameRole.Light); var darks = draft.Roles.Count(pair => pair.Value == WMFrameRole.Dark);
-            var minimum = draft.Mode == WMStackMode.StarTrail ? 2 : 3;
-            var bytes = state.Media.Sum(media => media.Artifact.SourceFingerprint?.Length ?? 0) * 4;
-            summary.Text = $"{lights} Light · {darks} Dark · 最少 {minimum} Light\n预计缓存 {FormatBytes(bytes)}";
-            capabilityCard.IsVisible = state.MultiFrameTool.Capability is { IsAvailable: false };
-            capability.Text = state.MultiFrameTool.Capability?.UnavailableReason;
-            preview.IsEnabled = apply.IsEnabled = !busy && lights >= minimum && state.MultiFrameTool.Capability?.IsAvailable == true;
-            save.IsEnabled = discard.IsEnabled = !busy && state.TransientEditMode == WMWorkspaceMode.MultiFrame;
-            alignment.SelectedIndex = (int)Advanced.Alignment;
-            automatic.IsChecked = Advanced.AutomaticReduction; reduction.SelectedIndex = (int)Advanced.Reduction; reduction.IsEnabled = !Advanced.AutomaticReduction;
-            sigmaLow.Value = (decimal)Advanced.SigmaLow; sigmaHigh.Value = (decimal)Advanced.SigmaHigh; iterations.Value = Advanced.SigmaIterations;
-            normalize.IsChecked = draft.NormalizeExposure; repair.IsChecked = draft.RepairHotPixels; crop.IsChecked = draft.AutoCrop;
-            normalize.IsEnabled = crop.IsEnabled = draft.Mode == WMStackMode.StaticSky;
-            progressPanel.IsVisible = state.MultiFrameTool.IsBusy; progressText.Text = state.Message; progress.Value = state.Progress;
-            var signature = string.Join('|', state.Media.Select(media => media.Id + ":" + media.DisplayName));
-            if (signature != mediaSignature) { mediaSignature = signature; BuildFrames(state.Media); }
-            foreach (var ((id, choice), button) in roleButtons)
-                Selected(button, choice == "参考" ? Advanced.ReferenceMediaId == id : choice == "Light" ? draft.Roles.GetValueOrDefault(id) == WMFrameRole.Light : choice == "Dark" ? draft.Roles.GetValueOrDefault(id) == WMFrameRole.Dark : draft.Roles.GetValueOrDefault(id) is null);
+            draft=Copy(state.MultiFrameTool.Draft);busy=state.MultiFrameTool.IsBusy||state.CanCancel;
+            var lights=draft.Roles.Count(p=>p.Value==WMFrameRole.Light);var darks=draft.Roles.Count(p=>p.Value==WMFrameRole.Dark);var minimum=draft.Mode==WMStackMode.StarTrail?2:3;
+            count.Text=$"{lights} 张";summary.Present([($"{lights}"," Light"),($"{darks}"," Dark"),($"{minimum}"," 最少 Light"),(FormatBytes(state.Media.Sum(m=>m.Artifact.SourceFingerprint?.Length??0)*4)," 预计缓存")]);
+            Selected(starTrail,draft.Mode==WMStackMode.StarTrail,true);Selected(staticSky,draft.Mode==WMStackMode.StaticSky,true);
+            capabilityCard.IsVisible=state.MultiFrameTool.Capability is{IsAvailable:false};capability.Text=state.MultiFrameTool.Capability?.UnavailableReason;
+            preview.IsEnabled=apply.IsEnabled=!busy&&lights>=minimum&&state.MultiFrameTool.Capability?.IsAvailable!=false;
+            foreach(var child in workspace.Children)if(child!=progressPanel.Parent&&child!=workspace.Children[^1])child.IsEnabled=!busy;
+            save.IsEnabled=discard.IsEnabled=!busy&&state.TransientEditMode==WMWorkspaceMode.MultiFrame;export.IsEnabled=!busy;cancel.IsEnabled=busy;automatic.IsEnabled=!busy;
+            alignment.SelectedIndex=(int)Advanced.Alignment;reduction.SelectedIndex=(int)Advanced.Reduction;
+            sigmaLow.Value=(decimal)Advanced.SigmaLow;sigmaHigh.Value=(decimal)Advanced.SigmaHigh;iterations.Value=Advanced.SigmaIterations;normalize.IsChecked=draft.NormalizeExposure;repair.IsChecked=draft.RepairHotPixels;crop.IsChecked=draft.AutoCrop;
+            progressPanel.IsVisible=state.MultiFrameTool.IsBusy;progressText.Text=state.Message;RefreshFrames(state.Media);
         }
-        finally { updating = false; }
+        finally{updating=false;}
     }
-
-    private void BuildFrames(IReadOnlyList<WMWorkspaceMedia> media)
+    private void RefreshFrames(IReadOnlyList<WMWorkspaceMedia> media)
     {
-        frames.Children.Clear(); roleButtons.Clear();
-        if (media.Count == 0) frames.Children.Add(new TextBlock { Text = "导入照片后分配 Light / Dark", Margin = new Thickness(10), TextWrapping = TextWrapping.Wrap, Foreground = Brush("#7B8492") });
-        foreach (var item in media)
+        var ids=media.Select(m=>m.Id).ToHashSet(StringComparer.Ordinal);
+        foreach(var id in rows.Keys.Where(id=>!ids.Contains(id)).ToArray()){frames.Children.Remove(rows[id].Root);rows.Remove(id);}
+        for(var i=0;i<media.Count;i++)
         {
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 5, Margin = new Thickness(7), MinHeight = 25 };
-            var title = new TextBlock { Text = item.DisplayName, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            ToolTip.SetTip(title, item.DisplayName); row.Children.Add(title);
-            var choices = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,Auto"), ColumnSpacing = 4 };
-            var labels = new[] { "Light", "Dark", "排除", "参考" };
-            for (var i = 0; i < labels.Length; i++)
+            var item=media[i];if(!rows.TryGetValue(item.Id,out var row)){row=CreateFrame(item.Id);rows.Add(item.Id,row);}
+            row.Name.Text=item.DisplayName;ToolTip.SetTip(row.Name,item.DisplayName);
+            var index=frames.Children.IndexOf(row.Root);if(index!=i){if(index>=0)frames.Children.RemoveAt(index);frames.Children.Insert(i,row.Root);}
+            row.Root.BorderThickness=new Thickness(0,0,0,i==media.Count-1?0:1);
+            Selected(row.Light,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Light);Selected(row.Dark,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Dark);Selected(row.Reference,Advanced.ReferenceMediaId==item.Id);
+            foreach(var(button,label)in new[]{(row.Light,"Light"),(row.Dark,"Dark"),(row.Reference,"参考")})AutomationProperties.SetName(button,item.DisplayName+" "+label);
+            row.Exclude.Header=item.DisplayName+" 排除";AutomationProperties.SetName(row.Exclude,item.DisplayName+" 排除");
+        }
+    }
+    private Frame CreateFrame(string id)
+    {
+        Frame? row=null;
+        bool Current()=>!busy&&IsEffectivelyVisible&&IsEffectivelyEnabled&&rows.TryGetValue(id,out var current)&&ReferenceEquals(current,row);
+        void Role(WMFrameRole? role){if(Current())Change(draft with{Roles=new Dictionary<string,WMFrameRole?>(draft.Roles,StringComparer.Ordinal){[id]=role}});}
+        var name=Text("",16,24,"#263244",700);name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
+        var light=RoleButton("Light",()=>Role(WMFrameRole.Light));var dark=RoleButton("Dark",()=>Role(WMFrameRole.Dark));var reference=RoleButton("参考",()=>{if(Current())Change(draft with{Advanced=Advanced with{ReferenceMediaId=Advanced.ReferenceMediaId==id?null:id}});});reference.MinWidth=39;reference.CornerRadius=new(7);
+        var roles=new StackPanel{Orientation=Orientation.Horizontal};roles.Children.Add(light);roles.Children.Add(dark);var roleFrame=Card(roles,0);roleFrame.CornerRadius=new(7);
+        var grid=new Grid{ColumnDefinitions=new("*,Auto,Auto"),ColumnSpacing=5,Margin=new Thickness(7,6)};grid.Children.Add(name);Grid.SetColumn(roleFrame,1);grid.Children.Add(roleFrame);Grid.SetColumn(reference,2);grid.Children.Add(reference);reference.VerticalAlignment=VerticalAlignment.Center;
+        var root=new Border{Child=grid,BorderBrush=Brush("#1A64748B")};var exclude=Menu("排除",()=>Role(null));root.ContextMenu=new ContextMenu{ItemsSource=new[]{exclude}};row=new(root,name,light,dark,reference,exclude);
+        Id(root,"multi-frame-row");Id(name,"multi-frame-name");Id(roleFrame,"multi-role-toggle");Id(light,"multi-role-button");Id(dark,"multi-role-button");Id(reference,"multi-reference-button");return row;
+    }
+    private Button Mode(string label,string detail,WMStackMode mode)
+    {
+        var body=new StackPanel{Spacing=3};var title=Text(label,16,24,"#263244",700);var note=Text(detail,12,18,"#7B8492");body.Children.Add(title);body.Children.Add(note);
+        var button=Button(label,()=>{var defaults=WMMultiFrameStackSettings.CreateDefault(mode);Change(draft with{Mode=mode,NormalizeExposure=defaults.NormalizeExposure,RepairHotPixels=defaults.RepairHotPixels,AutoCrop=defaults.AutoCrop,Advanced=WMMultiFrameAdvancedDraft.CreateDefault(mode)});});button.Content=body;button.Padding=new(13);button.BorderThickness=new(1);button.CornerRadius=new(8);button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Classes.Add("multi-mode");
+        button.PointerEntered+=(_,_)=>{if(button.Tag is not true&&button.IsEffectivelyEnabled){button.Background=Brush("#F8FBFF");button.BorderBrush=Brush("#9FC3F5");}};
+        button.PointerExited+=(_,_)=>Selected(button,button.Tag is true,true);
+        Id(button,"multi-mode-card");Id(title,"multi-mode-title");Id(note,"multi-mode-detail");return button;
+    }
+    private static Button RoleButton(string label,Action action){var b=Button(label,action);b.Content=Text(label,11,11,"#64748B");b.Padding=new Thickness(7,5);b.Height=25;b.HorizontalContentAlignment=HorizontalAlignment.Center;return b;}
+    private static Button ActionButton(string label,Action action,bool primary){var b=Button(label,action);var text=Text(label,14,21,primary?"#FFFFFF":"#1F2937",500);text.Padding=new Thickness(1.25,0,0,0);b.Content=text;b.Padding=new Thickness(16,0);b.Height=36;b.Background=primary?Brush("#4318FF"):Brushes.Transparent;b.CornerRadius=new(4);b.HorizontalContentAlignment=HorizontalAlignment.Center;return b;}
+    private static Button Button(string name,Action action){var b=new Button{MinWidth=0,MinHeight=0,Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,HorizontalContentAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,Classes={"multi-button"}};AutomationProperties.SetName(b,name);b.Click+=(_,_)=>{if(b.IsEffectivelyVisible&&b.IsEffectivelyEnabled)action();};return b;}
+    private MenuItem Menu(string label,Action action){var m=new MenuItem{Header=label};AutomationProperties.SetName(m,label);m.Click+=(_,_)=>{if(m.IsEnabled&&IsEffectivelyVisible&&IsEffectivelyEnabled)action();};return m;}
+    private NumericUpDown Number(string label,decimal min,decimal max,decimal step,Func<decimal,WMMultiFrameAdvancedDraft> update){var n=new NumericUpDown{Minimum=min,Maximum=max,Increment=step,ShowButtonSpinner=false,FormatString="0.#",Height=36,MinHeight=0,MinWidth=0,Padding=new Thickness(10,0),BorderThickness=new(1),BorderBrush=Brush("#3364748B"),CornerRadius=new(7),FontSize=12,Foreground=Brush("#1F2937"),HorizontalContentAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center};AutomationProperties.SetName(n,label);n.TemplateApplied+=(_,e)=>{if(e.NameScope.Find<TextBox>("PART_TextBox") is{} t){t.Classes.Add("crop-angle-text");t.Margin=new(0);t.MinHeight=0;}};n.ValueChanged+=(_,_)=>{if(!updating&&!busy&&n.Value is{} v)Change(draft with{Advanced=update(v)});};Id(n,"multi-number");return n;}
+    private static ComboBox Choice(string name){var c=new ComboBox{HorizontalAlignment=HorizontalAlignment.Stretch,MinWidth=0,MinHeight=0,Height=34,Padding=new Thickness(8,0),CornerRadius=new(6),BorderBrush=Brush("#D3DBE4"),Background=Brush("#FBFCFD"),FontSize=10,Foreground=Brush("#38475A"),VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,-18,0)};AutomationProperties.SetName(c,name);Id(c,"multi-choice");return c;}
+    private static StackPanel ChoiceLabel(string name,Control input){var p=new StackPanel{Spacing=5};var t=Text(name,9,13.5,"#768297",700);p.Children.Add(t);p.Children.Add(input);Id(p,"multi-choice-field");Id(t,"multi-choice-label");return p;}
+    private static StackPanel NumberLabel(string name,Control input){var p=new StackPanel{Spacing=5};p.Children.Add(Text(name,12,18,"#526074"));p.Children.Add(input);Id(p,"multi-number-label");return p;}
+    private static CheckBox Check(string name){var c=new CheckBox{Content=Text(name,12,18,"#526074"),Height=18,MinHeight=0,Padding=new(0),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Classes={"multi-check"}};AutomationProperties.SetName(c,name);Id(c,"multi-check");return c;}
+    private void Change(WMMultiFrameDraft next){if(updating||busy||!IsEffectivelyVisible||!IsEffectivelyEnabled)return;draft=Copy(next);DraftChanged?.Invoke(Copy(draft));}
+    private static void Selected(Button b,bool selected,bool mode=false){b.Tag=selected;b.Background=Brush(selected?mode?"#EDF5FF":"#2F81FF":mode?"#FFFFFF":"#F2F5F9");b.Foreground=Brush(selected&&!mode?"#FFFFFF":selected?"#155FCF":"#263244");b.BorderBrush=Brush(selected?"#2F81FF":"#2E64748B");if(b.Content is TextBlock t)t.Foreground=selected?Brushes.White:Brush("#64748B");else if(b.Content is StackPanel p&&p.Children[0] is TextBlock title)title.Foreground=selected?Brush("#155FCF"):Brush("#263244");}
+    private static NativeCssTextBlock Text(string value,double size,double line,string color,int weight=400)=>new(){Text=value,FontFamily=weight==700?NativeCssSystemFonts.Resolve(Families,FontWeight.Bold):Families,FontSize=size,LineHeight=line,Foreground=Brush(color),FontWeight=(FontWeight)weight};
+    private static Border Card(Control child,double padding)=>new(){Child=child,Padding=new(padding),Background=Brushes.White,BorderBrush=Brush("#2964748B"),BorderThickness=new(1),CornerRadius=new(8)};
+    private static void ThinScroll(ScrollViewer s,double width=10)=>s.Styles.Add(new Style(x=>x.OfType<ScrollBar>()){Setters={new Setter(WidthProperty,width),new Setter(MinWidthProperty,0d),new Setter(MaxWidthProperty,width)}});
+    private static WMMultiFrameDraft Copy(WMMultiFrameDraft d)=>d with{Roles=new Dictionary<string,WMFrameRole?>(d.Roles,StringComparer.Ordinal)};
+    private static IBrush Brush(string c)=>new SolidColorBrush(Color.Parse(c));
+    private static string FormatBytes(long n)=>n>=1024L*1024*1024?$"{n/1024d/1024d/1024d:0.0} GB":$"{n/1024d/1024d:0} MB";
+    private static void Id(Control c,string id)=>AutomationProperties.SetAutomationId(c,id);
+    private sealed class SummaryPanel:Panel
+    {
+        private readonly double[] widths=new double[4];
+        private string signature="";
+        public void Present((string Value,string Label)[] values)
+        {
+            var next=string.Join('|',values.Select(v=>v.Value+v.Label));if(signature==next)return;signature=next;
+            Children.Clear();foreach(var(v,label)in values){var t=Text(v+label,16,24,"#64748B");t.TextWrapping=TextWrapping.Wrap;var normal=NativeCssFontWeight.SystemTypeface(Families,FontWeight.Normal);t.Inlines=new InlineCollection{new Run(v){FontWeight=FontWeight.Bold,FontFamily=NativeCssSystemFonts.Resolve(Families,FontWeight.Bold),Foreground=Brush("#1F2937")},new Run(label){FontFamily=normal.FontFamily,FontWeight=normal.Weight}};Id(t,"multi-summary-item");Children.Add(t);}
+        }
+        protected override Size MeasureOverride(Size available)
+        {
+            if(Children.Count==0)return default;
+            double total=0;for(var i=0;i<Children.Count;i++){Children[i].Measure(Size.Infinity);widths[i]=Children[i].DesiredSize.Width;total+=widths[i];}
+            var remaining=Math.Max(0,available.Width-18*(Children.Count-1));var frozen=new bool[Children.Count];var minima=new double[Children.Count];
+            for(var i=0;i<Children.Count;i++)
             {
-                var label = labels[i];
-                var button = Command(null, label, () =>
-                {
-                    if (label == "参考") Change(draft with { Advanced = Advanced with { ReferenceMediaId = Advanced.ReferenceMediaId == item.Id ? null : item.Id } });
-                    else Change(draft with { Roles = new Dictionary<string, WMFrameRole?>(draft.Roles, StringComparer.Ordinal) { [item.Id] = label == "Light" ? WMFrameRole.Light : label == "Dark" ? WMFrameRole.Dark : null } });
-                });
-                AutomationProperties.SetName(button, item.DisplayName + " " + label); button.FontSize = 11; button.Padding = new Thickness(5, 0); button.Height = button.MinHeight = 25;
-                Grid.SetColumn(button, i); choices.Children.Add(button); roleButtons[(item.Id, label)] = button;
+                var text=(TextBlock)Children[i];foreach(System.Text.RegularExpressions.Match word in System.Text.RegularExpressions.Regex.Matches(text.Text??"",@"[\p{IsCJKUnifiedIdeographs}]|[^\s\p{IsCJKUnifiedIdeographs}]+"))
+                {var probe=Text(word.Value,16,24,"#64748B");probe.Measure(Size.Infinity);minima[i]=Math.Max(minima[i],probe.DesiredSize.Width);}
             }
-            Grid.SetColumn(choices, 1); row.Children.Add(choices); frames.Children.Add(new Border { Child = row, BorderBrush = Brush("#E9ECF0"), BorderThickness = new Thickness(0, 0, 0, 1) });
+            while(true)
+            {
+                var basis=Enumerable.Range(0,Children.Count).Where(i=>!frozen[i]).Sum(i=>widths[i]);var factor=basis>0?Math.Min(1,remaining/basis):1;var changed=false;
+                for(var i=0;i<Children.Count;i++)if(!frozen[i]&&widths[i]*factor<minima[i]){frozen[i]=true;remaining-=minima[i];widths[i]=minima[i];changed=true;}
+                if(changed)continue;for(var i=0;i<Children.Count;i++)if(!frozen[i])widths[i]*=factor;break;
+            }
+            double height=0;
+            for(var i=0;i<Children.Count;i++){Children[i].Measure(new Size(widths[i],double.PositiveInfinity));height=Math.Max(height,Children[i].DesiredSize.Height);}return new Size(Math.Min(available.Width,total+18*(Children.Count-1)),height);
         }
-    }
-
-    private Button Mode(string label, string detail, string icon, WMStackMode mode)
-    {
-        var text = new StackPanel { Spacing = 3 }; text.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.SemiBold }); text.Children.Add(new TextBlock { Text = detail, Foreground = Brush("#7B8492"), FontSize = 11 });
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
-        row.Children.Add(new PhosphorIcon(icon) { VerticalAlignment = VerticalAlignment.Center }); row.Children.Add(text);
-        var button = Command(null, label, () =>
-        {
-            var defaults = WMMultiFrameStackSettings.CreateDefault(mode);
-            Change(draft with { Mode = mode, NormalizeExposure = defaults.NormalizeExposure, RepairHotPixels = defaults.RepairHotPixels, AutoCrop = defaults.AutoCrop, Advanced = WMMultiFrameAdvancedDraft.CreateDefault(mode) });
-        });
-        button.Content = row; button.Padding = new Thickness(13); button.BorderThickness = new Thickness(1); button.CornerRadius = new CornerRadius(8); button.HorizontalContentAlignment = HorizontalAlignment.Left; return button;
-    }
-
-    private NumericUpDown Number(string name, decimal min, decimal max, decimal step, Func<decimal, WMMultiFrameAdvancedDraft> update)
-    {
-        var number = new NumericUpDown { Minimum = min, Maximum = max, Increment = step, ShowButtonSpinner = false, FormatString = "0.#", Height = 34, Padding = new Thickness(8, 0) };
-        AutomationProperties.SetName(number, name);
-        number.ValueChanged += (_, _) => { if (!updating && number.Value is { } value) Change(draft with { Advanced = update(value) }); }; return number;
-    }
-    private void Change(WMMultiFrameDraft next) { if (updating) return; draft = Copy(next); DraftChanged?.Invoke(Copy(draft)); }
-    private static WMMultiFrameDraft Copy(WMMultiFrameDraft value) => value with { Roles = new Dictionary<string, WMFrameRole?>(value.Roles, StringComparer.Ordinal) };
-    private static StackPanel Label(string name, Control input) { var row = new StackPanel { Spacing = 5 }; row.Children.Add(new TextBlock { Text = name, Foreground = Brush("#526074") }); row.Children.Add(input); return row; }
-    private static Border Card(Control child) => new() { Child = child, Padding = new Thickness(12), Background = Brushes.White, BorderBrush = Brush("#DDE1E7"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
-    private static void Selected(Button button, bool selected, bool mode = false)
-    { button.Background = Brush(selected ? mode ? "#EDF5FF" : "#2F81FF" : mode ? "#FFFFFF" : "#F2F5F9"); button.Foreground = selected && !mode ? Brushes.White : Brush("#263244"); button.BorderBrush = Brush(selected ? "#2F81FF" : "#DDE1E7"); }
-    private static IBrush Brush(string hex) => new SolidColorBrush(Color.Parse(hex));
-    private static string FormatBytes(long value) => value >= 1024L * 1024 * 1024 ? $"{value / 1024d / 1024d / 1024d:0.0} GB" : $"{value / 1024d / 1024d:0} MB";
-    private static Button Command(string? icon, string label, Action command)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        if (icon is not null) row.Children.Add(new PhosphorIcon(icon)); row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-        var button = new Button { Content = row, Classes = { "color-action" }, HorizontalAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(button, label); button.Click += (_, _) => command(); return button;
+        protected override Size ArrangeOverride(Size final){double x=0;for(var i=0;i<Children.Count;i++){Children[i].Arrange(new Rect(x,0,widths[i],final.Height));x+=widths[i]+18;}return final;}
     }
 }

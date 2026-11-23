@@ -144,6 +144,31 @@ public sealed class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_MultiInspectorSavesAndDiscardsDraftWithoutRenderingAndAppliesNativeMaster()
+    {
+        await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;
+        Assert.True(host.Capabilities.Probe(WMImagingFeature.StarTrail).IsAvailable);
+        await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame);var tools=Field<MultiFrameControls>(window,"multiFrameControls");await Until(()=>tools.IsEffectivelyVisible);window.UpdateLayout();
+        void Click(Button button){var p=Center(button,window);window.MouseDown(p,MouseButton.Left);window.MouseUp(p,MouseButton.Left);}
+        MenuItem Menu(string label)=>tools.ContextMenu!.Items.OfType<MenuItem>().Single(m=>AutomationProperties.GetName(m)==label);
+        var metrics=host.Metrics.Snapshot();var history=host.Controller.State.History.Count;var preview=host.Controller.State.PreviewUrl;var decodes=Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount;
+        Click(Button(tools,"高级设置"));window.UpdateLayout();var sigma=tools.GetVisualDescendants().OfType<NumericUpDown>().Single(n=>AutomationProperties.GetName(n)=="Sigma Low");
+        for(var i=0;i<20;i++)sigma.Value=1+i/10m;
+        await Until(()=>Math.Abs(host.Controller.State.MultiFrameTool.Draft.Advanced!.SigmaLow-2.9)<.001);
+        Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(preview,host.Controller.State.PreviewUrl);Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));Assert.Equal(decodes,Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount);
+        await Until(()=>Menu("取消未保存配置").IsEnabled&&tools.IsEffectivelyEnabled);Menu("取消未保存配置").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Until(()=>!host.Controller.State.HasTransientEdits);Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(preview,host.Controller.State.PreviewUrl);
+        sigma.Value=2.4m;await Until(()=>host.Controller.State.HasTransientEdits&&Menu("保存素材角色与参数").IsEnabled&&tools.IsEffectivelyEnabled);Menu("保存素材角色与参数").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Until(()=>!host.Controller.State.HasTransientEdits);Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+        WMWorkspaceSession? savedSession=null;for(var i=0;i<100;i++){savedSession=(await host.Sessions.OpenAsync(host.Controller.State.SessionId!)).Session;if(savedSession?.MultiFrameConfiguration?.Advanced?.SigmaLow==2.4)break;await Task.Delay(10);}Assert.NotNull(savedSession?.MultiFrameConfiguration);Assert.Equal(2.4,savedSession.MultiFrameConfiguration.Advanced!.SigmaLow);
+        var scroll=tools.GetVisualDescendants().OfType<ScrollViewer>().Single(s=>AutomationProperties.GetAutomationId(s)=="multi-scroll");scroll.Offset=default;window.UpdateLayout();
+        foreach(var media in host.Controller.State.Media){Click(Button(tools,media.DisplayName+" Light"));await Until(()=>host.Controller.State.MultiFrameTool.Draft.Roles.GetValueOrDefault(media.Id)==WMFrameRole.Light);}
+        await Until(()=>Button(tools,"预览合成").IsEnabled);scroll.ScrollToEnd();window.UpdateLayout();
+        Click(Button(tools,"预览合成"));await Until(()=>!host.Controller.State.MultiFrameTool.IsBusy&&host.Controller.State.HasTransientEdits&&host.Controller.State.PreviewUrl!=preview);Assert.Equal(history,host.Controller.State.History.Count);
+        scroll.ScrollToEnd();window.UpdateLayout();Click(Button(tools,"应用合成"));await Until(()=>!host.Controller.State.MultiFrameTool.IsBusy&&!host.Controller.State.HasTransientEdits&&host.Controller.State.Media.Any(m=>m.Artifact.HighPrecision is not null));
+        Assert.Equal(history+1,host.Controller.State.History.Count);var artifact=host.Controller.State.Media.First(m=>m.Artifact.HighPrecision is not null).Artifact;Assert.True(File.Exists(artifact.HighPrecision!.FilePath));
+        var manifest=JsonSerializer.Deserialize<WMMultiFrameManifest>(await File.ReadAllTextAsync(artifact.ProcessingManifestPath!))!;Assert.Equal(2,manifest.Frames.Count);Assert.True(manifest.StageDurationsMs["Decode"]>0);Assert.True(manifest.StageDurationsMs["Stack"]>0);
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_AppliedCanvasDragRetainsItsPointerAndNeverStartsComparison()
     {
         await using var fixture = await Fixture.Open(); var window = fixture.Window;

@@ -1,5 +1,7 @@
 # 原版桌面视觉参照
 
+多帧参数面板使用 `http://127.0.0.1:5127/multi-inspector-compare`，直接渲染原 `WMDesktopModeInspector` 的 MultiFrame 分支，采集 310/340/420px、空素材、银河、能力受限、运行中、14 帧滚动、高级设置展开及短窗口到底部共 12 个状态。运行 `python scripts/capture-desktop-multi-inspector-baseline.py`，基准仅来自原版 DOM。单状态如 `/?multi-inspector&w=340&h=820&sky&advanced`，可附加 `&empty`、`&many`、`&unavailable`、`&busy`、`&scroll=bottom`；脚本只为原生 `<details>` 设置 open 属性，关闭时排除其未显示后代的布局记录。所有状态含 Masa 动态主题，不调用合成引擎。
+
 裁切参数面板使用 `http://127.0.0.1:5127/crop-inspector-compare`，测量原 `WMDesktopModeInspector` 的 Crop 分支：310/340/420px、短窗口、修改参数、展开拉直及无图片共 9 个状态。执行 `python scripts/capture-desktop-crop-inspector-baseline.py` 生成仅来自原版 DOM 的基准；单状态如 `/?crop-inspector&w=340&h=820&modified&expanded`，无图片使用 `&no-source`。静态 SSR 的展开状态由参照专用组件激活器在初次渲染前设置原组件字段，标记和 CSS 仍来自原组件；该工具不用于交互验收。
 
 参照页现直接渲染原 Masa `MAppThemeStylesheet`，补齐宿主运行时生成的默认主题，裁切应用按钮实际为 `#4318FF`。此前静态参照未挂载该主题，已有几何测量仍有效，但不能作为所有主题颜色已一致的证据。裁切的 9 个基准已用完整主题重新采集，报告同时记录角度等宽数字的浏览器逐字符宽度。
