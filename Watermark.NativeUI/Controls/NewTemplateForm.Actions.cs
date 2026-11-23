@@ -61,7 +61,7 @@ public partial class NewTemplateForm
     }
     public void Dispose()
     {
-        if(disposed)return;disposed=true;lifetime.Cancel();mode.IsDropDownOpen=ratio.IsDropDownOpen=false;foreach(var ancestor in visibilitySources)ancestor.PropertyChanged-=VisibilityChanged;visibilitySources.Clear();StopClock();PendingDisposal=FinishAsync();
+        if(disposed)return;disposed=true;lifetime.Cancel();nameField.Dispose();mode.IsDropDownOpen=ratio.IsDropDownOpen=false;foreach(var ancestor in visibilitySources)ancestor.PropertyChanged-=VisibilityChanged;visibilitySources.Clear();StopClock();PendingDisposal=FinishAsync();
         async Task FinishAsync(){try{await PendingAction;}finally{var owned=source;source=null;try{if(owned is not null)await owned.DisposeAsync();}finally{lifetime.Dispose();}}}
     }
 }

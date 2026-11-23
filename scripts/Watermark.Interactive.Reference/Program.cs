@@ -1,0 +1,53 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.FileProviders;
+using Watermark.Razor.Components;
+using Watermark.Razor.Components.Compatibility;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Enums;
+using Watermark.Shared.Models;
+using InteractiveReference;
+
+var repository=FindRepository();var builder=WebApplication.CreateBuilder(args);
+builder.WebHost.UseStaticWebAssets();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddWatermarkMasaBlazor();builder.Services.AddSingleton<IWMPhotoPicker,ReferencePicker>();
+builder.Services.AddSingleton(DispatchProxy.Create<IWMTemplateMarketplaceService,ReferenceMarket>());
+builder.Services.AddScoped<IComponentActivator,ReferenceActivator>();
+Global.DeviceType=DeviceType.Win;
+var app=builder.Build();
+void Static(string prefix,string path)=>app.UseStaticFiles(new StaticFileOptions{RequestPath=prefix,FileProvider=new PhysicalFileProvider(path)});
+Static("/host",Path.Combine(repository,"Watermark.Win/wwwroot"));
+Static("/_content/Watermark.Razor",Path.Combine(repository,"Watermark.Razor/wwwroot"));
+Static("/_content/Masa.Blazor",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".nuget/packages/masa.blazor/1.11.9/staticwebassets"));
+app.MapGet("/original-scoped.css",()=>Results.File(Path.Combine(repository,"Watermark.Razor/obj/Release/net10.0/scopedcss/projectbundle/Watermark.Razor.bundle.scp.css"),"text/css"));
+app.MapGet("/live-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/live-measure.js"),"text/javascript"));
+app.MapGet("/outer-compare",()=>Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版弹窗外层测量</title></head><body><p id='status'>正在测量弹窗外层</p><script>const cases=[['mobile390',390,844,'mobile'],['mobile768',768,600,'mobile'],['mobile310',310,400,'mobile'],['desktop-short',1280,300,'desktop']];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成四组原版弹窗外层测量';return;}const[name,w,h,outer]=cases[i++];frame=document.createElement('iframe');frame.width=w;frame.height=h;frame.style.border=0;frame.src='/?quick&outer='+outer+'&case='+name;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-live-measured')next();});next();</script></body></html>","text/html"));
+app.MapPost("/measure/{name}",async(string name,HttpContext context)=>
+{
+    if(!Regex.IsMatch(name,"^[a-z0-9-]{1,64}$"))return Results.BadRequest();
+    using var json=await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+    await File.WriteAllTextAsync(Path.Combine(repository,"artifacts/test-results/original-live-new-template-"+name+".json"),json.RootElement.GetRawText());return Results.Ok();
+});
+app.MapStaticAssets(Path.Combine(AppContext.BaseDirectory,"Watermark.Interactive.Reference.staticwebassets.endpoints.json"));
+app.UseAntiforgery();app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+await app.RunAsync("http://127.0.0.1:5128");
+static string FindRepository(){for(var d=new DirectoryInfo(Environment.CurrentDirectory);d is not null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"Watermark.sln")))return d.FullName;throw new DirectoryNotFoundException();}
+sealed class ReferencePicker:IWMPhotoPicker
+{
+    public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken token=default,WMPhotoPickerPresentation presentation=WMPhotoPickerPresentation.SystemPhotoPicker)=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([new WMPhotoImportSource("sample-photo.jpg",_=>throw new InvalidOperationException("Reference must not read photos."))]);
+}
+public class ReferenceMarket:DispatchProxy
+{
+    protected override object? Invoke(MethodInfo? method,object?[]? args)=>method?.Name==nameof(IWMTemplateMarketplaceService.CreateLocalAsync)?Task.FromResult(new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed,Message:"模板创建失败。")):throw new InvalidOperationException("Reference must not contact the marketplace.");
+}
+sealed class ReferenceActivator(IServiceProvider services):IComponentActivator
+{
+    public IComponent CreateInstance([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]Type type)
+    {
+        var component=(IComponent)ActivatorUtilities.CreateInstance(services,type);
+        if(component is WMNewPosterTemplateDialog)type.GetField("templateName",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(component,services.GetRequiredService<NavigationManager>().Uri.Contains("blank")?"":"测试模板");
+        return component;
+    }
+}

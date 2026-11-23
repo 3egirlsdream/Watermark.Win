@@ -1,0 +1,29 @@
+@namespace InteractiveReference
+@page "/"
+@using Masa.Blazor
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using Watermark.Razor.Components
+@rendermode @(new InteractiveServerRenderMode(prerender:false))
+@inject IJSRuntime Js
+<MAppThemeStylesheet /><MApp>
+@if(Outer=="desktop")
+{
+    <MDialog @bind-Value="opened" Width="400" ContentStyle="padding:0;background:transparent;box-shadow:none;overflow:visible;">
+        @if(opened){<WMNewPosterTemplateDialog OnClose="() => opened=false" />}
+    </MDialog>
+}
+else if(Outer=="mobile")
+{
+    <MDialog Persistent @bind-Value="opened" Fullscreen ContentStyle="padding:12px;background:var(--wm-surface,#fff);">
+        @if(opened){<WMNewPosterTemplateDialog OnClose="() => opened=false" />}
+    </MDialog>
+}
+else{<div style="width:400px;margin:24px"><WMNewPosterTemplateDialog /></div>}
+</MApp>
+@code{
+    [SupplyParameterFromQuery(Name="outer")]public string? Outer{get;set;}
+    private bool opened=true;
+    protected override async Task OnAfterRenderAsync(bool firstRender){if(firstRender)await Js.InvokeVoidAsync("watermarkLiveReference.start");}
+}

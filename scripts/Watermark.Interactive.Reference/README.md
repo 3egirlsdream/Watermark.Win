@@ -1,0 +1,11 @@
+# 原版实时交互参照
+
+在仓库根目录运行 `dotnet run --project scripts/Watermark.Interactive.Reference/Watermark.Interactive.Reference.csproj -c Release`，打开 `http://127.0.0.1:5128/`。参照加载实际原版 `WMNewPosterTemplateDialog`、Masa 1.11.9 JS 模块、宿主 CSS 和共享 scoped CSS，使用真实 Blazor server 事件处理。只在组件创建前把原版名称初始化为“测试模板”；不会修改产品组件。
+
+脚本依次聚焦、清空、失焦、输入纯空格、恢复名称；每步等待 900ms，让原版 600ms 标签抖动和过渡结束。`/?case=blank` 从空名称开始重复该序列。执行 `python scripts/capture-live-new-template-field-baseline.py` 从十六份原版报告生成测试基准；原生数据不参与生成。
+
+报告包含 DOM 尺寸、输入值、校验文字和计算样式，并把原文本框 DOM 克隆后内联计算样式，以 SVG foreignObject 在浏览器生成字段绘制参照。这是独立 DOM 光栅，不是整窗截图；不证明 WebView 键盘/IME、完整页面字体像素或动画逐帧相同。原生测试另检查边框的实色采样、缺口边界和厚度，不把字段外被裁切的浮动标签区域当作完整截图对比。
+
+`/?case=desktop&outer=desktop` 使用桌面调用处的原版 MDialog 属性，实按 Esc 后保存关闭状态。`/outer-compare` 采集 390×844、768×600、310×400 的移动全屏弹窗及 1280×300 的桌面短窗口。移动全屏显示、桌面非 persistent、400px 宽度与各自 ContentStyle 均按原调用处配置；这些外层数据用于后续布局适配，不说明原生外层已经一致。768px 参照运行在鼠标浏览器中，不能替代真实 coarse pointer 平板。
+
+宿主只监听本机 5128 端口。选图服务只返回合成文件名且拒绝打开照片，市场服务拒绝联网并只提供本地失败样本；不读取用户照片、不创建模板。`/measure/{name}` 仅保存参照报告到忽略的 `artifacts/test-results/`。
