@@ -15,7 +15,7 @@ namespace Watermark.Avalonia.Controls;
 public sealed partial class TemplateCanvas : Control, IDisposable
 {
     public static readonly StyledProperty<double> ViewportInsetProperty = AvaloniaProperty.Register<TemplateCanvas, double>(nameof(ViewportInset), 40);
-    public static readonly StyledProperty<IBrush> StageBackgroundProperty = AvaloniaProperty.Register<TemplateCanvas, IBrush>(nameof(StageBackground), new SolidColorBrush(Color.Parse("#ECEEF2")));
+    public static readonly StyledProperty<IBrush> StageBackgroundProperty = AvaloniaProperty.Register<TemplateCanvas, IBrush>(nameof(StageBackground), new SolidColorBrush(Color.Parse("#E9EDF2")));
     static TemplateCanvas() => AffectsRender<TemplateCanvas>(ViewportInsetProperty, StageBackgroundProperty);
     public double ViewportInset { get => GetValue(ViewportInsetProperty); set => SetValue(ViewportInsetProperty, Math.Max(0, double.IsFinite(value) ? value : 40)); }
     public IBrush StageBackground { get => GetValue(StageBackgroundProperty); set => SetValue(StageBackgroundProperty, value); }
@@ -38,6 +38,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     public bool IsInteracting => activePointer is not null || touches.Count > 0 || keyboardEditor is not null;
     private double gestureFontSize;
     private double gestureTextInset;
+    private Point rotationCenter;
+    private double rotationPreviousAngle, rotationDelta;
+    public bool MobileStyle { get; init; }
     private long controlRevision = -1;
     private Dictionary<string, IWMControl> controls = new(StringComparer.Ordinal);
 
@@ -141,10 +144,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private void FinishLayerGesture(bool commit)
     {
         var owner = gestureEditor;
+        var rotated = handle == "rotate";
         gestureEditor = null; gestureBounds = null; handle = null;
         if (owner?.IsTransactionActive == true)
         {
-            if (commit) owner.CommitTransaction(); else owner.CancelTransaction();
+            if (commit) owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None); else owner.CancelTransaction();
         }
     }
 
@@ -178,20 +182,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         using (context.PushTransform(view))
         {
             context.DrawImage(bitmap, new Rect(0, 0, frame.CanvasWidth, frame.CanvasHeight));
-            var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId);
-            if (selected is null || !IsLayerVisible(selected)) return;
-            var b = selected.Bounds;
-            using (context.PushTransform(World(b)))
-            {
-                var size = 7 / Math.Max(.01, view.M11);
-                var pen = new Pen(Brushes.DodgerBlue, 1 / Math.Max(.01, view.M11));
-                context.DrawRectangle(null, pen, new Rect(0, 0, b.Width, b.Height));
-                if (!IsLocked(selected))
-                    foreach (var point in Handles(b))
-                        context.DrawRectangle(Brushes.White, pen,
-                            new Rect(point.Point.X - size / 2, point.Point.Y - size / 2, size, size));
-            }
         }
+        var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId);
+        if (selected is not null && IsLayerVisible(selected)) DrawSelection(context, selected);
     }
 
     private Matrix World(WMDesignBounds b)
@@ -209,14 +202,16 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private IEnumerable<(string Name, Point Point)> Handles(WMDesignBounds b)
     {
         var control = Editor is null ? null : WMControlTree.Find(Editor.Draft, b.ControlId);
-        if (control is WMLine line)
-            return line.Orientation == Watermark.Shared.Enums.Orientation.Horizontal
+        IEnumerable<(string Name, Point Point)> resize = control is WMLine line
+            ? line.Orientation == Watermark.Shared.Enums.Orientation.Horizontal
                 ? [("w", new Point(0, b.Height / 2)), ("e", new Point(b.Width, b.Height / 2))]
-                : [("n", new Point(b.Width / 2, 0)), ("s", new Point(b.Width / 2, b.Height))];
-        return [("nw", new Point(0, 0)), ("ne", new Point(b.Width, 0)),
+                : [("n", new Point(b.Width / 2, 0)), ("s", new Point(b.Width / 2, b.Height))]
+            : [("nw", new Point(0, 0)), ("ne", new Point(b.Width, 0)),
             ("sw", new Point(0, b.Height)), ("se", new Point(b.Width, b.Height)),
             ("w", new Point(0, b.Height / 2)), ("e", new Point(b.Width, b.Height / 2)),
             ("n", new Point(b.Width / 2, 0)), ("s", new Point(b.Width / 2, b.Height))];
+        if (control is WMText) resize = resize.Where(point => point.Name is not "n" and not "s");
+        return control?.Style.Position == WMPosition.Absolute ? resize.Append(("rotate", RotationPoint(b))) : resize;
     }
 
     private IWMControl? LiveControl(string id)
@@ -229,7 +224,17 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         return controls.GetValueOrDefault(id);
     }
-    private bool IsLocked(WMDesignSceneLayer layer) => LiveControl(layer.NodeId)?.IsLocked ?? layer.IsLocked;
+    private bool IsLocked(WMDesignSceneLayer layer)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (visited.Add(layer.NodeId))
+        {
+            if (LiveControl(layer.NodeId)?.IsLocked ?? layer.IsLocked) return true;
+            if (layer.ParentId is not { } parentId || frame?.Layers.FirstOrDefault(parent => parent.NodeId == parentId) is not { } parent) break;
+            layer = parent;
+        }
+        return false;
+    }
     private bool IsLayerVisible(WMDesignSceneLayer layer)
     {
         if (!layer.IsVisible || LiveControl(layer.NodeId)?.Enabled == false) return false;
@@ -299,7 +304,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 .Select(candidate => (candidate.Name,
                     Distance: ((Vector)(candidate.Point.Transform(World(selected.Bounds) * view) - point)).Length))
                 .OrderBy(candidate => candidate.Distance).FirstOrDefault();
-            if (nearest.Distance < (pointer.Type == PointerType.Touch ? 22 : 9)) handle = nearest.Name;
+            if (nearest.Distance < (pointer.Type == PointerType.Touch || MobileStyle ? 22 : 9)) handle = nearest.Name;
         }
         var hit = handle is not null ? selected : frame.Layers.Reverse().FirstOrDefault(layer =>
             IsLayerVisible(layer) && Hit(layer.Bounds, point, pointer.Type == PointerType.Touch));
@@ -313,8 +318,18 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         gestureTextInset = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText { EnableBorder: true } bordered
             ? 2d * (bordered.BorderWidth + bordered.BorderPadding) * frame.CanvasWidth / 1080d : 0;
         gestureEditor = Editor; applyingGesture = true;
-        try { Editor.BeginTransaction(handle is null ? "移动图层" : "调整尺寸",
-            handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]); }
+        if (handle == "rotate")
+        {
+            var bounds = hit.Bounds; var transform = bounds.Transform;
+            var parent = frame.Layers.FirstOrDefault(layer => layer.NodeId == bounds.ParentId);
+            var inverse = ((parent is null ? Matrix.Identity : World(parent.Bounds)) * view).Invert();
+            rotationCenter = new Point(bounds.X + bounds.Width / 2 + transform.OffsetXPercent * bounds.ParentWidth / 100,
+                bounds.Y + bounds.Height / 2 + transform.OffsetYPercent * bounds.ParentHeight / 100);
+            var radial = point.Transform(inverse) - rotationCenter;
+            rotationPreviousAngle = Math.Atan2(radial.Y, radial.X); rotationDelta = 0;
+        }
+        try { Editor.BeginTransaction(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸",
+            handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]); }
         finally { applyingGesture = false; }
     }
 
@@ -366,14 +381,31 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var parentWorld = parent is null ? Matrix.Identity : World(parent.Bounds);
         var inverse = (parentWorld * view).Invert();
         var delta = point.Transform(inverse) - origin.Transform(inverse);
+        if (handle is null && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            delta = new Point(Math.Floor(delta.X / 10 + .5) * 10, Math.Floor(delta.Y / 10 + .5) * 10);
         var t = b.Transform;
-        var interaction = new MacCanvasInteraction(b.ControlId, handle is null ? "drag" : "resize",
-            t.OffsetXPercent + delta.X / b.ParentWidth * 100,
-            t.OffsetYPercent + delta.Y / b.ParentHeight * 100, t.ScaleX, t.ScaleY, t.Rotation);
-        applyingGesture = true;
-        try { Editor.Mutate(handle is null ? "移动图层" : "调整尺寸", () =>
+        var rotation = t.Rotation;
+        if (handle == "rotate")
         {
-            if (handle is null)
+            var radial = point.Transform(inverse) - rotationCenter;
+            if (((Vector)radial).Length < .000001) return;
+            var angle = Math.Atan2(radial.Y, radial.X); var difference = angle - rotationPreviousAngle;
+            if (difference > Math.PI) difference -= Math.Tau;
+            else if (difference < -Math.PI) difference += Math.Tau;
+            rotationDelta += difference * 180 / Math.PI; rotationPreviousAngle = angle;
+            rotation += rotationDelta;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) rotation = Math.Floor(rotation / 15 + .5) * 15;
+        }
+        var interaction = new MacCanvasInteraction(b.ControlId, handle is null ? "drag" : handle == "rotate" ? "rotate" : "resize",
+            t.OffsetXPercent + delta.X / b.ParentWidth * 100,
+            t.OffsetYPercent + delta.Y / b.ParentHeight * 100, t.ScaleX, t.ScaleY, rotation);
+        applyingGesture = true;
+        try { Editor.Mutate(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸", () =>
+        {
+            if (handle == "rotate")
+                MacCanvasTransform.Apply(control, MacCanvasBoundary.ConstrainTransform(b, interaction with
+                { OffsetXPercent = t.OffsetXPercent, OffsetYPercent = t.OffsetYPercent }));
+            else if (handle is null)
             {
                 if (control.Style.Position == WMPosition.Absolute)
                     MacCanvasTransform.Apply(control, MacCanvasBoundary.ConstrainTransform(b, interaction));
@@ -409,7 +441,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     ResizeRatio = ratio
                 });
             }
-        }, handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
+        }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
         finally { applyingGesture = false; }
         e.Handled = true;
     }

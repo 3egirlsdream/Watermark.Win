@@ -10,8 +10,10 @@
 
 原生入口：`dotnet run --project Watermark.Avalonia/Watermark.Avalonia.csproj`。
 
-最新全量 Release 门禁 **2127 项、零跳过**，原模板断言保留，.NET 8/10 用例一致。Android 首屏状态栏与完整安全区已修复，在实际 16KB 模拟器通过三按钮/手势导航与横竖屏四种组合；按钮与系统导航区不重叠，文字/图标居中误差最多 1 个物理像素。最终 APK 的 26 个原生库检查及 iOS 三个 RID 托管编译通过，iOS 完整链接和运行仍待验收。安全区检查与限制见 [Android 迁移说明](docs/avalonia-android.md)。
+最新全量 Release 门禁 **2153 项、零跳过**，原模板断言保留，.NET 8/10 用例一致。Android 首屏状态栏与完整安全区已修复，在实际 16KB 模拟器通过三按钮/手势导航与横竖屏四种组合；按钮与系统导航区不重叠，文字/图标居中误差最多 1 个物理像素。最终 APK 的 26 个原生库检查及 iOS 三个 RID 托管编译通过，iOS 完整链接和运行仍待验收。安全区检查与限制见 [Android 迁移说明](docs/avalonia-android.md)。
 独立解决方案：`Watermark.Avalonia.slnx`，不需要加载旧 MAUI 工作负载。
+
+原生画布补齐 Absolute 容器、文字、Logo 和分割线的直接旋转手柄，鼠标与触摸共用原 `MacCanvasBoundary`、`MacCanvasTransform` 和模型角度归一化；Shift 旋转按 15° 步进，Shift 拖动按父空间 10px 步进。锁定容器会阻止后代的指针与键盘变换，流式节点不显示旋转柄，文字不再显示无对应原生尺寸语义的上下手柄。选框沿用原 `#1769E0`、白色描边、圆角与阴影，旋转柄 40px 连线及桌面/移动可视尺寸在视图缩放和父级非等比变换下保持不变，移动触摸命中区仍为 44px；舞台背景对齐 `#E9EDF2`。26 项新增回归覆盖四类节点鼠标/触摸、单次撤销、共享渲染精确像素、取消与捕获释放、父变换/边界、归一化及 0.5×/2× 手柄像素。Windows 隔离窗口实际拖动至约 90.23°，撤销恢复完全相同的模板 JSON；未增加解码或编码，只增加一次必要光栅化和合成。完整门禁为 `artifacts/test-results/avalonia-ci/d1ca16d80fc74a458c5f73bbe6acc998/summary.json`；Windows x64 发布、Android Release/26 项 APK 原生库检查通过，汇总见 `artifacts/test-results/canvas-rotation-validation.json`。上游 GitHub API 再次确认当前远端主分支已在本地历史中，CLI fetch 的 TLS 失败另行记录。原生画布/节点吸附及辅助线仍待迁移，整体功能验收继续；本轮不安排 Mac 或移动设备运行验证。
 
 原生画布补齐 `MacCanvasEditor` 的键盘操作：方向键按画布像素移动 1px、Shift 移动 10px，连续按键合并一次撤销；空格拖动平移视口，Ctrl/Meta+D 复制并保留原名称，Ctrl/Meta+Z/Shift+Z/Y 撤销/重做，+/−/0 缩放与适合窗口，Enter 聚焦名称，Delete/Backspace 和保存调用所属宿主的原有命令。键盘移动复用原边界算法，根节点沿用原最小可见区，流式/隐藏/锁定节点不产生非法变换；抬键或失焦提交，Esc、禁用和移除回滚，不能接管其他参数的事务。提交移动后立即 Enter 的名称焦点等待属性刷新并验证文档/选中对象，避免聚焦即被销毁。移动编辑器提前初始化图层命令，修复尚未打开图层面板时属性页复制/删除无效的问题。18 项新增检查含原生/共享/实际画布的分割线像素、键盘事务和宿主集成；原渲染算法与模板断言未改。Windows 隔离实际窗口验证 10px 移动、复制、两次撤销恢复完全相同的模板 JSON，以及 100%→110%→100% 缩放；移动只增加一次合成，解码、光栅化和编码计数不增加。完整门禁为 `artifacts/test-results/avalonia-ci/5adfd2d974a34205bf022df928fdf178/summary.json`；Windows x64 发布、Android Release 与 26 项 APK 原生库检查通过，汇总见 `artifacts/test-results/canvas-keyboard-validation.json`。本轮不安排 Mac 验证，未重新执行移动设备运行或完整截图对比。
 

@@ -59,7 +59,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     private string savedPrimaryPath;
     private TextBox? canvasName;
     private bool acting, disposed, rendering, resizing;
-    public TemplateCanvas Canvas { get; } = new() { ViewportInset = 16, StageBackground = MobileVisuals.Brush("#E9EDF2") };
+    public TemplateCanvas Canvas { get; } = new() { MobileStyle = true, ViewportInset = 16, StageBackground = MobileVisuals.Brush("#E9EDF2") };
     public WMTemplateEditorState Editor { get; }
     public CropCanvas AssetCrop { get; } = new();
     public MobileCropControls AssetCropTools { get; }
