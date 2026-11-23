@@ -58,6 +58,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly TextBlock modeTitle = new() { Text = "模板预设", FontWeight = (FontWeight)760, FontSize = 13, LineHeight = 14.3 };
     private WMTemplateList? selectedTemplate;
     private string? undoDeleteToken;
+    private bool deletingTemplate;
+    private readonly HashSet<string> restoringTemplates = new(StringComparer.Ordinal);
     private bool showingLibrary;
     private int libraryRefreshQueued;
     private readonly WrapPanel mediaList = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
@@ -609,7 +611,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
         var active = items.Select(item => item.Src).Where(url => !string.IsNullOrEmpty(url)).ToHashSet(StringComparer.Ordinal);
         foreach (var url in templateBitmaps.Keys.Where(url => !active.Contains(url)).ToArray()) { templateBitmaps[url].Dispose(); templateBitmaps.Remove(url); }
         templateSidebar.Present(items, selectedTemplate?.ID ?? host.Controller.State.TemplateId, Image, undoDeleteToken is not null);
-        if (showingLibrary) templatePage.Present(items, selectedTemplate?.ID, Image, undoDeleteToken is not null);
+        // The original full library exposes recovery in the bottom toast. The
+        // workbench sidebar retains its existing fallback for a dismissed notice.
+        if (showingLibrary) templatePage.Present(items, selectedTemplate?.ID, Image);
         Bitmap? Image(string url)
         {
             if (string.IsNullOrEmpty(url)) return null;
@@ -658,19 +662,43 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task DeleteTemplateAsync(WMTemplateList item)
     {
-        if (!await ConfirmAsync("删除模板", $"将“{item.Canvas.Name}”移到回收区？")) return;
-        var result = await templateLibrary.Local.DeleteLocalAsync(item.ID);
-        if (!result.IsSuccess) throw new IOException(result.Message);
-        undoDeleteToken = result.UndoToken;
-        await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); ShowToast("模板已移到回收区，可撤销删除");
+        if (deletingTemplate || restoringTemplates.Count > 0) return;
+        deletingTemplate = true;
+        SetTemplateLibraryBusy();
+        try
+        {
+            if (!await ConfirmAsync("删除模板", $"将“{item.Canvas.Name}”移到回收区？")) return;
+            var result = await templateLibrary.Local.DeleteLocalAsync(item.ID);
+            if (!result.IsSuccess) throw new IOException(result.Message);
+            var token = undoDeleteToken = result.UndoToken;
+            await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary();
+            if (closing || closed) return;
+            toast.Show("模板已移到回收区。", false, string.IsNullOrWhiteSpace(token) ? null : "撤销删除",
+                string.IsNullOrWhiteSpace(token) ? null : () => { _ = RunAsync(() => UndoDeleteTemplateAsync(token)); });
+        }
+        finally { deletingTemplate = false; SetTemplateLibraryBusy(); }
     }
 
-    private async Task UndoDeleteTemplateAsync()
+    private Task UndoDeleteTemplateAsync() => undoDeleteToken is { } token ? UndoDeleteTemplateAsync(token) : Task.CompletedTask;
+
+    private async Task UndoDeleteTemplateAsync(string token)
     {
-        if (undoDeleteToken is null) return;
-        var result = await templateLibrary.Local.UndoDeleteLocalAsync(undoDeleteToken);
-        if (!result.IsSuccess) throw new IOException(result.Message);
-        undoDeleteToken = null; await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); ShowToast("模板已恢复");
+        if (deletingTemplate || !restoringTemplates.Add(token)) return;
+        SetTemplateLibraryBusy();
+        try
+        {
+            var result = await templateLibrary.Local.UndoDeleteLocalAsync(token);
+            if (!result.IsSuccess) throw new IOException(result.Message);
+            if (undoDeleteToken == token) undoDeleteToken = null;
+            await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); ShowToast("模板已恢复");
+        }
+        finally { restoringTemplates.Remove(token); SetTemplateLibraryBusy(); }
+    }
+
+    private void SetTemplateLibraryBusy()
+    {
+        var busy = deletingTemplate || restoringTemplates.Count > 0;
+        templateSidebar.SetMutationBusy(busy); templatePage.SetMutationBusy(busy);
     }
 
     private Task<bool> ConfirmAsync(string title, string text) => NativeDialogs.ConfirmAsync(

@@ -1,0 +1,188 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using Watermark.Avalonia.Controls;
+using Watermark.Editor;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+using Color = Avalonia.Media.Color;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class DesktopTemplateDeletionTests
+{
+    [AvaloniaFact]
+    public async Task DeleteAndToastUndo_RestoreExactConfigurationAndReuseCachedPreviewOnce()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var json = await File.ReadAllBytesAsync(fixture.Config("DELETE-A"));
+        var old = fixture.Host.Library.Templates.Single(item => item.ID == "DELETE-A").Src;
+        await fixture.DeleteAsync("甲模板");
+        Assert.False(File.Exists(fixture.Config("DELETE-A")));
+        var action = fixture.ToastAction();
+        Assert.DoesNotContain(fixture.Page.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "撤销删除");
+        Assert.False(fixture.Host.Surfaces.TryGet(old, out _));
+        var before = fixture.Host.Metrics.Snapshot();
+        Click(action); Click(action);
+        await UntilAsync(() => File.Exists(fixture.Config("DELETE-A")) && fixture.Host.Library.Templates.Count == 2 && fixture.Host.Library.Templates.All(item => item.Src.Length > 0));
+        await UntilAsync(() => fixture.Message == "模板已恢复");
+        Assert.Equal(json, await File.ReadAllBytesAsync(fixture.Config("DELETE-A")));
+        var after = fixture.Host.Metrics.Snapshot();
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(before.Calls.GetValueOrDefault(stage), after.Calls.GetValueOrDefault(stage));
+        Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate) + 1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate));
+        Assert.Equal(2, fixture.Host.Surfaces.Count);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task RepeatedDeleteClick_UsesOneConfirmationAndRespectsTheChoice(bool confirm, bool otherTemplate)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var json = await File.ReadAllBytesAsync(fixture.Config("DELETE-A"));
+        var button = Button(fixture.Page, "删除模板 甲模板"); Click(button); Click(otherTemplate ? Button(fixture.Page, "删除模板 乙模板") : button);
+        await UntilAsync(() => fixture.Confirmations().Length > 0);
+        var confirmation = Assert.Single(fixture.Confirmations());
+        Assert.Contains(confirmation.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("甲模板") == true);
+        Assert.False(button.IsEnabled); Assert.False(Button(fixture.Page, "上传模板 乙模板").IsEnabled); Assert.False(Button(fixture.Page, "刷新").IsEnabled);
+        Assert.True(Button(fixture.Page, "编辑模板 乙模板").IsEnabled); Assert.True(Button(fixture.Page, "新建模板").IsEnabled);
+        fixture.Answer(confirm); await UntilAsync(() => fixture.Confirmations().Length == 0);
+        if (confirm) await UntilAsync(() => !File.Exists(fixture.Config("DELETE-A")) && fixture.Toast.IsVisible);
+        else
+        {
+            Assert.Equal(json, await File.ReadAllBytesAsync(fixture.Config("DELETE-A")));
+            Assert.False(fixture.Toast.IsVisible);
+            await fixture.DeleteAsync("甲模板"); Assert.False(File.Exists(fixture.Config("DELETE-A")));
+        }
+        Assert.True(File.Exists(fixture.Config("DELETE-B")));
+        await UntilAsync(() => Button(fixture.Page, "删除模板 乙模板").IsEnabled && Button(fixture.Page, "刷新").IsEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task ConsecutiveDeletes_InvalidateTheOldToastAndRestoreOnlyTheCurrentTemplate()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.DeleteAsync("甲模板"); var old = fixture.ToastAction();
+        await fixture.DeleteAsync("乙模板"); var current = fixture.ToastAction();
+        Click(old); Assert.False(File.Exists(fixture.Config("DELETE-A"))); Assert.False(File.Exists(fixture.Config("DELETE-B")));
+        Click(current); await UntilAsync(() => File.Exists(fixture.Config("DELETE-B")) && fixture.Message == "模板已恢复");
+        Assert.False(File.Exists(fixture.Config("DELETE-A")));
+        Assert.Equal("乙模板", (await WMTemplateDocument.LoadAsync(fixture.Config("DELETE-B"))).Name);
+        Click(old); Assert.False(File.Exists(fixture.Config("DELETE-A")));
+    }
+
+    [AvaloniaFact]
+    public async Task RestoreConflict_PreservesTheReplacementAndKeepsTheSidebarRetryToken()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var original = await File.ReadAllBytesAsync(fixture.Config("DELETE-A"));
+        await fixture.DeleteAsync("甲模板"); var action = fixture.ToastAction();
+        await fixture.Host.SaveAsync(Document("DELETE-A", "新的同 ID 模板"));
+        var replacement = await File.ReadAllBytesAsync(fixture.Config("DELETE-A"));
+        Click(action); await UntilAsync(() => fixture.Message.Contains("同 ID", StringComparison.Ordinal));
+        Assert.Equal(replacement, await File.ReadAllBytesAsync(fixture.Config("DELETE-A")));
+        Assert.Equal(Color.Parse("#B34434"), Assert.IsAssignableFrom<ISolidColorBrush>(fixture.Toast.Background).Color);
+        await fixture.Host.Library.UpdateFilesAsync(_ => { Directory.Delete(Path.GetDirectoryName(fixture.Config("DELETE-A"))!, true); return Task.CompletedTask; });
+        Click(Button(fixture.Window, "返回工作台"));
+        Click(Button(fixture.Window, "工作模式 预设"));
+        await UntilAsync(() => fixture.Sidebar.IsEffectivelyVisible);
+        Click(Button(fixture.Sidebar, "撤销删除"));
+        await UntilAsync(() => File.Exists(fixture.Config("DELETE-A")) && fixture.Message == "模板已恢复");
+        Assert.Equal(original, await File.ReadAllBytesAsync(fixture.Config("DELETE-A")));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(760)]
+    [InlineData(1100)]
+    public void ActionToast_MatchesTheOriginalCompactHeightAndCenteredAction(int width)
+    {
+        using var toast = new NativeToast(); var root = new Grid(); root.Children.Add(toast);
+        var window = new Window { Width = width, Height = 700, Content = root }; window.Show();
+        try
+        {
+            toast.Show("模板已移到回收区。", false, "撤销删除", () => { }); window.UpdateLayout();
+            Assert.Equal(34, toast.Bounds.Height); Assert.Equal(7, toast.CornerRadius.TopLeft);
+            Assert.InRange(Math.Abs(toast.Bounds.Center.X - root.Bounds.Width / 2), 0, .5);
+            Assert.Equal(18, root.Bounds.Height - toast.Bounds.Bottom);
+            var action = toast.GetVisualDescendants().OfType<Button>().Single(); Assert.Equal(28, action.Bounds.Height);
+            Assert.Equal(new Thickness(8, 0), action.Padding); Assert.Equal(11, action.FontSize);
+            Assert.Equal(Color.Parse("#DCEAFF"), Assert.IsAssignableFrom<ISolidColorBrush>(action.Foreground).Color);
+            var rect = new Rect(action.TranslatePoint(default, toast)!.Value, action.Bounds.Size);
+            Assert.InRange(Math.Abs(rect.Center.Y - toast.Bounds.Height / 2), 0, .5);
+            toast.Show("模板已恢复"); window.UpdateLayout(); Assert.Equal(34, toast.Bounds.Height);
+        }
+        finally { window.Close(); }
+    }
+
+    private static WMCanvas Document(string id, string name) => new() { ID = id, Name = name, LayoutSchemaVersion = 2, BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false }, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 } };
+    private static Button Button(Control root, string name) => root.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == name);
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10);
+        Assert.True(condition());
+    }
+
+    private sealed class Fixture : IAsyncDisposable
+    {
+        private readonly string root;
+        public PhotoWorkspaceWindow Window { get; }
+        public WMNativeTemplateLibraryHost Host { get; }
+        public TemplateLibraryControls Page { get; }
+        public TemplateLibraryControls Sidebar { get; }
+        public NativeToast Toast { get; }
+        public string Message => (Toast.Child is TextBlock text ? text : Assert.IsType<Grid>(Toast.Child).Children.OfType<TextBlock>().Single()).Text ?? "";
+        private Fixture(string root, PhotoWorkspaceWindow window)
+        {
+            this.root = root; Window = window;
+            T Field<T>(string name) => (T)typeof(PhotoWorkspaceWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            Host = Field<WMNativeTemplateLibraryHost>("templateLibrary"); Page = Field<TemplateLibraryControls>("templatePage"); Sidebar = Field<TemplateLibraryControls>("templateSidebar"); Toast = Field<NativeToast>("toast");
+        }
+        public string Config(string id) => Host.ConfigPath(id);
+        public Button ToastAction() => Toast.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "撤销删除");
+        public static async Task<Fixture> CreateAsync()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "watermark-desktop-delete", Guid.NewGuid().ToString("N"));
+            var library = Path.Combine(root, "library"); var templates = Path.Combine(library, "Templates");
+            var store = new WMTemplateStore(); await store.SaveAsync(Document("DELETE-A", "甲模板"), templates); await store.SaveAsync(Document("DELETE-B", "乙模板"), templates);
+            var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: library);
+            var fixture = new Fixture(root, window); window.Show();
+            await UntilAsync(() => fixture.Host.Library.Templates.Count == 2 && fixture.Host.Library.Templates.All(item => item.Src.Length > 0));
+            Click(Button(fixture.Sidebar, "我的模板")); await UntilAsync(() => fixture.Page.IsEffectivelyVisible);
+            await UntilAsync(() => fixture.Page.GetVisualDescendants().OfType<Button>().Count(button => AutomationProperties.GetName(button)?.StartsWith("删除模板 ") == true) == 2);
+            return fixture;
+        }
+        public Window[] Confirmations() => Descendants(Window).Where(window => window.IsVisible && window.Title == "删除模板").ToArray();
+        private static IEnumerable<Window> Descendants(Window parent) => parent.OwnedWindows.SelectMany(window => new[] { window }.Concat(Descendants(window)));
+        public void Answer(bool confirm)
+        {
+            var dialog = Assert.Single(Confirmations()); var label = confirm ? "确定" : "取消";
+            Click(dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == label));
+        }
+        public async Task DeleteAsync(string name)
+        {
+            var id = Host.Library.Templates.Single(item => item.Canvas.Name == name).ID;
+            var previousChild = Toast.Child; var previousVisible = Toast.IsVisible;
+            Click(Button(Page, "删除模板 " + name)); await UntilAsync(() => Confirmations().Length > 0); Answer(true);
+            await UntilAsync(() => Confirmations().Length == 0 && !File.Exists(Config(id)) && Toast.IsVisible && Message.Contains("回收区", StringComparison.Ordinal)
+                && (!previousVisible || !ReferenceEquals(previousChild, Toast.Child)));
+        }
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var dialog in Descendants(Window).Reverse().ToArray()) dialog.Close(false);
+            Window.Close(); await UntilAsync(() => !Window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+}

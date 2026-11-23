@@ -27,15 +27,32 @@ public sealed class NativeToast : Border, IDisposable
     {
         if (active?.TryGetTarget(out var previous) == true && !ReferenceEquals(previous, this)) previous.Hide();
         active = new WeakReference<NativeToast>(this);
-        var requested=++version;onAction=action;
-        if(action is not null && !string.IsNullOrWhiteSpace(actionLabel))
+        var requested = ++version;
+        onAction = action;
+        Child = null;
+        if (text.Parent is Grid oldRow) oldRow.Children.Remove(text);
+        if (action is not null && !string.IsNullOrWhiteSpace(actionLabel))
         {
-            var link=new Button { Content=actionLabel,FontSize=11,FontWeight=FontWeight.SemiBold,Foreground=Brushes.LightBlue,Background=Brushes.Transparent,MinHeight=0,Height=24,Padding=new Thickness(2,0),VerticalContentAlignment=VerticalAlignment.Center,HorizontalContentAlignment=HorizontalAlignment.Center,Classes={"tool"} };
-            global::Avalonia.Automation.AutomationProperties.SetName(link,actionLabel);
-            link.Click+=(_,_)=>{if(!IsVisible||requested!=version)return;var invoke=onAction;Hide();invoke?.Invoke();};
-            Child=null;if(text.Parent is Grid oldRow)oldRow.Children.Remove(text);var row=new Grid { ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=10 };row.Children.Add(text);Grid.SetColumn(link,1);row.Children.Add(link);Child=row;
+            // Match wm-toast.css: only the message owns 9px vertical padding;
+            // the 28px action is centered beside the resulting 34px message row.
+            Padding = new Thickness(0);
+            text.Margin = new Thickness(13, 9);
+            var link = new Button { Content = actionLabel, FontSize = 11, FontWeight = FontWeight.Medium,
+                Foreground = new SolidColorBrush(Color.Parse("#DCEAFF")), Background = Brushes.Transparent,
+                MinHeight = 0, Height = 28, Padding = new Thickness(8, 0), Margin = new Thickness(0, 0, 5, 0),
+                VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = HorizontalAlignment.Center, Classes = { "tool", "color-action" } };
+            global::Avalonia.Automation.AutomationProperties.SetName(link, actionLabel);
+            link.Click += (_, _) => { if (!IsVisible || requested != version) return; var invoke = onAction; Hide(); invoke?.Invoke(); };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            row.Children.Add(text); Grid.SetColumn(link, 1); row.Children.Add(link); Child = row;
         }
-        else { Child=null;if(text.Parent is Grid previousRow)previousRow.Children.Remove(text);Child=text; }
+        else
+        {
+            Padding = new Thickness(13, 9);
+            text.Margin = new Thickness(0);
+            Child = text;
+        }
         text.Text = message; Background = new SolidColorBrush(Color.Parse(error ? "#B34434" : "#263447"));
         IsVisible = true; timer.Stop(); timer.Start();
     }

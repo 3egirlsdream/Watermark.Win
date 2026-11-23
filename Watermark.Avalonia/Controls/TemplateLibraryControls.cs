@@ -26,6 +26,9 @@ public sealed class TemplateLibraryControls : UserControl
     private Func<string, Bitmap?> image = _ => null;
     private string? selectedId;
     private string? signature;
+    private bool mutationBusy;
+    private readonly List<Button> headingMutations = [];
+    private readonly List<Button> cardMutations = [];
     public event Action? CreateRequested;
     public event Action? ImportRequested;
     public event Action? RefreshRequested;
@@ -50,6 +53,7 @@ public sealed class TemplateLibraryControls : UserControl
         var create = Command("plus", "新建模板", () => CreateRequested?.Invoke());
         var import = Command("folder-open", "导入模板", () => ImportRequested?.Invoke());
         undo = sidebar ? Command("arrow-counter-clockwise", "撤销删除", () => UndoDeleteRequested?.Invoke()) : PageCommand("arrow-counter-clockwise", "撤销删除", () => UndoDeleteRequested?.Invoke(), true); undo.IsVisible = false;
+        Mutation(import, true); Mutation(undo, true);
         AutomationProperties.SetName(search, sidebar ? "搜索侧栏模板" : "搜索我的模板");
         if (sidebar)
         {
@@ -96,6 +100,7 @@ public sealed class TemplateLibraryControls : UserControl
         pageActions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
         pageActions.Children.Add(pageSearch);
         var refresh = PageCommand("arrows-clockwise", "刷新", () => RefreshRequested?.Invoke(), true);
+        Mutation(refresh, true);
         var create = PageCommand("plus", "新建模板", () => CreateRequested?.Invoke(), true);
         create.Background = Brush("#1769D2"); create.BorderBrush = Brush("#1769D2"); create.Foreground = Brushes.White;
         Grid.SetColumn(refresh, 1); pageActions.Children.Add(refresh); Grid.SetColumn(create, 2); pageActions.Children.Add(create);
@@ -115,9 +120,21 @@ public sealed class TemplateLibraryControls : UserControl
         signature = next; Rebuild();
     }
 
+    public void SetMutationBusy(bool busy)
+    {
+        mutationBusy = busy;
+        foreach (var button in headingMutations.Concat(cardMutations)) button.IsEnabled = !busy;
+    }
+
+    private void Mutation(Button button, bool heading = false)
+    {
+        (heading ? headingMutations : cardMutations).Add(button); button.IsEnabled = !mutationBusy;
+    }
+
     private void Rebuild()
     {
         cards.Children.Clear();
+        cardMutations.Clear();
         var filtered = templates.Where(item => string.IsNullOrWhiteSpace(search.Text) || (item.Canvas.Name ?? "").Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
         empty.IsVisible = filtered.Length == 0; emptyState.IsVisible = filtered.Length == 0; empty.Text = string.IsNullOrWhiteSpace(search.Text) ? "还没有本地模板" : "没有匹配的模板";
         count.Text = $"海报模板 · {filtered.Length}";
@@ -137,6 +154,7 @@ public sealed class TemplateLibraryControls : UserControl
             var actions = new Grid { ColumnDefinitions = new ColumnDefinitions(sidebar ? "*,28" : "*,28,28"), ColumnSpacing = 4 };
             var edit = Command("pencil", "编辑", () => EditRequested?.Invoke(item)); AutomationProperties.SetName(edit, "编辑模板 " + item.Canvas.Name); edit.Background = Brush("#EDF4FD"); edit.Foreground = Brush("#1769D2");
             var delete = Command("trash", "", () => DeleteRequested?.Invoke(item)); AutomationProperties.SetName(delete, "删除模板 " + item.Canvas.Name); delete.Padding = new Thickness(0); ToolTip.SetTip(delete, "删除模板");
+            Mutation(delete);
             actions.Children.Add(edit); Grid.SetColumn(delete, sidebar ? 1 : 2); actions.Children.Add(delete);
             if (!sidebar) { var upload = Command("export", "", () => UploadRequested?.Invoke(item)); upload.Padding = new Thickness(0); AutomationProperties.SetName(upload, "上传模板 " + item.Canvas.Name); ToolTip.SetTip(upload, "上传到市场"); Grid.SetColumn(upload, 1); actions.Children.Add(upload); }
             panel.Children.Add(actions);
@@ -166,6 +184,7 @@ public sealed class TemplateLibraryControls : UserControl
         var upload = PageCommand("cloud-arrow-up", "上传", () => UploadRequested?.Invoke(item)); AutomationProperties.SetName(upload, "上传模板 " + item.Canvas.Name); upload.Foreground = Brush("#477088");
         var edit = PageCommand("pencil", "编辑", () => EditRequested?.Invoke(item)); AutomationProperties.SetName(edit, "编辑模板 " + item.Canvas.Name); edit.Background = Brush("#EDF4FD"); edit.Foreground = Brush("#1769D2");
         var delete = PageCommand("trash", "", () => DeleteRequested?.Invoke(item)); AutomationProperties.SetName(delete, "删除模板 " + item.Canvas.Name); ToolTip.SetTip(delete, "删除 " + item.Canvas.Name);
+        Mutation(upload); Mutation(delete);
         actions.Children.Add(upload); Grid.SetColumn(edit, 1); actions.Children.Add(edit); Grid.SetColumn(delete, 2); actions.Children.Add(delete);
         Hover(upload, "#EEF6F9", "#21617F"); Hover(delete, "#FFF0EE", "#B14435");
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto") };
