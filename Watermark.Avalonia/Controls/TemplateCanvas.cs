@@ -12,7 +12,7 @@ using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
 
-public sealed class TemplateCanvas : Control, IDisposable
+public sealed partial class TemplateCanvas : Control, IDisposable
 {
     public static readonly StyledProperty<double> ViewportInsetProperty = AvaloniaProperty.Register<TemplateCanvas, double>(nameof(ViewportInset), 40);
     public static readonly StyledProperty<IBrush> StageBackgroundProperty = AvaloniaProperty.Register<TemplateCanvas, IBrush>(nameof(StageBackground), new SolidColorBrush(Color.Parse("#ECEEF2")));
@@ -35,7 +35,7 @@ public sealed class TemplateCanvas : Control, IDisposable
     private WMTemplateEditorState? gestureEditor;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
     private ViewportGesture? pinch;
-    public bool IsInteracting => activePointer is not null || touches.Count > 0;
+    public bool IsInteracting => activePointer is not null || touches.Count > 0 || keyboardEditor is not null;
     private double gestureFontSize;
     private double gestureTextInset;
     private long controlRevision = -1;
@@ -113,7 +113,7 @@ public sealed class TemplateCanvas : Control, IDisposable
         if (disposed || !double.IsFinite(value)) return;
         var next = Math.Clamp(value, MinimumZoom, MaximumZoom);
         if (next.Equals(zoom)) return;
-        CancelGesture(); SetZoomCore(next);
+        CommitKeyboardMove(); CancelGesture(); SetZoomCore(next);
     }
 
     private void SetZoomCore(double value)
@@ -122,7 +122,7 @@ public sealed class TemplateCanvas : Control, IDisposable
         zoom = value; InvalidateVisual(); ZoomChanged?.Invoke(zoom);
     }
 
-    public void Fit() { if (disposed) return; CancelGesture(); pan = default; SetZoomCore(1); InvalidateVisual(); }
+    public void Fit() { if (disposed) return; CommitKeyboardMove(); CancelGesture(); pan = default; SetZoomCore(1); InvalidateVisual(); }
 
     public WMDesignSceneFrame? CurrentFrame => frame;
     public Matrix ViewTransform => ViewMatrix();
@@ -130,7 +130,8 @@ public sealed class TemplateCanvas : Control, IDisposable
     public void CancelGesture()
     {
         var pointers = touches.Values.Select(item => item.Pointer).Append(activePointer).OfType<IPointer>().Distinct().ToArray();
-        touches.Clear(); activePointer = null; pinch = null; panning = false;
+        touches.Clear(); activePointer = null; pinch = null; panning = false; spacePanning = false; spacePressed = false;
+        FinishKeyboardMove(false);
         FinishLayerGesture(false);
         foreach (var pointer in pointers)
             if (ReferenceEquals(pointer.Captured, this)) pointer.Capture(null);
@@ -149,6 +150,11 @@ public sealed class TemplateCanvas : Control, IDisposable
 
     private void EditorChanged(WMTemplateChangeSet change)
     {
+        if (!applyingGesture && keyboardEditor is not null)
+        {
+            if (change.IsSelectionOnly && Editor?.SelectedControlId != keyboardControlId) CommitKeyboardMove();
+            else if (change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel) FinishKeyboardMove(false);
+        }
         if (!applyingGesture && gestureEditor is not null
             && (change.IsSelectionOnly || change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)) CancelGesture();
         InvalidateVisual();
@@ -240,6 +246,7 @@ public sealed class TemplateCanvas : Control, IDisposable
     {
         base.OnPointerPressed(e);
         if (disposed || !IsEffectivelyEnabled || frame is null || Editor is null) return;
+        CommitKeyboardMove();
         var point = e.GetPosition(this);
         if (e.Pointer.Type == PointerType.Touch)
         {
@@ -266,9 +273,11 @@ public sealed class TemplateCanvas : Control, IDisposable
             if (activePointer is not null || touches.Count > 0 || Editor.IsTransactionActive) return;
             var properties = e.GetCurrentPoint(this).Properties;
             if (!properties.IsMiddleButtonPressed && !properties.IsLeftButtonPressed) return;
-            if (properties.IsMiddleButtonPressed)
+            if (properties.IsMiddleButtonPressed || spacePressed && properties.IsLeftButtonPressed)
             {
+                Focus();
                 activePointer = e.Pointer; origin = point; panning = true;
+                spacePanning = !properties.IsMiddleButtonPressed;
                 e.Pointer.Capture(this); e.Handled = true; return;
             }
         }
@@ -443,12 +452,6 @@ public sealed class TemplateCanvas : Control, IDisposable
     {
         base.OnPropertyChanged(change);
         if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled || change.Property == ViewportInsetProperty) CancelGesture();
-    }
-
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        base.OnKeyDown(e);
-        if (e.Key == Key.Escape && IsInteracting) { CancelGesture(); e.Handled = true; }
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)

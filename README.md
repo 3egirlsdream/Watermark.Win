@@ -10,8 +10,10 @@
 
 原生入口：`dotnet run --project Watermark.Avalonia/Watermark.Avalonia.csproj`。
 
-最新全量 Release 门禁 **2109 项、零跳过**，原模板断言保留，.NET 8/10 用例一致。Android 首屏状态栏与完整安全区已修复，在实际 16KB 模拟器通过三按钮/手势导航与横竖屏四种组合；按钮与系统导航区不重叠，文字/图标居中误差最多 1 个物理像素。最终 APK 的 26 个原生库检查及 iOS 三个 RID 托管编译通过，iOS 完整链接和运行仍待验收。安全区检查与限制见 [Android 迁移说明](docs/avalonia-android.md)。
+最新全量 Release 门禁 **2127 项、零跳过**，原模板断言保留，.NET 8/10 用例一致。Android 首屏状态栏与完整安全区已修复，在实际 16KB 模拟器通过三按钮/手势导航与横竖屏四种组合；按钮与系统导航区不重叠，文字/图标居中误差最多 1 个物理像素。最终 APK 的 26 个原生库检查及 iOS 三个 RID 托管编译通过，iOS 完整链接和运行仍待验收。安全区检查与限制见 [Android 迁移说明](docs/avalonia-android.md)。
 独立解决方案：`Watermark.Avalonia.slnx`，不需要加载旧 MAUI 工作负载。
+
+原生画布补齐 `MacCanvasEditor` 的键盘操作：方向键按画布像素移动 1px、Shift 移动 10px，连续按键合并一次撤销；空格拖动平移视口，Ctrl/Meta+D 复制并保留原名称，Ctrl/Meta+Z/Shift+Z/Y 撤销/重做，+/−/0 缩放与适合窗口，Enter 聚焦名称，Delete/Backspace 和保存调用所属宿主的原有命令。键盘移动复用原边界算法，根节点沿用原最小可见区，流式/隐藏/锁定节点不产生非法变换；抬键或失焦提交，Esc、禁用和移除回滚，不能接管其他参数的事务。提交移动后立即 Enter 的名称焦点等待属性刷新并验证文档/选中对象，避免聚焦即被销毁。移动编辑器提前初始化图层命令，修复尚未打开图层面板时属性页复制/删除无效的问题。18 项新增检查含原生/共享/实际画布的分割线像素、键盘事务和宿主集成；原渲染算法与模板断言未改。Windows 隔离实际窗口验证 10px 移动、复制、两次撤销恢复完全相同的模板 JSON，以及 100%→110%→100% 缩放；移动只增加一次合成，解码、光栅化和编码计数不增加。完整门禁为 `artifacts/test-results/avalonia-ci/5adfd2d974a34205bf022df928fdf178/summary.json`；Windows x64 发布、Android Release 与 26 项 APK 原生库检查通过，汇总见 `artifacts/test-results/canvas-keyboard-validation.json`。本轮不安排 Mac 验证，未重新执行移动设备运行或完整截图对比。
 
 图层拖拽现绑定开始时的草稿：撤销、重做、其他编辑或事务开始会立即释放鼠标/触摸捕获并停止悬停展开与滚动，旧的松手事件不能在新草稿中追加移动；切换或释放图层树时解除旧文档订阅。真实指针回归先复现“拖拽中重做后松手额外移入容器”的错误，修复后桌面/触摸新增 7 项检查通过，原有跨容器像素一致性、折叠展开、边缘滚动、确认删除和单次渲染测试继续通过。移动图层行恢复原版显示/隐藏→锁定→更多的按钮顺序、16px 标题左边距和容器/文字/图标/分割线添加菜单。Windows 隔离窗口实际拖入/撤销验证历史游标 0→1→0、图层归属恢复，解码计数保持 1，移动和撤销各一次合成；393px 移动区纯图标按钮几何中心误差为 0。完整门禁为 `artifacts/test-results/avalonia-ci/5178f437978f4656968dc11ba9090d76/summary.json`；Windows x64 发布与 Android Release/26 项原生库检查通过，汇总见 `artifacts/test-results/layer-drag-validation.json`。这轮没有安排 Mac 或设备运行，也没有将上述检查作为全部界面截图一致的证明。
 

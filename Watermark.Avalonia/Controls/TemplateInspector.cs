@@ -44,6 +44,18 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         foreach (var field in colorFields.ToArray()) field.ClosePalette();
         EndNumber();
     }
+    public bool FocusName()
+    {
+        if (disposed || editor is null) return false;
+        if (queued)
+        {
+            var owner = editor; var selection = editor.SelectedControlId;
+            Dispatcher.UIThread.Post(() => { if (ReferenceEquals(editor, owner) && editor.SelectedControlId == selection) FocusName(); });
+            return true;
+        }
+        if (disposed || header.Children.OfType<TextBox>().FirstOrDefault() is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } input) return false;
+        var focused = input.Focus(); if (focused) input.SelectAll(); return focused;
+    }
     public bool CommitPendingInputs()
     { flushingInputs = true; try { foreach (var commit in inputCommits.ToArray()) commit(); foreach (var field in colorFields.ToArray()) field.CommitPendingText(force: true); } finally { flushingInputs = false; } return !inputErrors.Any(error => error.IsEffectivelyVisible); }
     private void DisposeFields()

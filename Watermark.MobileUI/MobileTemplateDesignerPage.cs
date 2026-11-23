@@ -115,6 +115,10 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         layers.GetFrame = CurrentFrame; layers.AddRequested = AddAsync;
         layers.ConfirmDeleteAsync = (label, count) => shell.Dialogs.ConfirmAsync("删除图层", $"删除“{label}”及其 {count} 个子图层？删除后仍可通过撤销恢复。", "删除");
         layers.Failed += message => ShowNotice(message, true); layers.BusyChanged += Refresh;
+        layers.Present(Editor);
+        Canvas.RenameRequested += _ => inspector.FocusName();
+        Canvas.DeleteRequested += id => _ = layers.DeleteAsync(id);
+        Canvas.SaveRequested += () => PendingSave = SaveAsync();
         AssetCropTools = new MobileCropControls(haptic, systemBack); AssetCropTools.SetPosterStyle(true); AssetCropTools.SettingsChanged += PreviewCrop; AssetCrop.SettingsChanged += PreviewCrop;
         AssetCropTools.LayoutChanged += Resize; AssetCrop.ApplyRequested += () => _ = ConfirmAssetAsync(); AssetCrop.CancelRequested += BackToAssets;
         exit.Click += async (_, _) => await shell.BackAsync(); undo.Click += (_, _) => Undo(); redo.Click += (_, _) => Redo(); save.Click += (_, _) => PendingSave = SaveAsync();

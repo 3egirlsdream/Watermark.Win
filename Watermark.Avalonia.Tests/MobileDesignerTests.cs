@@ -21,6 +21,38 @@ public sealed class MobileDesignerTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-mobile-designer-" + Guid.NewGuid().ToString("N"));
 
+    [AvaloniaFact]
+    public async Task InspectorCopyAndDelete_WorkBeforeTheLayerPanelHasEverOpened()
+    {
+        await using var fixture = await CreateAsync(); var page = fixture.Page; page.Editor.Select("LOGO");
+        Assert.True(await page.OpenToolAsync("logo")); var history = page.Editor.HistoryCount;
+        var inspector = Assert.Single(page.GetVisualDescendants().OfType<TemplateInspector>());
+        Click(inspector, "复制"); await page.WaitForRenderAsync();
+        Assert.Equal(2, page.Editor.Draft.Children.Count); Assert.Equal(history + 1, page.Editor.HistoryCount);
+        var copy = page.Editor.SelectedControlId!; Assert.NotEqual("LOGO", copy);
+        Assert.True(await page.OpenToolAsync("logo")); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); inspector = Assert.Single(page.GetVisualDescendants().OfType<TemplateInspector>());
+        Click(inspector, "删除"); await page.WaitForRenderAsync();
+        Assert.Null(WMControlTree.Find(page.Editor.Draft, copy)); Assert.Single(page.Editor.Draft.Children);
+        page.Undo(); await page.WaitForRenderAsync(); Assert.NotNull(WMControlTree.Find(page.Editor.Draft, copy));
+    }
+
+    [AvaloniaFact]
+    public async Task ExternalKeyboardMoveCopyAndSave_WorkWithoutOpeningTheLayerPanel()
+    {
+        await using var fixture = await CreateAsync(); var page = fixture.Page; page.Editor.Select("LOGO"); page.Canvas.Focus();
+        var before = page.Metrics!; var history = page.Editor.HistoryCount;
+        page.Canvas.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+        page.Canvas.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Right });
+        await page.WaitForRenderAsync(); Assert.Equal(history + 1, page.Editor.HistoryCount); Assert.False(page.Editor.IsTransactionActive);
+        Assert.Equal(before.DecodeCount, page.Metrics!.DecodeCount); Assert.Equal(before.LayerRasterCount, page.Metrics.LayerRasterCount);
+        Assert.Equal(before.EncodeCount, page.Metrics.EncodeCount); Assert.Equal(before.CompositeCount + 1, page.Metrics.CompositeCount);
+        page.Canvas.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.D, KeyModifiers = KeyModifiers.Control });
+        await page.WaitForRenderAsync(); Assert.Equal(2, page.Editor.Draft.Children.Count);
+        page.Canvas.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.S, KeyModifiers = KeyModifiers.Control });
+        Assert.True(await page.PendingSave); Assert.False(page.IsDirty);
+        var saved = await WMTemplateDocument.LoadAsync(fixture.Library.ConfigPath(page.Editor.Draft.ID)); Assert.Equal(2, saved.Children.Count);
+    }
+
     [AvaloniaTheory]
     [InlineData(320, 700)]
     [InlineData(393, 870)]

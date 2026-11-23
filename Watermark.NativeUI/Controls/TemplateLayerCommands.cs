@@ -6,11 +6,11 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Shared native layer commands; history, tree and slot ownership remain canonical.</summary>
 public static class TemplateLayerCommands
 {
-    public static void Duplicate(WMTemplateEditorState editor, string id)
+    public static void Duplicate(WMTemplateEditorState editor, string id, bool appendCopySuffix = true)
     {
         if (editor.IsTransactionActive || WMControlTree.Find(editor.Draft, id) is not { } node) return;
         IWMControl? copy = null;
-        editor.Mutate("复制图层", () => { copy = WMControlTree.Duplicate(editor.Draft, id); copy.Name = DisplayName(node) + " 副本"; },
+        editor.Mutate("复制图层", () => { copy = WMControlTree.Duplicate(editor.Draft, id); if (appendCopySuffix) copy.Name = DisplayName(node) + " 副本"; },
             WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order | WMTemplateChangeKind.Paint, [id]);
         editor.Select(copy!.ID);
     }

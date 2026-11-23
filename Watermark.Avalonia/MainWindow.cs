@@ -97,6 +97,9 @@ public sealed class MainWindow : Window
         inspector.DeleteRequested = layers.DeleteAsync;
         inspector.DuplicateRequested = layers.Duplicate;
         inspector.EditTextContentRequested = EditTextContentAsync;
+        canvas.RenameRequested += _ => inspector.FocusName();
+        canvas.DeleteRequested += id => _ = layers.DeleteAsync(id);
+        canvas.SaveRequested += async () => await RunCommandAsync(SaveAsync);
         inspector.GetFrame = () => canvas.CurrentFrame;
         inspector.PickResourceAsync = async kind =>
         {
@@ -366,15 +369,17 @@ public sealed class MainWindow : Window
         if (e.Source is TextBox or NumericUpDown) return;
         try
         {
+            canvas.CommitKeyboardMove();
             var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
             if (command && e.Key == Key.S) { e.Handled = true; await SaveAsync(); }
             else if (command && e.Key == Key.O) { e.Handled = true; await OpenAsync(); }
             else if (command && e.Key == Key.Z) { e.Handled = true; if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) editor.Redo(); else editor.Undo(); }
             else if (command && e.Key == Key.Y) { e.Handled = true; editor.Redo(); }
+            else if (command && e.Key == Key.D && editor.SelectedControlId is { } copyId) { e.Handled = true; TemplateLayerCommands.Duplicate(editor, copyId, appendCopySuffix: false); }
             else if (e.Key == Key.Escape && editor.IsTransactionActive) { e.Handled = true; canvas.CancelGesture(); }
             else if (e.Key == Key.F2 && editor.SelectedControlId is { } renameId)
             { e.Handled = true; layers.BeginRename(renameId); }
-            else if (e.Key == Key.Delete && editor.SelectedControlId is { } id)
+            else if (e.Key is Key.Delete or Key.Back && editor.SelectedControlId is { } id)
             { e.Handled = true; await layers.DeleteAsync(id); }
         }
         catch (Exception ex) { ShowToast(ex.Message, true); }
