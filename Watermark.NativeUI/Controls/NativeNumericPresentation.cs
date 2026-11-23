@@ -11,4 +11,8 @@ public interface INativeNumericPresentation : IDisposable
 }
 
 public sealed record NativeNumericRequest(string Label, double Value, double Minimum, double Maximum, double Step,
-    Action<double> Changed, Action Begin, Action End, Action Cancel);
+    Action<double> Changed, Action Begin, Action End, Action Cancel)
+{
+    public string Unit { get; init; } = "";
+    public bool ShowLabel { get; init; } = true;
+}

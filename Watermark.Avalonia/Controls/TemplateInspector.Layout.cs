@@ -68,17 +68,17 @@ public sealed partial class TemplateInspector
             frame.AspectRatio = ratio;
             WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
         }, WMTemplateChangeKind.Canvas);
-        Number("内边距", frame.BorderPadding, 0, 50, 1, value => frame.BorderPadding = (int)value, WMTemplateChangeKind.Canvas);
+        Number("内边距", frame.BorderPadding, 0, 50, 1, value => frame.BorderPadding = (int)value, WMTemplateChangeKind.Canvas, unit: "%");
         Toggle("圆角", frame.EnableRadius, value => frame.EnableRadius = value, WMTemplateChangeKind.Canvas);
-        if (frame.EnableRadius) Number("圆角大小", frame.CornerRadius, 0, 200, 1, value => frame.CornerRadius = (int)value, WMTemplateChangeKind.Canvas);
+        if (frame.EnableRadius) Number("圆角大小", frame.CornerRadius, 0, 200, 1, value => frame.CornerRadius = (int)value, WMTemplateChangeKind.Canvas, unit: "像素");
         Toggle("阴影", frame.EnableShadow, value => frame.EnableShadow = value, WMTemplateChangeKind.Canvas);
         if (frame.EnableShadow)
         {
-            Number("阴影范围", frame.ShadowRange, 0, 100, 1, value => frame.ShadowRange = (int)value, WMTemplateChangeKind.Canvas);
+            Number("阴影范围", frame.ShadowRange, 0, 100, 1, value => frame.ShadowRange = (int)value, WMTemplateChangeKind.Canvas, unit: "像素");
             ColorField("阴影颜色", frame.ShadowColor, value => frame.ShadowColor = value);
         }
         Toggle("背景模糊", frame.EnableGaussianBlur, value => frame.EnableGaussianBlur = value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop);
-        if (frame.EnableGaussianBlur) Number("模糊强度", frame.GaussianDeep, 0, 60, 1, value => frame.GaussianDeep = (int)value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop);
+        if (frame.EnableGaussianBlur) Number("模糊强度", frame.GaussianDeep, 0, 60, 1, value => frame.GaussianDeep = (int)value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop, unit: "像素");
     }
 
     private void BuildStyle(IWMControl node)
@@ -107,7 +107,7 @@ public sealed partial class TemplateInspector
         Section("间距（相对画布短边）");
         Thickness("外边距", style.Margin);
         if (node is WMContainer)
-            Number("统一内边距", style.Padding.Top, 0, 25, .1, value => style.Padding = new WMThickness(value));
+            Number("统一内边距", style.Padding.Top, 0, 25, .1, value => style.Padding = new WMThickness(value), unit: "%");
         Options("溢出内容", style.Overflow, new[] { (WMOverflow.Hidden, "裁切"), (WMOverflow.Visible, "显示") }, value => style.Overflow = value);
         if (node is WMContainer)
         {
@@ -117,7 +117,7 @@ public sealed partial class TemplateInspector
             Options("主轴对齐", style.JustifyContent, new[] { (WMJustifyContent.Start, "开始"), (WMJustifyContent.Center, "居中"),
                 (WMJustifyContent.End, "末尾") }, value => style.JustifyContent = value);
             Options("交叉轴对齐", style.AlignItems, new[] { (WMAlignItems.Start, "开始"), (WMAlignItems.Center, "居中"), (WMAlignItems.End, "末尾"), (WMAlignItems.Baseline, "文字基线") }, value => style.AlignItems = value);
-            Number("统一间距", style.Gap, 0, 25, .1, value => style.Gap = value);
+            Number("统一间距", style.Gap, 0, 25, .1, value => style.Gap = value, unit: "%");
         }
         Section("图层层级");
         var currentParent = WMControlTree.FindParent(editor.Draft, node.ID);
@@ -139,15 +139,33 @@ public sealed partial class TemplateInspector
 
     private void Length(string name, WMStyleLength value, Action<WMStyleLength> set)
     {
-        Options(name, value.Unit, new[] { (WMStyleUnit.Auto, "自动"), (WMStyleUnit.Percent, "百分比") },
-            unit => set(unit == WMStyleUnit.Auto ? WMStyleLength.Auto() : WMStyleLength.Percent(value.Value)));
-        if (!value.IsAuto) Number(name + " %", value.Value, 0, 100, .1, next => value.Value = next);
+        var current = CurrentContext();
+        var choices = new InspectorOptionGroup<WMStyleUnit>(name, value.Unit, [new(WMStyleUnit.Auto, "自动"), new(WMStyleUnit.Percent, "百分比")],
+            unit => { if (current()) Write(name, () => set(unit == WMStyleUnit.Auto ? WMStyleLength.Auto() : WMStyleLength.Percent(value.Value)), refresh: true); }, inlineLabel: MobileStyle);
+        if (MobileStyle)
+        {
+            choices.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center;
+            var row = new global::Avalonia.Controls.Grid { ColumnDefinitions = new global::Avalonia.Controls.ColumnDefinitions("*,Auto"), ColumnSpacing = 8, MinHeight = 40 };
+            row.Children.Add(choices);
+            if (!value.IsAuto)
+            {
+                var number = Number(name, value.Value, 0, 100, .1, next => value.Value = next, unit: "%", showLabel: false, addToGroup: false).View;
+                number.Width = 80; global::Avalonia.Controls.Grid.SetColumn(number, 1); row.Children.Add(number);
+            }
+            group.Children.Add(row);
+        }
+        else
+        {
+            var row = new global::Avalonia.Controls.StackPanel { Spacing = 7 }; row.Children.Add(choices);
+            if (!value.IsAuto) row.Children.Add(Number(name, value.Value, 0, 100, .1, next => value.Value = next, unit: "%", showLabel: false, addToGroup: false).View);
+            group.Children.Add(row);
+        }
     }
 
     private void Inset(string name, WMStyleLength? value, Action<WMStyleLength?> set)
     {
         Toggle(name + "锚定", value is not null, enabled => set(enabled ? WMStyleLength.Percent(0) : null));
-        if (value is not null) Number(name + " %", value.Value, -25, 125, .1, next => set(WMStyleLength.Percent(next)));
+        if (value is not null) Number(name, value.Value, -25, 125, .1, next => set(WMStyleLength.Percent(next)), unit: "%");
     }
 
     private void BuildTransform(IWMControl node)
@@ -161,9 +179,9 @@ public sealed partial class TemplateInspector
             MacCanvasTransform.Apply(node, MacCanvasBoundary.ConstrainTransform(bounds,
                 new MacCanvasInteraction(node.ID, "inspector", t.OffsetXPercent, t.OffsetYPercent, t.ScaleX, t.ScaleY, t.Rotation)));
         }
-        Number("水平坐标", t.OffsetXPercent, -100, 100, .1, value => { t.OffsetXPercent = value; Constrain(); }, WMTemplateChangeKind.Geometry);
-        Number("垂直坐标", t.OffsetYPercent, -100, 100, .1, value => { t.OffsetYPercent = value; Constrain(); }, WMTemplateChangeKind.Geometry);
-        Number("旋转 °", t.Rotation, -180, 179.9, .1, value => { t.Rotation = value; Constrain(); }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint);
+        Number("水平坐标", t.OffsetXPercent, -100, 100, .1, value => { t.OffsetXPercent = value; Constrain(); }, WMTemplateChangeKind.Geometry, unit: "%");
+        Number("垂直坐标", t.OffsetYPercent, -100, 100, .1, value => { t.OffsetYPercent = value; Constrain(); }, WMTemplateChangeKind.Geometry, unit: "%");
+        Number("旋转", t.Rotation, -180, 179.9, .1, value => { t.Rotation = value; Constrain(); }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, unit: "°");
         Toggle("保持宽高比例", keepTransformRatio, value => keepTransformRatio = value, WMTemplateChangeKind.Selection);
         INativeNumericPresentation? scaleY = null;
         var scaleX = Number("水平缩放", t.ScaleX, .1, 4, .01, value =>
@@ -172,14 +190,14 @@ public sealed partial class TemplateInspector
             if (keepTransformRatio) t.ScaleY = value;
             Constrain();
             scaleY?.SetValue(t.ScaleY);
-        }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint);
+        }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, unit: "×");
         scaleY = Number("垂直缩放", t.ScaleY, .1, 4, .01, value =>
         {
             t.ScaleY = value;
             if (keepTransformRatio) t.ScaleX = value;
             Constrain();
             scaleX.SetValue(t.ScaleX);
-        }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint);
+        }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, unit: "×");
         Button("重置变换", "arrow-counter-clockwise", () =>
         {
             Write("重置变换", () => node.Style.Transform = new WMTransform(), WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, true);

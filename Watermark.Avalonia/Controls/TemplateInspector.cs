@@ -180,15 +180,15 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     }
 
     private INativeNumericPresentation Number(string label, double value, double min, double max, double step, Action<double> set,
-        WMTemplateChangeKind kind = LayoutPaint)
+        WMTemplateChangeKind kind = LayoutPaint, string unit = "", bool showLabel = true, bool addToGroup = true)
     {
         var current = CurrentContext();
         var request = new NativeNumericRequest(label, value, min, max, step,
             next => { if (!current()) return; BeginNumber(label, kind); if (ownsTransaction) Write(label, () => set(next), kind); }, () => { if (current()) BeginNumber(label, kind); },
-            () => EndNumber(), () => EndNumber(true));
+            () => EndNumber(), () => EndNumber(true)) { Unit = unit, ShowLabel = showLabel };
         var field = NumericFactory?.Invoke(request) ?? new InspectorNumericField(label, value, min, max, step,
-            request.Changed, request.Begin, request.End, request.Cancel);
-        numericFields.Add(field); AddField(field.View, label);
+            request.Changed, request.Begin, request.End, request.Cancel, unit, showLabel);
+        numericFields.Add(field); if (addToGroup) AddField(field.View, label);
         return field;
     }
 
@@ -287,10 +287,10 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private void Thickness(string label, WMThickness thickness, double min = -25, double max = 25,
         WMTemplateChangeKind kind = LayoutPaint)
     {
-        Number(label + "上", thickness.Top, min, max, .1, value => thickness.Top = value, kind);
-        Number(label + "右", thickness.Right, min, max, .1, value => thickness.Right = value, kind);
-        Number(label + "下", thickness.Bottom, min, max, .1, value => thickness.Bottom = value, kind);
-        Number(label + "左", thickness.Left, min, max, .1, value => thickness.Left = value, kind);
+        Number(label + "上", thickness.Top, min, max, .1, value => thickness.Top = value, kind, unit: "%");
+        Number(label + "右", thickness.Right, min, max, .1, value => thickness.Right = value, kind, unit: "%");
+        Number(label + "下", thickness.Bottom, min, max, .1, value => thickness.Bottom = value, kind, unit: "%");
+        Number(label + "左", thickness.Left, min, max, .1, value => thickness.Left = value, kind, unit: "%");
     }
 
     private Func<bool> CurrentContext()
@@ -301,13 +301,13 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
 
     private void AddField(Control field, string label)
     {
-        var format = label is "粗体" or "斜体" or "自动换行" or "关联容器";
+        var format = label is "文字样式" or "粗体" or "斜体" or "自动换行" or "关联容器";
         field.IsVisible = sectionFilter switch
         {
             WMTemplateMobileInspectorSection.TextTypography => !format,
             WMTemplateMobileInspectorSection.TextFormat => format,
-            WMTemplateMobileInspectorSection.LogoSizing => label is "角点调整保持图片比例" or "尺寸 % 短边",
-            WMTemplateMobileInspectorSection.Logo => label is not "角点调整保持图片比例" and not "尺寸 % 短边",
+            WMTemplateMobileInspectorSection.LogoSizing => label is "角点调整保持图片比例" or "尺寸",
+            WMTemplateMobileInspectorSection.Logo => label is not "角点调整保持图片比例" and not "尺寸",
             _ => true
         };
         group.Children.Add(field);
@@ -318,7 +318,8 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         "容器" => Show(WMTemplateMobileInspectorSection.Container),
         "图片效果" => Show(WMTemplateMobileInspectorSection.ContainerImage, WMTemplateMobileInspectorSection.ContainerCorner, WMTemplateMobileInspectorSection.ContainerShadow, WMTemplateMobileInspectorSection.ContainerBlur),
         "图片" => Show(WMTemplateMobileInspectorSection.Logo, WMTemplateMobileInspectorSection.LogoSizing),
-        "文字" => Show(WMTemplateMobileInspectorSection.TextTypography, WMTemplateMobileInspectorSection.TextFormat),
+        "文字" => Show(WMTemplateMobileInspectorSection.TextTypography),
+        "排版" => Show(WMTemplateMobileInspectorSection.TextFormat),
         "文字边框" => Show(WMTemplateMobileInspectorSection.TextBorder),
         "分割线" => Show(WMTemplateMobileInspectorSection.Line),
         "尺寸" => Show(WMTemplateMobileInspectorSection.Size),

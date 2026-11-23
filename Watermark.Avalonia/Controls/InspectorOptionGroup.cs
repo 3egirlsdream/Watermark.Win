@@ -18,14 +18,20 @@ public sealed class InspectorOptionGroup<T> : StackPanel
     private T value;
     private bool selecting;
 
-    public InspectorOptionGroup(string label, T value, IEnumerable<InspectorOption<T>> options, Action<T> changed)
+    public InspectorOptionGroup(string label, T value, IEnumerable<InspectorOption<T>> options, Action<T> changed, bool inlineLabel = false)
     {
         this.value = value; this.options = options.ToArray(); this.changed = changed;
         Spacing = 5; UseLayoutRounding = false; Classes.Add("inspector-options"); AutomationProperties.SetName(this, label);
-        Children.Add(new TextBlock { Text = label, FontSize = 10, FontWeight = FontWeight.Bold, Foreground = Brush("#657284") });
+        var caption = new TextBlock { Text = label, FontSize = inlineLabel ? 12 : 10, FontWeight = FontWeight.Bold, Foreground = Brush("#657284"), VerticalAlignment = VerticalAlignment.Center };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(string.Join(',', this.options.Select(_ => "*"))), ColumnSpacing = 3 };
-        Children.Add(new Border { Background = Brush("#EFEFF0"), CornerRadius = new CornerRadius(13), Padding = new Thickness(3),
-            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 1, Blur = 2, Color = Color.Parse("#091D2430"), IsInset = true }), Child = grid });
+        var frame = new Border { Background = Brush("#EFEFF0"), CornerRadius = new CornerRadius(13), Padding = new Thickness(3),
+            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 1, Blur = 2, Color = Color.Parse("#091D2430"), IsInset = true }), Child = grid };
+        if (inlineLabel)
+        {
+            var inline = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            inline.Children.Add(caption); Grid.SetColumn(frame, 1); inline.Children.Add(frame); Children.Add(inline);
+        }
+        else { Children.Add(caption); Children.Add(frame); }
         var group = "inspector-" + Guid.NewGuid().ToString("N");
         buttons = this.options.Select((option, index) =>
         {
@@ -33,9 +39,9 @@ public sealed class InspectorOptionGroup<T> : StackPanel
             if (option.Icon.Length > 0) content.Children.Add(new PhosphorIcon(option.Icon) { Width = 16, Height = 16 });
             content.Children.Add(new TextBlock { Text = option.Label, VerticalAlignment = VerticalAlignment.Center });
             var button = new RadioButton { Content = content, GroupName = group, MinWidth = 0, Height = 30, MinHeight = 30,
-                Padding = new Thickness(6, 0), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(inlineLabel ? 3 : 6, 0), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(10),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-                FontSize = 11, Classes = { "inspector-option" } };
+                FontSize = inlineLabel ? 10 : 11, Classes = { "inspector-option" } };
             AutomationProperties.SetName(button, option.Label); ToolTip.SetTip(button, option.Label); Grid.SetColumn(button, index); grid.Children.Add(button);
             button.IsCheckedChanged += (_, _) => { if (button.IsChecked == true && !selecting && IsEffectivelyEnabled && button.IsEffectivelyEnabled) Select(index, true); };
             button.KeyDown += (_, e) => Navigate(e, index);

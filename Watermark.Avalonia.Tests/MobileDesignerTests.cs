@@ -23,6 +23,39 @@ public sealed class MobileDesignerTests : IDisposable
 
     [AvaloniaTheory]
     [InlineData(320)] [InlineData(393)]
+    public async Task SizeUnits_AreInlineWithoutRepeatedLabelsAndKeepTheNumericPickerAboveThePanel(int width)
+    {
+        await using var fixture = await CreateAsync(width: width); var page = fixture.Page; page.Editor.Select("LOGO"); Assert.True(await page.OpenToolAsync("size")); fixture.Window.UpdateLayout();
+        foreach (var label in new[] { "宽度", "高度" })
+        {
+            var field = Number(page, label); Assert.False(field.ShowLabel); Assert.Equal("%", field.Unit); Assert.Equal(40, field.Bounds.Height); Assert.Equal(80, field.Trigger.Bounds.Width);
+            var choices = page.GetVisualDescendants().OfType<InspectorOptionGroup<WMStyleUnit>>().Single(control => AutomationProperties.GetName(control) == label);
+            var radio = choices.GetVisualDescendants().OfType<RadioButton>().First();
+            var center = radio.TranslatePoint(new Point(0, radio.Bounds.Height / 2), fixture.Window)!.Value.Y;
+            Assert.InRange(Math.Abs(center - field.Trigger.TranslatePoint(new Point(0, 20), fixture.Window)!.Value.Y), 0, .5);
+            var right = field.Trigger.TranslatePoint(new Point(80, 0), fixture.Window)!.Value.X; Assert.InRange(right, width - 20, width - 10);
+            field.OpenPicker(); Assert.True(field.IsPickerOpen); Assert.True(page.TryHandleBack()); Assert.False(field.IsPickerOpen);
+        }
+        Assert.False(page.Editor.IsTransactionActive);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(320)] [InlineData(393)]
+    public async Task TypographyUnits_KeepOriginalLetterSpacingStepsAndOneHapticAndUndo(int width)
+    {
+        await using var fixture = await CreateAsync(width: width, configure: doc => doc.Children[0] = new WMText { ID = "TEXT", FontFamily = "Arial", FontSize = 2,
+            Style = doc.Children[0].Style, Exifs = [new() { Prefix = "Watermark" }] });
+        var page = fixture.Page; page.Editor.Select("TEXT"); Assert.True(await page.OpenToolAsync("text-typography")); fixture.Window.UpdateLayout();
+        var field = Number(page, "字距"); Assert.Equal("% 短边", field.Unit); Assert.Equal(.05, field.Step); Assert.Equal(104, field.Trigger.Bounds.Width);
+        var original = Global.CanvasSerialize(page.Editor.Draft); var history = page.Editor.HistoryCount; var feedback = fixture.Haptic.Calls; var before = page.Metrics!;
+        field.Trigger.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up }); field.Trigger.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Up });
+        await page.WaitForRenderAsync(); Assert.Equal(.05, Assert.IsType<WMText>(page.Editor.Draft.Children[0]).LetterSpacing); Assert.Equal(history + 1, page.Editor.HistoryCount);
+        Assert.Equal(feedback + 1, fixture.Haptic.Calls); Assert.Equal(before.DecodeCount, page.Metrics!.DecodeCount); Assert.Equal(before.EncodeCount, page.Metrics.EncodeCount);
+        page.Undo(); await page.WaitForRenderAsync(); Assert.Equal(original, Global.CanvasSerialize(page.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(320)] [InlineData(393)]
     public async Task InspectorHeaderClose_CommitsTheNameAndClosesOnlyThePropertyPanelWithoutRendering(int width)
     {
         await using var fixture = await CreateAsync(width: width); var page = fixture.Page; page.Editor.Select("LOGO"); Assert.True(await page.OpenToolAsync("logo")); fixture.Window.UpdateLayout();
@@ -153,7 +186,8 @@ public sealed class MobileDesignerTests : IDisposable
         await page.OpenToolAsync("canvas"); var name = Text(page, "模板名称"); name.Focus(); name.Text = "最后的模板名称";
         await page.OpenToolAsync("canvas-size"); var ratio = Text(page, "画布比例"); ratio.Focus(); ratio.Text = "3:2";
         var before = page.Metrics!;
-        Assert.True(await page.SaveAsync()); Assert.False(page.IsDirty);
+        var notices = new List<string>(); page.Notice += (message, _) => notices.Add(message);
+        Assert.True(await page.SaveAsync(), $"Busy={page.IsBusy}; Transaction={page.Editor.IsTransactionActive}; Pointer={page.Canvas.IsInteracting}; Notices={string.Join(';', notices)}"); Assert.False(page.IsDirty);
         var saved = await WMTemplateDocument.LoadAsync(fixture.Library.ConfigPath(page.Editor.Draft.ID));
         Assert.Equal("最后的模板名称", saved.Name); Assert.Equal(6000, saved.CanvasSizing.ReferenceWidth); Assert.Equal(4000, saved.CanvasSizing.ReferenceHeight);
         Assert.Equal(before.DecodeCount + 1, page.Metrics!.DecodeCount); Assert.Equal(0, page.Metrics.EncodeCount); // One necessary render at the new aspect/target size.
@@ -176,7 +210,7 @@ public sealed class MobileDesignerTests : IDisposable
     public async Task ContextNumericFields_UseMobileWheelAndOneUndoTransactionWithSilentExternalRefill()
     {
         await using var fixture = await CreateAsync(); var page = fixture.Page; page.Editor.Select("LOGO"); await page.OpenToolAsync("size"); fixture.Window.UpdateLayout();
-        var field = Number(page, "宽度 %"); var history = page.Editor.HistoryCount; var feedback = fixture.Haptic.Calls;
+        var field = Number(page, "宽度"); var history = page.Editor.HistoryCount; var feedback = fixture.Haptic.Calls;
         field.Trigger.Focus(); SendKey(field, Key.Up); SendKey(field, Key.Up); SendKey(field, Key.Up);
         field.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Up });
         Assert.Equal(40.3, WMControlTree.Find(page.Editor.Draft, "LOGO")!.Style.Width.Value, 8);
@@ -184,7 +218,7 @@ public sealed class MobileDesignerTests : IDisposable
         page.Undo(); await page.WaitForRenderAsync(); await Task.Delay(20); fixture.Window.UpdateLayout();
         Assert.Equal(40, WMControlTree.Find(page.Editor.Draft, "LOGO")!.Style.Width.Value, 8);
         Assert.Equal(feedback + 4, fixture.Haptic.Calls); Assert.Empty(page.GetVisualDescendants().OfType<InspectorNumericField>());
-        field = Number(page, "宽度 %"); field.OpenPicker(); Assert.True(page.TryHandleBack()); Assert.False(field.IsPickerOpen); Assert.False(page.Editor.IsTransactionActive);
+        field = Number(page, "宽度"); field.OpenPicker(); Assert.True(page.TryHandleBack()); Assert.False(field.IsPickerOpen); Assert.False(page.Editor.IsTransactionActive);
     }
 
     [AvaloniaFact]
@@ -283,7 +317,7 @@ public sealed class MobileDesignerTests : IDisposable
     {
         await using var fixture = await CreateAsync(); var page = fixture.Page; await page.AddAsync(typeof(WMText), null); await page.WaitForRenderAsync(); var id = page.Editor.SelectedControlId!;
         await page.OpenToolAsync("text-format"); fixture.Window.UpdateLayout();
-        var bold = Assert.Single(page.GetVisualDescendants().OfType<ToggleSwitch>(), field => AutomationProperties.GetName(field) == "粗体");
+        var bold = Assert.Single(page.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.ToggleButton>(), field => AutomationProperties.GetName(field) == "粗体");
         page.Editor.Select("LOGO"); await page.OpenToolAsync("logo"); page.Editor.Select(id); await page.OpenToolAsync("text-format"); fixture.Window.UpdateLayout();
         var snapshot = Global.CanvasSerialize(page.Editor.Draft); var history = page.Editor.HistoryCount; bold.IsChecked = true;
         Assert.Equal(snapshot, Global.CanvasSerialize(page.Editor.Draft)); Assert.Equal(history, page.Editor.HistoryCount);

@@ -132,7 +132,8 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     private void Refresh()
     {
         if (!ready || disposed) return;
-        caption.Text = Label; caption.IsVisible = ShowLabel; number.Text = Format(Value); suffix.Text = Unit; suffix.IsVisible = !string.IsNullOrEmpty(Unit);
+        caption.Text = Label; caption.IsVisible = ShowLabel; ColumnSpacing = ShowLabel ? 10 : 0;
+        number.Text = Format(Value); suffix.Text = Unit; suffix.IsVisible = !string.IsNullOrEmpty(Unit);
         Trigger.Width = wheel.Width = Unit.Length > 2 ? 104 : 80;
         AutomationProperties.SetName(Trigger, $"{Label}，当前 {Format(Value)}{Unit}");
         AutomationProperties.SetHelpText(Trigger, "点击选择数值，上下滑动微调");

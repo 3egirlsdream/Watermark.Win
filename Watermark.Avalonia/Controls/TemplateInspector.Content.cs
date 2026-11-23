@@ -28,15 +28,15 @@ public sealed partial class TemplateInspector
     private void BuildImageEffects(WMImage image, WMTemplateChangeKind kind = LayoutPaint)
     {
         Toggle("圆角", image.EnableRadius, value => image.EnableRadius = value, kind);
-        if (image.EnableRadius) Number("圆角半径", image.CornerRadius, 0, 200, 1, value => image.CornerRadius = (int)value, kind);
+        if (image.EnableRadius) Number("圆角半径", image.CornerRadius, 0, 200, 1, value => image.CornerRadius = (int)value, kind, unit: "像素");
         Toggle("阴影", image.EnableShadow, value => image.EnableShadow = value, kind);
         if (image.EnableShadow)
         {
-            Number("阴影范围", image.ShadowRange, 0, 100, 1, value => image.ShadowRange = (int)value, kind);
+            Number("阴影范围", image.ShadowRange, 0, 100, 1, value => image.ShadowRange = (int)value, kind, unit: "像素");
             ColorField("阴影颜色", image.ShadowColor, value => image.ShadowColor = value);
         }
         Toggle("背景模糊", image.EnableGaussianBlur, value => image.EnableGaussianBlur = value, kind | WMTemplateChangeKind.Backdrop);
-        if (image.EnableGaussianBlur) Number("模糊强度", image.GaussianDeep, 0, 60, 1, value => image.GaussianDeep = (int)value, kind | WMTemplateChangeKind.Backdrop);
+        if (image.EnableGaussianBlur) Number("模糊强度", image.GaussianDeep, 0, 60, 1, value => image.GaussianDeep = (int)value, kind | WMTemplateChangeKind.Backdrop, unit: "像素");
     }
 
     private void BuildLogo(WMLogo logo)
@@ -48,7 +48,7 @@ public sealed partial class TemplateInspector
         // Interaction preferences are not template mutations and do not add undo entries.
         Toggle("角点调整保持图片比例", editor.IsLogoAspectRatioLocked(logo.ID),
             value => editor.SetLogoAspectRatioLocked(logo.ID, value), WMTemplateChangeKind.Selection);
-        Number("尺寸 % 短边", logo.Percent, .1, 100, .1, value => logo.Percent = value);
+        Number("尺寸", logo.Percent, .1, 100, .1, value => logo.Percent = value, unit: "% 短边");
         BuildAssetSlot(logo);
     }
 
@@ -61,8 +61,8 @@ public sealed partial class TemplateInspector
             line.Orientation = value;
             line.LengthPercent = length;
         });
-        Number("长度 %", line.LengthPercent, 1, 100, 1, value => line.LengthPercent = value);
-        Number("粗细", line.Thickness, 1, 20, 1, value => line.Thickness = (int)value);
+        Number("长度", line.LengthPercent, 1, 100, 1, value => line.LengthPercent = value, unit: "%");
+        Number("粗细", line.Thickness, 1, 20, 1, value => line.Thickness = (int)value, unit: "像素");
         ColorField("颜色", line.Color, value => line.Color = value);
     }
 
@@ -76,11 +76,11 @@ public sealed partial class TemplateInspector
         Button("编辑文字内容", "pencil", async () => { if (EditTextContentRequested is not null) await EditTextContentRequested(text.ID); });
         }
         FontPicker(text);
-        Number("字号", text.FontSize, .1, 25, .1, value => text.FontSize = value);
-        Number("字距", text.LetterSpacing, -1, 3, .01, value => text.LetterSpacing = value);
+        Number("字号", text.FontSize, .1, 25, .1, value => text.FontSize = value, unit: "% 短边");
+        Number("字距", text.LetterSpacing, -1, 3, .05, value => text.LetterSpacing = value, unit: "% 短边");
         ColorField("文字颜色", text.FontColor, value => text.FontColor = value);
-        Toggle("粗体", text.IsBold, value => text.IsBold = value);
-        Toggle("斜体", text.IsItalic, value => text.IsItalic = value);
+        Section("排版");
+        TextStyleButtons(text);
         Toggle("自动换行", text.TextWrap, value => text.TextWrap = value);
         var containers = new List<(string Value, string Label)> { ("", "无关联") };
         containers.AddRange(WMControlTree.Flatten(editor.Draft).OfType<WMContainer>().Select(node => (node.ID, node.Name ?? "容器")));
@@ -89,9 +89,9 @@ public sealed partial class TemplateInspector
         Toggle("启用边框", text.EnableBorder, value => text.EnableBorder = value);
         if (text.EnableBorder)
         {
-            Number("边框宽度", text.BorderWidth, 0, 20, 1, value => text.BorderWidth = (int)value);
-            Number("内边距", text.BorderPadding, 0, 60, 1, value => text.BorderPadding = (int)value);
-            Number("圆角", text.BorderRadius, 0, 60, 1, value => text.BorderRadius = (int)value);
+            Number("边框宽度", text.BorderWidth, 0, 20, 1, value => text.BorderWidth = (int)value, unit: "像素");
+            Number("内边距", text.BorderPadding, 0, 60, 1, value => text.BorderPadding = (int)value, unit: "像素");
+            Number("圆角", text.BorderRadius, 0, 60, 1, value => text.BorderRadius = (int)value, unit: "像素");
             ColorField("边框颜色", text.BorderColor, value => text.BorderColor = value);
         }
     }

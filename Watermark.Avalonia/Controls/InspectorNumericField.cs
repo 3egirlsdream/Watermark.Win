@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -21,25 +22,34 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
     public NumericUpDown Number { get; }
 
     public InspectorNumericField(string label, double value, double min, double max, double step,
-        Action<double> changed, Action begin, Action end, Action cancel)
+        Action<double> changed, Action begin, Action end, Action cancel, string unit = "", bool showLabel = true)
     {
         this.begin = begin; this.end = end; this.cancel = cancel;
-        ColumnDefinitions = new ColumnDefinitions("Auto,*,76");
-        ColumnSpacing = 10; MinHeight = 38;
+        ColumnDefinitions = new ColumnDefinitions(showLabel ? "Auto,*,76" : "*,76");
+        ColumnSpacing = 10; MinHeight = 38; UseLayoutRounding = false;
         Classes.Add("inspector-number");
-        var caption = new TextBlock { Text = label, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        var caption = new TextBlock { Text = label, FontSize = 11, FontWeight = (FontWeight)650, Foreground = new SolidColorBrush(Color.Parse("#334155")),
+            MinWidth = 32, IsVisible = showLabel, VerticalAlignment = VerticalAlignment.Center };
         Children.Add(caption);
         Track = new Slider { Minimum = min, Maximum = max, TickFrequency = step,
-            IsSnapToTickEnabled = true, Value = Math.Clamp(value, min, max), MinWidth = 60,
+            IsSnapToTickEnabled = true, Value = Math.Clamp(value, min, max), MinWidth = 70,
             VerticalAlignment = VerticalAlignment.Center, MinHeight = 0, Height = 30 };
-        Grid.SetColumn(Track, 1); Children.Add(Track);
+        Grid.SetColumn(Track, showLabel ? 1 : 0); Children.Add(Track);
         Track.Classes.Add("inspector-range");
         Number = new NumericUpDown { Minimum = (decimal)min, Maximum = (decimal)max,
             Increment = (decimal)step, Value = (decimal)Math.Clamp(value, min, max),
             ShowButtonSpinner = false, FormatString = "0.###", HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Height = 30, MinHeight = 30, Padding = new Thickness(4, 0) };
-        Grid.SetColumn(Number, 2); Children.Add(Number);
+            FontSize = 12, Height = 30, MinHeight = 30, MinWidth = 0, Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+            Classes = { "inspector-value" } };
+        var readout = new Grid { Width = unit.Length > 2 ? 94 : 76, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"), Classes = { "inspector-readout" } };
+        var border = new Border { Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.Parse("#CFD6DF")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
+        Grid.SetColumnSpan(border, 2); readout.Children.Add(border);
+        Number.Margin = new Thickness(8, 0, unit.Length == 0 ? 8 : 0, 0); readout.Children.Add(Number);
+        var suffix = new TextBlock { Text = unit, FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#516074")), VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 8, 0), IsVisible = unit.Length > 0 };
+        Grid.SetColumn(suffix, 1); readout.Children.Add(suffix); Grid.SetColumn(readout, showLabel ? 2 : 1); Children.Add(readout);
         ToolTip.SetTip(Track, label); ToolTip.SetTip(Number, label);
         global::Avalonia.Automation.AutomationProperties.SetName(Track, label);
         global::Avalonia.Automation.AutomationProperties.SetName(Number, label);

@@ -1,0 +1,133 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
+using Avalonia.Headless.XUnit;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using System.Reflection;
+using Watermark.Avalonia.Controls;
+using Watermark.Editor;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class NativeInspectorParametersTests
+{
+    [AvaloniaTheory]
+    [InlineData("粗体")] [InlineData("斜体")]
+    public async Task TextStyleButtons_ReuseTheSharedSceneAndExactCanonicalPixels(string label)
+    {
+        var window = new MainWindow(Editor("text").Draft); window.Show(); var canvas = window.GetVisualDescendants().OfType<TemplateCanvas>().Single();
+        async Task Settled()
+        {
+            var limit = DateTime.UtcNow.AddSeconds(10);
+            while ((canvas.CurrentFrame is null || !((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted) && DateTime.UtcNow < limit) await Task.Delay(10);
+            Assert.NotNull(canvas.CurrentFrame); Assert.True(((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted); Pump();
+        }
+        try
+        {
+            await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); Pump(); var original = Global.CanvasSerialize(editor.Draft);
+            var renderer = (WMNativeDesignerSession)typeof(MainWindow).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!; var before = renderer.Metrics!;
+            var button = window.GetVisualDescendants().OfType<ToggleButton>().Single(control => AutomationProperties.GetName(control) == label); button.BringIntoView(); Pump();
+            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); await Settled();
+            var text = Assert.IsType<WMText>(editor.Draft.Children[0]); Assert.True(label == "粗体" ? text.IsBold : text.IsItalic); Assert.Equal(2, editor.HistoryCount);
+            var ready = renderer.Metrics!; Assert.Equal(before.DecodeCount, ready.DecodeCount); Assert.Equal(before.EncodeCount, ready.EncodeCount);
+            Assert.Equal(before.LayoutCount + 1, ready.LayoutCount); Assert.Equal(before.LayerRasterCount + 1, ready.LayerRasterCount); Assert.Equal(before.CompositeCount + 1, ready.CompositeCount);
+            var exported = await renderer.FlushAsync(); var canonical = await new WatermarkHelper().GenerationDesignPreviewAsync(editor.Draft, null);
+            using var actual = SKBitmap.Decode(exported!.ImageBytes); using var expected = SKBitmap.Decode(canonical.ImageBytes); Assert.Equal(expected.Pixels, actual.Pixels);
+            var flushed = renderer.Metrics; await renderer.FlushAsync(); Assert.Equal(flushed, renderer.Metrics);
+            Assert.True(editor.Undo()); await Settled(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally { canvas.Editor!.MarkSaved(); window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("text", "字号", "% 短边", .1)] [InlineData("text", "字距", "% 短边", .05)]
+    [InlineData("line", "粗细", "像素", 1)] [InlineData("line", "长度", "%", 1)]
+    [InlineData("logo", "尺寸", "% 短边", .1)] [InlineData("container", "水平坐标", "%", .1)]
+    [InlineData("container", "水平缩放", "×", .01)] [InlineData("container", "旋转", "°", .1)]
+    [InlineData("container", "统一间距", "%", .1)]
+    public void NumericRows_KeepOriginalUnitsPrecisionAndCenteredReadouts(string kind, string label, string unit, double step)
+    {
+        var editor = Editor(kind); using var inspector = new TemplateInspector(); inspector.Display(editor);
+        var window = new Window { Width = 300, Height = 900, Content = inspector }; window.Show(); Pump();
+        try
+        {
+            var field = Number(inspector, label); Assert.Equal((decimal)step, field.Number.Increment); Assert.Equal(step, field.Track.TickFrequency);
+            var suffix = Assert.Single(field.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == unit); Assert.Equal(11, suffix.FontSize);
+            var readout = Assert.Single(field.GetVisualDescendants().OfType<Grid>(), grid => grid.Classes.Contains("inspector-readout"));
+            Assert.Equal(unit.Length > 2 ? 94 : 76, readout.Bounds.Width); Assert.Equal(30, readout.Bounds.Height);
+            var center = suffix.TranslatePoint(new Point(0, suffix.Bounds.Height / 2), readout)!.Value.Y; Assert.InRange(Math.Abs(center - 15), 0, .5);
+            var value = field.Number.GetVisualDescendants().OfType<TextPresenter>().Single();
+            Assert.False(string.IsNullOrWhiteSpace(value.Text)); Assert.True(value.Bounds.Width > 5);
+            Assert.InRange(Math.Abs(value.TranslatePoint(new Point(0, value.Bounds.Height / 2), readout)!.Value.Y - 15), 0, .5);
+            var gap = suffix.TranslatePoint(new Point(), readout)!.Value.X - value.TranslatePoint(new Point(value.Bounds.Width, 0), readout)!.Value.X;
+            var evidence = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../artifacts/test-results/inspector-parameters-values")); Directory.CreateDirectory(evidence);
+            File.WriteAllText(Path.Combine(evidence, label + ".json"), System.Text.Json.JsonSerializer.Serialize(new { gap, value.Text,
+                controls = field.Number.GetVisualDescendants().OfType<Control>().Select(control => new { type = control.GetType().Name, control.Name, bounds = control.Bounds.ToString(),
+                    margin = control.Margin.ToString(), width = control.Width.ToString(), minWidth = control.MinWidth.ToString() }) }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            Assert.InRange(gap, 1.5, 2.5);
+            Assert.Equal(30, field.Number.Bounds.Height); Assert.Equal(30, field.Track.Bounds.Height); Assert.False(editor.IsDirty);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void SizeRows_DoNotRepeatTheUnitSelectorCaptionAndUseOriginalThumbGeometry()
+    {
+        var editor = Editor("container"); using var inspector = new TemplateInspector(); inspector.Display(editor);
+        var window = new Window { Width = 300, Height = 900, Content = inspector }; window.Show(); Pump();
+        try
+        {
+            foreach (var label in new[] { "宽度", "高度" })
+            {
+                var field = Number(inspector, label); Assert.DoesNotContain(field.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == label && text.IsEffectivelyVisible);
+                var thumb = field.Track.GetVisualDescendants().OfType<Thumb>().Single(); Assert.Equal(new Size(15, 15), thumb.Bounds.Size);
+                var surface = thumb.GetVisualDescendants().OfType<Border>().Single(); Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(surface.Background).Color);
+                Assert.Equal(new Thickness(2), surface.BorderThickness); Assert.Equal("#ff2878e5", surface.BorderBrush!.ToString());
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)] [InlineData(true)]
+    public void TextFormatting_UsesOriginalIndependentIconButtonsAndOneUndo(bool mobile)
+    {
+        var editor = Editor("text"); using var inspector = new TemplateInspector { MobileStyle = mobile }; inspector.Display(editor);
+        var window = new Window { Width = 300, Height = 900, Content = inspector }; window.Show(); Pump();
+        try
+        {
+            var buttons = inspector.GetVisualDescendants().OfType<ToggleButton>().Where(button => button.Classes.Contains("inspector-text-style")).ToArray();
+            Assert.Equal(new[] { "粗体", "斜体" }, buttons.Select(AutomationProperties.GetName)); Assert.Contains(inspector.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "排版");
+            Assert.All(buttons, button => { Assert.Equal(mobile ? 40 : 34, button.Bounds.Height); Assert.Equal(buttons[0].Bounds.Width, button.Bounds.Width, 4);
+                Assert.Equal(new Size(16, 16), Assert.Single(button.GetVisualDescendants().OfType<PhosphorIcon>()).Bounds.Size); Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment); });
+            var original = Global.CanvasSerialize(editor.Draft); buttons[0].IsChecked = true; Pump(); Assert.True(Assert.IsType<WMText>(editor.Draft.Children[0]).IsBold); Assert.Equal(2, editor.HistoryCount);
+            var italic = inspector.GetVisualDescendants().OfType<ToggleButton>().Single(button => AutomationProperties.GetName(button) == "斜体"); italic.IsChecked = true; Pump();
+            var text = Assert.IsType<WMText>(editor.Draft.Children[0]); Assert.True(text.IsBold); Assert.True(text.IsItalic); Assert.Equal(3, editor.HistoryCount);
+            Assert.True(editor.Undo()); Assert.True(editor.Undo()); Pump(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            buttons[0].IsChecked = false; buttons[0].IsChecked = true; Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally { window.Close(); }
+    }
+
+    private static InspectorNumericField Number(Control root, string label) => Assert.Single(root.GetVisualDescendants().OfType<InspectorNumericField>(), field => AutomationProperties.GetName(field.Number) == label);
+    private static WMTemplateEditorState Editor(string kind)
+    {
+        IWMControl node = kind switch { "text" => new WMText { FontFamily = "Arial", FontSize = 2, Exifs = [new() { Prefix = "Watermark" }] }, "logo" => new WMLogo(), "line" => new WMLine { Thickness = 3 }, _ => new WMContainer() };
+        node.ID = "NODE"; node.Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(40), Height = WMStyleLength.Percent(30) };
+        var editor = WMTemplateEditorState.Create(new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false }, Children = [node] }); editor.Select("NODE"); return editor;
+    }
+    private static void Pump() => Dispatcher.UIThread.RunJobs();
+}

@@ -112,7 +112,7 @@ public sealed class TemplateInspectorTests
         var center = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
         var numberCenter = field.Number.TranslatePoint(new Point(0, field.Number.Bounds.Height / 2), window)!.Value;
         Assert.Equal(numberCenter.Y, center.Y, 4);
-        Assert.Equal(12, thumb.Bounds.Height);
+        Assert.Equal(15, thumb.Bounds.Height);
         var before = editor.HistoryCount;
         window.MouseDown(center, MouseButton.Left);
         window.MouseMove(center + new Vector(15, 0));
@@ -247,8 +247,8 @@ public sealed class TemplateInspectorTests
         var window = Show(inspector, editor);
         Toggle(inspector, "右锚定").IsChecked = true; Pump();
         Toggle(inspector, "下锚定").IsChecked = true; Pump();
-        SetNumber(inspector, "右 %", 7);
-        SetNumber(inspector, "下 %", 9);
+        SetNumber(inspector, "右", 7);
+        SetNumber(inspector, "下", 9);
         Choose(inspector, "排列方向", "纵向");
         Choose(inspector, "主轴对齐", "居中");
         SetNumber(inspector, "统一间距", 2);
@@ -271,7 +271,7 @@ public sealed class TemplateInspectorTests
         using var inspector = new TemplateInspector();
         var window = Show(inspector, editor);
         Choose(inspector, "方向", "纵向");
-        SetNumber(inspector, "长度 %", 48);
+        SetNumber(inspector, "长度", 48);
         var line = Assert.IsType<WMLine>(Global.ReadConfig(Global.CanvasSerialize(editor.Draft)).Children[0]);
         Assert.True(line.Style.Width.IsAuto);
         Assert.Equal(48, line.Style.Height.Value);

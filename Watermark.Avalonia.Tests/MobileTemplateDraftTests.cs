@@ -269,7 +269,7 @@ public sealed partial class MobileProfileAccountTests
         var (id, _) = await LegacyTemplateDraftAsync(f); await f.View.OpenWorkspaceAsync(id);
         var page = Assert.IsType<MobileTemplateDesignerPage>(f.View.Shell!.CurrentPage);
         Assert.True(await page.OpenToolAsync("position")); f.Window.UpdateLayout();
-        var field = page.GetVisualDescendants().OfType<MobileNumericField>().Single(item => item.Label == "上 %");
+        var field = page.GetVisualDescendants().OfType<MobileNumericField>().Single(item => item.Label == "上");
         field.Trigger.Focus(); field.RaiseEvent(new KeyEventArgs { RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = Key.Up });
         field.RaiseEvent(new KeyEventArgs { RoutedEvent = global::Avalonia.Input.InputElement.KeyUpEvent, Key = Key.Up });
         Assert.Equal(WMPosterMobilePanel.Properties, page.Panel); Assert.Equal("position", page.ActiveToolId);
