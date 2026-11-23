@@ -213,16 +213,18 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         field.Children.Add(input); field.Children.Add(validation); AddField(field, label);
     }
 
-    private void Toggle(string label, bool value, Action<bool> set, WMTemplateChangeKind kind = LayoutPaint, bool enabled = true)
+    private InspectorSwitchGrid Switches(string name)
     {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 28 };
-        row.Children.Add(new TextBlock { Text = label, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
-        var toggle = new ToggleSwitch { IsChecked = value, FontSize = 11, IsEnabled = enabled,
-            MinWidth = 0, OnContent = "", OffContent = "", VerticalAlignment = VerticalAlignment.Center };
-        global::Avalonia.Automation.AutomationProperties.SetName(toggle, label);
+        var cards = new InspectorSwitchGrid(name, MobileStyle); AddField(cards, name); return cards;
+    }
+
+    private void Toggle(string label, bool value, Action<bool> set, WMTemplateChangeKind kind = LayoutPaint, bool enabled = true, InspectorSwitchGrid? cards = null, string? caption = null)
+    {
+        var row = new InspectorSwitchField(label, value, cards is not null, MobileStyle, caption);
+        var toggle = row.Toggle; toggle.IsEnabled = enabled;
         var current = CurrentContext();
         toggle.IsCheckedChanged += (_, _) => { if (current()) Write(label, () => set(toggle.IsChecked == true), kind, true); };
-        Grid.SetColumn(toggle, 1); row.Children.Add(toggle); AddField(row, label);
+        if (cards is null) AddField(row, label); else cards.Add(row);
     }
 
     private sealed record Choice<T>(T Value, string Label) { public override string ToString() => Label; }

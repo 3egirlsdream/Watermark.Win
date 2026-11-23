@@ -55,13 +55,19 @@ public sealed partial class TemplateInspector
                 if (current()) Write(label, () => change(canvas.BorderSameWidth), WMTemplateChangeKind.Canvas);
             }, MobileStyle));
             Section("主图效果");
-            BuildImageEffects(canvas.ImageProperties, WMTemplateChangeKind.Canvas);
+            var imageCards = Switches("图片操作");
+            Toggle("显示图片", canvas.ImageProperties.Show, value => canvas.ImageProperties.Show = value, WMTemplateChangeKind.Canvas, cards: imageCards);
+            BuildImageEffects(canvas.ImageProperties, WMTemplateChangeKind.Canvas, imageCards, "高斯模糊");
         }
         Section("外框");
         var frame = canvas.FrameProperties;
-        Toggle("启用外框", frame.Enabled, value => frame.Enabled = value, WMTemplateChangeKind.Canvas);
-        Toggle("背景透明", frame.BeforeBkTransparent, value => frame.BeforeBkTransparent = value, WMTemplateChangeKind.Canvas);
-        Text("外层画幅比例", frame.AspectRatio?.ToString(), value =>
+        var frameCards = Switches("外框操作");
+        Toggle("启用外框", frame.Enabled, value => frame.Enabled = value, WMTemplateChangeKind.Canvas, cards: frameCards);
+        Toggle("背景透明", frame.BeforeBkTransparent, value => frame.BeforeBkTransparent = value, WMTemplateChangeKind.Canvas, cards: frameCards);
+        Toggle("圆角", frame.EnableRadius, value => frame.EnableRadius = value, WMTemplateChangeKind.Canvas, cards: frameCards);
+        Toggle("阴影", frame.EnableShadow, value => frame.EnableShadow = value, WMTemplateChangeKind.Canvas, cards: frameCards);
+        Toggle("背景模糊", frame.EnableGaussianBlur, value => frame.EnableGaussianBlur = value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop, cards: frameCards);
+        if (frame.Enabled) Text("外层画幅比例", frame.AspectRatio?.ToString(), value =>
         {
             var ratio = WMAspectRatio.Parse(value);
             if (!string.IsNullOrWhiteSpace(value) && ratio is null) throw new ArgumentException("外框比例请使用正数，例如 3:2。");
@@ -69,15 +75,12 @@ public sealed partial class TemplateInspector
             WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
         }, WMTemplateChangeKind.Canvas);
         Number("内边距", frame.BorderPadding, 0, 50, 1, value => frame.BorderPadding = (int)value, WMTemplateChangeKind.Canvas, unit: "%");
-        Toggle("圆角", frame.EnableRadius, value => frame.EnableRadius = value, WMTemplateChangeKind.Canvas);
         if (frame.EnableRadius) Number("圆角大小", frame.CornerRadius, 0, 200, 1, value => frame.CornerRadius = (int)value, WMTemplateChangeKind.Canvas, unit: "像素");
-        Toggle("阴影", frame.EnableShadow, value => frame.EnableShadow = value, WMTemplateChangeKind.Canvas);
         if (frame.EnableShadow)
         {
             Number("阴影范围", frame.ShadowRange, 0, 100, 1, value => frame.ShadowRange = (int)value, WMTemplateChangeKind.Canvas, unit: "像素");
             ColorField("阴影颜色", frame.ShadowColor, value => frame.ShadowColor = value);
         }
-        Toggle("背景模糊", frame.EnableGaussianBlur, value => frame.EnableGaussianBlur = value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop);
         if (frame.EnableGaussianBlur) Number("模糊强度", frame.GaussianDeep, 0, 60, 1, value => frame.GaussianDeep = (int)value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop, unit: "像素");
     }
 

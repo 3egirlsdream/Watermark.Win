@@ -31,6 +31,7 @@
     </FluentTheme>
     <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSlider.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSwitch.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorOptionGroup.axaml" />
     <Style Selector="Window">
       <Setter Property="FontFamily" Value="Microsoft YaHei UI, PingFang SC, sans-serif" />

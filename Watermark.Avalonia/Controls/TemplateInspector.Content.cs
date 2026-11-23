@@ -20,22 +20,23 @@ public sealed partial class TemplateInspector
         if (!MobileStyle || sectionFilter is null) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
         BuildAssetSlot(container);
         Section("图片效果");
-        Toggle("显示图片", container.ContainerProperties.Show, value => container.ContainerProperties.Show = value);
-        Toggle("裁切图片", container.EnableCrop, value => container.EnableCrop = value);
-        BuildImageEffects(container.ContainerProperties);
+        var cards = Switches("容器图片操作");
+        Toggle("显示图片", container.ContainerProperties.Show, value => container.ContainerProperties.Show = value, cards: cards);
+        Toggle("裁切图片", container.EnableCrop, value => container.EnableCrop = value, cards: cards);
+        BuildImageEffects(container.ContainerProperties, cards: cards);
     }
 
-    private void BuildImageEffects(WMImage image, WMTemplateChangeKind kind = LayoutPaint)
+    private void BuildImageEffects(WMImage image, WMTemplateChangeKind kind = LayoutPaint, InspectorSwitchGrid? cards = null, string blurLabel = "背景模糊")
     {
-        Toggle("圆角", image.EnableRadius, value => image.EnableRadius = value, kind);
+        Toggle("圆角", image.EnableRadius, value => image.EnableRadius = value, kind, cards: cards);
+        Toggle("阴影", image.EnableShadow, value => image.EnableShadow = value, kind, cards: cards);
+        Toggle(blurLabel, image.EnableGaussianBlur, value => image.EnableGaussianBlur = value, kind | WMTemplateChangeKind.Backdrop, cards: cards);
         if (image.EnableRadius) Number("圆角半径", image.CornerRadius, 0, 200, 1, value => image.CornerRadius = (int)value, kind, unit: "像素");
-        Toggle("阴影", image.EnableShadow, value => image.EnableShadow = value, kind);
         if (image.EnableShadow)
         {
             Number("阴影范围", image.ShadowRange, 0, 100, 1, value => image.ShadowRange = (int)value, kind, unit: "像素");
             ColorField("阴影颜色", image.ShadowColor, value => image.ShadowColor = value);
         }
-        Toggle("背景模糊", image.EnableGaussianBlur, value => image.EnableGaussianBlur = value, kind | WMTemplateChangeKind.Backdrop);
         if (image.EnableGaussianBlur) Number("模糊强度", image.GaussianDeep, 0, 60, 1, value => image.GaussianDeep = (int)value, kind | WMTemplateChangeKind.Backdrop, unit: "像素");
     }
 
@@ -43,13 +44,13 @@ public sealed partial class TemplateInspector
     {
         Section("图片");
         if (!MobileStyle || sectionFilter is null) Resource("图片素材", logo.Path, value => { logo.Path = value; logo.AutoSetLogo = false; }, () => logo.Path = "");
-        Toggle("白色转透明", logo.White2Transparent, value => logo.White2Transparent = value, WMTemplateChangeKind.Resource | LayoutPaint);
-        Toggle("自动识别品牌 Logo", logo.AutoSetLogo, value => logo.AutoSetLogo = value, WMTemplateChangeKind.Resource | LayoutPaint);
+        var cards = Switches("图片操作"); BuildAssetSlot(logo, cards);
+        Toggle("白色转透明", logo.White2Transparent, value => logo.White2Transparent = value, WMTemplateChangeKind.Resource | LayoutPaint, cards: cards);
+        Toggle("自动识别品牌 Logo", logo.AutoSetLogo, value => logo.AutoSetLogo = value, WMTemplateChangeKind.Resource | LayoutPaint, cards: cards);
         // Interaction preferences are not template mutations and do not add undo entries.
         Toggle("角点调整保持图片比例", editor.IsLogoAspectRatioLocked(logo.ID),
             value => editor.SetLogoAspectRatioLocked(logo.ID, value), WMTemplateChangeKind.Selection);
         Number("尺寸", logo.Percent, .1, 100, .1, value => logo.Percent = value, unit: "% 短边");
-        BuildAssetSlot(logo);
     }
 
     private void BuildLine(WMLine line)
@@ -119,10 +120,10 @@ public sealed partial class TemplateInspector
         });
     }
 
-    private void BuildAssetSlot(IWMControl node)
+    private void BuildAssetSlot(IWMControl node, InspectorSwitchGrid? cards = null)
     {
         var slot = WMPosterAssetSlots.Find(editor.Draft, node);
-        Toggle("可替换图片槽", slot is not null, value => WMPosterAssetSlots.SetReplaceable(editor.Draft, node, value), WMTemplateChangeKind.Resource | LayoutPaint);
+        Toggle("可替换图片槽", slot is not null, value => WMPosterAssetSlots.SetReplaceable(editor.Draft, node, value), WMTemplateChangeKind.Resource | LayoutPaint, cards: cards, caption: "允许作为可替换图片槽");
         if (slot is null) return;
         Text("素材槽名称", slot.Name, value => slot.Name = value, WMTemplateChangeKind.Selection);
         Options("素材用途", slot.Purpose, new[] { (WMPosterAssetPurpose.Photo, "照片"), (WMPosterAssetPurpose.Graphic, "图形") }, value => slot.Purpose = value, WMTemplateChangeKind.Selection);

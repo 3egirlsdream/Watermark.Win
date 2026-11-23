@@ -1,0 +1,32 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ControlTheme x:Key="InspectorInsetSwitchTheme" TargetType="ToggleSwitch">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="SwitchTrack" Width="44" Height="22" CornerRadius="14" Background="#1F000000">
+            <Canvas Name="PART_SwitchKnob" Width="20" Height="18" Margin="3,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+              <Grid Name="PART_MovingKnobs" Width="18" Height="18">
+                <Border Name="SwitchThumb" Width="18" Height="18" CornerRadius="9" Background="White" />
+              </Grid>
+            </Canvas>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:checked /template/ Border#SwitchTrack">
+        <Setter Property="Background" Value="#521976D2" />
+      </Style>
+      <Style Selector="^:checked /template/ Border#SwitchThumb">
+        <Setter Property="Background" Value="#1976D2" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#SwitchTrack">
+        <Setter Property="BoxShadow" Value="0 0 0 2 #401976D2" />
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Opacity" Value="0.6" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="ToggleSwitch.inspector-inset-switch">
+    <Setter Property="Theme" Value="{StaticResource InspectorInsetSwitchTheme}" />
+  </Style>
+</Styles>

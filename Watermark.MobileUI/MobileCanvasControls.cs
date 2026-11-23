@@ -65,11 +65,12 @@ public sealed class MobileCanvasControls : IDisposable
         }, touch: true);
         equalBorders.Children.Add(borderSides); insets.Children.Add(equalBorders); inputs.Add(borderSides);
         presenters.Add((c, _, _) => { equalBorders.IsVisible = c.HasPrimaryImage; borderSides.Present(c.BorderSameWidth); });
-        Toggle(frame, "启用外框", c => c.FrameProperties.Enabled, (c, value) => c.FrameProperties.Enabled = value);
-        Toggle(frame, "背景透明", c => c.FrameProperties.BeforeBkTransparent, (c, value) => c.FrameProperties.BeforeBkTransparent = value);
+        var frameCards = Switches(frame, "外框操作"); var imageCards = Switches(image, "图片操作");
+        Toggle(frame, "启用外框", c => c.FrameProperties.Enabled, (c, value) => c.FrameProperties.Enabled = value, cards: frameCards);
+        Toggle(frame, "背景透明", c => c.FrameProperties.BeforeBkTransparent, (c, value) => c.FrameProperties.BeforeBkTransparent = value, cards: frameCards);
         Ratio(frame, "外层画幅比例", c => c.FrameProperties.AspectRatio?.ToString() ?? "", (c, value) => { var ratio = WMAspectRatio.Parse(value); if (!string.IsNullOrWhiteSpace(value) && ratio is null) throw new ArgumentException("外框比例请使用正数，例如 3:2。"); c.FrameProperties.AspectRatio = ratio; WMPosterTemplateMigration.SynchronizeCompatibilityProperties(c); }, c => c.FrameProperties.Enabled);
         Number(frame, "外框留白", c => c.FrameProperties.BorderPadding, (c, value) => c.FrameProperties.BorderPadding = (int)value, 0, 50, 1, "%");
-        Effects(frame, "外框", new(c => c.FrameProperties.EnableRadius, (c,v) => c.FrameProperties.EnableRadius=v), new(c => c.FrameProperties.CornerRadius, (c,v) => c.FrameProperties.CornerRadius=(int)v), new(c => c.FrameProperties.EnableShadow, (c,v) => c.FrameProperties.EnableShadow=v), new(c => c.FrameProperties.ShadowRange, (c,v) => c.FrameProperties.ShadowRange=(int)v), new(c => c.FrameProperties.ShadowColor, (c,v) => c.FrameProperties.ShadowColor=v), new(c => c.FrameProperties.EnableGaussianBlur, (c,v) => c.FrameProperties.EnableGaussianBlur=v), new(c => c.FrameProperties.GaussianDeep, (c,v) => c.FrameProperties.GaussianDeep=(int)v)); Toggle(image, "显示图片", c => c.ImageProperties.Show, (c, value) => c.ImageProperties.Show = value); Effects(image, "图片", new(c => c.ImageProperties.EnableRadius, (c,v) => c.ImageProperties.EnableRadius=v), new(c => c.ImageProperties.CornerRadius, (c,v) => c.ImageProperties.CornerRadius=(int)v), new(c => c.ImageProperties.EnableShadow, (c,v) => c.ImageProperties.EnableShadow=v), new(c => c.ImageProperties.ShadowRange, (c,v) => c.ImageProperties.ShadowRange=(int)v), new(c => c.ImageProperties.ShadowColor, (c,v) => c.ImageProperties.ShadowColor=v), new(c => c.ImageProperties.EnableGaussianBlur, (c,v) => c.ImageProperties.EnableGaussianBlur=v), new(c => c.ImageProperties.GaussianDeep, (c,v) => c.ImageProperties.GaussianDeep=(int)v));
+        Effects(frame, "外框", new(c => c.FrameProperties.EnableRadius, (c,v) => c.FrameProperties.EnableRadius=v), new(c => c.FrameProperties.CornerRadius, (c,v) => c.FrameProperties.CornerRadius=(int)v), new(c => c.FrameProperties.EnableShadow, (c,v) => c.FrameProperties.EnableShadow=v), new(c => c.FrameProperties.ShadowRange, (c,v) => c.FrameProperties.ShadowRange=(int)v), new(c => c.FrameProperties.ShadowColor, (c,v) => c.FrameProperties.ShadowColor=v), new(c => c.FrameProperties.EnableGaussianBlur, (c,v) => c.FrameProperties.EnableGaussianBlur=v), new(c => c.FrameProperties.GaussianDeep, (c,v) => c.FrameProperties.GaussianDeep=(int)v), frameCards); Toggle(image, "显示图片", c => c.ImageProperties.Show, (c, value) => c.ImageProperties.Show = value, cards: imageCards); Effects(image, "图片", new(c => c.ImageProperties.EnableRadius, (c,v) => c.ImageProperties.EnableRadius=v), new(c => c.ImageProperties.CornerRadius, (c,v) => c.ImageProperties.CornerRadius=(int)v), new(c => c.ImageProperties.EnableShadow, (c,v) => c.ImageProperties.EnableShadow=v), new(c => c.ImageProperties.ShadowRange, (c,v) => c.ImageProperties.ShadowRange=(int)v), new(c => c.ImageProperties.ShadowColor, (c,v) => c.ImageProperties.ShadowColor=v), new(c => c.ImageProperties.EnableGaussianBlur, (c,v) => c.ImageProperties.EnableGaussianBlur=v), new(c => c.ImageProperties.GaussianDeep, (c,v) => c.ImageProperties.GaussianDeep=(int)v), imageCards);
         Views = new Dictionary<WMMobileEditorTool, Control> { [WMMobileEditorTool.TemplateCanvas] = canvas, [WMMobileEditorTool.TemplateCanvasSize] = size, [WMMobileEditorTool.TemplateCanvasInsets] = insets, [WMMobileEditorTool.TemplateCanvasFrame] = frame, [WMMobileEditorTool.TemplateCanvasImage] = image };
     }
     private (int Width, int Height) Dimensions(WMCanvas canvas)
@@ -100,10 +101,18 @@ public sealed class MobileCanvasControls : IDisposable
         var field = new MobileNumericField(haptic, back) { Label = label, Minimum = minimum, Maximum = maximum, Step = step, Unit = unit };
         field.InteractionStarted += () => Begin(label); field.InteractionEnded += () => End(); field.ValueChanged += value => Mutate(label, c => write(c, value)); fields.Add(field); inputs.Add(field); parent.Children.Add(field); presenters.Add((c, _, _) => field.Value = read(c));
     }
-    private void Toggle(StackPanel parent, string label, Func<WMCanvas, bool> read, Action<WMCanvas, bool> write, Func<WMCanvas, bool>? enabled = null)
+    private static InspectorSwitchGrid Switches(StackPanel parent, string name)
+    { var cards = new InspectorSwitchGrid(name, mobile: true); parent.Children.Add(cards); return cards; }
+    private void Toggle(StackPanel parent, string label, Func<WMCanvas, bool> read, Action<WMCanvas, bool> write, Func<WMCanvas, bool>? enabled = null, InspectorSwitchGrid? cards = null, string? caption = null)
     {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 36 }; row.Children.Add(MobileVisuals.Text(label, 11)); var toggle = new ToggleSwitch { MinHeight = 32, OnContent = null, OffContent = null }; AutomationProperties.SetName(toggle, label); Grid.SetColumn(toggle, 1); row.Children.Add(toggle); parent.Children.Add(row); inputs.Add(toggle);
-        toggle.IsCheckedChanged += (_, _) => { if (!syncing && toggle.IsEffectivelyEnabled) { Mutate(label, c => write(c, toggle.IsChecked == true)); haptic?.Perform(); } };
+        var row = new InspectorSwitchField(label, false, cards is not null, mobile: true, caption); var toggle = row.Toggle;
+        if (cards is null) parent.Children.Add(row); else cards.Add(row); inputs.Add(toggle);
+        toggle.IsCheckedChanged += (_, _) =>
+        {
+            if (disposed || syncing || !toggle.IsEffectivelyEnabled || !canEdit() || getEditor() is not { } owner || !ReferenceEquals(presented, owner)) return;
+            var next = toggle.IsChecked == true; if (read(owner.Draft) == next) return;
+            Mutate(label, c => write(c, next)); if (read(owner.Draft) == next) haptic?.Perform();
+        };
         presenters.Add((c, _, _) => { toggle.IsChecked = read(c); toggle.IsEnabled = canEdit() && (enabled?.Invoke(c) ?? true); });
     }
     private void Options<T>(StackPanel parent, string label, Func<WMCanvas, T> read, Action<WMCanvas, T> write, (T Value, string Label, string Icon)[] options)
@@ -142,12 +151,14 @@ public sealed class MobileCanvasControls : IDisposable
         presenters.Add((c, _, reset) => { panel.IsVisible = visible?.Invoke(c) ?? true; if (reset || !input.IsKeyboardFocusWithin) input.Text = read(c); if (reset) { validation.IsVisible = false; ValidationMessage = null; } });
     }
     private sealed record Property<T>(Func<WMCanvas,T> Read, Action<WMCanvas,T> Write);
-    private void Effects(StackPanel parent, string prefix, Property<bool> rounded, Property<double> corner, Property<bool> shadowed, Property<double> range, Property<string> color, Property<bool> blurred, Property<double> strength)
+    private void Effects(StackPanel parent, string prefix, Property<bool> rounded, Property<double> corner, Property<bool> shadowed, Property<double> range, Property<string> color, Property<bool> blurred, Property<double> strength, InspectorSwitchGrid cards)
     {
-        Toggle(parent, prefix + "圆角", rounded.Read, rounded.Write);
+        Toggle(parent, prefix + "圆角", rounded.Read, rounded.Write, cards: cards, caption: "圆角");
+        Toggle(parent, prefix + "阴影", shadowed.Read, shadowed.Write, cards: cards, caption: "阴影");
+        Toggle(parent, prefix + "背景模糊", blurred.Read, blurred.Write, cards: cards, caption: prefix == "图片" ? "高斯模糊" : "背景模糊");
         var radius = new StackPanel(); Number(radius, prefix + "圆角半径", corner.Read, corner.Write, 0, 200, 1, "像素"); parent.Children.Add(radius);
-        Toggle(parent, prefix + "阴影", shadowed.Read, shadowed.Write); var shadow = new StackPanel { Spacing = 8 }; Number(shadow, prefix + "阴影范围", range.Read, range.Write, 0, 100, 1, "像素"); Color(shadow, prefix + "阴影颜色", color.Read, color.Write); parent.Children.Add(shadow);
-        Toggle(parent, prefix + "背景模糊", blurred.Read, blurred.Write); var blur = new StackPanel(); Number(blur, prefix + "模糊强度", strength.Read, strength.Write, 0, 60, 1, "像素"); parent.Children.Add(blur);
+        var shadow = new StackPanel { Spacing = 8 }; Number(shadow, prefix + "阴影范围", range.Read, range.Write, 0, 100, 1, "像素"); Color(shadow, prefix + "阴影颜色", color.Read, color.Write); parent.Children.Add(shadow);
+        var blur = new StackPanel(); Number(blur, prefix + "模糊强度", strength.Read, strength.Write, 0, 60, 1, "像素"); parent.Children.Add(blur);
         presenters.Add((c, _, _) => { radius.IsVisible = rounded.Read(c); shadow.IsVisible = shadowed.Read(c); blur.IsVisible = blurred.Read(c); });
     }
     public void Present()
