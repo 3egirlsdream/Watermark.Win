@@ -14,6 +14,7 @@
     <ProjectReference Include="../Watermark.Avalonia/Watermark.Avalonia.csproj" />
     <ProjectReference Include="../Watermark.MobileUI/Watermark.MobileUI.csproj" />
     <ProjectReference Include="../Watermark.FontLifetime.Probe/Watermark.FontLifetime.Probe.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Watermark.FontMetrics.Probe/Watermark.FontMetrics.Probe.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <Import Project="../native/Avalonia.Skia.Source.props" />
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopExportBrowserBaseline.json" /></ItemGroup>
@@ -24,5 +25,9 @@
       <FontLifetimeProbeOutput Include="$(MSBuildProjectDirectory)/../Watermark.FontLifetime.Probe/bin/$(Configuration)/net10.0/**/*" />
     </ItemGroup>
     <Copy SourceFiles="@(FontLifetimeProbeOutput)" DestinationFolder="$(OutDir)font-lifetime-probe/%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyFontMetricsProbe" AfterTargets="Build">
+    <ItemGroup><FontMetricsProbeOutput Include="$(MSBuildProjectDirectory)/../Watermark.FontMetrics.Probe/bin/$(Configuration)/net10.0/**/*" /></ItemGroup>
+    <Copy SourceFiles="@(FontMetricsProbeOutput)" DestinationFolder="$(OutDir)font-metrics-probe/%(RecursiveDir)" SkipUnchangedFiles="true" />
   </Target>
 </Project>

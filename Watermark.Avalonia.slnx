@@ -12,5 +12,6 @@
   <Project Path="Watermark.Avalonia.RawChecks/Watermark.Avalonia.RawChecks.csproj" />
   <Project Path="Watermark.Avalonia.Tests/Watermark.Avalonia.Tests.csproj" />
   <Project Path="Watermark.FontLifetime.Probe/Watermark.FontLifetime.Probe.csproj" />
+  <Project Path="Watermark.FontMetrics.Probe/Watermark.FontMetrics.Probe.csproj" />
   <Project Path="native/third_party/avalonia-skia-11.3.23/Watermark.Avalonia.Skia.csproj" />
 </Solution>
