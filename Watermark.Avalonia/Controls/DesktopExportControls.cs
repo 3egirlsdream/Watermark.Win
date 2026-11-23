@@ -64,7 +64,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         var headingFrame = new Border { Child = heading, Padding = new Thickness(3, 0, 3, 1) };
         AutomationProperties.SetAutomationId(headingFrame, "desktop-export-heading");
         var title = new StackPanel(); title.Children.Add(Text("EXPORT STUDIO", 11, Brush("#7B8492"), 760));
-        title.Children.Add(new ExportTextBlock { Text = "输出作品", FontSize = 15, FontWeight = (FontWeight)760, LineHeight = 18.75, Foreground = Brush("#182131"), Margin = new Thickness(0, 3, 0, 0) }); heading.Children.Add(title);
+        title.Children.Add(new NativeCssTextBlock { Text = "输出作品", FontSize = 15, FontWeight = (FontWeight)760, LineHeight = 18.75, Foreground = Brush("#182131"), Margin = new Thickness(0, 3, 0, 0) }); heading.Children.Add(title);
         var close = Command("关闭导出设置", Text("关闭", 12, Brush("#1F2937"), 500), 28, 4);
         close.Width = 50; close.VerticalAlignment = VerticalAlignment.Center;
         close.Padding = new Thickness(0); close.Background = Brushes.Transparent; close.Click += (_, _) => { if (!disposed) CloseRequested?.Invoke(); };
@@ -267,7 +267,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     }
 
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
-    private static TextBlock Text(string text, double size, IBrush color, int weight = 400) => new ExportTextBlock { Text = text, FontSize = size, LineHeight = size * 1.5, Foreground = color, FontWeight = (FontWeight)weight, TextWrapping = TextWrapping.Wrap };
+    private static TextBlock Text(string text, double size, IBrush color, int weight = 400) => new NativeCssTextBlock { Text = text, FontSize = size, LineHeight = size * 1.5, Foreground = color, FontWeight = (FontWeight)weight, TextWrapping = TextWrapping.Wrap };
     private static PhosphorIcon Icon(string name, double size, IBrush color) { var icon = new PhosphorIcon(name) { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }; TextElement.SetForeground(icon, color); return icon; }
     private static Border Check() => new() { Child = Icon("check", 11, Brushes.White), Width = 17, Height = 17, Background = Accent, CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
     private static Button Command(string name, object content, double height, double radius)
@@ -297,16 +297,6 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             var extra = Math.Max(0, finalSize.Height - mark.DesiredSize.Height - 7 - copy.DesiredSize.Height) / 2;
             mark.Arrange(new Rect(0, 0, finalSize.Width, mark.DesiredSize.Height));
             copy.Arrange(new Rect(0, mark.DesiredSize.Height + 7 + extra, finalSize.Width, copy.DesiredSize.Height)); return finalSize;
-        }
-    }
-    private sealed class ExportTextBlock : TextBlock
-    {
-        // CSS line boxes retain fractions (e.g. 9px × 1.5 = 13.5px).
-        // TextBlock rounds its desired height up even when layout rounding is off.
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            base.MeasureOverride(availableSize);
-            return new Size(TextLayout.WidthIncludingTrailingWhitespace + Padding.Left + Padding.Right, TextLayout.Height + Padding.Top + Padding.Bottom);
         }
     }
     private sealed class FooterSpace(Control footer) : Control

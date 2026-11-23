@@ -1,0 +1,190 @@
+using System.Reflection;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class DesktopPreviewWorkspaceTests
+{
+    [AvaloniaTheory]
+    [InlineData("empty-274-390")][InlineData("empty-421-390")][InlineData("empty-580-673")][InlineData("empty-660-650")][InlineData("empty-1024-700")]
+    [InlineData("image-274-390")][InlineData("image-580-673")][InlineData("image-660-650")][InlineData("busy-660-650")][InlineData("original-660-650")][InlineData("color-660-650")]
+    public async Task Preview_MatchesOriginalBrowserGeometry(string name)
+    {
+        using var stream = typeof(DesktopPreviewWorkspaceTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopPreviewBrowserBaseline.json")!;
+        using var json = await JsonDocument.ParseAsync(stream); var sample = json.RootElement.GetProperty("cases").EnumerateArray().Single(item => item.GetProperty("name").GetString() == name);
+        using var pixels = Bitmap(); var image = new Image { Source = pixels, Stretch = global::Avalonia.Media.Stretch.Uniform };
+        var scene = sample.GetProperty("scenario").GetString();
+        using var view = new DesktopPreviewControls(image, new Control { IsVisible = false }, new Control { IsVisible = false });
+        view.Present("fixture", scene != "empty", scene == "color" ? "调色预览" : "模板预览", scene == "busy", scene == "original", true);
+        var window = new Window { Width = sample.GetProperty("width").GetDouble(), Height = sample.GetProperty("height").GetDouble(), Content = view }; window.Show(); window.UpdateLayout(); await Task.Delay(20); window.UpdateLayout();
+        try
+        {
+            var failures = new List<string>(); var measured = new Dictionary<string, Rect[]>();
+            Control Id(string id) => view.GetVisualDescendants().OfType<Control>().Single(control => AutomationProperties.GetAutomationId(control) == id);
+            void Compare(string selector, IEnumerable<Control> controls)
+            {
+                var actual = controls.Select(control => new Rect(control.TranslatePoint(default, view)!.Value, control.Bounds.Size)).ToArray(); measured[selector] = actual;
+                var expected = sample.GetProperty("rects").GetProperty(selector).EnumerateArray().ToArray();
+                if (actual.Length != expected.Length) { failures.Add($"{selector}: expected {expected.Length}, actual {actual.Length}"); return; }
+                for (var i = 0; i < actual.Length; i++) foreach (var (axis, value) in new[] { ("x", actual[i].X), ("y", actual[i].Y), ("width", actual[i].Width), ("height", actual[i].Height) })
+                    if (Math.Abs(value - expected[i].GetProperty(axis).GetDouble()) > .6) failures.Add($"{selector}[{i}].{axis}: expected {expected[i].GetProperty(axis)}, actual {value:F3}");
+            }
+            Compare(".preview-empty", scene == "empty" ? [Id("desktop-preview-empty")] : []);
+            Compare(".preview-empty svg", scene == "empty" ? view.GetVisualDescendants().OfType<PhosphorIcon>().Where(icon => icon.Width == 128) : []);
+            Compare(".preview-empty span", scene == "empty" ? [view.EmptyCaption] : []);
+            Compare(".preview-toolbar", scene != "empty" ? [Id("desktop-preview-toolbar")] : []);
+            Compare(".compare-hold", scene != "empty" ? [Button(view, "按住看原图")] : []);
+            Compare(".preview-action", scene != "empty" ? [Button(view, "查看 EXIF")] : []);
+            Compare(".preview-stage", scene != "empty" ? [view.ImageViewport] : []);
+            Compare(".preview-loading", scene == "busy" ? [Id("desktop-preview-busy")] : []);
+            Compare(".original-badge", scene == "original" ? [Id("desktop-preview-original")] : []);
+            var output = Path.Combine(Repository(), "artifacts/test-results/native-preview-geometry-" + name + ".json"); Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+            File.WriteAllText(output, JsonSerializer.Serialize(new { name, measured, failures }));
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void HoldComparison_EndsOnLeaveReleaseFocusLossAndMediaChange_AndDoesNotStealOverlayInput()
+    {
+        var image = new Image(); var overlay = new Border { Background = global::Avalonia.Media.Brushes.Transparent, IsVisible = false };
+        using var view = new DesktopPreviewControls(image, new Control { IsVisible = false }, overlay); var events = new List<bool>(); view.ComparisonRequested += events.Add;
+        view.Present("one", true, "模板预览", false, false, true); var window = new Window { Width = 660, Height = 650, Content = view }; window.Show(); window.UpdateLayout();
+        try
+        {
+            var button = Button(view, "按住看原图"); var point = Center(button, window);
+            window.MouseDown(point, MouseButton.Left); Assert.Equal([true], events);
+            window.MouseMove(new Point(10, 640)); Assert.Equal(new[] { true, false }, events); window.MouseUp(new Point(10, 640), MouseButton.Left);
+            events.Clear(); window.MouseDown(Center(view.ImageViewport, window), MouseButton.Left); Assert.Equal([true], events);
+            view.Present("two", true, "模板预览", false, false, true); Assert.Equal(new[] { true, false }, events); window.MouseUp(point, MouseButton.Left);
+            events.Clear(); button.Focus(); window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None); Assert.Equal([true], events);
+            Button(view, "查看 EXIF").Focus(); Assert.Equal(new[] { true, false }, events); window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            events.Clear(); overlay.IsVisible = true; window.UpdateLayout(); window.MouseDown(Center(overlay, window), MouseButton.Left); window.MouseUp(Center(overlay, window), MouseButton.Left); Assert.Empty(events);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_CompareReusesPixelsRestoresPinnedStateAndEndsWhenSwitchingMedia()
+    {
+        await using var fixture = await Fixture.Open(); var window = fixture.Window; var host = fixture.Host;
+        await host.Controller.BeginCropEditAsync(); await host.Controller.UpdateCropDraftAsync(WMCropSettings.Identity with { VisibleWidth = .6 }); await host.Controller.CommitCropDraftAsync();
+        await Until(() => !host.Controller.State.HasTransientEdits && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        await Until(() => Button(window, "按住看原图").IsEffectivelyVisible && Button(window, "按住看原图").IsEnabled && !Field<CropCanvas>(window, "cropCanvas").IsVisible);
+        window.UpdateLayout(); var button = Button(window, "按住看原图");
+        async Task Hold(bool original)
+        {
+            var point = Center(button, window); if (original) window.MouseDown(point, MouseButton.Left); else window.MouseUp(point, MouseButton.Left);
+            await Until(() => host.Controller.State.IsComparingOriginal == original);
+            window.UpdateLayout(); await Task.Delay(10);
+        }
+        await Hold(true); await Hold(false); var before = host.Metrics.Snapshot(); var cache = Field<NativePreviewBitmapCache>(window, "previewPixels"); var decodes = cache.DecodeCount;
+        var stable = Read(host);
+        for (var i = 0; i < 5; i++) { await Hold(true); Assert.NotEqual(stable, Read(host)); await Hold(false); Assert.Equal(stable, Read(host)); }
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Scale, WMWorkspaceMetricStage.Encode, WMWorkspaceMetricStage.BlobCreate }) Assert.Equal(before.Calls.GetValueOrDefault(stage), host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+        Assert.Equal(decodes, cache.DecodeCount);
+        var pinned = window.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.ToggleButton>().Single(control => control.Content?.ToString() == "对比原图"); pinned.IsChecked = true; await Until(() => host.Controller.State.IsComparingOriginal);
+        window.MouseDown(Center(button, window), MouseButton.Left); window.MouseUp(Center(button, window), MouseButton.Left); await Task.Delay(20); Assert.True(host.Controller.State.IsComparingOriginal);
+        window.MouseDown(Center(button, window), MouseButton.Left); await host.Controller.SelectMediaAsync(host.Controller.State.Media[1].Id);
+        await Until(() => !host.Controller.State.IsComparingOriginal); window.MouseUp(Center(button, window), MouseButton.Left); Assert.Null(Field<object?>(window, "heldComparison"));
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_MediaResizePreservesOriginalLimitsAndSurvivesCropWithoutRendering()
+    {
+        await using var fixture = await Fixture.Open(); var window = fixture.Window; var column = Field<Grid>(window, "previewColumn"); var splitter = Field<GridSplitter>(window, "mediaSplitter");
+        Assert.Equal(7, splitter.Bounds.Height); Assert.Equal(126, column.RowDefinitions[2].ActualHeight);
+        var before = fixture.Host.Metrics.Snapshot();
+        foreach (var (movement, expected) in new[] { (-300d, 220d), (300d, 96d), (-70d, 166d) })
+        {
+            var from = Center(splitter, window); var to = from + new Vector(0, movement); window.MouseDown(from, MouseButton.Left); window.MouseMove(to); window.MouseUp(to, MouseButton.Left); window.UpdateLayout();
+            Assert.InRange(Math.Abs(column.RowDefinitions[2].ActualHeight - expected), 0, .5);
+        }
+        var saved = column.RowDefinitions[2].ActualHeight;
+        await fixture.Host.Controller.BeginCropEditAsync(); await Until(() => Field<CropCanvas>(window, "cropCanvas").IsVisible); window.UpdateLayout(); Assert.Equal(0, column.RowDefinitions[2].ActualHeight);
+        await fixture.Host.Controller.DiscardTransientEditsAsync(); await Until(() => !Field<CropCanvas>(window, "cropCanvas").IsVisible); window.UpdateLayout(); Assert.Equal(saved, column.RowDefinitions[2].ActualHeight);
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(before.Calls.GetValueOrDefault(stage), fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_AppliedCanvasDragRetainsItsPointerAndNeverStartsComparison()
+    {
+        await using var fixture = await Fixture.Open(); var window = fixture.Window;
+        var template = new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.FollowPrimary }, ImageProperties = new WMImage { Show = true } }; WMPosterAssetSlots.EnsurePrimary(template);
+        template.Children.Add(new WMLine { ID = "LINE", Thickness = 2, Color = "#000000FF", Style = new WMStyle { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(10), Top = WMStyleLength.Percent(20), Width = WMStyleLength.Percent(40) } });
+        await fixture.Host.Controller.PreviewTemplateAsync(new WMWorkspaceTemplateEdit(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Current);
+        var canvas = Field<TemplateCanvas>(window, "appliedCanvas"); await Until(() => canvas.IsEffectivelyVisible && canvas.CurrentFrame is not null); window.UpdateLayout();
+        var layer = canvas.CurrentFrame!.Layers.Single(item => item.NodeId == "LINE"); var position = canvas.ViewTransform.Transform(new Point(layer.Bounds.X + layer.Bounds.Width / 2, layer.Bounds.Y + layer.Bounds.Height / 2));
+        var from = canvas.TranslatePoint(position, window)!.Value; var events = new List<bool>(); Field<DesktopPreviewControls>(window, "previewPane").ComparisonRequested += events.Add;
+        var editor = canvas.Editor!; var before = Global.CanvasSerialize(editor.Draft); window.MouseDown(from, MouseButton.Left); Assert.True(canvas.IsInteracting); window.MouseMove(from + new Vector(12, 8)); window.MouseUp(from + new Vector(12, 8), MouseButton.Left);
+        Assert.False(canvas.IsInteracting); Assert.Empty(events); Assert.False(fixture.Host.Controller.State.IsComparingOriginal); Assert.NotEqual(before, Global.CanvasSerialize(editor.Draft));
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_ExifViewerUsesExistingMetadataAndNeverRendersOrDecodes()
+    {
+        await using var fixture = await Fixture.Open(); var window = fixture.Window; var before = fixture.Host.Metrics.Snapshot(); var cache = Field<NativePreviewBitmapCache>(window, "previewPixels"); var decodes = cache.DecodeCount;
+        Button(window, "查看 EXIF").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await Until(() => window.OwnedWindows.OfType<PhotoMetadataWindow>().Any()); var dialog = window.OwnedWindows.OfType<PhotoMetadataWindow>().Single();
+        Assert.All(dialog.GetVisualDescendants().OfType<TextBox>(), field => Assert.True(field.IsReadOnly));
+        dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); await Until(() => !dialog.IsVisible); window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Assert.Equal(decodes, cache.DecodeCount); Assert.Equal(before.Calls.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+    }
+
+    [AvaloniaFact]
+    public void ExifViewer_CopiesItsSnapshotPreservesValuesAndOffersAUsefulEmptyState()
+    {
+        var values = new Dictionary<string, string> { ["Z"] = "line 1\nline 2", ["A"] = "相机 · 50mm" };
+        var media = new WMWorkspaceMedia { Id = "fixture", DisplayName = "fixture.jpg", OriginalReference = "missing-do-not-read.jpg", Artifact = new WMImageArtifact { Id = "fixture", FilePath = "missing-do-not-read.jpg", Exif = values } };
+        var window = new PhotoMetadataWindow(media); values["A"] = "changed"; window.Show(); window.UpdateLayout();
+        try { var fields = window.GetVisualDescendants().OfType<TextBox>().ToArray(); Assert.Equal(new[] { "A", "Z" }, fields.Select(AutomationProperties.GetName)); Assert.Equal("相机 · 50mm", fields[0].Text); Assert.Equal("line 1\nline 2", fields[1].Text); }
+        finally { window.Close(); }
+        var empty = new PhotoMetadataWindow(media with { Artifact = media.Artifact with { Exif = new Dictionary<string, string>() } }); empty.Show();
+        try { Assert.Contains(empty.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "这张照片没有可用的 EXIF 信息"); } finally { empty.Close(); }
+    }
+
+    private static Button Button(Control root, string name) => root.GetVisualDescendants().OfType<Button>().Single(control => AutomationProperties.GetName(control) == name);
+    private static Point Center(Control control, Control root) => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), root)!.Value;
+    private static T Field<T>(object owner, string name) => (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
+    private static byte[] Read(WMNativeWorkspaceHost host) { using var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!); using var buffer = new MemoryStream(); stream!.CopyTo(buffer); return buffer.ToArray(); }
+    private static global::Avalonia.Media.Imaging.Bitmap Bitmap() { using var bitmap = new SKBitmap(240, 160); bitmap.Erase(SKColors.Coral); using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100); using var stream = new MemoryStream(bytes.ToArray()); return new global::Avalonia.Media.Imaging.Bitmap(stream); }
+    private static async Task Until(Func<bool> condition) { var deadline = DateTime.UtcNow.AddSeconds(15); while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10); Assert.True(condition()); }
+    private static string Repository() { for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent) if (File.Exists(Path.Combine(dir.FullName, "Watermark.sln"))) return dir.FullName; throw new DirectoryNotFoundException(); }
+    private sealed class Fixture : IAsyncDisposable
+    {
+        public string Root = Path.Combine(Path.GetTempPath(), "watermark-desktop-preview", Guid.NewGuid().ToString("N"));
+        public PhotoWorkspaceWindow Window = null!; public WMNativeWorkspaceHost Host = null!;
+        public static async Task<Fixture> Open()
+        {
+            var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(workingRoot: fixture.Root, accounts: new Accounts()); fixture.Window.Show();
+            await Until(() => Field<bool>(fixture.Window, "initialized")); fixture.Host = Field<WMNativeWorkspaceHost>(fixture.Window, "host");
+            var sources = new List<IWMPhotoImportSource>();
+            for (var i = 0; i < 2; i++) { var path = Path.Combine(fixture.Root, $"source-{i}.png"); using var bitmap = new SKBitmap(240, 160); bitmap.Erase(i == 0 ? SKColors.Coral : SKColors.RoyalBlue); using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, bytes.ToArray()); sources.Add(new WMPhotoImportSource(Path.GetFileName(path), _ => Task.FromResult<Stream>(File.OpenRead(path)))); }
+            await fixture.Host.Controller.ImportMediaAsync(sources); await Until(() => fixture.Host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady); fixture.Window.UpdateLayout(); await Task.Delay(20); return fixture;
+        }
+        public async ValueTask DisposeAsync() { foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(); Window.Close(); await Until(() => !Window.IsVisible); if (Directory.Exists(Root)) Directory.Delete(Root, true); }
+    }
+    private sealed class Accounts : IWMAccountService
+    {
+        public WMAccountState State { get; } = new(false, null, "", "", null, false, 0, null); public event Action? Changed { add { } remove { } }
+        public Task RefreshAsync(CancellationToken token = default) => Task.CompletedTask; public Task SignOutAsync() => throw new InvalidOperationException();
+        public Task<WMAccountResult> LoginAsync(WMLoginRequest value, CancellationToken token) => throw new InvalidOperationException(); public Task<WMAccountResult> RegisterAsync(WMRegisterRequest value, CancellationToken token) => throw new InvalidOperationException();
+        public Task<WMAccountResult> RecoverPasswordAsync(WMRecoverPasswordRequest value, CancellationToken token) => throw new InvalidOperationException(); public Task<WMAccountResult> ChangePasswordAsync(WMChangePasswordRequest value, CancellationToken token) => throw new InvalidOperationException(); public Task<WMAccountResult> DeleteAccountAsync(WMDeleteAccountRequest value, CancellationToken token) => throw new InvalidOperationException(); public Task<WMAccountResult> SendVerificationCodeAsync(string email, CancellationToken token) => throw new InvalidOperationException();
+    }
+}

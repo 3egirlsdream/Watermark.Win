@@ -49,6 +49,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly Grid libraryPage;
     private readonly Grid previewColumn;
     private readonly Grid mediaPane;
+    private double mediaStripHeight = 126;
     private readonly Grid workspaceInspector;
     private readonly WorkspaceRecoveryControls recoveryControls = new();
     private readonly List<Control> blockedForRecovery = [];
@@ -63,8 +64,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private bool showingLibrary;
     private int libraryRefreshQueued;
     private readonly WrapPanel mediaList = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
-    private readonly Image preview = new() { Stretch = Stretch.Uniform, Margin = new Thickness(32) };
-    private readonly TextBlock caption = new() { Text = "导入照片开始处理", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.SlateGray };
+    private readonly Image preview = new() { Stretch = Stretch.Uniform };
+    private readonly TextBlock caption;
+    private readonly DesktopPreviewControls previewPane;
+    private PhotoMetadataWindow? metadataWindow;
+    private (string? Session, long Generation, string? Media, bool Restore)? heldComparison;
     private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
     private readonly NativeToast toast = new();
     private readonly ComboBox scope = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -73,7 +77,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly Button cancel;
     private readonly ToggleButton compare;
     private readonly CropCanvas cropCanvas = new() { IsVisible = false };
-    private readonly TemplateCanvas appliedCanvas = new() { IsVisible = false };
+    private readonly TemplateCanvas appliedCanvas = new() { IsVisible = false, ViewportInset = 22, StageBackground = Brushes.Transparent };
     private readonly TemplateInspector appliedInspector = new();
     private readonly WMNativeAppliedTemplateSession appliedSession;
     private readonly Grid appliedSettings;
@@ -185,7 +189,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
             Classes = { "compare" } };
         compare.IsCheckedChanged += async (_, _) =>
-        { if (!updatingCompare) await RunAsync(() => host.Controller.SetCompareOriginalAsync(compare.IsChecked == true)); };
+        { if (!updatingCompare) { var requested = compare.IsChecked == true; previewPane?.EndComparison(); await RunAsync(() => host.Controller.SetCompareOriginalAsync(requested)); } };
         actions.Children.Add(compare);
         cancel = ToolbarCommand("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); actions.Children.Add(cancel);
         var remove = ToolbarCommand("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
@@ -222,18 +226,17 @@ public sealed partial class PhotoWorkspaceWindow : Window
         mediaScroll = new ScrollViewer { Content = mediaList, Background = Brush("#F7F8FA"), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         mediaPane = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush("#F7F8FA") };
         mediaPane.Children.Add(status); Grid.SetRow(mediaScroll, 1); mediaPane.Children.Add(mediaScroll);
-        var stage = new Grid { Background = Brush("#EDF0F4"), ClipToBounds = true }; stage.Children.Add(preview); stage.Children.Add(gpuPreview);
-        var emptyContent = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
-        var emptyIcon = new PhosphorIcon("image-square") { Width = 58, Height = 58, HorizontalAlignment = HorizontalAlignment.Center };
-        global::Avalonia.Controls.Documents.TextElement.SetForeground(emptyIcon, Brush("#CDD3DD")); emptyContent.Children.Add(emptyIcon);
-        emptyContent.Children.Add(caption);
-        emptyPreview = new Button { Content = emptyContent, Width = 280, Height = 150, Background = Brush("#FAFBFD"), BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Classes = { "color-action" } };
-        emptyPreview.Click += async (_, _) => await RunAsync(ImportAsync); AutomationProperties.SetName(emptyPreview, "导入照片开始处理");
-        stage.Children.Add(emptyPreview); stage.Children.Add(cropCanvas); stage.Children.Add(appliedCanvas);
+        var stage = new Grid { Background = Brush("#EDF0F4"), ClipToBounds = true };
+        previewPane = new DesktopPreviewControls(preview, gpuPreview, appliedCanvas); emptyPreview = previewPane.EmptyImportButton; caption = previewPane.EmptyCaption;
+        previewPane.ImportRequested += async () => await RunAsync(ImportAsync);
+        previewPane.ComparisonRequested += async active => await HoldComparisonAsync(active);
+        previewPane.ExifRequested += async () => await RunAsync(ShowPhotoMetadataAsync);
+        stage.Children.Add(previewPane); stage.Children.Add(cropCanvas);
         stage.Children.Add(recoveryControls);
         recoveryControls.RecoveryRequested += async request => await RunAsync(() => RecoverWorkspaceAsync(request));
-        previewColumn = new Grid { RowDefinitions = new RowDefinitions("*,6,160") }; previewColumn.Children.Add(stage);
-        mediaSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush("#F7F8FA"), Height = 6 };
+        previewColumn = new Grid { RowDefinitions = new RowDefinitions("*,7,126") }; previewColumn.Children.Add(stage);
+        previewColumn.RowDefinitions[2].MinHeight = 96; previewColumn.RowDefinitions[2].MaxHeight = 220;
+        mediaSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush("#F7F8FA"), Height = 7 };
         Grid.SetRow(mediaSplitter, 1); previewColumn.Children.Add(mediaSplitter); Grid.SetRow(mediaPane, 2); previewColumn.Children.Add(mediaPane);
         mediaGrip = new Border { Width = 44, Height = 1, Background = Brush("#AAB2BF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         Grid.SetRow(mediaGrip, 1); previewColumn.Children.Add(mediaGrip);
@@ -336,6 +339,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         var overlay = new Grid(); overlay.Children.Add(root);
         overlay.Children.Add(toast); Content = overlay;
         host.Controller.Changed += OnStateChanged;
+        Deactivated += (_, _) => previewPane.EndComparison();
+        workspacePage.PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty && !workspacePage.IsVisible) previewPane.EndComparison(); };
         KeyDown += HandleWorkspaceShortcut;
         templateLibrary.Library.Changed += OnLibraryChanged;
         SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 260 : 300); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 310 : 340); };
@@ -364,7 +369,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 // Remove image consumers before releasing their owned bitmaps. Closing is
                 // asynchronous, so the compositor can still render this window until Close.
                 Content = null;
-                gpuPreview.Dispose();
+                previewPane.Dispose(); gpuPreview.Dispose();
                 await diagnosticsPage.DisposeAsync();
                 await adminPage.DisposeAsync();
                 await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose(); exportSettings.Dispose();
@@ -758,8 +763,20 @@ public sealed partial class PhotoWorkspaceWindow : Window
         var cropping = state.TransientEditMode == WMWorkspaceMode.Crop;
         RefreshModeSidebar(state);
         mediaPane.IsVisible = mediaSplitter.IsVisible = mediaGrip.IsVisible = !cropping;
-        if (cropping) { previewColumn.RowDefinitions[1].Height = new GridLength(0); previewColumn.RowDefinitions[2].Height = new GridLength(0); }
-        else if (wasCropping) { previewColumn.RowDefinitions[1].Height = new GridLength(6); previewColumn.RowDefinitions[2].Height = new GridLength(160); }
+        if (cropping)
+        {
+            if (!wasCropping) mediaStripHeight = Math.Clamp(previewColumn.RowDefinitions[2].ActualHeight, 96, 220);
+            previewColumn.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
+            previewColumn.RowDefinitions[1].Height = new GridLength(0);
+            previewColumn.RowDefinitions[2].MinHeight = previewColumn.RowDefinitions[2].MaxHeight = 0;
+            previewColumn.RowDefinitions[2].Height = new GridLength(0);
+        }
+        else if (wasCropping)
+        {
+            previewColumn.RowDefinitions[1].Height = new GridLength(7);
+            previewColumn.RowDefinitions[2].MinHeight = 96; previewColumn.RowDefinitions[2].MaxHeight = 220;
+            previewColumn.RowDefinitions[2].Height = new GridLength(mediaStripHeight);
+        }
         var coloring = !cropping && state.Mode == WMWorkspaceMode.ColorGrade;
         var stacking = !cropping && state.Mode == WMWorkspaceMode.MultiFrame;
         var collaging = !cropping && state.Mode == WMWorkspaceMode.Collage;
@@ -831,6 +848,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
         try { RefreshAppliedTemplate(state, replacedPreview); }
         finally { previousPreview?.Dispose(); }
         RefreshRecovery(state);
+        previewPane.IsVisible = !cropping && state.Recovery is null && !recovering;
+        previewPane.Present($"{state.SessionId}:{state.SessionGeneration}:{state.CurrentMediaId}", state.PreviewUrl is not null || state.PreviewPresentation.BaseUrl is not null || state.PreviewPresentation.StableUrl is not null,
+            state.Mode switch { WMWorkspaceMode.Crop => "裁切", WMWorkspaceMode.ColorGrade => "调色预览", WMWorkspaceMode.MultiFrame => "星轨预览", _ => "模板预览" },
+            state.Activity is WMWorkspaceActivity.Previewing or WMWorkspaceActivity.Exporting || state.MultiFrameTool.IsBusy,
+            state.IsComparingOriginal, previewPane.IsVisible && !appliedSession.IsCommitting && !editingApplied && state.CurrentMediaId is not null);
         var signature = state.SessionId + string.Join('|', state.Media.Select(media =>
             $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}")) + state.CurrentMediaId;
         if (signature == mediaSignature) { collageControls.Present(state, MediaThumbnail); return; }

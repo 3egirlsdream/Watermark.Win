@@ -14,3 +14,5 @@ dotnet run --project scripts/Watermark.Desktop.Reference/Watermark.Desktop.Refer
 导出完整对照使用 `http://127.0.0.1:5127/export-compare`：依次测量 12 个状态，包含滚动条出现/消失、310/340/420px、JPEG/PNG、自定义尺寸、目录、进度、结果、待应用提示及滚动到底部。每次只挂载一个原版组件，写完报告后移除，页面最后显示“已完成 12 个原版导出状态测量”。此时执行 `python scripts/capture-desktop-export-baseline.py`，仅从原版浏览器数据生成原生测试使用的几何基准；脚本不会读取原生 UI 测量值。JSON 也保留原版组件与宿主样式的源码哈希。目录状态已修正原版 `DestinationPath` 缺少 `@` 导致字符串被当作固定文字的问题，并由两个 TFM 的真实渲染测试覆盖。
 
 测试页使用静态服务端组件渲染、固定一张虚拟照片及模拟 JS/触觉服务。不会调用照片渲染、文件选择、账号或真实导出；交互行为仍由工作台测试验证。参照页没有加载 Blazor 交互运行时，所以不用于滑条等交互验收。字体解析、浏览器版本及缩放会影响文字像素，JSON 会记录声明字体和设备缩放；单凭该记录不能证明各平台字体像素相同。
+
+预览区域对照入口为 `http://127.0.0.1:5127/preview-compare`，依次测量 11 个空状态、图片、加载、原图及调色状态。组件直接使用原 `WMDesktopPreviewWorkspace`，图像为固定 240×160 SVG；注入的颜色引擎替身一旦被调用就抛错，避免参照页产生第二套照片渲染流程。报告齐备后执行 `python scripts/capture-desktop-preview-baseline.py` 生成测试基准。单独查看使用 `/?preview&w=660&h=650&id=preview-screen`，附加 `&empty`、`&busy`、`&original` 或 `&color` 切换状态。原生占位及 EXIF 图标按仓库规范使用 Phosphor Regular，保留旧图标尺寸；该基准覆盖几何，不证明旧 SVG 图案、背景模糊或字体像素相同。

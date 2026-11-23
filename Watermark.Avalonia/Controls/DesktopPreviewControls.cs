@@ -1,0 +1,142 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Collections;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Shapes;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Watermark.Razor.Components.Compatibility;
+using Watermark.Razor.Workspace;
+using Color = Avalonia.Media.Color;
+using Path = Avalonia.Controls.Shapes.Path;
+
+namespace Watermark.Avalonia.Controls;
+
+/// <summary>Desktop preview chrome. The host retains all pixels, leases and rendering.</summary>
+public sealed class DesktopPreviewControls : UserControl, IDisposable
+{
+    private readonly Grid surface;
+    private readonly Grid emptyFrame;
+    private readonly Border toolbar, originalBadge, busyFrame;
+    private readonly TextBlock mode = Text("模板预览", 12, "#3B4658", 720);
+    private readonly Button hold, exif;
+    private readonly Path spinner;
+    private IPointer? pointer;
+    private Control? captureTarget;
+    private Key? heldKey;
+    private bool holding, canCompare, disposed;
+    private string? mediaIdentity;
+    public Button EmptyImportButton { get; }
+    public TextBlock EmptyCaption { get; } = Text("导入图片开始编辑", 13, "#6B7280");
+    public Control ImageViewport => surface;
+    public event Action<bool>? ComparisonRequested;
+    public event Action? ExifRequested;
+    public event Action? ImportRequested;
+
+    public DesktopPreviewControls(Image image, Control gpu, Control appliedCanvas)
+    {
+        UseLayoutRounding = false; ClipToBounds = true;
+        FontFamily = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
+        var root = new Grid { Background = new LinearGradientBrush { StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative), GradientStops = [new(Color.Parse("#F4F6F8"), 0), new(Color.Parse("#E8ECF1"), 1)] } };
+        var glow = new RadialGradientBrush { Center = new RelativePoint(.5, .42, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.5, .42, RelativeUnit.Relative), GradientStops = [new(Color.Parse("#BDFFFFFF"), 0), new(Color.Parse("#00EDF0F4"), 1)] };
+        root.Children.Add(new Border { Background = glow, IsHitTestVisible = false });
+        surface = new Grid { Margin = new Thickness(22), Background = Brushes.Transparent, ClipToBounds = true }; image.Margin = gpu.Margin = new Thickness(0); surface.Children.Add(image); surface.Children.Add(gpu); root.Children.Add(surface);
+        AutomationProperties.SetAutomationId(surface, "desktop-preview-stage");
+        root.Children.Add(appliedCanvas);
+        var emptyContent = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var imageIcon = new PhosphorIcon("image-square") { Width = 128, Height = 128, HorizontalAlignment = HorizontalAlignment.Center }; TextElement.SetForeground(imageIcon, Brush("#E9E9E9")); emptyContent.Children.Add(imageIcon); emptyContent.Children.Add(EmptyCaption);
+        EmptyImportButton = Button("导入照片开始处理", emptyContent); EmptyImportButton.Padding = new Thickness(36, 28); EmptyImportButton.BorderThickness = new Thickness(1); EmptyImportButton.BorderBrush = Brushes.Transparent; EmptyImportButton.CornerRadius = new CornerRadius(10); EmptyImportButton.MinHeight = 188;
+        EmptyImportButton.Click += (_, _) => { if (!disposed) ImportRequested?.Invoke(); };
+        emptyFrame = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MinHeight = 188 };
+        EmptyCaption.HorizontalAlignment = HorizontalAlignment.Center;
+        emptyFrame.Children.Add(new Rectangle { Fill = Brush("#A8FFFFFF"), Stroke = Brush("#4264748B"), StrokeThickness = 1, StrokeDashArray = new AvaloniaList<double> { 3, 3 }, RadiusX = 10, RadiusY = 10, IsHitTestVisible = false }); emptyFrame.Children.Add(EmptyImportButton); root.Children.Add(emptyFrame);
+        AutomationProperties.SetAutomationId(emptyFrame, "desktop-preview-empty");
+        mode.Margin = new Thickness(2, 0, 6, 0); mode.VerticalAlignment = VerticalAlignment.Center; mode.TextWrapping = TextWrapping.Wrap;
+        var holdText = Text("按住看原图", 11, "#465268"); holdText.TextWrapping = TextWrapping.Wrap; holdText.TextAlignment = TextAlignment.Center;
+        hold = Button("按住看原图", holdText); hold.Padding = new Thickness(9, 5); hold.BorderThickness = new Thickness(1); hold.BorderBrush = Brush("#3864748B"); hold.Background = Brush("#E6FFFFFF"); hold.CornerRadius = new CornerRadius(999);
+        var exifIcon = new PhosphorIcon("info") { Width = 20, Height = 20 }; TextElement.SetForeground(exifIcon, Brush("#64748B"));
+        exif = Button("查看 EXIF", exifIcon); exif.Width = exif.Height = 28; exif.CornerRadius = new CornerRadius(6); exif.Click += (_, _) => { EndComparison(); if (!disposed) ExifRequested?.Invoke(); };
+        var commands = new PreviewToolbarLayout(mode, hold, exif);
+        toolbar = new Border { Child = commands, Background = Brush("#EBFFFFFF"), BorderBrush = Brush("#141F2937"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0), BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 8, Blur = 22, Color = Color.Parse("#1F1F2937") }) }; root.Children.Add(toolbar);
+        AutomationProperties.SetAutomationId(toolbar, "desktop-preview-toolbar");
+        originalBadge = new Border { Child = Text("原图", 11, "#FFFFFF"), Background = Brush("#C71F2937"), CornerRadius = new CornerRadius(999), Padding = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 14, 14), IsHitTestVisible = false }; root.Children.Add(originalBadge);
+        AutomationProperties.SetAutomationId(originalBadge, "desktop-preview-original");
+        spinner = new Path { Data = Geometry.Parse(WmPhosphorIconPaths.Get("spinner-gap", "regular")), Fill = Brush("#1976D2"), Width = 24, Height = 24, Stretch = Stretch.Uniform, RenderTransform = new RotateTransform(), RenderTransformOrigin = RelativePoint.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        var progress = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center }; progress.Children.Add(spinner); progress.Children.Add(Text("正在更新", 11, "#64748B"));
+        busyFrame = new Border { Child = progress, Background = Brush("#E0FFFFFF"), BorderBrush = Brush("#141F2937"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(13, 10), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 8, Blur = 24, Color = Color.Parse("#1F1F2937") }) }; root.Children.Add(busyFrame);
+        AutomationProperties.SetAutomationId(busyFrame, "desktop-preview-busy");
+        Content = root; HookPointer(surface); HookPointer(hold);
+        SizeChanged += (_, _) =>
+        {
+            var radius = Math.Sqrt(Math.Pow(Bounds.Width * .5, 2) + Math.Pow(Bounds.Height * .58, 2)) * .34;
+            glow.RadiusX = glow.RadiusY = new RelativeScalar(radius, RelativeUnit.Absolute);
+            emptyFrame.Width = Math.Max(202, Math.Min(420, Math.Max(0, Bounds.Width - 44) * .7));
+            toolbar.MaxWidth = Bounds.Width / 2;
+        };
+        hold.AddHandler(KeyDownEvent, (_, args) => { if (args.Key is Key.Space or Key.Enter && canCompare && heldKey is null) { heldKey = args.Key; BeginComparison(); args.Handled = true; } }, RoutingStrategies.Tunnel);
+        hold.AddHandler(KeyUpEvent, (_, args) => { if (args.Key == heldKey) { EndComparison(); args.Handled = true; } }, RoutingStrategies.Tunnel);
+        hold.LostFocus += (_, _) => EndComparison(); DetachedFromVisualTree += (_, _) => EndComparison();
+        Present(null, false, "模板预览", false, false, false);
+    }
+
+    public void Present(string? identity, bool hasPreview, string label, bool busy, bool original, bool enableCompare)
+    {
+        if (disposed) return;
+        if (!string.Equals(mediaIdentity, identity, StringComparison.Ordinal) || !hasPreview || !enableCompare) EndComparison();
+        mediaIdentity = identity; canCompare = hasPreview && enableCompare;
+        mode.Text = label; surface.IsVisible = hasPreview; emptyFrame.IsVisible = !hasPreview; toolbar.IsVisible = hasPreview; originalBadge.IsVisible = hasPreview && original; busyFrame.IsVisible = hasPreview && busy;
+        hold.IsEnabled = canCompare; exif.IsEnabled = hasPreview;
+        spinner.Classes.Set("diagnostic-spinner", busyFrame.IsVisible);
+    }
+    public void EndComparison()
+    {
+        heldKey = null; var oldPointer = pointer; var oldTarget = captureTarget; pointer = null; captureTarget = null;
+        if (oldPointer is not null && oldTarget is not null && ReferenceEquals(oldPointer.Captured, oldTarget)) oldPointer.Capture(null);
+        if (!holding) return; holding = false; ComparisonRequested?.Invoke(false);
+    }
+    private void BeginComparison() { if (disposed || holding || !canCompare) return; holding = true; ComparisonRequested?.Invoke(true); }
+    private void HookPointer(Control target)
+    {
+        target.AddHandler(PointerPressedEvent, (_, args) =>
+        {
+            if (!canCompare || pointer is not null || !args.GetCurrentPoint(target).Properties.IsLeftButtonPressed) return;
+            pointer = args.Pointer; captureTarget = target; pointer.Capture(target); BeginComparison(); args.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        target.AddHandler(PointerReleasedEvent, (_, args) => { if (ReferenceEquals(pointer, args.Pointer)) { EndComparison(); args.Handled = true; } }, RoutingStrategies.Bubble, true);
+        target.PointerCaptureLost += (_, _) => { if (ReferenceEquals(captureTarget, target)) EndComparison(); };
+        target.PointerExited += (_, args) =>
+        {
+            // Scene invalidation can clear pointer-over while the captured pointer
+            // is still inside this stable surface or button (including its text).
+            if (ReferenceEquals(captureTarget, target) && !new Rect(target.Bounds.Size).Contains(args.GetPosition(target))) EndComparison();
+        };
+    }
+    public void Dispose() { if (disposed) return; EndComparison(); disposed = true; spinner.Classes.Remove("diagnostic-spinner"); }
+    private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));
+    private static TextBlock Text(string text, double size, string color, int weight = 400) => new NativeCssTextBlock { Text = text, FontSize = size, LineHeight = size * 1.5, FontWeight = (FontWeight)weight, Foreground = Brush(color) };
+    private static Button Button(string name, Control content) { var button = new Button { Content = content, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } }; AutomationProperties.SetName(button, name); return button; }
+    private sealed class PreviewToolbarLayout : Panel
+    {
+        private readonly Control label, hold, exif;
+        private double labelWidth, holdWidth;
+        public PreviewToolbarLayout(Control label, Control hold, Control exif) { this.label = label; this.hold = hold; this.exif = exif; Children.Add(label); Children.Add(hold); Children.Add(exif); }
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            foreach (var child in Children) child.Measure(Size.Infinity);
+            var labelContent = Math.Max(0, label.DesiredSize.Width - 8); var holdContent = Math.Max(0, hold.DesiredSize.Width - 20);
+            var deficit = Math.Max(0, label.DesiredSize.Width + hold.DesiredSize.Width + 28 + 8 - availableSize.Width);
+            var basis = Math.Max(1, labelContent + holdContent);
+            labelWidth = Math.Max(20, label.DesiredSize.Width - deficit * labelContent / basis);
+            holdWidth = Math.Max(31, hold.DesiredSize.Width - deficit * holdContent / basis);
+            label.Measure(new Size(labelWidth, double.PositiveInfinity)); hold.Measure(new Size(holdWidth, double.PositiveInfinity)); exif.Measure(new Size(28, double.PositiveInfinity));
+            return new Size(labelWidth + holdWidth + 36, Children.Max(child => child.DesiredSize.Height));
+        }
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            label.Arrange(new Rect(0, 0, labelWidth, finalSize.Height)); hold.Arrange(new Rect(labelWidth + 4, 0, holdWidth, finalSize.Height)); exif.Arrange(new Rect(labelWidth + holdWidth + 8, 0, 28, finalSize.Height)); return finalSize;
+        }
+    }
+}

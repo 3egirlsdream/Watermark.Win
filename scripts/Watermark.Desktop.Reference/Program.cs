@@ -1,4 +1,5 @@
 using OriginalReference;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -16,11 +17,15 @@ builder.Services.AddWatermarkMasaBlazor();
 builder.Services.AddSingleton<IJSRuntime, NoJs>();
 builder.Services.AddSingleton<IWMHapticFeedback, NoHaptics>();
 builder.Services.AddSingleton<NavigationManager, LocalNavigation>();
+builder.Services.AddSingleton(new WMColorPreviewValidator(DispatchProxy.Create<IWMColorEngine, UnusedReferenceColorEngine>()));
 Global.DeviceType = DeviceType.Win;
 var app = builder.Build();
 var reports = Path.Combine(root, "artifacts/test-results");
 Directory.CreateDirectory(reports);
 app.MapGet("/measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/measure.js"), "text/javascript"));
+app.MapGet("/preview-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/preview-measure.js"), "text/javascript"));
+app.MapGet("/preview-image.svg", () => Results.Content("<svg xmlns='http://www.w3.org/2000/svg' width='240' height='160'><rect width='240' height='160' fill='coral'/></svg>", "image/svg+xml"));
+app.MapGet("/preview-compare", () => Results.Content(PreviewBatch(), "text/html"));
 app.MapGet("/export-compare", () => Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版导出状态测量</title></head><body><h2 id='status'>正在测量原版导出状态</h2>" +
     "<script>const cases=[['default-340-1000',340,1000,''],['default-340-820',340,820,''],['default-310-740',310,740,''],['custom-340-820',340,820,'&custom'],['png-340-820',340,820,'&png'],['directory-340-820',340,820,'&directory'],['busy-340-820',340,820,'&busy'],['results-340-820',340,820,'&results'],['pending-340-820',340,820,'&pending'],['default-420-1000',420,1000,''],['scrolled-340-820',340,820,'&scroll=bottom'],['scrolled-310-600',310,600,'&scroll=bottom']];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版导出状态测量';return;}const [id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=1280;frame.height=h;frame.style.border=0;frame.src='/?inspector&w='+w+'&h='+h+'&id=export-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>", "text/html"));
 app.MapGet("/compare", () => Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版宽度对照</title></head><body>" +
@@ -57,6 +62,15 @@ app.MapGet("/", async (HttpContext context) =>
             Destination = context.Request.Query.ContainsKey("directory") ? WMExportDestinationKind.SystemPicker : WMExportDestinationKind.PlatformDefault,
             DestinationDirectory = context.Request.Query.ContainsKey("directory") ? "C:/Synthetic/Export" : null };
         var results = context.Request.Query.ContainsKey("results") ? new[] { new WMExportItemResult("one", WMExportItemStatus.Succeeded, null, "one.jpg", "saved", null), new WMExportItemResult("two", WMExportItemStatus.Failed, null, "two.jpg", null, "磁盘已满") } : [];
+        if (context.Request.Query.ContainsKey("preview"))
+        {
+            var preview = await renderer.RenderComponentAsync<PreviewReference>(ParameterView.FromDictionary(new Dictionary<string, object> {
+                [nameof(PreviewReference.Width)] = int.TryParse(context.Request.Query["w"], out var width) ? Math.Clamp(width, 100, 4096) : 660,
+                [nameof(PreviewReference.Height)] = int.TryParse(context.Request.Query["h"], out var height) ? Math.Clamp(height, 100, 4096) : 650,
+                [nameof(PreviewReference.Empty)] = context.Request.Query.ContainsKey("empty"), [nameof(PreviewReference.Busy)] = context.Request.Query.ContainsKey("busy"),
+                [nameof(PreviewReference.Original)] = context.Request.Query.ContainsKey("original"), [nameof(PreviewReference.Color)] = context.Request.Query.ContainsKey("color") }));
+            return preview.ToHtmlString();
+        }
         var rendered = await renderer.RenderComponentAsync<Reference>(ParameterView.FromDictionary(new Dictionary<string, object> {
             [nameof(Reference.Scope)] = new Dictionary<string, object> { [scope] = "" }, [nameof(Reference.Draft)] = draft,
             [nameof(Reference.Busy)] = context.Request.Query.ContainsKey("busy"), [nameof(Reference.Pending)] = context.Request.Query.ContainsKey("pending"), [nameof(Reference.Results)] = results }));
@@ -69,7 +83,7 @@ app.MapGet("/", async (HttpContext context) =>
         "<link rel='stylesheet' href='/_content/Watermark.Razor/css/wm-toast.css'><link rel='stylesheet' href='/host/css/windows.css'>" +
         "<style>.m-application,.m-application--wrap{height:100%;min-height:0!important}.reference-rail{background:#fff}.reference-library{background:#f7f8fa}.reference-preview{background:#edf0f4}" +
         (inspectorOnly ? ".main-workspace{display:block!important}.reference-rail,.reference-library,.reference-preview{display:none}" : "") +
-        "</style></head><body>" + markup + "<script src='/measure.js'></script></body></html>", "text/html");
+        "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
 });
 await app.RunAsync("http://127.0.0.1:5127");
 static string FindRepository()
@@ -78,6 +92,15 @@ static string FindRepository()
         for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
             if (File.Exists(Path.Combine(directory.FullName, "Watermark.sln")) && Directory.Exists(Path.Combine(directory.FullName, "Watermark.Win/wwwroot"))) return directory.FullName;
     throw new DirectoryNotFoundException("Run the reference fixture from the Watermark repository.");
+}
+static string PreviewBatch()
+{
+    var cases = new object[][] { ["empty-274-390",274,390,"&empty"], ["empty-421-390",421,390,"&empty"], ["empty-580-673",580,673,"&empty"], ["empty-660-650",660,650,"&empty"], ["empty-1024-700",1024,700,"&empty"], ["image-274-390",274,390,""], ["image-580-673",580,673,""], ["image-660-650",660,650,""], ["busy-660-650",660,650,"&busy"], ["original-660-650",660,650,"&original"], ["color-660-650",660,650,"&color"] };
+    return "<!doctype html><html><head><meta charset='utf-8'><title>轻影原版预览状态测量</title></head><body><h2 id='status'>正在测量原版预览状态</h2><script>const cases=" + System.Text.Json.JsonSerializer.Serialize(cases) + ";let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版预览状态测量';return;}const [id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=1280;frame.height=900;frame.style.border=0;frame.src='/?preview&w='+w+'&h='+h+'&id=preview-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
+}
+public class UnusedReferenceColorEngine : DispatchProxy
+{
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => throw new InvalidOperationException("Static preview reference must not invoke the imaging pipeline.");
 }
 sealed class NoHaptics : IWMHapticFeedback { public void Perform() { } }
 sealed class NoJs : IJSRuntime
