@@ -1,0 +1,233 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Color = Avalonia.Media.Color;
+
+namespace Watermark.Avalonia.Controls;
+
+/// <summary>The desktop WMExportPanel presentation; all work stays in the workspace controller.</summary>
+public sealed class DesktopExportControls : UserControl, IDisposable
+{
+    private static readonly IBrush Accent = Brush("#1769E0");
+    private static readonly IBrush Edge = Brush("#1C26344A");
+    private readonly Dictionary<WMExportFormat, (Button Button, Border Check, Border Mark, TextBlock Text, TextBlock Subtitle)> formats = [];
+    private readonly Dictionary<int, Button> sizes = [];
+    private readonly Dictionary<WMExportDestinationKind, (Button Button, Border Check, TextBlock Subtitle)> destinations = [];
+    private readonly TextBlock overview = Text("0 张照片", 15, Brushes.White, 700);
+    private readonly TextBlock overviewDetails = Text("原尺寸 · JPEG · 质量 92", 10, Brush("#B8C3D3"));
+    private readonly TextBlock badge = Text("JPEG", 9, Brush("#173A68"), 850);
+    private readonly TextBlock qualityValue = Text("92", 10, Brush("#0E57C5"), 800);
+    private readonly TextBlock resolutionValue = Text("原尺寸", 10, Brush("#0E57C5"), 800);
+    private readonly Border qualitySection;
+    private readonly Border customRow;
+    private readonly Border directoryRow;
+    private readonly TextBlock directory = Text("", 9, Brush("#657186"));
+    private readonly Border pending;
+    private readonly Button run;
+    private readonly Border runSurface;
+    private readonly Button retry;
+    private readonly Grid runContent;
+    private readonly PhosphorIcon runArrow;
+    private readonly TextBlock runText = Text("导出 0 张照片", 12, Brushes.White, 800);
+    private readonly TextBlock hint = Text("完成后保存到设备默认图片目录", 8, Brush("#6F7B8F"));
+    private readonly Border progressBox;
+    private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 1, Height = 6, MinHeight = 0, Foreground = Accent };
+    private readonly TextBlock progressValue = Text("0%", 10, Brush("#0E57C5"), 800);
+    private readonly StackPanel results = new() { Spacing = 6 };
+    private WMExportDraft draft = WMExportDraft.Default;
+    private bool syncing, busy, transient, disposed;
+    private int selected, failed;
+    private bool canPng, canTiff;
+    public InspectorNumericField Quality { get; }
+    public NumericUpDown CustomSize { get; }
+    public event Action<WMExportDraft>? DraftChanged;
+    public event Action<WMExportDestinationKind>? DestinationRequested;
+    public event Action? RunOrCancelRequested;
+    public event Action? RetryRequested;
+    public event Action? CloseRequested;
+
+    public DesktopExportControls()
+    {
+        Background = Brush("#F4F6F9"); Foreground = Brush("#172033");
+        var body = new StackPanel { Spacing = 12 };
+        var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(3, 0, 3, 1) };
+        var title = new StackPanel(); title.Children.Add(Text("EXPORT STUDIO", 11, Brush("#7B8492"), 760));
+        title.Children.Add(new TextBlock { Text = "输出作品", FontSize = 15, FontWeight = (FontWeight)760, LineHeight = 18.75, Foreground = Brush("#182131"), Margin = new Thickness(0, 3, 0, 0) }); heading.Children.Add(title);
+        var close = Command("关闭导出设置", Text("关闭", 12, Brush("#334155"), 720), 28, 7);
+        close.Padding = new Thickness(10, 0); close.Background = Brush("#EDF1F5"); close.Click += (_, _) => { if (!disposed) CloseRequested?.Invoke(); };
+        Grid.SetColumn(close, 1); heading.Children.Add(close); body.Children.Add(heading);
+        var pendingCopy = new StackPanel { Spacing = 4 }; pendingCopy.Children.Add(Text("当前画面尚未应用", 11, Brush("#8B5A1B"), 700));
+        pendingCopy.Children.Add(Text("先应用或取消正在编辑的效果，再导出稳定版本。", 10, Brush("#8B5A1B")));
+        pending = new Border { Child = pendingCopy, Padding = new Thickness(11), CornerRadius = new CornerRadius(10), Background = Brush("#FFF6E7"), IsVisible = false }; body.Children.Add(pending);
+        var sections = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 0, 4) }; body.Children.Add(sections);
+        sections.Children.Add(Overview());
+
+        var formatGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 7 };
+        foreach (var (value, label, mark, subtitle) in new[] { (WMExportFormat.Jpeg8, "JPEG", "JPG", "通用 · 文件更小"), (WMExportFormat.Png16, "PNG 16", "PNG", "无损 · 保留细节"), (WMExportFormat.Tiff16, "TIFF 16", "TIF", "专业 · 后期流程") })
+        {
+            var markText = Text(mark, 8, Brush("#5B687A"), 850); markText.TextAlignment = TextAlignment.Center;
+            var markBox = new Border { Child = markText, Width = 31, Height = 25, CornerRadius = new CornerRadius(8), Background = Brush("#E8EDF4"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            markText.VerticalAlignment = VerticalAlignment.Center;
+            var copy = new StackPanel { Spacing = 2 }; copy.Children.Add(Text(label, 11, Brush("#26364C"), 700)); var small = Text(subtitle, 8, Brush("#7D8999")); small.LineHeight = 10; copy.Children.Add(small);
+            var content = new StackPanel { Spacing = 7 }; content.Children.Add(markBox); content.Children.Add(copy);
+            var surface = new Grid(); surface.Children.Add(content); var check = Check(); check.HorizontalAlignment = HorizontalAlignment.Right; check.VerticalAlignment = VerticalAlignment.Top; check.Margin = new Thickness(-2, -3, -2, 0); surface.Children.Add(check);
+            var button = Command(label, surface, 93, 13); button.Padding = new Thickness(9, 10); button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.Click += (_, _) => { if (value == WMExportFormat.Jpeg8 || value == WMExportFormat.Png16 && canPng || value == WMExportFormat.Tiff16 && canTiff) Change(draft with { Format = value }); };
+            var frame = new Border { Child = button, CornerRadius = new CornerRadius(13) }; Grid.SetColumn(frame, formats.Count); formatGrid.Children.Add(frame); formats[value] = (button, check, markBox, markText, small);
+        }
+        sections.Children.Add(Section("文件格式", "选择兼容性或高精度工作流", formatGrid));
+        Quality = new InspectorNumericField("JPEG 图片质量", 92, 60, 100, 1, value => Change(draft with { Quality = (int)Math.Round(value) }), () => { }, () => { }, () => { }, showLabel: false);
+        var qualityBody = new StackPanel { Spacing = 0 }; qualityBody.Children.Add(Quality);
+        var scale = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") }; scale.Children.Add(Text("更小文件", 8, Brush("#929CAB"))); var best = Text("最佳画质", 8, Brush("#929CAB")); best.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(best, 1); scale.Children.Add(best); qualityBody.Children.Add(scale);
+        qualitySection = Section("图片质量", "更高质量会生成更大的文件", qualityBody, qualityValue); sections.Children.Add(qualitySection);
+        var resolutionGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 4 };
+        foreach (var (edge, label, subtitle) in new[] { (0, "原尺寸", "不缩放"), (1920, "1920", "屏幕"), (3840, "3840", "4K"), (-1, "自定义", "精确像素") })
+        {
+            var copy = new StackPanel { Spacing = 2 }; var strong = Text(label, 10, Brush("#657186"), 700); strong.TextAlignment = TextAlignment.Center; copy.Children.Add(strong);
+            var small = Text(subtitle, 8, Brush("#8B96A6")); small.TextAlignment = TextAlignment.Center; copy.Children.Add(small);
+            var button = Command(label, copy, 50, 10); button.Padding = new Thickness(3, 6); button.Click += (_, _) => Change(draft with { MaximumLongEdge = edge == 0 ? null : edge });
+            var frame = new Border { Child = button, CornerRadius = new CornerRadius(10) }; Grid.SetColumn(frame, sizes.Count); resolutionGrid.Children.Add(frame); sizes[edge] = button;
+        }
+        var sizeBody = new StackPanel { Spacing = 12 }; sizeBody.Children.Add(new Border { Child = resolutionGrid, Padding = new Thickness(4), CornerRadius = new CornerRadius(13), Background = Brush("#F0F3F7") });
+        CustomSize = new NumericUpDown { Minimum = 320, Maximum = 16384, Increment = 1, Value = 4096, ShowButtonSpinner = false, MinWidth = 0, Width = 70, Margin = new Thickness(8, 0), Height = 30, MinHeight = 0, FontSize = 11, FontWeight = (FontWeight)750, FormatString = "0", BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, Classes = { "inspector-value" } };
+        AutomationProperties.SetName(CustomSize, "最长边像素"); CustomSize.ValueChanged += (_, _) => { if (CustomSize.Value is { } value) Change(draft with { CustomMaximumLongEdge = (int)value }); };
+        var number = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; number.Children.Add(CustomSize); var suffix = Text("px", 9, Brush("#8490A0")); suffix.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(suffix, 1); number.Children.Add(suffix);
+        var custom = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var customLabel = Text("最长边像素", 10, Brush("#526075"), 700); customLabel.VerticalAlignment = VerticalAlignment.Center; custom.Children.Add(customLabel);
+        custom.Children.Add(new Border { Child = number, MinHeight = 38, Background = Brush("#F2F5F9"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(0, 0, 9, 0), HorizontalAlignment = HorizontalAlignment.Right }); Grid.SetColumn(custom.Children[1], 1);
+        customRow = new Border { Child = custom, BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 11, 0, 0), IsVisible = false }; sizeBody.Children.Add(customRow);
+        sections.Children.Add(Section("输出尺寸", "按照片最长边等比缩放", sizeBody, resolutionValue));
+        var destinationGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 7 };
+        foreach (var (value, label, icon, subtitle) in new[] { (WMExportDestinationKind.PlatformDefault, "默认目录", "folder-open", "快速保存"), (WMExportDestinationKind.SystemPicker, "选择位置", "magnifying-glass", "点击选择文件夹") })
+        {
+            var content = new Grid { ColumnDefinitions = new ColumnDefinitions("25,*,18"), ColumnSpacing = 8 };
+            content.Children.Add(Icon(icon, 24, Brush("#657186"))); var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; copy.Children.Add(Text(label, 10, Brush("#2C3B50"), 700)); var small = Text(subtitle, 8, Brush("#8490A0")); copy.Children.Add(small); Grid.SetColumn(copy, 1); content.Children.Add(copy);
+            var check = Check(); Grid.SetColumn(check, 2); content.Children.Add(check);
+            var button = Command(label, content, 58, 13); button.Padding = new Thickness(9, 8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.Click += (_, _) => { if (!disposed) DestinationRequested?.Invoke(value); };
+            Grid.SetColumn(button, destinations.Count); destinationGrid.Children.Add(button); destinations[value] = (button, check, small);
+        }
+        var destinationBody = new StackPanel { Spacing = 12 }; destinationBody.Children.Add(destinationGrid);
+        var directoryContent = new Grid { ColumnDefinitions = new ColumnDefinitions("18,*"), ColumnSpacing = 7 }; directoryContent.Children.Add(Icon("folder-open", 16, Accent)); directory.TextTrimming = TextTrimming.CharacterEllipsis; directory.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(directory, 1); directoryContent.Children.Add(directory);
+        directoryRow = new Border { Child = directoryContent, MinHeight = 34, Padding = new Thickness(9, 6), Background = Brush("#F4F7FB"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), IsVisible = false }; destinationBody.Children.Add(directoryRow);
+        sections.Children.Add(Section("保存位置", "决定每次导出后的保存方式", destinationBody));
+        retry = Command("仅重试失败的 0 张", ActionRow("arrows-clockwise", "仅重试失败的 0 张", 11, Brush("#0E57C5")), 46, 13); retry.Background = Brush("#EAF2FF"); retry.IsVisible = false;
+        retry.Click += (_, _) => { if (!disposed && !busy && failed > 0) RetryRequested?.Invoke(); }; sections.Children.Add(retry);
+        var progressContent = new StackPanel { Spacing = 9 }; var progressHeading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; progressHeading.Children.Add(Text("正在生成照片", 10, Brush("#172033"), 700)); Grid.SetColumn(progressValue, 1); progressHeading.Children.Add(progressValue); progressContent.Children.Add(progressHeading); progressContent.Children.Add(progress);
+        progressBox = new Border { Child = progressContent, Padding = new Thickness(12), Background = Brush("#EDF4FF"), BorderBrush = Brush("#1F1769E0"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), IsVisible = false }; sections.Children.Add(progressBox);
+        sections.Children.Add(new ScrollViewer { Content = results, MaxHeight = 144, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        var footer = new StackPanel { Spacing = 7, Margin = new Thickness(0, 20, 0, 11) };
+        runContent = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,24"), ColumnSpacing = 10 }; runContent.Children.Add(Icon("export", 24, Brushes.White)); runText.TextAlignment = TextAlignment.Center; runText.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(runText, 1); runContent.Children.Add(runText); runArrow = Icon("arrow-right", 24, Brushes.White); Grid.SetColumn(runArrow, 2); runContent.Children.Add(runArrow);
+        run = Command("导出 0 张照片", runContent, 54, 15); run.HorizontalContentAlignment = HorizontalAlignment.Stretch; run.Padding = new Thickness(15, 0); run.Background = Accent; run.Foreground = Brushes.White;
+        run.Click += (_, _) => { if (!disposed && (busy || selected > 0 && !transient && Available(draft.Format))) RunOrCancelRequested?.Invoke(); };
+        runSurface = new Border { Child = run, CornerRadius = new CornerRadius(15), Background = Accent }; footer.Children.Add(runSurface);
+        hint.TextAlignment = TextAlignment.Center; footer.Children.Add(hint);
+        Content = new ExportLayout(new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }, footer) { Margin = new Thickness(12, 15, 12, 22) };
+    }
+
+    private Border Overview()
+    {
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("42,*,Auto"), ColumnSpacing = 11, Margin = new Thickness(13, 12) };
+        layout.Children.Add(new Border { Child = Icon("images", 24, Brush("#7FB1FF")), Width = 42, Height = 42, Background = Brush("#1CFFFFFF"), BorderBrush = Brush("#1CFFFFFF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(13), VerticalAlignment = VerticalAlignment.Center });
+        var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; copy.Children.Add(Text("本次输出", 10, Brush("#9DAABD"), 700)); copy.Children.Add(overview); overviewDetails.TextTrimming = TextTrimming.CharacterEllipsis; overviewDetails.TextWrapping = TextWrapping.NoWrap; copy.Children.Add(overviewDetails); Grid.SetColumn(copy, 1); layout.Children.Add(copy);
+        var format = new Border { Child = badge, Padding = new Thickness(8, 6), Background = Brushes.White, CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(format, 2); layout.Children.Add(format);
+        var surface = new Grid { Background = new LinearGradientBrush { StartPoint = RelativePoint.TopLeft, EndPoint = RelativePoint.BottomRight, GradientStops = [new(Color.Parse("#111C2C"), 0), new(Color.Parse("#17283D"), 1)] } };
+        var glow = new RadialGradientBrush { Center = new RelativePoint(.92, .08, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.92, .08, RelativeUnit.Relative), GradientStops = [new(Color.Parse("#474491FF"), 0), new(Color.Parse("#004491FF"), 1)] };
+        var layer = new Border { Background = glow, IsHitTestVisible = false }; layer.SizeChanged += (_, _) => { var radius = Math.Sqrt(Math.Pow(layer.Bounds.Width * .92, 2) + Math.Pow(layer.Bounds.Height * .92, 2)) * .34; glow.RadiusX = glow.RadiusY = new RelativeScalar(radius, RelativeUnit.Absolute); }; surface.Children.Add(layer); surface.Children.Add(layout);
+        return new Border { Child = surface, MinHeight = 82, BorderBrush = Brush("#14FFFFFF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(17), ClipToBounds = true, BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 12, Blur = 26, Color = Color.Parse("#21142234") }) };
+    }
+
+    private void Change(WMExportDraft next) { if (disposed || syncing || next == draft) return; draft = next; DraftChanged?.Invoke(next); }
+    private bool Available(WMExportFormat format) => format == WMExportFormat.Jpeg8 || format == WMExportFormat.Png16 && canPng || format == WMExportFormat.Tiff16 && canTiff;
+    public void Present(WMWorkspaceState state, bool canExportPng16, bool canExportTiff16)
+    {
+        if (disposed) return; syncing = true;
+        try
+        {
+            draft = state.ExportTool.Draft; canPng = canExportPng16; canTiff = canExportTiff16; busy = state.ExportTool.IsBusy; transient = state.HasTransientEdits;
+            selected = state.Media.Count(item => item.IsSelected); failed = state.ExportTool.FailedMediaIds.Count;
+            var label = draft.Format switch { WMExportFormat.Png16 => "PNG 16", WMExportFormat.Tiff16 => "TIFF 16", _ => "JPEG" };
+            var size = draft.MaximumLongEdge is null or 0 ? "原尺寸" : $"{(draft.MaximumLongEdge == -1 ? draft.CustomMaximumLongEdge : draft.MaximumLongEdge)}px";
+            overview.Text = $"{selected} 张照片"; badge.Text = label; overviewDetails.Text = $"{size} · {label}" + (draft.Format == WMExportFormat.Jpeg8 ? $" · 质量 {draft.Quality}" : " · 16 位");
+            qualityValue.Text = draft.Quality.ToString(); resolutionValue.Text = size; Quality.SetValue(draft.Quality); CustomSize.Value = draft.CustomMaximumLongEdge;
+            qualitySection.IsVisible = draft.Format == WMExportFormat.Jpeg8; customRow.IsVisible = draft.MaximumLongEdge == -1; pending.IsVisible = transient;
+            foreach (var (format, view) in formats)
+            {
+                var chosen = format == draft.Format; StyleChoice(view.Button, chosen); view.Check.IsVisible = chosen; view.Mark.Background = chosen ? Accent : Brush("#E8EDF4"); view.Text.Foreground = chosen ? Brushes.White : Brush("#5B687A");
+                if (view.Button.Parent is Border frame) frame.BoxShadow = chosen ? new BoxShadows(new BoxShadow { Spread = 2, Color = Color.Parse("#121769E0") }) : default;
+                view.Button.IsEnabled = Available(format); view.Button.Opacity = Available(format) ? 1 : .45;
+                view.Subtitle.Text = !Available(format) ? "当前设备不可用" : format switch { WMExportFormat.Png16 => "无损 · 保留细节", WMExportFormat.Tiff16 => "专业 · 后期流程", _ => "通用 · 文件更小" };
+            }
+            foreach (var (edge, button) in sizes)
+            {
+                var chosen = edge == (draft.MaximumLongEdge ?? 0); button.Background = chosen ? Brushes.White : Brushes.Transparent;
+                if (button.Content is StackPanel copy) { ((TextBlock)copy.Children[0]).Foreground = Brush(chosen ? "#0E57C5" : "#657186"); ((TextBlock)copy.Children[1]).Foreground = Brush(chosen ? "#6689B9" : "#8B96A6"); }
+                if (button.Parent is Border frame) frame.BoxShadow = chosen ? new BoxShadows(new BoxShadow { OffsetY = 3, Blur = 9, Color = Color.Parse("#1A1C2C42") }) : default;
+            }
+            foreach (var (destination, view) in destinations)
+            {
+                var chosen = destination == draft.Destination; StyleChoice(view.Button, chosen); view.Check.IsVisible = chosen; view.Button.BorderBrush = Brush(chosen ? "#801769E0" : "#001769E0");
+                if (view.Button.Content is Grid content && content.Children[0] is PhosphorIcon image) TextElement.SetForeground(image, chosen ? Accent : Brush("#657186"));
+            }
+            destinations[WMExportDestinationKind.SystemPicker].Subtitle.Text = string.IsNullOrWhiteSpace(draft.DestinationDirectory) ? "点击选择文件夹" : "已选择文件夹";
+            directoryRow.IsVisible = draft.Destination == WMExportDestinationKind.SystemPicker && !string.IsNullOrWhiteSpace(draft.DestinationDirectory); directory.Text = draft.DestinationDirectory; ToolTip.SetTip(directoryRow, draft.DestinationDirectory);
+            retry.IsVisible = failed > 0; retry.IsEnabled = !busy; retry.Opacity = busy ? .5 : 1; ((StackPanel)retry.Content!).Children.OfType<TextBlock>().Single().Text = $"仅重试失败的 {failed} 张"; AutomationProperties.SetName(retry, $"仅重试失败的 {failed} 张");
+            progressBox.IsVisible = busy; progress.Value = Math.Clamp(state.ActiveJob.Progress, 0, 1); progressValue.Text = progress.Value.ToString("P0");
+            results.Children.Clear(); foreach (var item in state.ExportTool.Results)
+            {
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*"), ColumnSpacing = 8 };
+                row.Children.Add(Icon(item.Status == WMExportItemStatus.Succeeded ? "check-circle" : "warning-circle", 24, Brush(item.Status == WMExportItemStatus.Succeeded ? "#168260" : "#C53A45")));
+                var copy = new StackPanel(); var name = Text(item.SuggestedFileName, 10, Brush("#172033"), 700); name.TextTrimming = TextTrimming.CharacterEllipsis; name.TextWrapping = TextWrapping.NoWrap; copy.Children.Add(name); var detail = Text(item.ErrorMessage ?? "已保存", 9, Brush("#6F7B8F")); detail.TextTrimming = TextTrimming.CharacterEllipsis; detail.TextWrapping = TextWrapping.NoWrap; copy.Children.Add(detail); Grid.SetColumn(copy, 1); row.Children.Add(copy);
+                results.Children.Add(new Border { Child = row, Padding = new Thickness(9), Background = Brushes.White, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12) });
+            }
+            runText.Text = busy ? "取消导出" : $"导出 {selected} 张照片";
+            // Retain the desktop automation action name while the visible label and
+            // accessible help describe the current selection, as in WMExportPanel.
+            AutomationProperties.SetName(run, busy ? "取消导出" : "导出选中图片"); AutomationProperties.SetHelpText(run, runText.Text);
+            runContent.Children[0] = Icon(busy ? "stop-circle" : "export", 24, Brushes.White);
+            if (busy) runContent.Children.Remove(runArrow); else if (runArrow.Parent is null) runContent.Children.Add(runArrow);
+            runContent.ColumnDefinitions = new ColumnDefinitions(busy ? "24,*" : "24,*,24");
+            run.Background = busy ? Brush("#263448") : Accent; runSurface.Background = run.Background; run.IsEnabled = busy || selected > 0 && !transient && Available(draft.Format); run.Opacity = 1; runSurface.Opacity = run.IsEnabled ? 1 : .42;
+            runSurface.BoxShadow = busy || !run.IsEnabled ? default : new BoxShadows(new BoxShadow { OffsetY = 9, Blur = 20, Color = Color.Parse("#3B1769E0") });
+            hint.IsVisible = !busy; hint.Text = draft.Destination == WMExportDestinationKind.PlatformDefault ? "完成后保存到设备默认图片目录" : string.IsNullOrWhiteSpace(draft.DestinationDirectory) ? "请先选择保存文件夹" : "完成后保存到已选文件夹";
+        }
+        finally { syncing = false; }
+    }
+    public void Dispose() { disposed = true; Quality.Dispose(); }
+
+    private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
+    private static TextBlock Text(string text, double size, IBrush color, int weight = 400) => new() { Text = text, FontSize = size, Foreground = color, FontWeight = (FontWeight)weight, TextWrapping = TextWrapping.Wrap };
+    private static PhosphorIcon Icon(string name, double size, IBrush color) { var icon = new PhosphorIcon(name) { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }; TextElement.SetForeground(icon, color); return icon; }
+    private static Border Check() => new() { Child = Icon("check", 11, Brushes.White), Width = 17, Height = 17, Background = Accent, CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    private static Button Command(string name, object content, double height, double radius)
+    {
+        var button = new Button { Content = content, MinWidth = 0, MinHeight = height, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(radius), Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } }; AutomationProperties.SetName(button, name); return button;
+    }
+    private static void StyleChoice(Button button, bool selected) { button.Background = Brush(selected ? "#EEF5FF" : "#F6F8FB"); button.BorderBrush = Brush(selected ? "#9E1769E0" : "#001769E0"); button.BorderThickness = new Thickness(1); }
+    private static StackPanel ActionRow(string icon, string label, double font, IBrush color) { var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; row.Children.Add(Icon(icon, 24, color)); var text = Text(label, font, color, 750); text.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(text); return row; }
+    private static Border Section(string title, string subtitle, Control content, TextBlock? output = null)
+    {
+        var layout = new StackPanel { Spacing = 12 }; var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var copy = new StackPanel { Spacing = 2 }; copy.Children.Add(Text(title, 12, Brush("#172033"), 700)); copy.Children.Add(Text(subtitle, 9, Brush("#6F7B8F"))); heading.Children.Add(copy);
+        if (output is not null) { output.TextAlignment = TextAlignment.Center; var pill = new Border { Child = output, MinWidth = 44, Padding = new Thickness(8, 5), Background = Brush("#E8F1FF"), CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(pill, 1); heading.Children.Add(pill); }
+        layout.Children.Add(heading); layout.Children.Add(content); return new Border { Child = layout, Padding = new Thickness(13), Background = Brushes.White, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(17) };
+    }
+    private sealed class ExportLayout : Panel
+    {
+        private readonly Control body, footer;
+        public ExportLayout(Control body, Control footer) { this.body = body; this.footer = footer; Children.Add(body); Children.Add(footer); }
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            footer.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+            body.Measure(new Size(availableSize.Width, Math.Max(0, availableSize.Height - footer.DesiredSize.Height)));
+            return new Size(Math.Max(body.DesiredSize.Width, footer.DesiredSize.Width), body.DesiredSize.Height + footer.DesiredSize.Height);
+        }
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var height = Math.Min(body.DesiredSize.Height, Math.Max(0, finalSize.Height - footer.DesiredSize.Height));
+            body.Arrange(new Rect(0, 0, finalSize.Width, height)); footer.Arrange(new Rect(0, height, finalSize.Width, footer.DesiredSize.Height)); return finalSize;
+        }
+    }
+}

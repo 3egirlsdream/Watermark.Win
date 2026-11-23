@@ -67,10 +67,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly TextBlock caption = new() { Text = "导入照片开始处理", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.SlateGray };
     private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
     private readonly NativeToast toast = new();
-    private readonly ComboBox format = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox scope = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly NumericUpDown quality = new() { Minimum = 60, Maximum = 100, Increment = 1, Value = 92, ShowButtonSpinner = false };
-    private readonly NumericUpDown maximumEdge = new() { Minimum = 0, Maximum = 16384, Increment = 100, Value = 0, ShowButtonSpinner = false };
     private readonly Button undo;
     private readonly Button redo;
     private readonly Button cancel;
@@ -87,15 +84,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly CropControls cropControls = new();
     private readonly ScrollViewer cropSettings;
     private readonly ScrollViewer normalSettings;
-    private readonly ScrollViewer exportSettings;
+    private readonly DesktopExportControls exportSettings;
     private readonly TextBlock templateName = new() { FontWeight = FontWeight.SemiBold, FontSize = 15 };
     private readonly StackPanel templateOptions = new() { Spacing = 12 };
-    private readonly StackPanel exportResults = new() { Spacing = 6 };
-    private readonly TextBlock exportPending = new() { Text = "先应用或取消正在编辑的效果，再导出稳定版本。", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.SlateGray };
-    private readonly Button exportRun;
-    private readonly Button exportRetry;
     private bool showingExport;
-    private bool syncingExport;
+    private bool choosingExportDirectory;
+    private long exportDirectoryRequest;
     private readonly Button emptyPreview;
     private readonly ScrollViewer mediaScroll;
     private readonly ColorGradeControls colorControls = new();
@@ -126,7 +120,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     public PhotoWorkspaceWindow(Func<WMCanvas>? getTemplate = null, string? workingRoot = null, string? libraryRoot = null,
         IWMAccountService? accounts = null, IWMTemplateMarketplaceService? marketplace = null,
         NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null,
-        IWMAdminDashboardService? adminDashboard = null, Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader = null)
+        IWMAdminDashboardService? adminDashboard = null, Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader = null,
+        IWMExportSink? exportSink = null)
     {
         this.commonImageLoader = commonImageLoader;
         this.getTemplate = getTemplate;
@@ -134,6 +129,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         // sequence here instead of Avalonia's synchronous child-first close traversal.
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         host = new WMNativeWorkspaceHost(workingRoot ?? Path.Combine(NativeApplicationPaths.DataRoot, "workspaces"),
+            exportSink: exportSink,
             traceStore: workingRoot is null ? new WMWorkspaceTraceStore(Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "diagnostics")) : null);
         gpuPreview = new NativeColorPreview(host.ColorEngine) { Margin = new Thickness(32), IsVisible = false };
         gpuPreview.CapabilityChanged += async capability =>
@@ -266,22 +262,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
         scope.SelectionChanged += (_, _) => { if (!syncingAppliedScope) host.Controller.SetApplyScope(ApplyScope); };
         templateOptions.Children.Add(Command("frame-corners", getTemplate is null ? "应用所选模板" : "应用编辑器当前模板", ApplyTemplateAsync));
         templateOptions.Children.Add(Command("x", "移除模板", () => host.Controller.CommitTemplateAsync(new(null, null), ApplyScope)));
-        var exportPanel = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
-        exportPanel.Children.Add(Command("arrow-left", "返回参数", () => { ToggleExport(); return Task.CompletedTask; }));
-        exportPanel.Children.Add(new TextBlock { Text = "导出成片", FontSize = 15, FontWeight = FontWeight.SemiBold }); exportPanel.Children.Add(exportPending);
-        var formats = new List<Option<WMExportFormat>> { new(WMExportFormat.Jpeg8, "JPEG 8-bit") };
-        if (host.Capabilities.Probe(WMImagingFeature.Png16).IsAvailable) formats.Add(new(WMExportFormat.Png16, "PNG 16-bit"));
-        if (host.Capabilities.Probe(WMImagingFeature.Tiff16).IsAvailable) formats.Add(new(WMExportFormat.Tiff16, "TIFF 16-bit"));
-        format.ItemsSource = formats; format.SelectedIndex = 0; AutomationProperties.SetName(format, "导出格式");
-        exportPanel.Children.Add(format);
-        exportPanel.Children.Add(new TextBlock { Text = "JPEG 质量" }); exportPanel.Children.Add(quality);
-        exportPanel.Children.Add(new TextBlock { Text = "最长边（0 为原始分辨率）" }); exportPanel.Children.Add(maximumEdge);
-        exportRun = Command("export", "导出选中图片", ExportAsync); exportPanel.Children.Add(exportRun);
-        exportRun.Classes.Add("color-action"); exportRun.Background = Brush("#1769D2"); exportRun.Foreground = Brushes.White;
-        exportRetry = Command("arrows-clockwise", "重试失败项", () => host.Controller.RetryFailedExportAsync()); exportPanel.Children.Add(exportRetry); exportPanel.Children.Add(exportResults);
-        format.SelectionChanged += async (_, _) => await UpdateExportParametersAsync();
-        quality.ValueChanged += async (_, _) => await UpdateExportParametersAsync(); maximumEdge.ValueChanged += async (_, _) => await UpdateExportParametersAsync();
-        exportSettings = new ScrollViewer { Content = exportPanel, Background = Brush("#F7F8FA"), IsVisible = false };
+        exportSettings = new DesktopExportControls { IsVisible = false };
+        exportSettings.CloseRequested += ToggleExport;
+        exportSettings.DraftChanged += async draft => await RunAsync(() => host.Controller.UpdateExportDraftAsync(draft));
+        exportSettings.DestinationRequested += async destination => await RunAsync(() => SetExportDestinationAsync(destination));
+        exportSettings.RunOrCancelRequested += async () => await RunAsync(() => ExportAsync());
+        exportSettings.RetryRequested += async () => await RunAsync(() => ExportAsync(retry: true));
         normalSettings = new ScrollViewer { Content = settings, Background = Brush("#FBFBFC") };
         cropSettings = new ScrollViewer { Content = cropControls, Background = Brush("#FBFBFC"), IsVisible = false };
         work.Children.Add(normalSettings); work.Children.Add(cropSettings); work.Children.Add(exportSettings);
@@ -380,7 +366,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 gpuPreview.Dispose();
                 await diagnosticsPage.DisposeAsync();
                 await adminPage.DisposeAsync();
-                await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose();
+                await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose(); exportSettings.Dispose();
                 this.accounts.Changed -= OnAccountChanged; await marketPage.DisposeAsync();
                 await host.DisposeAsync();
                 templateLibrary.Library.Changed -= OnLibraryChanged;
@@ -587,15 +573,28 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private void ToggleExport()
     { showingExport = !showingExport; ShowLibrary(false); Refresh(); }
 
-    private Task UpdateExportParametersAsync()
+    private Task SetExportDestinationAsync(WMExportDestinationKind destination)
     {
-        if (!initialized || syncingExport) return Task.CompletedTask;
-        var draft = host.Controller.State.ExportTool.Draft;
-        return RunAsync(() => host.Controller.UpdateExportDraftAsync(draft with
+        if (destination == WMExportDestinationKind.SystemPicker) return SelectExportDirectoryAsync();
+        exportDirectoryRequest++;
+        return host.Controller.UpdateExportDraftAsync(host.Controller.State.ExportTool.Draft with { Destination = destination, DestinationDirectory = null });
+    }
+
+    private async Task<bool> SelectExportDirectoryAsync()
+    {
+        if (choosingExportDirectory || closing || closed) return false;
+        choosingExportDirectory = true;
+        var request = ++exportDirectoryRequest;
+        var state = host.Controller.State;
+        try
         {
-            Format = format.SelectedItem is Option<WMExportFormat> option ? option.Value : WMExportFormat.Jpeg8,
-            Quality = (int)(quality.Value ?? 92), MaximumLongEdge = maximumEdge.Value is > 0 ? (int?)maximumEdge.Value : null
-        }));
+            var directory = await application.External.PickFolderAsync();
+            if (closing || closed || request != exportDirectoryRequest || state.SessionId != host.Controller.State.SessionId
+                || state.SessionGeneration != host.Controller.State.SessionGeneration || string.IsNullOrWhiteSpace(directory)) return false;
+            await host.Controller.UpdateExportDraftAsync(host.Controller.State.ExportTool.Draft with { Destination = WMExportDestinationKind.SystemPicker, DestinationDirectory = directory });
+            return true;
+        }
+        finally { choosingExportDirectory = false; }
     }
 
     private void OnLibraryChanged()
@@ -772,24 +771,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         syncingAppliedScope = true;
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
         syncingAppliedScope = false;
-        syncingExport = true;
-        try
-        {
-            format.SelectedItem = format.Items.OfType<Option<WMExportFormat>>().FirstOrDefault(item => item.Value == state.ExportTool.Draft.Format) ?? format.Items[0];
-            quality.Value = state.ExportTool.Draft.Quality;
-            maximumEdge.Value = state.ExportTool.Draft.MaximumLongEdge == -1 ? state.ExportTool.Draft.CustomMaximumLongEdge : state.ExportTool.Draft.MaximumLongEdge ?? 0;
-        }
-        finally { syncingExport = false; }
-        exportPending.IsVisible = state.HasTransientEdits;
-        exportRun.IsEnabled = state.ExportTool.IsBusy || !state.HasTransientEdits && state.Media.Any(media => media.IsSelected);
-        if (exportRun.Content is StackPanel exportLabel && exportLabel.Children.OfType<TextBlock>().FirstOrDefault() is { } text)
-            text.Text = state.ExportTool.IsBusy ? "取消导出" : "导出选中图片";
-        exportRetry.IsVisible = state.ExportTool.FailedMediaIds.Count > 0; exportRetry.IsEnabled = !state.ExportTool.IsBusy && !state.HasTransientEdits;
-        quality.IsEnabled = state.ExportTool.Draft.Format == WMExportFormat.Jpeg8 && !state.ExportTool.IsBusy;
-        format.IsEnabled = maximumEdge.IsEnabled = !state.ExportTool.IsBusy;
-        exportResults.Children.Clear();
-        if (state.ExportTool.IsBusy) exportResults.Children.Add(new TextBlock { Text = state.Message, TextWrapping = TextWrapping.Wrap });
-        foreach (var result in state.ExportTool.Results) exportResults.Children.Add(new TextBlock { Text = result.SuggestedFileName + (result.Status == WMExportItemStatus.Succeeded ? " · 完成" : " · " + result.ErrorMessage), TextWrapping = TextWrapping.Wrap, FontSize = 11, Foreground = result.Status == WMExportItemStatus.Succeeded ? Brushes.SlateGray : Brushes.Firebrick });
+        exportSettings.Present(state, host.Capabilities.Probe(WMImagingFeature.Png16).IsAvailable, host.Capabilities.Probe(WMImagingFeature.Tiff16).IsAvailable);
         if (state.ColorGradeTool.Reference.PreviewUrl != referenceUrl)
         {
             using var stream = state.ColorGradeTool.Reference.PreviewUrl is { } url ? host.Surfaces.OpenRead(url) : null;
@@ -1144,21 +1126,27 @@ public sealed partial class PhotoWorkspaceWindow : Window
         if (!host.Controller.State.HasTransientEdits) ShowToast("海报已生成");
     }
 
-    private async Task ExportAsync()
+    private async Task ExportAsync(bool retry = false)
     {
-        if (!initialized) return;
+        if (!initialized || choosingExportDirectory) return;
         if (host.Controller.State.ExportTool.IsBusy) { await host.Controller.CancelActiveJobAsync(); return; }
         if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
-        var selected = host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
+        var selected = retry ? host.Controller.State.ExportTool.FailedMediaIds.ToArray()
+            : host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
         if (selected.Length == 0) { ShowToast("请先选择要导出的图片"); return; }
-        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "选择导出文件夹" });
-        var directory = folders.FirstOrDefault()?.TryGetLocalPath();
-        if (directory is null) return;
-        await host.Controller.UpdateExportDraftAsync(host.Controller.State.ExportTool.Draft with { Destination = WMExportDestinationKind.SystemPicker, DestinationDirectory = directory });
+        var draft = host.Controller.State.ExportTool.Draft;
+        if ((draft.Destination == WMExportDestinationKind.SystemPicker || draft.Format == WMExportFormat.Tiff16)
+            && string.IsNullOrWhiteSpace(draft.DestinationDirectory) && !await SelectExportDirectoryAsync()) return;
         await host.Controller.StartExportAsync(selected);
         var result = host.Controller.State.ExportTool.Results;
         var completed = result.Count(item => item.Status == WMExportItemStatus.Succeeded);
-        ShowToast($"已导出 {completed}/{result.Count} 张图片", completed != result.Count);
+        var failed = result.Count(item => item.Status == WMExportItemStatus.Failed);
+        if (completed == 0) { ShowToast(failed > 0 ? $"导出失败，共 {failed} 张未能保存。" : "没有生成可保存的图片。", true); return; }
+        var message = failed == 0 ? $"已导出 {completed} 张图片。" : $"已导出 {completed} 张，失败 {failed} 张。";
+        if (closing || closed) return;
+        var directory = result.Where(item => item.Status == WMExportItemStatus.Succeeded).Select(item => application.External.ResolveContainingFolder(item.DestinationHandle)).FirstOrDefault(path => !string.IsNullOrWhiteSpace(path));
+        if (directory is null) ShowToast(message);
+        else toast.Show(message, false, "打开目录", () => { _ = RunAsync(async () => { if (!await application.External.RevealFolderAsync(directory)) ShowToast("无法打开导出目录。", true); }); });
     }
 
     private void ShowToast(string text, bool error = false)

@@ -1,0 +1,271 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed partial class DesktopExportPanelTests
+{
+    [AvaloniaTheory]
+    [InlineData(280, 600)]
+    [InlineData(300, 740)]
+    [InlineData(320, 900)]
+    [InlineData(420, 1000)]
+    public void DesktopPanel_MatchesOriginalCardsAndKeepsItsCenteredActionInsideTheViewport(int width, int height)
+    {
+        using var view = new DesktopExportControls(); view.Present(State(), true, true);
+        var window = new Window { Width = width, Height = height, Content = view }; window.Show(); window.UpdateLayout();
+        try
+        {
+            foreach (var name in new[] { "JPEG", "PNG 16", "TIFF 16" }) { var button = ByName(view, name); Assert.Equal(93, button.MinHeight); Assert.Equal(13, button.CornerRadius.TopLeft); var rect = Bounds(button, view); Assert.True(rect.Left >= 12 && rect.Right <= width - 12 + .5); }
+            Assert.Equal(60, view.Quality.Track.Minimum); Assert.Equal(100, view.Quality.Track.Maximum); Assert.Equal(1, view.Quality.Track.TickFrequency);
+            Assert.Equal(320, view.CustomSize.Minimum); Assert.Equal(16384, view.CustomSize.Maximum); Assert.Equal(1, view.CustomSize.Increment);
+            var run = ByName(view, "导出 1 张照片"); Assert.Equal(54, run.Bounds.Height); Assert.Equal(15, run.CornerRadius.TopLeft);
+            var rectRun = Bounds(run, view); Assert.True(rectRun.Bottom <= height - 22 + .5); Assert.InRange(Math.Abs(rectRun.Center.X - width / 2d), 0, .5);
+            var label = run.GetVisualDescendants().OfType<TextBlock>().Single(); Assert.InRange(Math.Abs(Bounds(label, view).Center.X - rectRun.Center.X), 0, .5); Assert.InRange(Math.Abs(Bounds(label, view).Center.Y - rectRun.Center.Y), 0, .5);
+            Assert.Equal(2, run.GetVisualDescendants().OfType<PhosphorIcon>().Count());
+            Assert.All(view.GetVisualDescendants().OfType<Button>(), button => Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment));
+            Assert.All(view.GetVisualDescendants().OfType<NumericUpDown>(), number => Assert.Equal(VerticalAlignment.Center, number.VerticalContentAlignment));
+            Assert.Empty(view.GetVisualDescendants().OfType<ComboBox>());
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DraftAndCapabilities_FollowOriginalChoicesWithoutEventsOnPresentation()
+    {
+        using var view = new DesktopExportControls(); var state = State(); var changes = new List<WMExportDraft>();
+        view.DraftChanged += draft => { changes.Add(draft); state = state with { ExportTool = state.ExportTool with { Draft = draft } }; view.Present(state, true, false); };
+        var destinations = new List<WMExportDestinationKind>(); view.DestinationRequested += destinations.Add;
+        view.Present(state, true, false); var window = new Window { Width = 320, Height = 900, Content = view }; window.Show();
+        try
+        {
+            Assert.Empty(changes); Assert.False(ByName(view, "TIFF 16").IsEnabled); Click(ByName(view, "TIFF 16")); Assert.Empty(changes);
+            Click(ByName(view, "PNG 16")); Assert.Equal(WMExportFormat.Png16, state.ExportTool.Draft.Format); Assert.False(view.Quality.IsEffectivelyVisible);
+            Click(ByName(view, "自定义")); Assert.Equal(-1, state.ExportTool.Draft.MaximumLongEdge); Assert.True(view.CustomSize.IsEffectivelyVisible);
+            view.CustomSize.Value = 5001; Assert.Equal(5001, state.ExportTool.Draft.CustomMaximumLongEdge);
+            window.UpdateLayout(); var suffix = view.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "px");
+            Assert.InRange(Bounds(suffix, view).Left - Bounds(view.CustomSize, view).Right, 7.5, 8.5);
+            Click(ByName(view, "1920")); Assert.Equal(1920, state.ExportTool.Draft.MaximumLongEdge);
+            Click(ByName(view, "原尺寸")); Assert.Null(state.ExportTool.Draft.MaximumLongEdge);
+            Click(ByName(view, "JPEG")); view.Quality.Number.Value = 88; Assert.Equal(88, state.ExportTool.Draft.Quality); Assert.Equal(7, changes.Count);
+            Click(ByName(view, "选择位置")); Click(ByName(view, "默认目录")); Assert.Equal(new[] { WMExportDestinationKind.SystemPicker, WMExportDestinationKind.PlatformDefault }, destinations);
+            view.Present(state with { ExportTool = state.ExportTool with { Draft = state.ExportTool.Draft with { Quality = 99, CustomMaximumLongEdge = 7000 } } }, true, false);
+            Assert.Equal(99, view.Quality.Number.Value); Assert.Equal(7000, view.CustomSize.Value); Assert.Equal(7, changes.Count);
+            view.Present(state with { HasTransientEdits = true }, true, false); Assert.False(ByName(view, "导出 1 张照片").IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void BusyPresentation_KeepsCancelAndOriginalCloseAvailableAndShowsResultDetails()
+    {
+        using var view = new DesktopExportControls(); var state = State(); var run = 0; var retries = 0; var closed = 0;
+        view.RunOrCancelRequested += () => run++; view.RetryRequested += () => retries++; view.CloseRequested += () => closed++;
+        var results = new[] { new WMExportItemResult("one", WMExportItemStatus.Succeeded, null, "one.jpg", "saved", null), new WMExportItemResult("two", WMExportItemStatus.Failed, null, "two.jpg", null, "磁盘已满") };
+        view.Present(state with { ExportTool = state.ExportTool with { Results = results, IsBusy = true } }, true, true);
+        var window = new Window { Width = 320, Height = 750, Content = view }; window.Show(); window.UpdateLayout();
+        try
+        {
+            Click(ByName(view, "取消导出")); Click(ByName(view, "关闭导出设置")); Click(ByName(view, "仅重试失败的 1 张"));
+            Assert.Equal(1, run); Assert.Equal(1, closed); Assert.Equal(0, retries); Assert.True(ByName(view, "JPEG").IsEnabled);
+            Assert.Single(ByName(view, "取消导出").GetVisualDescendants().OfType<PhosphorIcon>());
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "磁盘已满");
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "已保存");
+            view.Present(state with { ExportTool = state.ExportTool with { Results = results } }, true, true);
+            Click(ByName(view, "仅重试失败的 1 张")); Assert.Equal(1, retries);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(WMExportFormat.Jpeg8)]
+    [InlineData(WMExportFormat.Png16)]
+    [InlineData(WMExportFormat.Tiff16)]
+    public async Task RealWorkbench_UsesChosenDestinationAndReusesTheCanonicalArtifactForRepeatExport(WMExportFormat format)
+    {
+        await using var fixture = await ExportFixture.CreateAsync();
+        Assert.True(format == WMExportFormat.Jpeg8 || fixture.Host.Capabilities.Probe(format == WMExportFormat.Png16 ? WMImagingFeature.Png16 : WMImagingFeature.Tiff16).IsAvailable);
+        Click(ByName(fixture.View, format == WMExportFormat.Png16 ? "PNG 16" : format == WMExportFormat.Tiff16 ? "TIFF 16" : "JPEG"));
+        fixture.External.Directory = Path.Combine(fixture.Root, "chosen"); Click(ByName(fixture.View, "选择位置"));
+        await Until(() => fixture.Host.Controller.State.ExportTool.Draft.DestinationDirectory == fixture.External.Directory);
+        Click(ByName(fixture.View, "导出 1 张照片")); await fixture.ExportedAsync(1);
+        Assert.Equal(1, fixture.External.Picks); var first = Assert.Single(fixture.Sink.Saved);
+        Assert.Equal(format, first.Format); Assert.Equal(WMExportDestinationKind.SystemPicker, first.Destination); Assert.Equal(fixture.External.Directory, first.Directory);
+        var bytes = await File.ReadAllBytesAsync(first.Path);
+        if (format == WMExportFormat.Jpeg8) Assert.Equal(new byte[] { 0xff, 0xd8 }, bytes[..2]);
+        else if (format == WMExportFormat.Png16) { Assert.Equal(new byte[] { 137, 80, 78, 71 }, bytes[..4]); Assert.Equal(16, bytes[24]); }
+        else Assert.Equal(new byte[] { 73, 73, 42, 0 }, bytes[..4]);
+        var before = fixture.Host.Metrics.Snapshot(); Click(ByName(fixture.View, "导出 1 张照片")); await fixture.ExportedAsync(2);
+        Assert.Equal(1, fixture.External.Picks); Assert.Equal(bytes, await File.ReadAllBytesAsync(fixture.Sink.Saved.Last().Path));
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Scale, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(before.Calls.GetValueOrDefault(stage), fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+        var open = fixture.Window.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "打开目录"); Click(open);
+        await Until(() => fixture.External.Revealed.Count == 1); Assert.Equal(Path.GetDirectoryName(fixture.Sink.Saved.Last().Path), fixture.External.Revealed.Single());
+    }
+
+    [AvaloniaFact]
+    public async Task DefaultDirectory_DoesNotOpenAPickerAndRetryOnlyResendsTheFailedItem()
+    {
+        await using var fixture = await ExportFixture.CreateAsync(2); fixture.Sink.FailOnce = "source-1";
+        Click(ByName(fixture.View, "导出 2 张照片")); await fixture.ExportedAsync(2);
+        Assert.Equal(0, fixture.External.Picks); Assert.Single(fixture.Host.Controller.State.ExportTool.FailedMediaIds);
+        Assert.All(fixture.Sink.Attempts, call => Assert.Equal(WMExportDestinationKind.PlatformDefault, call.Destination));
+        var before = fixture.Host.Metrics.Snapshot();
+        await Until(() => fixture.View.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "仅重试失败的 1 张" && button.IsEffectivelyVisible));
+        Click(ByName(fixture.View, "仅重试失败的 1 张")); await fixture.ExportedAsync(3);
+        Assert.Equal(0, fixture.External.Picks); Assert.Contains("source-1", fixture.Sink.Attempts.Last().Name); Assert.Equal(2, fixture.Sink.Saved.Count);
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(before.Calls.GetValueOrDefault(stage), fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+    }
+
+    [AvaloniaFact]
+    public async Task CancelButton_CancelsTheOwnedJobAndAllowsAnotherExport()
+    {
+        await using var fixture = await ExportFixture.CreateAsync(); var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Sink.BeforeSave = async token => { entered.TrySetResult(); await Task.Delay(Timeout.Infinite, token); };
+        Click(ByName(fixture.View, "导出 1 张照片")); await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await Until(() => fixture.View.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "取消导出"));
+        Click(ByName(fixture.View, "取消导出")); await Until(() => !fixture.Host.Controller.State.ExportTool.IsBusy);
+        Assert.Empty(fixture.Sink.Saved); fixture.Sink.BeforeSave = null;
+        await Until(() => fixture.View.GetVisualDescendants().OfType<Button>().Any(button => Matches(button, "导出 1 张照片")));
+        Click(ByName(fixture.View, "导出 1 张照片")); await fixture.ExportedAsync(2); Assert.Single(fixture.Sink.Saved);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingFolderPicker_IsSingleAndPreservesLatestDraftOrCancellation(bool cancel)
+    {
+        await using var fixture = await ExportFixture.CreateAsync(); var pick = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously); fixture.External.Pick = () => pick.Task;
+        try
+        {
+            Click(ByName(fixture.View, "选择位置")); Click(ByName(fixture.View, "选择位置")); Assert.Equal(1, fixture.External.Picks);
+            fixture.View.Quality.Number.Value = 87;
+            var directory = Path.Combine(fixture.Root, "picked"); pick.SetResult(cancel ? null : directory);
+            await Until(() => !fixture.Choosing);
+            var draft = fixture.Host.Controller.State.ExportTool.Draft; Assert.Equal(87, draft.Quality);
+            Assert.Equal(cancel ? WMExportDestinationKind.PlatformDefault : WMExportDestinationKind.SystemPicker, draft.Destination);
+            Assert.Equal(cancel ? null : directory, draft.DestinationDirectory); Assert.Empty(fixture.Sink.Attempts);
+        }
+        finally { pick.TrySetResult(null); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateFolderSelection_CannotOverrideDefaultChoiceOrANewSession(bool newSession)
+    {
+        await using var fixture = await ExportFixture.CreateAsync(); var pick = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously); fixture.External.Pick = () => pick.Task;
+        try
+        {
+            Click(ByName(fixture.View, "选择位置"));
+            if (newSession) await fixture.Host.CreateAsync(); else Click(ByName(fixture.View, "默认目录"));
+            pick.SetResult(Path.Combine(fixture.Root, "late")); await Until(() => !fixture.Choosing);
+            Assert.Equal(WMExportDestinationKind.PlatformDefault, fixture.Host.Controller.State.ExportTool.Draft.Destination); Assert.Null(fixture.Host.Controller.State.ExportTool.Draft.DestinationDirectory); Assert.Empty(fixture.Sink.Attempts);
+        }
+        finally { pick.TrySetResult(null); }
+    }
+
+    [AvaloniaFact]
+    public async Task ClosingWorkbench_RejectsALatePickerResultWithoutSaving()
+    {
+        await using var fixture = await ExportFixture.CreateAsync(); var pick = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously); fixture.External.Pick = () => pick.Task;
+        try
+        {
+            Click(ByName(fixture.View, "选择位置")); fixture.Window.Close(); await Until(() => !fixture.Window.IsVisible);
+            pick.SetResult(Path.Combine(fixture.Root, "late")); await Until(() => !fixture.Choosing); Assert.Empty(fixture.Sink.Attempts);
+        }
+        finally { pick.TrySetResult(null); }
+    }
+
+    private static WMWorkspaceState State() => new() { Media = [new WMWorkspaceMedia { Id = "photo", DisplayName = "photo.jpg", OriginalReference = "photo.jpg", Artifact = new WMImageArtifact { Id = "source", FilePath = "photo.jpg" } }] };
+    private static Rect Bounds(Visual control, Visual root) => new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
+    private static bool Matches(Button button, string label) => AutomationProperties.GetName(button) == label
+        || AutomationProperties.GetName(button) == "导出选中图片" && button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == label);
+    private static Button ByName(Control root, string label) { root.UpdateLayout(); return root.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && Matches(button, label)); }
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static async Task Until(Func<bool> condition) { var deadline = DateTime.UtcNow.AddSeconds(15); while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10); Assert.True(condition()); }
+
+    private sealed class ExportFixture : IAsyncDisposable
+    {
+        public string Root { get; } = Path.Combine(Path.GetTempPath(), "watermark-desktop-export-workflow", Guid.NewGuid().ToString("N"));
+        public PhotoWorkspaceWindow Window { get; private set; } = null!;
+        public WMNativeWorkspaceHost Host { get; private set; } = null!;
+        public DesktopExportControls View { get; private set; } = null!;
+        public External External { get; } = new();
+        public Sink Sink { get; private set; } = null!;
+        public bool Choosing => (bool)typeof(PhotoWorkspaceWindow).GetField("choosingExportDirectory", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Window)!;
+        public static async Task<ExportFixture> CreateAsync(int count = 1)
+        {
+            var fixture = new ExportFixture(); fixture.Sink = new Sink(Path.Combine(fixture.Root, "outputs"));
+            var accounts = new Accounts();
+            var services = NativeApplicationServices.Create(new Window(), accounts, DispatchProxy.Create<IWMWorkspaceSessionStore, UnusedSessions>()) with { External = fixture.External };
+            fixture.Window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(fixture.Root, "sessions"), accounts: accounts, applicationServices: services, exportSink: fixture.Sink); fixture.Window.Show();
+            T Field<T>(string name) => (T)typeof(PhotoWorkspaceWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
+            await Until(() => Field<bool>("initialized")); fixture.Host = Field<WMNativeWorkspaceHost>("host"); fixture.View = Field<DesktopExportControls>("exportSettings");
+            var sources = new List<IWMPhotoImportSource>(); Directory.CreateDirectory(fixture.Root);
+            for (var index = 0; index < count; index++)
+            {
+                var path = Path.Combine(fixture.Root, $"source-{index}.png"); using var bitmap = new SKBitmap(240, 160); bitmap.Erase(index == 0 ? SKColors.Coral : SKColors.RoyalBlue); using var image = SKImage.FromBitmap(bitmap); using var data = image.Encode(SKEncodedImageFormat.Png, 100); await File.WriteAllBytesAsync(path, data.ToArray()); sources.Add(new WMPhotoImportSource(Path.GetFileName(path), _ => Task.FromResult<Stream>(File.OpenRead(path))));
+            }
+            await fixture.Host.Controller.ImportMediaAsync(sources); Click(ByName(fixture.Window, "导出")); await Until(() => fixture.View.IsEffectivelyVisible); fixture.Window.UpdateLayout();
+            await Until(() => fixture.View.GetVisualDescendants().OfType<Button>().Any(button => Matches(button, $"导出 {count} 张照片"))); return fixture;
+        }
+        public async Task ExportedAsync(int attempts)
+        {
+            await Until(() => Sink.Attempts.Count >= attempts && !Host.Controller.State.ExportTool.IsBusy);
+            await Until(() => View.GetVisualDescendants().OfType<Button>().Any(button => Matches(button, $"导出 {Host.Controller.State.Media.Count(media => media.IsSelected)} 张照片")));
+            await Until(() => Window.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && (text.Text?.StartsWith("已导出 ") == true || text.Text?.StartsWith("导出失败") == true)));
+            Window.UpdateLayout();
+        }
+        public async ValueTask DisposeAsync() { if (Window is not null && Window.IsVisible) { Window.Close(); await Until(() => !Window.IsVisible); } if (Directory.Exists(Root)) Directory.Delete(Root, true); }
+    }
+    private sealed class External : IWMExternalActionService
+    {
+        public int Picks; public string? Directory; public Func<Task<string?>>? Pick; public List<string> Revealed { get; } = [];
+        public Task<string?> PickFolderAsync() { Picks++; return Pick?.Invoke() ?? Task.FromResult(Directory); }
+        public string? ResolveContainingFolder(string? path) => path is null ? null : Path.GetDirectoryName(path);
+        public Task<bool> RevealFolderAsync(string path) { Revealed.Add(path); return Task.FromResult(true); }
+        public Task OpenUrlAsync(string url) => throw new InvalidOperationException("Unexpected external navigation");
+        public Task CopyTextAsync(string text) => throw new InvalidOperationException("Unexpected clipboard request");
+    }
+    private sealed class Accounts : IWMAccountService
+    {
+        public WMAccountState State { get; } = new(false, null, "", "", null, false, 0, null);
+        public event Action? Changed { add { } remove { } }
+        public Task RefreshAsync(CancellationToken token = default) => Task.CompletedTask;
+        public Task SignOutAsync() => Unexpected();
+        public Task<WMAccountResult> LoginAsync(WMLoginRequest request, CancellationToken token) => Unexpected();
+        public Task<WMAccountResult> RegisterAsync(WMRegisterRequest request, CancellationToken token) => Unexpected();
+        public Task<WMAccountResult> RecoverPasswordAsync(WMRecoverPasswordRequest request, CancellationToken token) => Unexpected();
+        public Task<WMAccountResult> ChangePasswordAsync(WMChangePasswordRequest request, CancellationToken token) => Unexpected();
+        public Task<WMAccountResult> DeleteAccountAsync(WMDeleteAccountRequest request, CancellationToken token) => Unexpected();
+        public Task<WMAccountResult> SendVerificationCodeAsync(string email, CancellationToken token) => Unexpected();
+        private static Task<WMAccountResult> Unexpected() => throw new InvalidOperationException("Unexpected account operation");
+    }
+    private sealed record Saved(string Name, string Path, WMExportFormat Format, WMExportDestinationKind Destination, string? Directory);
+    private sealed class Sink(string root) : IWMExportSink
+    {
+        public ConcurrentQueue<Saved> Attempts { get; } = new(); public ConcurrentQueue<Saved> Saved { get; } = new(); public string? FailOnce; public Func<CancellationToken, Task>? BeforeSave;
+        public Task<string> SaveAsync(string renderedPath, string name, WMExportFormat format, WMExportDestinationKind destination, CancellationToken token = default) => SaveAsync(renderedPath, name, format, destination, null, token);
+        public async Task<string> SaveAsync(string renderedPath, string name, WMExportFormat format, WMExportDestinationKind destination, string? directory, CancellationToken token = default)
+        {
+            var saved = new Saved(name, Path.Combine(root, Guid.NewGuid().ToString("N") + "-" + name), format, destination, directory); Attempts.Enqueue(saved);
+            if (BeforeSave is { } wait) await wait(token);
+            if (FailOnce is { } fail && name.Contains(fail, StringComparison.Ordinal)) { FailOnce = null; throw new IOException("Synthetic save failure"); }
+            Directory.CreateDirectory(root); await using var source = File.OpenRead(renderedPath); await using var output = File.Create(saved.Path); await source.CopyToAsync(output, token); Saved.Enqueue(saved); return saved.Path;
+        }
+    }
+    public class UnusedSessions : DispatchProxy { protected override object? Invoke(MethodInfo? method, object?[]? args) => throw new InvalidOperationException("Unexpected settings/cache operation"); }
+}
