@@ -18,7 +18,7 @@ using Color = Avalonia.Media.Color;
 namespace Watermark.Avalonia;
 
 /// <summary>A native presentation of the canonical workspace controller.</summary>
-public sealed class PhotoWorkspaceWindow : Window
+public sealed partial class PhotoWorkspaceWindow : Window
 {
     private readonly WMNativeWorkspaceHost host;
     private readonly Func<WMCanvas>? getTemplate;
@@ -55,7 +55,7 @@ public sealed class PhotoWorkspaceWindow : Window
     private bool recovering;
     private readonly GridSplitter mediaSplitter;
     private readonly Border mediaGrip;
-    private readonly TextBlock modeTitle = new() { FontWeight = FontWeight.SemiBold, FontSize = 12 };
+    private readonly TextBlock modeTitle = new() { Text = "模板预设", FontWeight = (FontWeight)760, FontSize = 13, LineHeight = 14.3 };
     private WMTemplateList? selectedTemplate;
     private string? undoDeleteToken;
     private bool showingLibrary;
@@ -172,28 +172,31 @@ public sealed class PhotoWorkspaceWindow : Window
         };
         Title = "轻影 / Watermark"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
         var root = applicationContent = new Grid { RowDefinitions = new RowDefinitions("44,*") };
-        var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.White };
-        var leading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 6) };
-        leading.Children.Add(Command("image-square", "导入图片", ImportAsync)); blockedForRecovery.Add(leading); toolbar.Children.Add(leading);
-        modeTitle.VerticalAlignment = VerticalAlignment.Center; modeTitle.HorizontalAlignment = HorizontalAlignment.Left;
-        modeTitle.Margin = new Thickness(12, 0); toolbar.Children.Add(At(modeTitle, 1));
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(10, 6) };
-        undo = Command("arrow-counter-clockwise", "撤销", () => MoveHistoryAsync(false)); actions.Children.Add(undo);
-        redo = Command("arrow-clockwise", "重做", () => MoveHistoryAsync(true)); actions.Children.Add(redo);
+        var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brush("#EBFFFFFF") };
+        var leading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        leading.Children.Add(ToolbarCommand("image-square", "导入图片", ImportAsync)); blockedForRecovery.Add(leading); toolbar.Children.Add(leading);
+        var modeCopy = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        modeCopy.Children.Add(modeTitle); modeCopy.Children.Add(modeSubtitle);
+        toolbar.Children.Add(At(new Border { Child = modeCopy, BorderBrush = Brush("#3864748B"), BorderThickness = new(1, 0, 0, 0), Padding = new(10, 0, 0, 0), Margin = new(8, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center }, 1));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        undo = ToolbarCommand("arrow-counter-clockwise", "撤销", () => MoveHistoryAsync(false), iconOnly: true); actions.Children.Add(undo);
+        redo = ToolbarCommand("arrow-clockwise", "重做", () => MoveHistoryAsync(true), iconOnly: true); actions.Children.Add(redo);
+        history = ToolbarCommand("clock-counter-clockwise", "历史", ShowHistoryAsync); history.IsEnabled = false; history.ContextMenu = historyMenu;
+        historyMenu.Opening += (_, e) => { if (!BuildHistoryMenu()) e.Cancel = true; }; actions.Children.Add(history);
         compare = new ToggleButton { Content = "对比原图", MinHeight = 30, FontSize = 12,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
             Classes = { "compare" } };
         compare.IsCheckedChanged += async (_, _) =>
         { if (!updatingCompare) await RunAsync(() => host.Controller.SetCompareOriginalAsync(compare.IsChecked == true)); };
         actions.Children.Add(compare);
-        cancel = Command("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); actions.Children.Add(cancel);
-        var remove = Command("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
+        cancel = ToolbarCommand("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync()); actions.Children.Add(cancel);
+        var remove = ToolbarCommand("trash", "移除选中图片", () => host.Controller.RemoveMediaAsync(
             host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray()));
         actions.Children.Add(remove); blockedForRecovery.Add(remove);
-        var exportButton = Command("export", "导出", () => { ToggleExport(); return Task.CompletedTask; });
+        var exportButton = ToolbarCommand("export", "导出", () => { ToggleExport(); return Task.CompletedTask; });
         exportButton.Classes.Add("color-action"); exportButton.Background = Brush("#1769D2"); exportButton.Foreground = Brushes.White; actions.Children.Add(exportButton);
         blockedForRecovery.Add(exportButton);
-        var more = Command("dots-three", "更多", () => Task.CompletedTask);
+        var more = ToolbarCommand(ICONS.Setting, "更多", () => Task.CompletedTask);
         var menu = new ContextMenu();
         void Menu(string label, Func<Task> command)
         { var item = new MenuItem { Header = label }; item.Click += async (_, _) => await RunAsync(command); menu.Items.Add(item); }
@@ -206,9 +209,11 @@ public sealed class PhotoWorkspaceWindow : Window
         menu.Items.Add(adminMenu);
         Menu("导入模板", ImportTemplateAsync); Menu("空白模板编辑器", () => { OpenDesigner(new MainWindow(defaultTemplatesRoot: templateLibrary.TemplatesRoot, resources: application.Resources)); return Task.CompletedTask; });
         more.ContextMenu = menu; more.Click += (_, _) => menu.Open(more); actions.Children.Add(more);
-        accountButton = Command("user-circle", "登录", OpenAccountMenuAsync); actions.Children.Add(accountButton);
+        accountButton = ToolbarCommand("user-circle", "登录", OpenAccountMenuAsync); actions.Children.Add(accountButton);
         this.accounts.Changed += OnAccountChanged; RefreshAccount();
-        toolbar.Children.Add(At(actions, 2)); root.Children.Add(toolbar);
+        toolbar.Children.Add(At(actions, 2));
+        var toolbarFrame = new Border { Child = toolbar, BoxShadow = new(new BoxShadow { IsInset = true, OffsetY = -1, Color = Color.Parse("#1A1F2937") }) };
+        AutomationProperties.SetAutomationId(toolbarFrame, "desktop-workspace-toolbar"); root.Children.Add(toolbarFrame);
         blockedWhileCropping.AddRange(actions.Children.Where(control => control != cancel)); blockedWhileCropping.Add(leading);
         workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,280,*,320") };
         var rail = new StackPanel { Spacing = 6, Margin = new Thickness(7, 9) };
@@ -358,6 +363,7 @@ public sealed class PhotoWorkspaceWindow : Window
         Opened += async (_, _) => await RunAsync(async () => { if (workingRoot is null) await application.Settings.LoadAsync(); await host.CreateAsync(); initialized = true; Refresh(); await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); if (workingRoot is null) _ = RefreshStoredAccountAsync(); });
         Closing += async (_, e) =>
         {
+            historyMenu.Close();
             if (closed) return;
             e.Cancel = true;
             if (closing || editingApplied) return;
@@ -661,7 +667,8 @@ public sealed class PhotoWorkspaceWindow : Window
             button.BorderBrush = Brush(mode == kind ? "#B5CBEA" : "#00000000"); button.BorderThickness = new Thickness(mode == kind ? 1 : 0);
             button.IsEnabled = !appliedSession.IsCommitting && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy && (kind != WMWorkspaceMode.ColorGrade || host.ColorEngine.Capability.IsAvailable);
         }
-        modeTitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "调色工作台", WMWorkspaceMode.MultiFrame => "多帧影像", WMWorkspaceMode.Crop => "裁切与几何", WMWorkspaceMode.Collage => "拼接图片", _ => "模板预设" };
+        modeTitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "调色工作台", WMWorkspaceMode.MultiFrame => "多帧合成", WMWorkspaceMode.Crop => "裁切与几何", WMWorkspaceMode.Collage => "拼接图片", _ => "模板预设" };
+        modeSubtitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "参考风格与精细调色", WMWorkspaceMode.MultiFrame => "星轨 · 降噪 · 静态星空", WMWorkspaceMode.Crop => "裁切 · 旋转 · 拉直", WMWorkspaceMode.Collage => "照片排序与横纵拼接", _ => "统一海报模板" };
         templateSidebar.IsVisible = mode == WMWorkspaceMode.Template; modeSidebarScroll.IsVisible = !templateSidebar.IsVisible;
         var signature = mode + ":" + state.CurrentMediaId + ":" + string.Join('|', state.ColorGradeTool.Presets.Select(item => item.Id + item.Name)) + ":" + string.Join('|', state.MultiFrameTool.Draft.Roles.Select(pair => pair.Key + pair.Value));
         if (signature == modeSidebarSignature) return;
@@ -765,6 +772,7 @@ public sealed class PhotoWorkspaceWindow : Window
         try { compare.IsChecked = state.IsComparingOriginal; }
         finally { updatingCompare = false; }
         undo.IsEnabled = !cropping && state.CanUndo; redo.IsEnabled = !cropping && state.CanRedo; cancel.IsEnabled = state.CanCancel;
+        RefreshHistory(state);
         if (appliedSession.IsCommitting || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy)
         {
             foreach (var control in blockedWhileCropping) control.IsEnabled = false;

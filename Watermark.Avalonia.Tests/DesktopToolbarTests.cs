@@ -1,0 +1,165 @@
+using Avalonia;
+using System.Reflection;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class DesktopToolbarTests
+{
+    [AvaloniaTheory]
+    [InlineData(1000)]
+    [InlineData(1120)]
+    [InlineData(1360)]
+    public async Task Toolbar_PreservesOriginalCompactCommandsAndTwoLineModeHeading(int width)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-toolbar", Guid.NewGuid().ToString("N"));
+        var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = width };
+        try
+        {
+            window.Show(); window.UpdateLayout();
+            var history = ByName(window, "历史");
+            Assert.False(history.IsEnabled);
+            foreach (var name in new[] { "撤销", "重做", "历史", "导出", "更多" })
+            {
+                var button = ByName(window, name);
+                Assert.Equal(30, button.Bounds.Height);
+                Assert.Equal(7, button.CornerRadius.TopLeft);
+                Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment);
+                Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
+                Assert.True(button.TranslatePoint(new(0, 0), window)!.Value.X >= 0);
+                Assert.True(button.TranslatePoint(new(button.Bounds.Width, 0), window)!.Value.X <= width);
+                if (name is "撤销" or "重做") Assert.Empty(button.GetVisualDescendants().OfType<TextBlock>());
+            }
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "统一海报模板");
+            Assert.Equal(44, window.GetVisualDescendants().Single(control => AutomationProperties.GetAutomationId(control) == "desktop-workspace-toolbar").Bounds.Height);
+        }
+        finally
+        {
+            window.Close();
+            var end = DateTime.UtcNow.AddSeconds(10);
+            while (window.IsVisible && DateTime.UtcNow < end) await Task.Delay(10);
+            Assert.False(window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    private static Button ByName(Control parent, string name) => Assert.Single(parent.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == name);
+
+    [AvaloniaFact]
+    public async Task HistoryMenu_UsesRealCursorAndPixels_AndOpeningNeverReplaysImages()
+    {
+        await using var fixture = await HistoryFixture.OpenAsync();
+        var window = fixture.Window; var host = fixture.Host; var button = ByName(window, "历史");
+        var latest = host.Controller.State; var counters = host.Metrics.Snapshot();
+        var preview = host.Surfaces.TryGet(latest.PreviewUrl!, out var original) ? original.ToArray() : throw new Exception("Missing preview");
+        for (var i = 0; i < 4; i++)
+        {
+            Click(button); window.UpdateLayout(); Assert.True(button.ContextMenu!.IsOpen);
+            Assert.Equal(latest.History.Reverse().Select(item => item.Label), button.ContextMenu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)));
+            Assert.All(button.ContextMenu.Items.OfType<MenuItem>().SelectMany(item => Assert.IsType<StackPanel>(item.Header).Children.OfType<TextBlock>()), text => Assert.Equal(window.FontFamily, text.FontFamily));
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None); window.UpdateLayout();
+            Assert.False(button.ContextMenu.IsOpen);
+        }
+        Assert.Equal(counters.Calls.OrderBy(pair => pair.Key), host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+        Click(button); window.UpdateLayout();
+        // The second most recent transaction restores the first crop, through the menu click itself.
+        Click(button.ContextMenu!.Items.OfType<MenuItem>().ElementAt(1));
+        await UntilAsync(() => host.Controller.State.HistoryCursor == latest.History[^2].Cursor && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        await UntilAsync(() => ByName(window, "重做").IsEnabled);
+        window.UpdateLayout(); Assert.Equal(.8, host.Controller.State.CropTool.Committed.VisibleWidth, 6);
+        Assert.True(ByName(window, "重做").IsEnabled);
+        Click(button); window.UpdateLayout();
+        Assert.Contains(Assert.IsType<StackPanel>(button.ContextMenu.Items.OfType<MenuItem>().First().Header).Children.OfType<TextBlock>(), text => text.Text == "已撤销");
+        await fixture.SelectAsync(host.Controller.State, host.Controller.State.History[^1]);
+        Assert.Equal(.6, host.Controller.State.CropTool.Committed.VisibleWidth, 6);
+        Assert.True(host.Surfaces.TryGet(host.Controller.State.PreviewUrl!, out var restored)); Assert.Equal(preview, restored.ToArray());
+        Assert.Equal(counters.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode), host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
+    }
+
+    [AvaloniaFact]
+    public async Task HistoryMenu_RejectsEntriesFromThePreviousWorkspace()
+    {
+        await using var fixture = await HistoryFixture.OpenAsync(); var previous = fixture.Host.Controller.State;
+        Click(ByName(fixture.Window, "历史")); fixture.Window.UpdateLayout();
+        await fixture.Host.CreateAsync(); fixture.Window.UpdateLayout();
+        await fixture.SelectAsync(previous, previous.History[0]);
+        Assert.Empty(fixture.Host.Controller.State.Media); Assert.Empty(fixture.Host.Controller.State.History);
+        Assert.NotEqual(previous.SessionGeneration, fixture.Host.Controller.State.SessionGeneration);
+        await UntilAsync(() => !ByName(fixture.Window, "历史").ContextMenu!.IsOpen);
+        Assert.False(ByName(fixture.Window, "历史").ContextMenu!.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task HistoryMenu_RejectsAReplacedBranchAtTheSameCursor_AndBlocksDuringCrop()
+    {
+        await using var fixture = await HistoryFixture.OpenAsync(); var previous = fixture.Host.Controller.State;
+        await fixture.Host.Controller.UndoAsync();
+        await fixture.CropAsync(.4);
+        var current = fixture.Host.Controller.State;
+        Assert.Equal(previous.HistoryCursor, current.HistoryCursor);
+        Assert.NotEqual(previous.History[^1].TransactionId, current.History[^1].TransactionId);
+        await fixture.SelectAsync(previous, previous.History[^1]); Assert.Equal(.4, fixture.Host.Controller.State.CropTool.Committed.VisibleWidth, 6);
+        await fixture.Host.Controller.BeginCropEditAsync();
+        await UntilAsync(() => !ByName(fixture.Window, "历史").IsEnabled); fixture.Window.UpdateLayout();
+        Assert.False(ByName(fixture.Window, "历史").IsEnabled);
+        await fixture.SelectAsync(current, current.History[0]); Assert.Equal(current.HistoryCursor, fixture.Host.Controller.State.HistoryCursor);
+    }
+
+    private static void Click(Control control) => control.RaiseEvent(new RoutedEventArgs(control is MenuItem ? MenuItem.ClickEvent : Button.ClickEvent));
+    private static async Task UntilAsync(Func<bool> ready)
+    {
+        var end = DateTime.UtcNow.AddSeconds(15);
+        while (!ready() && DateTime.UtcNow < end) await Task.Delay(10);
+        Assert.True(ready(), "Native workspace operation did not finish");
+    }
+    private sealed class HistoryFixture : IAsyncDisposable
+    {
+        private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-history-toolbar", Guid.NewGuid().ToString("N"));
+        public PhotoWorkspaceWindow Window { get; private set; } = null!;
+        public WMNativeWorkspaceHost Host { get; private set; } = null!;
+        private static readonly BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
+        public static async Task<HistoryFixture> OpenAsync()
+        {
+            var fixture = new HistoryFixture();
+            try
+            {
+                fixture.Window = new PhotoWorkspaceWindow(workingRoot: fixture.root); fixture.Window.Show();
+                await UntilAsync(() => (bool)typeof(PhotoWorkspaceWindow).GetField("initialized", Private)!.GetValue(fixture.Window)!);
+                fixture.Host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", Private)!.GetValue(fixture.Window)!;
+                using var bitmap = new SKBitmap(400, 300);
+                for (var y = 0; y < bitmap.Height; y++) for (var x = 0; x < bitmap.Width; x++) bitmap.SetPixel(x, y, new SKColor((byte)(x % 256), (byte)(y % 256), 100));
+                using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100); var bytes = png.ToArray();
+                await fixture.Host.Controller.ImportMediaAsync([new WMPhotoImportSource("synthetic.png", _ => Task.FromResult<Stream>(new MemoryStream(bytes, false)))]);
+                await fixture.CropAsync(.8); await fixture.CropAsync(.6); fixture.Window.UpdateLayout();
+                return fixture;
+            }
+            catch { await fixture.DisposeAsync(); throw; }
+        }
+        public async Task CropAsync(double width)
+        {
+            await Host.Controller.BeginCropEditAsync();
+            await Host.Controller.UpdateCropDraftAsync(new WMCropSettings { VisibleWidth = width, VisibleHeight = .8, AspectPreset = WMCropAspectPreset.Free });
+            await Host.Controller.CommitCropDraftAsync(); Window.UpdateLayout();
+        }
+        public Task SelectAsync(WMWorkspaceState snapshot, WMWorkspaceHistoryItem item)
+            => (Task)typeof(PhotoWorkspaceWindow).GetMethod("SelectHistoryAsync", Private)!.Invoke(Window, [snapshot, item])!;
+        public async ValueTask DisposeAsync()
+        {
+            if (Window is not null) { Window.Close(); await UntilAsync(() => !Window.IsVisible); }
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+}
