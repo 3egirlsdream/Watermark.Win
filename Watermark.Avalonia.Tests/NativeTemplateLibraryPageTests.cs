@@ -128,13 +128,13 @@ public sealed class NativeTemplateLibraryPageTests
     }
 
     [AvaloniaFact]
-    public void Sidebar_RetainsTwoColumnsImportAndApplyInsteadOfUsingTheFullLibraryPageLayout()
+    public void Sidebar_RetainsTwoColumnsMarketAndApplyInsteadOfUsingTheFullLibraryPageLayout()
     {
         var page = new TemplateLibraryControls(true); page.Present(Templates(), null, _ => null);
         var window = new Window { Width = 320, Height = 700, Content = page }; window.Show();
         try
         {
-            window.UpdateLayout(); Assert.NotNull(Button(page, "导入模板"));
+            window.UpdateLayout(); Assert.NotNull(Button(page, "模板市场"));
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button)?.StartsWith("上传模板 ") == true);
             var cards = page.GetVisualDescendants().OfType<Button>().Where(button => AutomationProperties.GetName(button)?.StartsWith("应用模板 ") == true).ToArray();
             var top = RectIn(cards[0], page).Top; Assert.Equal(2, cards.Count(button => Math.Abs(RectIn(button, page).Top - top) < .5));

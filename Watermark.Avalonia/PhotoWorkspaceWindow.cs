@@ -433,9 +433,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private void ConfigureLibrary(TemplateLibraryControls control)
     {
         control.OpenLibraryRequested += () => ShowLibrary(true);
+        control.OpenMarketRequested += async () => await RunAsync(ShowMarketAsync);
         control.RefreshRequested += async () => await RunAsync(() => templateLibrary.Library.RefreshChangedAsync());
         control.CreateRequested += async () => await RunAsync(CreateTemplateAsync);
-        control.ImportRequested += async () => await RunAsync(ImportTemplateAsync);
         control.EditRequested += async item => await RunAsync(() => EditTemplateAsync(item.ID));
         control.DeleteRequested += async item => await RunAsync(() => DeleteTemplateAsync(item));
         control.UploadRequested += async item => await RunAsync(() => UploadTemplateAsync(item));

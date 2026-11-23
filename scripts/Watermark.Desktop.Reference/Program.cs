@@ -27,6 +27,7 @@ app.MapGet("/preview-measure.js", () => Results.File(Path.Combine(root, "scripts
 app.MapGet("/chrome-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/chrome-measure.js"), "text/javascript"));
 app.MapGet("/sidebar-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/sidebar-measure.js"), "text/javascript"));
 app.MapGet("/sidebar-compare", () => Results.Content(SidebarBatch(), "text/html"));
+app.MapGet("/template-sidebar-compare", () => Results.Content(TemplateSidebarBatch(), "text/html"));
 app.MapGet("/chrome-compare", () => Results.Content(ChromeBatch(), "text/html"));
 app.MapGet("/preview-image.svg", () => Results.Content("<svg xmlns='http://www.w3.org/2000/svg' width='240' height='160'><rect width='240' height='160' fill='coral'/></svg>", "image/svg+xml"));
 app.MapGet("/preview-compare", () => Results.Content(PreviewBatch(), "text/html"));
@@ -110,6 +111,7 @@ app.MapGet("/", async (HttpContext context) =>
         "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("sidebar") ? "/sidebar-measure.js" : context.Request.Query.ContainsKey("chrome") ? "/chrome-measure.js" : context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
 });
 await app.RunAsync("http://127.0.0.1:5127");
+static string TemplateSidebarBatch() => "<!doctype html><html><head><meta charset='utf-8'><title>轻影原版模板侧栏测量</title></head><body><h2 id='status'>正在测量原版模板侧栏</h2><script>const cases=[['cards-260-600',260,600,''],['cards-300-600',300,600,''],['selected-300-600',300,600,'&selected'],['empty-260-400',260,400,'&empty'],['empty-300-600',300,600,'&empty'],['missing-260-600',260,600,'&missing'],['many-300-300',300,300,'&many'],['many-260-600',260,600,'&many']];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版模板侧栏测量';return;}const[id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=w;frame.height=h;frame.style.border=0;frame.src='/?sidebar&mode=Template&w='+w+'&h='+h+'&id=template-sidebar-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
 static string FindRepository()
 {
     foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })

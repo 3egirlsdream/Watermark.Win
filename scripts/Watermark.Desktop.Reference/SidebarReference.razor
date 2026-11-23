@@ -4,7 +4,7 @@
 @using Watermark.Razor.Components.Desktop
 @using Watermark.Razor.Workspace
 @using Watermark.Shared.Models
-<MApp><div style="@($"width:{Width}px;height:{Height}px")"><WMDesktopModeSidebar Mode="Mode" Presets="Presets" SelectedPresetId="@(Selected ? "preset-1" : null)" ReferenceUrl="@(Reference ? "/preview-image.svg" : null)" ReferenceName="reference-camera-file.jpg" Media="Media" SelectedFrameIds="SelectedFrames" MediaPreviewUrl="Preview" /></div></MApp>
+<MApp><div style="@($"width:{Width}px;height:{Height}px")"><WMDesktopModeSidebar Mode="Mode" Templates="Templates" TemplateId="@(Selected ? "template-1" : null)" Presets="Presets" SelectedPresetId="@(Selected ? "preset-1" : null)" ReferenceUrl="@(Reference ? "/preview-image.svg" : null)" ReferenceName="reference-camera-file.jpg" Media="Media" SelectedFrameIds="SelectedFrames" MediaPreviewUrl="Preview" /></div></MApp>
 @code {
     [Parameter] public int Width { get; set; } = 300;
     [Parameter] public int Height { get; set; } = 600;
@@ -18,4 +18,10 @@
     private IReadOnlyList<WMWorkspaceMedia> Media => Enumerable.Range(0, 4).Select(i => new WMWorkspaceMedia { Id = $"media-{i}", DisplayName = i == 3 ? "长文件名-camera-photo-image-1234.jpg" : $"camera-{i}.jpg", OriginalReference = "never-read.jpg", Artifact = new WMImageArtifact { Id = $"media-{i}", FilePath = "never-read.jpg" } }).ToArray();
     private IReadOnlyList<string> SelectedFrames => ["media-0", "media-1"];
     private string? Preview(string id) => Missing ? null : "/preview-image.svg";
+    private IReadOnlyList<WMTemplateList> Templates => Empty ? [] : Enumerable.Range(0, Many ? 12 : 4).Select(i =>
+    {
+        var canvas = new WMCanvas { ID = $"template-{i}", Name = i == 3 ? "03 很长的海报模板名称用于检查省略和对齐" : $"{i:00} 海报模板", LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = i % 2 == 0 ? WMCanvasSizingMode.FollowPrimary : WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }, ImageProperties = new() { Show = i % 2 == 0 } };
+        if (i % 2 == 0) WMPosterAssetSlots.EnsurePrimary(canvas);
+        return new WMTemplateList { ID = canvas.ID, Canvas = canvas, Src = Missing ? "" : "/preview-image.svg" };
+    }).ToArray();
 }

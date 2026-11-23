@@ -208,6 +208,31 @@ public sealed class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_TemplateSidebarMarketAndLibraryReturnPreserveSessionAndPreview_AndApplyOnce()
+    {
+        var market = new SidebarMarket(); await using var fixture = await Fixture.Open(marketplace: market);
+        var window = fixture.Window; var host = fixture.Host; var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
+        var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
+        var canvas = new WMCanvas { ID = "SIDEBAR-APPLY", Name = "侧栏应用", LayoutSchemaVersion = 2, Path = Path.Combine(fixture.Root, "source-0.png"), BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = true }, CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary } }; WMPosterAssetSlots.EnsurePrimary(canvas);
+        await library.Store.SaveAsync(canvas, library.TemplatesRoot); await library.Library.RefreshChangedAsync(); await library.Library.EnsurePreviewAsync(canvas.ID);
+        await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用模板 侧栏应用")); window.UpdateLayout();
+        await Until(() => sidebar.GetVisualDescendants().OfType<Image>().Count() == 1);
+        var session = host.Controller.State.SessionId; var generation = host.Controller.State.SessionGeneration; var preview = host.Controller.State.PreviewUrl; var history = host.Controller.State.History.Count; var metrics = host.Metrics.Snapshot();
+        var bitmap = sidebar.GetVisualDescendants().OfType<Image>().Single().Source; var libraryMetrics = library.Metrics.Snapshot(); var cached = Field<Dictionary<string, Bitmap>>(window, "templateBitmaps").ToDictionary(pair=>pair.Key,pair=>pair.Value);
+        void Click(Button button) { var point = Center(button, window); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); }
+        Click(Button(sidebar, "模板市场")); await Until(() => Field<TemplateMarketControls>(window, "marketPage").IsEffectivelyVisible && market.Searches == 1);
+        window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回工作台")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
+        Click(Button(sidebar, "我的模板")); await Until(() => Field<TemplateLibraryControls>(window, "templatePage").IsEffectivelyVisible);
+        window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回工作台")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
+        Assert.Equal(session, host.Controller.State.SessionId); Assert.Equal(generation, host.Controller.State.SessionGeneration); Assert.Equal(preview, host.Controller.State.PreviewUrl); Assert.Equal(history, host.Controller.State.History.Count);
+        Assert.Same(bitmap, sidebar.GetVisualDescendants().OfType<Image>().Single().Source); Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+        Assert.Equal(libraryMetrics.Calls.OrderBy(p=>p.Key),library.Metrics.Snapshot().Calls.OrderBy(p=>p.Key)); Assert.Equal(cached.Count,Field<Dictionary<string, Bitmap>>(window,"templateBitmaps").Count); foreach(var pair in cached) Assert.Same(pair.Value,Field<Dictionary<string, Bitmap>>(window,"templateBitmaps")[pair.Key]);
+        Click(Button(sidebar, "应用模板 侧栏应用")); await Until(() => host.Controller.State.TemplateId == canvas.ID && host.Controller.State.HasTransientEdits && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        var afterPreview = host.Metrics.Snapshot(); await host.Controller.CommitTemplateAsync(host.Controller.State.TemplateEdit!, WMApplyScope.Selected);
+        Assert.Equal(history + 1, host.Controller.State.History.Count); Assert.Equal(afterPreview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_MultiSidebarDeselectsDarkAndShowsNewMediaWithoutRedecodingThumbnails()
     {
         await using var fixture = await Fixture.Open(); var window = fixture.Window; var host = fixture.Host; var ids = host.Controller.State.Media.Select(item => item.Id).ToArray();
@@ -250,9 +275,9 @@ public sealed class DesktopPreviewWorkspaceTests
     {
         public string Root = Path.Combine(Path.GetTempPath(), "watermark-desktop-preview", Guid.NewGuid().ToString("N"));
         public PhotoWorkspaceWindow Window = null!; public WMNativeWorkspaceHost Host = null!;
-        public static async Task<Fixture> Open(IWMColorPresetLibrary? presets = null)
+        public static async Task<Fixture> Open(IWMColorPresetLibrary? presets = null, IWMTemplateMarketplaceService? marketplace = null)
         {
-            var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(workingRoot: fixture.Root, accounts: new Accounts(), colorPresetLibrary: presets); fixture.Window.Show();
+            var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(workingRoot: fixture.Root, accounts: new Accounts(), colorPresetLibrary: presets, marketplace: marketplace); fixture.Window.Show();
             await Until(() => Field<bool>(fixture.Window, "initialized")); fixture.Host = Field<WMNativeWorkspaceHost>(fixture.Window, "host");
             var sources = new List<IWMPhotoImportSource>();
             for (var i = 0; i < 2; i++) { var path = Path.Combine(fixture.Root, $"source-{i}.png"); using var bitmap = new SKBitmap(240, 160); bitmap.Erase(i == 0 ? SKColors.Coral : SKColors.RoyalBlue); using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, bytes.ToArray()); sources.Add(new WMPhotoImportSource(Path.GetFileName(path), _ => Task.FromResult<Stream>(File.OpenRead(path)))); }
@@ -267,6 +292,20 @@ public sealed class DesktopPreviewWorkspaceTests
         public Task SaveAsync(WMColorRecipe recipe, string? referenceImagePath, CancellationToken token = default) { items.RemoveAll(item => item.Id == recipe.Id); items.Add(WMColorRecipeSnapshot.Copy(recipe)!); return Task.CompletedTask; }
         public bool Delete(string id) => items.RemoveAll(item => item.Id == id) > 0;
         public string? GetReferenceThumbnailPath(WMColorRecipe recipe) => null;
+    }
+    private sealed class SidebarMarket : IWMTemplateMarketplaceService
+    {
+        public int Searches;
+        public Task<WMTemplateMarketplacePageResult> SearchAsync(WMTemplateMarketplaceQuery query,CancellationToken token=default) { Searches++; return Task.FromResult(new WMTemplateMarketplacePageResult(WMTemplateMarketplaceStatus.Succeeded,[])); }
+        public Task<WMTemplateMarketplacePageResult> GetFavoritesAsync(CancellationToken token=default)=>throw new NotSupportedException();
+        public Task<WMTemplateMarketplaceResult> SetFavoriteAsync(WMZipedTemplate template,bool favorite,CancellationToken token=default)=>throw new NotSupportedException();
+        public Task<WMTemplateMarketplaceResult> SetRecommendedAsync(WMZipedTemplate template,bool recommended,CancellationToken token=default)=>throw new NotSupportedException();
+        public Task<WMTemplateMarketplaceResult> DownloadAsync(WMZipedTemplate template,CancellationToken token=default)=>throw new NotSupportedException();
+        public Task<WMLocalTemplateResult> CreateLocalAsync(IWMPhotoImportSource source,string name,CancellationToken token=default)=>throw new NotSupportedException();
+        public Task<WMTemplateMarketplaceResult> UploadLocalAsync(WMTemplateUploadRequest request,CancellationToken token=default)=>throw new NotSupportedException();
+        public Task<WMTemplateUploadDefaults?> GetUploadDefaultsAsync(string id,CancellationToken token=default)=>throw new NotSupportedException();
+        public Task<WMLocalTemplateResult> DeleteLocalAsync(WMTemplateList template,CancellationToken token=default)=>throw new NotSupportedException();
+        public Task<WMLocalTemplateResult> UndoDeleteLocalAsync(string undoToken,CancellationToken cancellationToken=default)=>throw new NotSupportedException();
     }
     private sealed class Accounts : IWMAccountService
     {

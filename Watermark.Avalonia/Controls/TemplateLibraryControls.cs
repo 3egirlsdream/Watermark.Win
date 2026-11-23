@@ -10,13 +10,13 @@ using Color = Avalonia.Media.Color;
 namespace Watermark.Avalonia.Controls;
 
 /// <summary>Two-column workbench cards and the full library share the same indexed templates.</summary>
-public sealed class TemplateLibraryControls : UserControl
+public sealed partial class TemplateLibraryControls : UserControl
 {
     private readonly bool sidebar;
     private readonly TextBox search = new() { Watermark = "搜索模板", MinWidth = 100 };
     private readonly Panel cards;
     private readonly TextBlock empty = new() { Text = "还没有本地模板", Foreground = Brush("#8792A2"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(12, 30) };
-    private readonly TextBlock count = new() { Foreground = Brush("#7B8492"), FontSize = 11 };
+    private readonly TextBlock count = new NativeCssTextBlock { Foreground = Brush("#7B8492"), FontSize = 11 };
     private readonly Button undo;
     private Grid? pageHeading;
     private Grid? pageActions;
@@ -30,9 +30,9 @@ public sealed class TemplateLibraryControls : UserControl
     private readonly List<Button> headingMutations = [];
     private readonly List<Button> cardMutations = [];
     public event Action? CreateRequested;
-    public event Action? ImportRequested;
     public event Action? RefreshRequested;
     public event Action? OpenLibraryRequested;
+    public event Action? OpenMarketRequested;
     public event Action? UndoDeleteRequested;
     public event Action<WMTemplateList>? ApplyRequested;
     public event Action<WMTemplateList>? EditRequested;
@@ -42,29 +42,13 @@ public sealed class TemplateLibraryControls : UserControl
     public TemplateLibraryControls(bool sidebar = false)
     {
         this.sidebar = sidebar;
-        cards = sidebar ? new WrapPanel { Orientation = Orientation.Horizontal } : new Grid { ColumnSpacing = 14, RowSpacing = 14 };
-        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush("#F7F8FA") };
-        var header = new StackPanel { Spacing = 8, Margin = new Thickness(sidebar ? 12 : 24, sidebar ? 16 : 22, sidebar ? 12 : 24, sidebar ? 10 : 18) };
-        var copy = new StackPanel { Spacing = 3 };
-        copy.Children.Add(new TextBlock { Text = "TEMPLATES", Foreground = Brush("#7B8492"), FontSize = sidebar ? 11 : 9, LineHeight = 14 });
-        copy.Children.Add(new TextBlock { Text = sidebar ? "预设" : "我的模板", FontSize = sidebar ? 16 : 21, FontWeight = FontWeight.SemiBold });
-        if (!sidebar) copy.Children.Add(new TextBlock { Text = "管理本机模板，编辑后会立即同步到桌面工作台。", Foreground = Brush("#778397"), FontSize = 11, LineHeight = 16 });
-        var first = Command(sidebar ? "squares-four" : "arrows-clockwise", sidebar ? "我的模板" : "刷新", () => { if (sidebar) OpenLibraryRequested?.Invoke(); else RefreshRequested?.Invoke(); });
-        var create = Command("plus", "新建模板", () => CreateRequested?.Invoke());
-        var import = Command("folder-open", "导入模板", () => ImportRequested?.Invoke());
+        cards = new Grid { ColumnSpacing = sidebar ? 9 : 14, RowSpacing = sidebar ? 9 : 14 };
         undo = sidebar ? Command("arrow-counter-clockwise", "撤销删除", () => UndoDeleteRequested?.Invoke()) : PageCommand("arrow-counter-clockwise", "撤销删除", () => UndoDeleteRequested?.Invoke(), true); undo.IsVisible = false;
-        Mutation(import, true); Mutation(undo, true);
+        Mutation(undo, true);
         AutomationProperties.SetName(search, sidebar ? "搜索侧栏模板" : "搜索我的模板");
-        if (sidebar)
-        {
-            header.Children.Add(copy);
-            var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
-            actions.Children.Add(first); Grid.SetColumn(create, 1); actions.Children.Add(create); header.Children.Add(actions); header.Children.Add(search);
-            var commands = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-            commands.Children.Add(import); Grid.SetColumn(undo, 1); commands.Children.Add(undo); header.Children.Add(commands);
-        }
-        if (sidebar) { header.Children.Add(count); root.Children.Add(header); }
-        else root.Children.Add(CreatePageHeading());
+        if (sidebar) { CreateSidebar(); return; }
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush("#F7F8FA") };
+        root.Children.Add(CreatePageHeading());
         var body = new StackPanel();
         if (sidebar) body.Children.Add(empty);
         else
@@ -114,6 +98,7 @@ public sealed class TemplateLibraryControls : UserControl
     {
         var next = selected + ":" + string.Join('|', items.Select(item => item.ID + ":" + item.Canvas.Name + ":" + item.Src));
         templates = items; selectedId = selected; image = imageProvider; undo.IsVisible = canUndoDelete;
+        if (sidebar) { RefreshSidebar(); return; }
         if (pageActions is not null && pageActions.ColumnDefinitions.Count != (canUndoDelete ? 4 : 3))
             pageActions.ColumnDefinitions = new ColumnDefinitions(canUndoDelete ? "*,Auto,Auto,Auto" : "*,Auto,Auto");
         if (signature == next) return;
@@ -133,6 +118,7 @@ public sealed class TemplateLibraryControls : UserControl
 
     private void Rebuild()
     {
+        if (sidebar) { RefreshSidebar(); return; }
         cards.Children.Clear();
         cardMutations.Clear();
         var filtered = templates.Where(item => string.IsNullOrWhiteSpace(search.Text) || (item.Canvas.Name ?? "").Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -140,26 +126,7 @@ public sealed class TemplateLibraryControls : UserControl
         count.Text = $"海报模板 · {filtered.Length}";
         foreach (var item in filtered)
         {
-            if (!sidebar) { cards.Children.Add(CreatePageCard(item)); continue; }
-            var body = new StackPanel { Spacing = 5 };
-            var photo = new Border { Background = Brush("#EDF0F4"), Height = sidebar ? 76 : 135, CornerRadius = new CornerRadius(6), ClipToBounds = true };
-            if (image(item.Src) is { } bitmap) photo.Child = new Image { Source = bitmap, Stretch = Stretch.Uniform };
-            else photo.Child = new PhosphorIcon("image") { Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            body.Children.Add(photo);
-            body.Children.Add(new TextBlock { Text = item.Canvas.Name, FontSize = 12, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            var slots = WMPosterAssetSlots.OrderedPhotoSlots(item.Canvas).Count;
-            body.Children.Add(new TextBlock { Text = (item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布") + $" · {slots} 个照片槽", Foreground = Brush("#8A95A5"), FontSize = 9, LineHeight = 14, MinHeight = 14, TextTrimming = TextTrimming.CharacterEllipsis });
-            var choose = Command(null, "应用模板 " + item.Canvas.Name, () => ApplyRequested?.Invoke(item)); choose.Content = body; choose.Background = Brushes.Transparent; choose.Padding = new Thickness(0); choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            var panel = new StackPanel { Spacing = 6 }; panel.Children.Add(choose);
-            var actions = new Grid { ColumnDefinitions = new ColumnDefinitions(sidebar ? "*,28" : "*,28,28"), ColumnSpacing = 4 };
-            var edit = Command("pencil", "编辑", () => EditRequested?.Invoke(item)); AutomationProperties.SetName(edit, "编辑模板 " + item.Canvas.Name); edit.Background = Brush("#EDF4FD"); edit.Foreground = Brush("#1769D2");
-            var delete = Command("trash", "", () => DeleteRequested?.Invoke(item)); AutomationProperties.SetName(delete, "删除模板 " + item.Canvas.Name); delete.Padding = new Thickness(0); ToolTip.SetTip(delete, "删除模板");
-            Mutation(delete);
-            actions.Children.Add(edit); Grid.SetColumn(delete, sidebar ? 1 : 2); actions.Children.Add(delete);
-            if (!sidebar) { var upload = Command("export", "", () => UploadRequested?.Invoke(item)); upload.Padding = new Thickness(0); AutomationProperties.SetName(upload, "上传模板 " + item.Canvas.Name); ToolTip.SetTip(upload, "上传到市场"); Grid.SetColumn(upload, 1); actions.Children.Add(upload); }
-            panel.Children.Add(actions);
-            var card = new Border { Child = panel, Padding = new Thickness(sidebar ? 7 : 10), Margin = new Thickness(sidebar ? 4 : 7), Background = Brushes.White, BorderBrush = Brush(item.ID == selectedId ? "#3B82F6" : "#DFE4EA"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
-            cards.Children.Add(card);
+            cards.Children.Add(CreatePageCard(item));
         }
         ResizeCards();
     }
@@ -199,6 +166,7 @@ public sealed class TemplateLibraryControls : UserControl
 
     private void ResizeCards()
     {
+        if (sidebar) { ResizeSidebar(); return; }
         if (!sidebar && pageHeading is not null && pageActions is not null && pageSearch is not null)
         {
             var compact = Bounds.Width <= 980;
