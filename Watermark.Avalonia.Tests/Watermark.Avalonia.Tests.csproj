@@ -13,5 +13,13 @@
     <PackageReference Include="Avalonia.Headless.XUnit" Version="11.3.23" />
     <ProjectReference Include="../Watermark.Avalonia/Watermark.Avalonia.csproj" />
     <ProjectReference Include="../Watermark.MobileUI/Watermark.MobileUI.csproj" />
+    <ProjectReference Include="../Watermark.FontLifetime.Probe/Watermark.FontLifetime.Probe.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <Import Project="../native/Avalonia.Skia.Source.props" />
+  <Target Name="CopyFontLifetimeProbe" AfterTargets="Build">
+    <ItemGroup>
+      <FontLifetimeProbeOutput Include="$(MSBuildProjectDirectory)/../Watermark.FontLifetime.Probe/bin/$(Configuration)/net10.0/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(FontLifetimeProbeOutput)" DestinationFolder="$(OutDir)font-lifetime-probe/%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

@@ -1,12 +1,46 @@
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using System.Security.Cryptography;
+using System.Diagnostics;
 using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
 public sealed class NativeFontLifetimeTests
 {
+    [Fact]
+    public async Task ProductionFontBackend_CompletesRealStreamReadsUnderNativeTransitionGcStress()
+    {
+        var directory = Path.Combine(AppContext.BaseDirectory, "font-lifetime-probe");
+        Assert.Equal(SHA256.HashData(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Avalonia.Skia.dll"))),
+            SHA256.HashData(File.ReadAllBytes(Path.Combine(directory, "Avalonia.Skia.dll"))));
+        var start = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        start.ArgumentList.Add(Path.Combine(directory, "Watermark.FontLifetime.Probe.dll"));
+        start.Environment["DOTNET_GCStress"] = "0x2";
+        start.Environment["DOTNET_ReadyToRun"] = "0";
+        start.Environment["DOTNET_TieredCompilation"] = "0";
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        finally
+        {
+            if (!process.HasExited) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); }
+        }
+        var log = await output + await error;
+        var reports = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../artifacts/test-results/font-lifetime"));
+        Directory.CreateDirectory(reports);
+        File.WriteAllText(Path.Combine(reports, "native-transition-gc-stress.log"), log);
+        Assert.True(process.ExitCode == 0, log);
+        Assert.Contains("FONT-LIFETIME-PASS iterations=512", log);
+        Assert.Contains("GCStress=0x2", log);
+    }
+
     [AvaloniaTheory]
     [InlineData("Microsoft YaHei UI,PingFang SC,sans-serif", false)]
     [InlineData("Arial,sans-serif", false)]

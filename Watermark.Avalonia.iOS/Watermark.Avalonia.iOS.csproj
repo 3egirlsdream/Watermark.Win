@@ -25,6 +25,8 @@
       <LinkerFlags>-lz</LinkerFlags>
     </NativeReference>
     <BundleResource Include="../THIRD-PARTY-NOTICES" Link="THIRD-PARTY-NOTICES" />
+    <BundleResource Include="../native/third_party/avalonia-skia-11.3.23/licence.md" Link="licenses/Avalonia-MIT.txt" />
+    <BundleResource Include="../native/third_party/avalonia-skia-11.3.23/NOTICE.md" Link="licenses/Avalonia-NOTICE.txt" />
     <BundleResource Include="../Watermark.Razor/wwwroot/vendor/phosphor/LICENSE" Link="licenses/Phosphor-LICENSE" />
     <BundleResource Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" Link="licenses/LibRaw-CDDL-1.0.txt" />
     <BundleResource Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" Link="licenses/LibRaw-COPYRIGHT.txt" />
@@ -34,4 +36,5 @@
   <Target Name="ValidateNativeIOSImaging" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('../native/artifacts/ios/Watermark.Imaging.Native.xcframework/ios-arm64/libWatermark.Imaging.Native-device.a') Or !Exists('../native/artifacts/ios/Watermark.Imaging.Native.xcframework/ios-arm64_x86_64-simulator/libWatermark.Imaging.Native-simulator.a')" Text="Build and verify the pinned iOS device and simulator imaging libraries before packaging." />
   </Target>
+  <Import Project="../native/Avalonia.Skia.Source.props" />
 </Project>

@@ -18,4 +18,5 @@
     <Compile Include="../Watermark.Razor/Components/Compatibility/WmPhosphorIconPaths.g.cs" Link="Icons/PhosphorPaths.cs" />
     <AvaloniaResource Include="../Watermark.Avalonia/Controls/**/*.axaml" Link="Controls/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
+  <Import Project="../native/Avalonia.Skia.Source.props" />
 </Project>

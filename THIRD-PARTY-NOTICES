@@ -1,6 +1,15 @@
 Watermark / Litograph third-party notices
 =========================================
 
+Avalonia.Skia 11.3.23 (font stream lifetime source backport)
+Source: https://github.com/AvaloniaUI/Avalonia/tree/11.3.23
+Commit: 03bd7e694d8ae1247663b8a9a36f536f785c2bd3
+Copyright (c) AvaloniaUI OÜ. All Rights Reserved.
+License: MIT; complete text included as licenses/Avalonia-MIT.txt.
+The pinned source is included under native/third_party/avalonia-skia-11.3.23.
+The only upstream source change retains/disposes the font stream through its
+native read. The signed assembly identity and SkiaSharp 2.88.9 native ABI remain.
+
 LibRaw 0.22.1
 Source: https://www.libraw.org/data/LibRaw-0.22.1.tar.gz
 License: CDDL 1.0 (chosen distribution option)

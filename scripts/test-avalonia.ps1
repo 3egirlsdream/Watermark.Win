@@ -11,6 +11,7 @@ Push-Location $Repository
 try {
     $Sdk = & dotnet --version
     if ($LASTEXITCODE -ne 0 -or [int]($Sdk -split '[.-]')[0] -lt 10) { throw 'The complete Avalonia test gate requires .NET SDK 10 or newer.' }
+    & (Join-Path $PSScriptRoot 'Test-AvaloniaSkiaSource.ps1') -ReportPath (Join-Path $RunDirectory 'avalonia-skia-source.json')
     $Arguments = @('test', 'Watermark.Avalonia.slnx', '--configuration', $Configuration, '-m:1', '--verbosity', 'minimal', '--logger', 'trx', '--results-directory', $RunDirectory)
     if ($NoRestore) { $Arguments += '--no-restore' }
     & dotnet @Arguments
@@ -20,6 +21,7 @@ try {
     & (Join-Path $PSScriptRoot 'Test-AvaloniaResultValidation.ps1') -RunDirectory $RunDirectory
     $Summary | Add-Member -NotePropertyName sdk -NotePropertyValue $Sdk
     $Summary | Add-Member -NotePropertyName configuration -NotePropertyValue $Configuration
+    $Summary | Add-Member -NotePropertyName avaloniaSkiaSourceVerified -NotePropertyValue $true
     [IO.File]::WriteAllText((Join-Path $RunDirectory 'summary.json'), ($Summary | ConvertTo-Json -Depth 5))
     Write-Host "Avalonia: $($Summary.passed) tests passed across $($Summary.groups.Count) required framework groups; zero skipped; .NET 8/10 cases match. Results: $RunDirectory"
 }

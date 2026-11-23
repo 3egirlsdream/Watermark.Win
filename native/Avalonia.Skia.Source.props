@@ -1,0 +1,22 @@
+<Project>
+  <ItemGroup>
+    <!-- The source build has the same signed identity and native ABI as 11.3.23.
+         Exclude its unpatched NuGet assembly so restore/publish cannot select it. -->
+    <PackageReference Include="Avalonia.Skia" Version="11.3.23" ExcludeAssets="all" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)third_party/avalonia-skia-11.3.23/Watermark.Avalonia.Skia.csproj" />
+  </ItemGroup>
+  <Target Name="VerifyPinnedAvaloniaSkiaOutput" AfterTargets="Build">
+    <ItemGroup>
+      <_PinnedSkiaReference Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'Avalonia.Skia.dll'" />
+    </ItemGroup>
+    <Error Condition="'@(_PinnedSkiaReference->Count())' != '1'" Text="Expected exactly one pinned Avalonia.Skia source reference." />
+    <Error Condition="'%(_PinnedSkiaReference.NuGetPackageId)' == 'Avalonia.Skia'" Text="The unpatched Avalonia.Skia NuGet assembly must not be selected." />
+    <GetFileHash Files="@(_PinnedSkiaReference)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_PinnedSkiaSourceHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(TargetDir)Avalonia.Skia.dll" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_PinnedSkiaOutputHash" />
+    </GetFileHash>
+    <Error Condition="'@(_PinnedSkiaSourceHash->'%(FileHash)')' != '@(_PinnedSkiaOutputHash->'%(FileHash)')'" Text="The copied Avalonia.Skia assembly differs from the pinned source build." />
+  </Target>
+</Project>
