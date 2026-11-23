@@ -16,6 +16,53 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class MobileLayerTreeTests
 {
+    [AvaloniaTheory]
+    [InlineData("undo")]
+    [InlineData("redo")]
+    [InlineData("edit")]
+    [InlineData("transaction")]
+    public async Task ChangedDraftDuringTouchDrag_ReleasesCaptureAndRejectsTheOldPointerUp(string action)
+    {
+        await using var fixture = await CreateAsync(); var editor = fixture.Editor;
+        editor.Mutate("预备名称", () => editor.Draft.Name = "修改后");
+        if (action == "redo") editor.Undo();
+        fixture.Tree.Present(editor); fixture.Window.UpdateLayout();
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, true);
+        var grip = ById<Border>(fixture.Tree, "drag-A");
+        var start = grip.TranslatePoint(grip.Bounds.Center, fixture.Window)!.Value;
+        var row = ById<Border>(fixture.Tree, "layer-row-B");
+        var end = row.TranslatePoint(new Point(70, row.Bounds.Height - 2), fixture.Window)!.Value;
+        Touch(grip, pointer, fixture.Window, start, InputElement.PointerPressedEvent);
+        Touch(fixture.Tree, pointer, fixture.Window, end, InputElement.PointerMovedEvent);
+        Assert.Same(fixture.Tree, pointer.Captured);
+        switch (action)
+        {
+            case "undo": Assert.True(editor.Undo()); break;
+            case "redo": Assert.True(editor.Redo()); break;
+            case "edit": editor.Mutate("其他编辑", () => editor.Draft.BackgroundColor = "#112233FF"); break;
+            default: editor.BeginTransaction("其他交互"); editor.CancelTransaction(); break;
+        }
+        var expected = Global.CanvasSerialize(editor.Draft); var history = editor.HistoryCount; var cursor = editor.HistoryCursor;
+        Assert.Null(pointer.Captured); Assert.False(fixture.Tree.TryHandleBack());
+        Touch(fixture.Tree, pointer, fixture.Window, end, InputElement.PointerReleasedEvent);
+        Assert.Equal(expected, Global.CanvasSerialize(editor.Draft));
+        Assert.Equal(history, editor.HistoryCount); Assert.Equal(cursor, editor.HistoryCursor);
+    }
+
+    [AvaloniaFact]
+    public async Task ReplacedEditor_UnsubscribesTheOldDocumentWithoutCancellingTheNewDrag()
+    {
+        await using var fixture = await CreateAsync(); var replacement = WMTemplateEditorState.Create(Document());
+        fixture.Tree.Present(replacement); fixture.Window.UpdateLayout();
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, true);
+        var grip = ById<Border>(fixture.Tree, "drag-A"); var start = grip.TranslatePoint(grip.Bounds.Center, fixture.Window)!.Value;
+        Touch(grip, pointer, fixture.Window, start, InputElement.PointerPressedEvent);
+        fixture.Editor.Mutate("旧文档迟到编辑", () => fixture.Editor.Draft.Name = "旧文档");
+        Assert.Same(fixture.Tree, pointer.Captured);
+        replacement.Select("B"); Assert.Null(pointer.Captured);
+        Assert.False(fixture.Tree.TryHandleBack()); Assert.Equal(1, replacement.HistoryCount);
+    }
+
     [AvaloniaFact]
     public async Task TouchGrip_MovesOnceWithoutAMouseButton_AndIgnoresUnownedCaptureLoss()
     {

@@ -40,7 +40,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     {
         MobileStyle = mobileStyle;
         RowDefinitions = new RowDefinitions(mobileStyle ? "52,*" : "48,*"); Background = Brush("#F8F9FB"); Focusable = true;
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(14, 0, 10, 0) };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(mobileStyle ? 16 : 14, 0, 10, 0) };
         var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         title.Children.Add(new TextBlock { Text = "图层", FontSize = 13, FontWeight = FontWeight.Bold }); title.Children.Add(count); header.Children.Add(title);
         var add = ActionButton("plus", "添加", "添加图层", () => { }); add.Padding = new Thickness(7, 0); add.Height = add.MinHeight = 30;
@@ -48,7 +48,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         menu.ItemsSource = new[] { ("folder", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
             ("image", "图标", typeof(WMLogo)), ("minus", "分割线", typeof(WMLine)) }
             .Select(item => Menu(item.Item1, item.Item2, () => AddAsync(item.Item3, null))).ToArray();
-        if (MobileStyle) add.Click += (_, _) => OpenMobileMenu(add, new[] { ("text-t", "文字", typeof(WMText)), ("image", "图片", typeof(WMLogo)), ("square", "形状", typeof(WMContainer)), ("minus", "线条", typeof(WMLine)) }.Select(item => (item.Item1, item.Item2, (Func<Task>)(() => AddAsync(item.Item3, null)))));
+        if (MobileStyle) add.Click += (_, _) => OpenMobileMenu(add, new[] { ("folder", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)), ("image", "图标", typeof(WMLogo)), ("minus", "分割线", typeof(WMLine)) }.Select(item => (item.Item1, item.Item2, (Func<Task>)(() => AddAsync(item.Item3, null)))));
         else { add.ContextMenu = menu; add.Click += (_, _) => menu.Open(add); }
         Grid.SetColumn(add, 1); header.Children.Add(add);
         Children.Add(new Border { Child = header, BorderBrush = Brush("#DCE1E8"), BorderThickness = new Thickness(0, 0, 0, 1) });
@@ -63,9 +63,18 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     {
         if (disposed) return;
         var changedDocument = !ReferenceEquals(editor, state);
-        if (changedDocument) { mobileMenu.IsOpen = false; EndDrag(); collapsed.Clear(); editingId = null; rowStamps = []; editor = state; }
+        if (changedDocument)
+        {
+            if (editor is not null) editor.Changed -= CancelDocumentDrag;
+            mobileMenu.IsOpen = false; EndDrag(); collapsed.Clear(); editingId = null; rowStamps = []; editor = state;
+            editor.Changed += CancelDocumentDrag;
+        }
         Refresh(changedDocument);
     }
+
+    // A drop belongs to the draft at pointer-down. Undo/redo and other edits
+    // must release its capture before the old pointer-up can move a new draft.
+    private void CancelDocumentDrag() { if (dragPointer is not null) EndDrag(); }
 
     private bool CanEdit => !disposed && editor is not null && !IsBusy && !editor.IsTransactionActive && IsEffectivelyEnabled;
     private IWMControl? Find(string id) => editor is null ? null : WMControlTree.Find(editor.Draft, id);
@@ -152,10 +161,10 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var copy = Icon("copy", "复制图层", "copy-" + id, () => Duplicate(id));
         var delete = Icon("trash", "删除图层", "delete-" + id, () => _ = DeleteAsync(id));
-        if (MobileStyle) actions.Children.Add(Icon("dots-three", "更多图层操作", "more-" + id, () => ShowContext(id), 40));
-        else { actions.Children.Add(copy); actions.Children.Add(delete); }
+        if (!MobileStyle) { actions.Children.Add(copy); actions.Children.Add(delete); }
         actions.Children.Add(Icon(node.Enabled ? "eye" : "eye-slash", "显示或隐藏图层", "visible-" + id, () => Mutate(id, "切换图层可见性", n => n.Enabled = !n.Enabled, WMTemplateChangeKind.Paint), MobileStyle ? 40 : 24));
         actions.Children.Add(Icon(node.IsLocked ? "lock" : "lock-open", "锁定或解锁图层", "lock-" + id, () => Mutate(id, "切换图层锁定", n => n.IsLocked = !n.IsLocked, WMTemplateChangeKind.Selection), MobileStyle ? 40 : 24));
+        if (MobileStyle) actions.Children.Add(Icon("dots-three", "更多图层操作", "more-" + id, () => ShowContext(id), 40));
         Grid.SetColumn(actions, 4); grid.Children.Add(actions); row.Child = grid;
         void ShowActions(bool show) { copy.Opacity = delete.Opacity = show ? 1 : 0; copy.IsHitTestVisible = delete.IsHitTestVisible = show; }
         ShowActions(selected); row.PointerEntered += (_, _) => { ShowActions(true); if (!selected && candidate?.View != row) row.Background = Brush("#EEF1F5"); };
@@ -300,5 +309,10 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         }
         Append(canvas.Children, null); return result;
     }
-    public void Dispose() { if (disposed) return; disposed = true; mobileMenu.IsOpen = false; EndDrag(); editor = null; }
+    public void Dispose()
+    {
+        if (disposed) return; disposed = true; mobileMenu.IsOpen = false; EndDrag();
+        if (editor is not null) editor.Changed -= CancelDocumentDrag;
+        editor = null;
+    }
 }

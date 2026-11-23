@@ -18,6 +18,35 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class NativeLayerTreeTests
 {
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HistoryShortcutDuringLayerDrag_CancelsTheOldDropWithoutAddingAnotherEdit(bool redo)
+    {
+        var window = new MainWindow(Document()); window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!;
+            editor.Mutate("预备名称", () => WMControlTree.Find(editor.Draft, "OUTSIDE")!.Name = "另一个名称", WMTemplateChangeKind.Selection);
+            if (redo) editor.Undo();
+            await Settled(window, renderer);
+            var handle = Assert.Single(tree.GetVisualDescendants().OfType<Border>(), row => AutomationProperties.GetAutomationId(row) == "drag-OUTSIDE");
+            var start = handle.TranslatePoint(new Point(8, 12), window)!.Value;
+            var target = Row(tree, "ROOT").TranslatePoint(new Point(100, 16), window)!.Value;
+            window.MouseDown(start, MouseButton.Left); window.MouseMove(target);
+            window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control | (redo ? RawInputModifiers.Shift : RawInputModifiers.None));
+            await Settled(window, renderer);
+            Assert.Equal(redo ? "另一个名称" : "", WMControlTree.Find(editor.Draft, "OUTSIDE")!.Name ?? "");
+            var expected = Global.CanvasSerialize(editor.Draft); var history = editor.HistoryCount; var cursor = editor.HistoryCursor;
+            var metrics = renderer.Metrics;
+            window.MouseUp(target, MouseButton.Left);
+            Assert.Equal(expected, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(history, editor.HistoryCount); Assert.Equal(cursor, editor.HistoryCursor);
+            Assert.Equal(metrics, renderer.Metrics); Assert.False(tree.TryHandleBack());
+        }
+        finally { await Close(window); }
+    }
+
     [AvaloniaFact]
     public async Task Tree_ShowsTheRealDepthAndCollapseDoesNotEditOrRender()
     {
