@@ -157,9 +157,12 @@ public sealed class MobileCanvasControls : IDisposable
         Toggle(parent, prefix + "阴影", shadowed.Read, shadowed.Write, cards: cards, caption: "阴影");
         Toggle(parent, prefix + "背景模糊", blurred.Read, blurred.Write, cards: cards, caption: prefix == "图片" ? "高斯模糊" : "背景模糊");
         var radius = new StackPanel(); Number(radius, prefix + "圆角半径", corner.Read, corner.Write, 0, 200, 1, "像素"); parent.Children.Add(radius);
+        var radiusHint = new InspectorOperationHint($"在“{prefix}”中开启圆角后可调整半径。"); parent.Children.Add(radiusHint);
         var shadow = new StackPanel { Spacing = 8 }; Number(shadow, prefix + "阴影范围", range.Read, range.Write, 0, 100, 1, "像素"); Color(shadow, prefix + "阴影颜色", color.Read, color.Write); parent.Children.Add(shadow);
+        var shadowHint = new InspectorOperationHint($"在“{prefix}”中开启阴影后可调整样式。"); parent.Children.Add(shadowHint);
         var blur = new StackPanel(); Number(blur, prefix + "模糊强度", strength.Read, strength.Write, 0, 60, 1, "像素"); parent.Children.Add(blur);
-        presenters.Add((c, _, _) => { radius.IsVisible = rounded.Read(c); shadow.IsVisible = shadowed.Read(c); blur.IsVisible = blurred.Read(c); });
+        var blurHint = new InspectorOperationHint($"在“{prefix}”中开启{(prefix == "图片" ? "高斯模糊" : "背景模糊")}后可调整强度。"); parent.Children.Add(blurHint);
+        presenters.Add((c, _, _) => { radius.IsVisible = rounded.Read(c); radiusHint.IsVisible = !radius.IsVisible; shadow.IsVisible = shadowed.Read(c); shadowHint.IsVisible = !shadow.IsVisible; blur.IsVisible = blurred.Read(c); blurHint.IsVisible = !blur.IsVisible; });
     }
     public void Present()
     {

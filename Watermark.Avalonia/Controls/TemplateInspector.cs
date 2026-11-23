@@ -16,6 +16,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private WMTemplateEditorState editor = null!;
     private readonly StackPanel body = new() { Spacing = 0 };
     private readonly StackPanel header = new() { Spacing = 5, Margin = new Thickness(12, 10, 12, 9) };
+    private readonly ScrollViewer contentScroll = new() { HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
     private StackPanel group = null!;
     private bool building;
     private bool applying, flushingInputs;
@@ -35,7 +36,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     public WMTemplateMobileInspectorSection? SectionFilter
     {
         get => sectionFilter;
-        set { if (sectionFilter == value) return; CloseEditors(); sectionFilter = value; Refresh(); }
+        set { if (sectionFilter == value) return; CloseEditors(); sectionFilter = value; Refresh(); contentScroll.Offset = default; }
     }
     private bool Show(params WMTemplateMobileInspectorSection[] sections) => sectionFilter is null || sections.Contains(sectionFilter.Value);
     public void CloseEditors()
@@ -78,7 +79,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         Background = new SolidColorBrush(Color.Parse("#FBFBFC"));
         var heading = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = Brush("#DCE1E8") };
         SetDock(heading, Dock.Top); Children.Add(heading);
-        Children.Add(new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        contentScroll.Content = body; Children.Add(contentScroll);
     }
 
     public void Display(WMTemplateEditorState state)
@@ -174,7 +175,17 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         group = new StackPanel { Spacing = 9, Margin = new Thickness(12, 13, 12, 14) };
         var heading = MobileStyle && sectionFilter == WMTemplateMobileInspectorSection.TextTypography && title == "文字" ? "字体"
             : MobileStyle && sectionFilter == WMTemplateMobileInspectorSection.TextFormat && title == "文字" ? "排版"
-            : MobileStyle && sectionFilter == WMTemplateMobileInspectorSection.LogoSizing && title == "图片" ? "缩放" : title;
+            : MobileStyle && sectionFilter == WMTemplateMobileInspectorSection.LogoSizing && title == "图片" ? "缩放"
+            : title == "间距（相对画布短边）" ? sectionFilter switch
+            {
+                WMTemplateMobileInspectorSection.MarginTop => "上边距（相对画布短边）",
+                WMTemplateMobileInspectorSection.MarginRight => "右边距（相对画布短边）",
+                WMTemplateMobileInspectorSection.MarginBottom => "下边距（相对画布短边）",
+                WMTemplateMobileInspectorSection.MarginLeft => "左边距（相对画布短边）",
+                WMTemplateMobileInspectorSection.Padding => "内边距（相对画布短边）",
+                WMTemplateMobileInspectorSection.Overflow => "溢出内容",
+                _ => title
+            } : title;
         group.Children.Add(new TextBlock { Text = heading, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brush("#465365") });
         body.Children.Add(new Border { Child = group, IsVisible = SectionVisible(title), BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = Brush("#E1E5EB") });
     }
@@ -318,7 +329,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private bool SectionVisible(string title) => sectionFilter is null || title switch
     {
         "容器" => Show(WMTemplateMobileInspectorSection.Container),
-        "图片效果" => Show(WMTemplateMobileInspectorSection.ContainerImage, WMTemplateMobileInspectorSection.ContainerCorner, WMTemplateMobileInspectorSection.ContainerShadow, WMTemplateMobileInspectorSection.ContainerBlur),
+        "容器效果" => Show(WMTemplateMobileInspectorSection.ContainerImage, WMTemplateMobileInspectorSection.ContainerCorner, WMTemplateMobileInspectorSection.ContainerShadow, WMTemplateMobileInspectorSection.ContainerBlur),
         "图片" => Show(WMTemplateMobileInspectorSection.Logo, WMTemplateMobileInspectorSection.LogoSizing),
         "文字" => Show(WMTemplateMobileInspectorSection.TextTypography),
         "排版" => Show(WMTemplateMobileInspectorSection.TextFormat),
@@ -326,7 +337,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         "分割线" => Show(WMTemplateMobileInspectorSection.Line),
         "尺寸" => Show(WMTemplateMobileInspectorSection.Size),
         "位置" or "图层层级" => Show(WMTemplateMobileInspectorSection.Position),
-        "间距（相对画布短边）" => Show(WMTemplateMobileInspectorSection.Spacing, WMTemplateMobileInspectorSection.Padding, WMTemplateMobileInspectorSection.Overflow),
+        "间距（相对画布短边）" => Show(WMTemplateMobileInspectorSection.Spacing, WMTemplateMobileInspectorSection.MarginTop, WMTemplateMobileInspectorSection.MarginRight, WMTemplateMobileInspectorSection.MarginBottom, WMTemplateMobileInspectorSection.MarginLeft, WMTemplateMobileInspectorSection.Padding, WMTemplateMobileInspectorSection.Overflow),
         "连续布局" => Show(WMTemplateMobileInspectorSection.Flow),
         "变换" => Show(WMTemplateMobileInspectorSection.Transform),
         _ => false

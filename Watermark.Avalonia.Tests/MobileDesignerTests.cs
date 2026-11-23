@@ -23,6 +23,46 @@ public sealed class MobileDesignerTests : IDisposable
 
     [AvaloniaTheory]
     [InlineData(320)] [InlineData(393)]
+    public async Task ChangingInspectorSections_StartsAtTheHeadingWithoutRenderingOrTemplateChanges(int width)
+    {
+        await using var fixture = await CreateAsync(width: width, configure: doc => doc.Children[0] = new WMContainer { ID = "CONTAINER", Style = doc.Children[0].Style });
+        var page = fixture.Page; page.Editor.Select("CONTAINER"); Assert.True(await page.OpenToolAsync("container-image")); fixture.Window.UpdateLayout();
+        var inspector = page.GetVisualDescendants().OfType<TemplateInspector>().Single(); var scroller = inspector.Children.OfType<ScrollViewer>().Single();
+        scroller.Offset = new Vector(0, 80); fixture.Window.UpdateLayout(); Assert.True(scroller.Offset.Y > 0);
+        var original = Global.CanvasSerialize(page.Editor.Draft); var metrics = page.Metrics; var history = page.Editor.HistoryCount;
+        Assert.True(await page.OpenToolAsync("spacing")); fixture.Window.UpdateLayout();
+        Assert.Equal(0, scroller.Offset.Y); Assert.True(Number(page, "上外边距").TranslatePoint(default, scroller)!.Value.Y >= 0);
+        Assert.Equal(original, Global.CanvasSerialize(page.Editor.Draft)); Assert.Equal(history, page.Editor.HistoryCount); Assert.Equal(metrics, page.Metrics);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(320)] [InlineData(393)]
+    public async Task ContainerEffectHints_AndPanelChangesKeepOneNumericTransactionAndExactUndo(int width)
+    {
+        await using var fixture = await CreateAsync(width: width, configure: doc => doc.Children[0] = new WMContainer { ID = "CONTAINER", Name = "信息条", Style = doc.Children[0].Style,
+            ContainerProperties = new() { EnableRadius = false, EnableShadow = false, EnableGaussianBlur = false } });
+        var page = fixture.Page; page.Editor.Select("CONTAINER"); Assert.True(await page.OpenToolAsync("container-image")); fixture.Window.UpdateLayout();
+        Border[] Hints() => page.GetVisualDescendants().OfType<Border>().Where(border => border.IsEffectivelyVisible && border.Classes.Contains("inspector-operation-hint")).ToArray();
+        Assert.Equal(3, Hints().Length); var original = Global.CanvasSerialize(page.Editor.Draft); var history = page.Editor.HistoryCount;
+        var toggle = page.GetVisualDescendants().OfType<ToggleSwitch>().Single(field => field.IsEffectivelyVisible && AutomationProperties.GetName(field) == "圆角");
+        toggle.IsChecked = true; global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); await page.WaitForRenderAsync(); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); fixture.Window.UpdateLayout(); Assert.Equal(2, Hints().Length);
+        var field = Number(page, "圆角半径"); var beforeRadius = Assert.IsType<WMContainer>(page.Editor.Draft.Children[0]).ContainerProperties.CornerRadius;
+        var metrics = page.Metrics!; var feedback = fixture.Haptic.Calls; field.OpenPicker(); Assert.True(field.IsPickerOpen);
+        field.Trigger.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up }); Assert.True(page.Editor.IsTransactionActive);
+        field.Trigger.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Up }); Assert.False(page.Editor.IsTransactionActive);
+        Assert.True(await page.OpenToolAsync("spacing")); await page.WaitForRenderAsync(); fixture.Window.UpdateLayout();
+        Assert.False(field.IsPickerOpen); Assert.False(page.Editor.IsTransactionActive); Assert.Equal(history + 2, page.Editor.HistoryCount);
+        Assert.Equal(beforeRadius + 1, Assert.IsType<WMContainer>(page.Editor.Draft.Children[0]).ContainerProperties.CornerRadius);
+        Assert.Equal(new[] { "上外边距", "右外边距", "下外边距", "左外边距", "统一内边距" }, page.GetVisualDescendants().OfType<MobileNumericField>().Where(input => input.IsEffectivelyVisible).Select(input => input.Label));
+        Assert.Equal(feedback + 2, fixture.Haptic.Calls); Assert.Equal(metrics.DecodeCount, page.Metrics!.DecodeCount); Assert.Equal(metrics.EncodeCount, page.Metrics.EncodeCount);
+        var committed = Global.CanvasSerialize(page.Editor.Draft); var feedbackAfter = fixture.Haptic.Calls;
+        field.Trigger.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up }); field.Trigger.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Up });
+        Assert.Equal(committed, Global.CanvasSerialize(page.Editor.Draft)); Assert.Equal(feedbackAfter, fixture.Haptic.Calls);
+        page.Undo(); page.Undo(); await page.WaitForRenderAsync(); Assert.Equal(original, Global.CanvasSerialize(page.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(320)] [InlineData(393)]
     public async Task SizeUnits_AreInlineWithoutRepeatedLabelsAndKeepTheNumericPickerAboveThePanel(int width)
     {
         await using var fixture = await CreateAsync(width: width); var page = fixture.Page; page.Editor.Select("LOGO"); Assert.True(await page.OpenToolAsync("size")); fixture.Window.UpdateLayout();

@@ -26,13 +26,13 @@ public sealed class TemplateInspectorTests
         using var inspector = new TemplateInspector(); var window = Show(inspector, editor);
         try
         {
-            Assert.Equal(150m, Number(inspector, "圆角大小").Number.Value);
-            SetNumber(inspector, "圆角大小", 200);
+            Assert.Equal(150m, Number(inspector, "圆角半径").Number.Value);
+            SetNumber(inspector, "圆角半径", 200);
             Assert.Equal(200, editor.Draft.FrameProperties.CornerRadius);
             Assert.Equal(200, Global.ReadConfig(Global.CanvasSerialize(editor.Draft)).FrameProperties.CornerRadius);
             Assert.True(editor.Undo()); Pump();
             Assert.Equal(150, editor.Draft.FrameProperties.CornerRadius);
-            Assert.Equal(150m, Number(inspector, "圆角大小").Number.Value);
+            Assert.Equal(150m, Number(inspector, "圆角半径").Number.Value);
         }
         finally { window.Close(); }
     }

@@ -19,26 +19,47 @@ public sealed partial class TemplateInspector
         });
         if (!MobileStyle || sectionFilter is null) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
         BuildAssetSlot(container);
-        Section("图片效果");
-        var cards = Switches("容器图片操作");
-        Toggle("显示图片", container.ContainerProperties.Show, value => container.ContainerProperties.Show = value, cards: cards);
-        Toggle("裁切图片", container.EnableCrop, value => container.EnableCrop = value, cards: cards);
-        BuildImageEffects(container.ContainerProperties, cards: cards);
+        Section("容器效果");
+        InspectorSwitchGrid? cards = null;
+        if (Show(WMTemplateMobileInspectorSection.ContainerImage))
+        {
+            cards = Switches("容器图片操作");
+            Toggle("显示图片", container.ContainerProperties.Show, value => container.ContainerProperties.Show = value, cards: cards);
+            Toggle("裁切图片", container.EnableCrop, value => container.EnableCrop = value, cards: cards);
+        }
+        BuildImageEffects(container.ContainerProperties, cards: cards, containerSections: true);
     }
 
-    private void BuildImageEffects(WMImage image, WMTemplateChangeKind kind = LayoutPaint, InspectorSwitchGrid? cards = null, string blurLabel = "背景模糊")
+    private void BuildImageEffects(WMImage image, WMTemplateChangeKind kind = LayoutPaint, InspectorSwitchGrid? cards = null, string blurLabel = "背景模糊", bool containerSections = false)
     {
-        Toggle("圆角", image.EnableRadius, value => image.EnableRadius = value, kind, cards: cards);
-        Toggle("阴影", image.EnableShadow, value => image.EnableShadow = value, kind, cards: cards);
-        Toggle(blurLabel, image.EnableGaussianBlur, value => image.EnableGaussianBlur = value, kind | WMTemplateChangeKind.Backdrop, cards: cards);
-        if (image.EnableRadius) Number("圆角半径", image.CornerRadius, 0, 200, 1, value => image.CornerRadius = (int)value, kind, unit: "像素");
-        if (image.EnableShadow)
+        if (!containerSections || Show(WMTemplateMobileInspectorSection.ContainerImage))
         {
-            Number("阴影范围", image.ShadowRange, 0, 100, 1, value => image.ShadowRange = (int)value, kind, unit: "像素");
-            ColorField("阴影颜色", image.ShadowColor, value => image.ShadowColor = value);
+            Toggle("圆角", image.EnableRadius, value => image.EnableRadius = value, kind, cards: cards);
+            Toggle("阴影", image.EnableShadow, value => image.EnableShadow = value, kind, cards: cards);
+            Toggle(blurLabel, image.EnableGaussianBlur, value => image.EnableGaussianBlur = value, kind | WMTemplateChangeKind.Backdrop, cards: cards);
         }
-        if (image.EnableGaussianBlur) Number("模糊强度", image.GaussianDeep, 0, 60, 1, value => image.GaussianDeep = (int)value, kind | WMTemplateChangeKind.Backdrop, unit: "像素");
+        if (!containerSections || Show(WMTemplateMobileInspectorSection.ContainerImage, WMTemplateMobileInspectorSection.ContainerCorner))
+        {
+            if (image.EnableRadius) Number("圆角半径", image.CornerRadius, 0, 200, 1, value => image.CornerRadius = (int)value, kind, unit: "像素");
+            else OperationHint("在“图片”中开启圆角后可调整半径。");
+        }
+        if (!containerSections || Show(WMTemplateMobileInspectorSection.ContainerImage, WMTemplateMobileInspectorSection.ContainerShadow))
+        {
+            if (image.EnableShadow)
+            {
+                Number("阴影范围", image.ShadowRange, 0, 100, 1, value => image.ShadowRange = (int)value, kind, unit: "像素");
+                ColorField("阴影颜色", image.ShadowColor, value => image.ShadowColor = value);
+            }
+            else OperationHint("在“图片”中开启阴影后可调整样式。");
+        }
+        if (!containerSections || Show(WMTemplateMobileInspectorSection.ContainerImage, WMTemplateMobileInspectorSection.ContainerBlur))
+        {
+            if (image.EnableGaussianBlur) Number("模糊强度", image.GaussianDeep, 0, 60, 1, value => image.GaussianDeep = (int)value, kind | WMTemplateChangeKind.Backdrop, unit: "像素");
+            else OperationHint($"在“图片”中开启{blurLabel}后可调整强度。");
+        }
     }
+
+    private void OperationHint(string message) => group.Children.Add(new InspectorOperationHint(message));
 
     private void BuildLogo(WMLogo logo)
     {

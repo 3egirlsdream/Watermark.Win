@@ -74,14 +74,17 @@ public sealed partial class TemplateInspector
             frame.AspectRatio = ratio;
             WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
         }, WMTemplateChangeKind.Canvas);
-        Number("内边距", frame.BorderPadding, 0, 50, 1, value => frame.BorderPadding = (int)value, WMTemplateChangeKind.Canvas, unit: "%");
-        if (frame.EnableRadius) Number("圆角大小", frame.CornerRadius, 0, 200, 1, value => frame.CornerRadius = (int)value, WMTemplateChangeKind.Canvas, unit: "像素");
+        Number("外框留白", frame.BorderPadding, 0, 50, 1, value => frame.BorderPadding = (int)value, WMTemplateChangeKind.Canvas, unit: "%");
+        if (frame.EnableRadius) Number("圆角半径", frame.CornerRadius, 0, 200, 1, value => frame.CornerRadius = (int)value, WMTemplateChangeKind.Canvas, unit: "像素");
+        else OperationHint("在“外框”中开启圆角后可调整半径。");
         if (frame.EnableShadow)
         {
             Number("阴影范围", frame.ShadowRange, 0, 100, 1, value => frame.ShadowRange = (int)value, WMTemplateChangeKind.Canvas, unit: "像素");
             ColorField("阴影颜色", frame.ShadowColor, value => frame.ShadowColor = value);
         }
+        else OperationHint("在“外框”中开启阴影后可调整样式。");
         if (frame.EnableGaussianBlur) Number("模糊强度", frame.GaussianDeep, 0, 60, 1, value => frame.GaussianDeep = (int)value, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Backdrop, unit: "像素");
+        else OperationHint("在“外框”中开启背景模糊后可调整强度。");
     }
 
     private void BuildStyle(IWMControl node)
@@ -108,10 +111,13 @@ public sealed partial class TemplateInspector
         }
         else Options("伸缩方式", style.Flex, new[] { (WMFlex.None, "固定尺寸"), (WMFlex.Initial, "允许收缩"), (WMFlex.Fill, "填充剩余") }, value => style.Flex = value);
         Section("间距（相对画布短边）");
-        Thickness("外边距", style.Margin);
-        if (node is WMContainer)
+        if (Show(WMTemplateMobileInspectorSection.MarginTop, WMTemplateMobileInspectorSection.Spacing)) Number("上外边距", style.Margin.Top, -25, 25, .1, value => style.Margin.Top = value, unit: "%");
+        if (Show(WMTemplateMobileInspectorSection.MarginRight, WMTemplateMobileInspectorSection.Spacing)) Number("右外边距", style.Margin.Right, -25, 25, .1, value => style.Margin.Right = value, unit: "%");
+        if (Show(WMTemplateMobileInspectorSection.MarginBottom, WMTemplateMobileInspectorSection.Spacing)) Number("下外边距", style.Margin.Bottom, -25, 25, .1, value => style.Margin.Bottom = value, unit: "%");
+        if (Show(WMTemplateMobileInspectorSection.MarginLeft, WMTemplateMobileInspectorSection.Spacing)) Number("左外边距", style.Margin.Left, -25, 25, .1, value => style.Margin.Left = value, unit: "%");
+        if (node is WMContainer && Show(WMTemplateMobileInspectorSection.Padding, WMTemplateMobileInspectorSection.Spacing))
             Number("统一内边距", style.Padding.Top, 0, 25, .1, value => style.Padding = new WMThickness(value), unit: "%");
-        Options("溢出内容", style.Overflow, new[] { (WMOverflow.Hidden, "裁切"), (WMOverflow.Visible, "显示") }, value => style.Overflow = value);
+        if (Show(WMTemplateMobileInspectorSection.Overflow, WMTemplateMobileInspectorSection.Spacing)) Options("溢出内容", style.Overflow, new[] { (WMOverflow.Hidden, "裁切"), (WMOverflow.Visible, "显示") }, value => style.Overflow = value);
         if (node is WMContainer)
         {
             Section("连续布局");
