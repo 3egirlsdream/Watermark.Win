@@ -177,6 +177,57 @@ public sealed class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_ColorSidebarResetsAppliesPresetsAndSharesTheReferenceBitmap()
+    {
+        await using var fixture = await Fixture.Open(new SidebarPresets()); var window = fixture.Window; var host = fixture.Host;
+        Assert.True(host.ColorEngine.Capability.IsAvailable, host.ColorEngine.Capability.Error);
+        Button(window, "工作模式 调色").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        var pane = Field<DesktopModeSidebar>(window, "modeSidebar"); await Until(() => host.Controller.State.Mode == WMWorkspaceMode.ColorGrade && pane.IsEffectivelyVisible);
+        var history = host.Controller.State.History.Count; var initial = host.Controller.State.PreviewUrl;
+        await host.Controller.UpdateColorDraftAsync(new WMColorRecipe { Name = "侧栏风格", Grade = new WMColorGradeSettings { Exposure = .6f } });
+        await Until(() => host.Controller.State.PreviewUrl != initial && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        await host.Controller.SaveColorPresetAsync("侧栏风格");
+        await Until(() => pane.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用调色风格 侧栏风格"));
+        var changed = host.Controller.State.PreviewUrl; window.UpdateLayout();
+        void Click(Button button) { var point = Center(button, window); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); }
+        Click(Button(pane, "新建空白调色")); await Until(() => host.Controller.State.ColorGradeTool.Draft.Name == "桌面调整" && host.Controller.State.PreviewUrl != changed && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        Assert.Equal(0, host.Controller.State.ColorGradeTool.Draft.Grade.Exposure); Assert.Equal(history, host.Controller.State.History.Count);
+        window.UpdateLayout(); Click(Button(pane, "应用调色风格 侧栏风格"));
+        await Until(() => host.Controller.State.History.Count == history + 1 && !host.Controller.State.HasTransientEdits && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        Assert.Equal(.6f, host.Controller.State.ColorGradeTool.Draft.Grade.Exposure);
+        var path = Path.Combine(fixture.Root, "source-1.png"); await using var source = new WMPhotoImportSource("reference.png", _ => Task.FromResult<Stream>(File.OpenRead(path)));
+        await host.Controller.ImportColorReferenceAsync(source);
+        await Until(() => Field<Bitmap?>(window, "referenceBitmap") is { } current && pane.GetVisualDescendants().OfType<Image>().Any(image => ReferenceEquals(image.Source, current)));
+        var reference = Field<Bitmap>(window, "referenceBitmap");
+        Assert.Equal(2, window.GetVisualDescendants().OfType<Image>().Count(image => ReferenceEquals(image.Source, reference)));
+        var before = host.Metrics.Snapshot(); var decodes = Field<NativePreviewBitmapCache>(window, "previewPixels").DecodeCount;
+        for(var i=0;i<10;i++) host.Controller.SetApplyScope(i % 2 == 0 ? WMApplyScope.Selected : WMApplyScope.Current);
+        await Task.Delay(150); window.UpdateLayout();
+        Assert.Same(reference, Field<Bitmap>(window, "referenceBitmap")); Assert.Equal(decodes, Field<NativePreviewBitmapCache>(window, "previewPixels").DecodeCount);
+        Assert.Equal(before.Calls.OrderBy(pair => pair.Key), host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_MultiSidebarDeselectsDarkAndShowsNewMediaWithoutRedecodingThumbnails()
+    {
+        await using var fixture = await Fixture.Open(); var window = fixture.Window; var host = fixture.Host; var ids = host.Controller.State.Media.Select(item => item.Id).ToArray();
+        await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame); var pane = Field<DesktopModeSidebar>(window, "modeSidebar");
+        await Until(() => pane.IsEffectivelyVisible && pane.GetVisualDescendants().OfType<Button>().Count(button => AutomationProperties.GetAutomationId(button) == "sidebar-frame") == 2);
+        var roles = new Dictionary<string, WMFrameRole?> { [ids[0]] = WMFrameRole.Light, [ids[1]] = WMFrameRole.Dark };
+        await host.Controller.UpdateMultiFrameDraftAsync(host.Controller.State.MultiFrameTool.Draft with { Roles = roles });
+        await Until(() => pane.GetVisualDescendants().OfType<Border>().Count(control => AutomationProperties.GetAutomationId(control) == "sidebar-frame-order" && control.IsVisible) == 2); window.UpdateLayout();
+        var before = host.Metrics.Snapshot(); var history = host.Controller.State.History.Count; var cached = Field<Dictionary<string, (string Url, Bitmap Bitmap)>>(window, "thumbnails").ToDictionary(pair => pair.Key, pair => pair.Value.Bitmap);
+        var button = Button(pane, "合成帧 source-1.png"); var point = Center(button, window); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+        await Until(() => host.Controller.State.MultiFrameTool.Draft.Roles.GetValueOrDefault(ids[1]) is null);
+        Assert.Equal(WMFrameRole.Light, host.Controller.State.MultiFrameTool.Draft.Roles[ids[0]]); Assert.Equal(history, host.Controller.State.History.Count);
+        await host.Controller.CommitMultiFrameDraftAsync();
+        Assert.Equal(before.Calls.OrderBy(pair => pair.Key), host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+        foreach(var pair in cached) { Assert.Same(pair.Value, Field<Dictionary<string, (string Url, Bitmap Bitmap)>>(window, "thumbnails")[pair.Key].Bitmap); Assert.Contains(pane.GetVisualDescendants().OfType<Image>(), image => ReferenceEquals(image.Source, pair.Value)); }
+        var path = Path.Combine(fixture.Root, "source-0.png"); await using var source = new WMPhotoImportSource("added-frame.png", _ => Task.FromResult<Stream>(File.OpenRead(path))); await host.Controller.ImportMediaAsync([source]);
+        await Until(() => pane.GetVisualDescendants().OfType<Button>().Count(control => AutomationProperties.GetAutomationId(control) == "sidebar-frame") == 3);
+    }
+
+    [AvaloniaFact]
     public void ExifViewer_CopiesItsSnapshotPreservesValuesAndOffersAUsefulEmptyState()
     {
         var values = new Dictionary<string, string> { ["Z"] = "line 1\nline 2", ["A"] = "相机 · 50mm" };
@@ -199,15 +250,23 @@ public sealed class DesktopPreviewWorkspaceTests
     {
         public string Root = Path.Combine(Path.GetTempPath(), "watermark-desktop-preview", Guid.NewGuid().ToString("N"));
         public PhotoWorkspaceWindow Window = null!; public WMNativeWorkspaceHost Host = null!;
-        public static async Task<Fixture> Open()
+        public static async Task<Fixture> Open(IWMColorPresetLibrary? presets = null)
         {
-            var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(workingRoot: fixture.Root, accounts: new Accounts()); fixture.Window.Show();
+            var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(workingRoot: fixture.Root, accounts: new Accounts(), colorPresetLibrary: presets); fixture.Window.Show();
             await Until(() => Field<bool>(fixture.Window, "initialized")); fixture.Host = Field<WMNativeWorkspaceHost>(fixture.Window, "host");
             var sources = new List<IWMPhotoImportSource>();
             for (var i = 0; i < 2; i++) { var path = Path.Combine(fixture.Root, $"source-{i}.png"); using var bitmap = new SKBitmap(240, 160); bitmap.Erase(i == 0 ? SKColors.Coral : SKColors.RoyalBlue); using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, bytes.ToArray()); sources.Add(new WMPhotoImportSource(Path.GetFileName(path), _ => Task.FromResult<Stream>(File.OpenRead(path)))); }
             await fixture.Host.Controller.ImportMediaAsync(sources); await Until(() => fixture.Host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady); fixture.Window.UpdateLayout(); await Task.Delay(20); return fixture;
         }
         public async ValueTask DisposeAsync() { foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(); Window.Close(); await Until(() => !Window.IsVisible); if (Directory.Exists(Root)) Directory.Delete(Root, true); }
+    }
+    private sealed class SidebarPresets : IWMColorPresetLibrary
+    {
+        private readonly List<WMColorRecipe> items = [];
+        public IReadOnlyList<WMColorRecipe> Load() => items.Select(item => WMColorRecipeSnapshot.Copy(item)!).ToArray();
+        public Task SaveAsync(WMColorRecipe recipe, string? referenceImagePath, CancellationToken token = default) { items.RemoveAll(item => item.Id == recipe.Id); items.Add(WMColorRecipeSnapshot.Copy(recipe)!); return Task.CompletedTask; }
+        public bool Delete(string id) => items.RemoveAll(item => item.Id == id) > 0;
+        public string? GetReferenceThumbnailPath(WMColorRecipe recipe) => null;
     }
     private sealed class Accounts : IWMAccountService
     {

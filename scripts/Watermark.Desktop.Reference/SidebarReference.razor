@@ -1,0 +1,21 @@
+@namespace OriginalReference
+@using Masa.Blazor
+@using Microsoft.AspNetCore.Components
+@using Watermark.Razor.Components.Desktop
+@using Watermark.Razor.Workspace
+@using Watermark.Shared.Models
+<MApp><div style="@($"width:{Width}px;height:{Height}px")"><WMDesktopModeSidebar Mode="Mode" Presets="Presets" SelectedPresetId="@(Selected ? "preset-1" : null)" ReferenceUrl="@(Reference ? "/preview-image.svg" : null)" ReferenceName="reference-camera-file.jpg" Media="Media" SelectedFrameIds="SelectedFrames" MediaPreviewUrl="Preview" /></div></MApp>
+@code {
+    [Parameter] public int Width { get; set; } = 300;
+    [Parameter] public int Height { get; set; } = 600;
+    [Parameter] public WMWorkspaceMode Mode { get; set; } = WMWorkspaceMode.ColorGrade;
+    [Parameter] public bool Reference { get; set; }
+    [Parameter] public bool Selected { get; set; }
+    [Parameter] public bool Missing { get; set; }
+    [Parameter] public bool Empty { get; set; }
+    [Parameter] public bool Many { get; set; }
+    private IReadOnlyList<WMColorRecipe> Presets => Empty ? [] : Enumerable.Range(0, Many ? 14 : 3).Select(i => new WMColorRecipe { Id = $"preset-{i}", Name = i == 2 ? "很长的调色风格名称用于检查省略和对齐" : $"风格 {i + 1}", ReferenceMapping = new WMColorReferenceMappingSettings { Enabled = i == 1, Strength = 65 } }).ToArray();
+    private IReadOnlyList<WMWorkspaceMedia> Media => Enumerable.Range(0, 4).Select(i => new WMWorkspaceMedia { Id = $"media-{i}", DisplayName = i == 3 ? "长文件名-camera-photo-image-1234.jpg" : $"camera-{i}.jpg", OriginalReference = "never-read.jpg", Artifact = new WMImageArtifact { Id = $"media-{i}", FilePath = "never-read.jpg" } }).ToArray();
+    private IReadOnlyList<string> SelectedFrames => ["media-0", "media-1"];
+    private string? Preview(string id) => Missing ? null : "/preview-image.svg";
+}

@@ -38,9 +38,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly DesktopAccountMenu accountButton;
     private readonly HashSet<Window> accountDialogs = [];
     private bool marketInitialized;
-    private readonly StackPanel modeSidebar = new() { Spacing = 10, Margin = new Thickness(12, 16) };
-    private readonly ScrollViewer modeSidebarScroll;
-    private string? modeSidebarSignature;
+    private readonly DesktopModeSidebar modeSidebar = new();
     private readonly DesktopFeatureRail featureRail = new();
     private IReadOnlyDictionary<WMWorkspaceMode, Button> modeButtons => featureRail.ModeButtons;
     private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
@@ -124,7 +122,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         IWMAccountService? accounts = null, IWMTemplateMarketplaceService? marketplace = null,
         NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null,
         IWMAdminDashboardService? adminDashboard = null, Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader = null,
-        IWMExportSink? exportSink = null)
+        IWMExportSink? exportSink = null, IWMColorPresetLibrary? colorPresetLibrary = null)
     {
         this.commonImageLoader = commonImageLoader;
         this.getTemplate = getTemplate;
@@ -133,6 +131,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         host = new WMNativeWorkspaceHost(workingRoot ?? Path.Combine(NativeApplicationPaths.DataRoot, "workspaces"),
             exportSink: exportSink,
+            colorPresetLibrary: colorPresetLibrary,
             traceStore: workingRoot is null ? new WMWorkspaceTraceStore(Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "diagnostics")) : null);
         gpuPreview = new NativeColorPreview(host.ColorEngine) { Margin = new Thickness(32), IsVisible = false };
         gpuPreview.CapabilityChanged += async capability =>
@@ -211,7 +210,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
         featureRail.ModeRequested += async mode => await RunAsync(() => ChangeModeAsync(mode));
         workspacePage.Children.Add(featureRail);
         var sidebar = new Grid { Background = Brush("#F7F8FA") }; sidebar.Children.Add(templateSidebar);
-        modeSidebarScroll = new ScrollViewer { Content = modeSidebar, IsVisible = false }; sidebar.Children.Add(modeSidebarScroll);
+        modeSidebar.IsVisible = false; sidebar.Children.Add(modeSidebar);
+        modeSidebar.ChooseReferenceRequested += async () => await RunAsync(async () => { if (CanUseModeSidebar(WMWorkspaceMode.ColorGrade)) await ChooseColorReferenceAsync(); });
+        modeSidebar.ResetColorRequested += async () => await RunAsync(() => CanUseModeSidebar(WMWorkspaceMode.ColorGrade) ? host.Controller.UpdateColorDraftAsync(new WMColorRecipe { Name = "桌面调整" }) : Task.CompletedTask);
+        modeSidebar.PresetRequested += async id => await RunAsync(() => CanUseModeSidebar(WMWorkspaceMode.ColorGrade) ? host.Controller.ApplyColorPresetAsync(id) : Task.CompletedTask);
+        modeSidebar.FrameToggled += async id => await RunAsync(() => ToggleSidebarFrameAsync(id));
         workspacePage.Children.Add(At(sidebar, 1));
         mediaScroll = mediaPane.Scroller;
         mediaPane.Selected += async id => await RunAsync(() => host.Controller.SelectMediaAsync(id));
@@ -704,26 +707,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         featureRail.Present(mode, host.ColorEngine.Capability.IsAvailable, !appliedSession.IsCommitting && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy);
         modeTitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "调色工作台", WMWorkspaceMode.MultiFrame => "多帧合成", WMWorkspaceMode.Crop => "裁切与几何", WMWorkspaceMode.Collage => "拼接图片", _ => "模板预设" };
         modeSubtitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "参考风格与精细调色", WMWorkspaceMode.MultiFrame => "星轨 · 降噪 · 静态星空", WMWorkspaceMode.Crop => "裁切 · 旋转 · 拉直", WMWorkspaceMode.Collage => "照片排序与横纵拼接", _ => "统一海报模板" };
-        templateSidebar.IsVisible = mode == WMWorkspaceMode.Template; modeSidebarScroll.IsVisible = !templateSidebar.IsVisible;
-        var signature = mode + ":" + state.CurrentMediaId + ":" + string.Join('|', state.ColorGradeTool.Presets.Select(item => item.Id + item.Name)) + ":" + string.Join('|', state.MultiFrameTool.Draft.Roles.Select(pair => pair.Key + pair.Value));
-        if (signature == modeSidebarSignature) return;
-        modeSidebarSignature = signature; modeSidebar.Children.Clear();
-        modeSidebar.Children.Add(new TextBlock { Text = mode == WMWorkspaceMode.Crop ? "Crop & Geometry" : mode == WMWorkspaceMode.ColorGrade ? "Color Studio" : mode == WMWorkspaceMode.Collage ? "Photo Collage" : "Multi-frame Stack", Foreground = Brushes.SlateGray, FontSize = 11 });
-        modeSidebar.Children.Add(new TextBlock { Text = modeTitle.Text, FontSize = 16, FontWeight = FontWeight.SemiBold });
-        if (mode == WMWorkspaceMode.Crop)
-            modeSidebar.Children.Add(new TextBlock { Text = "在中央画布拖动图片或裁切框。\n\n滚轮  缩放\n方向键  微调\nShift  加速\nEnter  应用\nEsc  取消", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.SlateGray });
-        else if (mode == WMWorkspaceMode.ColorGrade)
-        {
-            modeSidebar.Children.Add(Command("image-square", "选择调色参考图", ChooseColorReferenceAsync));
-            foreach (var preset in state.ColorGradeTool.Presets) modeSidebar.Children.Add(Command("palette", preset.Name, () => host.Controller.ApplyColorPresetAsync(preset.Id)));
-        }
-        else if (mode == WMWorkspaceMode.MultiFrame)
-            foreach (var media in state.Media)
-                modeSidebar.Children.Add(Command("image", media.DisplayName + (state.MultiFrameTool.Draft.Roles.GetValueOrDefault(media.Id) switch { WMFrameRole.Light => " · Light", WMFrameRole.Dark => " · Dark", _ => " · 排除" }), () =>
-                {
-                    var draft = host.Controller.State.MultiFrameTool.Draft;
-                    return host.Controller.UpdateMultiFrameDraftAsync(draft with { Roles = new Dictionary<string, WMFrameRole?>(draft.Roles) { [media.Id] = draft.Roles.GetValueOrDefault(media.Id) == WMFrameRole.Light ? null : WMFrameRole.Light } });
-                }));
+        templateSidebar.IsVisible = mode == WMWorkspaceMode.Template; modeSidebar.IsVisible = !templateSidebar.IsVisible;
     }
 
     private void OnStateChanged(WMWorkspaceState state)
@@ -781,6 +765,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             referenceBitmap?.Dispose(); referenceBitmap = bitmap; referenceUrl = state.ColorGradeTool.Reference.PreviewUrl;
         }
         colorControls.Present(state, host.ColorEngine.Capability.IsAvailable, referenceBitmap);
+        modeSidebar.Present(state, referenceBitmap, MediaThumbnail, initialized && !closing && !closed && !recovering && state.Recovery is null && !appliedSession.IsCommitting && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy && (state.Mode != WMWorkspaceMode.ColorGrade || host.ColorEngine.Capability.IsAvailable));
         multiFrameControls.Present(state);
         preview.IsVisible = !cropping; cropCanvas.IsVisible = cropping; mediaScroll.IsEnabled = !cropping;
         foreach (var control in blockedWhileCropping) control.IsEnabled = !cropping;
@@ -865,7 +850,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         var needsRecovery = state.Recovery is not null;
         recoveryControls.Present(state.Recovery, recovering);
-        workspaceInspector.IsEnabled = templateSidebar.IsEnabled = modeSidebarScroll.IsEnabled = !needsRecovery && !recovering;
+        workspaceInspector.IsEnabled = templateSidebar.IsEnabled = modeSidebar.IsEnabled = !needsRecovery && !recovering;
         foreach (var control in blockedForRecovery) control.IsEnabled &= !needsRecovery && !recovering;
         if (!needsRecovery && !recovering) return;
         preview.IsVisible = cropCanvas.IsVisible = appliedCanvas.IsVisible = emptyPreview.IsVisible = false;

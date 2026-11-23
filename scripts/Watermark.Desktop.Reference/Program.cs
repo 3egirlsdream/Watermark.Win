@@ -25,6 +25,8 @@ Directory.CreateDirectory(reports);
 app.MapGet("/measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/measure.js"), "text/javascript"));
 app.MapGet("/preview-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/preview-measure.js"), "text/javascript"));
 app.MapGet("/chrome-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/chrome-measure.js"), "text/javascript"));
+app.MapGet("/sidebar-measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/sidebar-measure.js"), "text/javascript"));
+app.MapGet("/sidebar-compare", () => Results.Content(SidebarBatch(), "text/html"));
 app.MapGet("/chrome-compare", () => Results.Content(ChromeBatch(), "text/html"));
 app.MapGet("/preview-image.svg", () => Results.Content("<svg xmlns='http://www.w3.org/2000/svg' width='240' height='160'><rect width='240' height='160' fill='coral'/></svg>", "image/svg+xml"));
 app.MapGet("/preview-compare", () => Results.Content(PreviewBatch(), "text/html"));
@@ -64,6 +66,16 @@ app.MapGet("/", async (HttpContext context) =>
             Destination = context.Request.Query.ContainsKey("directory") ? WMExportDestinationKind.SystemPicker : WMExportDestinationKind.PlatformDefault,
             DestinationDirectory = context.Request.Query.ContainsKey("directory") ? "C:/Synthetic/Export" : null };
         var results = context.Request.Query.ContainsKey("results") ? new[] { new WMExportItemResult("one", WMExportItemStatus.Succeeded, null, "one.jpg", "saved", null), new WMExportItemResult("two", WMExportItemStatus.Failed, null, "two.jpg", null, "磁盘已满") } : [];
+        if (context.Request.Query.ContainsKey("sidebar"))
+        {
+            var sidebar = await renderer.RenderComponentAsync<SidebarReference>(ParameterView.FromDictionary(new Dictionary<string, object> {
+                [nameof(SidebarReference.Width)] = int.TryParse(context.Request.Query["w"], out var sidebarWidth) ? Math.Clamp(sidebarWidth,200,1000) : 300,
+                [nameof(SidebarReference.Height)] = int.TryParse(context.Request.Query["h"], out var sidebarHeight) ? Math.Clamp(sidebarHeight,100,1500) : 600,
+                [nameof(SidebarReference.Mode)] = Enum.TryParse<WMWorkspaceMode>(context.Request.Query["mode"], out var sidebarMode) ? sidebarMode : WMWorkspaceMode.ColorGrade,
+                [nameof(SidebarReference.Reference)] = context.Request.Query.ContainsKey("reference"), [nameof(SidebarReference.Selected)] = context.Request.Query.ContainsKey("selected"),
+                [nameof(SidebarReference.Empty)] = context.Request.Query.ContainsKey("empty"), [nameof(SidebarReference.Missing)] = context.Request.Query.ContainsKey("missing"), [nameof(SidebarReference.Many)] = context.Request.Query.ContainsKey("many") }));
+            return sidebar.ToHtmlString();
+        }
         if (context.Request.Query.ContainsKey("chrome"))
         {
             var chrome = await renderer.RenderComponentAsync<ChromeReference>(ParameterView.FromDictionary(new Dictionary<string, object> {
@@ -95,7 +107,7 @@ app.MapGet("/", async (HttpContext context) =>
         "<link rel='stylesheet' href='/_content/Watermark.Razor/css/wm-toast.css'><link rel='stylesheet' href='/host/css/windows.css'>" +
         "<style>.m-application,.m-application--wrap{height:100%;min-height:0!important}.reference-rail{background:#fff}.reference-library{background:#f7f8fa}.reference-preview{background:#edf0f4}" +
         (inspectorOnly ? ".main-workspace{display:block!important}.reference-rail,.reference-library,.reference-preview{display:none}" : "") +
-        "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("chrome") ? "/chrome-measure.js" : context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
+        "</style></head><body>" + markup + "<script src='" + (context.Request.Query.ContainsKey("sidebar") ? "/sidebar-measure.js" : context.Request.Query.ContainsKey("chrome") ? "/chrome-measure.js" : context.Request.Query.ContainsKey("preview") ? "/preview-measure.js" : "/measure.js") + "'></script></body></html>", "text/html");
 });
 await app.RunAsync("http://127.0.0.1:5127");
 static string FindRepository()
@@ -114,6 +126,11 @@ static string ChromeBatch()
 {
     var cases = new object[][] { ["rail-900",900,430,"&rail&viewport=900"], ["rail-1120",1120,430,"&rail&viewport=1120"], ["rail-1121",1121,430,"&rail&viewport=1121"], ["rail-1360",1360,430,"&rail&viewport=1360"], ["media-empty-274-126",1360,430,"&w=274&h=126&empty"], ["media-empty-660-126",1360,430,"&w=660&h=126&empty"], ["media-image-274-126",1360,430,"&w=274&h=126"], ["media-image-421-220",1360,430,"&w=421&h=220"], ["media-image-660-126",1360,430,"&w=660&h=126"], ["media-stars-274-220",1360,430,"&w=274&h=220&stars"], ["media-missing-421-96",1360,430,"&w=421&h=96&missing"] };
     return "<!doctype html><html><head><meta charset='utf-8'><title>轻影原版模式及素材栏测量</title></head><body><h2 id='status'>正在测量原版模式及素材栏</h2><script>const cases=" + System.Text.Json.JsonSerializer.Serialize(cases) + ";let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版模式及素材栏测量';return;}const [id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=w;frame.height=h;frame.style.border=0;frame.src='/?chrome&id=chrome-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
+}
+static string SidebarBatch()
+{
+    var cases = new object[][] { ["crop-260-600",260,600,"Crop",""], ["crop-300-600",300,600,"Crop",""], ["crop-300-300",300,300,"Crop",""], ["color-empty-260-600",260,600,"ColorGrade","&empty"], ["color-empty-300-600",300,600,"ColorGrade","&empty"], ["color-presets-260-600",260,600,"ColorGrade",""], ["color-selected-300-600",300,600,"ColorGrade","&selected"], ["color-reference-260-600",260,600,"ColorGrade","&reference&selected"], ["color-reference-300-400",300,400,"ColorGrade","&reference&selected&many"], ["multi-260-600",260,600,"MultiFrame",""], ["multi-300-260",300,260,"MultiFrame",""], ["multi-missing-300-600",300,600,"MultiFrame","&missing"] };
+    return "<!doctype html><html><head><meta charset='utf-8'><title>轻影原版工作台侧栏测量</title></head><body><h2 id='status'>正在测量原版工作台侧栏</h2><script>const cases=" + System.Text.Json.JsonSerializer.Serialize(cases) + ";let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版工作台侧栏测量';return;}const [id,w,h,mode,state]=cases[i++];frame=document.createElement('iframe');frame.width=1360;frame.height=900;frame.style.border=0;frame.src='/?sidebar&w='+w+'&h='+h+'&mode='+mode+'&id=sidebar-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
 }
 public class UnusedReferenceColorEngine : DispatchProxy
 {

@@ -1,5 +1,7 @@
 # 原版桌面视觉参照
 
+工作台侧栏使用 `http://127.0.0.1:5127/sidebar-compare` 测量原 `WMDesktopModeSidebar` 的 12 个裁切、调色和多帧状态，包括 260/300px、参考图、选中风格、长名称、滚动及缺图。完成后运行 `python scripts/capture-desktop-sidebar-baseline.py`，仅从原版 DOM 报告生成测试基准。单独查看如 `/?sidebar&w=300&h=400&mode=ColorGrade&reference&selected&many`，模式可改为 `Crop` 或 `MultiFrame`，`&empty`、`&missing` 分别切换空风格及缺图。字体、字重、字距和 text-indent 均保留实际计算样式，避免只按 CSS 声明推断 Masa 的最终排版。
+
 模式及素材栏对照入口为 `http://127.0.0.1:5127/chrome-compare`，依次在四个真实浏览器宽度及七种素材状态中渲染原 `WMDesktopFeatureRail`、`WMDesktopMediaStrip`。测量完成后运行 `python scripts/capture-desktop-chrome-baseline.py`，基准只读取原版 DOM 报告。单独查看用 `/?chrome&rail&viewport=900` 或 `/?chrome&w=274&h=220&stars`；其他素材状态可加 `&empty`、`&missing`。模式栏测量以 iframe 的真实宽度触发 CSS 断点，`viewport` 仅设置对应容器宽度；在独立窗口查看时也应使用对应视口。
 
 在 Windows 浏览器中渲染原版 `WMDesktopModeInspector`、`WMExportPanel`、Masa 按钮和公共数值组件，保留编译后的 CSS 隔离属性，按 WPF 宿主 `index.html` 的顺序加载原始样式。不会复制或修改组件 CSS。工作区外围使用最小四栏容器，挂载 `MainViewOSX` 的真实 CSS 隔离属性；它用于测量栏宽，不代表整个工作台的功能或视觉验收。
