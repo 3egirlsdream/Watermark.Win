@@ -1,0 +1,13 @@
+@namespace OriginalReference
+@using Masa.Blazor
+@using Watermark.Razor.Components.Desktop
+@using Microsoft.AspNetCore.Components
+<MApp>
+    <div class="main-workspace" @attributes="Scope">
+        <div class="reference-rail"></div><div class="reference-library"></div><div class="reference-preview"></div>
+        <WMDesktopModeInspector ExportOpen="true" SelectedMediaCount="1" CanExportPng16="true" CanExportTiff16="true" />
+    </div>
+</MApp>
+@code {
+    [Parameter] public Dictionary<string, object> Scope { get; set; } = [];
+}

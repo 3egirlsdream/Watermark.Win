@@ -168,7 +168,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (area == WMCacheArea.MarketPreviews) marketPage.ResetPreviewCache();
             else { if (area == WMCacheArea.LogoLibrary) resourcesPage.ResetPreviewCache(); await templateLibrary.Library.ForceReloadAsync(); RefreshLibrary(); }
         };
-        Title = "轻影 / Watermark"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
+        Title = "轻影 / Watermark"; Width = 1280; Height = 850; MinWidth = 900; MinHeight = 600;
         var root = applicationContent = new Grid { RowDefinitions = new RowDefinitions("44,*") };
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brush("#EBFFFFFF") };
         var leading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -203,7 +203,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         var toolbarFrame = new Border { Child = toolbar, BoxShadow = new(new BoxShadow { IsInset = true, OffsetY = -1, Color = Color.Parse("#1A1F2937") }) };
         AutomationProperties.SetAutomationId(toolbarFrame, "desktop-workspace-toolbar"); root.Children.Add(toolbarFrame);
         blockedWhileCropping.AddRange(actions.Children.Where(control => control != cancel)); blockedWhileCropping.Add(leading);
-        workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,280,*,320") };
+        workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,300,*,340") };
+        AutomationProperties.SetAutomationId(workspacePage, "desktop-workspace");
         var rail = new StackPanel { Spacing = 6, Margin = new Thickness(7, 9) };
         foreach (var item in new[] { (WMWorkspaceMode.Crop, "crop", "裁切"), (WMWorkspaceMode.Template, "swatches", "预设"), (WMWorkspaceMode.ColorGrade, "sliders-horizontal", "调色"), (WMWorkspaceMode.MultiFrame, "moon-stars", "多帧") })
         {
@@ -221,7 +222,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         mediaScroll = new ScrollViewer { Content = mediaList, Background = Brush("#F7F8FA"), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         mediaPane = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush("#F7F8FA") };
         mediaPane.Children.Add(status); Grid.SetRow(mediaScroll, 1); mediaPane.Children.Add(mediaScroll);
-        var stage = new Grid { Background = Brush("#EDF0F4") }; stage.Children.Add(preview); stage.Children.Add(gpuPreview);
+        var stage = new Grid { Background = Brush("#EDF0F4"), ClipToBounds = true }; stage.Children.Add(preview); stage.Children.Add(gpuPreview);
         var emptyContent = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
         var emptyIcon = new PhosphorIcon("image-square") { Width = 58, Height = 58, HorizontalAlignment = HorizontalAlignment.Center };
         global::Avalonia.Controls.Documents.TextElement.SetForeground(emptyIcon, Brush("#CDD3DD")); emptyContent.Children.Add(emptyIcon);
@@ -337,7 +338,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         host.Controller.Changed += OnStateChanged;
         KeyDown += HandleWorkspaceShortcut;
         templateLibrary.Library.Changed += OnLibraryChanged;
-        SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 240 : 280); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 300 : 320); };
+        SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 260 : 300); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 310 : 340); };
         Opened += async (_, _) => await RunAsync(async () => { if (workingRoot is null) await application.Settings.LoadAsync(); await host.CreateAsync(); initialized = true; Refresh(); await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); if (workingRoot is null) _ = RefreshStoredAccountAsync(); });
         Closing += async (_, e) =>
         {
