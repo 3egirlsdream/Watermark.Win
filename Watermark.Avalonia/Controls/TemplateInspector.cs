@@ -53,7 +53,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             Dispatcher.UIThread.Post(() => { if (ReferenceEquals(editor, owner) && editor.SelectedControlId == selection) FocusName(); });
             return true;
         }
-        if (disposed || header.Children.OfType<TextBox>().FirstOrDefault() is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } input) return false;
+        if (disposed || nameInput is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } input) return false;
         var focused = input.Focus(); if (focused) input.SelectAll(); return focused;
     }
     public bool CommitPendingInputs()
@@ -95,7 +95,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     {
         EndNumber(true);
         if (editor is not null) editor.DetailedChanged -= OnChanged;
-        editor = null!; DisposeFields(); header.Children.Clear(); body.Children.Clear();
+        editor = null!; DisposeFields(); nameInput = null; header.Children.Clear(); body.Children.Clear();
     }
 
     private void OnChanged(WMTemplateChangeSet change)
@@ -119,32 +119,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         {
             DisposeFields(); header.Children.Clear(); body.Children.Clear();
             var node = Selected;
-            var name = new TextBox { Text = node is null ? editor.Draft.Name : string.IsNullOrWhiteSpace(node.Name) ? Label(node) : node.Name, FontSize = 13,
-                FontWeight = FontWeight.SemiBold, Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0), IsEnabled = node?.IsLocked != true, MinHeight = MobileStyle ? 40 : 28,
-                VerticalContentAlignment = VerticalAlignment.Center };
-            var previous = name.Text; var current = CurrentContext();
-            void CommitName()
-            {
-                if (building || !current() || previous == name.Text) return;
-                Write("修改名称", () => { if (node is null) editor.Draft.Name = name.Text ?? ""; else node.Name = name.Text ?? ""; }, WMTemplateChangeKind.Selection);
-                previous = name.Text;
-            }
-            inputCommits.Add(CommitName); name.LostFocus += (_, _) => CommitName();
-            header.Children.Add(name);
-            header.Children.Add(new TextBlock { Text = node is null ? "画布" : $"画布 / {Label(node)}", FontSize = 10, Foreground = Brush("#8994A2") });
-            if (node is not null)
-            {
-                var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
-                HeaderButton(commands, node.Enabled ? "eye" : "eye-slash", "显示或隐藏", () => Write("切换可见性", () => node.Enabled = !node.Enabled, LayoutPaint, true, true));
-                HeaderButton(commands, node.IsLocked ? "lock" : "lock-open", "锁定或解锁", () => Write("锁定图层", () => node.IsLocked = !node.IsLocked, WMTemplateChangeKind.Selection, true, true));
-                HeaderButton(commands, "copy", "复制", () => DuplicateRequested?.Invoke(node.ID));
-                HeaderButton(commands, "trash", "删除", async () =>
-                {
-                    if (!node.IsLocked && DeleteRequested is not null) await DeleteRequested(node.ID);
-                });
-                header.Children.Add(commands);
-            }
+            BuildHeader(node);
             if (node is null) BuildCanvas();
             else
             {
@@ -295,14 +270,6 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         var current = CurrentContext();
         button.Click += async (_, _) => { if (!current()) return; try { await action(); } catch (Exception ex) { ReportError(ex.Message); } };
         AddField(button, label);
-    }
-
-    private void HeaderButton(StackPanel panel, string icon, string label, Action action)
-    {
-        var button = new Button { Content = new PhosphorIcon(icon), Width = 28, Height = 26, MinHeight = 26, Padding = new Thickness(0), Classes = { "tool" } };
-        global::Avalonia.Automation.AutomationProperties.SetName(button, label);
-        var current = CurrentContext();
-        ToolTip.SetTip(button, label); button.Click += (_, _) => { if (current()) action(); }; panel.Children.Add(button);
     }
 
     private void ColorField(string label, string? value, Action<string> set)

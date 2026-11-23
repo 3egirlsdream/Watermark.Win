@@ -108,6 +108,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
             () => instancePreview?.SourceSize ?? imageDimensions.Read(Editor.Draft.Path, Editor.Draft.CanvasSizing.ReferenceWidth, Editor.Draft.CanvasSizing.ReferenceHeight));
         canvasSettings.Notice += ShowNotice; canvasSettings.ChoosePrimaryRequested += ChoosePrimary;
         inspector = new TemplateInspector { MobileStyle = true, NumericFactory = request => MobileDesignerFields.Create(request, haptic, back),
+            CloseRequested = ClosePanel,
             ReportError = message => ShowNotice(message, true), GetFrame = CurrentFrame, PickResourceAsync = PickForInspectorAsync,
             DeleteRequested = layers.DeleteAsync, DuplicateRequested = layers.Duplicate, EditTextContentRequested = id => OpenTextAsync(id) };
         if (instancePreview is not null) inspector.PrimarySourceSize = () => instancePreview.SourceSize;

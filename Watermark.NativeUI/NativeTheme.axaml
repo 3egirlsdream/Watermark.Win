@@ -111,5 +111,6 @@
       <Setter Property="Background" Value="White" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorHeader.axaml" />
   
 </Styles>

@@ -23,6 +23,23 @@ public sealed class MobileDesignerTests : IDisposable
 
     [AvaloniaTheory]
     [InlineData(320)] [InlineData(393)]
+    public async Task InspectorHeaderClose_CommitsTheNameAndClosesOnlyThePropertyPanelWithoutRendering(int width)
+    {
+        await using var fixture = await CreateAsync(width: width); var page = fixture.Page; page.Editor.Select("LOGO"); Assert.True(await page.OpenToolAsync("logo")); fixture.Window.UpdateLayout();
+        var inspector = page.GetVisualDescendants().OfType<TemplateInspector>().Single();
+        var input = inspector.GetVisualDescendants().OfType<TextBox>().Single(control => AutomationProperties.GetName(control) == "名称");
+        var close = inspector.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "关闭属性面板");
+        Assert.True(close.IsEffectivelyVisible); var before = page.Metrics!; var history = page.Editor.HistoryCount; var original = Global.CanvasSerialize(page.Editor.Draft);
+        input.Text = "  新图标名称  "; close.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent)); await page.WaitForRenderAsync();
+        Assert.Equal(WMPosterMobilePanel.None, page.Panel); Assert.Equal("新图标名称", WMControlTree.Find(page.Editor.Draft, "LOGO")!.Name);
+        Assert.Equal(history + 1, page.Editor.HistoryCount); Assert.False(page.Editor.IsTransactionActive); Assert.Equal(before, page.Metrics);
+        Assert.True(await page.OpenToolAsync("layers")); var panel = page.Panel;
+        close.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent)); Assert.Equal(panel, page.Panel);
+        page.Undo(); await page.WaitForRenderAsync(); Assert.Equal(original, Global.CanvasSerialize(page.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(320)] [InlineData(393)]
     public async Task FixedInspectorOptions_UseOriginalSegmentsAndOneSharedRenderAtPhoneWidths(int width)
     {
         await using var fixture = await CreateAsync(width: width, configure: doc => doc.Children[0] = new WMContainer { ID = "GROUP", Style = doc.Children[0].Style });
