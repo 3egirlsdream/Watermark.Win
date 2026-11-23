@@ -155,7 +155,7 @@ public sealed class MobileShell : UserControl, IMobileAsyncPage, IAsyncDisposabl
     public void ApplySafeArea(Thickness padding)
     {
         if (disposed) return;
-        safeArea = new Thickness(Math.Max(0, padding.Left), Math.Clamp(padding.Top, 0, 59), Math.Max(0, padding.Right), Math.Clamp(padding.Bottom, 0, 34));
+        safeArea = MobileSafeArea.Normalize(padding);
         var pageSafeArea = IsNavigationVisible && !Wide ? new Thickness(safeArea.Left, safeArea.Top, safeArea.Right, 0) : safeArea;
         if (!disposed && CurrentPage is IMobileSafeAreaAware aware)
         { pageHost.Padding = new Thickness(0); aware.ApplySafeArea(pageSafeArea); }
@@ -181,7 +181,10 @@ public sealed class MobileShell : UserControl, IMobileAsyncPage, IAsyncDisposabl
         else if (!Wide && !ReferenceEquals(navigation.Child, navigationContent)) { navigation.Child = null; sidebarScroll.Content = null; navigation.Child = navigationContent; }
         Grid.SetColumn(pageHost, sidebar ? 1 : 0); Grid.SetColumnSpan(pageHost, sidebar ? 1 : 2); Grid.SetColumn(navigation, 0); Grid.SetColumnSpan(navigation, sidebar ? 1 : 2); Grid.SetRow(navigation, Wide ? 0 : 1);
         navigation.IsVisible = IsNavigationVisible; navigation.Width = Wide ? Expanded ? 220 : 84 : double.NaN;
-        navigation.Background = MobileVisuals.Brush(Wide ? "#FAFFFFFF" : "#FAFBFD"); navigation.BorderThickness = Wide ? new(0, 0, 1, 0) : new(0, 1, 0, 0);
+        navigation.Background = MobileVisuals.Brush(Wide ? "#FAFFFFFF" : "#FAFBFD"); navigation.BorderThickness = Wide ? new(0, 0, 1, 0) : new(0);
+        // Render the phone separator inside the fixed 74px bar, preserving its
+        // original 4px padding and 70px buttons without consuming safe-area pixels.
+        navigation.BoxShadow = Wide ? default : new(new BoxShadow { IsInset = true, OffsetY = 1, Color = ((ISolidColorBrush)MobileVisuals.Divider).Color });
         navigationContent.Spacing = 0; navigationButtons.Columns = Wide ? 1 : 3; navigationButtons.Rows = Wide ? 3 : 1;
         brand.IsVisible = settings.IsVisible = Wide; recents.IsVisible = Expanded && recents.Children.Count > 0;
         var mark = MobileVisuals.Text("影", 16, Brushes.White, FontWeight.ExtraBold); mark.TextAlignment = TextAlignment.Center;

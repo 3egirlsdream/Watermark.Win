@@ -147,6 +147,22 @@ public sealed partial class MobileProfileAccountTests
     }
 
     [AvaloniaTheory]
+    [InlineData(48, 24)]
+    [InlineData(66, 72)]
+    public async Task MobilePrivacy_PreservesSystemInsetsLargerThanIPhoneDefaults(int bottom, int top)
+    {
+        await using var f = await PrivacyFixture.CreateAsync(393, 851);
+        f.Gate.ApplySafeArea(new(0, top, 0, bottom)); f.Window.UpdateLayout();
+        var view = Assert.Single(f.Gate.GetVisualDescendants().OfType<MobilePrivacyOnboardingView>());
+        var decline = Button(view, "暂不同意，先浏览应用");
+        Assert.Equal(851 - bottom, decline.TranslatePoint(new(0, decline.Bounds.Height), f.Window)!.Value.Y);
+        var logo = Assert.Single(view.GetVisualDescendants().OfType<Image>());
+        var logoSurface = Assert.IsType<Border>(logo.Parent);
+        Assert.Equal(top, logoSurface.TranslatePoint(default, view)!.Value.Y);
+        Assert.Empty(f.Settings.Consents); Assert.Equal(0, f.Creates); Assert.Equal(0, f.Startup.Calls);
+    }
+
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task MobilePrivacy_ChoicePersistsExactlyOnceBeforeApplicationCreationAndOnlyAcceptanceStartsInitialization(bool accepted)

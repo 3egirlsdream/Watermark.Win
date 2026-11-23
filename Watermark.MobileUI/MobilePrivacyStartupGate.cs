@@ -138,7 +138,7 @@ public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware
     }, DispatcherPriority.Loaded);
     public void ApplySafeArea(Thickness padding)
     {
-        safe = new(Math.Max(0, padding.Left), Math.Clamp(padding.Top, 0, 59), Math.Max(0, padding.Right), Math.Clamp(padding.Bottom, 0, 34));
+        safe = MobileSafeArea.Normalize(padding);
         onboarding.ApplySafeArea(safe); if (ApplicationContent is IMobileSafeAreaAware aware) aware.ApplySafeArea(safe);
         toast.Margin = new(16 + safe.Left, 0, 16 + safe.Right, 18 + safe.Bottom);
     }

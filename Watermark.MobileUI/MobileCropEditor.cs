@@ -171,7 +171,7 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
     }
     public void ApplySafeArea(Thickness padding)
     {
-        safeArea = new Thickness(Math.Max(0, padding.Left), Math.Clamp(padding.Top, 0, 59), Math.Max(0, padding.Right), Math.Clamp(padding.Bottom, 0, 34)); Resize();
+        safeArea = MobileSafeArea.Normalize(padding); Resize();
     }
     private void Resize()
     {

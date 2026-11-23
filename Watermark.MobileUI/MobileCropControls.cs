@@ -94,7 +94,7 @@ public sealed class MobileCropControls : UserControl, IDisposable
     }
     public void SetLayout(bool wide, double safeBottom)
     {
-        if (disposed) return; this.wide = wide; bottomInset = Math.Clamp(safeBottom, 0, 34); Refresh();
+        if (disposed) return; this.wide = wide; bottomInset = MobileSafeArea.NormalizeInset(safeBottom); Refresh();
     }
     private void Change(WMCropSettings next)
     {

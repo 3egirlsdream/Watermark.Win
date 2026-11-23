@@ -28,7 +28,12 @@ public sealed class MainActivity : AvaloniaMainActivity<AndroidApplication>
     {
         if (frameworkInitialized) AndroidApplication.PrepareActivity();
         Instance = this;
-        base.OnCreate(state); frameworkInitialized = true; AndroidApplication.AttachActivity();
+        base.OnCreate(state); frameworkInitialized = true;
+        // Avalonia 11.3 treats Android 15 edge-to-edge as already configured and
+        // returns before configuring the decor. Apply AndroidX's window setup so
+        // system-bar drawing and the insets observed by Avalonia agree.
+        if (OperatingSystem.IsAndroidVersionAtLeast(35)) AndroidX.Activity.EdgeToEdge.Enable(this);
+        AndroidApplication.AttachActivity();
     }
     public Task<IReadOnlyList<global::Android.Net.Uri>> PickImagesAsync(CancellationToken token = default, WMPhotoPickerPresentation presentation = WMPhotoPickerPresentation.SystemPhotoPicker)
         => photos.RequestAsync(id => RunOnUiThread(() =>

@@ -51,13 +51,30 @@ android_raw_parity ORIGINAL.so REBUILT.so INPUT.DNG INPUT.NEF INPUT.CR3 INPUT.OR
 
 ## 本机已取得的证据
 
-- 完整五组 Release 门禁 **2033 项、零跳过**，.NET 8/10 用例逐项一致，原模板和渲染断言未修改。结果：`artifacts/test-results/avalonia-ci/89f493a0b6294e4c8d2a30d0f9106029/summary.json`。
+- 完整五组 Release 门禁 **2048 项、零跳过**（原生 732、Razor 499×2、共享 159×2），.NET 8/10 用例逐项一致，原模板和渲染断言未修改。结果：`artifacts/test-results/avalonia-ci/d13c657732514ea39c195e4dff2da5f3/summary.json`。
 - 页面与 APK 校验器 **9 项**反例/有效布局检查通过；Windows 原生打包回归 **47 项**通过。最终 APK 的两种 ABI 共 **26 个原生库**通过检查，四个固定库的实际 APK 哈希与仓库产物一致。
 - 独立 API 35 x86_64 模拟器实际页大小为 **16384**。五项原 C++ 测试通过：后端能力、星点对齐、预览、OCIO、TIFF16。
 - 同一固定字体下，圆角/透明/描边、居中拉丁/CJK 文字、分数裁切与变形、PNG/JPEG 编码字节和解码像素共 **7 项**与原版 Android Skia 逐字节一致；重建版在 16KB 环境运行也通过。
 - 四种实拍 RAW 的 **MaxEdge=512 预览**样本、掩码、分块、尺寸和原生探测信息与原版影像库一致，比较实际数组；两版分别检查取消。重建版在 16KB 环境执行相同四种 RAW 预览和取消，输出摘要与 4KB 对比环境一致。
 - 原生宿主 APK 已在独立 16KB 模拟器安装并冷启动，实际显示首次使用页面，进程存活。首屏截图：`artifacts/test-results/android-16kb-first-screen.png`。设备脚本复跑结果：`artifacts/test-results/android-runtime/865be51ac52e4e89914979815bacdf53/summary.json`。综合记录：`artifacts/test-results/android-16kb-validation.json`。
 
+## 状态栏和安全区回归
+
+API 35 强制边到边布局时，Avalonia 11.3.23 的 Insets 管理器跳过了窗口 decor 配置；原首屏因此出现时钟和状态图标下沿被遮挡。宿主现在使用已有 AndroidX Activity 的 `EdgeToEdge.Enable` 补齐窗口配置，不另外注册 Insets 监听器。依据为 [固定版本实现](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/Android/Avalonia.Android/Platform/AndroidInsetsManager.cs)。
+
+共享移动 UI 原先把顶部/底部 Insets 截断至 59/34dp，Android 三按钮导航实际为 48dp，首屏“暂不同意”按钮因此进入系统导航区 37 个物理像素。现在各边仅清理负数及非有限值，完整保留系统报告值，供首屏、导航、工作台、裁切和弹层共同使用。底栏仍为原来的 74px、4px 顶部内距和 70px 按钮，1px 分隔线改在栏内绘制，避免额外占用布局高度；像素检查验证线条可见。
+
+15 项新增回归检查覆盖无效值、72px 顶部/48或66px 底部、手机/宽屏导航、弹层、裁切、首屏及分隔线；修改前 7 项布局检查失败。完整门禁保留原有断言。真实 API 35 / 16KB 模拟器通过三按钮与手势导航的横竖屏四种组合，旋转期间同一应用进程持续存活，未选择隐私同意。只读分析器读取实际系统栏和可访问性边界：按钮不进入系统导航区，标题/图标居中误差最多 1 个物理像素。截图及逐项记录在 `artifacts/test-results/mobile-insets-matrix/summary.json`；最终 APK 检查为 `artifacts/test-results/mobile-insets-apk.json`。
+
+可用保存的设备快照重复分析（文件分别来自 `uiautomator dump` 和 `dumpsys window displays`）：
+
+```powershell
+python native/tests/verify-mobile-insets.py `
+  --ui artifacts/test-results/mobile-insets-matrix/threebutton-portrait.xml `
+  --display artifacts/test-results/mobile-insets-matrix/threebutton-portrait-display.txt `
+  --report artifacts/test-results/mobile-insets-recheck.json
+```
+
 ## 仍需验收
 
-ARM64 当前证明源码重建、静态架构/页面/哈希与 APK 打包，尚未在 ARM64 真机执行。当前运行验证也不能替代移动完整模板操作和全分辨率导出、Photos/Files/SAF 提供方、系统权限、后台恢复、账户与支付等交互验收。首屏状态栏下沿的显示和安全区仍需单独核对，业务页面也需继续逐页对齐原版。iOS 和 macOS 的本机限制见各自迁移说明。
+ARM64 当前证明源码重建、静态架构/页面/哈希与 APK 打包，尚未在 ARM64 真机执行。当前运行验证也不能替代移动完整模板操作和全分辨率导出、Photos/Files/SAF 提供方、系统权限、后台恢复、账户与支付等交互验收。首屏状态栏和安全区已经完成上述四种组合检查，业务页面仍需继续逐页对齐原版。iOS 和 macOS 的本机限制见各自迁移说明。

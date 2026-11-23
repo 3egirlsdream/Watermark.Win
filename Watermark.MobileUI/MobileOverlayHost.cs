@@ -18,7 +18,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     public double BottomSafeArea
     {
         get => bottomSafeArea;
-        set { bottomSafeArea = Math.Clamp(value, 0, 34); ResizeFrames(); }
+        set { bottomSafeArea = MobileSafeArea.NormalizeInset(value); ResizeFrames(); }
     }
     public event Action? Changed;
     public MobileOverlayHost() { IsVisible = false; }

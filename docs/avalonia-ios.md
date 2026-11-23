@@ -28,7 +28,7 @@ Windows x64 实拍验收重跑 DNG、NEF、CR3、ORF，各只打开/解码原片
 
 第二条命令使用真实 iOS 工作负载、UIKit/Photos 引用和生产源文件编译三个 RID，并验证原生库哈希、ABI 与依赖。Windows 未连接 Mac 时 SDK 会明确报告禁用链接：结果中的 `nativeLinked`、`runtimeExecuted` 为 `false`，不能视为可安装包或实机验证。
 
-本次本机使用 SDK 10.0.400 / iOS 26.5.10301。静态回调改造后的三组托管检查结果在 `artifacts/test-results/ios-host/b2c3e82633a4476e8e93de733ac083cb/summary.json`；回调回归汇总为 `artifacts/test-results/native-callback-validation.json`。共享和原生回归包含提供方生命周期、取消、文件所有权、后台输入与 App Store 更新检查，原模板和渲染断言未修改。
+本次本机使用 SDK 10.0.400 / iOS 26.5.10301。共享安全区改造后的三组托管检查结果在 `artifacts/test-results/ios-host/c931a20ff0c946ff8c367a25a574d553/summary.json`；此前回调回归汇总为 `artifacts/test-results/native-callback-validation.json`。安全区保留系统实际有限非负值，不再截断至特定 iPhone 的 59/34px；这项改动已通过共享原生 UI 回归，尚未在 iOS 设备运行。共享和原生回归包含提供方生命周期、取消、文件所有权、后台输入与 App Store 更新检查，原模板和渲染断言未修改。
 
 ## Mac 链接与首屏检查
 
