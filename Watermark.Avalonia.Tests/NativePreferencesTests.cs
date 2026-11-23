@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class NativePreferencesTests
+public sealed partial class NativePreferencesTests
 {
     [Fact]
     public async Task ResourceDownloads_UseTheChosenDirectories_AndReuseTheSharedDownloadImplementation()
@@ -275,13 +275,15 @@ public sealed class NativePreferencesTests
     { public List<string> Opened = []; public List<string> Copied = []; public Task OpenUrlAsync(string url) { Opened.Add(url); return Task.CompletedTask; } public Task CopyTextAsync(string text) { Copied.Add(text); return Task.CompletedTask; } }
     private sealed class Settings : IWMAppSettingsService
     {
+        public Func<CancellationToken, Task<WMAppSettingsState>>? Load;
+        public Func<bool, int, CancellationToken, Task<WMAppSettingsState>>? Update;
         public (bool, int)? Saved; public int Revoked;
-        public Task<WMAppSettingsState> LoadAsync(CancellationToken token = default) => Task.FromResult(new WMAppSettingsState(true, 2, 4, true));
-        public Task<WMAppSettingsState> UpdateAsync(bool enhancedExif, int maximumThreads, CancellationToken token = default) { Saved = (enhancedExif, maximumThreads); return Task.FromResult(new WMAppSettingsState(enhancedExif, maximumThreads, 4, true)); }
+        public Task<WMAppSettingsState> LoadAsync(CancellationToken token = default) => Load?.Invoke(token) ?? Task.FromResult(new WMAppSettingsState(true, 2, 4, true));
+        public Task<WMAppSettingsState> UpdateAsync(bool enhancedExif, int maximumThreads, CancellationToken token = default) { Saved = (enhancedExif, maximumThreads); return Update?.Invoke(enhancedExif, maximumThreads, token) ?? Task.FromResult(new WMAppSettingsState(enhancedExif, maximumThreads, 4, true)); }
         public Task SetPrivacyConsentAsync(bool accepted, CancellationToken token = default) => Task.CompletedTask; public Task RevokePrivacyConsentAsync(CancellationToken token = default) { Revoked++; return Task.CompletedTask; }
     }
     private sealed class Cache : IWMCacheMaintenanceService
-    { public List<WMCacheArea> Cleared = []; public Task<WMCacheSummary> MeasureAsync(CancellationToken token = default) => Task.FromResult(new WMCacheSummary(1024, 2048, 3072)); public Task<WMCacheResult> ClearAsync(WMCacheArea area, CancellationToken token = default) { Cleared.Add(area); return Task.FromResult(new WMCacheResult(true, "完成", new(0, 0, 0))); } }
+    { public Func<CancellationToken, Task<WMCacheSummary>>? Measure; public List<WMCacheArea> Cleared = []; public Task<WMCacheSummary> MeasureAsync(CancellationToken token = default) => Measure?.Invoke(token) ?? Task.FromResult(new WMCacheSummary(1024, 2048, 3072)); public Task<WMCacheResult> ClearAsync(WMCacheArea area, CancellationToken token = default) { Cleared.Add(area); return Task.FromResult(new WMCacheResult(true, "完成", new(0, 0, 0))); } }
     private sealed class Updates : IWMAppUpdateService
     {
         public WMUpdateState State { get; private set; } = new("1.2.26"); public int Started; public event Action? Changed;

@@ -368,6 +368,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 foreach (var designer in designers.ToArray())
                     if (!await designer.RequestCloseAsync()) return;
                 await accountButton.DisposeAsync();
+                // Cancel navigation targets before draining settings commands which
+                // can be awaiting those targets. Keep the workspace alive meanwhile.
+                diagnosticsPage.Deactivate(); preferencesPage.Dispose(); resourcesPage.Dispose();
+                await Task.WhenAll(preferencesPage.PendingDisposal, resourcesPage.PendingDisposal);
                 // Remove image consumers before releasing their owned bitmaps. Closing is
                 // asynchronous, so the compositor can still render this window until Close.
                 Content = null;
@@ -376,7 +380,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 await adminPage.DisposeAsync();
                 await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose();
                 this.accounts.Changed -= OnAccountChanged; await marketPage.DisposeAsync();
-                preferencesPage.Dispose(); await resourcesPage.DisposeAsync();
                 await host.DisposeAsync();
                 templateLibrary.Library.Changed -= OnLibraryChanged;
                 await templateLibrary.DisposeAsync();
@@ -460,6 +463,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private void ShowLibrary(bool visible)
     {
+        preferencesPage.Deactivate();
         HideAdmin();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false; resourcesPage.Deactivate();
         showingLibrary = visible; workspacePage.IsVisible = !visible; libraryPage.IsVisible = visible;
@@ -469,6 +473,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task ShowMarketAsync()
     {
+        preferencesPage.Deactivate();
         HideAdmin();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true; templatePage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate(); marketPage.IsVisible = true;
@@ -486,6 +491,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     }
     private async Task ShowResourcesAsync()
     {
+        preferencesPage.Deactivate();
         HideAdmin();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
@@ -494,6 +500,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     }
     private async Task ShowDiagnosticsAsync()
     {
+        preferencesPage.Deactivate();
         HideAdmin();
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
         templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate();
@@ -504,6 +511,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         adminPage.RefreshAuthorization();
         if (!adminPage.Session.IsAuthorized) { ShowToast("当前账号没有管理员权限。", true); return; }
+        preferencesPage.Deactivate();
         diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
         showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
         templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate();
