@@ -35,7 +35,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly AdminDashboardControls adminPage;
     private readonly MenuItem adminMenu;
     private readonly Button adminNavigation;
-    private readonly Button accountButton;
+    private readonly DesktopAccountMenu accountButton;
     private readonly HashSet<Window> accountDialogs = [];
     private bool marketInitialized;
     private readonly StackPanel modeSidebar = new() { Spacing = 10, Margin = new Thickness(12, 16) };
@@ -199,7 +199,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         var more = ToolbarCommand(ICONS.Setting, "更多", () => Task.CompletedTask);
         moreMenu = CreateMoreMenu(); more.ContextMenu = moreMenu;
         more.Click += (_, _) => { PrepareMoreMenu(); moreMenu.Open(more); }; actions.Children.Add(more);
-        accountButton = ToolbarCommand("user-circle", "登录", OpenAccountMenuAsync); actions.Children.Add(accountButton);
+        accountButton = new DesktopAccountMenu(commonImageLoader) { Execute = (action, snapshot) => RunAsync(() => ExecuteAccountActionAsync(action, snapshot)) }; actions.Children.Add(accountButton);
         this.accounts.Changed += OnAccountChanged; RefreshAccount();
         toolbar.Children.Add(At(actions, 2));
         var toolbarFrame = new Border { Child = toolbar, BoxShadow = new(new BoxShadow { IsInset = true, OffsetY = -1, Color = Color.Parse("#1A1F2937") }) };
@@ -355,6 +355,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         {
             moreMenu.Close();
             historyMenu.Close();
+            accountButton.Close();
             if (closed) return;
             e.Cancel = true;
             if (closing || editingApplied) return;
@@ -366,6 +367,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 foreach (var commonImage in commonImageWindows.ToArray()) await commonImage.DisposeAsync();
                 foreach (var designer in designers.ToArray())
                     if (!await designer.RequestCloseAsync()) return;
+                await accountButton.DisposeAsync();
                 // Remove image consumers before releasing their owned bitmaps. Closing is
                 // asynchronous, so the compositor can still render this window until Close.
                 Content = null;
@@ -524,22 +526,33 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         adminPage.RefreshAuthorization();
         adminMenu.IsVisible = adminNavigation.IsVisible = adminPage.Session.IsAuthorized;
-        var state = accounts.State; var label = state.IsAuthenticated ? state.DisplayName : "登录";
-        if (label.Length > 10) label = label[..10] + "…";
-        if (accountButton.Content is StackPanel body && body.Children.LastOrDefault() is TextBlock text) text.Text = label;
-        AutomationProperties.SetName(accountButton, state.IsAuthenticated ? "账户 " + state.DisplayName : "登录");
+        accountButton.Refresh(accounts.State);
+        accountButton.Trigger.ContextMenu?.Close();
+        accountButton.Trigger.ContextMenu = CreateAccountCommands();
     }
-    private Task OpenAccountMenuAsync()
+    private ContextMenu? CreateAccountCommands()
     {
-        if (!accounts.State.IsAuthenticated) return OpenAccountAsync(NativeAccountMode.Login);
+        if (!accounts.State.IsAuthenticated) return null;
+        var identity = accounts.State.UserId;
         var menu = new ContextMenu();
         var summary = new MenuItem { Header = $"{accounts.State.DisplayName} · {(accounts.State.IsVip ? "会员" : "普通用户")} · {accounts.State.Coins} 影币", IsEnabled = false }; menu.Items.Add(summary);
-        void Item(string label, Func<Task> command) { var item = new MenuItem { Header = label }; item.Click += async (_, _) => await RunAsync(command); menu.Items.Add(item); }
+        void Item(string label, Func<Task> command) { var item = new MenuItem { Header = label }; item.Click += async (_, _) => { if (accounts.State.IsAuthenticated && accounts.State.UserId == identity) await RunAsync(command); }; menu.Items.Add(item); }
         Item("会员与权益", OpenMembershipAsync); Item("设置", ShowPreferencesAsync);
         if (adminPage.Session.IsAuthorized) Item("管理面板", ShowAdminAsync);
         Item("刷新账户", () => accounts.RefreshAsync()); Item("修改密码", () => OpenAccountAsync(NativeAccountMode.ChangePassword)); Item("注销账号", () => OpenAccountAsync(NativeAccountMode.Delete));
-        Item("退出登录", async () => { if (await ConfirmAsync("退出登录", "确认退出当前账号？")) { await accounts.SignOutAsync(); ShowToast("已退出登录"); } });
-        accountButton.ContextMenu = menu; menu.Open(accountButton); return Task.CompletedTask;
+        Item("退出登录", async () => { if (await ConfirmAsync("退出登录", "确认退出当前账号？") && accounts.State.IsAuthenticated && accounts.State.UserId == identity) { await accounts.SignOutAsync(); ShowToast("已退出登录"); } });
+        return menu;
+    }
+    private async Task ExecuteAccountActionAsync(DesktopAccountAction action, WMAccountState snapshot)
+    {
+        if (snapshot.IsAuthenticated != accounts.State.IsAuthenticated || snapshot.UserId != accounts.State.UserId) return;
+        switch (action)
+        {
+            case DesktopAccountAction.Login: await OpenAccountAsync(NativeAccountMode.Login); break;
+            case DesktopAccountAction.Register: await OpenAccountAsync(NativeAccountMode.Register); break;
+            case DesktopAccountAction.Membership: await OpenMembershipAsync(); break;
+            case DesktopAccountAction.SignOut: await accounts.SignOutAsync(); ShowToast("已退出登录"); break;
+        }
     }
     private async Task OpenAccountAsync(NativeAccountMode mode)
     {

@@ -10,6 +10,9 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../Watermark.Razor/Parts/IconVip.razor" LogicalName="Account.Vip.svg" />
+    <EmbeddedResource Include="../Watermark.Razor/Parts/IconVipExpired.razor" LogicalName="Account.Expired.svg" />
+    <EmbeddedResource Include="../Watermark.Razor/Parts/IconCoin.razor" LogicalName="Account.Coin.svg" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
