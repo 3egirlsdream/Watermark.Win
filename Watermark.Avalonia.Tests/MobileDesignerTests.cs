@@ -264,6 +264,25 @@ public sealed class MobileDesignerTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task PhotoSourceDropdown_UsesCanonicalSlotsAndBackClosesItBeforeTextPanel()
+    {
+        await using var fixture=await CreateAsync(configure:doc=>
+        {
+            var first=(WMLogo)doc.Children[0];first.Name="照片 A";WMPosterAssetSlots.Ensure(doc,first).Purpose=WMPosterAssetPurpose.Photo;
+            var second=new WMLogo{ID="PHOTO-B",Name="照片 B",Path=first.Path,Style=new(){Position=WMPosition.Absolute,Width=WMStyleLength.Percent(20),Height=WMStyleLength.Percent(20)}};doc.Children.Add(second);WMPosterAssetSlots.Ensure(doc,second).Purpose=WMPosterAssetPurpose.Photo;
+            var graphic=new WMLogo{ID="GRAPHIC",Name="装饰图形",Path=first.Path,Style=new(){Position=WMPosition.Absolute,Width=WMStyleLength.Percent(20),Height=WMStyleLength.Percent(20)}};doc.Children.Add(graphic);WMPosterAssetSlots.Ensure(doc,graphic).Purpose=WMPosterAssetPurpose.Graphic;
+            doc.Children.Add(new WMContainer{ID="DECOR",Name="装饰容器",Style=new(){Position=WMPosition.Absolute}});
+        });
+        var page=fixture.Page;await page.AddAsync(typeof(WMText),null);await page.WaitForRenderAsync();var id=page.Editor.SelectedControlId!;var history=page.Editor.HistoryCount;var metrics=page.Metrics!;
+        Assert.True(await page.OpenToolAsync("text-content"));fixture.Window.UpdateLayout();var content=page.GetVisualDescendants().OfType<TextContentEditor>().Single();var choice=content.GetVisualDescendants().OfType<NativeSelect>().Single(c=>AutomationProperties.GetName(c)=="照片来源");
+        Assert.Equal(new[]{"照片 A","照片 B"},choice.Items.Cast<object>().Select(item=>item.ToString()));
+        var trigger=choice.GetVisualDescendants().OfType<Button>().Single();trigger.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));Assert.True(choice.IsDropDownOpen);Assert.True(page.TryHandleBack());Assert.False(choice.IsDropDownOpen);Assert.Equal(WMPosterMobilePanel.TextContent,page.Panel);
+        choice.SelectedIndex=1;Assert.Equal("PHOTO-B",content.BoundContainerId);Assert.Equal(history,page.Editor.HistoryCount);Assert.Equal(metrics,page.Metrics);
+        Click(content,"完成");await page.WaitForRenderAsync();Assert.Equal(history+1,page.Editor.HistoryCount);Assert.Equal("PHOTO-B",((WMText)WMControlTree.Find(page.Editor.Draft,id)!).BindedContainerId);
+        Assert.Equal(metrics.DecodeCount,page.Metrics!.DecodeCount);Assert.Equal(metrics.EncodeCount,page.Metrics.EncodeCount);Assert.Equal(metrics.CompositeCount+1,page.Metrics.CompositeCount);
+    }
+
+    [AvaloniaFact]
     public async Task DetachedTextContent_UsesTheOriginalFieldResolverAndCommitsOnceOrCancels()
     {
         await using var fixture = await CreateAsync(); var page = fixture.Page; await page.AddAsync(typeof(WMText), null); await page.WaitForRenderAsync();

@@ -21,6 +21,7 @@
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopPreviewBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopSpinnerBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopSelectBrowserBaseline.json" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Fixtures/EditorSelectBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopChromeBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopSidebarBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopTemplateSidebarBrowserBaseline.json" /></ItemGroup>

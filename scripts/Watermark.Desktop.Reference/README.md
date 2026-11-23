@@ -1,5 +1,7 @@
 # 原版桌面视觉参照
 
+编辑器选择器使用 `http://127.0.0.1:5127/editor-select-compare`，直接渲染原 `MacSelectionInspector`、`ExifConfig` 和 `CompactFontStyleEditor` 的 12 组桌面/触摸状态，包含字体缺失、自定义日期/分隔符、旧来源、字体回退与窄字体栏。执行 `python scripts/capture-editor-select-baseline.py` 保存实际选项、文字、颜色、字体和几何；原生测试在采用这些控件的宿主中匹配原版调用宽度，检查选择器内部留白/行高/溢出，不据此宣称外层编辑器布局一致。参照进程使用独立的空字体目录 `artifacts/reference-select-fonts`，避免读取用户字体或生成其预览；样式组件所需字体文件名为纯字符串样本。
+
 下拉框使用 `http://127.0.0.1:5127/select-compare`，直接渲染原 `WmSelect<int?>`，采集 13 个浅色/深色、140/240/340px、选中、禁用/只读、空列表、12 项滚动、触摸尺寸和焦点状态。执行 `python scripts/capture-desktop-select-baseline.py` 保存原 DOM 的尺寸、计算样式及源码哈希；原生测量不参与基准生成。`content-240` 显式继承 `content-box`，复现实际多帧 inspector 的继承关系（按钮比声明宽度多 18px、高度多 2px，选项溢出形成横向滚动条）；普通页面继承 `border-box`。单状态如 `/?select-reference&case=content-240&w=240`。初始展开通过参照专用激活器设置原组件字段，焦点通过浏览器 focus 设置；该静态 SSR 工具不用于证明 Blazor 点击/键盘交互或全页面像素一致。
 
 加载圆环使用 `http://127.0.0.1:5127/spinner-compare`，直接渲染原预览中的 `MProgressCircular`，把旋转和虚线伸缩动画暂停在十二个时间点（0–2800ms，含 1400ms 循环边界）。执行 `python scripts/capture-desktop-spinner-baseline.py`，采集实际 SVG viewBox、圆心、半径、线宽、颜色、CSS 矩阵、虚线长度/偏移和关键帧；浏览器再把原圆和计算后的变换序列化成独立 SVG，生成 1×/2× PNG 对照。这些 PNG 是矢量组件的浏览器光栅化产物，未截取完整页面，不包含原生测量值。单时间点如 `/?preview&busy&spinner-ms=700`。Masa CSS 固定为仓库引用的 1.11.9，并记录其 SHA-256；原版源组件和主题保持原样。

@@ -55,7 +55,7 @@ public sealed class NativeTextContentTests
             Choose(view, "照片来源", "第一张照片"); Assert.Equal("A", view.BoundContainerId); Assert.Equal("B", source.BindedContainerId);
             Click(view, "片段样式覆盖"); Toggle(view, "字段值样式覆盖").IsChecked = true;
             Toggle(view, "字段值粗体").IsChecked = true; Toggle(view, "字段值斜体").IsChecked = true;
-            Choose(view, "字段值字体", "test.ttf");
+            Choose(view, "字段值字体", "test");
             var size = Assert.Single(view.GetVisualDescendants().OfType<InspectorNumericField>());
             size.Number.Value = 5; size.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             Assert.Equal(2.7m, size.Number.Value);

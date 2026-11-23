@@ -1,0 +1,2736 @@
+{
+  "provenance": "Actual MacSelectionInspector, ExifConfig and CompactFontStyleEditor in Edge, original CSS/Masa theme; opened by SSR activator. Deterministic empty reference font directory. No native measurements. Only shared control internals are compared; outer editor layouts are not normalized into claimed parity.",
+  "sourceHashes": {
+    "Watermark.Razor/Components/Mac/MacSelectionInspector.razor": "A030E364FADDEFC09C5DFE0F28143E966B2F7CA5983782265BA255666A4665F4",
+    "Watermark.Razor/Components/Mac/MacSelectionInspector.razor.css": "BAC8ED71837F8757D61D2D46F9DB42D3BBCA6AD913889146ACF4CEED0211539F",
+    "Watermark.Razor/Components/ExifConfig.razor": "C69869DF6FAF32372771BD06A65D0F43EA370FA7038F88FD068F8918C7925F61",
+    "Watermark.Razor/Components/ExifConfig.razor.css": "E6770122BB4B163A8B0DDE8BDD0979123B43B9B9352C30656DF3D6E21B787637",
+    "Watermark.Razor/Components/CompactFontStyleEditor.razor": "30D5B81F13C2B2206A9BF3CB310837CF38717BBACC7F66E2BFA13635CA0D1E60",
+    "Watermark.Razor/Components/CompactFontStyleEditor.razor.css": "88402FF0C337D1A3310262776B2BC0C3F1F679D45A1757DE5B2A812E2AC67FDC",
+    "Watermark.Razor/Components/Compatibility/WmSelect.razor": "3F04AF8D8DD860EDCDC71A1E90CCFC2C92711D6F97E1A734385DF81A462A450A",
+    "Watermark.Razor/Components/Compatibility/WmSelect.razor.css": "DC82F9C196318FE7A009960F2E47A0DD02864AE388087E66B3C67E54BCFAC709",
+    "Watermark.Win/wwwroot/css/app.css": "B124AF77A308A275B1E9F12348B91FC4158FE923EF23768188A2DC43606DFE46"
+  },
+  "cases": [
+    {
+      "name": "mac-font-340",
+      "viewport": {
+        "width": 1280,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "默认字体",
+            "aria": "字体",
+            "rect": {
+              "x": 36,
+              "y": 183.5,
+              "width": 244.90625,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 243,
+            "clientWidth": 243
+          },
+          "triggerText": {
+            "text": "默认字体",
+            "aria": null,
+            "rect": {
+              "x": 45,
+              "y": 192,
+              "width": 40,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 40,
+            "clientWidth": 40
+          },
+          "popup": {
+            "text": "默认字体",
+            "aria": "字体",
+            "rect": {
+              "x": 36,
+              "y": 220.5,
+              "width": 244.90625,
+              "height": 40
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(38, 50, 65)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 243,
+            "clientWidth": 243
+          },
+          "options": [
+            {
+              "text": "默认字体",
+              "aria": null,
+              "rect": {
+                "x": 41,
+                "y": 225.5,
+                "width": 234.90625,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "720",
+              "lineHeight": "13.5px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 235,
+              "clientWidth": 235
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 36,
+            "y": 183.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "mac-missing-340",
+      "viewport": {
+        "width": 1280,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "missing-old-font.ttf",
+            "aria": "字体",
+            "rect": {
+              "x": 36,
+              "y": 183.5,
+              "width": 244.90625,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 243,
+            "clientWidth": 243
+          },
+          "triggerText": {
+            "text": "missing-old-font.ttf",
+            "aria": null,
+            "rect": {
+              "x": 45,
+              "y": 192,
+              "width": 89.34375,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 89,
+            "clientWidth": 89
+          },
+          "popup": {
+            "text": "默认字体",
+            "aria": "字体",
+            "rect": {
+              "x": 36,
+              "y": 220.5,
+              "width": 244.90625,
+              "height": 40
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(38, 50, 65)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 243,
+            "clientWidth": 243
+          },
+          "options": [
+            {
+              "text": "默认字体",
+              "aria": null,
+              "rect": {
+                "x": 41,
+                "y": 225.5,
+                "width": 234.90625,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 235,
+              "clientWidth": 235
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 36,
+            "y": 183.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "mac-bind-340",
+      "viewport": {
+        "width": 1280,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "B",
+            "aria": "关联容器",
+            "rect": {
+              "x": 36,
+              "y": 265.5,
+              "width": 305,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 303,
+            "clientWidth": 303
+          },
+          "triggerText": {
+            "text": "B",
+            "aria": null,
+            "rect": {
+              "x": 45,
+              "y": 274,
+              "width": 6.6875,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 7,
+            "clientWidth": 7
+          },
+          "popup": {
+            "text": "不关联",
+            "aria": "关联容器",
+            "rect": {
+              "x": 36,
+              "y": 302.5,
+              "width": 305,
+              "height": 40
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(38, 50, 65)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 303,
+            "clientWidth": 303
+          },
+          "options": [
+            {
+              "text": "不关联",
+              "aria": null,
+              "rect": {
+                "x": 41,
+                "y": 307.5,
+                "width": 295,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 295,
+              "clientWidth": 295
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 36,
+            "y": 265.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "content-980",
+      "viewport": {
+        "width": 1280,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "removed",
+            "aria": "照片来源",
+            "rect": {
+              "x": 383.796875,
+              "y": 444,
+              "width": 150,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 148,
+            "clientWidth": 148
+          },
+          "triggerText": {
+            "text": "removed",
+            "aria": null,
+            "rect": {
+              "x": 392.796875,
+              "y": 452.5,
+              "width": 40.203125,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 40,
+            "clientWidth": 40
+          },
+          "popup": {
+            "text": "照片 A照片 B",
+            "aria": "照片来源",
+            "rect": {
+              "x": 383.796875,
+              "y": 481,
+              "width": 150,
+              "height": 72
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 148,
+            "clientWidth": 148
+          },
+          "options": [
+            {
+              "text": "照片 A",
+              "aria": null,
+              "rect": {
+                "x": 388.796875,
+                "y": 486,
+                "width": 140,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 140,
+              "clientWidth": 140
+            },
+            {
+              "text": "照片 B",
+              "aria": null,
+              "rect": {
+                "x": 388.796875,
+                "y": 518,
+                "width": 140,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 140,
+              "clientWidth": 140
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 383.796875,
+            "y": 444
+          }
+        },
+        {
+          "trigger": {
+            "text": "自动空格",
+            "aria": "片段后",
+            "rect": {
+              "x": 58,
+              "y": 632.5,
+              "width": 150.9296875,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 149,
+            "clientWidth": 149
+          },
+          "triggerText": {
+            "text": "自动空格",
+            "aria": null,
+            "rect": {
+              "x": 67,
+              "y": 641,
+              "width": 40,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 40,
+            "clientWidth": 40
+          },
+          "popup": {
+            "text": "自动空格紧密连接换行",
+            "aria": "片段后",
+            "rect": {
+              "x": 58,
+              "y": 669.5,
+              "width": 150.9296875,
+              "height": 104
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 149,
+            "clientWidth": 149
+          },
+          "options": [
+            {
+              "text": "自动空格",
+              "aria": null,
+              "rect": {
+                "x": 63,
+                "y": 674.5,
+                "width": 140.9296875,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "720",
+              "lineHeight": "13.5px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            },
+            {
+              "text": "紧密连接",
+              "aria": null,
+              "rect": {
+                "x": 63,
+                "y": 706.5,
+                "width": 140.9296875,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            },
+            {
+              "text": "换行",
+              "aria": null,
+              "rect": {
+                "x": 63,
+                "y": 738.5,
+                "width": 140.9296875,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 58,
+            "y": 632.5
+          }
+        },
+        {
+          "trigger": {
+            "text": "隐藏整个片段",
+            "aria": "无数据时",
+            "rect": {
+              "x": 217.9296875,
+              "y": 632.5,
+              "width": 150.9296875,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 149,
+            "clientWidth": 149
+          },
+          "triggerText": {
+            "text": "隐藏整个片段",
+            "aria": null,
+            "rect": {
+              "x": 226.9296875,
+              "y": 641,
+              "width": 60,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 60,
+            "clientWidth": 60
+          },
+          "popup": {
+            "text": "隐藏整个片段显示替代文字",
+            "aria": "无数据时",
+            "rect": {
+              "x": 217.9296875,
+              "y": 669.5,
+              "width": 150.9296875,
+              "height": 72
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 149,
+            "clientWidth": 149
+          },
+          "options": [
+            {
+              "text": "隐藏整个片段",
+              "aria": null,
+              "rect": {
+                "x": 222.9296875,
+                "y": 674.5,
+                "width": 140.9296875,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "720",
+              "lineHeight": "13.5px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            },
+            {
+              "text": "显示替代文字",
+              "aria": null,
+              "rect": {
+                "x": 222.9296875,
+                "y": 706.5,
+                "width": 140.9296875,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 217.9296875,
+            "y": 632.5
+          }
+        },
+        {
+          "trigger": {
+            "text": "yyyy/MM/dd",
+            "aria": "日期格式",
+            "rect": {
+              "x": 377.859375,
+              "y": 632.5,
+              "width": 150.9375,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 149,
+            "clientWidth": 149
+          },
+          "triggerText": {
+            "text": "yyyy/MM/dd",
+            "aria": null,
+            "rect": {
+              "x": 386.859375,
+              "y": 641,
+              "width": 58.203125,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 58,
+            "clientWidth": 58
+          },
+          "popup": {
+            "text": "2026.07.252026-07-252026年07月25日2026.07.25 20:30保留完整时间",
+            "aria": "日期格式",
+            "rect": {
+              "x": 377.859375,
+              "y": 669.5,
+              "width": 150.9375,
+              "height": 168
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 149,
+            "clientWidth": 149
+          },
+          "options": [
+            {
+              "text": "2026.07.25",
+              "aria": null,
+              "rect": {
+                "x": 382.859375,
+                "y": 674.5,
+                "width": 140.9375,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            },
+            {
+              "text": "2026-07-25",
+              "aria": null,
+              "rect": {
+                "x": 382.859375,
+                "y": 706.5,
+                "width": 140.9375,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            },
+            {
+              "text": "2026年07月25日",
+              "aria": null,
+              "rect": {
+                "x": 382.859375,
+                "y": 738.5,
+                "width": 140.9375,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            },
+            {
+              "text": "2026.07.25 20:30",
+              "aria": null,
+              "rect": {
+                "x": 382.859375,
+                "y": 770.5,
+                "width": 140.9375,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            },
+            {
+              "text": "保留完整时间",
+              "aria": null,
+              "rect": {
+                "x": 382.859375,
+                "y": 802.5,
+                "width": 140.9375,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 377.859375,
+            "y": 632.5
+          }
+        },
+        {
+          "trigger": {
+            "text": "保持原样",
+            "aria": "大小写",
+            "rect": {
+              "x": 58,
+              "y": 692,
+              "width": 150.9296875,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 149,
+            "clientWidth": 149
+          },
+          "triggerText": {
+            "text": "保持原样",
+            "aria": null,
+            "rect": {
+              "x": 67,
+              "y": 700.5,
+              "width": 40,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 40,
+            "clientWidth": 40
+          },
+          "popup": {
+            "text": "保持原样全部大写全部小写",
+            "aria": "大小写",
+            "rect": {
+              "x": 58,
+              "y": 729,
+              "width": 150.9296875,
+              "height": 104
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 149,
+            "clientWidth": 149
+          },
+          "options": [
+            {
+              "text": "保持原样",
+              "aria": null,
+              "rect": {
+                "x": 63,
+                "y": 734,
+                "width": 140.9296875,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "720",
+              "lineHeight": "13.5px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            },
+            {
+              "text": "全部大写",
+              "aria": null,
+              "rect": {
+                "x": 63,
+                "y": 766,
+                "width": 140.9296875,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            },
+            {
+              "text": "全部小写",
+              "aria": null,
+              "rect": {
+                "x": 63,
+                "y": 798,
+                "width": 140.9296875,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 141,
+              "clientWidth": 141
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 58,
+            "y": 692
+          }
+        }
+      ]
+    },
+    {
+      "name": "style-240",
+      "viewport": {
+        "width": 1280,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "first",
+            "aria": "字段值字体",
+            "rect": {
+              "x": 35,
+              "y": 199,
+              "width": 218,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 216,
+            "clientWidth": 216
+          },
+          "triggerText": {
+            "text": "first",
+            "aria": null,
+            "rect": {
+              "x": 44,
+              "y": 207.5,
+              "width": 17.9609375,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 18,
+            "clientWidth": 18
+          },
+          "popup": {
+            "text": "跟随主字体firstsecond",
+            "aria": "字段值字体",
+            "rect": {
+              "x": 35,
+              "y": 236,
+              "width": 218,
+              "height": 104
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(0, 0, 0)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 216,
+            "clientWidth": 216
+          },
+          "options": [
+            {
+              "text": "跟随主字体",
+              "aria": null,
+              "rect": {
+                "x": 40,
+                "y": 241,
+                "width": 208,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 208,
+              "clientWidth": 208
+            },
+            {
+              "text": "first",
+              "aria": null,
+              "rect": {
+                "x": 40,
+                "y": 273,
+                "width": 208,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "720",
+              "lineHeight": "13.5px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 208,
+              "clientWidth": 208
+            },
+            {
+              "text": "second",
+              "aria": null,
+              "rect": {
+                "x": 40,
+                "y": 305,
+                "width": 208,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 208,
+              "clientWidth": 208
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 35,
+            "y": 199
+          }
+        }
+      ]
+    },
+    {
+      "name": "style-missing-240",
+      "viewport": {
+        "width": 1280,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "missing-old-font",
+            "aria": "字段值字体",
+            "rect": {
+              "x": 35,
+              "y": 199,
+              "width": 218,
+              "height": 32
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 216,
+            "clientWidth": 216
+          },
+          "triggerText": {
+            "text": "missing-old-font",
+            "aria": null,
+            "rect": {
+              "x": 44,
+              "y": 207.5,
+              "width": 76.78125,
+              "height": 15
+            },
+            "boxSizing": "border-box",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 77,
+            "clientWidth": 77
+          },
+          "popup": {
+            "text": "跟随主字体missing-old-fontfirstsecond",
+            "aria": "字段值字体",
+            "rect": {
+              "x": 35,
+              "y": 236,
+              "width": 218,
+              "height": 136
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(0, 0, 0)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 216,
+            "clientWidth": 216
+          },
+          "options": [
+            {
+              "text": "跟随主字体",
+              "aria": null,
+              "rect": {
+                "x": 40,
+                "y": 241,
+                "width": 208,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 208,
+              "clientWidth": 208
+            },
+            {
+              "text": "missing-old-font",
+              "aria": null,
+              "rect": {
+                "x": 40,
+                "y": 273,
+                "width": 208,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "720",
+              "lineHeight": "13.5px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 208,
+              "clientWidth": 208
+            },
+            {
+              "text": "first",
+              "aria": null,
+              "rect": {
+                "x": 40,
+                "y": 305,
+                "width": 208,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 208,
+              "clientWidth": 208
+            },
+            {
+              "text": "second",
+              "aria": null,
+              "rect": {
+                "x": 40,
+                "y": 337,
+                "width": 208,
+                "height": 30
+              },
+              "boxSizing": "border-box",
+              "fontSize": "9px",
+              "fontWeight": "400",
+              "lineHeight": "13.5px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 208,
+              "clientWidth": 208
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 35,
+            "y": 199
+          }
+        }
+      ]
+    },
+    {
+      "name": "touch-mac-font-390",
+      "viewport": {
+        "width": 700,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "默认字体",
+            "aria": "字体",
+            "rect": {
+              "x": 36,
+              "y": 158.5,
+              "width": 305.90625,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 304,
+            "clientWidth": 304
+          },
+          "triggerText": {
+            "text": "默认字体",
+            "aria": null,
+            "rect": {
+              "x": 45,
+              "y": 170.5,
+              "width": 48,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 48,
+            "clientWidth": 48
+          },
+          "popup": {
+            "text": "默认字体",
+            "aria": "字体",
+            "rect": {
+              "x": 36,
+              "y": 205.5,
+              "width": 305.90625,
+              "height": 52
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(38, 50, 65)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 304,
+            "clientWidth": 304
+          },
+          "options": [
+            {
+              "text": "默认字体",
+              "aria": null,
+              "rect": {
+                "x": 41,
+                "y": 210.5,
+                "width": 295.90625,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "720",
+              "lineHeight": "18px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 296,
+              "clientWidth": 296
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 36,
+            "y": 158.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "touch-mac-missing-390",
+      "viewport": {
+        "width": 700,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "missing-old-font.ttf",
+            "aria": "字体",
+            "rect": {
+              "x": 36,
+              "y": 158.5,
+              "width": 305.90625,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 304,
+            "clientWidth": 304
+          },
+          "triggerText": {
+            "text": "missing-old-font.ttf",
+            "aria": null,
+            "rect": {
+              "x": 45,
+              "y": 170.5,
+              "width": 107.2109375,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 107,
+            "clientWidth": 107
+          },
+          "popup": {
+            "text": "默认字体",
+            "aria": "字体",
+            "rect": {
+              "x": 36,
+              "y": 205.5,
+              "width": 305.90625,
+              "height": 52
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(38, 50, 65)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 304,
+            "clientWidth": 304
+          },
+          "options": [
+            {
+              "text": "默认字体",
+              "aria": null,
+              "rect": {
+                "x": 41,
+                "y": 210.5,
+                "width": 295.90625,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 296,
+              "clientWidth": 296
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 36,
+            "y": 158.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "touch-mac-bind-390",
+      "viewport": {
+        "width": 700,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "B",
+            "aria": "关联容器",
+            "rect": {
+              "x": 36,
+              "y": 242.5,
+              "width": 366,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 364,
+            "clientWidth": 364
+          },
+          "triggerText": {
+            "text": "B",
+            "aria": null,
+            "rect": {
+              "x": 45,
+              "y": 254.5,
+              "width": 8.0234375,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 8,
+            "clientWidth": 8
+          },
+          "popup": {
+            "text": "不关联",
+            "aria": "关联容器",
+            "rect": {
+              "x": 36,
+              "y": 289.5,
+              "width": 366,
+              "height": 52
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(38, 50, 65)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 364,
+            "clientWidth": 364
+          },
+          "options": [
+            {
+              "text": "不关联",
+              "aria": null,
+              "rect": {
+                "x": 41,
+                "y": 294.5,
+                "width": 356,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 356,
+              "clientWidth": 356
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 36,
+            "y": 242.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "touch-content-390",
+      "viewport": {
+        "width": 700,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "removed",
+            "aria": "照片来源",
+            "rect": {
+              "x": 242,
+              "y": 505,
+              "width": 150,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 148,
+            "clientWidth": 148
+          },
+          "triggerText": {
+            "text": "removed",
+            "aria": null,
+            "rect": {
+              "x": 251,
+              "y": 517,
+              "width": 48.2421875,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 48,
+            "clientWidth": 48
+          },
+          "popup": {
+            "text": "照片 A照片 B",
+            "aria": "照片来源",
+            "rect": {
+              "x": 242,
+              "y": 552,
+              "width": 150,
+              "height": 96
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 148,
+            "clientWidth": 148
+          },
+          "options": [
+            {
+              "text": "照片 A",
+              "aria": null,
+              "rect": {
+                "x": 247,
+                "y": 557,
+                "width": 140,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 140,
+              "clientWidth": 140
+            },
+            {
+              "text": "照片 B",
+              "aria": null,
+              "rect": {
+                "x": 247,
+                "y": 601,
+                "width": 140,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 140,
+              "clientWidth": 140
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 242,
+            "y": 505
+          }
+        },
+        {
+          "trigger": {
+            "text": "自动空格",
+            "aria": "片段后",
+            "rect": {
+              "x": 50,
+              "y": 851.5,
+              "width": 338,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 336,
+            "clientWidth": 336
+          },
+          "triggerText": {
+            "text": "自动空格",
+            "aria": null,
+            "rect": {
+              "x": 59,
+              "y": 863.5,
+              "width": 48,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 48,
+            "clientWidth": 48
+          },
+          "popup": {
+            "text": "自动空格紧密连接换行",
+            "aria": "片段后",
+            "rect": {
+              "x": 50,
+              "y": 898.5,
+              "width": 338,
+              "height": 140
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 336,
+            "clientWidth": 336
+          },
+          "options": [
+            {
+              "text": "自动空格",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 903.5,
+                "width": 328,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "720",
+              "lineHeight": "18px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 328,
+              "clientWidth": 328
+            },
+            {
+              "text": "紧密连接",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 947.5,
+                "width": 328,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 328,
+              "clientWidth": 328
+            },
+            {
+              "text": "换行",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 991.5,
+                "width": 328,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 328,
+              "clientWidth": 328
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 50,
+            "y": 851.5
+          }
+        },
+        {
+          "trigger": {
+            "text": "隐藏整个片段",
+            "aria": "无数据时",
+            "rect": {
+              "x": 50,
+              "y": 921,
+              "width": 338,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 336,
+            "clientWidth": 336
+          },
+          "triggerText": {
+            "text": "隐藏整个片段",
+            "aria": null,
+            "rect": {
+              "x": 59,
+              "y": 933,
+              "width": 72,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 72,
+            "clientWidth": 72
+          },
+          "popup": {
+            "text": "隐藏整个片段显示替代文字",
+            "aria": "无数据时",
+            "rect": {
+              "x": 50,
+              "y": 968,
+              "width": 338,
+              "height": 96
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 336,
+            "clientWidth": 336
+          },
+          "options": [
+            {
+              "text": "隐藏整个片段",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 973,
+                "width": 328,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "720",
+              "lineHeight": "18px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 328,
+              "clientWidth": 328
+            },
+            {
+              "text": "显示替代文字",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 1017,
+                "width": 328,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 328,
+              "clientWidth": 328
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 50,
+            "y": 921
+          }
+        },
+        {
+          "trigger": {
+            "text": "yyyy/MM/dd",
+            "aria": "日期格式",
+            "rect": {
+              "x": 50,
+              "y": 990.5,
+              "width": 338,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 336,
+            "clientWidth": 336
+          },
+          "triggerText": {
+            "text": "yyyy/MM/dd",
+            "aria": null,
+            "rect": {
+              "x": 59,
+              "y": 1002.5,
+              "width": 69.84375,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 70,
+            "clientWidth": 70
+          },
+          "popup": {
+            "text": "2026.07.252026-07-252026年07月25日2026.07.25 20:30保留完整时间",
+            "aria": "日期格式",
+            "rect": {
+              "x": 50,
+              "y": 1037.5,
+              "width": 338,
+              "height": 190
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 326,
+            "clientWidth": 326
+          },
+          "options": [
+            {
+              "text": "2026.07.25",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 1042.5,
+                "width": 318,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 318,
+              "clientWidth": 318
+            },
+            {
+              "text": "2026-07-25",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 1086.5,
+                "width": 318,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 318,
+              "clientWidth": 318
+            },
+            {
+              "text": "2026年07月25日",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 1130.5,
+                "width": 318,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 318,
+              "clientWidth": 318
+            },
+            {
+              "text": "2026.07.25 20:30",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 1174.5,
+                "width": 318,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 318,
+              "clientWidth": 318
+            },
+            {
+              "text": "保留完整时间",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 1218.5,
+                "width": 318,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 318,
+              "clientWidth": 318
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 50,
+            "y": 990.5
+          }
+        },
+        {
+          "trigger": {
+            "text": "保持原样",
+            "aria": "大小写",
+            "rect": {
+              "x": 50,
+              "y": 1060,
+              "width": 338,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 336,
+            "clientWidth": 336
+          },
+          "triggerText": {
+            "text": "保持原样",
+            "aria": null,
+            "rect": {
+              "x": 59,
+              "y": 1072,
+              "width": 48,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 48,
+            "clientWidth": 48
+          },
+          "popup": {
+            "text": "保持原样全部大写全部小写",
+            "aria": "大小写",
+            "rect": {
+              "x": 50,
+              "y": 1107,
+              "width": 338,
+              "height": 140
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(32, 42, 56)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 336,
+            "clientWidth": 336
+          },
+          "options": [
+            {
+              "text": "保持原样",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 1112,
+                "width": 328,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "720",
+              "lineHeight": "18px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 328,
+              "clientWidth": 328
+            },
+            {
+              "text": "全部大写",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 1156,
+                "width": 328,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 328,
+              "clientWidth": 328
+            },
+            {
+              "text": "全部小写",
+              "aria": null,
+              "rect": {
+                "x": 55,
+                "y": 1200,
+                "width": 328,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 328,
+              "clientWidth": 328
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 50,
+            "y": 1060
+          }
+        }
+      ]
+    },
+    {
+      "name": "touch-style-240",
+      "viewport": {
+        "width": 700,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "first",
+            "aria": "字段值字体",
+            "rect": {
+              "x": 148.5,
+              "y": 149,
+              "width": 104.5,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 103,
+            "clientWidth": 103
+          },
+          "triggerText": {
+            "text": "first",
+            "aria": null,
+            "rect": {
+              "x": 157.5,
+              "y": 161,
+              "width": 21.5546875,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 22,
+            "clientWidth": 22
+          },
+          "popup": {
+            "text": "跟随主字体firstsecond",
+            "aria": "字段值字体",
+            "rect": {
+              "x": 148.5,
+              "y": 196,
+              "width": 104.5,
+              "height": 140
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(0, 0, 0)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 103,
+            "clientWidth": 103
+          },
+          "options": [
+            {
+              "text": "跟随主字体",
+              "aria": null,
+              "rect": {
+                "x": 153.5,
+                "y": 201,
+                "width": 94.5,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 95,
+              "clientWidth": 95
+            },
+            {
+              "text": "first",
+              "aria": null,
+              "rect": {
+                "x": 153.5,
+                "y": 245,
+                "width": 94.5,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "720",
+              "lineHeight": "18px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 95,
+              "clientWidth": 95
+            },
+            {
+              "text": "second",
+              "aria": null,
+              "rect": {
+                "x": 153.5,
+                "y": 289,
+                "width": 94.5,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 95,
+              "clientWidth": 95
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 148.5,
+            "y": 149
+          }
+        }
+      ]
+    },
+    {
+      "name": "touch-style-missing-240",
+      "viewport": {
+        "width": 700,
+        "height": 950,
+        "devicePixelRatio": 2
+      },
+      "controls": [
+        {
+          "trigger": {
+            "text": "missing-old-font",
+            "aria": "字段值字体",
+            "rect": {
+              "x": 148.5,
+              "y": 149,
+              "width": 104.5,
+              "height": 42
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(148, 188, 226)",
+            "borderRadius": "6px",
+            "padding": "0px 8px",
+            "gap": "8px",
+            "scrollWidth": 103,
+            "clientWidth": 103
+          },
+          "triggerText": {
+            "text": "missing-old-font",
+            "aria": null,
+            "rect": {
+              "x": 157.5,
+              "y": 161,
+              "width": 65.5,
+              "height": 18
+            },
+            "boxSizing": "border-box",
+            "fontSize": "12px",
+            "fontWeight": "400",
+            "lineHeight": "18px",
+            "color": "rgb(56, 71, 90)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "0px none rgb(56, 71, 90)",
+            "borderRadius": "0px",
+            "padding": "0px",
+            "gap": "normal",
+            "scrollWidth": 92,
+            "clientWidth": 66
+          },
+          "popup": {
+            "text": "跟随主字体missing-old-fontfirstsecond",
+            "aria": "字段值字体",
+            "rect": {
+              "x": 148.5,
+              "y": 196,
+              "width": 104.5,
+              "height": 190
+            },
+            "boxSizing": "border-box",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "lineHeight": "24px",
+            "color": "rgb(0, 0, 0)",
+            "background": "rgb(255, 255, 255)",
+            "border": "1px solid rgb(213, 222, 232)",
+            "borderRadius": "7px",
+            "padding": "4px",
+            "gap": "2px",
+            "scrollWidth": 139,
+            "clientWidth": 93
+          },
+          "options": [
+            {
+              "text": "跟随主字体",
+              "aria": null,
+              "rect": {
+                "x": 153.5,
+                "y": 201,
+                "width": 131.140625,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 131,
+              "clientWidth": 131
+            },
+            {
+              "text": "missing-old-font",
+              "aria": null,
+              "rect": {
+                "x": 153.5,
+                "y": 245,
+                "width": 131.140625,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "720",
+              "lineHeight": "18px",
+              "color": "rgb(23, 105, 184)",
+              "background": "rgb(233, 243, 253)",
+              "border": "0px none rgb(23, 105, 184)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 131,
+              "clientWidth": 131
+            },
+            {
+              "text": "first",
+              "aria": null,
+              "rect": {
+                "x": 153.5,
+                "y": 289,
+                "width": 131.140625,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 131,
+              "clientWidth": 131
+            },
+            {
+              "text": "second",
+              "aria": null,
+              "rect": {
+                "x": 153.5,
+                "y": 333,
+                "width": 131.140625,
+                "height": 42
+              },
+              "boxSizing": "border-box",
+              "fontSize": "12px",
+              "fontWeight": "400",
+              "lineHeight": "18px",
+              "color": "rgb(82, 96, 116)",
+              "background": "rgba(0, 0, 0, 0)",
+              "border": "0px none rgb(82, 96, 116)",
+              "borderRadius": "5px",
+              "padding": "0px 8px",
+              "gap": "10px",
+              "scrollWidth": 131,
+              "clientWidth": 131
+            }
+          ],
+          "selected": [],
+          "relativeOrigin": {
+            "x": 148.5,
+            "y": 149
+          }
+        }
+      ]
+    }
+  ]
+}

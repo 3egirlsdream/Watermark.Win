@@ -34,8 +34,15 @@ public sealed class NativeSelect : ComboBox
     private readonly Popup popup = new() { Name = "PART_Popup", Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 5, IsLightDismissEnabled = true, ShouldUseOverlayLayer = true };
     private readonly List<(Button Button, NativeCssTextBlock Label, Grid Layout)> rows = [];
     private int revision;
+    /// <summary>WmSelect also commits when the user clicks the already selected option.</summary>
+    public event EventHandler? SelectionReselected;
     internal Button Trigger => trigger;
     internal Popup OptionsPopup => popup;
+    public bool TryHandleBack()
+    {
+        if(!IsDropDownOpen)return false;
+        IsDropDownOpen=false;trigger.Focus(NavigationMethod.Tab);return true;
+    }
 
     public NativeSelect()
     {
@@ -71,7 +78,7 @@ public sealed class NativeSelect : ComboBox
         if (trigger is null) return;
         if (change.Property == IsEffectivelyEnabledProperty || change.Property == IsVisibleProperty || change.Property == ReadOnlyProperty)
         { if (!Available) IsDropDownOpen=false; Refresh(); }
-        if (change.Property == DarkProperty || change.Property == IsDropDownOpenProperty || change.Property == AutomationProperties.NameProperty) Refresh();
+        if (change.Property == DarkProperty || change.Property == IsDropDownOpenProperty || change.Property == PlaceholderTextProperty || change.Property == AutomationProperties.NameProperty) Refresh();
         if (change.Property == TouchStyleProperty) { Height=TouchStyle?42:32; Rebuild(); }
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -103,7 +110,9 @@ public sealed class NativeSelect : ComboBox
             {
                 e.Handled=true;
                 if (!Available || !IsDropDownOpen || generation!=revision || index>=Items.Count || !Equals(Items[index],item)) return;
-                SelectedIndex=index; IsDropDownOpen=false; trigger.Focus(NavigationMethod.Pointer);
+                var reselected=SelectedIndex==index; IsDropDownOpen=false; SelectedIndex=index;
+                if(reselected)SelectionReselected?.Invoke(this,EventArgs.Empty);
+                trigger.Focus(NavigationMethod.Pointer);
             };
             button.PointerEntered+=(_,_)=>Refresh();button.PointerExited+=(_,_)=>Refresh();
             rows.Add((button,label,layout));options.Children.Add(button);
@@ -118,10 +127,10 @@ public sealed class NativeSelect : ComboBox
         AutomationProperties.SetName(trigger,AutomationProperties.GetName(this));
         trigger.Background=Brush(Dark?hover?"#15202C":"#101720":hover?"#FFFFFF":"#FBFCFD");
         trigger.BorderBrush=Brush(Dark?hover?"#4A6584":"#2B394B":hover?"#94BCE2":"#D3DBE4");
-        trigger.Foreground=Brush(Dark?"#DBE5F2":"#38475A");caption.Foreground=trigger.Foreground;caption.FontSize=TouchStyle?12:10;caption.LineHeight=caption.FontSize*1.5;caption.Text=SelectedItem?.ToString()??"请选择";
+        trigger.Foreground=Brush(Dark?"#DBE5F2":"#38475A");caption.Foreground=trigger.Foreground;caption.FontSize=TouchStyle?12:10;caption.LineHeight=caption.FontSize*1.5;caption.Text=SelectedItem?.ToString()??(string.IsNullOrWhiteSpace(PlaceholderText)?"请选择":PlaceholderText);
         SetIcon(triggerContent,open?"caret-up":"caret-down",trigger.Foreground);
         surface.Background=Brush(Dark?"#121B26":"#FFFFFF");surface.BorderBrush=Brush(Dark?"#314156":"#D5DEE8");
-        surface.BoxShadow=new BoxShadows(new BoxShadow { OffsetY=12,Blur=Dark?30:28,Color=Color.Parse(Dark?"#52000000":"#261F3248") });SizePopup();
+        surface.BoxShadow=new BoxShadows(new BoxShadow { OffsetY=12,Blur=Dark?30:28,Color=Color.Parse(Dark?"#52000000":"#261F3248") });
         for(var i=0;i<rows.Count;i++)
         {
             var (button,label,layout)=rows[i];var selected=i==SelectedIndex;
@@ -130,12 +139,22 @@ public sealed class NativeSelect : ComboBox
             label.Foreground=button.Foreground;label.FontSize=TouchStyle?12:9;label.LineHeight=label.FontSize*1.5;label.FontWeight=(FontWeight)(selected?720:400);label.FontFamily=selected?NativeCssSystemFonts.Resolve(Families,(FontWeight)720):Families;
             SetIcon(layout,selected?"check":null,button.Foreground);
         }
+        SizePopup();
     }
     private void SizePopup()
     {
         surface.Width=Math.Max(0,Bounds.Width-(ContentBoxLayout?8:0));surface.MaxHeight=ContentBoxLayout?200:190;
-        scroll.HorizontalScrollBarVisibility=ContentBoxLayout?ScrollBarVisibility.Auto:ScrollBarVisibility.Disabled;
+        scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Auto;
         options.Width=ContentBoxLayout?Math.Max(0,surface.Width+6):double.NaN;
+        double minimum=0;
+        for(var i=0;i<rows.Count;i++)
+        {
+            // CSS grid keeps the option track's min-content width, including the selected check.
+            // A narrow font picker consequently scrolls horizontally rather than shrinking that track.
+            rows[i].Label.Measure(Size.Infinity);
+            minimum=Math.Max(minimum,rows[i].Label.DesiredSize.Width+16+(i==SelectedIndex?23:0));
+        }
+        options.MinWidth=minimum;
     }
     private static void SetIcon(Grid grid,string? name,IBrush foreground)
     {

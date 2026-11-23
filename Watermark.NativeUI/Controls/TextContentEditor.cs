@@ -33,12 +33,15 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private readonly bool mobileStyle;
     private readonly Func<NativeNumericRequest, INativeNumericPresentation>? numericFactory;
     private readonly List<IDisposable> settingEditors = [];
+    private readonly List<NativeSelect> settingChoices = [],persistentChoices = [];
+    private long settingsVersion;
     private readonly List<TextBlock> settingErrors = [];
     private bool? reportedLibrary;
     public bool IsFieldLibraryOpen => libraryOpen;
     public event Action<bool>? FieldLibraryChanged;
     public bool TryHandleBack()
     {
+        foreach(var choice in settingChoices.Concat(persistentChoices))if(choice.TryHandleBack())return true;
         if (!libraryOpen) return false;
         libraryOpen = false; ResizePanes(); return true;
     }
@@ -83,7 +86,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         actions.Children.Add(Command("换行", "arrow-right", () => Insert(new() { Prefix = "\n", SeparatorAfter = "" })));
         contentSection.Children.Add(actions);
         if (sources?.Count > 1)
-            contentSection.Children.Add(Choice("照片来源", BoundContainerId, sources.Select(pair => (pair.Key, pair.Value)), value => BoundContainerId = value));
+            contentSection.Children.Add(Choice("照片来源", BoundContainerId, sources.Select(pair => (pair.Key, pair.Value)), value => BoundContainerId = value, persistent: true));
         compose.Children.Add(contentSection); compose.Children.Add(settings);
         composeScroll = new ScrollViewer { Content = compose, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         panes.Children.Add(composeScroll);
@@ -249,5 +252,5 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         var button = new Button { Content = CommandContent(label, icon), Classes = { "tool" }, Padding = new Thickness(8, 0), MinHeight = 32, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(button, label); ToolTip.SetTip(button, label); button.Click += (_, _) => action(); return button;
     }
-    public void Dispose() { if (disposed) return; disposed = true; foreach (var field in settingEditors) field.Dispose(); settingEditors.Clear(); toast.Dispose(); }
+    public void Dispose() { if (disposed) return; disposed = true; foreach(var choice in settingChoices.Concat(persistentChoices))choice.IsDropDownOpen=false; settingChoices.Clear(); persistentChoices.Clear(); foreach (var field in settingEditors) field.Dispose(); settingEditors.Clear(); toast.Dispose(); }
 }

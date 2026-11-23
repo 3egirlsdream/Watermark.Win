@@ -84,7 +84,7 @@ public sealed class NativeResourcePickerTests
         var window = Show(inspector, editor);
         try
         {
-            var box = ByName<ComboBox>(inspector, "字体"); Assert.Equal(4, box.Items.Count);
+            var box = ByName<ComboBox>(inspector, "字体"); Assert.Equal(3, box.Items.Count);
             Assert.Equal(VerticalAlignment.Center, box.VerticalContentAlignment);
             Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<TextBox>(), input => AutomationProperties.GetName(input) == "字体");
             box.SelectedItem = box.Items.First(item => item!.ToString() == "first.otf");

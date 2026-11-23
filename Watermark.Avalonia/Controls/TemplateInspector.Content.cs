@@ -104,8 +104,8 @@ public sealed partial class TemplateInspector
         Section("排版");
         TextStyleButtons(text);
         Toggle("自动换行", text.TextWrap, value => text.TextWrap = value);
-        var containers = new List<(string Value, string Label)> { ("", "无关联") };
-        containers.AddRange(WMControlTree.Flatten(editor.Draft).OfType<WMContainer>().Select(node => (node.ID, node.Name ?? "容器")));
+        var containers = new List<(string Value, string Label)> { ("", "不关联") };
+        containers.AddRange(TemplatePhotoSources.Build(editor.Draft).OrderBy(pair=>pair.Value,StringComparer.CurrentCulture).Select(pair=>(pair.Key,pair.Value)));
         Options("关联容器", text.BindedContainerId ?? "", containers, value => text.BindedContainerId = value, WMTemplateChangeKind.Resource | LayoutPaint);
         Section("文字边框");
         Toggle("启用边框", text.EnableBorder, value => text.EnableBorder = value);

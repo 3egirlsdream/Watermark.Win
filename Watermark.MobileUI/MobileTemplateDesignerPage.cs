@@ -302,6 +302,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     public bool TryHandleBack()
     {
         if (disposed || !ReferenceEquals(shell.CurrentPage, this) || shell.Dialogs.Count > 0) return false;
+        foreach(var choice in this.GetVisualDescendants().OfType<NativeSelect>())if(choice.TryHandleBack())return true;
         if (assetBrowser?.TryHandleBack() == true || canvasSettings.TryHandleBack() || layers.TryHandleBack()) return true;
         foreach (var field in this.GetVisualDescendants().OfType<MobileNumericField>()) if (field.IsPickerOpen) { field.ClosePicker(true); return true; }
         foreach (var color in this.GetVisualDescendants().OfType<InspectorColorField>()) if (color.IsPaletteOpen) { color.ClosePalette(); return true; }
@@ -434,7 +435,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     {
         if (disposed || IsBusy || WMControlTree.Find(Editor.Draft, id) is not WMText { IsLocked: false } text || Editor.IsTransactionActive) return Task.CompletedTask;
         CloseText(); textTarget = id; textRevision = Editor.CurrentRevision;
-        var sources = WMControlTree.Flatten(Editor.Draft).OfType<WMContainer>().ToDictionary(node => node.ID, TemplateLayerCommands.DisplayName); sources.TryAdd(Editor.Draft.ID, "主图");
+        var sources = TemplatePhotoSources.Build(Editor.Draft);
         textContent = new TextContentEditor(text, sources, mobileStyle: true, numericFactory: request => MobileDesignerFields.Create(request, haptic, back));
         textContent.Completed += CompleteText; textContent.Cancelled += ClosePanel; textContent.FieldLibraryChanged += open => { presentation.SetTextFieldLibraryOpen(open); Resize(); };
         var tool = WMPosterEditorPresentationState.ToolsFor(text).First(item => item.Id == "text-content"); presentation.Open(tool); panelContent.Child = textContent; Refresh(); return Task.CompletedTask;

@@ -11,10 +11,7 @@ internal static class NativeTextContentDialog
     {
         if (editor.IsTransactionActive || WMControlTree.Find(editor.Draft, id) is not WMText { IsLocked: false } text) return;
         var draft = editor.Draft; var revision = editor.CurrentRevision;
-        var sources = WMControlTree.Flatten(draft)
-            .Where(node => WMPosterAssetSlots.Find(draft, node)?.Purpose == WMPosterAssetPurpose.Photo)
-            .ToDictionary(node => node.ID, node => string.IsNullOrWhiteSpace(node.Name) ? "照片" : node.Name);
-        if (draft.HasPrimaryImage) sources[draft.ID] = draft.Name;
+        var sources = TemplatePhotoSources.Build(draft);
         using var content = new TextContentEditor(text, sources);
         var dialog = new Window { Title = "编辑文字内容", Width = 980, Height = 760, MinWidth = 360, MinHeight = 480,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, SystemDecorations = SystemDecorations.None,

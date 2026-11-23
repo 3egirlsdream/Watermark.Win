@@ -8,6 +8,7 @@ namespace Watermark.Avalonia.Controls;
 
 public sealed partial class TemplateInspector
 {
+    private readonly List<NativeSelect> selects = [];
     public Func<IEnumerable<string>> FontNames { get; set; } = () => Directory.Exists(Global.AppPath.FontFolder)
         ? Directory.EnumerateFiles(Global.AppPath.FontFolder).Select(Path.GetFileName).OfType<string>() : [];
 
@@ -15,18 +16,14 @@ public sealed partial class TemplateInspector
     {
         if (!Show(Watermark.Razor.Workspace.WMTemplateMobileInspectorSection.TextTypography)) return;
         var choices = new List<Choice<string>> { new(Global.DefaultFont, "默认字体") };
-        choices.AddRange(FontNames().Append(text.FontFamily).Where(name => !string.IsNullOrWhiteSpace(name) && name != Global.DefaultFont)
+        choices.AddRange(FontNames().Where(name => !string.IsNullOrWhiteSpace(name) && name != Global.DefaultFont)
             .Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.CurrentCulture)
             .Select(name => new Choice<string>(name, Path.GetFileName(name))));
         var panel = new StackPanel { Spacing = 5 }; panel.Children.Add(new TextBlock { Text = "字体", FontSize = 11 });
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 7 };
-        var input = new ComboBox { ItemsSource = choices, SelectedItem = choices.FirstOrDefault(item => item.Value == text.FontFamily),
-            HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 30, FontSize = 12, VerticalContentAlignment = VerticalAlignment.Center };
-        if (MobileStyle)
-        {
-            input.MinHeight = 40;
-            input.TemplateApplied += (_, e) => { if (e.NameScope.Find<global::Avalonia.Controls.Primitives.Popup>("PART_Popup") is { } popup) popup.ShouldUseOverlayLayer = true; };
-        }
+        var input = new NativeSelect { ItemsSource = choices, SelectedItem = choices.FirstOrDefault(item => item.Value == text.FontFamily),
+            TouchStyle = MobileStyle, PlaceholderText = text.FontFamily, VerticalContentAlignment = VerticalAlignment.Center };
+        selects.Add(input);
         AutomationProperties.SetName(input, "字体");
         var current = CurrentContext();
         input.SelectionChanged += (_, _) => { if (current() && input.SelectedItem is Choice<string> item && text.FontFamily != item.Value)

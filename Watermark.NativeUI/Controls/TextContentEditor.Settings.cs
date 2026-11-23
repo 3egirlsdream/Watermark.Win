@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -11,6 +12,8 @@ public sealed partial class TextContentEditor
 {
     private void RenderSettings()
     {
+        settingsVersion++;
+        foreach(var choice in settingChoices) choice.IsDropDownOpen=false; settingChoices.Clear();
         foreach (var field in settingEditors) field.Dispose(); settingEditors.Clear(); settingErrors.Clear();
         settings.Children.Clear(); if (selected is not { } entry) return;
         var panel = new StackPanel { Spacing = 12 };
@@ -35,7 +38,8 @@ public sealed partial class TextContentEditor
                 items.Add(TextField("前缀", entry.Prefix, value => entry.Prefix = value));
                 items.Add(TextField("后缀", entry.Suffix, value => entry.Suffix = value));
             }
-            items.Add(Choice("片段后", entry.SeparatorAfter ?? " ", new[] { (" ", "自动空格"), ("", "紧密连接"), ("\n", "换行"), (" · ", "间隔点") }, value => { entry.SeparatorAfter = value; RebuildComposer(); }));
+            var separatorMode=entry.SeparatorAfter=="\n"?"line":entry.SeparatorAfter==""?"none":"space";
+            items.Add(Choice("片段后", separatorMode, new[] { ("space", "自动空格"), ("none", "紧密连接"), ("line", "换行") }, value => { entry.SeparatorAfter=value switch{"line"=>"\n","none"=>"",_=>" "}; RebuildComposer(); }));
             if (!IsLiteral(entry))
             {
                 items.Add(Choice("无数据时", string.IsNullOrWhiteSpace(entry.EmptyValueFallback) ? "hide" : "fallback",
@@ -88,16 +92,21 @@ public sealed partial class TextContentEditor
         row.Children.Add(input); return row;
     }
     private sealed record Item<T>(T Value, string Label) { public override string ToString() => Label; }
-    private Control Choice<T>(string label, T value, IEnumerable<(T Value, string Label)> options, Action<T> set)
+    private Control Choice<T>(string label, T value, IEnumerable<(T Value, string Label)> options, Action<T> set, bool persistent = false)
     {
         var items = options.Select(pair => new Item<T>(pair.Value, pair.Label)).ToList();
-        if (!items.Any(item => EqualityComparer<T>.Default.Equals(item.Value, value))) items.Add(new(value, value?.ToString() ?? ""));
         var row = new StackPanel { Spacing = 5 }; row.Children.Add(Caption(label, 10, "#748197"));
-        var input = new ComboBox { ItemsSource = items, SelectedItem = items.First(item => EqualityComparer<T>.Default.Equals(item.Value, value)),
-            MinHeight = 32, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
-        if (mobileStyle) { input.MinHeight = 40; input.TemplateApplied += (_, e) => { if (e.NameScope.Find<global::Avalonia.Controls.Primitives.Popup>("PART_Popup") is { } popup) popup.ShouldUseOverlayLayer = true; }; }
+        var input = new NativeSelect { ItemsSource = items, SelectedItem = items.FirstOrDefault(item => EqualityComparer<T>.Default.Equals(item.Value, value)),
+            TouchStyle = mobileStyle, PlaceholderText = value?.ToString(), VerticalContentAlignment = VerticalAlignment.Center };
+        if(persistent) persistentChoices.Add(input); else settingChoices.Add(input);
+        var version=settingsVersion;var entry=selected;
         AutomationProperties.SetName(input, label);
-        input.SelectionChanged += (_, _) => { if (input.SelectedItem is Item<T> item && !EqualityComparer<T>.Default.Equals(value, item.Value)) { value = item.Value; set(value); Changed(); } };
+        void Commit(bool reselected)
+        {
+            if (!disposed && input.GetVisualRoot() is not null && input.IsEffectivelyVisible && input.IsEffectivelyEnabled && (persistent || version==settingsVersion&&ReferenceEquals(entry,selected)) && input.SelectedItem is Item<T> item && (reselected||!EqualityComparer<T>.Default.Equals(value,item.Value)))
+            { value=item.Value;set(value);Changed(); }
+        }
+        input.SelectionChanged+=(_,_)=>Commit(false);input.SelectionReselected+=(_,_)=>Commit(true);
         row.Children.Add(input); return row;
     }
     private Control Switch(string label, bool value, Action<bool> set)
@@ -115,7 +124,8 @@ public sealed partial class TextContentEditor
         {
             panel.Children.Add(Switch(name + "粗体", style.IsBold, value => style.IsBold = value));
             panel.Children.Add(Switch(name + "斜体", style.IsItalic, value => style.IsItalic = value));
-            panel.Children.Add(Choice(name + "字体", style.FontFamily ?? "", new[] { ("", "跟随文字组件") }.Concat(fonts.Select(font => (font, font))), value => style.FontFamily = value));
+            var available=fonts.Contains(style.FontFamily??"",StringComparer.Ordinal)?fonts:fonts.Prepend(style.FontFamily??"").Where(font=>!string.IsNullOrWhiteSpace(font));
+            panel.Children.Add(Choice(name + "字体", style.FontFamily ?? "", new[] { ("", "跟随主字体") }.Concat(available.Select(font => (font, Path.GetFileNameWithoutExtension(font)))), value => style.FontFamily = value));
             var old = style.FontColor;
             var validation = new TextBlock { IsVisible = false, FontSize = 10, Foreground = Brush("#BA3346"), TextWrapping = TextWrapping.Wrap };
             settingErrors.Add(validation);

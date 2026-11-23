@@ -41,6 +41,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private bool Show(params WMTemplateMobileInspectorSection[] sections) => sectionFilter is null || sections.Contains(sectionFilter.Value);
     public void CloseEditors()
     {
+        foreach (var select in selects) select.IsDropDownOpen = false;
         foreach (var field in numericFields.ToArray()) field.CloseEditor();
         foreach (var field in colorFields.ToArray()) field.ClosePalette();
         EndNumber();
@@ -62,6 +63,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private void DisposeFields()
     {
         fieldsVersion++;
+        foreach (var select in selects) select.IsDropDownOpen = false; selects.Clear();
         foreach (var field in numericFields) field.Dispose(); numericFields.Clear();
         foreach (var field in colorFields) field.Dispose(); colorFields.Clear(); inputCommits.Clear(); inputErrors.Clear();
     }
@@ -253,9 +255,9 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         var choices = values.Select(pair => new Choice<T>(pair.Value, pair.Label)).ToArray();
         var row = new StackPanel { Spacing = 5 };
         row.Children.Add(new TextBlock { Text = label, FontSize = 11 });
-        var input = new ComboBox { ItemsSource = choices, SelectedItem = choices.FirstOrDefault(c => EqualityComparer<T>.Default.Equals(c.Value, value)),
-            HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = MobileStyle ? 40 : 30, FontSize = 12, IsEnabled = enabled, VerticalContentAlignment = VerticalAlignment.Center };
-        if (MobileStyle) input.TemplateApplied += (_, e) => { if (e.NameScope.Find<global::Avalonia.Controls.Primitives.Popup>("PART_Popup") is { } popup) popup.ShouldUseOverlayLayer = true; };
+        var input = new NativeSelect { ItemsSource = choices, SelectedItem = choices.FirstOrDefault(c => EqualityComparer<T>.Default.Equals(c.Value, value)),
+            TouchStyle = MobileStyle, PlaceholderText = value?.ToString(), IsEnabled = enabled, VerticalContentAlignment = VerticalAlignment.Center };
+        selects.Add(input);
         global::Avalonia.Automation.AutomationProperties.SetName(input, label);
         var current = CurrentContext();
         input.SelectionChanged += (_, _) =>
