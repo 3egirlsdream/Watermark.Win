@@ -2,12 +2,19 @@
 @using Masa.Blazor
 @using Watermark.Razor.Components.Desktop
 @using Microsoft.AspNetCore.Components
+@using Watermark.Razor.Workspace
 <MApp>
     <div class="main-workspace" @attributes="Scope">
         <div class="reference-rail"></div><div class="reference-library"></div><div class="reference-preview"></div>
-        <WMDesktopModeInspector ExportOpen="true" SelectedMediaCount="1" CanExportPng16="true" CanExportTiff16="true" />
+        <WMDesktopModeInspector ExportOpen="true" SelectedMediaCount="1" CanExportPng16="true" CanExportTiff16="true"
+                                ExportDraft="Draft" ExportBusy="Busy" ExportProgress="0.4" HasPendingOperation="Pending"
+                                ExportResults="Results" ExportFailedCount="@(Results.Count > 0 ? 1 : 0)" />
     </div>
 </MApp>
 @code {
     [Parameter] public Dictionary<string, object> Scope { get; set; } = [];
+    [Parameter] public WMExportDraft Draft { get; set; } = WMExportDraft.Default;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool Pending { get; set; }
+    [Parameter] public IReadOnlyList<WMExportItemResult> Results { get; set; } = [];
 }

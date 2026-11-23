@@ -16,6 +16,7 @@
     <ProjectReference Include="../Watermark.FontLifetime.Probe/Watermark.FontLifetime.Probe.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <Import Project="../native/Avalonia.Skia.Source.props" />
+  <ItemGroup><EmbeddedResource Include="Fixtures/DesktopExportBrowserBaseline.json" /></ItemGroup>
   <Target Name="CopyFontLifetimeProbe" AfterTargets="Build">
     <ItemGroup>
       <FontLifetimeProbeOutput Include="$(MSBuildProjectDirectory)/../Watermark.FontLifetime.Probe/bin/$(Configuration)/net10.0/**/*" />

@@ -32,7 +32,12 @@ public sealed partial class DesktopExportPanelTests
             Assert.Equal(60, view.Quality.Track.Minimum); Assert.Equal(100, view.Quality.Track.Maximum); Assert.Equal(1, view.Quality.Track.TickFrequency);
             Assert.Equal(320, view.CustomSize.Minimum); Assert.Equal(16384, view.CustomSize.Maximum); Assert.Equal(1, view.CustomSize.Increment);
             var run = ByName(view, "导出 1 张照片"); Assert.Equal(54, run.Bounds.Height); Assert.Equal(15, run.CornerRadius.TopLeft);
-            var rectRun = Bounds(run, view); Assert.True(rectRun.Bottom <= height - 22 + .5); Assert.InRange(Math.Abs(rectRun.Center.X - width / 2d), 0, .5);
+            var rectRun = Bounds(run, view); Assert.True(rectRun.Bottom <= height - 22 + .5);
+            // Original: 1px inspector border, 14/12px asymmetric scroll padding,
+            // 1px panel border and 10px body padding. Center the label in the button.
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(control => AutomationProperties.GetAutomationId(control) == "desktop-export-scroll");
+            Assert.InRange(Math.Abs(rectRun.Left - 26), 0, .5);
+            Assert.InRange(Math.Abs(rectRun.Width - (scroll.Viewport.Width - 48)), 0, .5);
             var label = run.GetVisualDescendants().OfType<TextBlock>().Single(); Assert.InRange(Math.Abs(Bounds(label, view).Center.X - rectRun.Center.X), 0, .5); Assert.InRange(Math.Abs(Bounds(label, view).Center.Y - rectRun.Center.Y), 0, .5);
             Assert.Equal(2, run.GetVisualDescendants().OfType<PhosphorIcon>().Count());
             Assert.All(view.GetVisualDescendants().OfType<Button>(), button => Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment));

@@ -362,7 +362,7 @@ public sealed class WMDesktopWorkspaceContractTests
         Assert.DoesNotContain("input::-webkit-slider-runnable-track", css, StringComparison.Ordinal);
         Assert.Contains("workspace-export-drawer-handle", mobile, StringComparison.Ordinal);
         Assert.Contains("<WMExportPanel Expanded=\"true\"", desktop, StringComparison.Ordinal);
-        Assert.Contains("DestinationPath=\"ExportDraft.DestinationDirectory\"", desktop, StringComparison.Ordinal);
+        Assert.Contains("DestinationPath=\"@ExportDraft.DestinationDirectory\"", desktop, StringComparison.Ordinal);
 
         var workspace = Read("Watermark.Razor/BlazorPages/MainViewOSX.razor");
         Assert.Contains("ExternalActions.PickFolderAsync()", workspace, StringComparison.Ordinal);

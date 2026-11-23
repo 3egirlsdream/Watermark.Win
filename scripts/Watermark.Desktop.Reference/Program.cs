@@ -21,6 +21,8 @@ var app = builder.Build();
 var reports = Path.Combine(root, "artifacts/test-results");
 Directory.CreateDirectory(reports);
 app.MapGet("/measure.js", () => Results.File(Path.Combine(root, "scripts/Watermark.Desktop.Reference/measure.js"), "text/javascript"));
+app.MapGet("/export-compare", () => Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版导出状态测量</title></head><body><h2 id='status'>正在测量原版导出状态</h2>" +
+    "<script>const cases=[['default-340-1000',340,1000,''],['default-340-820',340,820,''],['default-310-740',310,740,''],['custom-340-820',340,820,'&custom'],['png-340-820',340,820,'&png'],['directory-340-820',340,820,'&directory'],['busy-340-820',340,820,'&busy'],['results-340-820',340,820,'&results'],['pending-340-820',340,820,'&pending'],['default-420-1000',420,1000,''],['scrolled-340-820',340,820,'&scroll=bottom'],['scrolled-310-600',310,600,'&scroll=bottom']];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版导出状态测量';return;}const [id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=1280;frame.height=h;frame.style.border=0;frame.src='/?inspector&w='+w+'&h='+h+'&id=export-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>", "text/html"));
 app.MapGet("/compare", () => Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版宽度对照</title></head><body>" +
     string.Concat(new[] { 900, 1000, 1119, 1120, 1121, 1280, 1360, 1920 }.Select(width =>
         $"<h2>{width}px 原版工作区 CSS</h2><iframe title='{width}px 原版工作区' src='/?id=workspace-{width}' width='{width}' height='600' style='border:0'></iframe>")) +
@@ -50,7 +52,14 @@ app.MapGet("/", async (HttpContext context) =>
     await using var renderer = new HtmlRenderer(context.RequestServices, context.RequestServices.GetRequiredService<ILoggerFactory>());
     var markup = await renderer.Dispatcher.InvokeAsync(async () =>
     {
-        var rendered = await renderer.RenderComponentAsync<Reference>(ParameterView.FromDictionary(new Dictionary<string, object> { [nameof(Reference.Scope)] = new Dictionary<string, object> { [scope] = "" } }));
+        var draft = WMExportDraft.Default with { Format = context.Request.Query.ContainsKey("png") ? WMExportFormat.Png16 : WMExportFormat.Jpeg8,
+            MaximumLongEdge = context.Request.Query.ContainsKey("custom") ? -1 : null,
+            Destination = context.Request.Query.ContainsKey("directory") ? WMExportDestinationKind.SystemPicker : WMExportDestinationKind.PlatformDefault,
+            DestinationDirectory = context.Request.Query.ContainsKey("directory") ? "C:/Synthetic/Export" : null };
+        var results = context.Request.Query.ContainsKey("results") ? new[] { new WMExportItemResult("one", WMExportItemStatus.Succeeded, null, "one.jpg", "saved", null), new WMExportItemResult("two", WMExportItemStatus.Failed, null, "two.jpg", null, "磁盘已满") } : [];
+        var rendered = await renderer.RenderComponentAsync<Reference>(ParameterView.FromDictionary(new Dictionary<string, object> {
+            [nameof(Reference.Scope)] = new Dictionary<string, object> { [scope] = "" }, [nameof(Reference.Draft)] = draft,
+            [nameof(Reference.Busy)] = context.Request.Query.ContainsKey("busy"), [nameof(Reference.Pending)] = context.Request.Query.ContainsKey("pending"), [nameof(Reference.Results)] = results }));
         return rendered.ToHtmlString();
     });
     var inspectorOnly = context.Request.Query.ContainsKey("inspector");
