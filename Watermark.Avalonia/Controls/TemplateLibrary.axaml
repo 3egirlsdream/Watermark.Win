@@ -1,0 +1,8 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- The original search field has one enclosing border and no inner focus outline. -->
+  <Style Selector="TextBox.template-library-search /template/ Border#PART_BorderElement, TextBox.template-library-search:pointerover:not(:disabled) /template/ Border#PART_BorderElement, TextBox.template-library-search:focus /template/ Border#PART_BorderElement, TextBox.template-library-search:disabled /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+</Styles>
