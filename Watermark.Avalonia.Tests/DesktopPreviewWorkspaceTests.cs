@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class DesktopPreviewWorkspaceTests
+public sealed partial class DesktopPreviewWorkspaceTests
 {
     [AvaloniaTheory]
     [InlineData("empty-274-390")][InlineData("empty-421-390")][InlineData("empty-580-673")][InlineData("empty-660-650")][InlineData("empty-1024-700")]

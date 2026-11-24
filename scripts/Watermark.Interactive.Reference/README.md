@@ -9,3 +9,5 @@
 `/?case=desktop&outer=desktop` 使用桌面调用处的原版 MDialog 属性，实按 Esc 后保存关闭状态。`/outer-compare` 采集 390×844、768×600、310×400 的移动全屏弹窗及 1280×300 的桌面短窗口。移动全屏显示、桌面非 persistent、400px 宽度与各自 ContentStyle 均按原调用处配置；这些外层数据用于后续布局适配，不说明原生外层已经一致。768px 参照运行在鼠标浏览器中，不能替代真实 coarse pointer 平板。
 
 宿主只监听本机 5128 端口。选图服务只返回合成文件名且拒绝打开照片，市场服务拒绝联网并只提供本地失败样本；不读取用户照片、不创建模板。`/measure/{name}` 仅保存参照报告到忽略的 `artifacts/test-results/`。
+
+`/desktop-dialog-compare` 为后续浏览器验收提供四种桌面尺寸/策略的原版弹层。`/overlay-defaults` 单独输出未改动 Masa `MOverlay` 和 `MDialog` 的服务端标记；前者提供黑色 scrim，透明度来自包内 `.m-overlay__scrim{opacity:var(--m-overlay-opacity,.32)}`。SSR 不运行 portal/焦点脚本，因此该端点不能替代浏览器计算样式或点击行为验收。`capture-desktop-new-template-dialog-baseline.py` 只读取已有 925×923、1280×300 实时浏览器矩形以及这份包默认值，不混入原生测量；原版短窗口外框是 270px，内部 445px 卡片溢出，原生保留外框并让正文滚动。

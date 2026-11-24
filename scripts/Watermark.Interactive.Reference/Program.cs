@@ -23,6 +23,14 @@ Static("/_content/Watermark.Razor",Path.Combine(repository,"Watermark.Razor/wwwr
 Static("/_content/Masa.Blazor",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".nuget/packages/masa.blazor/1.11.9/staticwebassets"));
 app.MapGet("/original-scoped.css",()=>Results.File(Path.Combine(repository,"Watermark.Razor/obj/Release/net10.0/scopedcss/projectbundle/Watermark.Razor.bundle.scp.css"),"text/css"));
 app.MapGet("/live-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/live-measure.js"),"text/javascript"));
+app.MapGet("/overlay-defaults",async(HttpContext context)=>
+{
+    await using var renderer=new Microsoft.AspNetCore.Components.Web.HtmlRenderer(context.RequestServices,context.RequestServices.GetRequiredService<ILoggerFactory>());
+    var markup=await renderer.Dispatcher.InvokeAsync(async()=>(await renderer.RenderComponentAsync<Masa.Blazor.MOverlay>(ParameterView.FromDictionary(new Dictionary<string,object>{{"Value",true}}))).ToHtmlString());
+    var dialogMarkup=await renderer.Dispatcher.InvokeAsync(async()=>(await renderer.RenderComponentAsync<Masa.Blazor.MDialog>(ParameterView.FromDictionary(new Dictionary<string,object>{{"Value",true}}))).ToHtmlString());
+    return Results.Json(new{provenance="Server-rendered unmodified Masa.Blazor 1.11.9 MOverlay and MDialog with Value=true; inline defaults, not browser computed styles.",markup,dialogMarkup});
+});
+app.MapGet("/desktop-dialog-compare",()=>Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版桌面弹层测量</title></head><body><p id='status'>正在测量桌面弹层</p><script>const cases=[['desktop-dialog-1280',1280,850],['desktop-dialog-900',900,600],['desktop-dialog-fixed',1280,850],['desktop-dialog-short',1280,300]];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成四组原版桌面弹层测量';return;}const[name,w,h]=cases[i++];frame=document.createElement('iframe');frame.width=w;frame.height=h;frame.style.border=0;frame.src='/?quick&outer=desktop&case='+name;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-live-measured')next();});next();</script></body></html>","text/html"));
 app.MapGet("/outer-compare",()=>Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版弹窗外层测量</title></head><body><p id='status'>正在测量弹窗外层</p><script>const cases=[['mobile390',390,844,'mobile'],['mobile768',768,600,'mobile'],['mobile310',310,400,'mobile'],['desktop-short',1280,300,'desktop']];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成四组原版弹窗外层测量';return;}const[name,w,h,outer]=cases[i++];frame=document.createElement('iframe');frame.width=w;frame.height=h;frame.style.border=0;frame.src='/?quick&outer='+outer+'&case='+name;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-live-measured')next();});next();</script></body></html>","text/html"));
 app.MapPost("/measure/{name}",async(string name,HttpContext context)=>
 {
@@ -47,7 +55,7 @@ sealed class ReferenceActivator(IServiceProvider services):IComponentActivator
     public IComponent CreateInstance([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]Type type)
     {
         var component=(IComponent)ActivatorUtilities.CreateInstance(services,type);
-        if(component is WMNewPosterTemplateDialog)type.GetField("templateName",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(component,services.GetRequiredService<NavigationManager>().Uri.Contains("blank")?"":"测试模板");
+        if(component is WMNewPosterTemplateDialog){var uri=services.GetRequiredService<NavigationManager>().Uri;type.GetField("templateName",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(component,uri.Contains("blank")?"":"测试模板");if(uri.Contains("desktop-dialog-fixed"))type.GetField("sizingMode",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(component,WMCanvasSizingMode.Fixed);}
         return component;
     }
 }

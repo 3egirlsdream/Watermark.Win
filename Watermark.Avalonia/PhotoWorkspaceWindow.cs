@@ -45,6 +45,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly HashSet<MainWindow> designers = [];
     private readonly Grid workspacePage;
     private readonly Grid applicationContent;
+    private readonly Grid overlayRoot;
+    private DesktopNewTemplateDialog? newTemplateDialog;
     private readonly Grid libraryPage;
     private readonly Grid previewColumn;
     private readonly DesktopMediaStrip mediaPane = new();
@@ -328,8 +330,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         cropCanvas.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
         cropControls.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
         cropControls.ViewResetRequested += () => cropCanvas.FitView();
-        var overlay = new Grid(); overlay.Children.Add(root);
-        overlay.Children.Add(toast); Content = overlay;
+        overlayRoot = new Grid(); overlayRoot.Children.Add(root);
+        overlayRoot.Children.Add(toast); Content = overlayRoot;
         host.Controller.Changed += OnStateChanged;
         Deactivated += (_, _) => previewPane.EndComparison();
         workspacePage.PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty && !workspacePage.IsVisible) previewPane.EndComparison(); };
@@ -349,6 +351,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             host.Controller.CancelCurrentOperation();
             try
             {
+                if(newTemplateDialog is{} creating)await creating.DisposeAsync();
                 if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } accountDialog) { accountDialog.Activate(); return; }
                 foreach (var commonImage in commonImageWindows.ToArray()) await commonImage.DisposeAsync();
                 foreach (var designer in designers.ToArray())
@@ -623,9 +626,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task CreateTemplateAsync()
     {
-        await using var dialog = new NewTemplateWindow(templateLibrary);
-        var id = await dialog.ShowDialog<string?>(this);
-        if (id is null) return;
+        if(newTemplateDialog is not null||closed||closing)return;
+        previewPane.EndComparison();moreMenu.Close();historyMenu.Close();accountButton.Close();
+        await using var dialog=new DesktopNewTemplateDialog(this,applicationContent,templateLibrary);newTemplateDialog=dialog;overlayRoot.Children.Add(dialog);string? id;
+        try{id=await dialog.Result;}
+        finally{overlayRoot.Children.Remove(dialog);await dialog.DisposeAsync();if(ReferenceEquals(newTemplateDialog,dialog))newTemplateDialog=null;}
+        if (id is null||closed||closing) return;
         await templateLibrary.Library.RefreshChangedAsync(); await EditTemplateAsync(id);
     }
 
@@ -963,7 +969,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if (e.Handled || e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
-        if (closed || closing || editingApplied || appliedSession.IsCommitting) return;
+        if (closed || closing || editingApplied || appliedSession.IsCommitting || newTemplateDialog is{IsOpen:true}) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && e.Key is Key.Z or Key.Y)
         { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }
