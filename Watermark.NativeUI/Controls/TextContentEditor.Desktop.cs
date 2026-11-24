@@ -1,0 +1,78 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+
+namespace Watermark.Avalonia.Controls;
+
+public sealed partial class TextContentEditor
+{
+    private Border? desktopPreview;
+    private Grid? desktopPreviewBody;
+    private LinearGradientBrush? previewGradient;
+    private RadialGradientBrush? previewGlow;
+    private bool previewEmpty;
+
+    private static NativeCssTextBlock DesktopCopy(string value,double size,double height,string color,int weight=400) => new()
+    {
+        Text=value,FontFamily=DesktopColorTypography.Family,FontSize=size,LineHeight=height,FontWeight=(FontWeight)weight,
+        Foreground=Brush(color),VerticalAlignment=VerticalAlignment.Center
+    };
+
+    private static void DesktopHeaderCommand(Button button,bool primary)
+    {
+        var text=DesktopCopy(primary?"完成":"取消",12,18,primary?"#176FD1":"#627085",primary?780:680);
+        button.Content=text;button.Height=button.MinHeight=34;button.Padding=new(9,0);button.CornerRadius=new(7);button.BorderThickness=new(0);
+        button.Classes.Remove("tool");button.Classes.Add("color-action");
+        ToolTip.SetTip(button,null);
+        button.Styles.Add(new Style(s=>s.OfType<Button>()){Setters={new Setter(Button.BackgroundProperty,Brushes.Transparent)}});
+        button.Styles.Add(new Style(s=>s.OfType<Button>().Class(":pointerover")){Setters={new Setter(Button.BackgroundProperty,Brush("#F0F3F6"))}});
+        if(!primary){button.PointerEntered+=(_,_)=>text.Foreground=Brush("#344256");button.PointerExited+=(_,_)=>text.Foreground=Brush("#627085");}
+        button.FocusAdorner=new FuncTemplate<Control>(()=>new Border{BorderBrush=Brush("#61176FD1"),BorderThickness=new(2),CornerRadius=new(11),Margin=new(-4),IsHitTestVisible=false});
+    }
+
+    private static Control DesktopSectionHeading(string name,string detail)
+    {
+        var row=new Grid{ColumnDefinitions=new("Auto,*")};
+        var title=DesktopCopy(name,11,16.5,"#4D5A6C",790);title.LetterSpacing=.44;row.Children.Add(title);
+        var note=DesktopCopy(detail,9,13.5,"#9AA4B2");note.HorizontalAlignment=HorizontalAlignment.Right;note.VerticalAlignment=VerticalAlignment.Bottom;Grid.SetColumn(note,1);row.Children.Add(note);return row;
+    }
+
+    private Border DesktopPreview()
+    {
+        preview=DesktopCopy("",19,19*1.45,"#FFFFFF",740);preview.TextWrapping=TextWrapping.Wrap;preview.LetterSpacing=.19;
+        AutomationProperties.SetAutomationId(preview,"text-content-preview-copy");
+        previewGradient=new LinearGradientBrush{GradientStops={new GradientStop(Color.Parse("#3B4D61"),0),new GradientStop(Color.Parse("#1A2633"),1)}};
+        previewGlow=new RadialGradientBrush{Center=new RelativePoint(.83,.2,RelativeUnit.Relative),GradientOrigin=new RelativePoint(.83,.2,RelativeUnit.Relative),GradientStops={new GradientStop(Color.FromArgb(38,80,145,207),0),new GradientStop(Color.FromArgb(0,80,145,207),.24)}};
+        desktopPreviewBody=new Grid{Background=previewGradient};
+        desktopPreviewBody.Children.Add(new Border{Background=previewGlow,IsHitTestVisible=false});
+        preview.Margin=new(20,46,20,18);preview.VerticalAlignment=VerticalAlignment.Bottom;desktopPreviewBody.Children.Add(preview);
+        var tag=DesktopCopy("LIVE PREVIEW",8,12,"#9EFFFFFF");tag.LetterSpacing=.56;
+        var label=new Border{Child=tag,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new(11),Padding=new(6,4),BorderThickness=new(1),BorderBrush=Brush("#24FFFFFF"),Background=Brush("#1F000000"),CornerRadius=new(5)};
+        AutomationProperties.SetAutomationId(label,"text-content-preview-tag");desktopPreviewBody.Children.Add(label);
+        desktopPreviewBody.Children.Add(new Border{BorderThickness=new(1),BorderBrush=Brush("#12FFFFFF"),CornerRadius=new(10),IsHitTestVisible=false});
+        desktopPreview=new Border{Child=desktopPreviewBody,CornerRadius=new(10),ClipToBounds=true,MinHeight=112};
+        AutomationProperties.SetAutomationId(desktopPreview,"text-content-preview");desktopPreview.SizeChanged+=(_,_)=>UpdateDesktopPreview();return desktopPreview;
+    }
+
+    private void UpdateDesktopPreview()
+    {
+        if(desktopPreview is null||previewGradient is null||previewGlow is null)return;
+        var viewport=TopLevel.GetTopLevel(this)?.ClientSize.Width??Bounds.Width;
+        var compact=viewport>0&&viewport<=760;
+        desktopPreview.MinHeight=compact?104:112;preview.Margin=compact?new(15,42,15,16):new(20,46,20,18);
+        preview.FontSize=previewEmpty?13:compact?14:Math.Clamp(viewport*.021,14,19);
+        preview.LineHeight=preview.FontSize*1.45;preview.LetterSpacing=preview.FontSize*.01;preview.FontWeight=(FontWeight)(previewEmpty?560:740);
+        preview.Foreground=previewEmpty?Brush("#80FFFFFF"):Brushes.White;
+        var w=desktopPreview.Bounds.Width;var h=desktopPreview.Bounds.Height;if(w<=0||h<=0)return;
+        // CSS 138deg: the line crosses the rectangle's projection onto this direction.
+        var dx=Math.Sin(138*Math.PI/180);var dy=-Math.Cos(138*Math.PI/180);var length=w*dx+h*dy;
+        previewGradient.StartPoint=new RelativePoint(.5-dx*length/(2*w),.5-dy*length/(2*h),RelativeUnit.Relative);
+        previewGradient.EndPoint=new RelativePoint(.5+dx*length/(2*w),.5+dy*length/(2*h),RelativeUnit.Relative);
+        var radius=Math.Sqrt(w*w*.83*.83+h*h*.8*.8);
+        previewGlow.RadiusX=new RelativeScalar(radius,RelativeUnit.Absolute);previewGlow.RadiusY=new RelativeScalar(radius,RelativeUnit.Absolute);
+    }
+}

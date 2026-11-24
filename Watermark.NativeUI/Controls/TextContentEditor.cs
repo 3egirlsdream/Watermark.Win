@@ -21,7 +21,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private readonly StackPanel fieldList = new() { Spacing = 8 };
     private readonly Dictionary<WMExifConfigInfo, Control> tokens = [];
     private readonly Dictionary<WMTextFieldCategory, Button> categoryButtons = [];
-    private readonly TextBlock preview = new() { FontSize = 17, TextWrapping = TextWrapping.Wrap };
+    private TextBlock preview = new() { FontSize = 17, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock count = Caption("", 9, "#98A2B0");
     private readonly TextBox search = new() { Watermark = "搜索字段名称、英文标识或示例值", MinHeight = 34, FontSize = 11 };
     private readonly ScrollViewer composeScroll;
@@ -71,17 +71,22 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Margin = new Thickness(16, 0) };
         var cancel = Command("取消", null, () => Cancelled?.Invoke()); cancel.HorizontalAlignment = HorizontalAlignment.Left; header.Children.Add(cancel);
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        title.Children.Add(new TextBlock { Text = "编辑文字内容", FontWeight = FontWeight.Bold, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center });
+        title.Children.Add(mobileStyle?new TextBlock { Text = "编辑文字内容", FontWeight = FontWeight.Bold, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center }:DesktopCopy("编辑文字内容",14,21,"#202A38",780));
+        ((TextBlock)title.Children[0]).HorizontalAlignment=HorizontalAlignment.Center;
+        if(!mobileStyle){count.FontFamily=DesktopColorTypography.Family;count.LineHeight=13.5;DesktopHeaderCommand(cancel,false);}
         count.HorizontalAlignment = HorizontalAlignment.Center; title.Children.Add(count); Grid.SetColumn(title, 1); header.Children.Add(title);
         var done = Command("完成", null, Complete); done.Foreground = Brush("#176FD1"); done.FontWeight = FontWeight.Bold;
         done.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(done, 2); header.Children.Add(done);
-        Children.Add(new Border { Child = header, Background = Brushes.White, BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(0, 0, 0, 1) });
+        if(!mobileStyle)DesktopHeaderCommand(done,true);
+        var headerFrame=new Border { Child = header, Background = mobileStyle?Brushes.White:Brush("#FAFFFFFF"), BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        AutomationProperties.SetAutomationId(headerFrame,"text-content-header");Children.Add(headerFrame);
 
         var compose = new StackPanel { Spacing = 18, Margin = new Thickness(20, 18, 20, 24) };
-        var previewSection = new StackPanel { Spacing = 8 }; previewSection.Children.Add(Heading("实际效果", "使用模板示例数据"));
-        var previewBody = new StackPanel { Spacing = 10 }; previewBody.Children.Add(Caption("LIVE PREVIEW", 8, "#8C9AAC")); previewBody.Children.Add(preview);
-        previewSection.Children.Add(Card(previewBody, 16)); compose.Children.Add(previewSection);
-        var contentSection = new StackPanel { Spacing = 9 }; contentSection.Children.Add(Heading("内容", "固定文字与照片信息可以混排"));
+        var previewSection = new StackPanel { Spacing = 8 }; previewSection.Children.Add(mobileStyle?Heading("实际效果", "使用模板示例数据"):DesktopSectionHeading("实际效果", "使用模板示例数据"));
+        if(mobileStyle){var previewBody = new StackPanel { Spacing = 10 }; previewBody.Children.Add(Caption("LIVE PREVIEW", 8, "#8C9AAC")); previewBody.Children.Add(preview);previewSection.Children.Add(Card(previewBody, 16));}
+        else previewSection.Children.Add(DesktopPreview());
+        compose.Children.Add(previewSection);
+        var contentSection = new StackPanel { Spacing = 9 }; contentSection.Children.Add(mobileStyle?Heading("内容", "固定文字与照片信息可以混排"):DesktopSectionHeading("内容", "固定文字与照片信息可以混排"));
         contentSection.Children.Add(Card(composition, 12));
         var actions = new WrapPanel();
         actions.Children.Add(Command("自定义文字", "text-t", AddLiteral));
@@ -136,6 +141,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     public List<WMExifConfigInfo> CopyEntries() => entries.Select(WMTextContentFields.CloneEntry).ToList();
     private void ResizePanes()
     {
+        UpdateDesktopPreview();
         var narrow = mobileStyle || Bounds.Width < 720;
         foreach(var card in settingEditors.OfType<DesktopFontStyleEditor>())card.CompactLayout=Bounds.Width<=760;
         foreach(var grid in settings.GetVisualDescendants().OfType<DesktopFontStyleGrid>())grid.CompactLayout=Bounds.Width<=760;
@@ -216,7 +222,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     }
     private void UpdatePreview()
     {
-        try { preview.Text = string.IsNullOrWhiteSpace(PreviewText) ? "尚未添加文字" : PreviewText; }
+        try { previewEmpty=string.IsNullOrWhiteSpace(PreviewText);preview.Text = previewEmpty ? "尚未添加文字" : PreviewText;UpdateDesktopPreview(); }
         catch (Exception ex) { toast.Show(ex.Message, true); }
         count.Text = $"{entries.Count} 个内容片段";
     }
