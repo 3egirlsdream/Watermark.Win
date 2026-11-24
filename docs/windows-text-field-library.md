@@ -14,7 +14,7 @@
 
 复现步骤（均为 .NET 10）：先从仓库启动 `scripts/Watermark.Interactive.Reference`，再运行 `scripts/Watermark.Interactive.Reference.Windows`。默认打开本地 `/text-content-compare`，页面完成后运行 `python scripts/capture-text-content-baseline.py`。参照窗口地址栏只接受 `http://127.0.0.1:5128`，可打开 `/text-content?case=manual` 查看并操作原编辑器。需要指定隔离数据位置时，运行前设置 `WM_REFERENCE_PROFILE`。
 
-窄桌面原版采用 58px 头部、72px 底栏和独立字段库浮层，对应原生呈现仍待核对。背景禁用样式和完整字体像素也需要验证。Windows 实窗与门禁证据汇总为 `artifacts/test-results/windows-text-field-library-validation.json`。
+这轮宽窗口的实窗与门禁证据汇总为 `artifacts/test-results/windows-text-field-library-validation.json`。窄窗口的后续核对见下文。
 
 ## 内容工具栏和片段设置
 
@@ -26,4 +26,12 @@
 
 多照片模板显示带 Phosphor 图标、说明和下拉选择器的横排。选择器最窄 150px，长名称最多占行内可用宽度的 48%，超出部分省略。旧配置的失效来源 ID 仍会显示，只有一个来源时隐藏整行。可在 WebView2 参照打开 `/text-segment-compare?group=sources`，用 `python scripts/capture-text-segment-baseline.py --sources` 更新四组几何基准。
 
-Windows 客户区弹层现允许其下拉浮层获得鼠标和键盘焦点。回归检查键盘聚焦选项、Esc 收起、鼠标改选、取消、完成和撤销。完成前只更新文字草稿，完成后只新增一次合成并读取新照片的 EXIF，原生输出与共享渲染逐像素一致。窄窗口布局和完整视觉状态仍待验收。
+Windows 客户区弹层现允许其下拉浮层获得鼠标和键盘焦点。回归检查键盘聚焦选项、Esc 收起、鼠标改选、取消、完成和撤销。完成前只更新文字草稿，完成后只新增一次合成并读取新照片的 EXIF，原生输出与共享渲染逐像素一致。
+
+## Windows 窄窗口
+
+WebView2 参照的 `/text-content-compare?group=responsive` 测量了 761×600、760×600、640×500，以及同一 640×500 视口打开字段库的布局。运行 `python scripts/capture-text-content-baseline.py --responsive` 可更新四组基准。宽窄断点按 Windows 客户区的 760px 计算。
+
+窄版恢复 58px 头部、72px 固定底栏和 46px 完成按钮。编排区使用两行居中按钮，片段设置为单列，末尾提供逐片段排序。字段库从头部下方覆盖滚动区与底栏，保留原版的搜索、插入后继续浏览、返回与关闭行为。Esc 返回内容编辑，切换窗口宽窄时保留字段库状态和草稿。字段已使用次数保持 18px 高，搜索框只有外框，插入图标保持居中。
+
+640×700 Windows 隔离实窗已核对插入字段、Esc、滚动、调整片段顺序和底栏完成。完整字体像素、部分禁用与交互样式继续纳入 Windows 整版验收。

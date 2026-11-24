@@ -53,7 +53,32 @@ window.addEventListener('message', e => {
 next();
 </script>
 ""","text/html"));
-app.MapGet("/text-content-compare",()=>Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版文字弹层测量</title></head><body><p id='status'>正在测量文字弹层</p><script>const cases=[['large',1280,850],['medium',900,600],['short',1100,300],['boundary',720,500],['narrow',640,500]];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成五组原版文字弹层测量';return;}const[name,w,h]=cases[i++];frame=document.createElement('iframe');frame.width=w;frame.height=h;frame.style.border=0;frame.src='/text-content?case='+name;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-text-content-measured')next();});next();</script></body></html>","text/html"));
+app.MapGet("/text-content-compare",()=>Results.Content("""
+<!doctype html><html><head><meta charset="utf-8"><title>轻影原版文字弹层测量</title></head>
+<body><p id="status">正在测量文字弹层</p><script>
+const responsive = new URLSearchParams(location.search).get('group') === 'responsive';
+const cases = responsive
+    ? [['responsive-wide', 761, 600], ['responsive-boundary', 760, 600], ['responsive-narrow', 640, 500], ['responsive-library', 640, 500]]
+    : [['large',1280,850], ['medium',900,600], ['short',1100,300], ['boundary',720,500], ['narrow',640,500]];
+let i = 0, frame;
+function next() {
+    frame?.remove();
+    if (i === cases.length) {
+        document.getElementById('status').textContent = responsive ? '已完成四组原版断点测量' : '已完成五组原版文字弹层测量';
+        return;
+    }
+    const [name, width, height] = cases[i++];
+    frame = document.createElement('iframe');
+    frame.width = width; frame.height = height; frame.style.border = 0;
+    frame.src = '/text-content?case=' + name;
+    document.body.appendChild(frame);
+}
+window.addEventListener('message', e => {
+    if (e.origin === location.origin && e.source === frame.contentWindow && e.data.type === 'wm-text-content-measured') next();
+});
+next();
+</script></body></html>
+""","text/html"));
 app.MapPost("/text-content-measure/{name}",async(string name,HttpContext context)=>
 {
     if(!Regex.IsMatch(name,"^[a-z0-9-]{1,64}$"))return Results.BadRequest();

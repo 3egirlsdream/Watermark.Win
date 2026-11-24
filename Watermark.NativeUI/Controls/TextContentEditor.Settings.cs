@@ -11,9 +11,16 @@ namespace Watermark.Avalonia.Controls;
 
 public sealed partial class TextContentEditor
 {
+    private Grid? desktopSettingsValues;
+    private Border? desktopSettingsCard;
+    private DesktopFontStyleGrid? desktopStyles;
+
     private void RenderSettings()
     {
         settingsVersion++;
+        desktopSettingsValues = null;
+        desktopSettingsCard = null;
+        desktopStyles = null;
         segmentTitle = null;
         segmentExample = null;
         foreach(var choice in settingChoices) choice.IsDropDownOpen=false; settingChoices.Clear();
@@ -81,6 +88,7 @@ public sealed partial class TextContentEditor
                 Grid.SetRow(items[index], index / columns); Grid.SetColumn(items[index], index % columns); values.Children.Add(items[index]);
             }
             panel.Children.Add(values);
+            if (!mobileStyle) desktopSettingsValues = values;
             if (!IsLiteral(entry))
             {
                 if (!mobileStyle) { BuildDesktopStyles(panel, entry); }
@@ -95,7 +103,12 @@ public sealed partial class TextContentEditor
             }
         }
         var card = Card(panel, mobileStyle ? 16 : 13);
-        if (!mobileStyle) card.CornerRadius = new(10);
+        if (!mobileStyle)
+        {
+            card.CornerRadius = new(10);
+            desktopSettingsCard = card;
+            if (compactDesktop) ArrangeDesktopSettings();
+        }
         AutomationProperties.SetAutomationId(card, "text-segment-card");
         settings.Children.Add(card);
     }
@@ -117,8 +130,9 @@ public sealed partial class TextContentEditor
         section.Children.Add(toggle);
         if (showStyles)
         {
-            var compact = Bounds.Width > 0 && Bounds.Width <= 760;
+            var compact = compactDesktop;
             var grid = new DesktopFontStyleGrid { CompactLayout = compact, Margin = new(0, 8, 0, 0) };
+            desktopStyles = grid;
             foreach (var (name, style) in new[] { ("字段值", entry.ValueStyle), ("前缀", entry.PrefixStyle), ("后缀", entry.SuffixStyle) })
             {
                 var card = new DesktopFontStyleEditor(name, style, fonts, () => !disposed && version == settingsVersion && ReferenceEquals(entry, selected), Changed, compact);
@@ -127,6 +141,35 @@ public sealed partial class TextContentEditor
             section.Children.Add(grid);
         }
         parent.Children.Add(new Border { Child = section, Padding = new(0, 8, 0, 0), BorderBrush = Brush("#E7EBF0"), BorderThickness = new(0, 1, 0, 0) });
+    }
+
+    private void ArrangeDesktopSettings()
+    {
+        var compact = compactDesktop;
+        if (desktopSettingsCard is not null) desktopSettingsCard.Padding = new(compact ? 12 : 13);
+        if (segmentTitle is not null) segmentTitle.MaxWidth = compact ? 190 : 360;
+        if (desktopStyles is not null) desktopStyles.CompactLayout = compact;
+        foreach (var card in settingEditors.OfType<DesktopFontStyleEditor>()) card.CompactLayout = compact;
+        if (desktopSettingsValues is not { } values || selected is not { } entry) return;
+        var literal = IsLiteral(entry);
+        var columns = compact ? 1 : literal ? 2 : 3;
+        values.ColumnDefinitions = new(compact ? "*" : literal ? "2*,*" : "*,*,*");
+        if (!compact && literal) values.ColumnDefinitions[1].MinWidth = 150;
+        values.RowDefinitions.Clear();
+        for (var index = 0; index < values.Children.Count; index++)
+        {
+            var item = values.Children[index];
+            if (index % columns == 0) values.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            Grid.SetRow(item, index / columns);
+            Grid.SetColumn(item, index % columns);
+            if (item is StackPanel { Children: [_, TextBox input] })
+            {
+                input.Height = input.MinHeight = compact ? 42 : 32;
+                input.FontSize = compact ? 12 : 10;
+                input.LineHeight = compact ? 18 : 15;
+            }
+        }
+        foreach (var choice in settingChoices) choice.TouchStyle = compact;
     }
 
     private void Changed()

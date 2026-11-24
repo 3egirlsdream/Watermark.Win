@@ -46,7 +46,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         foreach(var choice in settingChoices.Concat(persistentChoices))if(choice.TryHandleBack())return true;
         foreach(var card in settingEditors.OfType<DesktopFontStyleEditor>())if(card.TryHandleBack())return true;
         if (!libraryOpen) return false;
-        libraryOpen = false; ResizePanes(); return true;
+        CloseFieldLibrary(); return true;
     }
     public string BoundContainerId { get; private set; }
     public IReadOnlyList<WMExifConfigInfo> Entries => entries;
@@ -140,6 +140,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         AutomationProperties.SetName(fieldScroll, "照片信息字段"); Grid.SetRow(fieldScroll, 3); fieldPane.Children.Add(fieldScroll);
         library = new Border { Child = fieldPane, Background = Brushes.White, BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(1, 0, 0, 0) };
         }
+        if (!mobileStyle) PrepareDesktopLayout(header, cancel, done, compose, contentSection, actions);
         Grid.SetColumn(library, 1); panes.Children.Add(library); Grid.SetRow(panes, 1); Children.Add(panes);
         Grid.SetRowSpan(toast, 2); Children.Add(toast);
         SizeChanged += (_, _) => ResizePanes();
@@ -165,21 +166,25 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private void ResizePanes()
     {
         UpdateDesktopPreview();
-        var narrow = mobileStyle || Bounds.Width < 720;
-        if(desktopFieldBack is not null)desktopFieldBack.IsVisible=narrow;
-        if(desktopFieldClose is not null)desktopFieldClose.IsVisible=narrow;
-        foreach(var card in settingEditors.OfType<DesktopFontStyleEditor>())card.CompactLayout=Bounds.Width<=760;
-        foreach(var grid in settings.GetVisualDescendants().OfType<DesktopFontStyleGrid>())grid.CompactLayout=Bounds.Width<=760;
-        panes.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "1.12*,.88*");
-        Grid.SetColumn(library, narrow ? 0 : 1); library.IsVisible = !narrow || libraryOpen; composeScroll.IsVisible = !narrow || !libraryOpen;
+        if (mobileStyle)
+        {
+            panes.ColumnDefinitions = new ColumnDefinitions("*");
+            Grid.SetColumn(library, 0); library.IsVisible = libraryOpen; composeScroll.IsVisible = !libraryOpen;
+        }
+        else ResizeDesktopPanes();
         if (reportedLibrary != libraryOpen) { reportedLibrary = libraryOpen; FieldLibraryChanged?.Invoke(libraryOpen); }
+    }
+    private void CloseFieldLibrary()
+    {
+        libraryOpen = false; ResizePanes();
+        if (compactDesktop) desktopActions[1].Focus();
     }
     private void AddLiteral() => Insert(new() { Prefix = entries.Count == 0 ? "文字" : "自定义文字", SeparatorAfter = " " });
     private void Insert(WMExifConfigInfo entry)
     {
         if (disposed) return;
         entries.Insert(selected is null ? entries.Count : entries.IndexOf(selected) + 1, entry); selected = entry;
-        if (mobileStyle || Bounds.Width < 720) { libraryOpen = false; ResizePanes(); }
+        if (mobileStyle) CloseFieldLibrary();
         RebuildComposer(); RenderSettings(); RenderFields(); UpdatePreview();
     }
     private void Select(WMExifConfigInfo entry)
@@ -189,9 +194,12 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     }
     private void Move(int delta)
     {
-        if (selected is null) return;
-        var index = entries.IndexOf(selected); var target = index + delta;
-        if (target < 0 || target >= entries.Count) return;
+        if (selected is { } entry) MoveEntry(entry, delta);
+    }
+    private void MoveEntry(WMExifConfigInfo entry, int delta)
+    {
+        var index = entries.IndexOf(entry); var target = index + delta;
+        if (index < 0 || target < 0 || target >= entries.Count) return;
         (entries[index], entries[target]) = (entries[target], entries[index]); RebuildComposer(); RenderSettings(); UpdatePreview();
     }
     private void Remove()
@@ -203,7 +211,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private void RebuildComposer()
     {
         composition.Children.Clear(); tokens.Clear();
-        if (!mobileStyle) composerSurface.Padding = new(entries.Count == 0 ? 8 : 13);
+        if (!mobileStyle) composerSurface.Padding = new(compactDesktop ? 11 : entries.Count == 0 ? 8 : 13);
         WrapPanel Row()
         {
             var row = new WrapPanel();
@@ -216,6 +224,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         {
             if (mobileStyle) current.Children.Add(Command("输入自定义文字", "text-t", AddLiteral));
             else { composition.Children.Clear(); composition.Children.Add(DesktopEmptyComposer()); }
+            RenderCompactSegments();
             return;
         }
         foreach (var entry in entries)
@@ -249,6 +258,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
             }
         }
         RefreshTokens();
+        RenderCompactSegments();
     }
     private void RefreshTokens()
     {
@@ -268,6 +278,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
             }
         }
         finally { syncing = false; }
+        RefreshCompactSegments();
     }
     private void UpdatePreview()
     {

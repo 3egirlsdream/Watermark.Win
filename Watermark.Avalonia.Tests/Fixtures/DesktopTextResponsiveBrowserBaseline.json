@@ -1,0 +1,1431 @@
+{
+  "provenance": "Live original ExifConfig/MDialog responsive states in a visible Windows WPF WebView2 host, isolated profile. Original Razor/CSS and Masa.Blazor 1.11.9; no native measurements.",
+  "sourceSha256": {
+    "Watermark.Razor/Components/ExifConfig.razor": "c69869df6faf32372771bd06a65d0f43ea370fa7038f88fd068f8918c7925f61",
+    "Watermark.Razor/Components/ExifConfig.razor.css": "e6770122bb4b163a8b0dde8bdd0979123b43b9b9352c30656df3d6e21b787637",
+    "Watermark.Razor/Components/Compatibility/WmIcon.razor": "6173b7ad624c63ad49129bb1e575eb83f9a8b05aa87d1b735d32834d45e72d8d",
+    "Watermark.Win/wwwroot/css/app.css": "b124af77a308a275b1e9f12348b91fc4158fe923ef23768188a2dc43606dfe46",
+    "Watermark.Win/wwwroot/css/google.css": "ec942ac149d258fcea6a06831f70e69cb8748df0b5bd3d99ce02f06454e0c658",
+    "Watermark.Win/wwwroot/css/windows.css": "1be5679ca391cd371bf4120977704eb1d075bff05d225c2471fd92ad8fa2e760"
+  },
+  "cases": [
+    {
+      "name": "responsive-wide",
+      "viewport": {
+        "width": 761,
+        "height": 600
+      },
+      "dialog": {
+        "rect": {
+          "x": 24,
+          "y": 30,
+          "width": 713,
+          "height": 540
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px",
+        "borderRadius": "4px",
+        "background": "rgb(255, 255, 255) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(0, 0, 0)"
+      },
+      "header": {
+        "rect": {
+          "x": 24,
+          "y": 30,
+          "width": 713,
+          "height": 56
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px 16px",
+        "borderRadius": "0px",
+        "background": "rgba(255, 255, 255, 0.98) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "compose": {
+        "rect": {
+          "x": 24,
+          "y": 86,
+          "width": 399.2734375,
+          "height": 484
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "18px 20px 24px",
+        "borderRadius": "0px",
+        "background": "rgba(0, 0, 0, 0) none no-repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "library": {
+        "rect": {
+          "x": 423.2734375,
+          "y": 86,
+          "width": 313.7265625,
+          "height": 484
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px",
+        "borderRadius": "0px",
+        "background": "rgb(251, 252, 253) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "preview": {
+        "rect": {
+          "x": 44,
+          "y": 128.5,
+          "width": 349.2734375,
+          "height": 112
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "46px 20px 18px",
+        "borderRadius": "10px",
+        "background": "radial-gradient(circle at 83% 20%, rgba(80, 145, 207, 0.15), rgba(0, 0, 0, 0) 24%) repeat scroll 0% 0% / auto padding-box border-box, rgba(0, 0, 0, 0) linear-gradient(138deg, rgb(59, 77, 97), rgb(26, 38, 51)) repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "responsive": {
+        ".header-command": [
+          {
+            "x": 40,
+            "y": 40.5,
+            "width": 42,
+            "height": 34
+          },
+          {
+            "x": 679,
+            "y": 40.5,
+            "width": 42,
+            "height": 34
+          }
+        ],
+        ".header-title strong": [
+          {
+            "x": 338.5,
+            "y": 39.25,
+            "width": 84,
+            "height": 21
+          }
+        ],
+        ".header-title span": [
+          {
+            "x": 354.140625,
+            "y": 62.25,
+            "width": 52.71875,
+            "height": 13.5
+          }
+        ],
+        ".mobile-footer": [],
+        ".mobile-footer button": [],
+        ".composer-surface": [
+          {
+            "x": 44,
+            "y": 281,
+            "width": 349.2734375,
+            "height": 112
+          }
+        ],
+        ".literal-input": [
+          {
+            "x": 58,
+            "y": 295,
+            "width": 66,
+            "height": 30
+          }
+        ],
+        ".content-token": [
+          {
+            "x": 130,
+            "y": 295,
+            "width": 82.3671875,
+            "height": 30
+          }
+        ],
+        ".composer-toolbar": [
+          {
+            "x": 44,
+            "y": 402,
+            "width": 349.2734375,
+            "height": 32
+          }
+        ],
+        ".secondary-command": [
+          {
+            "x": 44,
+            "y": 402,
+            "width": 93,
+            "height": 32
+          },
+          {
+            "x": 144,
+            "y": 402,
+            "width": 103,
+            "height": 32
+          },
+          {
+            "x": 254,
+            "y": 402,
+            "width": 63,
+            "height": 32
+          }
+        ],
+        ".segment-settings": [
+          {
+            "x": 44,
+            "y": 450,
+            "width": 349.2734375,
+            "height": 121
+          }
+        ],
+        ".settings-grid": [
+          {
+            "x": 58,
+            "y": 506.5,
+            "width": 321.2734375,
+            "height": 50.5
+          }
+        ],
+        ".field-control input": [
+          {
+            "x": 58,
+            "y": 525,
+            "width": 162.2734375,
+            "height": 32
+          }
+        ],
+        ".mobile-segments": [],
+        ".segment-row": [],
+        ".segment-row-actions button": [],
+        ".field-library-header": [
+          {
+            "x": 424.2734375,
+            "y": 86,
+            "width": 312.7265625,
+            "height": 62
+          }
+        ],
+        ".field-library-back": [],
+        ".field-library-close": [],
+        ".field-search": [
+          {
+            "x": 436.2734375,
+            "y": 160,
+            "width": 288.7265625,
+            "height": 36
+          }
+        ],
+        ".field-categories button": [
+          {
+            "x": 436.2734375,
+            "y": 205,
+            "width": 36,
+            "height": 29
+          },
+          {
+            "x": 476.2734375,
+            "y": 205,
+            "width": 63,
+            "height": 29
+          },
+          {
+            "x": 543.2734375,
+            "y": 205,
+            "width": 36,
+            "height": 29
+          },
+          {
+            "x": 583.2734375,
+            "y": 205,
+            "width": 36,
+            "height": 29
+          },
+          {
+            "x": 623.2734375,
+            "y": 205,
+            "width": 36,
+            "height": 29
+          },
+          {
+            "x": 663.2734375,
+            "y": 205,
+            "width": 36,
+            "height": 29
+          }
+        ],
+        ".field-row": [
+          {
+            "x": 433.2734375,
+            "y": 248,
+            "width": 284.7265625,
+            "height": 60
+          },
+          {
+            "x": 433.2734375,
+            "y": 308,
+            "width": 284.7265625,
+            "height": 60
+          },
+          {
+            "x": 433.2734375,
+            "y": 368,
+            "width": 284.7265625,
+            "height": 60
+          },
+          {
+            "x": 433.2734375,
+            "y": 428,
+            "width": 284.7265625,
+            "height": 60
+          },
+          {
+            "x": 433.2734375,
+            "y": 488,
+            "width": 284.7265625,
+            "height": 60
+          },
+          {
+            "x": 433.2734375,
+            "y": 548,
+            "width": 284.7265625,
+            "height": 60
+          },
+          {
+            "x": 433.2734375,
+            "y": 608,
+            "width": 284.7265625,
+            "height": 60
+          },
+          {
+            "x": 433.2734375,
+            "y": 668,
+            "width": 284.7265625,
+            "height": 60
+          }
+        ],
+        ".field-add": [
+          {
+            "x": 682,
+            "y": 263,
+            "width": 29,
+            "height": 29
+          },
+          {
+            "x": 682,
+            "y": 323,
+            "width": 29,
+            "height": 29
+          },
+          {
+            "x": 682,
+            "y": 383,
+            "width": 29,
+            "height": 29
+          },
+          {
+            "x": 682,
+            "y": 443,
+            "width": 29,
+            "height": 29
+          },
+          {
+            "x": 682,
+            "y": 503,
+            "width": 29,
+            "height": 29
+          },
+          {
+            "x": 682,
+            "y": 563,
+            "width": 29,
+            "height": 29
+          },
+          {
+            "x": 682,
+            "y": 623,
+            "width": 29,
+            "height": 29
+          },
+          {
+            "x": 682,
+            "y": 683,
+            "width": 29,
+            "height": 29
+          }
+        ],
+        ".field-search input": [
+          {
+            "x": 469.2734375,
+            "y": 170.5,
+            "width": 245.7265625,
+            "height": 15
+          }
+        ],
+        ".field-used": [
+          {
+            "x": 621.1328125,
+            "y": 328.5,
+            "width": 53.8671875,
+            "height": 18
+          }
+        ],
+        ".field-add .wm-icon": [
+          {
+            "x": 688.5,
+            "y": 269.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 688.5,
+            "y": 329.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 688.5,
+            "y": 389.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 688.5,
+            "y": 449.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 688.5,
+            "y": 509.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 688.5,
+            "y": 569.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 688.5,
+            "y": 629.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 688.5,
+            "y": 689.5,
+            "width": 16,
+            "height": 16
+          }
+        ]
+      },
+      "captureSha256": "8d39bda0210dd40ddeeba17e510824968adb06287f419167568828faeb98dff3"
+    },
+    {
+      "name": "responsive-boundary",
+      "viewport": {
+        "width": 760,
+        "height": 600
+      },
+      "dialog": {
+        "rect": {
+          "x": 24,
+          "y": 30,
+          "width": 712,
+          "height": 540
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px",
+        "borderRadius": "4px",
+        "background": "rgb(255, 255, 255) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(0, 0, 0)"
+      },
+      "header": {
+        "rect": {
+          "x": 24,
+          "y": 30,
+          "width": 712,
+          "height": 58
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px 9px",
+        "borderRadius": "0px",
+        "background": "rgba(255, 255, 255, 0.98) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "compose": {
+        "rect": {
+          "x": 24,
+          "y": 88,
+          "width": 712,
+          "height": 410
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "14px 13px 26px",
+        "borderRadius": "0px",
+        "background": "rgba(0, 0, 0, 0) none no-repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "library": {
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px",
+        "borderRadius": "0px",
+        "background": "rgb(251, 252, 253) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "preview": {
+        "rect": {
+          "x": 37,
+          "y": 126.5,
+          "width": 686,
+          "height": 104
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "42px 15px 16px",
+        "borderRadius": "10px",
+        "background": "radial-gradient(circle at 83% 20%, rgba(80, 145, 207, 0.15), rgba(0, 0, 0, 0) 24%) repeat scroll 0% 0% / auto padding-box border-box, rgba(0, 0, 0, 0) linear-gradient(138deg, rgb(59, 77, 97), rgb(26, 38, 51)) repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "responsive": {
+        ".header-command": [
+          {
+            "x": 33,
+            "y": 37.5,
+            "width": 46,
+            "height": 42
+          },
+          {
+            "x": 681,
+            "y": 37.5,
+            "width": 46,
+            "height": 42
+          }
+        ],
+        ".header-title strong": [
+          {
+            "x": 338,
+            "y": 48,
+            "width": 84,
+            "height": 21
+          }
+        ],
+        ".header-title span": [],
+        ".mobile-footer": [
+          {
+            "x": 24,
+            "y": 498,
+            "width": 712,
+            "height": 72
+          }
+        ],
+        ".mobile-footer button": [
+          {
+            "x": 37,
+            "y": 509.5,
+            "width": 686,
+            "height": 46
+          }
+        ],
+        ".composer-surface": [
+          {
+            "x": 37,
+            "y": 271,
+            "width": 686,
+            "height": 124
+          }
+        ],
+        ".literal-input": [
+          {
+            "x": 49,
+            "y": 283,
+            "width": 66,
+            "height": 34
+          }
+        ],
+        ".content-token": [
+          {
+            "x": 121,
+            "y": 283,
+            "width": 82.3671875,
+            "height": 34
+          }
+        ],
+        ".composer-toolbar": [
+          {
+            "x": 37,
+            "y": 404,
+            "width": 686,
+            "height": 91
+          }
+        ],
+        ".secondary-command": [
+          {
+            "x": 37,
+            "y": 453,
+            "width": 339.5,
+            "height": 42
+          },
+          {
+            "x": 37,
+            "y": 404,
+            "width": 686,
+            "height": 42
+          },
+          {
+            "x": 383.5,
+            "y": 453,
+            "width": 339.5,
+            "height": 42
+          }
+        ],
+        ".segment-settings": [
+          {
+            "x": 37,
+            "y": 511,
+            "width": 686,
+            "height": 198.5
+          }
+        ],
+        ".settings-grid": [
+          {
+            "x": 50,
+            "y": 566.5,
+            "width": 660,
+            "height": 130
+          }
+        ],
+        ".field-control input": [
+          {
+            "x": 50,
+            "y": 585,
+            "width": 660,
+            "height": 42
+          }
+        ],
+        ".mobile-segments": [
+          {
+            "x": 37,
+            "y": 727.5,
+            "width": 686,
+            "height": 139.5
+          }
+        ],
+        ".segment-row": [
+          {
+            "x": 37,
+            "y": 752,
+            "width": 686,
+            "height": 54
+          },
+          {
+            "x": 37,
+            "y": 813,
+            "width": 686,
+            "height": 54
+          }
+        ],
+        ".segment-row-actions button": [
+          {
+            "x": 643,
+            "y": 761,
+            "width": 34,
+            "height": 36
+          },
+          {
+            "x": 681,
+            "y": 761,
+            "width": 34,
+            "height": 36
+          },
+          {
+            "x": 643,
+            "y": 822,
+            "width": 34,
+            "height": 36
+          },
+          {
+            "x": 681,
+            "y": 822,
+            "width": 34,
+            "height": 36
+          }
+        ],
+        ".field-library-header": [],
+        ".field-library-back": [],
+        ".field-library-close": [],
+        ".field-search": [],
+        ".field-categories button": [],
+        ".field-row": [],
+        ".field-add": [],
+        ".field-search input": [],
+        ".field-used": [],
+        ".field-add .wm-icon": []
+      },
+      "captureSha256": "11105f8bb484abfde627db2e7d12bded982e6e031ff7cb852afa78b07cf294a8"
+    },
+    {
+      "name": "responsive-narrow",
+      "viewport": {
+        "width": 640,
+        "height": 500
+      },
+      "dialog": {
+        "rect": {
+          "x": 24,
+          "y": 25,
+          "width": 592,
+          "height": 450
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px",
+        "borderRadius": "4px",
+        "background": "rgb(255, 255, 255) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(0, 0, 0)"
+      },
+      "header": {
+        "rect": {
+          "x": 24,
+          "y": 25,
+          "width": 592,
+          "height": 58
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px 9px",
+        "borderRadius": "0px",
+        "background": "rgba(255, 255, 255, 0.98) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "compose": {
+        "rect": {
+          "x": 24,
+          "y": 83,
+          "width": 592,
+          "height": 320
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "14px 13px 26px",
+        "borderRadius": "0px",
+        "background": "rgba(0, 0, 0, 0) none no-repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "library": {
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px",
+        "borderRadius": "0px",
+        "background": "rgb(251, 252, 253) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "preview": {
+        "rect": {
+          "x": 37,
+          "y": 121.5,
+          "width": 566,
+          "height": 104
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "42px 15px 16px",
+        "borderRadius": "10px",
+        "background": "radial-gradient(circle at 83% 20%, rgba(80, 145, 207, 0.15), rgba(0, 0, 0, 0) 24%) repeat scroll 0% 0% / auto padding-box border-box, rgba(0, 0, 0, 0) linear-gradient(138deg, rgb(59, 77, 97), rgb(26, 38, 51)) repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "responsive": {
+        ".header-command": [
+          {
+            "x": 33,
+            "y": 32.5,
+            "width": 46,
+            "height": 42
+          },
+          {
+            "x": 561,
+            "y": 32.5,
+            "width": 46,
+            "height": 42
+          }
+        ],
+        ".header-title strong": [
+          {
+            "x": 278,
+            "y": 43,
+            "width": 84,
+            "height": 21
+          }
+        ],
+        ".header-title span": [],
+        ".mobile-footer": [
+          {
+            "x": 24,
+            "y": 403,
+            "width": 592,
+            "height": 72
+          }
+        ],
+        ".mobile-footer button": [
+          {
+            "x": 37,
+            "y": 414.5,
+            "width": 566,
+            "height": 46
+          }
+        ],
+        ".composer-surface": [
+          {
+            "x": 37,
+            "y": 266,
+            "width": 566,
+            "height": 124
+          }
+        ],
+        ".literal-input": [
+          {
+            "x": 49,
+            "y": 278,
+            "width": 66,
+            "height": 34
+          }
+        ],
+        ".content-token": [
+          {
+            "x": 121,
+            "y": 278,
+            "width": 82.3671875,
+            "height": 34
+          }
+        ],
+        ".composer-toolbar": [
+          {
+            "x": 37,
+            "y": 399,
+            "width": 566,
+            "height": 91
+          }
+        ],
+        ".secondary-command": [
+          {
+            "x": 37,
+            "y": 448,
+            "width": 279.5,
+            "height": 42
+          },
+          {
+            "x": 37,
+            "y": 399,
+            "width": 566,
+            "height": 42
+          },
+          {
+            "x": 323.5,
+            "y": 448,
+            "width": 279.5,
+            "height": 42
+          }
+        ],
+        ".segment-settings": [
+          {
+            "x": 37,
+            "y": 506,
+            "width": 566,
+            "height": 198.5
+          }
+        ],
+        ".settings-grid": [
+          {
+            "x": 50,
+            "y": 561.5,
+            "width": 540,
+            "height": 130
+          }
+        ],
+        ".field-control input": [
+          {
+            "x": 50,
+            "y": 580,
+            "width": 540,
+            "height": 42
+          }
+        ],
+        ".mobile-segments": [
+          {
+            "x": 37,
+            "y": 722.5,
+            "width": 566,
+            "height": 139.5
+          }
+        ],
+        ".segment-row": [
+          {
+            "x": 37,
+            "y": 747,
+            "width": 566,
+            "height": 54
+          },
+          {
+            "x": 37,
+            "y": 808,
+            "width": 566,
+            "height": 54
+          }
+        ],
+        ".segment-row-actions button": [
+          {
+            "x": 523,
+            "y": 756,
+            "width": 34,
+            "height": 36
+          },
+          {
+            "x": 561,
+            "y": 756,
+            "width": 34,
+            "height": 36
+          },
+          {
+            "x": 523,
+            "y": 817,
+            "width": 34,
+            "height": 36
+          },
+          {
+            "x": 561,
+            "y": 817,
+            "width": 34,
+            "height": 36
+          }
+        ],
+        ".field-library-header": [],
+        ".field-library-back": [],
+        ".field-library-close": [],
+        ".field-search": [],
+        ".field-categories button": [],
+        ".field-row": [],
+        ".field-add": [],
+        ".field-search input": [],
+        ".field-used": [],
+        ".field-add .wm-icon": []
+      },
+      "captureSha256": "6dfda8e65dc2db12c0068a8e82c4203d36f466273a3599c4ef83ca592f94deaf"
+    },
+    {
+      "name": "responsive-library",
+      "viewport": {
+        "width": 640,
+        "height": 500
+      },
+      "dialog": {
+        "rect": {
+          "x": 24,
+          "y": 25,
+          "width": 592,
+          "height": 450
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px",
+        "borderRadius": "4px",
+        "background": "rgb(255, 255, 255) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(0, 0, 0)"
+      },
+      "header": {
+        "rect": {
+          "x": 24,
+          "y": 25,
+          "width": 592,
+          "height": 58
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px 9px",
+        "borderRadius": "0px",
+        "background": "rgba(255, 255, 255, 0.98) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "compose": {
+        "rect": {
+          "x": 24,
+          "y": 83,
+          "width": 592,
+          "height": 320
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "14px 13px 26px",
+        "borderRadius": "0px",
+        "background": "rgba(0, 0, 0, 0) none no-repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "library": {
+        "rect": {
+          "x": 24,
+          "y": 83,
+          "width": 592,
+          "height": 392
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "0px",
+        "borderRadius": "0px",
+        "background": "rgb(251, 252, 253) none repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "preview": {
+        "rect": {
+          "x": 37,
+          "y": 121.5,
+          "width": 566,
+          "height": 104
+        },
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "400",
+        "padding": "42px 15px 16px",
+        "borderRadius": "10px",
+        "background": "radial-gradient(circle at 83% 20%, rgba(80, 145, 207, 0.15), rgba(0, 0, 0, 0) 24%) repeat scroll 0% 0% / auto padding-box border-box, rgba(0, 0, 0, 0) linear-gradient(138deg, rgb(59, 77, 97), rgb(26, 38, 51)) repeat scroll 0% 0% / auto padding-box border-box",
+        "color": "rgb(32, 42, 56)"
+      },
+      "responsive": {
+        ".header-command": [
+          {
+            "x": 33,
+            "y": 32.5,
+            "width": 46,
+            "height": 42
+          },
+          {
+            "x": 561,
+            "y": 32.5,
+            "width": 46,
+            "height": 42
+          }
+        ],
+        ".header-title strong": [
+          {
+            "x": 278,
+            "y": 43,
+            "width": 84,
+            "height": 21
+          }
+        ],
+        ".header-title span": [],
+        ".mobile-footer": [
+          {
+            "x": 24,
+            "y": 403,
+            "width": 592,
+            "height": 72
+          }
+        ],
+        ".mobile-footer button": [
+          {
+            "x": 37,
+            "y": 414.5,
+            "width": 566,
+            "height": 46
+          }
+        ],
+        ".composer-surface": [
+          {
+            "x": 37,
+            "y": 266,
+            "width": 566,
+            "height": 124
+          }
+        ],
+        ".literal-input": [
+          {
+            "x": 49,
+            "y": 278,
+            "width": 66,
+            "height": 34
+          }
+        ],
+        ".content-token": [
+          {
+            "x": 121,
+            "y": 278,
+            "width": 82.3671875,
+            "height": 34
+          }
+        ],
+        ".composer-toolbar": [
+          {
+            "x": 37,
+            "y": 399,
+            "width": 566,
+            "height": 91
+          }
+        ],
+        ".secondary-command": [
+          {
+            "x": 37,
+            "y": 448,
+            "width": 279.5,
+            "height": 42
+          },
+          {
+            "x": 37,
+            "y": 399,
+            "width": 566,
+            "height": 42
+          },
+          {
+            "x": 323.5,
+            "y": 448,
+            "width": 279.5,
+            "height": 42
+          }
+        ],
+        ".segment-settings": [
+          {
+            "x": 37,
+            "y": 506,
+            "width": 566,
+            "height": 198.5
+          }
+        ],
+        ".settings-grid": [
+          {
+            "x": 50,
+            "y": 561.5,
+            "width": 540,
+            "height": 130
+          }
+        ],
+        ".field-control input": [
+          {
+            "x": 50,
+            "y": 580,
+            "width": 540,
+            "height": 42
+          }
+        ],
+        ".mobile-segments": [
+          {
+            "x": 37,
+            "y": 722.5,
+            "width": 566,
+            "height": 139.5
+          }
+        ],
+        ".segment-row": [
+          {
+            "x": 37,
+            "y": 747,
+            "width": 566,
+            "height": 54
+          },
+          {
+            "x": 37,
+            "y": 808,
+            "width": 566,
+            "height": 54
+          }
+        ],
+        ".segment-row-actions button": [
+          {
+            "x": 523,
+            "y": 756,
+            "width": 34,
+            "height": 36
+          },
+          {
+            "x": 561,
+            "y": 756,
+            "width": 34,
+            "height": 36
+          },
+          {
+            "x": 523,
+            "y": 817,
+            "width": 34,
+            "height": 36
+          },
+          {
+            "x": 561,
+            "y": 817,
+            "width": 34,
+            "height": 36
+          }
+        ],
+        ".field-library-header": [
+          {
+            "x": 24,
+            "y": 83,
+            "width": 592,
+            "height": 58
+          }
+        ],
+        ".field-library-back": [
+          {
+            "x": 33,
+            "y": 93.5,
+            "width": 36,
+            "height": 36
+          }
+        ],
+        ".field-library-close": [
+          {
+            "x": 567,
+            "y": 93.5,
+            "width": 36,
+            "height": 36
+          }
+        ],
+        ".field-search": [
+          {
+            "x": 36,
+            "y": 153,
+            "width": 568,
+            "height": 44
+          }
+        ],
+        ".field-categories button": [
+          {
+            "x": 36,
+            "y": 206,
+            "width": 38,
+            "height": 36
+          },
+          {
+            "x": 78,
+            "y": 206,
+            "width": 68,
+            "height": 36
+          },
+          {
+            "x": 150,
+            "y": 206,
+            "width": 38,
+            "height": 36
+          },
+          {
+            "x": 192,
+            "y": 206,
+            "width": 38,
+            "height": 36
+          },
+          {
+            "x": 234,
+            "y": 206,
+            "width": 38,
+            "height": 36
+          },
+          {
+            "x": 276,
+            "y": 206,
+            "width": 38,
+            "height": 36
+          }
+        ],
+        ".field-row": [
+          {
+            "x": 33,
+            "y": 256,
+            "width": 564,
+            "height": 66
+          },
+          {
+            "x": 33,
+            "y": 322,
+            "width": 564,
+            "height": 66
+          },
+          {
+            "x": 33,
+            "y": 388,
+            "width": 564,
+            "height": 66
+          },
+          {
+            "x": 33,
+            "y": 454,
+            "width": 564,
+            "height": 66
+          },
+          {
+            "x": 33,
+            "y": 520,
+            "width": 564,
+            "height": 66
+          },
+          {
+            "x": 33,
+            "y": 586,
+            "width": 564,
+            "height": 66
+          },
+          {
+            "x": 33,
+            "y": 652,
+            "width": 564,
+            "height": 66
+          },
+          {
+            "x": 33,
+            "y": 718,
+            "width": 564,
+            "height": 66
+          }
+        ],
+        ".field-add": [
+          {
+            "x": 552,
+            "y": 269.5,
+            "width": 38,
+            "height": 38
+          },
+          {
+            "x": 552,
+            "y": 335.5,
+            "width": 38,
+            "height": 38
+          },
+          {
+            "x": 552,
+            "y": 401.5,
+            "width": 38,
+            "height": 38
+          },
+          {
+            "x": 552,
+            "y": 467.5,
+            "width": 38,
+            "height": 38
+          },
+          {
+            "x": 552,
+            "y": 533.5,
+            "width": 38,
+            "height": 38
+          },
+          {
+            "x": 552,
+            "y": 599.5,
+            "width": 38,
+            "height": 38
+          },
+          {
+            "x": 552,
+            "y": 665.5,
+            "width": 38,
+            "height": 38
+          },
+          {
+            "x": 552,
+            "y": 731.5,
+            "width": 38,
+            "height": 38
+          }
+        ],
+        ".field-search input": [
+          {
+            "x": 69,
+            "y": 166,
+            "width": 525,
+            "height": 18
+          }
+        ],
+        ".field-used": [
+          {
+            "x": 491.1328125,
+            "y": 345.5,
+            "width": 53.8671875,
+            "height": 18
+          }
+        ],
+        ".field-add .wm-icon": [
+          {
+            "x": 563,
+            "y": 280.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 563,
+            "y": 346.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 563,
+            "y": 412.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 563,
+            "y": 478.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 563,
+            "y": 544.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 563,
+            "y": 610.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 563,
+            "y": 676.5,
+            "width": 16,
+            "height": 16
+          },
+          {
+            "x": 563,
+            "y": 742.5,
+            "width": 16,
+            "height": 16
+          }
+        ]
+      },
+      "captureSha256": "bbdc1ea09a3d078be8d8fecf9d43ce8ca0c14fab487e67f93fea1c869ab445db"
+    }
+  ]
+}

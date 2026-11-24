@@ -2,9 +2,16 @@ window.watermarkTextContentReference = { async capture() {
     await document.fonts.ready;
     await new Promise(r => setTimeout(r, 600));
     const editor = document.querySelector('.text-content-editor');
+    const name = new URLSearchParams(location.search).get('case');
+    if (name === 'responsive-library') {
+        editor.querySelector('.composer-toolbar .is-accent').click();
+        for (let i = 0; i < 100 && !editor.classList.contains('field-library-open'); i++)
+            await new Promise(resolve => setTimeout(resolve, 25));
+        if (!editor.classList.contains('field-library-open')) throw new Error('The original field library did not open.');
+    }
     const rect = el => { const r = el.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; };
     const measure = selector => { const el = document.querySelector(selector); if(!el) throw new Error(selector); const s=getComputedStyle(el); return {rect:rect(el),fontSize:s.fontSize,lineHeight:s.lineHeight,fontWeight:s.fontWeight,padding:s.padding,borderRadius:s.borderRadius,background:s.background,color:s.color}; };
-    const data = { name:new URLSearchParams(location.search).get('case'),viewport:{width:innerWidth,height:innerHeight},
+    const data = { name,viewport:{width:innerWidth,height:innerHeight},
         provenance:'Original ExifConfig in unmodified persistent MDialog, original desktop ContentStyle and host styles. No native measurements.',
         dialog:measure('.m-dialog'),editor:measure('.text-content-editor'),header:measure('.editor-header'),body:measure('.editor-body'),
         compose:measure('.compose-pane'),library:measure('.field-library'),title:measure('.header-title'),preview:measure('.resolved-preview'),
@@ -24,6 +31,20 @@ window.watermarkTextContentReference = { async capture() {
         })]));
         delete data.fields;
     }
+    if (name?.startsWith('responsive-')) {
+        const selectors = ['.header-command', '.header-title strong', '.header-title span', '.mobile-footer', '.mobile-footer button',
+            '.composer-surface', '.literal-input', '.content-token', '.composer-toolbar', '.secondary-command',
+            '.segment-settings', '.settings-grid', '.field-control input', '.mobile-segments', '.segment-row', '.segment-row-actions button',
+            '.field-library-header', '.field-library-back', '.field-library-close', '.field-search', '.field-categories button', '.field-row', '.field-add'];
+        data.responsive = Object.fromEntries(selectors.map(selector => [selector, Array.from(editor.querySelectorAll(selector), el => ({
+            ...measureElement(el), text: el.textContent.trim(), visible: !!el.getClientRects().length
+        }))]));
+    }
     await fetch('/text-content-measure/'+data.name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     parent.postMessage({type:'wm-text-content-measured'},location.origin);
+
+    function measureElement(el) {
+        const css = getComputedStyle(el);
+        return { rect: rect(el), fontSize: css.fontSize, lineHeight: css.lineHeight, padding: css.padding, display: css.display };
+    }
 } };

@@ -62,7 +62,7 @@ public sealed partial class TextContentEditor
     {
         if(desktopPreview is null||previewGradient is null||previewGlow is null)return;
         var viewport=TopLevel.GetTopLevel(this)?.ClientSize.Width??Bounds.Width;
-        var compact=viewport>0&&viewport<=760;
+        var compact=UseCompactDesktopLayout;
         desktopPreview.MinHeight=compact?104:112;preview.Margin=compact?new(15,42,15,16):new(20,46,20,18);
         preview.FontSize=previewEmpty?13:compact?14:Math.Clamp(viewport*.021,14,19);
         preview.LineHeight=preview.FontSize*1.45;preview.LetterSpacing=preview.FontSize*.01;preview.FontWeight=(FontWeight)(previewEmpty?560:740);

@@ -37,14 +37,14 @@ public sealed partial class TextContentEditor
         row.ColumnDefinitions[1].MinWidth = source.MinWidth;
         Grid.SetColumn(source, 1);
         row.Children.Add(source);
-        var surface = new Border
+        desktopSourceRow = new Border
         {
             Child = row, MinHeight = 42, Padding = new(9, 6), Margin = new(0, 2, 0, 0),
             Background = Brush("#F0F3F6"), CornerRadius = new(8)
         };
-        AutomationProperties.SetAutomationId(surface, "text-composer-source-row");
+        AutomationProperties.SetAutomationId(desktopSourceRow, "text-composer-source-row");
         AutomationProperties.SetAutomationId(label, "text-composer-source-label");
-        return surface;
+        return desktopSourceRow;
     }
 
     private static string SegmentValue(WMExifConfigInfo entry)
@@ -111,7 +111,7 @@ public sealed partial class TextContentEditor
         return new Grid { Children = { button, outline } };
     }
 
-    private static void ConfigureDesktopLiteral(TextBox input)
+    private void ConfigureDesktopLiteral(TextBox input)
     {
         input.MinHeight = input.Height = 30;
         input.MinWidth = 44;
@@ -123,6 +123,7 @@ public sealed partial class TextContentEditor
         input.LineHeight = 18;
         input.Foreground = Brush("#2F3B4C");
         UpdateDesktopLiteralWidth(input);
+        ResizeComposerToken(input);
     }
 
     private static void UpdateDesktopLiteralWidth(TextBox input) =>
@@ -155,6 +156,7 @@ public sealed partial class TextContentEditor
         button.BorderThickness = new(1);
         button.Foreground = Brush(isBreak ? "#718094" : "#28628F");
         AutomationProperties.SetAutomationId(button, "text-composer-token");
+        ResizeComposerToken(button);
         return button;
     }
 
@@ -222,17 +224,26 @@ public sealed partial class TextContentEditor
             button.Width = button.Height = 28;
             button.IsEnabled = enabled;
             button.Opacity = enabled ? 1 : .35;
-            button.Background = Brush("#F4F6F8");
-            button.Foreground = Brush("#718095");
-            button.CornerRadius = new(6);
-            button.PointerEntered += (_, _) =>
-            {
-                button.Background = Brush(glyph == "trash" ? "#FFF0ED" : "#E9EDF2");
-                button.Foreground = Brush(glyph == "trash" ? "#B34837" : "#415166");
-            };
-            button.PointerExited += (_, _) => { button.Background = Brush("#F4F6F8"); button.Foreground = Brush("#718095"); };
+            StyleSegmentAction(button, danger: glyph == "trash");
             return button;
         }
+    }
+
+    private static void StyleSegmentAction(Button button, bool danger = false)
+    {
+        button.Background = Brush("#F4F6F8");
+        button.Foreground = Brush("#718095");
+        button.CornerRadius = new(6);
+        button.PointerEntered += (_, _) =>
+        {
+            button.Background = Brush(danger ? "#FFF0ED" : "#E9EDF2");
+            button.Foreground = Brush(danger ? "#B34837" : "#415166");
+        };
+        button.PointerExited += (_, _) =>
+        {
+            button.Background = Brush("#F4F6F8");
+            button.Foreground = Brush("#718095");
+        };
     }
 
     private static Control DesktopBreakNote()
