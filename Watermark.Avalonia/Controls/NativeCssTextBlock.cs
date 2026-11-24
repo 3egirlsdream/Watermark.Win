@@ -8,7 +8,7 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Retains the fractional line boxes and glyph advances used by the original CSS.</summary>
 internal sealed class NativeCssTextBlock : TextBlock
 {
-    public bool KeepCollapsedLineWidth { get; init; }
+    public bool KeepCollapsedLineWidth { get; set; }
     protected override TextLayout CreateTextLayout(string? text)
     {
         if (FontWeight != FontWeight.Normal || Inlines is { Count: > 0 }) return base.CreateTextLayout(text);

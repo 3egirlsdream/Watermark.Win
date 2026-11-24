@@ -129,6 +129,123 @@ public sealed class NativeTextContentTests
     }
 
     private static Window Show(TextContentEditor view, int width = 980) { var window = new Window { Width = width, Height = 760, Content = view }; window.Show(); window.UpdateLayout(); return window; }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DesignerPhotoSource_PopupSelectionUsesBoundMetadataOnlyOnCompletion(bool complete)
+    {
+        var document = new WMCanvas
+        {
+            LayoutSchemaVersion = 2, BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }
+        };
+        foreach (var (id, name, model) in new[] { ("A", "第一张照片", "CAMERA A"), ("B", "第二张照片", "LONG CAMERA MODEL B") })
+        {
+            var photo = new WMContainer { ID = id, Name = name, Style = new() { Position = WMPosition.Absolute } };
+            document.Children.Add(photo);
+            WMPosterAssetSlots.Ensure(document, photo).Purpose = WMPosterAssetPurpose.Photo;
+            document.Exif[id] = new() { ["Model"] = model };
+        }
+        document.Children.Add(new WMText
+        {
+            ID = "TEXT", BindedContainerId = "A", FontSize = 5, Exifs = [new() { Key = "Model", SeparatorAfter = "" }],
+            Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(90) }
+        });
+        var window = new MainWindow(document);
+        window.Show();
+        try
+        {
+            var canvas = window.GetVisualDescendants().OfType<TemplateCanvas>().Single();
+            await Until(() => canvas.CurrentFrame is not null);
+            var editor = canvas.Editor!;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            editor.Select("TEXT");
+            await Until(() => window.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "编辑文字内容"));
+            await Settled(window);
+            var incoming = await renderer.FlushAsync();
+            using var initial = SKBitmap.Decode(incoming!.ImageBytes);
+            var before = renderer.Metrics!;
+            var history = editor.HistoryCount;
+            var config = Global.CanvasSerialize(editor.Draft);
+
+            Click(window, "编辑文字内容");
+            var dialog = window.GetVisualDescendants().OfType<DesktopTextContentDialog>().Single();
+            Pump();
+            var choice = dialog.Form.GetVisualDescendants().OfType<NativeSelect>().Single(c => AutomationProperties.GetName(c) == "照片来源");
+            var trigger = choice.GetVisualDescendants().OfType<Button>().Single();
+            Assert.True(trigger.Focus(NavigationMethod.Tab));
+            Press(PhysicalKey.Enter);
+            Assert.True(choice.IsDropDownOpen);
+            var popup = choice.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.Popup>().Single();
+            var option = popup.Child!.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "第二张照片");
+            Press(PhysicalKey.End);
+            Assert.True(option.IsFocused);
+            Press(PhysicalKey.Escape);
+            Assert.False(choice.IsDropDownOpen);
+            Assert.True(trigger.IsFocused);
+            Assert.True(dialog.IsOpen);
+            Assert.Equal("A", dialog.Form.BoundContainerId);
+
+            Tap(trigger);
+            Assert.True(choice.IsDropDownOpen);
+            Tap(option);
+            Assert.False(choice.IsDropDownOpen);
+            Assert.Equal("B", dialog.Form.BoundContainerId);
+            Assert.Equal(config, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(before, renderer.Metrics);
+
+            Click(dialog.Form, complete ? "完成" : "取消");
+            await Until(() => !(bool)NativeDesignerTestAccess.Field(window, "editingContent"));
+            await Settled(window);
+            Assert.Equal(history + (complete ? 1 : 0), editor.HistoryCount);
+            Assert.Equal(complete ? "B" : "A", Assert.IsType<WMText>(WMControlTree.Find(editor.Draft, "TEXT")).BindedContainerId);
+            Assert.Equal(before.DecodeCount, renderer.Metrics!.DecodeCount);
+            Assert.Equal(before.CompositeCount + (complete ? 1 : 0), renderer.Metrics.CompositeCount);
+            Assert.Equal(before.EncodeCount, renderer.Metrics.EncodeCount);
+            if (!complete) return;
+
+            var output = await renderer.FlushAsync();
+            var canonical = await new WatermarkHelper().GenerationDesignPreviewAsync(editor.Draft, null);
+            using var actual = SKBitmap.Decode(output!.ImageBytes);
+            using var expected = SKBitmap.Decode(canonical.ImageBytes);
+            Assert.False(initial.Pixels.SequenceEqual(actual.Pixels));
+            Assert.Equal(expected.Pixels, actual.Pixels);
+            Assert.True(editor.Undo());
+            Assert.Equal(config, Global.CanvasSerialize(editor.Draft));
+
+            void Tap(Control control)
+            {
+                var center = new Point(control.Bounds.Width / 2, control.Bounds.Height / 2);
+                var inWindow = control.TranslatePoint(center, window)!.Value;
+                window.MouseDown(inWindow, MouseButton.Left);
+                window.MouseUp(inWindow, MouseButton.Left);
+                Pump();
+            }
+
+            void Press(PhysicalKey key)
+            {
+                window.KeyPressQwerty(key, RawInputModifiers.None);
+                window.KeyReleaseQwerty(key, RawInputModifiers.None);
+                Pump();
+            }
+
+            void Pump()
+            {
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+        }
+        finally
+        {
+            foreach (var dialog in window.GetVisualDescendants().OfType<DesktopTextContentDialog>().ToArray())
+                await dialog.DisposeAsync();
+            await Until(() => !(bool)NativeDesignerTestAccess.Field(window, "editingContent"));
+            window.GetVisualDescendants().OfType<TemplateCanvas>().Single().Editor!.MarkSaved();
+            window.Close();
+            await Until(() => !window.IsVisible);
+        }
+    }
     private static TextBox Field(Control view, string name) => Assert.Single(view.GetVisualDescendants().OfType<TextBox>(), input => AutomationProperties.GetName(input) == name);
     private static global::Avalonia.Controls.Primitives.ToggleButton Toggle(Control view, string name) => Assert.Single(view.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.ToggleButton>(), input => AutomationProperties.GetName(input) == name);
     private static void Click(Control view, string name) => view.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

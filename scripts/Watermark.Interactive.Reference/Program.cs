@@ -32,7 +32,8 @@ app.MapGet("/text-segment-compare",()=>Results.Content("""
 <!doctype html><meta charset="utf-8"><title>原版文字片段</title>
 <p id="status">正在测量原版文字片段</p>
 <script>
-const cases = ['literal', 'model', 'break', 'empty'];
+const source = new URLSearchParams(location.search).get('group') === 'sources';
+const cases = source ? ['default', 'long', 'missing', 'single'] : ['literal', 'model', 'break', 'empty'];
 let frame;
 function next() {
     frame?.remove();
@@ -43,7 +44,7 @@ function next() {
     frame = document.createElement('iframe');
     frame.width = 1280;
     frame.height = 850;
-    frame.src = '/text-content?case=segment-' + cases.shift();
+    frame.src = '/text-content?case=' + (source ? 'source-' : 'segment-') + cases.shift();
     document.body.appendChild(frame);
 }
 window.addEventListener('message', e => {

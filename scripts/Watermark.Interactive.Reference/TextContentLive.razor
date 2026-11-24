@@ -8,16 +8,24 @@
 @rendermode @(new InteractiveServerRenderMode(prerender:false))
 @inject IJSRuntime Js
 <MAppThemeStylesheet /><MApp><MDialog Persistent Value="true" ContentStyle="width:min(980px,94vw);height:min(760px,92vh);">
-    <div class="exif-editor-shell" style="height:100%;min-height:0;overflow:hidden;position:relative;"><ExifConfig mText="text" /></div>
+    <div class="exif-editor-shell" style="height:100%;min-height:0;overflow:hidden;position:relative;"><ExifConfig mText="text" ContainerId2Name="sources" /></div>
 </MDialog></MApp>
 @code {
     [SupplyParameterFromQuery(Name = "case")] public string? Case { get; set; }
     private readonly WMText text = new() { Exifs = [new() { Prefix = "文字参照", SeparatorAfter = " " }, new() { Key = "Model", Value = "CAMERA", SeparatorAfter = "" }] };
+    private readonly Dictionary<string, string> sources = [];
     protected override void OnInitialized()
     {
         if (Case == "segment-model") text.Exifs.Reverse();
         if (Case == "segment-break") text.Exifs.Insert(0, new() { Prefix = "\n", SeparatorAfter = "" });
         if (Case == "segment-empty") text.Exifs.Clear();
+        if (Case?.StartsWith("source-", StringComparison.Ordinal) == true)
+        {
+            sources.Add("A", "第一张照片");
+            if (Case != "source-single")
+                sources.Add("B", Case == "source-long" ? "这是一张容器名称很长的照片，用于检查来源选择器的最大宽度和文字省略" : "第二张照片");
+            text.BindedContainerId = Case == "source-missing" ? "removed" : Case == "source-long" ? "B" : "A";
+        }
     }
     protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Js.InvokeVoidAsync("watermarkTextContentReference.capture"); }
 }

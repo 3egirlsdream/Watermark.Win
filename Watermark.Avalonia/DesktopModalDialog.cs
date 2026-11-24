@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -42,10 +43,12 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     }
     public void RequestClose(){if(IsOpen)requestClose();}
     private void Escape(){if(handleBack?.Invoke()!=true&&!persistent)RequestClose();}
-    private bool InFrame(object? source)=>source is Visual visual&&(ReferenceEquals(visual,frame)||visual.GetVisualAncestors().Contains(frame));
+    private bool InFrame(object? source) => ReferenceEquals(source, frame)
+        || source is Visual visual && visual.GetVisualAncestors().Contains(frame)
+        || source is ILogical logical && logical.GetLogicalAncestors().Contains(frame);
     private void OnPointerPressed(object? sender,PointerPressedEventArgs e)
     {
-        if(!IsOpen)return;outsidePressed=!frame.Bounds.Contains(e.GetPosition(this))&&e.GetCurrentPoint(this).Properties.IsLeftButtonPressed;if(outsidePressed)e.Handled=true;
+        if(!IsOpen)return;outsidePressed=!InFrame(e.Source)&&!frame.Bounds.Contains(e.GetPosition(this))&&e.GetCurrentPoint(this).Properties.IsLeftButtonPressed;if(outsidePressed)e.Handled=true;
     }
     private void OnPointerReleased(object? sender,PointerReleasedEventArgs e)
     {

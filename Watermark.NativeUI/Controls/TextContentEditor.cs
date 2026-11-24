@@ -108,7 +108,12 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         actions.Children.Add(ComposerCommand("换行", "arrow-right", () => Insert(new() { Prefix = "\n", SeparatorAfter = "" })));
         contentSection.Children.Add(actions);
         if (sources?.Count > 1)
-            contentSection.Children.Add(Choice("照片来源", BoundContainerId, sources.Select(pair => (pair.Key, pair.Value)), value => BoundContainerId = value, persistent: true));
+        {
+            var options = sources.Select(pair => (pair.Key, pair.Value));
+            contentSection.Children.Add(mobileStyle
+                ? Choice("照片来源", BoundContainerId, options, value => BoundContainerId = value, persistent: true)
+                : DesktopPhotoSource(options));
+        }
         compose.Children.Add(contentSection); compose.Children.Add(settings);
         composeScroll = new ScrollViewer { Content = compose, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         panes.Children.Add(composeScroll);

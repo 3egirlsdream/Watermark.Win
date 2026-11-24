@@ -9,8 +9,12 @@ window.watermarkTextContentReference = { async capture() {
         dialog:measure('.m-dialog'),editor:measure('.text-content-editor'),header:measure('.editor-header'),body:measure('.editor-body'),
         compose:measure('.compose-pane'),library:measure('.field-library'),title:measure('.header-title'),preview:measure('.resolved-preview'),
         fields:Object.fromEntries(['.field-library-header','.field-search','.field-search input','.field-categories','.field-categories button','.field-list','.field-row','.field-main','.field-main strong','.field-main small','.field-actions','.field-used','.field-add','.field-add .wm-icon'].map(selector=>[selector,Array.from(document.querySelectorAll(selector)).map(el=>{const s=getComputedStyle(el);return {rect:rect(el),text:el.textContent.trim(),fontSize:s.fontSize,lineHeight:s.lineHeight,fontWeight:s.fontWeight,padding:s.padding,gap:s.gap,color:s.color,background:s.backgroundColor,border:s.borderBottomWidth,display:s.display};})])) };
-    if (data.name?.startsWith('segment-')) {
-        const selectors = ['.composer-surface', '.literal-input', '.content-token', '.content-token .wm-icon', '.content-token strong',
+    if (data.name?.startsWith('segment-') || data.name?.startsWith('source-')) {
+        const selectors = data.name.startsWith('source-')
+            ? ['.source-row', '.source-label', '.source-label .wm-icon', '.source-label strong', '.source-label small',
+               '.source-picker', '.source-picker .wm-select__trigger', '.source-picker .wm-select__trigger span',
+               '.source-picker .wm-select__trigger .wm-icon', '.segment-settings']
+            : ['.composer-surface', '.literal-input', '.content-token', '.content-token .wm-icon', '.content-token strong',
             '.composer-toolbar', '.secondary-command', '.secondary-command .wm-icon', '.segment-settings', '.settings-heading',
             '.settings-icon', '.settings-icon .wm-icon', '.settings-heading strong', '.settings-grid', '.field-control input',
             '.segment-actions button', '.segment-actions .wm-icon', '.settings-note', '.empty-composer'];

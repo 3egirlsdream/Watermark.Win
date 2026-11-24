@@ -180,10 +180,17 @@ public sealed partial class TextContentEditor
     private sealed record Item<T>(T Value, string Label) { public override string ToString() => Label; }
     private Control Choice<T>(string label, T value, IEnumerable<(T Value, string Label)> options, Action<T> set, bool persistent = false)
     {
-        var items = options.Select(pair => new Item<T>(pair.Value, pair.Label)).ToList();
         var row = SettingsField(label);
+        row.Children.Add(CreateChoice(label, value, options, set, persistent));
+        return row;
+    }
+
+    private NativeSelect CreateChoice<T>(string label, T value, IEnumerable<(T Value, string Label)> options, Action<T> set, bool persistent, bool preserveTriggerWidth = false)
+    {
+        var items = options.Select(pair => new Item<T>(pair.Value, pair.Label)).ToList();
         var input = new NativeSelect { ItemsSource = items, SelectedItem = items.FirstOrDefault(item => EqualityComparer<T>.Default.Equals(item.Value, value)),
-            TouchStyle = mobileStyle, PlaceholderText = value?.ToString(), VerticalContentAlignment = VerticalAlignment.Center };
+            TouchStyle = mobileStyle, PlaceholderText = value?.ToString(), VerticalContentAlignment = VerticalAlignment.Center,
+            PreserveTriggerWidthWhenTrimmed = preserveTriggerWidth };
         if(persistent) persistentChoices.Add(input); else settingChoices.Add(input);
         var version=settingsVersion;var entry=selected;
         AutomationProperties.SetName(input, label);
@@ -193,7 +200,7 @@ public sealed partial class TextContentEditor
             { value=item.Value;set(value);Changed(); }
         }
         input.SelectionChanged+=(_,_)=>Commit(false);input.SelectionReselected+=(_,_)=>Commit(true);
-        row.Children.Add(input); return row;
+        return input;
     }
     private Control Switch(string label, bool value, Action<bool> set)
     {

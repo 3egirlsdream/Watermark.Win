@@ -1,0 +1,464 @@
+{
+  "provenance": "Original ExifConfig and persistent MDialog in the Windows WebView2 reference host.",
+  "sourceSha256": {
+    "Watermark.Razor/Components/ExifConfig.razor": "c69869df6faf32372771bd06a65d0f43ea370fa7038f88fd068f8918c7925f61",
+    "Watermark.Razor/Components/ExifConfig.razor.css": "e6770122bb4b163a8b0dde8bdd0979123b43b9b9352c30656df3d6e21b787637",
+    "Watermark.Razor/Components/Compatibility/WmIcon.razor": "6173b7ad624c63ad49129bb1e575eb83f9a8b05aa87d1b735d32834d45e72d8d",
+    "Watermark.Win/wwwroot/css/app.css": "b124af77a308a275b1e9f12348b91fc4158fe923ef23768188a2dc43606dfe46",
+    "Watermark.Win/wwwroot/css/google.css": "ec942ac149d258fcea6a06831f70e69cb8748df0b5bd3d99ce02f06454e0c658",
+    "Watermark.Win/wwwroot/css/windows.css": "1be5679ca391cd371bf4120977704eb1d075bff05d225c2471fd92ad8fa2e760"
+  },
+  "cases": {
+    "default": {
+      "captureSha256": "d74f8187f5ccca30aedc3f2fa049fe3b2e8ff809fa3ee86f237ea6c19ae19f1b",
+      "viewport": {
+        "width": 1280,
+        "height": 850
+      },
+      "elements": {
+        ".source-row": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 459,
+              "width": 498.796875,
+              "height": 44
+            },
+            "text": "照片来源选择读取元数据的图片容器\n                        第一张照片",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label": [
+          {
+            "rect": {
+              "x": 179,
+              "y": 467,
+              "width": 119,
+              "height": 28
+            },
+            "text": "照片来源选择读取元数据的图片容器",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label .wm-icon": [
+          {
+            "rect": {
+              "x": 179,
+              "y": 473.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label strong": [
+          {
+            "rect": {
+              "x": 202,
+              "y": 467,
+              "width": 96,
+              "height": 15
+            },
+            "text": "照片来源",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label small": [
+          {
+            "rect": {
+              "x": 202,
+              "y": 483,
+              "width": 96,
+              "height": 12
+            },
+            "text": "选择读取元数据的图片容器",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker": [
+          {
+            "rect": {
+              "x": 509.796875,
+              "y": 465,
+              "width": 150,
+              "height": 32
+            },
+            "text": "第一张照片",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker .wm-select__trigger": [
+          {
+            "rect": {
+              "x": 509.796875,
+              "y": 465,
+              "width": 150,
+              "height": 32
+            },
+            "text": "第一张照片",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker .wm-select__trigger span": [
+          {
+            "rect": {
+              "x": 518.796875,
+              "y": 473.5,
+              "width": 50,
+              "height": 15
+            },
+            "text": "第一张照片",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker .wm-select__trigger .wm-icon": [
+          {
+            "rect": {
+              "x": 637.796875,
+              "y": 474.5,
+              "width": 13,
+              "height": 13
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-settings": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 519,
+              "width": 498.796875,
+              "height": 121
+            },
+            "text": "文字参照\n                                自定义文字\n                        \n                            \n                            文字\n                                \n                            片段后\n        自动空格",
+            "opacity": "1",
+            "disabled": false
+          }
+        ]
+      }
+    },
+    "long": {
+      "captureSha256": "25f7860037ee0670008af0fecd35497eb976da89285692d3f3808e8eecb476cc",
+      "viewport": {
+        "width": 1280,
+        "height": 850
+      },
+      "elements": {
+        ".source-row": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 459,
+              "width": 498.796875,
+              "height": 44
+            },
+            "text": "照片来源选择读取元数据的图片容器\n                        这是一张容器名称很长的照片，用于检查来源选择器的最大宽度和文字省略",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label": [
+          {
+            "rect": {
+              "x": 179,
+              "y": 467,
+              "width": 119,
+              "height": 28
+            },
+            "text": "照片来源选择读取元数据的图片容器",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label .wm-icon": [
+          {
+            "rect": {
+              "x": 179,
+              "y": 473.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label strong": [
+          {
+            "rect": {
+              "x": 202,
+              "y": 467,
+              "width": 96,
+              "height": 15
+            },
+            "text": "照片来源",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label small": [
+          {
+            "rect": {
+              "x": 202,
+              "y": 483,
+              "width": 96,
+              "height": 12
+            },
+            "text": "选择读取元数据的图片容器",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker": [
+          {
+            "rect": {
+              "x": 429.015625,
+              "y": 465,
+              "width": 230.78125,
+              "height": 32
+            },
+            "text": "这是一张容器名称很长的照片，用于检查来源选择器的最大宽度和文字省略",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker .wm-select__trigger": [
+          {
+            "rect": {
+              "x": 429.015625,
+              "y": 465,
+              "width": 230.78125,
+              "height": 32
+            },
+            "text": "这是一张容器名称很长的照片，用于检查来源选择器的最大宽度和文字省略",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker .wm-select__trigger span": [
+          {
+            "rect": {
+              "x": 438.015625,
+              "y": 473.5,
+              "width": 191.78125,
+              "height": 15
+            },
+            "text": "这是一张容器名称很长的照片，用于检查来源选择器的最大宽度和文字省略",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker .wm-select__trigger .wm-icon": [
+          {
+            "rect": {
+              "x": 637.796875,
+              "y": 474.5,
+              "width": 13,
+              "height": 13
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-settings": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 519,
+              "width": 498.796875,
+              "height": 121
+            },
+            "text": "文字参照\n                                自定义文字\n                        \n                            \n                            文字\n                                \n                            片段后\n        自动空格",
+            "opacity": "1",
+            "disabled": false
+          }
+        ]
+      }
+    },
+    "missing": {
+      "captureSha256": "35572d513531ad90115d20588479d37079e7c4f98098353b1ce7656cace113a9",
+      "viewport": {
+        "width": 1280,
+        "height": 850
+      },
+      "elements": {
+        ".source-row": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 459,
+              "width": 498.796875,
+              "height": 44
+            },
+            "text": "照片来源选择读取元数据的图片容器\n                        removed",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label": [
+          {
+            "rect": {
+              "x": 179,
+              "y": 467,
+              "width": 119,
+              "height": 28
+            },
+            "text": "照片来源选择读取元数据的图片容器",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label .wm-icon": [
+          {
+            "rect": {
+              "x": 179,
+              "y": 473.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label strong": [
+          {
+            "rect": {
+              "x": 202,
+              "y": 467,
+              "width": 96,
+              "height": 15
+            },
+            "text": "照片来源",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-label small": [
+          {
+            "rect": {
+              "x": 202,
+              "y": 483,
+              "width": 96,
+              "height": 12
+            },
+            "text": "选择读取元数据的图片容器",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker": [
+          {
+            "rect": {
+              "x": 509.796875,
+              "y": 465,
+              "width": 150,
+              "height": 32
+            },
+            "text": "removed",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker .wm-select__trigger": [
+          {
+            "rect": {
+              "x": 509.796875,
+              "y": 465,
+              "width": 150,
+              "height": 32
+            },
+            "text": "removed",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker .wm-select__trigger span": [
+          {
+            "rect": {
+              "x": 518.796875,
+              "y": 473.5,
+              "width": 40.203125,
+              "height": 15
+            },
+            "text": "removed",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".source-picker .wm-select__trigger .wm-icon": [
+          {
+            "rect": {
+              "x": 637.796875,
+              "y": 474.5,
+              "width": 13,
+              "height": 13
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-settings": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 519,
+              "width": 498.796875,
+              "height": 121
+            },
+            "text": "文字参照\n                                自定义文字\n                        \n                            \n                            文字\n                                \n                            片段后\n        自动空格",
+            "opacity": "1",
+            "disabled": false
+          }
+        ]
+      }
+    },
+    "single": {
+      "captureSha256": "a111b5710bde827a9e4068f53b92bf6d7a3df626e712898f127f1322ddf022b5",
+      "viewport": {
+        "width": 1280,
+        "height": 850
+      },
+      "elements": {
+        ".source-row": [],
+        ".source-label": [],
+        ".source-label .wm-icon": [],
+        ".source-label strong": [],
+        ".source-label small": [],
+        ".source-picker": [],
+        ".source-picker .wm-select__trigger": [],
+        ".source-picker .wm-select__trigger span": [],
+        ".source-picker .wm-select__trigger .wm-icon": [],
+        ".segment-settings": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 465,
+              "width": 498.796875,
+              "height": 121
+            },
+            "text": "文字参照\n                                自定义文字\n                        \n                            \n                            文字\n                                \n                            片段后\n        自动空格",
+            "opacity": "1",
+            "disabled": false
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -12,6 +13,39 @@ public sealed partial class TextContentEditor
 {
     private readonly Border composerSurface;
     private TextBlock? segmentTitle;
+
+    private Control DesktopPhotoSource(IEnumerable<(string Value, string Label)> options)
+    {
+        var source = CreateChoice("照片来源", BoundContainerId, options, id => BoundContainerId = id,
+            persistent: true, preserveTriggerWidth: true);
+        source.MinWidth = 150;
+        source.HorizontalAlignment = HorizontalAlignment.Right;
+        source.VerticalAlignment = VerticalAlignment.Center;
+        var icon = new PhosphorIcon("image") { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(icon, Brush("#68768A"));
+        var caption = DesktopCopy("照片来源", 10, 15, "#526074", 700);
+        var detail = DesktopCopy("选择读取元数据的图片容器", 8, 12, "#929DAB");
+        var label = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { icon, new StackPanel { Spacing = 1, Children = { caption, detail } } }
+        };
+        var row = new Grid { ColumnDefinitions = new("52*,48*"), Children = { label } };
+        row.ColumnDefinitions[1].MinWidth = source.MinWidth;
+        Grid.SetColumn(source, 1);
+        row.Children.Add(source);
+        var surface = new Border
+        {
+            Child = row, MinHeight = 42, Padding = new(9, 6), Margin = new(0, 2, 0, 0),
+            Background = Brush("#F0F3F6"), CornerRadius = new(8)
+        };
+        AutomationProperties.SetAutomationId(surface, "text-composer-source-row");
+        AutomationProperties.SetAutomationId(label, "text-composer-source-label");
+        return surface;
+    }
 
     private static string SegmentValue(WMExifConfigInfo entry)
     {

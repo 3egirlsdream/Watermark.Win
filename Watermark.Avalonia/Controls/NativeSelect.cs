@@ -24,6 +24,10 @@ public sealed class NativeSelect : ComboBox
     public bool TouchStyle { get => GetValue(TouchStyleProperty); set => SetValue(TouchStyleProperty,value); }
     /// <summary>The original inspector inherits CSS content-box, including its overflowing option rows.</summary>
     public bool ContentBoxLayout { get; init; }
+    public bool PreserveTriggerWidthWhenTrimmed
+    {
+        init => caption.KeepCollapsedLineWidth = value;
+    }
     private static readonly FontFamily Families = new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
     private readonly Button trigger = Button("native-select-trigger");
     private readonly NativeCssTextBlock caption = Label();
