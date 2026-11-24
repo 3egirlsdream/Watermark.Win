@@ -47,7 +47,9 @@ public sealed partial class NativePreferencesTests
     public async Task Membership_UsesSelectedPlanOnce_OpensNoSecondCheckout_AndClosesAfterPaid()
     {
         var pending = new TaskCompletionSource<WMMembershipResult>(); var membership = new Membership { Purchase = _ => pending.Task };
-        var external = new External(); var clock = new Clock(); var window = new MembershipWindow(membership, new Accounts(), external, clock); window.Show();
+        var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var external = new External { Open = _ => opening.Task };
+        var clock = new Clock(); var window = new MembershipWindow(membership, new Accounts(), external, clock); window.Show();
         try
         {
             Click(window, "会员套餐 季度会员"); var purchase = Button(window, "前往支付宝付款"); Click(purchase); Click(purchase);
@@ -59,7 +61,7 @@ public sealed partial class NativePreferencesTests
             var paid = 0; window.Paid += () => paid++; membership.Query = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Paid, "完成")); clock.Tick();
             await WaitAsync(() => !window.IsVisible); Assert.Equal(1, paid); Assert.Equal("ORDER-1", Assert.Single(membership.Queried)); Assert.True(clock.LastToken.IsCancellationRequested);
         }
-        finally { window.Close(); }
+        finally { opening.TrySetResult(); window.Close(); }
     }
 
     [AvaloniaFact]
@@ -256,13 +258,14 @@ public sealed partial class NativePreferencesTests
     {
         public WMAccountState State { get; private set; } = new(authenticated, authenticated ? "USER" : null, "摄影师", "user@example.test", null, false, 2, null);
         public event Action? Changed;
+        public void Replace(WMAccountState state) { State = state; Changed?.Invoke(); }
         public Task RefreshAsync(CancellationToken token = default) { Changed?.Invoke(); return Task.CompletedTask; }
         public Task SignOutAsync() { State = State with { IsAuthenticated = false, UserId = null }; Changed?.Invoke(); return Task.CompletedTask; }
         public Task<WMAccountResult> LoginAsync(WMLoginRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> RegisterAsync(WMRegisterRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> RecoverPasswordAsync(WMRecoverPasswordRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> ChangePasswordAsync(WMChangePasswordRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> DeleteAccountAsync(WMDeleteAccountRequest request, CancellationToken token) => Fail(); public Task<WMAccountResult> SendVerificationCodeAsync(string email, CancellationToken token) => Fail(); private static Task<WMAccountResult> Fail() => Task.FromResult(new WMAccountResult(false));
     }
     private sealed class Membership : IWMMembershipService
     {
-        public IReadOnlyList<WMMembershipPlan> Plans { get; } = [new("year", "年度会员", 28, "长期", true), new("quarter", "季度会员", 18, "阶段"), new("month", "月度会员", 8, "体验")];
+        public IReadOnlyList<WMMembershipPlan> Plans { get; init; } = [new("year", "年度会员", 28, "长期", true), new("quarter", "季度会员", 18, "阶段"), new("month", "月度会员", 8, "体验")];
         public List<string> Purchased = []; public List<string> Queried = [];
         public Func<string, Task<WMMembershipResult>> Purchase = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Pending, "等待", "ORDER", "https://pay.example.test/1")); public Func<string, Task<WMMembershipResult>> Query = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Pending, "等待", "ORDER"));
         public Task<WMMembershipResult> PurchaseAsync(string planId, CancellationToken token = default) { Purchased.Add(planId); return Purchase(planId); }
@@ -276,7 +279,13 @@ public sealed partial class NativePreferencesTests
         public void Tick() => Waiting.Dequeue().TrySetResult();
     }
     private sealed class External : IWMExternalActionService
-    { public List<string> Opened = []; public List<string> Copied = []; public Task OpenUrlAsync(string url) { Opened.Add(url); return Task.CompletedTask; } public Task CopyTextAsync(string text) { Copied.Add(text); return Task.CompletedTask; } }
+    {
+        public List<string> Opened = [];
+        public List<string> Copied = [];
+        public Func<string, Task>? Open { get; init; }
+        public Task OpenUrlAsync(string url) { Opened.Add(url); return Open?.Invoke(url) ?? Task.CompletedTask; }
+        public Task CopyTextAsync(string text) { Copied.Add(text); return Task.CompletedTask; }
+    }
     private sealed class Settings : IWMAppSettingsService
     {
         public Func<CancellationToken, Task<WMAppSettingsState>>? Load;

@@ -277,6 +277,68 @@ public sealed class WMMembershipPaymentTests : IDisposable
         Assert.Equal(paymentUrl, external.LastOpenedUrl);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WindowsPurchase_KeepsTheExistingOrderWhenTheBrowserCannotOpen(bool failToOpen)
+    {
+        Global.DeviceType = DeviceType.Win;
+        const string paymentUrl = "https://pay.example.test/order";
+        var gateway = new FakeGateway(SuccessfulOrder(OrderInfo(OrderId)), _ => Task.FromResult(PendingQuery()),
+            new API<DesktopPayOrder> { success = true, data = new DesktopPayOrder { OutTradeNo = OrderId, PayUrl = paymentUrl } });
+        var external = new FakeExternalActionService { FailToOpen = failToOpen };
+        var service = new WMMembershipService(gateway, new FakeLauncher(), new MemoryPendingStore(), new FakeClock(),
+            AuthenticatedAccount(), external);
+
+        var result = await service.PurchaseAsync("year");
+
+        Assert.Equal(failToOpen ? WMMembershipPaymentState.Failed : WMMembershipPaymentState.Pending, result.State);
+        Assert.Equal(OrderId, result.OrderId);
+        Assert.Equal(paymentUrl, result.PaymentUrl);
+        Assert.Equal(paymentUrl, external.LastOpenedUrl);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WindowsPurchase_DiscardsACreateResponseAfterCancellationOrAccountChange(bool changeAccount)
+    {
+        Global.DeviceType = DeviceType.Win;
+        using var cancellation = new CancellationTokenSource();
+        var accounts = AuthenticatedAccount();
+        var pending = new TaskCompletionSource<API<DesktopPayOrder>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var external = new FakeExternalActionService();
+        var gateway = new FakeGateway(SuccessfulOrder(OrderInfo(OrderId)), _ => Task.FromResult(PendingQuery()),
+            desktopCreate: () => pending.Task);
+        var service = new WMMembershipService(gateway, new FakeLauncher(), new MemoryPendingStore(), new FakeClock(), accounts, external);
+
+        var purchase = service.PurchaseAsync("year", cancellation.Token);
+        if (changeAccount) accounts.Replace(accounts.State with { UserId = "other-account" });
+        else cancellation.Cancel();
+        pending.SetResult(new API<DesktopPayOrder>
+        {
+            success = true,
+            data = new DesktopPayOrder { OutTradeNo = OrderId, PayUrl = "https://pay.example.test/order" }
+        });
+        if (changeAccount) Assert.Equal(WMMembershipPaymentState.Cancelled, (await purchase).State);
+        else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => purchase);
+        Assert.Null(external.LastOpenedUrl);
+    }
+
+    [Fact]
+    public async Task WindowsQuery_DoesNotRefreshTheNewAccountWhenAnOldQueryReturnsPaid()
+    {
+        Global.DeviceType = DeviceType.Win;
+        var accounts = AuthenticatedAccount();
+        var pending = new TaskCompletionSource<API<DesktopPayStatus>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = Service(Gateway(query: _ => pending.Task), new FakeLauncher(), new MemoryPendingStore(), accounts);
+        var query = service.RefreshAsync(OrderId);
+        accounts.Replace(accounts.State with { UserId = "other-account" });
+        pending.SetResult(PaidQuery());
+        Assert.Equal(WMMembershipPaymentState.Cancelled, (await query).State);
+        Assert.Equal(0, accounts.RefreshCount);
+    }
+
     [Fact]
     public async Task PendingStore_AtomicallyPersistsAndDeletesCurrentUsersOrder()
     {
@@ -388,7 +450,8 @@ public sealed class WMMembershipPaymentTests : IDisposable
     private sealed class FakeGateway(
         API<string> createResult,
         Func<string, Task<API<DesktopPayStatus>>> query,
-        API<DesktopPayOrder>? desktopCreateResult = null) : IWMMembershipPaymentGateway
+        API<DesktopPayOrder>? desktopCreateResult = null,
+        Func<Task<API<DesktopPayOrder>>>? desktopCreate = null) : IWMMembershipPaymentGateway
     {
         public int CreateCount { get; private set; }
         public int QueryCount { get; private set; }
@@ -413,6 +476,7 @@ public sealed class WMMembershipPaymentTests : IDisposable
             CancellationToken token = default)
         {
             token.ThrowIfCancellationRequested();
+            if (desktopCreate is not null) return desktopCreate();
             return desktopCreateResult is null
                 ? throw new InvalidOperationException("Android tests must not create desktop orders.")
                 : Task.FromResult(desktopCreateResult);
@@ -502,6 +566,7 @@ public sealed class WMMembershipPaymentTests : IDisposable
         public WMAccountState? StateAfterRefresh { get; set; }
         public int RefreshCount { get; private set; }
         public event Action? Changed;
+        public void Replace(WMAccountState state) { State = state; Changed?.Invoke(); }
 
         public Task RefreshAsync(CancellationToken token = default)
         {
@@ -526,10 +591,12 @@ public sealed class WMMembershipPaymentTests : IDisposable
 
     private sealed class FakeExternalActionService : IWMExternalActionService
     {
+        public bool FailToOpen { get; init; }
         public string? LastOpenedUrl { get; private set; }
         public Task OpenUrlAsync(string url)
         {
             LastOpenedUrl = url;
+            if (FailToOpen) throw new InvalidOperationException("No default browser in the test fixture.");
             return Task.CompletedTask;
         }
         public Task CopyTextAsync(string text) => Task.CompletedTask;

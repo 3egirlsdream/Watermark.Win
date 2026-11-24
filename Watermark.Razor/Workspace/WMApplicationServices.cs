@@ -930,7 +930,8 @@ public sealed class WMMembershipService(
         if (client?.IsMacAppStore == true) return Failed("此版本不提供应用内会员购买。");
         var plan = Plans.FirstOrDefault(item => item.Id == planId);
         if (plan is null) return Failed("会员套餐不存在。");
-        if (!accounts.State.IsAuthenticated) return Failed("请先登录后再开通会员。");
+        var purchaser = accounts.State;
+        if (!purchaser.IsAuthenticated) return Failed("请先登录后再开通会员。");
         if (!await purchaseGate.WaitAsync(0, token).ConfigureAwait(false))
             return Pending("支付流程正在进行，请勿重复操作。");
         try
@@ -938,12 +939,24 @@ public sealed class WMMembershipService(
             if (Global.DeviceType == DeviceType.Andorid)
                 return await PurchaseAndroidAsync(plan, token).ConfigureAwait(false);
 
+            if (!IsSameDesktopAccount(purchaser))
+                return Cancelled("账号已切换，请使用原账号继续。");
             var order = await payments.CreateDesktopOrderAsync(
-                plan.Price, plan.Name, accounts.State.UserId ?? string.Empty, token).ConfigureAwait(false);
+                plan.Price, plan.Name, purchaser.UserId ?? string.Empty, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (!IsSameDesktopAccount(purchaser))
+                return Cancelled("账号已切换，请使用原账号继续。");
             if (order?.success != true || order.data is null || string.IsNullOrWhiteSpace(order.data.PayUrl))
                 return Failed(order?.message?.content ?? "暂时无法创建支付订单。");
             var payUrl = WMPayPageUrlResolver.Resolve(order.data.PayUrl);
-            await external.OpenUrlAsync(payUrl).ConfigureAwait(false);
+            try { await external.OpenUrlAsync(payUrl).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await LogAsync("desktop-membership-browser-open-failed", WMDiagnosticLogLevel.Warning,
+                    ex.Message, order.data.OutTradeNo, exception: ex).ConfigureAwait(false);
+                return new WMMembershipResult(WMMembershipPaymentState.Failed,
+                    "订单已经创建，请点击“重新打开支付页”再次尝试。", order.data.OutTradeNo, payUrl);
+            }
             return new WMMembershipResult(
                 WMMembershipPaymentState.Pending,
                 "支付页面已打开。",
@@ -1178,6 +1191,7 @@ public sealed class WMMembershipService(
         string orderId,
         CancellationToken token)
     {
+        var purchaser = accounts.State;
         API<DesktopPayStatus>? result;
         try
         {
@@ -1188,6 +1202,9 @@ public sealed class WMMembershipService(
         {
             return Pending(ex.Message, orderId);
         }
+        token.ThrowIfCancellationRequested();
+        if (!IsSameDesktopAccount(purchaser))
+            return Cancelled("账号已切换，请使用原账号继续。", orderId);
         if (result?.success != true || result.data is null)
             return Pending(result?.message?.content ?? "支付状态查询失败。", orderId);
         var paid = string.Equals(result.data.Status, "PAID", StringComparison.OrdinalIgnoreCase)
@@ -1197,12 +1214,22 @@ public sealed class WMMembershipService(
         if (paid)
         {
             await accounts.RefreshAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (!IsSameDesktopAccount(purchaser))
+                return Cancelled("账号已切换，请使用原账号继续。", orderId);
             return Paid(result.data.Message ?? "支付成功。");
         }
         if (string.Equals(result.data.Status, "CLOSED", StringComparison.OrdinalIgnoreCase)
             || string.Equals(result.data.Status, "FAILED", StringComparison.OrdinalIgnoreCase))
             return Failed(result.data.Message ?? "支付未完成。", orderId);
         return Pending(result.data.Message ?? "等待支付。", orderId);
+    }
+
+    private bool IsSameDesktopAccount(WMAccountState previous)
+    {
+        var current = accounts.State;
+        return current.IsAuthenticated == previous.IsAuthenticated
+            && string.Equals(current.UserId, previous.UserId, StringComparison.Ordinal);
     }
 
     private async Task<bool> RefreshAccountUntilPaidAsync(

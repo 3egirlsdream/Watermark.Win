@@ -36,6 +36,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly MenuItem adminMenu;
     private readonly DesktopAccountMenu accountButton;
     private DesktopAccountDialog? accountDialog;
+    private DesktopMembershipDialog? membershipDialog;
     private bool marketInitialized;
     private readonly DesktopModeSidebar modeSidebar = new();
     private readonly DesktopFeatureRail featureRail = new();
@@ -357,12 +358,18 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 activeAccount.KeepFocus();
                 return;
             }
+            if (membershipDialog is { IsOpen: true } activeMembership)
+            {
+                activeMembership.KeepFocus();
+                return;
+            }
             closing = true;
             host.Controller.CancelCurrentOperation();
             try
             {
                 if(newTemplateDialog is{} creating)await creating.DisposeAsync();
                 if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
+                if (membershipDialog is { } membershipEnding) await membershipEnding.DisposeAsync();
                 if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } childDialog) { childDialog.Activate(); return; }
                 foreach (var commonImage in commonImageWindows.ToArray()) await commonImage.DisposeAsync();
                 if (designerDialog is { } activeDesigner
@@ -466,9 +473,37 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task OpenMembershipAsync()
     {
-        if (!accounts.State.IsAuthenticated) { await OpenAccountAsync(NativeAccountMode.Login); if (!accounts.State.IsAuthenticated) return; }
-        var dialog = new MembershipWindow(application.Membership, accounts, application.External); dialog.Notice += ShowToast;
-        await dialog.ShowDialog<bool>(this);
+        if (closed || closing) return;
+        if (!accounts.State.IsAuthenticated) await OpenAccountAsync(NativeAccountMode.Login);
+        if (closed || closing || !accounts.State.IsAuthenticated) return;
+        if (membershipDialog is { } existing)
+        {
+            existing.KeepFocus();
+            return;
+        }
+        moreMenu.Close();
+        historyMenu.Close();
+        accountButton.Close();
+        previewPane.EndComparison();
+        var form = new DesktopMembershipForm(application.Membership, accounts, application.External);
+        var dialog = new DesktopMembershipDialog(this, applicationContent, form);
+        membershipDialog = dialog;
+        var loginRequested = false;
+        form.LoginRequested += () => loginRequested = true;
+        form.Notice += ShowToast;
+        var toastOrder = toast.ZIndex;
+        toast.ZIndex = Math.Max(1, toast.ZIndex);
+        overlayRoot.Children.Add(dialog);
+        try { await dialog.Result; }
+        finally
+        {
+            overlayRoot.Children.Remove(dialog);
+            form.Notice -= ShowToast;
+            await dialog.DisposeAsync();
+            toast.ZIndex = toastOrder;
+            membershipDialog = null;
+        }
+        if (loginRequested && !closed && !closing) await OpenAccountAsync(NativeAccountMode.Login);
     }
 
     private async Task RefreshStoredAccountAsync()
@@ -983,7 +1018,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if (e.Handled || e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
-        if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsCommitting || designerDialog is { IsOpen: true } || newTemplateDialog is{IsOpen:true} || posterAssignmentDialog is{IsOpen:true} || accountDialog is { IsOpen: true }) return;
+        if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsCommitting
+            || designerDialog is { IsOpen: true } || newTemplateDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
+            || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true }) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && e.Key is Key.Z or Key.Y)
         { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }

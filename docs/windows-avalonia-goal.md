@@ -20,6 +20,8 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
+最新 Windows .NET 10 Release 门禁通过 1853 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/88b2f7474fc648b09847f417fb69b877/summary.json`。
+
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
 当前桌面设计器的已验证范围与待修差异见 [属性面板核对记录](windows-designer-inspector.md)；局部组件通过不改变上述整版完成标准。
@@ -51,3 +53,5 @@ Windows 测试入口：
 设置页按原版 WebView2 五组视口对齐页头、卡片、复选框、滑条、16 DIP 图标和按钮。980 DIP 使用单栏，981 DIP 起使用双栏。Windows 实窗核对了短窗滚动、点击解释文字切换增强 EXIF、点击滑条并用方向键调节线程、保存落盘和重新进入读回。线程数保留直接键入。键盘聚焦使用 1 DIP 深色外描边，保存按钮的图标和文字位置保持一致。诊断与日志通过「更多 → 工作台 → 诊断与日志」打开。布局坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopSettingsBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-settings-workbench/save-reload-session.json`。
 
 登录、注册、找回密码、改密和注销账号使用原版 390 DIP 客户区弹窗。原版 WebView2 五种表单和短窗注册页的尺寸、字段对齐、按钮及 Phosphor 图标位置纳入回归。独立账号窗口和工作台弹窗复用同一表单，继续通过共享服务处理凭据、验证码与注销确认。Windows 实窗在 200% 缩放下验证入口、模式切换、短窗滚动、密码遮蔽、回车提交、底部 Toast 和 Esc 返回。账号请求使用隔离替身。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopAccountBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-account-workbench/session.json`。
+
+开通和续费会员使用原版 720 DIP 客户区弹窗。原版 Windows WebView2 的初始、选中、创建中、待支付、窄窗和短窗六组实测覆盖套餐、按钮、图标、文字居中和订单信息。窄窗的滚动区域按原版卡片宽度显示，覆盖原版外框右侧 20 DIP 的内容。短窗可滚动至会员协议，协议链接的点击范围覆盖整行行高。Windows 实窗在 200% 缩放下从账户菜单进入，使用离线服务验证季度套餐只创建一笔合成订单、创建期间关闭保护、支付协议、重新打开支付页、轮询成功、底部 Toast 和轻影账号续费入口更新。浏览器打开失败时保留已创建的订单和支付链接，账号切换后丢弃旧请求结果。验证使用隔离服务，实际支付服务的集成验收仍待进行。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopMembershipBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-membership-workbench/session.json`。

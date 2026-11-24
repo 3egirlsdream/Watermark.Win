@@ -20,6 +20,8 @@
 
 `/desktop-account?mode=login` 在原版 390px MDialog 中加载账号表单。也可切换 `register`、`recover`、`change-password` 和 `delete`，账号来自离线替身。WebView2 宿主监听 `desktop-account` 消息，采集五种 1280×850 表单和 900×480 注册页的矩形，以及邮箱框聚焦后的边框和阴影。
 
+`/desktop-membership?phase=idle` 在原版 720px MDialog 中加载会员表单，另有 `selected`、`creating` 和 `pending` 三个阶段。套餐和订单均由离线服务提供。WebView2 宿主监听 `desktop-membership` 消息，报告弹窗、套餐、订单、按钮和图标的矩形及计算样式。回归基准使用 1280×850 的四个阶段，以及 760×900 和 900×480 两个初始视口，设备缩放为 200%。
+
 `/template-library` 加载原版 `WMDesktopTemplateLibraryPage`，在独立临时目录通过共享模板存储和索引创建两份合成模板。可在可见 WebView2 点按缩略图，或从「新建模板」按 Tab 前往「上传」和「编辑」。新建和编辑回调在页面底部显示请求，合成缩略图来自现有索引工作线程。
 
 `/template-library?measure=wide` 记录页头、搜索框以及第一张模板内按钮和图标的浏览器坐标。在原版窗口点击搜索框并按 Tab，报告同时记录焦点描边的计算样式。`/template-library-compact` 使用 900px 的实际浏览器视口验证窄窗排列。坐标相对模板管理区，参照组件未包含桌面功能中心外壳。
