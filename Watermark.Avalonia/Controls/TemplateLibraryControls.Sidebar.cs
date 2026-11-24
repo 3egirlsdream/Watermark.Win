@@ -38,7 +38,7 @@ public sealed partial class TemplateLibraryControls
         var section = new Grid { ColumnDefinitions = new("*,Auto"), Height = 18 };
         var sectionTitle = SidebarText("海报模板",12,18,"#3B4658",760); sectionTitle.HorizontalAlignment = HorizontalAlignment.Left; section.Children.Add(sectionTitle);
         count.UseLayoutRounding = false; count.FontSize = 11; count.LineHeight = 16.5; count.FontWeight = (FontWeight)760; count.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(count,1); section.Children.Add(count);
-        ((Grid)cards).ColumnDefinitions = new("*,*");
+        cards.ColumnDefinitions = new("*,*");
         var asset = new Grid { RowDefinitions = new("18,8,Auto"), Margin = new Thickness(12,0,12,34), VerticalAlignment = VerticalAlignment.Top }; asset.Children.Add(section); Grid.SetRow(cards,2); asset.Children.Add(cards);
         sidebarScroll = new ScrollViewer { Content = asset, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top, AllowAutoHide = false };
         sidebarScroll.Styles.Add(new Style(s=>s.OfType<ScrollBar>()) { Setters = { new Setter(WidthProperty,10d), new Setter(MinWidthProperty,0d), new Setter(MaxWidthProperty,10d) } }); Grid.SetRow(sidebarScroll,3); root.Children.Add(sidebarScroll);
@@ -73,7 +73,7 @@ public sealed partial class TemplateLibraryControls
             if (cards.Children.IndexOf(row.Root) != i) { cards.Children.Remove(row.Root); cards.Children.Insert(i,row.Root); }
             Grid.SetColumn(row.Root,i%2); Grid.SetRow(row.Root,i/2);
         }
-        ((Grid)cards).RowDefinitions = new RowDefinitions(string.Join(',',Enumerable.Repeat("Auto",(filtered.Length+1)/2)));
+        cards.RowDefinitions = new RowDefinitions(string.Join(',',Enumerable.Repeat("Auto",(filtered.Length+1)/2)));
         ResizeSidebar();
     }
 

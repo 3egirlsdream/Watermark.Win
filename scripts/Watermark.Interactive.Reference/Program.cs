@@ -15,6 +15,8 @@ builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddWatermarkMasaBlazor();builder.Services.AddSingleton<IWMPhotoPicker,ReferencePicker>();
 builder.Services.AddSingleton(DispatchProxy.Create<IWMTemplateMarketplaceService,ReferenceMarket>());
 builder.Services.AddScoped<IComponentActivator,ReferenceActivator>();
+builder.Services.AddSingleton<ReferenceTemplateLibrary>();
+builder.Services.AddSingleton(services=>services.GetRequiredService<ReferenceTemplateLibrary>().Library);
 Global.DeviceType=DeviceType.Win;
 var referenceFonts=Path.Combine(repository,"artifacts/interactive-reference-fonts");Directory.CreateDirectory(referenceFonts);Global.AppPath.FontFolder=referenceFonts+Path.DirectorySeparatorChar;
 var app=builder.Build();
@@ -22,6 +24,8 @@ void Static(string prefix,string path)=>app.UseStaticFiles(new StaticFileOptions
 Static("/host",Path.Combine(repository,"Watermark.Win/wwwroot"));
 Static("/_content/Watermark.Razor",Path.Combine(repository,"Watermark.Razor/wwwroot"));
 Static("/_content/Masa.Blazor",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".nuget/packages/masa.blazor/1.11.9/staticwebassets"));
+app.MapGet("/template-library-preview/{key:guid}",(Guid key,ReferenceTemplateLibrary fixture)=>
+    fixture.OpenPreview(key) is { } preview ? Results.Stream(preview,"image/jpeg") : Results.NotFound());
 app.MapGet("/original-scoped.css",()=>Results.File(Path.Combine(repository,"Watermark.Razor/obj/Release/net10.0/scopedcss/projectbundle/Watermark.Razor.bundle.scp.css"),"text/css"));
 app.MapGet("/live-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/live-measure.js"),"text/javascript"));
 app.MapGet("/inspector-resource-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-resource-measure.js"),"text/javascript"));

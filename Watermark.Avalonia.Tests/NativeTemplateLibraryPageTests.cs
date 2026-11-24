@@ -2,10 +2,13 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Components.Compatibility;
@@ -41,15 +44,14 @@ public sealed class NativeTemplateLibraryPageTests
             Assert.True(RectIn(refresh, page).Right < RectIn(create, page).Left);
             Assert.All(new[] { refresh, create }, button => { Assert.Equal(34, button.Bounds.Height); Assert.Equal(7, button.CornerRadius.TopLeft); Centered(button); });
             Assert.Equal(VerticalAlignment.Center, search.VerticalContentAlignment);
-            var cards = page.GetVisualDescendants().OfType<Button>().Where(button => AutomationProperties.GetName(button)?.StartsWith("应用模板 ") == true).ToArray();
+            var cards = page.GetVisualDescendants().OfType<Grid>().Where(preview => AutomationProperties.GetAutomationId(preview) == "template-library-preview").ToArray();
             Assert.Equal(6, cards.Length);
             var first = RectIn(cards[0], page);
             Assert.Equal(columns, cards.Count(button => Math.Abs(RectIn(button, page).Top - first.Top) < .5));
-            foreach (var card in cards)
+            foreach (var preview in cards)
             {
-                var rect = RectIn(card, page);
-                var preview = Assert.IsType<Grid>(card.Content);
-                Assert.True(Math.Abs(rect.Width / rect.Height - 4d / 3) <= .005, $"Card {rect}; preview {preview.Bounds}, requested height {preview.Height}; padding {card.Padding}, border {card.BorderThickness}, desired {card.DesiredSize}");
+                var rect = RectIn(preview, page);
+                Assert.True(Math.Abs(rect.Width / rect.Height - 4d / 3) <= .005, $"Preview {rect}, requested height {preview.Height}, desired {preview.DesiredSize}");
                 Assert.InRange(rect.Left, 24, width - 24); Assert.True(rect.Right <= width - 24 + .5);
             }
             for (var i = 1; i < columns; i++) Assert.InRange(RectIn(cards[i], page).Left - RectIn(cards[i - 1], page).Right, 15.5, 16.5); // 14px grid gap plus two card borders.
@@ -93,7 +95,7 @@ public sealed class NativeTemplateLibraryPageTests
     public async Task SearchAndCommands_DispatchTheCurrentOriginalTemplateAndKeepUndoAvailable()
     {
         var page = new TemplateLibraryControls(); var items = Templates(); var seen = new List<(string, WMTemplateList)>(); var commands = new List<string>();
-        page.ApplyRequested += item => seen.Add(("apply", item)); page.EditRequested += item => seen.Add(("edit", item));
+        page.EditRequested += item => seen.Add(("edit", item));
         page.UploadRequested += item => seen.Add(("upload", item)); page.DeleteRequested += item => seen.Add(("delete", item));
         page.RefreshRequested += () => commands.Add("refresh"); page.CreateRequested += () => commands.Add("create"); page.UndoDeleteRequested += () => commands.Add("undo");
         page.Present(items, null, _ => null, true);
@@ -101,8 +103,8 @@ public sealed class NativeTemplateLibraryPageTests
         try
         {
             var search = page.GetVisualDescendants().OfType<TextBox>().Single(); search.Text = "  海报 2  "; await Task.Delay(20); window.UpdateLayout();
-            foreach (var prefix in new[] { "应用模板", "编辑模板", "上传模板", "删除模板" }) Click(Button(page, prefix + " 海报 2"));
-            Assert.Equal(new[] { "apply", "edit", "upload", "delete" }, seen.Select(entry => entry.Item1)); Assert.All(seen, entry => Assert.Same(items[2], entry.Item2));
+            foreach (var prefix in new[] { "编辑模板", "上传模板", "删除模板" }) Click(Button(page, prefix + " 海报 2"));
+            Assert.Equal(new[] { "edit", "upload", "delete" }, seen.Select(entry => entry.Item1)); Assert.All(seen, entry => Assert.Same(items[2], entry.Item2));
             foreach (var label in new[] { "刷新", "新建模板", "撤销删除" }) Click(Button(page, label)); Assert.Equal(new[] { "refresh", "create", "undo" }, commands);
             search.Text = "不存在"; await Task.Delay(20); window.UpdateLayout();
             Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "没有匹配的模板");
@@ -128,9 +130,69 @@ public sealed class NativeTemplateLibraryPageTests
     }
 
     [AvaloniaFact]
+    public void LibraryPreview_IsPassiveAndDoesNotEnterTheTabOrder()
+    {
+        var page = new TemplateLibraryControls(); var template = Templates()[0];
+        var applied = false;
+        page.ApplyRequested += _ => applied = true;
+        page.Present([template], null, _ => null);
+        var window = new Window { Width = 1100, Height = 700, Content = page }; window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var preview = Assert.IsType<Grid>(page.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "固定画布").Parent!.Parent);
+            var point = RectIn(preview, window).Center;
+            window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+            Assert.False(applied);
+            Assert.True(Button(page, "新建模板").Focus());
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            Assert.True(Button(page, "上传模板 海报 0").IsFocused);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void LibraryRefresh_KeepsFocusedCommandAndUsesLatestTemplateAsPreviewsArrive()
+    {
+        var page = new TemplateLibraryControls(); var items = Templates();
+        WMTemplateList? edited = null;
+        page.EditRequested += item => edited = item;
+        using var bitmap = new WriteableBitmap(new PixelSize(40, 30), new Vector(96, 96));
+        page.Present(items, null, _ => null);
+        var window = new Window { Width = 1100, Height = 700, Content = page }; window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var edit = Button(page, "编辑模板 海报 1");
+            Assert.True(edit.Focus());
+            items[0] = new WMTemplateList { ID = items[0].ID, Canvas = items[0].Canvas, Src = "preview-ready" };
+            items[1] = new WMTemplateList { ID = items[1].ID, Canvas = items[1].Canvas, Path = items[1].Path };
+            page.Present(items, null, url => url == "preview-ready" ? bitmap : null);
+            window.UpdateLayout();
+            Assert.Same(bitmap, page.GetVisualDescendants().OfType<Image>().Single(image => image.IsEffectivelyVisible).Source);
+            Assert.Same(edit, Button(page, "编辑模板 海报 1"));
+            Assert.True(edit.IsFocused);
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Same(items[1], edited);
+
+            items[1] = new WMTemplateList { ID = items[1].ID, Canvas = items[1].Canvas, Path = items[1].Path };
+            edited = null;
+            page.Present([items[1], items[0], ..items.Skip(2)], null, url => url == "preview-ready" ? bitmap : null);
+            window.UpdateLayout();
+            Assert.True(edit.IsFocused);
+            Assert.True(RectIn(edit, page).X < RectIn(Button(page, "编辑模板 海报 0"), page).X);
+            Click(edit);
+            Assert.Same(items[1], edited);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void Sidebar_RetainsTwoColumnsMarketAndApplyInsteadOfUsingTheFullLibraryPageLayout()
     {
-        var page = new TemplateLibraryControls(true); page.Present(Templates(), null, _ => null);
+        var page = new TemplateLibraryControls(true); var items = Templates(); page.Present(items, null, _ => null);
+        WMTemplateList? applied = null;
+        page.ApplyRequested += item => applied = item;
         var window = new Window { Width = 320, Height = 700, Content = page }; window.Show();
         try
         {
@@ -138,6 +200,7 @@ public sealed class NativeTemplateLibraryPageTests
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button)?.StartsWith("上传模板 ") == true);
             var cards = page.GetVisualDescendants().OfType<Button>().Where(button => AutomationProperties.GetName(button)?.StartsWith("应用模板 ") == true).ToArray();
             var top = RectIn(cards[0], page).Top; Assert.Equal(2, cards.Count(button => Math.Abs(RectIn(button, page).Top - top) < .5));
+            Click(Button(page, "应用模板 海报 2")); Assert.Same(items[2], applied);
         }
         finally { window.Close(); }
     }

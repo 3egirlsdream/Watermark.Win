@@ -242,9 +242,11 @@ public sealed class NativeTemplateLibraryTests : IDisposable
     public async Task LibraryCards_FilterAndDispatchTheOriginalTemplate_WithCenteredActions()
     {
         var first = new WMTemplateList { ID = "ONE", Canvas = Template("夏天海报"), Src = "" }; var second = new WMTemplateList { ID = "TWO", Canvas = Template("冬季"), Src = "" };
-        var controls = new TemplateLibraryControls(); WMTemplateList? edited = null; WMTemplateList? applied = null;
-        controls.EditRequested += item => edited = item; controls.ApplyRequested += item => applied = item;
+        var controls = new TemplateLibraryControls(); var sidebar = new TemplateLibraryControls(sidebar: true);
+        WMTemplateList? edited = null; WMTemplateList? applied = null;
+        controls.EditRequested += item => edited = item; sidebar.ApplyRequested += item => applied = item;
         controls.Present([first, second], null, _ => null);
+        sidebar.Present([first, second], null, _ => null);
         var window = new Window { Width = 1000, Height = 650, Content = controls }; window.Show();
         try
         {
@@ -253,8 +255,15 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             var buttons = controls.GetVisualDescendants().OfType<Button>().ToArray();
             Assert.DoesNotContain(buttons, b => AutomationProperties.GetName(b)?.Contains("冬季") == true);
             var edit = Assert.Single(buttons, b => AutomationProperties.GetName(b) == "编辑模板 夏天海报"); edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Assert.Same(first, edited);
-            var apply = Assert.Single(buttons, b => AutomationProperties.GetName(b) == "应用模板 夏天海报"); apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Assert.Same(first, applied);
             Assert.All(buttons, b => Assert.Equal(VerticalAlignment.Center, b.VerticalContentAlignment));
+            window.Content = sidebar;
+            window.UpdateLayout();
+            var sidebarSearch = Assert.Single(sidebar.GetVisualDescendants().OfType<TextBox>()); sidebarSearch.Text = "夏天";
+            await Task.Delay(20);
+            var sidebarButtons = sidebar.GetVisualDescendants().OfType<Button>().ToArray();
+            Assert.DoesNotContain(sidebarButtons, b => AutomationProperties.GetName(b)?.Contains("冬季") == true);
+            var apply = Assert.Single(sidebarButtons, b => AutomationProperties.GetName(b) == "应用模板 夏天海报"); apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Assert.Same(first, applied);
+            Assert.All(sidebarButtons, b => Assert.Equal(VerticalAlignment.Center, b.VerticalContentAlignment));
         }
         finally { window.Close(); }
     }

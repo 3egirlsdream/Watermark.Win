@@ -31,3 +31,5 @@ Windows 测试入口：
 文字编辑弹层的客户区尺寸、嵌套焦点与关闭释放见 [文字弹层核对记录](windows-text-content-dialog.md)。
 
 可见 WebView2 原版参照及文字字段库的实际浏览器测量见 [字段库核对记录](windows-text-field-library.md)。
+
+原版「我的模板」的缩略图只展示预览，应用模板由工作台侧栏触发。Avalonia 在索引资料或缩略图更新时保留同一张卡片及其编辑按钮，编辑从最新配置打开。Windows 实窗替换一份模板后，索引各增加一次重放和编码，其余缩略图继续使用现有缓存。Windows .NET 10 门禁 1796 项通过，零失败、零跳过。模板库交互记录位于 `artifacts/test-results/windows-template-library-interaction-validation.json`。
