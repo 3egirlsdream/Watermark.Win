@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1867 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/8de8be0788d0426e9121d687828503bb/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1870 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/fde2b955229546b4a3e225c0893e12e5/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -56,4 +56,6 @@ Windows 测试入口：
 
 开通和续费会员使用原版 720 DIP 客户区弹窗。原版 Windows WebView2 的初始、选中、创建中、待支付、窄窗和短窗六组实测覆盖套餐、按钮、图标、文字居中和订单信息。窄窗的滚动区域按原版卡片宽度显示，覆盖原版外框右侧 20 DIP 的内容。短窗可滚动至会员协议，协议链接的点击范围覆盖整行行高。Windows 实窗在 200% 缩放下从账户菜单进入，使用离线服务验证季度套餐只创建一笔合成订单、创建期间关闭保护、支付协议、重新打开支付页、轮询成功、底部 Toast 和轻影账号续费入口更新。浏览器打开失败时保留已创建的订单和支付链接，账号切换后丢弃旧请求结果。验证使用隔离服务，实际支付服务的集成验收仍待进行。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopMembershipBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-membership-workbench/session.json`。
 
-运营看板使用原版的固定页头和单一主滚动区，980 DIP 及以下展示两列数据卡片，981 DIP 起展示四列。原版 Windows WebView2 的十二组回归覆盖日期输入、Phosphor 图标、图表、首屏加载、错误和刷新中布局。Windows 200% 缩放实窗使用离线数据验证近七天、自定义日期、页头刷新、返回时取消查询及热门模板表横向滚动。概览、流量、内容和商业四个模块复用同一份查询结果。两个授权账号之间切换会立即清除旧数据并取消在途请求。停用隐藏的设置、多帧和看板进度动画后，滚动停稳的 2 秒内没有新增页头模糊绘制。日期弹出面板使用 Avalonia 原生日历，逐像素对照仍待补齐。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopAdminDashboardBrowserBaseline.json`，实窗和计时记录位于 `artifacts/test-results/windows-admin-workbench/`。
+运营看板使用原版的固定页头和单一主滚动区，980 DIP 及以下展示两列数据卡片，981 DIP 起展示四列。原版 Windows WebView2 的十二组回归覆盖日期输入、Phosphor 图标、图表、首屏加载、错误和刷新中布局。Windows 200% 缩放实窗使用离线数据验证近七天、自定义日期、页头刷新、返回时取消查询及热门模板表横向滚动。概览、流量、内容和商业四个模块复用同一份查询结果。两个授权账号之间切换会立即清除旧数据并取消在途请求。停用隐藏的设置、多帧和看板进度动画后，滚动停稳的 2 秒内没有新增页头模糊绘制。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopAdminDashboardBrowserBaseline.json`，实窗和计时记录位于 `artifacts/test-results/windows-admin-workbench/`。
+
+看板日期弹窗根据原版 Windows WebView2 的实窗测量实现 218 × 281 DIP 面板、周一开头的 28 DIP 日期格、年份和月份选择、清除及今天按钮。未编辑时显示 `yyyy/MM/dd`，键入时沿用 `yyyy-MM-dd`。键盘浏览只预览日期，Esc 取消预览，提交有效日期后查询一次。清空日期时保留上一份有效统计并显示字段校验。Windows 200% 缩放实窗使用离线数据验证起始日期的月份切换和选择、结束日期的清除和今天按钮。原版截图、验收截图和查询序列位于 `artifacts/test-results/windows-admin-calendar/`。

@@ -14,7 +14,7 @@ public sealed class WMAdminDashboardSession : IAsyncDisposable
     private readonly HashSet<Task> pending = [];
     private CancellationTokenSource? latest;
     private long version;
-    private bool active, disposed;
+    private bool active, disposed, startCleared, endCleared;
     public WMAdminDashboardSession(IWMAdminDashboardService service, Func<DateTime>? today = null)
     {
         this.service = service; this.today = today ?? (() => DateTime.UtcNow.AddHours(8).Date);
@@ -30,6 +30,8 @@ public sealed class WMAdminDashboardSession : IAsyncDisposable
     public DateTime Today => today().Date;
     public DateTime StartDate { get; private set; }
     public DateTime EndDate { get; private set; }
+    public DateTime? StartDateInput => startCleared ? null : StartDate;
+    public DateTime? EndDateInput => endCleared ? null : EndDate;
     public int RangeDays => (EndDate - StartDate).Days + 1;
     public string? FilterError { get; private set; }
     public string? ErrorMessage { get; private set; }
@@ -60,6 +62,7 @@ public sealed class WMAdminDashboardSession : IAsyncDisposable
         if (disposed || !IsAuthorized) return Task.CompletedTask;
         Preset = preset;
         if (preset == WMAdminDashboardRangePreset.Custom) { Changed?.Invoke(); return Task.CompletedTask; }
+        startCleared = endCleared = false;
         EndDate = Today;
         StartDate = preset switch
         {
@@ -70,10 +73,12 @@ public sealed class WMAdminDashboardSession : IAsyncDisposable
         };
         FilterError = null; return LoadAsync();
     }
-    public Task ChangeDateAsync(bool start, DateTime? value)
+    public Task ChangeDateAsync(bool start, DateTime? value, bool retainClearedInput = false)
     {
         if (disposed || !IsAuthorized) return Task.CompletedTask;
         Cancel(); Preset = WMAdminDashboardRangePreset.Custom;
+        if (start) startCleared = retainClearedInput && value is null;
+        else endCleared = retainClearedInput && value is null;
         if (value is null) { FilterError = "请选择有效日期"; Changed?.Invoke(); return Task.CompletedTask; }
         if (start) StartDate = value.Value.Date; else EndDate = value.Value.Date;
         FilterError = ValidateRange(); Changed?.Invoke();
@@ -126,7 +131,7 @@ public sealed class WMAdminDashboardSession : IAsyncDisposable
     }
     private bool CanPublish(long request, CancellationTokenSource cancellation) =>
         !disposed && active && request == version && !cancellation.IsCancellationRequested && service.IsAuthorized;
-    private string? ValidateRange() => StartDate > EndDate ? "起始日期不能晚于结束日期"
+    private string? ValidateRange() => startCleared || endCleared ? "请选择有效日期" : StartDate > EndDate ? "起始日期不能晚于结束日期"
         : EndDate > Today ? "结束日期不能晚于今天" : RangeDays > 366 ? "查询范围不能超过 366 天" : null;
     private void Cancel() { lock (gate) { ++version; latest?.Cancel(); IsLoading = false; } }
     private async Task ObserveAsync(Task task)

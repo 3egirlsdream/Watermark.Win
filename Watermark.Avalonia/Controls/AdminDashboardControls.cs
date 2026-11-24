@@ -21,7 +21,8 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
     private readonly StackPanel denied = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(32) };
     private readonly TextBlock updated;
     private readonly TextBlock summary;
-    private readonly TextBlock error = Text("", 11, "#A84840");
+    private readonly TextBlock error;
+    private readonly Border validation;
     private readonly TextBlock title;
     private readonly CalendarDatePicker start, end;
     private readonly StackPanel content = new() { Spacing = 14, MaxWidth = 1480 };
@@ -54,8 +55,10 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
         Session.Notice += message => Dispatcher.UIThread.Post(() => { if (!disposed) Notice?.Invoke(message, true); });
         updated = mobilePresentation ? Text("", 10, "#8D8F89", mono: true) : DesktopText("", 10, 15, "#8D8F89", mono: true);
         summary = mobilePresentation ? Text("", 11, "#999A94", mono: true) : DesktopText("", 11, 16.5, "#999A94", mono: true);
+        error = mobilePresentation ? Text("", 11, "#A84840") : DesktopText("", 11, 16.5, "#A84840");
         title = mobilePresentation ? Text("运营看板", 38, serif: true, weight: FontWeight.SemiBold) : DesktopTitle("运营看板", 38, 39.9);
-        start = Date("起始日期", mobilePresentation); end = Date("结束日期", mobilePresentation);
+        start = Date("起始日期", mobilePresentation, () => Session.Today);
+        end = Date("结束日期", mobilePresentation, () => Session.Today);
         Children.Add(new DashboardPaper(mobilePresentation));
         if (mobilePresentation) Children.Add(shell);
         else
@@ -128,7 +131,15 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
         range.Children.Add(firstDate); Grid.SetColumn(rangeArrow, 1); range.Children.Add(rangeArrow); Grid.SetColumn(lastDate, 2); range.Children.Add(lastDate); Grid.SetColumn(range, 1); filters.Children.Add(range);
         summary.HorizontalAlignment = HorizontalAlignment.Right; summary.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(summary, 2); filters.Children.Add(summary);
         var filterBorder = new Border { Child = filters, Background = Brush("#85FFFFFF"), BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(0, 0, 0, 1) }; Grid.SetRow(filterBorder, rowOffset); body.Children.Add(filterBorder);
-        var validation = new Border { Child = error, Background = Brush("#F8E7E4"), Padding = new Thickness(44, 8), IsVisible = false }; Grid.SetRow(validation, rowOffset + 1); body.Children.Add(validation);
+        validation = new Border { Background = Brush("#F8E7E4"), Padding = new Thickness(44, 8), IsVisible = false };
+        if (mobilePresentation) validation.Child = error;
+        else
+        {
+            var warning = new PhosphorIcon("warning-circle") { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+            global::Avalonia.Controls.Documents.TextElement.SetForeground(warning, Brush("#A84840"));
+            validation.Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { warning, error } };
+        }
+        Grid.SetRow(validation, rowOffset + 1); body.Children.Add(validation);
         navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(44, 0) };
         foreach (var (value, label, icon) in new[] { (WMAdminDashboardTab.Overview, "概览", "squares-four"), (WMAdminDashboardTab.Traffic, "流量", "chart-line"), (WMAdminDashboardTab.Content, "内容", "images"), (WMAdminDashboardTab.Commerce, "商业", "money-wavy") })
         {
@@ -167,8 +178,8 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
         denied.Children.Add(Text("当前账号没有查看运营数据的权限，系统不会发起任何统计请求。", 12, "#7F817B"));
         foreach (var text in denied.Children.OfType<TextBlock>()) text.TextAlignment = TextAlignment.Center;
         var back = Command("返回工作台", () => ReturnRequested?.Invoke() ?? Task.CompletedTask); back.Background = Brush("#2864FF"); back.Foreground = Brushes.White; back.HorizontalAlignment = HorizontalAlignment.Center; back.Padding = new Thickness(16, 8); denied.Children.Add(back);
-        start.SelectedDateChanged += async (_, _) => { if (!syncing && !disposed && start.SelectedDate != Session.StartDate) await Session.ChangeDateAsync(true, start.SelectedDate); };
-        end.SelectedDateChanged += async (_, _) => { if (!syncing && !disposed && end.SelectedDate != Session.EndDate) await Session.ChangeDateAsync(false, end.SelectedDate); };
+        start.SelectedDateChanged += async (_, _) => { if (!syncing && !disposed && start.SelectedDate != Session.StartDateInput) await Session.ChangeDateAsync(true, start.SelectedDate, !mobilePresentation); };
+        end.SelectedDateChanged += async (_, _) => { if (!syncing && !disposed && end.SelectedDate != Session.EndDateInput) await Session.ChangeDateAsync(false, end.SelectedDate, !mobilePresentation); };
         SizeChanged += (_, _) => Render(); Render();
     }
     public Task ActivateAsync() => Session.ActivateAsync();
@@ -194,6 +205,7 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
         var authorized = Session.IsAuthorized; shell.IsVisible = authorized; denied.IsVisible = !authorized;
         if (!authorized)
         {
+            CloseDatePickers();
             if (!mobilePresentation) progress.IsIndeterminate = progress.IsVisible = false;
             content.Children.Clear();
             renderedData = null;
@@ -226,8 +238,9 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
             SetDateWidths(Bounds.Width < 300, 114.4453125, 70);
             ArrangeDesktopFilters(filters.Bounds.Width > 0 ? filters.Bounds.Width : Bounds.Width - 2 * inset);
         }
-        syncing = true; start.DisplayDateEnd = end.DisplayDateEnd = Session.Today; start.SelectedDate = Session.StartDate; end.SelectedDate = Session.EndDate; syncing = false;
-        error.Text = Session.FilterError ?? ""; ((Border)error.Parent!).Padding = new Thickness(inset, 8); ((Control)error.Parent!).IsVisible = Session.FilterError is not null;
+        syncing = true; start.DisplayDateEnd = end.DisplayDateEnd = Session.Today;
+        start.SelectedDate = Session.StartDateInput; end.SelectedDate = Session.EndDateInput; syncing = false;
+        error.Text = Session.FilterError ?? ""; validation.Padding = new Thickness(inset, 8); validation.IsVisible = Session.FilterError is not null;
         updated.Text = Session.Data is null ? "" : $"更新于 {Session.Data.Range.GeneratedAt:MM-dd HH:mm}"; updated.IsVisible = width > 720 && (mobilePresentation || Session.Data is not null);
         refresh.IsEnabled = !Session.IsLoading; progress.IsVisible = Session.IsLoading && Session.Data is not null;
         if (!mobilePresentation)
@@ -466,10 +479,20 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
         var button = new Button { Content = copy, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush("#777973"), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } };
         AutomationProperties.SetName(button, label); ToolTip.SetTip(button, label); button.Click += async (_, _) => { if (!disposed) { try { await action(); } catch (Exception ex) { Notice?.Invoke(ex.Message, true); } } }; return button;
     }
-    private static CalendarDatePicker Date(string label, bool mobile)
+    private static CalendarDatePicker Date(string label, bool mobile, Func<DateTime> today)
     {
-        var date = new CalendarDatePicker { SelectedDateFormat = CalendarDatePickerFormat.Custom, CustomDateFormatString = "yyyy-MM-dd", Height = mobile ? 24 : 17, MinHeight = 0, Width = 122, FontSize = 10, FontFamily = mobile ? DashboardPlot.Mono : DesktopMono,
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };
+        CalendarDatePicker date = mobile ? new CalendarDatePicker() : new DesktopDashboardDatePicker(today);
+        date.SelectedDateFormat = CalendarDatePickerFormat.Custom;
+        date.CustomDateFormatString = "yyyy-MM-dd";
+        date.Height = mobile ? 24 : 17;
+        date.MinHeight = 0;
+        date.Width = 122;
+        date.FontSize = 10;
+        date.FontFamily = mobile ? DashboardPlot.Mono : DesktopMono;
+        date.Background = Brushes.Transparent;
+        date.BorderThickness = default;
+        date.HorizontalAlignment = HorizontalAlignment.Stretch;
+        date.VerticalAlignment = VerticalAlignment.Center;
         date.TemplateApplied += (_, args) =>
         {
             if (args.NameScope.Find<Button>("PART_Button") is { } button)
@@ -488,6 +511,7 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
                 {
                     input.Background = Brushes.Transparent; input.BorderThickness = default; input.FontFamily = DesktopMono;
                     input.TextAlignment = TextAlignment.Center;
+                    AutomationProperties.SetName(input, label);
                 }
             }
         };
@@ -503,7 +527,7 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
         return new Border { Child = body, Background = Brush("#BDFFFFFF"), BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 5) };
     }
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
-    public async ValueTask DisposeAsync() { if (disposed) return; disposed = true; Session.Changed -= QueueRender; content.Children.Clear(); await Session.DisposeAsync(); }
+    public async ValueTask DisposeAsync() { if (disposed) return; disposed = true; CloseDatePickers(); Session.Changed -= QueueRender; content.Children.Clear(); await Session.DisposeAsync(); }
 }
 
 internal sealed class DashboardPaper : Control

@@ -23,4 +23,35 @@
       <Setter Property="Background" Value="#59222A35" />
     </Style>
   </Style>
+  <Style Selector="Button.dashboard-calendar-action:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14808080" />
+  </Style>
+  <Style Selector="Button.dashboard-calendar-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="#111111" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="Button.dashboard-calendar-action:disabled">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="ListBox.dashboard-calendar-years">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+  </Style>
+  <Style Selector="ListBox.dashboard-calendar-years ListBoxItem">
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Height" Value="25" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="Background" Value="#EEEEEE" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" BorderBrush="#CCCCCC" BorderThickness="0,0,0,1">
+          <ContentPresenter Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            VerticalContentAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
 </Styles>
