@@ -19,7 +19,11 @@ builder.Services.AddSingleton<ReferenceTemplateLibrary>();
 builder.Services.AddSingleton(services=>services.GetRequiredService<ReferenceTemplateLibrary>().Library);
 builder.Services.AddScoped<IWMResourceLibraryService,ReferenceResources>();
 builder.Services.AddScoped<WMTemplateMarketFeedStore>();
-builder.Services.AddScoped<IWMAdminDashboardService, ReferenceMarketAdmin>();
+builder.Services.AddScoped<IWMAdminDashboardService>(services =>
+{
+    var navigation = services.GetRequiredService<NavigationManager>();
+    return new Uri(navigation.Uri).AbsolutePath == "/desktop-admin" ? new ReferenceDashboard(navigation) : new ReferenceMarketAdmin(navigation);
+});
 ReferenceSettings.Register(builder.Services);
 builder.Services.AddScoped<IWMMembershipService, ReferenceMembership>();
 Global.DeviceType=DeviceType.Win;
@@ -43,6 +47,7 @@ app.MapGet("/template-market-measure.js", () => Results.File(Path.Combine(reposi
 app.MapGet("/desktop-settings-measure.js", () => Results.File(Path.Combine(repository, "scripts/Watermark.Interactive.Reference/desktop-settings-measure.js"), "text/javascript"));
 app.MapGet("/desktop-account-measure.js", () => Results.File(Path.Combine(repository, "scripts/Watermark.Interactive.Reference/desktop-account-measure.js"), "text/javascript"));
 app.MapGet("/desktop-membership-measure.js", () => Results.File(Path.Combine(repository, "scripts/Watermark.Interactive.Reference/desktop-membership-measure.js"), "text/javascript"));
+app.MapGet("/desktop-admin-measure.js", () => Results.File(Path.Combine(repository, "scripts/Watermark.Interactive.Reference/desktop-admin-measure.js"), "text/javascript"));
 app.MapGet("/template-market-stripes.svg", () => Results.Content("""
     <svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 240 180">
       <pattern id="stripes" width="32" height="180" patternUnits="userSpaceOnUse">

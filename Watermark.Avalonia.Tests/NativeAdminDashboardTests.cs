@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class NativeAdminDashboardTests
+public sealed partial class NativeAdminDashboardTests
 {
     private static readonly DateTime Today = new(2024, 12, 31);
 
@@ -267,9 +267,14 @@ public sealed class NativeAdminDashboardTests
     }
     private sealed class SignedOut : IWMAccountService
     {
-        public WMAccountState State => new(false, null, "", null, null, false, 0, null);
+        public WMAccountState State { get; private set; } = new(false, null, "", null, null, false, 0, null);
         public event Action? Changed;
         public void NotifyChanged() => Changed?.Invoke();
+        public void SetAccount(string id)
+        {
+            State = State with { IsAuthenticated = true, UserId = id };
+            NotifyChanged();
+        }
         public Task RefreshAsync(CancellationToken token = default) => throw new NotSupportedException();
         public Task<WMAccountResult> LoginAsync(WMLoginRequest request, CancellationToken token) => throw new NotSupportedException();
         public Task<WMAccountResult> RegisterAsync(WMRegisterRequest request, CancellationToken token) => throw new NotSupportedException();

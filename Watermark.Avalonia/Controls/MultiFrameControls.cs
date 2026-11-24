@@ -60,7 +60,16 @@ public sealed class MultiFrameControls : UserControl
         var toggle=Button("高级设置",()=>{advanced.IsVisible=!advanced.IsVisible;marker.RenderTransform=new RotateTransform(advanced.IsVisible?90:0);});toggle.Content=toggleBody;toggle.Height=19.5;
         var advancedLayout=new Border{Child=advanced,Padding=new Thickness(0,12,0,0),IsVisible=false};advanced.PropertyChanged+=(_,e)=>{if(e.Property==IsVisibleProperty)advancedLayout.IsVisible=advanced.IsVisible;};var advancedBody=new StackPanel();advancedBody.Children.Add(toggle);advancedBody.Children.Add(advancedLayout);var advancedCard=Card(advancedBody,0);advancedCard.Padding=new Thickness(13,11);advancedCard.Margin=new Thickness(0,14,0,0);workspace.Children.Add(advancedCard);
         var progressHeading=new Grid{ColumnDefinitions=new("80,*,Auto"),ColumnSpacing=8};progressHeading.Children.Add(Text("处理中",12,18,"#1F2937",700));Grid.SetColumn(progressText,1);progressHeading.Children.Add(progressText);progressPanel.Children.Add(progressHeading);
-        var progress=new ProgressBar{Height=6,MinHeight=0,IsIndeterminate=true,Foreground=Brush("#4318FF"),Background=Brush("#334318FF"),CornerRadius=new(999)};progressPanel.Children.Add(progress);var progressLayout=new Border{Child=progressPanel,Padding=new Thickness(0,14,0,0),IsVisible=false};progressPanel.Margin=new(0);progressPanel.PropertyChanged+=(_,e)=>{if(e.Property==IsVisibleProperty)progressLayout.IsVisible=progressPanel.IsVisible;};workspace.Children.Add(progressLayout);
+        var progress = new ProgressBar { Height = 6, MinHeight = 0, Foreground = Brush("#4318FF"), Background = Brush("#334318FF"), CornerRadius = new(999) };
+        progressPanel.Children.Add(progress);
+        var progressLayout = new Border { Child = progressPanel, Padding = new Thickness(0, 14, 0, 0), IsVisible = false };
+        progressPanel.Margin = default;
+        progressPanel.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != IsVisibleProperty) return;
+            progress.IsIndeterminate = progressLayout.IsVisible = progressPanel.IsVisible;
+        };
+        workspace.Children.Add(progressLayout);
         preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),false);apply=ActionButton("应用合成",()=>ApplyRequested?.Invoke(),true);
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};actions.Children.Add(preview);actions.Children.Add(new Border{Child=apply,CornerRadius=new(4),BoxShadow=new BoxShadows(new BoxShadow{OffsetY=3,Blur=1,Spread=-2,Color=Color.Parse("#33000000")},[new BoxShadow{OffsetY=2,Blur=2,Color=Color.Parse("#24000000")},new BoxShadow{OffsetY=1,Blur=5,Color=Color.Parse("#1F000000")}])});
         var footer=new Border{Child=actions,Padding=new Thickness(0,14),BorderBrush=Brush("#2464748B"),BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,16,0,0)};workspace.Children.Add(footer);content.Children.Add(workspace);

@@ -33,6 +33,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly ResourceLibraryControls resourcesPage;
     private readonly DiagnosticsControls diagnosticsPage;
     private readonly AdminDashboardControls adminPage;
+    private string? adminDashboardOwner;
+    private int adminDashboardPermission;
+    private long adminAccountVersion;
     private readonly MenuItem adminMenu;
     private readonly DesktopAccountMenu accountButton;
     private DesktopAccountDialog? accountDialog;
@@ -158,7 +161,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
         templateLibrary = new WMNativeTemplateLibraryHost(libraryRoot ?? (workingRoot is null ? NativeApplicationPaths.DataRoot : Path.Combine(workingRoot, "native-resources")));
         this.accounts = accounts ?? new WMAccountService(new APIHelper(), NativeDesktopIdentity.Key);
         var adminService = adminDashboard ?? new WMAdminDashboardService(new APIHelper(), this.accounts);
-        adminPage = new AdminDashboardControls(adminService, showClose: false);
+        adminPage = new AdminDashboardControls(adminService, showClose: false) { LayoutViewportWidth = () => ClientSize.Width };
+        adminDashboardOwner = DashboardOwner(this.accounts.State);
+        adminDashboardPermission = adminPage.Session.IsAuthorized ? 1 : 0;
         adminPage.Notice += ShowToast; adminPage.ReturnRequested += () => { ShowLibrary(false); return Task.CompletedTask; };
         adminMenu = MoreCommand("运营看板", "squares-four", ShowAdminAsync);
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions);
@@ -511,7 +516,30 @@ public sealed partial class PhotoWorkspaceWindow : Window
         try { await accounts.RefreshAsync(); }
         catch (Exception ex) { if (!closed) ShowToast(ex.Message, true); }
     }
-    private void OnAccountChanged() => Dispatcher.UIThread.Post(() => { if (!closed) { RefreshAccount(); marketPage.RefreshAccount(); } });
+    private void OnAccountChanged()
+    {
+        var owner = DashboardOwner(accounts.State);
+        var changedOwner = !string.Equals(Interlocked.Exchange(ref adminDashboardOwner, owner), owner, StringComparison.Ordinal);
+        var permission = adminPage.Session.IsAuthorized ? 1 : 0;
+        var changedPermission = Interlocked.Exchange(ref adminDashboardPermission, permission) != permission;
+        if (changedOwner) adminPage.Session.ResetAuthorizationContext();
+        else if (permission == 0) adminPage.Session.RefreshAuthorization();
+
+        var refreshAdmin = changedOwner || changedPermission;
+        var version = refreshAdmin ? Interlocked.Increment(ref adminAccountVersion) : 0;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (closed || closing) return;
+            RefreshAccount();
+            marketPage.RefreshAccount();
+            if (!refreshAdmin || version != Volatile.Read(ref adminAccountVersion) || !adminPage.IsVisible) return;
+            adminPage.CloseDatePickers();
+            if (adminPage.Session.IsAuthorized) _ = adminPage.ActivateAsync();
+        });
+    }
+
+    private static string? DashboardOwner(WMAccountState state) =>
+        state.IsAuthenticated ? state.UserId ?? "user:" + state.UserName : null;
     private void RefreshAccount()
     {
         adminPage.RefreshAuthorization();

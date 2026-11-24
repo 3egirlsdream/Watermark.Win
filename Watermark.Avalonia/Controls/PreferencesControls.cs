@@ -37,6 +37,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     private readonly TextBlock loading = Label("正在加载设置…", 16, "#8190A3");
     private readonly StackPanel loadingPanel = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Control loadingSpinner = Spinner(28, 3);
+    private readonly Control savingSpinner = Spinner(16, 2);
     private readonly StackPanel savingState = new() { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
     private readonly Button retry;
     private readonly Button save;
@@ -72,7 +73,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         headingTitle.LineHeight = 25.2; headingTitle.LetterSpacing = -.42; headingTitle.Margin = new(0, 3, 0, 0);
         headingCopy.Children.Add(headingTitle);
         var description = Label("账号、处理性能、本地资源与版本维护。", 11, "#778397"); description.Margin = new(0, 5, 0, 0); headingCopy.Children.Add(description); heading.Children.Add(headingCopy);
-        savingState.Children.Add(Spinner(16, 2)); savingState.Children.Add(Label("正在保存", 10, "#6F7C8E")); Grid.SetColumn(savingState, 1); heading.Children.Add(savingState);
+        savingState.Children.Add(savingSpinner); savingState.Children.Add(Label("正在保存", 10, "#6F7C8E")); Grid.SetColumn(savingState, 1); heading.Children.Add(savingState);
         AutomationProperties.SetAutomationId(savingState, "settings-saving-state");
         var pageHeader = new Border { Child = heading, Background = Brushes.White, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(0, 0, 0, 1) };
         Children.Add(pageHeader);
@@ -126,6 +127,8 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     private async Task LoadCoreAsync(long intent, CancellationTokenSource cancellation)
     {
         loadingPanel.IsVisible = loadingSpinner.IsVisible = true; retry.IsVisible = false; loading.Text = "正在加载设置…"; cards.IsVisible = false;
+        loadingSpinner.Classes.Add("diagnostic-spinner");
+        savingSpinner.Classes.Set("diagnostic-spinner", saving);
         try
         {
             // Re-entering while a save is pending must read its committed result.
@@ -145,12 +148,24 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         }
         finally
         {
-            if (!disposed && intent == loadVersion) loadingPanel.IsVisible = retry.IsVisible;
+            if (!disposed && intent == loadVersion)
+            {
+                loadingPanel.IsVisible = retry.IsVisible;
+                loadingSpinner.Classes.Remove("diagnostic-spinner");
+            }
             if (ReferenceEquals(loadCancellation, cancellation)) loadCancellation = null;
             cancellation.Dispose();
         }
     }
-    public void Deactivate() { loadVersion++; loadCancellation?.Cancel(); loadCancellation = null; loadingPanel.IsVisible = false; }
+    public void Deactivate()
+    {
+        loadVersion++;
+        loadCancellation?.Cancel();
+        loadCancellation = null;
+        loadingPanel.IsVisible = false;
+        loadingSpinner.Classes.Remove("diagnostic-spinner");
+        savingSpinner.Classes.Remove("diagnostic-spinner");
+    }
     private void ViewportChanged(object? sender, SizeChangedEventArgs e) => ResizeCards();
     private void DetachViewport() { if (viewport is not null) viewport.SizeChanged -= ViewportChanged; viewport = null; }
     private void SyncThreads(bool fromNumber)
@@ -162,8 +177,15 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     private async Task SaveAsync()
     {
         if (saving || draft is null || disposed) return; saving = true; saveCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously); savingState.IsVisible = true; save.IsEnabled = false;
+        savingSpinner.Classes.Add("diagnostic-spinner");
         try { draft = await settings.UpdateAsync(enhancedExif.IsChecked == true, (int)(threads.Value ?? 1), lifetime.Token); Report("设置已保存。"); }
-        finally { saving = false; if (!disposed) { save.IsEnabled = true; savingState.IsVisible = false; } saveCompletion.TrySetResult(); }
+        finally
+        {
+            saving = false;
+            savingSpinner.Classes.Remove("diagnostic-spinner");
+            if (!disposed) { save.IsEnabled = true; savingState.IsVisible = false; }
+            saveCompletion.TrySetResult();
+        }
     }
     private void AccountChanged() => Dispatcher.UIThread.Post(() => { if (!disposed) RenderAccount(); });
     private void UpdatesChanged() => Dispatcher.UIThread.Post(() => { if (!disposed) RenderVersion(); });
@@ -320,7 +342,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         label.LetterSpacing = 1.08; label.VerticalAlignment = VerticalAlignment.Center; label.Margin = new(0, 4, 0, 0);
         return new Border { Height = 24, Child = label };
     }
-    private static Control Spinner(double size, double stroke) => new global::Avalonia.Controls.Shapes.Path { Width = size, Height = size, Data = Geometry.Parse("M 17,1.5 A 15.5,15.5 0 1 1 1.5,17"), Stretch = Stretch.Uniform, Stroke = Brush("#8190A3"), StrokeThickness = stroke, RenderTransform = new RotateTransform(), RenderTransformOrigin = RelativePoint.Center, Classes = { "diagnostic-spinner" } };
+    private static Control Spinner(double size, double stroke) => new global::Avalonia.Controls.Shapes.Path { Width = size, Height = size, Data = Geometry.Parse("M 17,1.5 A 15.5,15.5 0 1 1 1.5,17"), Stretch = Stretch.Uniform, Stroke = Brush("#8190A3"), StrokeThickness = stroke, RenderTransform = new RotateTransform(), RenderTransformOrigin = RelativePoint.Center };
     public void Dispose()
     {
         if (disposed) return; disposed = true; accounts.Changed -= AccountChanged; updates.Changed -= UpdatesChanged; DetachViewport(); Deactivate(); lifetime.Cancel(); PendingDisposal = DrainAsync();

@@ -34,6 +34,7 @@
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/PreferencesStyles.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopAccount.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopMembership.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/AdminDashboard.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSwitch.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorOptionGroup.axaml" />
     <Style Selector="Window">

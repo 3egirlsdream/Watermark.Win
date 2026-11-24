@@ -102,6 +102,34 @@ public sealed partial class NativePreferencesTests
     }
 
     [AvaloniaFact]
+    public async Task Preferences_LoadingSpinnerStopsWhenLeavingWithAReadInFlight()
+    {
+        var response = new TaskCompletionSource<WMAppSettingsState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var view = Preferences(settings: new Settings { Load = _ => response.Task });
+        var window = new Window { Content = view, Width = 1100, Height = 760 };
+        window.Show();
+        try
+        {
+            Assert.Empty(Animated());
+            var loading = view.LoadAsync();
+            Assert.Single(Animated());
+            view.Deactivate();
+            Assert.Empty(Animated());
+            response.SetResult(new WMAppSettingsState(true, 2, 4, true));
+            await loading;
+            Assert.Empty(Animated());
+        }
+        finally
+        {
+            response.TrySetCanceled();
+            window.Close();
+        }
+
+        IEnumerable<Control> Animated() => view.GetVisualDescendants().OfType<Control>()
+            .Where(control => control.Classes.Contains("diagnostic-spinner"));
+    }
+
+    [AvaloniaFact]
     public async Task Preferences_LoadsAndSavesSharedSettings_AndKeepsSliderAndNumberSynchronized()
     {
         var settings = new Settings(); using var view = Preferences(settings: settings); var window = new Window { Content = view, Width = 1100, Height = 760 }; window.Show();

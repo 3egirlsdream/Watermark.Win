@@ -14,9 +14,10 @@ public sealed class DashboardChartControls : Grid
 {
     public DashboardPlot Plot { get; }
     public DashboardChartControls(DashboardChartType type, IReadOnlyList<string> labels, IReadOnlyList<DashboardChartSeries> series,
-        string ariaLabel, string suffix = "", bool currency = false, bool narrow = false)
+        string ariaLabel, string suffix = "", bool currency = false, bool narrow = false, bool desktopPresentation = false)
     {
-        Plot = new DashboardPlot(type, labels, series, ariaLabel, suffix, currency);
+        var metricFont = desktopPresentation ? AdminDashboardControls.DesktopMono : DashboardPlot.Mono;
+        Plot = new DashboardPlot(type, labels, series, ariaLabel, suffix, currency, metricFont);
         if (!series.SelectMany(item => item.Values).Any(value => value > 0))
         {
             MinHeight = 220;
@@ -31,12 +32,14 @@ public sealed class DashboardChartControls : Grid
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions(type == DashboardChartType.Donut ? "7,*,Auto" : "7,Auto"), ColumnSpacing = 7,
                 Margin = new Thickness(type == DashboardChartType.Donut ? 0 : 9, 4) };
             row.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = Brush(item.Color), VerticalAlignment = VerticalAlignment.Center });
-            var name = new TextBlock { Text = item.Name, FontSize = 12, Foreground = Brush("#666963"), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            var name = desktopPresentation ? new NativeCssTextBlock { FontFamily = AdminDashboardControls.DesktopSans, LineHeight = 18 } : new TextBlock();
+            name.Text = item.Name; name.FontSize = 12; name.Foreground = Brush("#666963");
+            name.TextTrimming = TextTrimming.CharacterEllipsis; name.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(name, 1); row.Children.Add(name);
             if (type == DashboardChartType.Donut)
             {
                 row.HorizontalAlignment = HorizontalAlignment.Stretch; row.Margin = new Thickness(0, 5);
-                var value = new TextBlock { Text = Plot.FormatValue(item.Values.FirstOrDefault()), FontSize = 12, FontFamily = DashboardPlot.Mono, Foreground = Brush("#222A35"), VerticalAlignment = VerticalAlignment.Center };
+                var value = new TextBlock { Text = Plot.FormatValue(item.Values.FirstOrDefault()), FontSize = 12, FontFamily = metricFont, Foreground = Brush("#222A35"), VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(value, 2); row.Children.Add(value);
             }
             legend.Children.Add(row);
@@ -52,19 +55,33 @@ public sealed class DashboardChartControls : Grid
         }
         else
         {
-            RowDefinitions = new RowDefinitions("240,Auto,Auto"); Plot.Height = 240; Children.Add(Plot);
-            var axis = new Grid { Margin = new Thickness(0, -20, 0, 0) };
+            var axisTop = desktopPresentation ? 225 : -20;
+            Plot.Height = 240; Children.Add(Plot);
+            var axis = new Grid { Margin = new Thickness(0, axisTop, 0, 0) };
             var indexes = DashboardChartMath.LabelIndexes(labels.Count);
             for (var i = 0; i < indexes.Count; i++)
             {
                 axis.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-                var label = new TextBlock { Text = labels[indexes[i]], FontSize = 9, FontFamily = DashboardPlot.Mono, Foreground = Brush("#8B8C87"),
-                    HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : i == indexes.Count - 1 ? HorizontalAlignment.Right : HorizontalAlignment.Center,
-                    TextTrimming = TextTrimming.CharacterEllipsis };
+                var label = desktopPresentation ? new NativeCssTextBlock { LineHeight = 13.5 } : new TextBlock();
+                label.Text = labels[indexes[i]]; label.FontSize = 9; label.FontFamily = metricFont; label.Foreground = Brush("#8B8C87");
+                label.HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : i == indexes.Count - 1 ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
                 Grid.SetColumn(label, i); axis.Children.Add(label);
             }
-            SizeChanged += (_, _) => axis.Margin = new Thickness(Bounds.Width * .06, -20, Bounds.Width * .032, 0);
-            Grid.SetRow(axis, 1); Children.Add(axis); Grid.SetRow(legend, 2); Children.Add(legend);
+            SizeChanged += (_, _) => axis.Margin = new Thickness(Bounds.Width * .06, axisTop, Bounds.Width * .032, 0);
+            if (desktopPresentation)
+            {
+                Plot.VerticalAlignment = axis.VerticalAlignment = legend.VerticalAlignment = VerticalAlignment.Top;
+                // The inline SVG adds 5px before the axis's -20px top margin.
+                // Offset the legend's item margins to retain 2px above it and 8px between rows.
+                legend.Margin = new Thickness(3, 236.5, 3, -4);
+            }
+            else
+            {
+                RowDefinitions = new RowDefinitions("240,Auto,Auto");
+                Grid.SetRow(axis, 1); Grid.SetRow(legend, 2);
+            }
+            Children.Add(axis); Children.Add(legend);
         }
     }
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
@@ -78,12 +95,14 @@ public sealed class DashboardPlot : Control
     public IReadOnlyList<DashboardChartSeries> Series { get; }
     private readonly string suffix;
     private readonly bool currency;
+    private readonly FontFamily metricFont;
     private readonly List<(Func<Point, bool> Contains, string Text)> hits = [];
     private int selected = -1;
     public string? SelectedValue { get; private set; }
-    public DashboardPlot(DashboardChartType type, IReadOnlyList<string> labels, IReadOnlyList<DashboardChartSeries> series, string name, string suffix, bool currency)
+    public DashboardPlot(DashboardChartType type, IReadOnlyList<string> labels, IReadOnlyList<DashboardChartSeries> series, string name, string suffix, bool currency, FontFamily? metricFont = null)
     {
-        Type = type; Labels = labels; Series = series; this.suffix = suffix; this.currency = currency; Focusable = true;
+        Type = type; Labels = labels; Series = series; this.suffix = suffix; this.currency = currency;
+        this.metricFont = metricFont ?? Mono; Focusable = true;
         AutomationProperties.SetName(this, name);
         PointerPressed += (_, args) =>
         {
@@ -191,6 +210,6 @@ public sealed class DashboardPlot : Control
         }
     }
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
-    private static FormattedText Text(string text, double size, string color, FontWeight? weight = null) =>
-        new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(Mono, FontStyle.Normal, weight ?? FontWeight.Normal), size, Brush(color));
+    private FormattedText Text(string text, double size, string color, FontWeight? weight = null) =>
+        new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(metricFont, FontStyle.Normal, weight ?? FontWeight.Normal), size, Brush(color));
 }
