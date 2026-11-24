@@ -90,19 +90,28 @@ public sealed partial class TemplateInspector
     private void BuildStyle(IWMControl node)
     {
         var style = node.Style;
+        if (!MobileStyle) Section("尺寸");
         if (node is not WMLine)
         {
-            Section("尺寸");
+            if (MobileStyle) Section("尺寸");
+            var sizeGroup = group;
+            if (!MobileStyle)
+            {
+                group = new global::Avalonia.Controls.StackPanel { Spacing = 7 };
+                sizeGroup.Children.Add(group);
+            }
             Length("宽度", style.Width, value => style.Width = value);
             Length("高度", style.Height, value => style.Height = value);
+            group = sizeGroup;
         }
-        Section("位置");
+        LayoutHeading("位置");
         var root = editor.Draft.Children.Contains(node);
         Options("定位方式", style.Position,
             new[] { (WMPosition.Static, "流式布局"), (WMPosition.Absolute, "自由定位") },
             value => style.Position = root ? WMPosition.Absolute : value, enabled: !root);
         if (style.Position == WMPosition.Absolute)
         {
+            if (!MobileStyle) LayoutHeading("定位边距（相对父内容区）");
             Inset("上", style.Top, value => style.Top = value);
             Inset("右", style.Right, value => style.Right = value);
             Inset("下", style.Bottom, value => style.Bottom = value);
@@ -110,17 +119,24 @@ public sealed partial class TemplateInspector
             Number("层叠顺序", style.ZIndex, -20, 20, 1, value => style.ZIndex = (int)value, LayoutPaint | WMTemplateChangeKind.Order);
         }
         else Options("伸缩方式", style.Flex, new[] { (WMFlex.None, "固定尺寸"), (WMFlex.Initial, "允许收缩"), (WMFlex.Fill, "填充剩余") }, value => style.Flex = value);
-        Section("间距（相对画布短边）");
+        LayoutHeading("间距（相对画布短边）");
         if (Show(WMTemplateMobileInspectorSection.MarginTop, WMTemplateMobileInspectorSection.Spacing)) Number("上外边距", style.Margin.Top, -25, 25, .1, value => style.Margin.Top = value, unit: "%");
         if (Show(WMTemplateMobileInspectorSection.MarginRight, WMTemplateMobileInspectorSection.Spacing)) Number("右外边距", style.Margin.Right, -25, 25, .1, value => style.Margin.Right = value, unit: "%");
         if (Show(WMTemplateMobileInspectorSection.MarginBottom, WMTemplateMobileInspectorSection.Spacing)) Number("下外边距", style.Margin.Bottom, -25, 25, .1, value => style.Margin.Bottom = value, unit: "%");
         if (Show(WMTemplateMobileInspectorSection.MarginLeft, WMTemplateMobileInspectorSection.Spacing)) Number("左外边距", style.Margin.Left, -25, 25, .1, value => style.Margin.Left = value, unit: "%");
         if (node is WMContainer && Show(WMTemplateMobileInspectorSection.Padding, WMTemplateMobileInspectorSection.Spacing))
+        {
+            if (!MobileStyle) LayoutHeading("内边距（相对画布短边）");
             Number("统一内边距", style.Padding.Top, 0, 25, .1, value => style.Padding = new WMThickness(value), unit: "%");
-        if (Show(WMTemplateMobileInspectorSection.Overflow, WMTemplateMobileInspectorSection.Spacing)) Options("溢出内容", style.Overflow, new[] { (WMOverflow.Hidden, "裁切"), (WMOverflow.Visible, "显示") }, value => style.Overflow = value);
+        }
+        if (Show(WMTemplateMobileInspectorSection.Overflow, WMTemplateMobileInspectorSection.Spacing))
+        {
+            if (!MobileStyle) LayoutHeading("溢出内容");
+            Options("溢出内容", style.Overflow, new[] { (WMOverflow.Hidden, "裁切"), (WMOverflow.Visible, "显示") }, value => style.Overflow = value);
+        }
         if (node is WMContainer)
         {
-            Section("连续布局");
+            LayoutHeading("连续布局");
             Options("排列方向", style.FlexDirection, new[] { (Direction.Horizontal, "横向"), (Direction.Vertical, "纵向") }, value => style.FlexDirection = value);
             Toggle("反向排列", style.FlexReverse, value => style.FlexReverse = value);
             Options("主轴对齐", style.JustifyContent, new[] { (WMJustifyContent.Start, "开始"), (WMJustifyContent.Center, "居中"),
@@ -128,6 +144,8 @@ public sealed partial class TemplateInspector
             Options("交叉轴对齐", style.AlignItems, new[] { (WMAlignItems.Start, "开始"), (WMAlignItems.Center, "居中"), (WMAlignItems.End, "末尾"), (WMAlignItems.Baseline, "文字基线") }, value => style.AlignItems = value);
             Number("统一间距", style.Gap, 0, 25, .1, value => style.Gap = value, unit: "%");
         }
+        // Desktop reparenting uses the original layer-tree drag interaction.
+        if (!MobileStyle) return;
         Section("图层层级");
         var currentParent = WMControlTree.FindParent(editor.Draft, node.ID);
         var parents = new List<(string Value, string Label)> { ("", "画布") };
@@ -150,7 +168,7 @@ public sealed partial class TemplateInspector
     {
         var current = CurrentContext();
         var choices = new InspectorOptionGroup<WMStyleUnit>(name, value.Unit, [new(WMStyleUnit.Auto, "自动"), new(WMStyleUnit.Percent, "百分比")],
-            unit => { if (current()) Write(name, () => set(unit == WMStyleUnit.Auto ? WMStyleLength.Auto() : WMStyleLength.Percent(value.Value)), refresh: true); }, inlineLabel: MobileStyle);
+            unit => { if (current()) Write(name, () => set(unit == WMStyleUnit.Auto ? WMStyleLength.Auto() : WMStyleLength.Percent(value.Value)), refresh: true); }, inlineLabel: MobileStyle, desktopTypography: !MobileStyle);
         if (MobileStyle)
         {
             choices.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center;
@@ -173,14 +191,26 @@ public sealed partial class TemplateInspector
 
     private void Inset(string name, WMStyleLength? value, Action<WMStyleLength?> set)
     {
-        Toggle(name + "锚定", value is not null, enabled => set(enabled ? WMStyleLength.Percent(0) : null));
+        Toggle(name + "锚定", value is not null, enabled => set(enabled ? WMStyleLength.Percent(0) : null), caption: MobileStyle ? null : name);
         if (value is not null) Number(name, value.Value, -25, 125, .1, next => set(WMStyleLength.Percent(next)), unit: "%");
     }
 
     private void BuildTransform(IWMControl node)
     {
         var t = node.Style.Transform;
-        Section("变换");
+        if (MobileStyle) Section("变换");
+        else
+        {
+            var current = CurrentContext();
+            var reset = InspectorResourceRow.Command(new NativeCssTextBlock { Text = "重置", FontSize = 11, LineHeight = 16.5,
+                FontWeight = global::Avalonia.Media.FontWeight.Bold, FontFamily = NativeCssSystemFonts.Resolve(DesktopColorTypography.Family, global::Avalonia.Media.FontWeight.Bold) }, "重置变换");
+            reset.Click += (_, _) =>
+            {
+                if (current() && reset.IsEffectivelyEnabled && reset.IsEffectivelyVisible)
+                    Write("重置变换", () => node.Style.Transform = new WMTransform(), WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, true);
+            };
+            Section("变换", reset);
+        }
         void Constrain()
         {
             var bounds = GetFrame()?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds;
@@ -190,7 +220,8 @@ public sealed partial class TemplateInspector
         }
         Number("水平坐标", t.OffsetXPercent, -100, 100, .1, value => { t.OffsetXPercent = value; Constrain(); }, WMTemplateChangeKind.Geometry, unit: "%");
         Number("垂直坐标", t.OffsetYPercent, -100, 100, .1, value => { t.OffsetYPercent = value; Constrain(); }, WMTemplateChangeKind.Geometry, unit: "%");
-        Number("旋转", t.Rotation, -180, 179.9, .1, value => { t.Rotation = value; Constrain(); }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, unit: "°");
+        if (MobileStyle) Number("旋转", t.Rotation, -180, 179.9, .1, value => { t.Rotation = value; Constrain(); }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, unit: "°");
+        else LayoutHeading("整体缩放（高级）");
         Toggle("保持宽高比例", keepTransformRatio, value => keepTransformRatio = value, WMTemplateChangeKind.Selection);
         INativeNumericPresentation? scaleY = null;
         var scaleX = Number("水平缩放", t.ScaleX, .1, 4, .01, value =>
@@ -207,7 +238,8 @@ public sealed partial class TemplateInspector
             Constrain();
             scaleX.SetValue(t.ScaleX);
         }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, unit: "×");
-        Button("重置变换", "arrow-counter-clockwise", () =>
+        if (!MobileStyle) Number("旋转", t.Rotation, -180, 179.9, .1, value => { t.Rotation = value; Constrain(); }, WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, unit: "°");
+        if (MobileStyle) Button("重置变换", "arrow-counter-clockwise", () =>
         {
             Write("重置变换", () => node.Style.Transform = new WMTransform(), WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, true);
             return Task.CompletedTask;

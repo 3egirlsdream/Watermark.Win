@@ -176,7 +176,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         if (cancel) RefreshLater();
     }
 
-    private void Section(string title)
+    private void Section(string title, Control? action = null)
     {
         group = new StackPanel { Spacing = 9, Margin = new Thickness(12, 13, 12, 14) };
         var heading = MobileStyle && sectionFilter == WMTemplateMobileInspectorSection.TextTypography && title == "文字" ? "字体"
@@ -192,8 +192,26 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                 WMTemplateMobileInspectorSection.Overflow => "溢出内容",
                 _ => title
             } : title;
-        group.Children.Add(new TextBlock { Text = heading, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brush("#465365") });
+        var caption = InspectorHeading(heading);
+        if (action is null) group.Children.Add(caption);
+        else
+        {
+            var row = new Grid { ColumnDefinitions = new("*,Auto") };
+            caption.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(caption);
+            Grid.SetColumn(action, 1); row.Children.Add(action); group.Children.Add(row);
+        }
         body.Children.Add(new Border { Child = group, IsVisible = SectionVisible(title), BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = Brush("#E1E5EB") });
+    }
+
+    private TextBlock InspectorHeading(string title) => MobileStyle
+        ? new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brush("#465365") }
+        : new NativeCssTextBlock { Text = title, FontSize = 11, LineHeight = 16.5, FontWeight = (FontWeight)780,
+            FontFamily = NativeCssSystemFonts.Resolve(DesktopColorTypography.Family, (FontWeight)780), Foreground = Brush("#465365") };
+
+    private void LayoutHeading(string title)
+    {
+        if (MobileStyle) Section(title);
+        else group.Children.Add(InspectorHeading(title));
     }
 
     private INativeNumericPresentation Number(string label, double value, double min, double max, double step, Action<double> set,
@@ -205,6 +223,9 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             () => EndNumber(), () => EndNumber(true)) { Unit = unit, ShowLabel = showLabel };
         var field = NumericFactory?.Invoke(request) ?? new InspectorNumericField(label, value, min, max, step,
             request.Changed, request.Begin, request.End, request.Cancel, unit, showLabel);
+        // Original browser range line boxes make the template inspector row 42px,
+        // despite its CSS minimum of 38px. Keep other numeric presentations intact.
+        if (!MobileStyle && field.View is InspectorNumericField desktopNumber) desktopNumber.MinHeight = 42;
         numericFields.Add(field); if (addToGroup) AddField(field.View, label);
         return field;
     }
@@ -253,7 +274,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         {
             var segmentContext = CurrentContext();
             var segments = new InspectorOptionGroup<T>(label, value, InspectorOptions(values),
-                next => { if (segmentContext()) Write(label, () => set(next), kind, true); }) { IsEnabled = enabled };
+                next => { if (segmentContext()) Write(label, () => set(next), kind, true); }, desktopTypography: !MobileStyle) { IsEnabled = enabled };
             AddField(segments, label); return;
         }
         var choices = values.Select(pair => new Choice<T>(pair.Value, pair.Label)).ToArray();

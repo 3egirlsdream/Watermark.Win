@@ -18,11 +18,14 @@ public sealed class InspectorOptionGroup<T> : StackPanel
     private T value;
     private bool selecting;
 
-    public InspectorOptionGroup(string label, T value, IEnumerable<InspectorOption<T>> options, Action<T> changed, bool inlineLabel = false)
+    public InspectorOptionGroup(string label, T value, IEnumerable<InspectorOption<T>> options, Action<T> changed, bool inlineLabel = false, bool desktopTypography = false)
     {
         this.value = value; this.options = options.ToArray(); this.changed = changed;
         Spacing = 5; UseLayoutRounding = false; Classes.Add("inspector-options"); AutomationProperties.SetName(this, label);
-        var caption = new TextBlock { Text = label, FontSize = inlineLabel ? 12 : 10, FontWeight = FontWeight.Bold, Foreground = Brush("#657284"), VerticalAlignment = VerticalAlignment.Center };
+        TextBlock caption = desktopTypography
+            ? new NativeCssTextBlock { Text = label, FontSize = 10, LineHeight = 15, FontWeight = FontWeight.Bold,
+                FontFamily = NativeCssSystemFonts.Resolve(DesktopColorTypography.Family, FontWeight.Bold), Foreground = Brush("#657284"), VerticalAlignment = VerticalAlignment.Center }
+            : new TextBlock { Text = label, FontSize = inlineLabel ? 12 : 10, FontWeight = FontWeight.Bold, Foreground = Brush("#657284"), VerticalAlignment = VerticalAlignment.Center };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(string.Join(',', this.options.Select(_ => "*"))), ColumnSpacing = 3 };
         var frame = new Border { Background = Brush("#EFEFF0"), CornerRadius = new CornerRadius(13), Padding = new Thickness(3),
             BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 1, Blur = 2, Color = Color.Parse("#091D2430"), IsInset = true }), Child = grid };

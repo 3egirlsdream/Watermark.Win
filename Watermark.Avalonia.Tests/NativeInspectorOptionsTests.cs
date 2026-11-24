@@ -139,7 +139,7 @@ public sealed class NativeInspectorOptionsTests
             window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); Pump();
             Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, editor.Draft.Children[0].Style.FlexDirection); Assert.Equal(2, editor.HistoryCount);
             Assert.True(editor.Undo()); Pump(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
-            Assert.Single(inspector.GetVisualDescendants().OfType<ComboBox>(), box => AutomationProperties.GetName(box) == "父容器");
+            Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<ComboBox>(), box => AutomationProperties.GetName(box) == "父容器");
         }
         finally { window.Close(); }
     }

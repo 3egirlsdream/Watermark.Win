@@ -48,7 +48,7 @@ public abstract class InspectorResourceRow : Grid
         return Command(content, name);
     }
 
-    protected static Button Command(Control content, string name)
+    internal static Button Command(Control content, string name)
     {
         var button = new Button
         {

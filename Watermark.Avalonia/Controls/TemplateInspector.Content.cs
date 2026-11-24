@@ -77,7 +77,7 @@ public sealed partial class TemplateInspector
 
     private void BuildLogo(WMLogo logo)
     {
-        Section("图片");
+        Section(MobileStyle ? "图片" : "图标");
         if (!MobileStyle || sectionFilter is null) Resource("图片素材", logo.Path, value => { logo.Path = value; logo.AutoSetLogo = false; }, () => logo.Path = "");
         var cards = Switches("图片操作");
         if (MobileStyle) BuildAssetSlot(logo, cards);
@@ -102,8 +102,9 @@ public sealed partial class TemplateInspector
             line.Orientation = value;
             line.LengthPercent = length;
         });
-        Number("长度", line.LengthPercent, 1, 100, 1, value => line.LengthPercent = value, unit: "%");
+        if (MobileStyle) Number("长度", line.LengthPercent, 1, 100, 1, value => line.LengthPercent = value, unit: "%");
         Number("粗细", line.Thickness, 1, 20, 1, value => line.Thickness = (int)value, unit: "像素");
+        if (!MobileStyle) Number("长度", line.LengthPercent, 1, 100, 1, value => line.LengthPercent = value, unit: "%");
         ColorField("颜色", line.Color, value => line.Color = value);
     }
 

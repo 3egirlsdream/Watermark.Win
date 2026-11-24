@@ -10,7 +10,9 @@
 
 当前 Windows 验收使用 `./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore`，只运行三个 `net10.0` 测试程序集并排除原生移动页面专用用例，不构建 Android/iOS，也不运行 .NET 8。下文跨框架与移动端记录均为此前已完成的历史证据，不再作为当前阶段的必跑门禁。
 
-当前 Windows .NET 10 门禁 **1678 项、零失败、零跳过**，三个程序集与原生 Skia 后端均已核对；Windows x64 发布通过。修复隐藏模板页持有已释放预览位图的问题，先清除图片引用再回收缓存，关闭窗口也遵循相同顺序；两项回归覆盖模板页可见/隐藏及关闭。裁切提交在历史更新时立即进入预览处理中，直到唯一一次新预览完成才恢复就绪，避免显示旧的就绪状态；新增同步状态检查，原桌面解码/重放/编码各一次的断言保留。此前记录见 `artifacts/test-results/windows-desktop-priority-validation.json`。这些检查不代表 Windows 全功能和全部视觉验收已经完成。
+当前 Windows .NET 10 门禁 **1706 项、零失败、零跳过**，三个程序集与原生 Skia 后端均已核对；Windows x64 发布通过。修复隐藏模板页持有已释放预览位图的问题，先清除图片引用再回收缓存，关闭窗口也遵循相同顺序；两项回归覆盖模板页可见/隐藏及关闭。裁切提交在历史更新时立即进入预览处理中，直到唯一一次新预览完成才恢复就绪，避免显示旧的就绪状态；新增同步状态检查，原桌面解码/重放/编码各一次的断言保留。此前记录见 `artifacts/test-results/windows-desktop-priority-validation.json`。这些检查不代表 Windows 全功能和全部视觉验收已经完成。
+
+桌面 V2 属性按八组原版浏览器实测恢复单个布局分组、小标题、尺寸行、15px 选项标题与 42px 数值行；变换重置置于标题右侧，旋转排在缩放之后，Logo 和线条标题/顺序也已对齐。父容器调整继续使用原版图层拖拽。26 项新增检查覆盖逐行几何、数值框位置、未编辑数据、一次重置/撤销及规范像素；另两项回归修复工作台在普通模板保存刷新尚未完成时丢弃关闭请求的问题，失败后仍可继续编辑。Windows 实窗在系统 2× 缩放下验证分组、滚动、重置和撤销。滑轨输入边框的 1px 差别、完整字形及设计器外层仍待核对，见 [设计器核对记录](docs/windows-designer-inspector.md)；证据为 `artifacts/test-results/windows-inspector-layout-validation.json`。
 
 桌面素材槽按原版浏览器九组状态恢复单行排序：50×28px 按钮、24px Phosphor 图标、32px 行高及边界禁用，保留主图在首位。普通槽只显示原版的用途与顺序，导入的其他槽数据不改写；主图填充入口继续保留。容器效果恢复到 V2 布局之后、变换之前。23 项新增检查覆盖原版几何、自动分配、旧控件隔离、撤销和原始像素/单次渲染；Windows 实窗在系统 2× 缩放下验证上/下移、禁用和两次撤销。完整分组、标题及设计器外层仍需继续对照，见 [设计器核对记录](docs/windows-designer-inspector.md)；证据为 `artifacts/test-results/windows-inspector-slot-validation.json`。
 
