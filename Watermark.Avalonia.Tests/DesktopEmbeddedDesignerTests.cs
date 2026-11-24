@@ -188,7 +188,10 @@ public sealed class DesktopEmbeddedDesignerTests
         Assert.Equal("AFTER",textDialog.Form.PreviewText);
         scene.Window.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Z,KeyModifiers=KeyModifiers.Control});Pump(scene.Window);
         Assert.Equal(original,Global.CanvasSerialize(scene.Editor.Draft));Assert.Equal(history,scene.Editor.HistoryCount);
-        for(var i=0;i<20;i++){scene.Window.KeyPressQwerty(PhysicalKey.Tab,RawInputModifiers.None);scene.Window.KeyReleaseQwerty(PhysicalKey.Tab,RawInputModifiers.None);Pump(scene.Window);var focused=Assert.IsAssignableFrom<Control>(scene.Window.FocusManager!.GetFocusedElement());Assert.Contains(textDialog,focused.GetVisualAncestors());}
+        var visited = new HashSet<Control>();
+        for(var i=0;i<20;i++){scene.Window.KeyPressQwerty(PhysicalKey.Tab,RawInputModifiers.None);scene.Window.KeyReleaseQwerty(PhysicalKey.Tab,RawInputModifiers.None);Pump(scene.Window);var focused=Assert.IsAssignableFrom<Control>(scene.Window.FocusManager!.GetFocusedElement());Assert.Contains(textDialog,focused.GetVisualAncestors());visited.Add(focused);}
+        Assert.Contains(visited, control => control is Button && AutomationProperties.GetName(control) == "自定义文字");
+        Assert.Contains(visited, control => control is TextBox && AutomationProperties.GetName(control) == "搜索照片信息");
         Assert.Equal(metrics,scene.Renderer.Metrics);
         scene.Root.Children.Remove(scene.Dialog);await scene.Dialog.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         Assert.False(await textDialog.Result);Assert.False(textDialog.IsOpen);Assert.Equal(original,Global.CanvasSerialize(scene.Editor.Draft));

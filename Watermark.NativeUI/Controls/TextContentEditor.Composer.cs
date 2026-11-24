@@ -113,6 +113,7 @@ public sealed partial class TextContentEditor
 
     private void ConfigureDesktopLiteral(TextBox input)
     {
+        input.Classes.Add("text-composer-literal");
         input.MinHeight = input.Height = 30;
         input.MinWidth = 44;
         input.MaxWidth = double.PositiveInfinity;
@@ -152,6 +153,9 @@ public sealed partial class TextContentEditor
             if (tokens.TryGetValue(entry, out var token) && ReferenceEquals(button, token)) Select(entry);
         });
         button.MinHeight = 30;
+        button.Classes.Add("text-composer-token");
+        if (isBreak) button.Classes.Add("line-break");
+        button.ClearValue(Button.BackgroundProperty);
         button.Padding = new(7, 0, 8, 0);
         button.BorderThickness = new(1);
         button.Foreground = Brush(isBreak ? "#718094" : "#28628F");
@@ -162,19 +166,15 @@ public sealed partial class TextContentEditor
 
     private void RefreshDesktopToken(WMExifConfigInfo entry, Control token, bool active)
     {
+        token.Classes.Set("selected", active);
         if (token is TextBox input)
         {
             if (input.Text != entry.Prefix) input.Text = entry.Prefix ?? "";
             UpdateDesktopLiteralWidth(input);
-            input.BorderBrush = active ? Brush("#79AFE3") : Brushes.Transparent;
-            input.Background = active ? Brush("#F7F9FB") : Brushes.Transparent;
         }
-        else if (token is Button { Content: StackPanel content } button)
+        else if (token is Button { Content: StackPanel content })
         {
-            var isBreak = IsBreak(entry);
-            if (!isBreak && content.Children.Last() is TextBlock value) value.Text = SegmentValue(entry);
-            button.Background = Brush(isBreak ? "#F2F4F7" : active ? "#E3F0FF" : "#EDF5FF");
-            button.BorderBrush = Brush(isBreak ? "#D7DDE5" : active ? "#2777C9" : "#B3D2F2");
+            if (!IsBreak(entry) && content.Children.Last() is TextBlock value) value.Text = SegmentValue(entry);
         }
     }
 

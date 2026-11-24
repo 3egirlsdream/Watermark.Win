@@ -18,6 +18,7 @@
     {
         if (Case == "segment-model") text.Exifs.Reverse();
         if (Case == "segment-break") text.Exifs.Insert(0, new() { Prefix = "\n", SeparatorAfter = "" });
+        if (Case == "segment-states") text.Exifs.Add(new() { Prefix = "\n", SeparatorAfter = "" });
         if (Case == "segment-empty") text.Exifs.Clear();
         if (Case?.StartsWith("source-", StringComparison.Ordinal) == true)
         {

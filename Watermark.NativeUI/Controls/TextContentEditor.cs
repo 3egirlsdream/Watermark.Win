@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -93,7 +94,8 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         {
             composerSurface.MinHeight = 112;
             composerSurface.CornerRadius = new(10);
-            composerSurface.BorderBrush = Brush("#CFD7E1");
+            composerSurface.Classes.Add("text-composer-surface");
+            composerSurface.ClearValue(Border.BorderBrushProperty);
             AutomationProperties.SetAutomationId(composerSurface, "text-composer");
         }
         contentSection.Children.Add(composerSurface);
@@ -237,7 +239,11 @@ public sealed partial class TextContentEditor : Grid, IDisposable
                 if (!mobileStyle) ConfigureDesktopLiteral(input);
                 AutomationProperties.SetName(input, "自定义文字");
                 bool IsCurrent() => !disposed && tokens.TryGetValue(entry, out var currentToken) && ReferenceEquals(currentToken, input);
-                input.GotFocus += (_, _) => { if (IsCurrent()) Select(entry); };
+                if (mobileStyle) input.GotFocus += (_, _) => { if (IsCurrent()) Select(entry); };
+                else input.AddHandler(PointerReleasedEvent, (_, args) =>
+                {
+                    if (args.InitialPressMouseButton == MouseButton.Left && input.IsPointerOver && IsCurrent()) Select(entry);
+                }, RoutingStrategies.Bubble, handledEventsToo: true);
                 input.PropertyChanged += (_, change) =>
                 {
                     if (change.Property != TextBox.TextProperty || syncing || !IsCurrent()) return;
@@ -251,7 +257,8 @@ public sealed partial class TextContentEditor : Grid, IDisposable
                 ? Command(TokenText(entry), IsBreak(entry) ? "arrow-right" : "database", () => Select(entry))
                 : DesktopToken(entry);
             if (mobileStyle) token.Margin = new Thickness(0, 0, 6, 6);
-            tokens[entry] = token; current.Children.Add(token);
+            tokens[entry] = token;
+            current.Children.Add(mobileStyle ? token : DesktopOutlinedControl(token));
             if (IsBreak(entry) || entry.SeparatorAfter == "\n")
             {
                 if (!mobileStyle) current.Margin = new(0, 0, 0, 14);

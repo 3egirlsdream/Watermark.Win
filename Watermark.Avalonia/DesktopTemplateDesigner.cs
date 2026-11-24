@@ -411,7 +411,9 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
 
     private async void HandleShortcut(object? sender, KeyEventArgs e)
     {
-        if (disposing || saving || editingContent || pickingResource || layers.IsBusy) { e.Handled = true; return; }
+        // The modal isolates the background. Leave its keys available for the window's tab navigation.
+        if (editingContent) return;
+        if (disposing || saving || pickingResource || layers.IsBusy) { e.Handled = true; return; }
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if ((e.Source is TextBox or NumericUpDown) && !(command && e.Key == Key.S)) return;
         try

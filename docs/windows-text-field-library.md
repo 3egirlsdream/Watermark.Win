@@ -43,3 +43,11 @@ WebView2 参照的 `/text-content-compare?group=responsive` 测量了 761×600�
 在装有 MiSans 的 Windows 上，字体缓存先请求 500 或 700 时，编辑器原先会把这两种字重用于常规的片段计数、自定义文字、片段设置和字段搜索。先请求 500 时，计数宽度为 53.505px，原版为 52.704px。计数现复用 `NativeCssTextBlock`。输入框及其占位文字使用原 CSS 常规字重对应的实际系统字面，三个冷启动顺序都得到 MiSans Regular。在同字体下，14 处字宽与原版测量的误差不超过 0.015px。16px Phosphor Regular 搜索图标恢复原版的 `#8995A5`，并在搜索框内垂直居中。
 
 Windows 2× 实窗验证了输入、搜索、清除、取消、完成和撤销。草稿输入和取消期间，画布的解码、布局和合成次数保持为 1。完成新增一次合成及一条撤销记录，撤销恢复原模板 JSON。证据汇总为 `artifacts/test-results/windows-text-typography-validation.json`。其他页面的完整字体像素和交互状态仍待验收。
+
+## Windows 片段选中与键盘焦点
+
+原版参照 `/text-content?case=segment-states` 记录鼠标悬停、Tab、Enter 和空格操作后的计算样式。`DesktopTextSegmentStatesBrowserBaseline.json` 保存 13 组边框、背景、选中光晕与焦点轮廓。编排区聚焦时恢复原版 3px 光晕，选中片段恢复 2px 光晕，键盘焦点和输入焦点显示间隔 2px 的独立轮廓。换行片段选中时保留灰色背景。字段搜索继续使用原版无轮廓的内输入框。
+
+实际设计器原先在文字弹层开启时把 Tab 标记为已处理，导致焦点停在原控件。现在弹层负责隔离工作区，设计器快捷键放行弹层的按键。文字框的键盘焦点与片段选择独立，鼠标点击才切换文字片段选择。按钮轮廓随片段滚动，避免默认装饰裁掉超出控件边界的部分。 [Avalonia 11.3.23 的装饰层裁切实现](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/Avalonia.Controls/Primitives/AdornerLayer.cs#L196-L248)
+
+1100×850、2× Windows 实窗核对 Tab 和 Shift+Tab、Enter 选中 EXIF、空格选中换行及继续输入。切换焦点、片段和编辑草稿期间模板配置、撤销记录、解码和合成次数保持一致。点击完成新增一次合成和一条记录，撤销后模板 JSON 与起点完全一致。证据为 `artifacts/test-results/windows-text-segment-states-validation.json`。末尾为换行片段时，实窗样本的预览卡片仍比原版约高 7px，属于下一轮需核对的预览布局。

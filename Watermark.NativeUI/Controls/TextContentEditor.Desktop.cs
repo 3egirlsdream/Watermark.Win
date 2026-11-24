@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -27,6 +28,28 @@ public sealed partial class TextContentEditor
         var face = NativeCssFontWeight.SystemTypeface(DesktopColorTypography.Family, FontWeight.Normal);
         input.FontFamily = face.FontFamily;
         input.FontWeight = face.Weight;
+    }
+
+    private static Grid DesktopOutlinedControl(Control control)
+    {
+        var outline = new Border
+        {
+            Classes = { "focus-outline" },
+            Margin = new(-4), CornerRadius = new(10), BorderThickness = new(2),
+            BorderBrush = Brush("#61176FD1"), IsHitTestVisible = false
+        };
+        var frame = new Grid { Children = { control, outline } };
+        if (control is Button button)
+        {
+            // The outline extends beyond the button but stays inside the scroll view.
+            button.FocusAdorner = null;
+            outline.IsVisible = false;
+            outline.CornerRadius = new(11);
+            button.GotFocus += (_, args) => outline.IsVisible = button.IsFocused && args.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional;
+            button.LostFocus += (_, _) => outline.IsVisible = false;
+        }
+        else frame.Classes.Add("text-editor-outlined-input");
+        return frame;
     }
 
     private static void DesktopHeaderCommand(Button button,bool primary)

@@ -3,6 +3,10 @@ window.watermarkTextContentReference = { async capture() {
     await new Promise(r => setTimeout(r, 600));
     const editor = document.querySelector('.text-content-editor');
     const name = new URLSearchParams(location.search).get('case');
+    if (name === 'segment-states') {
+        observeSegmentStates(editor, name);
+        return;
+    }
     if (name === 'responsive-library') {
         editor.querySelector('.composer-toolbar .is-accent').click();
         for (let i = 0; i < 100 && !editor.classList.contains('field-library-open'); i++)
@@ -74,3 +78,44 @@ window.watermarkTextContentReference = { async capture() {
         return { rect: rect(el), fontSize: css.fontSize, lineHeight: css.lineHeight, padding: css.padding, display: css.display };
     }
 } };
+
+function observeSegmentStates(editor, name) {
+    const selectors = {
+        composer: '.composer-surface', literal: '.literal-input',
+        field: '.content-token:not(.is-break)', lineBreak: '.content-token.is-break',
+        setting: '.field-control input', search: '.field-search input'
+    };
+    const trace = { name, devicePixelRatio, viewport: { width: innerWidth, height: innerHeight }, states: [] };
+    let previous, pending;
+    let write = Promise.resolve();
+    function sample() {
+        pending = undefined;
+        const state = Object.fromEntries(Object.entries(selectors).map(([name, selector]) => {
+            const element = editor.querySelector(selector);
+            if (!element) return [name, null];
+            const css = getComputedStyle(element);
+            return [name, {
+                hover: element.matches(':hover'), focused: element.matches(':focus'),
+                focusWithin: element.matches(':focus-within'), focusVisible: element.matches(':focus-visible'),
+                selected: element.classList.contains('is-selected'), background: css.backgroundColor,
+                border: css.borderTopColor, shadow: css.boxShadow, outline: css.outlineStyle,
+                outlineColor: css.outlineColor, outlineWidth: css.outlineWidth, outlineOffset: css.outlineOffset
+            }];
+        }));
+        const fingerprint = JSON.stringify(state);
+        if (fingerprint === previous) return;
+        previous = fingerprint;
+        trace.states.push(state);
+        const body = JSON.stringify(trace);
+        write = write.then(() => fetch('/text-content-measure/' + name,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }));
+    }
+    function schedule() {
+        clearTimeout(pending);
+        pending = setTimeout(sample, 120);
+    }
+    for (const event of ['focusin', 'focusout', 'pointerover', 'pointerout', 'keydown', 'click'])
+        editor.addEventListener(event, schedule, true);
+    new MutationObserver(schedule).observe(editor, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    sample();
+}

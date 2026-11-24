@@ -162,7 +162,7 @@ public sealed partial class TextContentEditor
             if (index % columns == 0) values.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             Grid.SetRow(item, index / columns);
             Grid.SetColumn(item, index % columns);
-            if (item is StackPanel { Children: [_, TextBox input] })
+            if (item is StackPanel { Children: [_, Grid { Children: [TextBox input, _] }] })
             {
                 input.Height = input.MinHeight = compact ? 42 : 32;
                 input.FontSize = compact ? 12 : 10;
@@ -194,6 +194,7 @@ public sealed partial class TextContentEditor
         AutomationProperties.SetName(input, label);
         if (!mobileStyle)
         {
+            input.Classes.Add("text-segment-setting");
             input.Height = 32;
             input.MinWidth = 0;
             input.FontSize = 10;
@@ -213,7 +214,7 @@ public sealed partial class TextContentEditor
             if (!disposed && settingsVersion == version && change.Property == TextBox.TextProperty)
             { set(input.Text ?? ""); Changed(); }
         };
-        row.Children.Add(input); return row;
+        row.Children.Add(mobileStyle ? input : DesktopOutlinedControl(input)); return row;
     }
     private StackPanel SettingsField(string label) => new()
     {
