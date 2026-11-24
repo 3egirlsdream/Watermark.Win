@@ -14,10 +14,15 @@ public sealed partial class TextContentEditor
     private void RenderSettings()
     {
         settingsVersion++;
+        segmentTitle = null;
+        segmentExample = null;
         foreach(var choice in settingChoices) choice.IsDropDownOpen=false; settingChoices.Clear();
         foreach (var field in settingEditors) field.Dispose(); settingEditors.Clear(); settingErrors.Clear();
         settings.Children.Clear(); if (selected is not { } entry) return;
         var panel = new StackPanel { Spacing = 12 };
+        if (!mobileStyle) panel.Children.Add(DesktopSegmentHeading(entry, settingsVersion));
+        else
+        {
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         heading.Children.Add(Heading(IsBreak(entry) ? "换行" : IsLiteral(entry) ? "自定义文字" : WMTextContentFields.Name(entry.Key), IsLiteral(entry) ? "自定义文字" : "照片信息"));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
@@ -26,18 +31,28 @@ public sealed partial class TextContentEditor
         var remove = Command("删除片段", "trash", Remove); remove.Foreground = Brush("#B34434");
         foreach (var button in new[] { up, down, remove }) { button.Width = 28; ((StackPanel)button.Content!).Children.RemoveAt(1); actions.Children.Add(button); }
         Grid.SetColumn(actions, 1); heading.Children.Add(actions); panel.Children.Add(heading);
-        if (IsBreak(entry)) panel.Children.Add(Caption("后面的内容会从新的一行开始。", 11, "#7B8798"));
+        }
+        if (IsBreak(entry)) panel.Children.Add(mobileStyle ? Caption("后面的内容会从新的一行开始。", 11, "#7B8798") : DesktopBreakNote());
         else
         {
-            var values = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10, RowSpacing = 12 };
+            var literal = IsLiteral(entry);
+            var columns = mobileStyle || literal ? 2 : 3;
+            var values = new Grid
+            {
+                ColumnDefinitions = new(mobileStyle ? "*,*" : literal ? "2*,*" : "*,*,*"),
+                ColumnSpacing = mobileStyle ? 10 : 9,
+                RowSpacing = mobileStyle ? 12 : 9
+            };
+            if (!mobileStyle && literal) values.ColumnDefinitions[1].MinWidth = 150;
+            AutomationProperties.SetAutomationId(values, "text-segment-fields");
             var items = new List<Control>();
-            if (IsLiteral(entry)) items.Add(TextField("文字", entry.Prefix, value => entry.Prefix = value));
+            if (literal) items.Add(TextField("文字", entry.Prefix, value => entry.Prefix = value, placeholder: "输入自定义文字"));
             else
             {
                 var sample = WMTextContentFields.CloneEntry(entry); sample.Prefix = sample.Suffix = "";
-                items.Add(TextField("示例值", WMTextContentPreview.ResolveEntry(sample), _ => { }, true));
-                items.Add(TextField("前缀", entry.Prefix, value => entry.Prefix = value));
-                items.Add(TextField("后缀", entry.Suffix, value => entry.Suffix = value));
+                items.Add(TextField("示例值", mobileStyle ? WMTextContentPreview.ResolveEntry(sample) : SegmentValue(entry), _ => { }, true));
+                items.Add(TextField("前缀", entry.Prefix, value => entry.Prefix = value, placeholder: "例如 f/"));
+                items.Add(TextField("后缀", entry.Suffix, value => entry.Suffix = value, placeholder: "例如 mm"));
             }
             var separatorMode=entry.SeparatorAfter=="\n"?"line":entry.SeparatorAfter==""?"none":"space";
             items.Add(Choice("片段后", separatorMode, new[] { ("space", "自动空格"), ("none", "紧密连接"), ("line", "换行") }, value => { entry.SeparatorAfter=value switch{"line"=>"\n","none"=>"",_=>" "}; RebuildComposer(); }));
@@ -45,25 +60,25 @@ public sealed partial class TextContentEditor
             {
                 items.Add(Choice("无数据时", string.IsNullOrWhiteSpace(entry.EmptyValueFallback) ? "hide" : "fallback",
                     new[] { ("hide", "隐藏整个片段"), ("fallback", "显示替代文字") }, value => { entry.EmptyValueFallback = value == "hide" ? "" : "—"; RenderSettings(); }));
-                if (!string.IsNullOrWhiteSpace(entry.EmptyValueFallback)) items.Add(TextField("替代文字", entry.EmptyValueFallback, value => entry.EmptyValueFallback = value));
+                if (!string.IsNullOrWhiteSpace(entry.EmptyValueFallback)) items.Add(TextField("替代文字", entry.EmptyValueFallback, value => entry.EmptyValueFallback = value, placeholder: "例如 —"));
                 var raw = ExifHelper.DefaultMeta.GetValueOrDefault(entry.Key) ?? entry.Value ?? "";
-                if (DateTime.TryParse(raw, out _) || entry.Key.Contains("Date", StringComparison.OrdinalIgnoreCase))
+                if (DateTime.TryParse(raw, out _) || mobileStyle && entry.Key.Contains("Date", StringComparison.OrdinalIgnoreCase))
                 {
                     items.Add(Choice("日期格式", entry.DateTimeFormat, new[] { ("yyyy.MM.dd", "2026.07.25"), ("yyyy-MM-dd", "2026-07-25"), ("yyyy年MM月dd日", "2026年07月25日"),
                         ("yyyy.MM.dd HH:mm", "2026.07.25 20:30"), ("yyyy-MM-dd HH:mm:ss", "保留完整时间") }, value => entry.DateTimeFormat = value));
-                    items.Add(Switch("干支日期", entry.GanZhi, value => entry.GanZhi = value));
+                    if (mobileStyle) items.Add(Switch("干支日期", entry.GanZhi, value => entry.GanZhi = value));
                 }
                 var location = raw.Split(',');
                 if (location.Length == 2 && decimal.TryParse(location[0], out _) && decimal.TryParse(location[1], out _))
                     items.Add(Choice("位置显示", entry.LocationType, new[] { (-1, "原始经纬度"), (0, "完整地址"), (1, "国家、省、市、区"), (2, "国家"), (3, "省份"), (4, "城市"), (5, "区县"), (6, "省份 · 城市") }, value => entry.LocationType = value));
                 items.Add(Choice("大小写", entry.ToUpper ? "upper" : entry.ToLower ? "lower" : "original", new[] { ("original", "保持原样"), ("upper", "全部大写"), ("lower", "全部小写") },
                     value => { entry.ToUpper = value == "upper"; entry.ToLower = value == "lower"; }));
-                items.Add(TextField("清理字符", entry.RemoveString, value => entry.RemoveString = value));
+                items.Add(TextField("清理字符", entry.RemoveString, value => entry.RemoveString = value, placeholder: "多个字符用分号分隔"));
             }
             for (var index = 0; index < items.Count; index++)
             {
-                if (index % 2 == 0) values.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-                Grid.SetRow(items[index], index / 2); Grid.SetColumn(items[index], index % 2); values.Children.Add(items[index]);
+                if (index % columns == 0) values.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                Grid.SetRow(items[index], index / columns); Grid.SetColumn(items[index], index % columns); values.Children.Add(items[index]);
             }
             panel.Children.Add(values);
             if (!IsLiteral(entry))
@@ -79,7 +94,10 @@ public sealed partial class TextContentEditor
                 }
             }
         }
-        settings.Children.Add(Card(panel, 16));
+        var card = Card(panel, mobileStyle ? 16 : 13);
+        if (!mobileStyle) card.CornerRadius = new(10);
+        AutomationProperties.SetAutomationId(card, "text-segment-card");
+        settings.Children.Add(card);
     }
 
     private void BuildDesktopStyles(StackPanel parent, WMExifConfigInfo entry)
@@ -108,28 +126,62 @@ public sealed partial class TextContentEditor
             }
             section.Children.Add(grid);
         }
-        parent.Children.Add(section);
+        parent.Children.Add(new Border { Child = section, Padding = new(0, 8, 0, 0), BorderBrush = Brush("#E7EBF0"), BorderThickness = new(0, 1, 0, 0) });
     }
 
     private void Changed()
     {
         if (disposed) return;
-        try { RefreshTokens(); UpdatePreview(); }
+        try
+        {
+            RefreshTokens(); UpdatePreview();
+            if (!mobileStyle && selected is { } entry)
+            {
+                if (segmentTitle is not null) segmentTitle.Text = SegmentTitle(entry);
+                if (segmentExample is not null) segmentExample.Text = SegmentValue(entry);
+            }
+        }
         catch (Exception ex) { toast.Show(ex.Message, true); }
     }
-    private Control TextField(string label, string? value, Action<string> set, bool readOnly = false)
+    private TextBox? segmentExample;
+    private Control TextField(string label, string? value, Action<string> set, bool readOnly = false, string? placeholder = null)
     {
-        var row = new StackPanel { Spacing = 5 }; row.Children.Add(Caption(label, 10, "#748197"));
+        var row = SettingsField(label);
         var input = new TextBox { Text = value ?? "", MinHeight = mobileStyle ? 40 : 32, FontSize = 12, Padding = new Thickness(8, 0), VerticalContentAlignment = VerticalAlignment.Center, IsReadOnly = readOnly };
         AutomationProperties.SetName(input, label);
-        if (!readOnly) input.PropertyChanged += (_, change) => { if (change.Property == TextBox.TextProperty) { set(input.Text ?? ""); Changed(); } };
+        if (!mobileStyle)
+        {
+            input.Height = 32;
+            input.MinWidth = 0;
+            input.FontSize = 10;
+            input.LineHeight = 15;
+            input.FontFamily = DesktopColorTypography.Family;
+            input.Background = Brush("#FBFCFD");
+            input.BorderBrush = Brush("#D3DBE4");
+            input.BorderThickness = new(1);
+            input.CornerRadius = new(6);
+            input.Foreground = Brush(readOnly ? "#758195" : "#38475A");
+            input.Watermark = placeholder;
+            if (readOnly) segmentExample = input;
+        }
+        var version = settingsVersion;
+        if (!readOnly) input.PropertyChanged += (_, change) =>
+        {
+            if (!disposed && settingsVersion == version && change.Property == TextBox.TextProperty)
+            { set(input.Text ?? ""); Changed(); }
+        };
         row.Children.Add(input); return row;
     }
+    private StackPanel SettingsField(string label) => new()
+    {
+        Spacing = 5,
+        Children = { mobileStyle ? Caption(label, 10, "#748197") : DesktopCopy(label, 9, 13.5, "#768297", 700) }
+    };
     private sealed record Item<T>(T Value, string Label) { public override string ToString() => Label; }
     private Control Choice<T>(string label, T value, IEnumerable<(T Value, string Label)> options, Action<T> set, bool persistent = false)
     {
         var items = options.Select(pair => new Item<T>(pair.Value, pair.Label)).ToList();
-        var row = new StackPanel { Spacing = 5 }; row.Children.Add(Caption(label, 10, "#748197"));
+        var row = SettingsField(label);
         var input = new NativeSelect { ItemsSource = items, SelectedItem = items.FirstOrDefault(item => EqualityComparer<T>.Default.Equals(item.Value, value)),
             TouchStyle = mobileStyle, PlaceholderText = value?.ToString(), VerticalContentAlignment = VerticalAlignment.Center };
         if(persistent) persistentChoices.Add(input); else settingChoices.Add(input);

@@ -14,4 +14,10 @@
 
 复现步骤（均为 .NET 10）：先从仓库启动 `scripts/Watermark.Interactive.Reference`，再运行 `scripts/Watermark.Interactive.Reference.Windows`。默认打开本地 `/text-content-compare`，页面完成后运行 `python scripts/capture-text-content-baseline.py`。参照窗口地址栏只接受 `http://127.0.0.1:5128`，可打开 `/text-content?case=manual` 查看并操作原编辑器。需要指定隔离数据位置时，运行前设置 `WM_REFERENCE_PROFILE`。
 
-本轮不代表整个文字编辑器已完成。窄桌面原版采用 58px 头部、72px 底栏及独立字段库浮层；原生对应呈现仍待核对。片段卡片、内容工具栏、表单布局、背景禁用样式和完整字体像素亦未完成。Windows 实窗与最终门禁证据汇总为 `artifacts/test-results/windows-text-field-library-validation.json`。
+窄桌面原版采用 58px 头部、72px 底栏和独立字段库浮层，对应原生呈现仍待核对。背景禁用样式和完整字体像素也需要验证。Windows 实窗与门禁证据汇总为 `artifacts/test-results/windows-text-field-library-validation.json`。
+
+## 内容工具栏和片段设置
+
+在 WebView2 参照宿主打开 `/text-segment-compare` 可采集自定义文字、EXIF、换行和空内容四种场景。运行 `python scripts/capture-text-segment-baseline.py` 更新相应测试基准。回归比较片段、控件、图标、设置卡片及输入框边界，覆盖禁用按钮状态，并检查离开片段后旧控件无法继续编辑。
+
+桌面原生版恢复了 112px 内容区、30px 片段、32px 工具栏操作、28px 排序和删除按钮，以及自定义文字的宽窄双列和 EXIF 的三列设置。片段设置标题和示例随草稿更新。已导入的干支日期值继续随配置保存，当前桌面表单与原版一致，只显示日期格式选项。窄窗口布局、照片来源行及完整视觉状态仍待验收。

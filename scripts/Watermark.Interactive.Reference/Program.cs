@@ -28,6 +28,30 @@ app.MapGet("/inspector-resource-measure.js",()=>Results.File(Path.Combine(reposi
 app.MapGet("/inspector-slot-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-slot-measure.js"),"text/javascript"));
 app.MapGet("/inspector-layout-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-layout-measure.js"),"text/javascript"));
 app.MapGet("/text-content-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/text-content-measure.js"),"text/javascript"));
+app.MapGet("/text-segment-compare",()=>Results.Content("""
+<!doctype html><meta charset="utf-8"><title>原版文字片段</title>
+<p id="status">正在测量原版文字片段</p>
+<script>
+const cases = ['literal', 'model', 'break', 'empty'];
+let frame;
+function next() {
+    frame?.remove();
+    if (!cases.length) {
+        document.getElementById('status').textContent = '已完成四组原版文字片段测量';
+        return;
+    }
+    frame = document.createElement('iframe');
+    frame.width = 1280;
+    frame.height = 850;
+    frame.src = '/text-content?case=segment-' + cases.shift();
+    document.body.appendChild(frame);
+}
+window.addEventListener('message', e => {
+    if (e.origin === location.origin && e.source === frame?.contentWindow && e.data.type === 'wm-text-content-measured') next();
+});
+next();
+</script>
+""","text/html"));
 app.MapGet("/text-content-compare",()=>Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版文字弹层测量</title></head><body><p id='status'>正在测量文字弹层</p><script>const cases=[['large',1280,850],['medium',900,600],['short',1100,300],['boundary',720,500],['narrow',640,500]];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成五组原版文字弹层测量';return;}const[name,w,h]=cases[i++];frame=document.createElement('iframe');frame.width=w;frame.height=h;frame.style.border=0;frame.src='/text-content?case='+name;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-text-content-measured')next();});next();</script></body></html>","text/html"));
 app.MapPost("/text-content-measure/{name}",async(string name,HttpContext context)=>
 {

@@ -81,17 +81,31 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         var headerFrame=new Border { Child = header, Background = mobileStyle?Brushes.White:Brush("#FAFFFFFF"), BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(0, 0, 0, 1) };
         AutomationProperties.SetAutomationId(headerFrame,"text-content-header");Children.Add(headerFrame);
 
-        var compose = new StackPanel { Spacing = 18, Margin = new Thickness(20, 18, mobileStyle?20:30, 24) };
+        var compose = new StackPanel { Spacing = mobileStyle ? 18 : 16, Margin = new Thickness(20, 18, mobileStyle?20:30, 24) };
         var previewSection = new StackPanel { Spacing = 8 }; previewSection.Children.Add(mobileStyle?Heading("实际效果", "使用模板示例数据"):DesktopSectionHeading("实际效果", "使用模板示例数据"));
         if(mobileStyle){var previewBody = new StackPanel { Spacing = 10 }; previewBody.Children.Add(Caption("LIVE PREVIEW", 8, "#8C9AAC")); previewBody.Children.Add(preview);previewSection.Children.Add(Card(previewBody, 16));}
         else previewSection.Children.Add(DesktopPreview());
         compose.Children.Add(previewSection);
-        var contentSection = new StackPanel { Spacing = 9 }; contentSection.Children.Add(mobileStyle?Heading("内容", "固定文字与照片信息可以混排"):DesktopSectionHeading("内容", "固定文字与照片信息可以混排"));
-        contentSection.Children.Add(Card(composition, 12));
+        var contentSection = new StackPanel { Spacing = mobileStyle ? 9 : 8 }; contentSection.Children.Add(mobileStyle?Heading("内容", "固定文字与照片信息可以混排"):DesktopSectionHeading("内容", "固定文字与照片信息可以混排"));
+        composerSurface = Card(composition, 12);
+        if (!mobileStyle)
+        {
+            composerSurface.MinHeight = 112;
+            composerSurface.CornerRadius = new(10);
+            composerSurface.BorderBrush = Brush("#CFD7E1");
+            AutomationProperties.SetAutomationId(composerSurface, "text-composer");
+        }
+        contentSection.Children.Add(composerSurface);
         var actions = new WrapPanel();
-        actions.Children.Add(Command("自定义文字", "text-t", AddLiteral));
-        actions.Children.Add(Command("插入照片信息", "database", () => { libraryOpen = true; ResizePanes(); search.Focus(); }));
-        actions.Children.Add(Command("换行", "arrow-right", () => Insert(new() { Prefix = "\n", SeparatorAfter = "" })));
+        if (!mobileStyle)
+        {
+            actions.ItemSpacing = actions.LineSpacing = 7;
+            actions.Margin = new(0, 1, 0, 0);
+            AutomationProperties.SetAutomationId(actions, "text-composer-actions");
+        }
+        actions.Children.Add(ComposerCommand("自定义文字", "text-t", AddLiteral));
+        actions.Children.Add(ComposerCommand("插入照片信息", "database", () => { libraryOpen = true; ResizePanes(); search.Focus(); }, accent: true));
+        actions.Children.Add(ComposerCommand("换行", "arrow-right", () => Insert(new() { Prefix = "\n", SeparatorAfter = "" })));
         contentSection.Children.Add(actions);
         if (sources?.Count > 1)
             contentSection.Children.Add(Choice("照片来源", BoundContainerId, sources.Select(pair => (pair.Key, pair.Value)), value => BoundContainerId = value, persistent: true));
@@ -184,27 +198,50 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private void RebuildComposer()
     {
         composition.Children.Clear(); tokens.Clear();
-        WrapPanel Row() { var row = new WrapPanel(); composition.Children.Add(row); return row; }
+        if (!mobileStyle) composerSurface.Padding = new(entries.Count == 0 ? 8 : 13);
+        WrapPanel Row()
+        {
+            var row = new WrapPanel();
+            if (!mobileStyle) { row.ItemSpacing = 6; row.LineSpacing = 7; }
+            composition.Children.Add(row);
+            return row;
+        }
         var current = Row();
-        if (entries.Count == 0) { current.Children.Add(Command("输入自定义文字", "text-t", AddLiteral)); return; }
+        if (entries.Count == 0)
+        {
+            if (mobileStyle) current.Children.Add(Command("输入自定义文字", "text-t", AddLiteral));
+            else { composition.Children.Clear(); composition.Children.Add(DesktopEmptyComposer()); }
+            return;
+        }
         foreach (var entry in entries)
         {
             Control token;
             if (IsLiteral(entry) && !IsBreak(entry))
             {
                 var input = new TextBox { Text = entry.Prefix ?? "", Watermark = "输入文字", MinWidth = 70, MaxWidth = 260, MinHeight = 32, FontSize = 12, Padding = new Thickness(8, 0), VerticalContentAlignment = VerticalAlignment.Center };
-                AutomationProperties.SetName(input, "自定义文字"); input.GotFocus += (_, _) => Select(entry);
+                if (!mobileStyle) ConfigureDesktopLiteral(input);
+                AutomationProperties.SetName(input, "自定义文字");
+                bool IsCurrent() => !disposed && tokens.TryGetValue(entry, out var currentToken) && ReferenceEquals(currentToken, input);
+                input.GotFocus += (_, _) => { if (IsCurrent()) Select(entry); };
                 input.PropertyChanged += (_, change) =>
                 {
-                    if (change.Property != TextBox.TextProperty || syncing) return;
+                    if (change.Property != TextBox.TextProperty || syncing || !IsCurrent()) return;
                     entry.Prefix = input.Text ?? ""; UpdatePreview();
+                    if (!mobileStyle) UpdateDesktopLiteralWidth(input);
                     if (ReferenceEquals(selected, entry)) RenderSettings();
                 };
                 token = input;
             }
-            else token = Command(TokenText(entry), IsBreak(entry) ? "arrow-right" : "database", () => Select(entry));
-            token.Margin = new Thickness(0, 0, 6, 6); tokens[entry] = token; current.Children.Add(token);
-            if (IsBreak(entry) || entry.SeparatorAfter == "\n") current = Row();
+            else token = mobileStyle
+                ? Command(TokenText(entry), IsBreak(entry) ? "arrow-right" : "database", () => Select(entry))
+                : DesktopToken(entry);
+            if (mobileStyle) token.Margin = new Thickness(0, 0, 6, 6);
+            tokens[entry] = token; current.Children.Add(token);
+            if (IsBreak(entry) || entry.SeparatorAfter == "\n")
+            {
+                if (!mobileStyle) current.Margin = new(0, 0, 0, 14);
+                current = Row();
+            }
         }
         RefreshTokens();
     }
@@ -216,6 +253,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
             foreach (var (entry, token) in tokens)
             {
                 var active = ReferenceEquals(entry, selected);
+                if (!mobileStyle) { RefreshDesktopToken(entry, token, active); continue; }
                 if (token is TextBox input) { if (input.Text != entry.Prefix) input.Text = entry.Prefix ?? ""; input.BorderBrush = Brush(active ? "#176FD1" : "#DDE3EA"); }
                 else if (token is Button button)
                 {

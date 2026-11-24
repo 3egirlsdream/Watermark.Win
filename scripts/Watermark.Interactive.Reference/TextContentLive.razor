@@ -11,6 +11,13 @@
     <div class="exif-editor-shell" style="height:100%;min-height:0;overflow:hidden;position:relative;"><ExifConfig mText="text" /></div>
 </MDialog></MApp>
 @code {
+    [SupplyParameterFromQuery(Name = "case")] public string? Case { get; set; }
     private readonly WMText text = new() { Exifs = [new() { Prefix = "文字参照", SeparatorAfter = " " }, new() { Key = "Model", Value = "CAMERA", SeparatorAfter = "" }] };
+    protected override void OnInitialized()
+    {
+        if (Case == "segment-model") text.Exifs.Reverse();
+        if (Case == "segment-break") text.Exifs.Insert(0, new() { Prefix = "\n", SeparatorAfter = "" });
+        if (Case == "segment-empty") text.Exifs.Clear();
+    }
     protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Js.InvokeVoidAsync("watermarkTextContentReference.capture"); }
 }
