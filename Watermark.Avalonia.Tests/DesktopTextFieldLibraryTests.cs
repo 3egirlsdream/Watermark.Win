@@ -69,6 +69,7 @@ public sealed class DesktopTextFieldLibraryTests
         {
             var old=form.GetVisualDescendants().OfType<Button>().First(b=>AutomationProperties.GetName(b)=="插入 "+WMTextContentFields.Name("Model"));
             var search=Named<TextBox>(form,"搜索照片信息");search.Text="unmatched-reference-field";Pump(window);Assert.True(Named<Button>(form,"清除搜索").IsVisible);Assert.Empty(FieldRows(form));
+            var clear=Named<Button>(form,"清除搜索");var inputRect=new Rect(search.TranslatePoint(default,form)!.Value,search.Bounds.Size);var clearRect=new Rect(clear.TranslatePoint(default,form)!.Value,clear.Bounds.Size);Assert.True(clearRect.Left>=inputRect.Right+6.9,$"clear {clearRect} overlaps input {inputRect}");
             Click(old);Assert.Single(form.Entries);Click(Named<Button>(form,"清除搜索"));Pump(window);Assert.Equal(8,FieldRows(form).Length);
             Click(Named<Button>(form,"全部"));search.Text="LensModel";Pump(window);var row=Assert.Single(FieldRows(form));
             Assert.DoesNotContain(row.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="LensModel");

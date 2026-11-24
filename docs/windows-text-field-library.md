@@ -10,6 +10,8 @@
 
 新增五项检查覆盖原源文件哈希、三组浏览器几何，以及搜索/清除/插入/使用次数和旧控件失效；原五组外框检查也加入实际浏览器基准，保留原数值断言。基准为 `Watermark.Avalonia.Tests/Fixtures/DesktopTextContentBrowserBaseline.json`，包含原源文件与原始测量的 SHA-256。
 
+实窗发现输入搜索词后，动态替换列定义使清除按钮沿用此前被夹到输入列的布局位置。新增“不与输入框重叠、间隔至少 7px”的断言复现失败后，改为固定三列，隐藏的 Auto 列不占空间，以子项留白表达原 flex gap。修复前后日志为 `desktop-text-field-clear-before.log` / `desktop-text-field-clear-after.log`，修复后相关 68 项通过，浏览器空搜索几何断言也继续通过。
+
 复现步骤（均为 .NET 10）：先从仓库启动 `scripts/Watermark.Interactive.Reference`，再运行 `scripts/Watermark.Interactive.Reference.Windows`。默认打开本地 `/text-content-compare`，页面完成后运行 `python scripts/capture-text-content-baseline.py`。参照窗口地址栏只接受 `http://127.0.0.1:5128`，可打开 `/text-content?case=manual` 查看并操作原编辑器。需要指定隔离数据位置时，运行前设置 `WM_REFERENCE_PROFILE`。
 
 本轮不代表整个文字编辑器已完成。窄桌面原版采用 58px 头部、72px 底栏及独立字段库浮层；原生对应呈现仍待核对。片段卡片、内容工具栏、表单布局、背景禁用样式和完整字体像素亦未完成。Windows 实窗与最终门禁证据汇总为 `artifacts/test-results/windows-text-field-library-validation.json`。

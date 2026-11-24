@@ -12,7 +12,6 @@ namespace Watermark.Avalonia.Controls;
 public sealed partial class TextContentEditor
 {
     private Button? clearSearch;
-    private Grid? fieldSearchContent;
     private Button? desktopFieldBack,desktopFieldClose;
     private int fieldListVersion;
 
@@ -36,11 +35,12 @@ public sealed partial class TextContentEditor
         heading.Children.Add(desktopFieldBack);Grid.SetColumn(desktopFieldClose,2);heading.Children.Add(desktopFieldClose);
         // The header's padding participates in its 62px border-box minimum.
         var header=new Border{Child=heading,MinHeight=62,Background=Brushes.White,BorderBrush=Brush("#E2E7ED"),BorderThickness=new(0,0,0,1)};pane.Children.Add(header);AutomationProperties.SetAutomationId(header,"text-field-library-header");
-        var searchGrid=fieldSearchContent=new Grid{ColumnDefinitions=new("16,*"),ColumnSpacing=7};
+        var searchGrid=new Grid{ColumnDefinitions=new("16,*,Auto")};
         searchGrid.Children.Add(new PhosphorIcon("magnifying-glass"){Width=16,Height=16,VerticalAlignment=VerticalAlignment.Center});
         search.MinHeight=0;search.Height=15;search.MinWidth=0;search.Padding=new(0);search.BorderThickness=new(0);search.Background=Brushes.Transparent;search.Foreground=Brush("#37465A");search.FontFamily=DesktopColorTypography.Family;search.FontSize=10;search.LineHeight=15;search.VerticalAlignment=VerticalAlignment.Center;search.VerticalContentAlignment=VerticalAlignment.Center;search.Watermark="搜索名称、字段或示例值";
         AutomationProperties.SetName(search,"搜索照片信息");Grid.SetColumn(search,1);searchGrid.Children.Add(search);
-        clearSearch=FieldCommand("清除搜索",new PhosphorIcon("x"){Width=14,Height=14},()=>search.Text="");clearSearch.Width=clearSearch.Height=26;clearSearch.Foreground=Brush("#8995A5");clearSearch.IsVisible=false;Grid.SetColumn(clearSearch,2);searchGrid.Children.Add(clearSearch);
+        search.Margin=new(7,0,0,0);
+        clearSearch=FieldCommand("清除搜索",new PhosphorIcon("x"){Width=14,Height=14},()=>search.Text="");clearSearch.Width=clearSearch.Height=26;clearSearch.Margin=new(7,0,0,0);clearSearch.Foreground=Brush("#8995A5");clearSearch.IsVisible=false;Grid.SetColumn(clearSearch,2);searchGrid.Children.Add(clearSearch);
         var searchFrame=new Border{Child=searchGrid,MinHeight=36,Margin=new(12,12,12,9),Padding=new(9,0),Background=Brushes.White,BorderBrush=Brush("#D4DCE5"),BorderThickness=new(1),CornerRadius=new(8)};
         AutomationProperties.SetAutomationId(searchFrame,"text-field-search");Grid.SetRow(searchFrame,1);pane.Children.Add(searchFrame);
         search.PropertyChanged+=(_,change)=>{if(!disposed&&change.Property==TextBox.TextProperty)RenderFields();};
@@ -60,7 +60,6 @@ public sealed partial class TextContentEditor
     {
         var version=++fieldListVersion;fieldList.Children.Clear();
         if(clearSearch is not null)clearSearch.IsVisible=!string.IsNullOrWhiteSpace(search.Text);
-        if(fieldSearchContent is not null)fieldSearchContent.ColumnDefinitions=new(clearSearch?.IsVisible==true?"16,*,26":"16,*");
         foreach(var(key,button)in categoryButtons)
         {
             button.Background=key==category?Brush("#E8F3FF"):Brushes.Transparent;
