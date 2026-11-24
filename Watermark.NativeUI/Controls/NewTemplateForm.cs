@@ -100,7 +100,11 @@ public partial class NewTemplateForm:Grid,IDisposable
     private void SyncClock()
     {
         if(clock is null)return;
-        if(!disposed&&creating&&IsEffectivelyVisible&&this.GetVisualRoot()is not null){if(!clock.IsEnabled){elapsed.Restart();clock.Start();}}
+        // An ancestor notifies IsVisible before Avalonia refreshes the child's
+        // effective-visibility cache. Read the current flags so showing it again
+        // restarts a stopped clock in that same notification.
+        var visible=IsVisible&&visibilitySources.All(ancestor=>ancestor.IsVisible);
+        if(!disposed&&creating&&visible&&this.GetVisualRoot()is not null){if(!clock.IsEnabled){elapsed.Restart();clock.Start();}}
         else{clock.Stop();elapsed.Reset();if(!creating)spinner.Elapsed=TimeSpan.Zero;}
     }
     private void StopClock(){clock.Stop();elapsed.Reset();spinner.Elapsed=TimeSpan.Zero;}
