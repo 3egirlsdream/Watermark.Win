@@ -36,6 +36,8 @@
 
 同一入口可使用 `?empty=true` 查看无文件时的禁用按钮，`?signedIn=true` 查看合成账号头像，`?mode=ColorGrade` 和 `?mode=MultiFrame` 查看模式标题。在 900、982、1280 DIP 客户区宽度下采集工具栏、按钮、图标和文字的坐标。参照只提供合成数据。
 
+`/inspector-header` 加载真实属性检查器。可用 `?kind=canvas`、`?kind=container`、`?kind=logo` 和 `?kind=line` 切换合成选区，默认选中文字。使用 `?width=265&locked=true&hidden=true&longName=true` 测量窄面板中锁定、隐藏的长名称文字。200% 缩放的 Windows WebView2 采集标题、图标、滚动槽和文字摘要坐标。
+
 `/auxiliary-shell?measure=wide` 使用原版功能中心外壳和「我的模板」组件。可点左栏切换标题和选中项、点返回核对退出回调。`/auxiliary-shell-compact` 在 900px 视口展示有管理员权限时的运营入口。其余页面仅切换外壳状态，各页内容由独立参照验收。
 
 `/resource-library?measure=standard` 使用原版「图标与字体」页面和功能中心外壳，资源由离线服务提供合成图标和字体记录。点「字体库」保存切换后的卡片和按钮坐标。`/resource-library-compare` 提供 900px 和 1280px 的浏览器视口，`/resource-library?measure=empty&empty=true` 采集空图标列表。坐标以资源管理区为原点。

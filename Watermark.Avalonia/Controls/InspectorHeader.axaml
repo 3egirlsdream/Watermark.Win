@@ -32,4 +32,10 @@
     <Setter Property="Background" Value="#E9EDF2" />
     <Setter Property="Foreground" Value="#263241" />
   </Style>
+  <Style Selector="Button.desktop-inspector-action">
+    <Setter Property="Foreground" Value="#263241" />
+  </Style>
+  <Style Selector="Button.desktop-inspector-action:pointerover">
+    <Setter Property="Background" Value="#0A263241" />
+  </Style>
 </Styles>

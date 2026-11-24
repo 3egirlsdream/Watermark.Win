@@ -111,11 +111,13 @@ public sealed partial class TemplateInspector
     private void BuildText(WMText text)
     {
         Section("文字");
-        if (!MobileStyle || sectionFilter is null)
+        if (!MobileStyle)
+            AddDesktopTextContent(text);
+        else if (sectionFilter is null)
         {
-        group.Children.Add(new TextBlock { Text = "文字内容", FontSize = 11 });
-        group.Children.Add(new TextBlock { Text = WMTextContentPreview.Resolve(text.Exifs), FontSize = 11, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis });
-        Button("编辑文字内容", "pencil", async () => { if (EditTextContentRequested is not null) await EditTextContentRequested(text.ID); });
+            group.Children.Add(new TextBlock { Text = "文字内容", FontSize = 11 });
+            group.Children.Add(new TextBlock { Text = WMTextContentPreview.Resolve(text.Exifs), FontSize = 11, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis });
+            Button("编辑文字内容", "pencil", async () => { if (EditTextContentRequested is not null) await EditTextContentRequested(text.ID); });
         }
         FontPicker(text);
         Number("字号", text.FontSize, .1, 25, .1, value => text.FontSize = value, unit: "% 短边");
@@ -136,6 +138,28 @@ public sealed partial class TemplateInspector
             Number("圆角", text.BorderRadius, 0, 60, 1, value => text.BorderRadius = (int)value, unit: "像素");
             ColorField("边框颜色", text.BorderColor, value => text.BorderColor = value);
         }
+    }
+
+    private void AddDesktopTextContent(WMText text)
+    {
+        var (copy, _, _) = InspectorResourceRow.CreateCaption("文字内容", WMTextContentPreview.Summarize(text.Exifs));
+        var edit = InspectorResourceRow.Command("编辑", "编辑文字内容");
+        var current = CurrentContext();
+        edit.Click += async (_, _) =>
+        {
+            if (!current() || !edit.IsEffectivelyEnabled || EditTextContentRequested is not { } open) return;
+            try { await open(text.ID); }
+            catch (Exception error) { if (current()) ReportError(error.Message); }
+        };
+        Grid.SetColumn(edit, 1);
+        AddField(new Grid
+        {
+            UseLayoutRounding = false,
+            // The original resource grid retains its final gap even with one command.
+            ColumnDefinitions = new("*,Auto,Auto"),
+            ColumnSpacing = 5,
+            Children = { copy, edit }
+        }, "编辑文字内容");
     }
 
     private void Resource(string label, string? path, Action<string> set, Action clear)

@@ -334,7 +334,7 @@
                 @if (Section is null)
                 {
                     <div class="resource-field">
-                        <div><span>文字内容</span><small>@TextContentSummary(text)</small></div>
+                        <div><span>文字内容</span><small>@WMTextContentPreview.Summarize(text.Exifs)</small></div>
                         <MButton Text Small Disabled="@IsReadOnly" OnClick="() => RequestTextContentEditAsync(text)">编辑</MButton>
                     </div>
                 }
@@ -1046,13 +1046,6 @@
             ? Math.Clamp(value, minimum, maximum)
             : fallback;
     private static string ResourceName(string path) => string.IsNullOrWhiteSpace(path) ? "未选择" : Path.GetFileName(path);
-    private static string TextContentSummary(WMText text)
-    {
-        var value = WMTextContentPreview.Resolve(text.Exifs);
-        if (string.IsNullOrWhiteSpace(value)) return "尚未添加文字";
-        value = value.Replace("\r", " ").Replace("\n", " ");
-        return value.Length > 42 ? $"{value[..42]}…" : value;
-    }
     private static string ControlName(IWMControl control) => string.IsNullOrWhiteSpace(control.Name) ? TypeName(control) : control.Name;
     private static string TypeName(IWMControl control) => control switch { WMContainer => "容器", WMText => "文字", WMLogo => "图标", WMLine => "分割线", _ => "图层" };
     private static readonly List<MacInspectorOption<WMCanvasSizingMode>> CanvasSizingOptions =

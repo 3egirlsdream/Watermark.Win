@@ -20,14 +20,21 @@ public abstract class InspectorResourceRow : Grid
     {
         UseLayoutRounding = false;
         ColumnDefinitions = new("*,Auto,Auto"); ColumnSpacing = 5;
-        var copy = new StackPanel { Spacing = 2, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-        Caption = Text(caption, 10, 15, "#657284", 700);
-        Detail = Text(detail, 10, 15, "#8A95A3");
-        Detail.TextTrimming = TextTrimming.CharacterEllipsis;
-        ToolTip.SetTip(Detail, Detail.Text);
-        copy.Children.Add(Caption); copy.Children.Add(Detail); Children.Add(copy);
+        var (copy, title, summary) = CreateCaption(caption, detail);
+        Caption = title; Detail = summary; Children.Add(copy);
         Choose = choose; Clear = clear;
         Grid.SetColumn(Choose, 1); Children.Add(Choose); Grid.SetColumn(Clear, 2); Children.Add(Clear);
+    }
+
+    internal static (StackPanel View, TextBlock Title, TextBlock Summary) CreateCaption(string caption, string detail)
+    {
+        var copy = new StackPanel { Spacing = 2, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+        var title = Text(caption, 10, 15, "#657284", 700);
+        var summary = Text(detail, 10, 15, "#8A95A3");
+        summary.TextTrimming = TextTrimming.CharacterEllipsis;
+        ToolTip.SetTip(summary, summary.Text);
+        copy.Children.Add(title); copy.Children.Add(summary);
+        return (copy, title, summary);
     }
 
     private static NativeCssTextBlock Text(string value, double size, double line, string color, int weight = 400) => new()
@@ -37,7 +44,7 @@ public abstract class InspectorResourceRow : Grid
         Foreground = Brush(color), UseLayoutRounding = false
     };
 
-    protected static Button Command(string label, string name)
+    protected internal static Button Command(string label, string name)
     {
         // The original scoped resource-field button rules do not cross the MButton
         // component boundary: its active presentation is Masa Text Small, not a bordered 29px button.

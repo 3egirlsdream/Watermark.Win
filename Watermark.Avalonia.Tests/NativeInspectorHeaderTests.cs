@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -32,7 +33,7 @@ public sealed class NativeInspectorHeaderTests
             var heading = Name(inspector).GetVisualAncestors().OfType<StackPanel>().First(); var copy = ByName<Button>(heading, "复制");
             window.MouseMove(copy.TranslatePoint(new Point(copy.Bounds.Width / 2, copy.Bounds.Height / 2), window)!.Value); Pump();
             var surface = copy.GetVisualDescendants().OfType<ContentPresenter>().Single(control => control.Name == "PART_ContentPresenter");
-            Assert.Equal("#ffe9edf2", surface.Background!.ToString());
+            Assert.Equal(mobile ? "#ffe9edf2" : "#0a263241", surface.Background!.ToString());
             Assert.Equal("#ff263241", global::Avalonia.Controls.Documents.TextElement.GetForeground(Assert.IsType<PhosphorIcon>(copy.Content)).ToString());
             Assert.Equal(1, editor.HistoryCount); Assert.False(editor.IsDirty);
         }
@@ -154,12 +155,108 @@ public sealed class NativeInspectorHeaderTests
             var buttons = heading.GetVisualDescendants().OfType<Button>().Where(button => button.Content is PhosphorIcon).ToArray(); Assert.Equal(kind == "canvas" ? 0 : 4, buttons.Length);
             foreach (var button in buttons)
             {
-                Assert.Equal(new Size(mobile ? 34 : 28, mobile ? 34 : 26), button.Bounds.Size); var icon = Assert.IsType<PhosphorIcon>(button.Content); Assert.Equal(new Size(15, 15), icon.Bounds.Size);
-                var center = icon.TranslatePoint(new Point(7.5, 7.5), button)!.Value;
+                var buttonSize = mobile ? 34 : 28;
+                var iconSize = mobile ? 15 : 24;
+                Assert.Equal(new Size(buttonSize, buttonSize), button.Bounds.Size);
+                var icon = Assert.IsType<PhosphorIcon>(button.Content);
+                Assert.Equal(new Size(iconSize, iconSize), icon.Bounds.Size);
+                var center = icon.TranslatePoint(new Point(iconSize / 2d, iconSize / 2d), button)!.Value;
                 Assert.InRange(Math.Abs(center.X - button.Bounds.Width / 2), 0, .5); Assert.InRange(Math.Abs(center.Y - button.Bounds.Height / 2), 0, .5);
             }
             var badgeLeft = type.TranslatePoint(new Point(), inspector)!.Value.X; var nameRight = name.TranslatePoint(new Point(name.Bounds.Width, 0), inspector)!.Value.X;
             Assert.Equal(7, badgeLeft - nameRight, 4); Assert.False(editor.IsDirty); Assert.Equal(1, editor.HistoryCount);
+            if (!mobile)
+            {
+                // Windows WebView2 at a 982 DIP client width with a 300 DIP inspector.
+                var badgeWidth = kind == "line" ? 40 : 30;
+                Assert.Equal(new Rect(12, 10, 269 - badgeWidth, 28), Bounds(name, inspector));
+                Assert.Equal(new Rect(288 - badgeWidth, 13.5, badgeWidth, 21), Bounds(type, inspector));
+                Assert.Equal(new Rect(12, 43, 276, 15), Bounds(breadcrumb, inspector));
+                var scroll = inspector.Children.OfType<ScrollViewer>().Single();
+                Assert.Equal(kind == "canvas" ? 68 : 101, Bounds(scroll, inspector).Y);
+                Assert.Equal(289, scroll.Viewport.Width);
+                for (var i = 0; i < buttons.Length; i++)
+                {
+                    Assert.Equal(new Rect(12 + 31 * i, 63, 28, 28), Bounds(buttons[i], inspector));
+                    Assert.Equal(new Rect(14 + 31 * i, 65, 24, 24), Bounds((Control)buttons[i].Content!, inspector));
+                    Assert.Equal(new CornerRadius(14), buttons[i].CornerRadius);
+                }
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DesktopScrollbar_ReservesTheSameGutterWithAndWithoutOverflow()
+    {
+        var editor = Editor("text");
+        using var inspector = new TemplateInspector { SectionFilter = WMTemplateMobileInspectorSection.TextTypography };
+        inspector.Display(editor);
+        var window = new Window { Width = 265, Height = 625, Content = inspector };
+        window.Show(); window.UpdateLayout(); Pump();
+        try
+        {
+            var scroll = inspector.Children.OfType<ScrollViewer>().Single();
+            var scrollbar = scroll.GetVisualDescendants().OfType<ScrollBar>().Single(control => control.Name == "PART_VerticalScrollBar" && control.TemplatedParent == scroll);
+            Assert.Equal(0, scrollbar.Maximum);
+            Assert.Equal(0, scrollbar.Opacity);
+            Assert.Equal(11, scrollbar.Bounds.Width);
+            Assert.Equal(254, scroll.Viewport.Width);
+            var header = Bounds(Name(inspector), inspector);
+            var draft = Global.CanvasSerialize(editor.Draft);
+
+            inspector.SectionFilter = null;
+            window.UpdateLayout(); Pump();
+            Assert.True(scrollbar.Maximum > 0);
+            Assert.Equal(1, scrollbar.Opacity);
+            Assert.Equal(11, scrollbar.Bounds.Width);
+            Assert.Equal(254, scroll.Viewport.Width);
+            scroll.Offset = new Vector(0, scrollbar.Maximum);
+            window.UpdateLayout(); Pump();
+            Assert.True(scroll.Offset.Y > 0);
+            Assert.Equal(header, Bounds(Name(inspector), inspector));
+            Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(1, editor.HistoryCount);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DesktopTextContent_SharesTheCompactResourceRowAndRetainsTheEditorCommand(bool locked)
+    {
+        var editor = Editor("text");
+        var text = Assert.IsType<WMText>(WMControlTree.Find(editor.Draft, "NODE"));
+        text.IsLocked = locked;
+        text.Exifs = [new() { Prefix = "文字\n" + new string('长', 60) }];
+        editor.MarkSaved();
+        var requests = new List<string>();
+        using var inspector = new TemplateInspector
+        {
+            EditTextContentRequested = id => { requests.Add(id); return Task.CompletedTask; }
+        };
+        inspector.Display(editor);
+        var window = new Window { Width = 300, Height = 625, Content = inspector };
+        window.Show(); window.UpdateLayout(); Pump();
+        try
+        {
+            var edit = ByName<Button>(inspector, "编辑文字内容");
+            var row = Assert.IsType<Grid>(edit.GetVisualParent());
+            var labels = row.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().ToArray();
+            Assert.Equal("文字内容", labels[0].Text);
+            Assert.Equal("文字 " + new string('长', 39) + "…", labels[1].Text);
+            Assert.Equal(new Size(265, 32), row.Bounds.Size);
+            var editBox = Bounds(edit, row);
+            Assert.Equal(2, editBox.Y);
+            Assert.Equal(28, editBox.Height);
+            Assert.InRange(Math.Abs(editBox.X - 207.90625), 0, .02);
+            Assert.InRange(Math.Abs(editBox.Right - (row.Bounds.Width - 5)), 0, .02);
+            Assert.Equal("编辑", Assert.IsAssignableFrom<TextBlock>(edit.Content).Text);
+            Assert.Equal(!locked, edit.IsEffectivelyEnabled);
+            edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(locked ? Array.Empty<string>() : ["NODE"], requests);
+            Assert.False(editor.IsDirty);
         }
         finally { window.Close(); }
     }
@@ -206,6 +303,7 @@ public sealed class NativeInspectorHeaderTests
 
     private static T ByName<T>(Control root, string name) where T : Control => Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetName(control) == name);
     private static TextBox Name(Control root) => ByName<TextBox>(root, "名称");
+    private static Rect Bounds(Control control, Control relative) => new(control.TranslatePoint(default, relative)!.Value, control.Bounds.Size);
     private static WMTemplateEditorState Editor(string kind)
     {
         var doc = new WMCanvas { Name = "海报模板", LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false } };

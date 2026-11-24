@@ -1,6 +1,6 @@
 # 当前目标：优先完成 Windows 桌面版
 
-用户于 2026-11-24 更新要求；以下约束优先于此前的多端验收安排。
+本阶段集中完成 Windows 桌面 Avalonia + .NET 10 版本。移动端开发暂缓，验收仅运行 .NET 10。
 
 以最新上游代码为基线，使用 Avalonia + .NET 10 完整重构 Windows 桌面版本。现有功能全部实现，包括模板设计、拖拽与配置、图片/EXIF、预览和批量导出、素材分配、模板管理及其余桌面入口。保持模板编辑兼容与原模板测试断言，界面严格对照当前版本，尤其核对 Phosphor Regular/Light 图标、按钮和文本框的水平/垂直居中。
 
@@ -20,11 +20,13 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1883 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/941382b690af497bb740381903bfcb5b/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1886 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/7a1a65ff98b04f2a96fa9f596830f7fd/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
 当前桌面设计器的已验证范围与待修差异见 [属性面板核对记录](windows-designer-inspector.md)；局部组件通过不改变上述整版完成标准。
+
+属性面板标题、名称框、图层路径、Phosphor 图标和文字编辑摘要按原版 Windows WebView2 实测对齐。实窗核对包含 11 DIP 固定滚动槽、画布拖拽、锁定、重命名以及撤销恢复原配置。实窗汇总位于 `artifacts/test-results/windows-inspector-header/validation.json`。
 
 设计器全客户区容器、焦点隔离及关闭生命周期见 [桌面设计器容器核对记录](windows-designer-shell.md)。
 

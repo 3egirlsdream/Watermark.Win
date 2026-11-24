@@ -380,11 +380,33 @@ public sealed partial class DesktopPreviewWorkspaceTests
     [AvaloniaFact]
     public async Task RealWorkbench_SharedScopeSelectorSynchronizesWithoutRenderingOrHistoryChanges()
     {
-        await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;
-        var scope=Field<NativeSelect>(window,"scope");Assert.Equal(new[]{"选中图片","当前图片"},scope.Items.Cast<object>().Select(i=>i.ToString()));
-        var before=host.Metrics.Snapshot();var preview=host.Controller.State.PreviewUrl;var history=host.Controller.State.History.Count;var decoded=Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount;
-        scope.SelectedIndex=1;await Until(()=>host.Controller.State.ApplyScope==WMApplyScope.Current);host.Controller.SetApplyScope(WMApplyScope.Selected);await Until(()=>scope.SelectedIndex==0);scope.SelectedIndex=1;await Until(()=>host.Controller.State.ApplyScope==WMApplyScope.Current);await Task.Delay(100);window.UpdateLayout();
-        Assert.Equal(preview,host.Controller.State.PreviewUrl);Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(decoded,Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount);Assert.Equal(before.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var host = fixture.Host;
+        var scope = Field<NativeSelect>(window, "scope");
+        Assert.Equal(new[] { "选中图片", "当前图片" }, scope.Items.Cast<object>().Select(item => item.ToString()));
+
+        // PreviewReady precedes the dispatched update that decodes the bitmap for display.
+        var preview = Assert.IsType<string>(host.Controller.State.PreviewUrl);
+        await Until(() => Field<string?>(window, "displayedUrl") == preview && Field<Bitmap?>(window, "displayed") is not null);
+        var before = host.Metrics.Snapshot();
+        var history = host.Controller.State.History.Count;
+        var cache = Field<NativePreviewBitmapCache>(window, "previewPixels");
+        var decoded = cache.DecodeCount;
+
+        scope.SelectedIndex = 1;
+        await Until(() => host.Controller.State.ApplyScope == WMApplyScope.Current);
+        host.Controller.SetApplyScope(WMApplyScope.Selected);
+        await Until(() => scope.SelectedIndex == 0);
+        scope.SelectedIndex = 1;
+        await Until(() => host.Controller.State.ApplyScope == WMApplyScope.Current);
+        await Task.Delay(100);
+        window.UpdateLayout();
+
+        Assert.Equal(preview, host.Controller.State.PreviewUrl);
+        Assert.Equal(history, host.Controller.State.History.Count);
+        Assert.Equal(decoded, cache.DecodeCount);
+        Assert.Equal(before.Calls.OrderBy(pair => pair.Key), host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
     }
 
     [AvaloniaFact]

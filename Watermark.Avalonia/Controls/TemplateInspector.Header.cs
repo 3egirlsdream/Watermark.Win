@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -18,18 +19,33 @@ public sealed partial class TemplateInspector
     {
         header.Margin = MobileStyle ? new Thickness(10, 7, 10, 6) : new Thickness(12, 10, 12, 9);
         header.Spacing = MobileStyle ? 3 : 5;
+        if (!MobileStyle)
+        {
+            header.UseLayoutRounding = false;
+            TextElement.SetFontFamily(header, DesktopColorTypography.Family);
+        }
         var hasClose = MobileStyle && CloseRequested is not null;
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions(hasClose ? "*,Auto,Auto" : "*,Auto"), ColumnSpacing = 7 };
         var name = new TextBox { Text = node is null ? editor.Draft.Name : HeaderControlName(node), FontSize = 13, FontWeight = (FontWeight)750,
             Height = MobileStyle ? 38 : 28, MinHeight = 0, MinWidth = 0, Padding = new Thickness(6, 0), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(5), VerticalContentAlignment = VerticalAlignment.Center, IsEnabled = node?.IsLocked != true,
             Classes = { "inspector-name" } };
+        if (!MobileStyle)
+        {
+            name.Foreground = Brush("#202C3A");
+            name.LineHeight = 19.5;
+        }
         AutomationProperties.SetName(name, "名称"); nameInput = name; row.Children.Add(name);
         var badge = new Border { Background = Brush("#E7ECF2"), CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 3), VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock { Text = node is null ? "画布" : HeaderTypeName(node), FontSize = 10, FontWeight = FontWeight.Bold, Foreground = Brush("#5E6B7B") } };
+        if (!MobileStyle && badge.Child is TextBlock type)
+        {
+            type.Height = type.LineHeight = 15;
+            type.VerticalAlignment = VerticalAlignment.Center;
+        }
         AutomationProperties.SetName(badge, "类型"); Grid.SetColumn(badge, 1); row.Children.Add(badge); header.Children.Add(row);
         var breadcrumb = new TextBlock { Text = HeaderBreadcrumb(node), FontSize = 10, Foreground = Brush("#8994A2"),
-            TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = !MobileStyle };
+            TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = !MobileStyle, Height = 15, LineHeight = 15 };
         AutomationProperties.SetName(breadcrumb, "图层路径"); ToolTip.SetTip(breadcrumb, breadcrumb.Text); header.Children.Add(breadcrumb);
         var previous = name.Text; var current = CurrentContext();
         void CommitName()
@@ -77,9 +93,12 @@ public sealed partial class TemplateInspector
 
     private Button CreateHeaderButton(StackPanel panel, string icon, string label)
     {
-        var button = new Button { Content = new PhosphorIcon(icon) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center },
-            Width = MobileStyle ? 34 : 28, Height = MobileStyle ? 34 : 26, MinHeight = MobileStyle ? 34 : 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(5),
+        var size = MobileStyle ? 34 : 28;
+        var iconSize = MobileStyle ? 15 : 24;
+        var button = new Button { Content = new PhosphorIcon(icon) { Width = iconSize, Height = iconSize, VerticalAlignment = VerticalAlignment.Center },
+            Width = size, Height = size, MinHeight = size, Padding = new Thickness(0), CornerRadius = new CornerRadius(MobileStyle ? 5 : 14),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "tool", "inspector-header-action" } };
+        if (!MobileStyle) button.Classes.Add("desktop-inspector-action");
         AutomationProperties.SetName(button, label); ToolTip.SetTip(button, label); panel.Children.Add(button); return button;
     }
     private void HeaderButton(StackPanel panel, string icon, string label, Action action)

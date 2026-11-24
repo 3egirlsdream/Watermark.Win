@@ -22,4 +22,8 @@
       <Setter Property="Background" Value="#4E4B5563" />
     </Style>
   </Style>
+  <Style Selector="ScrollViewer.desktop-webview-scroll[VerticalScrollBarVisibility=Visible] /template/ ScrollBar:vertical[Maximum=0]">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
 </Styles>

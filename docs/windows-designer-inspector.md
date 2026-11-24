@@ -21,7 +21,7 @@ dotnet run --project scripts/Watermark.Interactive.Reference/Watermark.Interacti
 - 颜色控件的最新实现和验证范围见下文；展开色盘的原浏览器几何、Windows 实窗及任意色选择器的完整视觉对照仍待补齐。
 - 文字片段样式卡片已按原 `CompactFontStyleEditor` 恢复，验证范围见下文；完整对话框外围、原浏览器实测和 Windows 实窗视觉对照仍待补齐。
 - 素材槽、容器效果顺序和 V2 内部小标题、分组、尺寸行、变换标题已恢复，见下文；原生滑轨与原输入元素的 1px 边框位置差异和完整字形像素仍待继续核对。
-- 属性头部的真实图标尺寸、字体、行高，其他数值/文本字段和完整滚动位置尚需测量。
+- 属性标题、文字摘要和滚动条槽的原版实测见下文。其他数值和文本字段仍需核对。
 - 原版完整桌面编辑器嵌在工作台弹层中，原生编辑器当前使用独立窗口并带底部状态栏；整页结构和返回流程尚未完成对照。
 - 资源库自身的全部选择/替换/裁切流程，以及字体、模板、目录和导出选择器的文件所有权仍需继续审查。
 
@@ -104,3 +104,13 @@ Windows 实窗使用实际 `MainWindow`、隔离合成模板，在 1100×850、�
 本轮新增 26 项布局检查及两项保存回归，相关布局/拖拽 198 项、保存/关闭 26 项分别通过；完整 Windows/.NET 10 门禁 1706 项通过（原生 1003、Razor 516、共享 187），零失败、零跳过，九项结果校验通过。最终门禁：`artifacts/test-results/avalonia-windows-ci/e60e9ec2c502448e9c43e4d4056eb21b/summary.json`。Windows x64 自包含发布通过，发布目录为 `D:/CodexWatermarkValidation/font-style-20261124/publish-inspector-layout-win-x64/`；未运行 .NET 8、移动宿主或 Mac 验证。
 
 本轮仍不宣称完整逐像素一致：原版 range 输入元素与数值框的上边距存在 1px 差别，原生继续保留二者中心对齐的既有断言；完整字形、其他属性字段及设计器外层仍需继续核对。证据汇总为 `artifacts/test-results/windows-inspector-layout-validation.json`。本任务实窗、参照标签及本地参照服务已关闭，用户已有页面未被修改。
+
+## Windows 实窗中的属性标题和文字摘要
+
+使用原版 `MacSelectionInspector` 在 Windows WebView2 测量了 300 DIP 宽的画布、容器、文字、Logo、分割线，以及 265 DIP 宽的锁定和隐藏状态。属性标题采用 28 × 28 DIP 圆形按钮和居中的 24 DIP Phosphor 图标。名称输入框、类型标记和图层路径使用原版行高。内容区始终预留 11 DIP 滚动槽，内容溢出时显示可拖动的滚动条。标题区随面板固定，滚动仅移动属性字段。
+
+「文字内容」恢复为一行摘要和「编辑」按钮，与原版共享空值、换行和超长文字的摘要逻辑。实际 `MainWindow` 在 Windows 200% 缩放下的已选文字状态中，标题和按钮图标矩形与原版相同，摘要行的最大坐标差约 0.0095 DIP。实际拖动滚动条时标题不动。打开文字编辑并取消后，配置、历史与渲染计数均未变化。
+
+实窗拖拽产生一条历史记录和一次新增画面合成，复用原有图片解码及布局结果。通过回车提交名称更新了输入框、图层路径和图层列表，处理计数保持一致。撤销后配置 JSON 与交互前逐字节一致。原版测量入口为 `/inspector-header`。实窗、坐标和渲染计数汇总见 `artifacts/test-results/windows-inspector-header/validation.json`。完整字形和其余属性字段仍须继续对照。
+
+Windows .NET 10 Release 门禁通过 1886 项，零失败、零跳过。工作台作用范围用例等待第一张位图显示后才记录计数，保留原预览、历史和处理计数断言。门禁报告为 `artifacts/test-results/avalonia-windows-ci/7a1a65ff98b04f2a96fa9f596830f7fd/summary.json`。Windows x64 自包含发布目录为 `D:/CodexWatermarkValidation/font-style-20261124/publish-inspector-header-webview-win-x64/`。

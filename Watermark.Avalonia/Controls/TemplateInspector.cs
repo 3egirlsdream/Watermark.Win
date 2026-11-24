@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -18,7 +19,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private WMTemplateEditorState editor = null!;
     private readonly StackPanel body = new() { Spacing = 0 };
     private readonly StackPanel header = new() { Spacing = 5, Margin = new Thickness(12, 10, 12, 9) };
-    private readonly ScrollViewer contentScroll = new() { HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+    private readonly ScrollViewer contentScroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private StackPanel group = null!;
     private bool building;
     private bool applying, flushingInputs;
@@ -136,9 +137,14 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private void Refresh()
     {
         if (editor is null || disposed) return;
-        // Original desktop CSS reserves a stable 11px scrollbar gutter, even
-        // when no scrollbar is visible. Avalonia's overlay bar reserves none.
-        if (!MobileStyle) body.Margin = new Thickness(0, 0, 11, 18);
+        if (!MobileStyle && !contentScroll.Classes.Contains("desktop-webview-scroll"))
+        {
+            // A stable 11 DIP gutter keeps the property rows the same width as overflow changes.
+            contentScroll.AllowAutoHide = false;
+            contentScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Visible;
+            contentScroll.Classes.Add("desktop-webview-scroll");
+            body.Margin = new Thickness(0, 0, 0, 18);
+        }
         var node = Selected;
         var locked = node?.IsLocked == true;
         var lockChanged = !MobileStyle && node is not null && ReferenceEquals(node, displayedNode) && locked != displayedNodeLocked;
