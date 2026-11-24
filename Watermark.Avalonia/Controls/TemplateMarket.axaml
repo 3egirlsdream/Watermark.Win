@@ -1,0 +1,87 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Button.market-command">
+    <Setter Property="Theme" Value="{StaticResource DesktopCompactCommandTheme}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.market-command:focus-visible /template/ Border#KeyboardOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Button.market-tab">
+    <Setter Property="CornerRadius" Value="5" />
+  </Style>
+  <Style Selector="Button.market-tab.selected">
+    <Setter Property="Background" Value="White" />
+  </Style>
+  <Style Selector="Button.market-tab.selected /template/ Border#CommandSurface">
+    <Setter Property="BoxShadow" Value="0 1 4 #241F2937" />
+  </Style>
+  <Style Selector="Button.market-tab:disabled, Button.market-submit:disabled, Button.market-refresh:disabled">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+  <Style Selector="Button.market-submit">
+    <Setter Property="Background" Value="#1769D2" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.market-refresh">
+    <Setter Property="Background" Value="#EEF2F7" />
+    <Setter Property="Foreground" Value="#526174" />
+  </Style>
+  <Style Selector="Button.market-clear">
+    <Setter Property="CornerRadius" Value="12" />
+  </Style>
+  <Style Selector="Button.market-more">
+    <Setter Property="Foreground" Value="#7D899B" />
+  </Style>
+  <Style Selector="Button.market-download, Button.market-recommend">
+    <Setter Property="Background" Value="#F0FFFFFF" />
+    <Setter Property="BorderBrush" Value="#F2FFFFFF" />
+  </Style>
+  <Style Selector="Button.market-download /template/ Border#CommandSurface, Button.market-recommend /template/ Border#CommandSurface">
+    <Setter Property="BoxShadow" Value="0 3 10 #2418263A" />
+  </Style>
+  <Style Selector="Button.market-download">
+    <Setter Property="Foreground" Value="#1769D2" />
+  </Style>
+  <Style Selector="Button.market-download.downloaded">
+    <Setter Property="Foreground" Value="#526174" />
+  </Style>
+  <Style Selector="Button.market-recommend">
+    <Setter Property="Foreground" Value="#7D899B" />
+  </Style>
+  <Style Selector="Button.market-recommend.recommended">
+    <Setter Property="Background" Value="#F0FF6948" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.market-recommend:disabled">
+    <Setter Property="Opacity" Value="0.65" />
+  </Style>
+  <Style Selector="Button.market-download:focus-visible /template/ Border#KeyboardOutline, Button.market-recommend:focus-visible /template/ Border#KeyboardOutline">
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Margin" Value="-3" />
+  </Style>
+  <Style Selector="Button.market-download:focus-visible /template/ Border#KeyboardOutline">
+    <Setter Property="BorderBrush" Value="#571769D2" />
+  </Style>
+  <Style Selector="Button.market-recommend:focus-visible /template/ Border#KeyboardOutline">
+    <Setter Property="BorderBrush" Value="#61FF6948" />
+  </Style>
+  <Style Selector="Border.market-card">
+    <Setter Property="BorderBrush" Value="#DFE4EA" />
+    <Setter Property="BoxShadow" Value="0 4 14 #0F172033" />
+  </Style>
+  <Style Selector="Border.market-card:pointerover">
+    <Setter Property="BorderBrush" Value="#B9D1EF" />
+    <Setter Property="BoxShadow" Value="0 8 22 #1A173D6C" />
+    <Setter Property="RenderTransform" Value="translateY(-1px)" />
+    <Setter Property="ZIndex" Value="1" />
+  </Style>
+  <Style Selector="ScrollViewer.market-scroll /template/ ScrollBar:vertical">
+    <Setter Property="Width" Value="11" />
+    <Setter Property="MinWidth" Value="11" />
+  </Style>
+  <Style Selector="ScrollViewer.market-scroll:not(.has-overflow) /template/ ScrollBar:vertical">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+</Styles>

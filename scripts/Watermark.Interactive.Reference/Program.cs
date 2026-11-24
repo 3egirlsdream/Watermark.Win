@@ -18,6 +18,8 @@ builder.Services.AddScoped<IComponentActivator,ReferenceActivator>();
 builder.Services.AddSingleton<ReferenceTemplateLibrary>();
 builder.Services.AddSingleton(services=>services.GetRequiredService<ReferenceTemplateLibrary>().Library);
 builder.Services.AddScoped<IWMResourceLibraryService,ReferenceResources>();
+builder.Services.AddScoped<WMTemplateMarketFeedStore>();
+builder.Services.AddScoped<IWMAdminDashboardService, ReferenceMarketAdmin>();
 Global.DeviceType=DeviceType.Win;
 var referenceFonts=Path.Combine(repository,"artifacts/interactive-reference-fonts");Directory.CreateDirectory(referenceFonts);Global.AppPath.FontFolder=referenceFonts+Path.DirectorySeparatorChar;
 var app=builder.Build();
@@ -35,6 +37,36 @@ app.MapGet("/inspector-layout-measure.js",()=>Results.File(Path.Combine(reposito
 app.MapGet("/text-content-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/text-content-measure.js"),"text/javascript"));
 app.MapGet("/layer-tree-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/layer-tree-measure.js"),"text/javascript"));
 app.MapGet("/template-library-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/template-library-measure.js"),"text/javascript"));
+app.MapGet("/template-market-measure.js", () => Results.File(Path.Combine(repository, "scripts/Watermark.Interactive.Reference/template-market-measure.js"), "text/javascript"));
+app.MapGet("/template-market-compare", () => Results.Content("""
+    <!doctype html><meta charset="utf-8"><title>轻影原版模板市场测量</title>
+    <p id="status">正在测量模板市场</p><script>
+    const cases = [[900,'compact'],[1040,'boundary&search=true'],[1041,'above'],[1280,'wide&admin=true'],[900,'empty&empty=true']];
+    let frame;
+    function next() {
+        frame?.remove();
+        const current = cases.shift();
+        if (!current) { document.getElementById('status').textContent = '已完成原版模板市场测量'; return; }
+        frame = document.createElement('iframe');
+        frame.width = current[0];
+        frame.height = 720;
+        frame.style.border = 0;
+        frame.src = '/template-market?measure=' + current[1];
+        document.body.appendChild(frame);
+    }
+    window.addEventListener('message', event => {
+        if (event.origin === location.origin && event.source === frame?.contentWindow && event.data === 'market-measured') next();
+    });
+    next();
+    </script>
+    """, "text/html"));
+app.MapPost("/template-market-measure/{variant}", async (string variant, HttpContext context) =>
+{
+    if (variant is not ("compact" or "boundary" or "above" or "wide" or "empty")) return Results.BadRequest();
+    using var json = await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+    await File.WriteAllTextAsync(Path.Combine(repository, $"artifacts/test-results/original-template-market-{variant}.json"), json.RootElement.GetRawText());
+    return Results.Ok();
+});
 app.MapGet("/resource-library-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/resource-library-measure.js"),"text/javascript"));
 app.MapGet("/resource-library-compare",()=>Results.Content("<!doctype html><meta charset='utf-8'><title>轻影资源库参照</title><iframe src='/resource-library?measure=compact' width='900' height='762' style='border:0'></iframe><iframe src='/resource-library?measure=wide' width='1280' height='804' style='border:0'></iframe>","text/html"));
 app.MapPost("/resource-library-measure/{variant}",async(string variant,HttpContext context)=>
@@ -191,9 +223,34 @@ sealed class ReferencePicker:IWMPhotoPicker
 {
     public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken token=default,WMPhotoPickerPresentation presentation=WMPhotoPickerPresentation.SystemPhotoPicker)=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([new WMPhotoImportSource("sample-photo.jpg",_=>throw new InvalidOperationException("Reference must not read photos."))]);
 }
-public class ReferenceMarket:DispatchProxy
+public class ReferenceMarket : DispatchProxy
 {
-    protected override object? Invoke(MethodInfo? method,object?[]? args)=>method?.Name==nameof(IWMTemplateMarketplaceService.CreateLocalAsync)?Task.FromResult(new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed,Message:"模板创建失败。")):throw new InvalidOperationException("Reference must not contact the marketplace.");
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+    {
+        nameof(IWMTemplateMarketplaceService.CreateLocalAsync) => Task.FromResult(new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: "模板创建失败。")),
+        nameof(IWMTemplateMarketplaceService.SearchAsync) => Task.FromResult(Search((WMTemplateMarketplaceQuery)args![0]!)),
+        _ => throw new InvalidOperationException("Reference must not contact the marketplace.")
+    };
+
+    private static WMTemplateMarketplacePageResult Search(WMTemplateMarketplaceQuery query)
+    {
+        var count = query.Category == WMTemplateMarketCategory.Popular ? 0 : string.IsNullOrEmpty(query.Keyword) ? 7 : 3;
+        return new(WMTemplateMarketplaceStatus.Succeeded, Enumerable.Range(0, count).Select(i => new WMZipedTemplate
+        {
+            WatermarkId = $"fixture-{i}", Name = $"照片模板 {i + 1}", Recommend = i == 0,
+            UserDisplayName = i == 0 ? "DFM Official" : "轻影创作者", DownloadTimes = 20 + i * 200,
+            Visible = true,
+            Src = i == 0 ? "" : "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='120'%3E%3Crect width='160' height='120' fill='%2399aabb'/%3E%3C/svg%3E"
+        }).ToArray());
+    }
+}
+
+public sealed class ReferenceMarketAdmin(NavigationManager navigation) : IWMAdminDashboardService
+{
+    public bool IsAuthorized => new Uri(navigation.Uri).Query.Contains("admin=true", StringComparison.Ordinal);
+    public string? LastError => null;
+    public Task<DashboardOverview?> LoadAsync(DateTime startDate, DateTime endDate, bool forceRefresh = false, CancellationToken token = default) =>
+        throw new InvalidOperationException("Reference must not load dashboard data.");
 }
 sealed class ReferenceActivator(IServiceProvider services):IComponentActivator
 {

@@ -17,6 +17,13 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private Task ShowMarketAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Market);
+    private Task ShowMarketFavoritesAsync()
+    {
+        if (closed || closing) return Task.CompletedTask;
+        PresentAuxiliary(DesktopAuxiliarySection.Market);
+        marketInitialized = true;
+        return marketPage.ShowFavoritesAsync();
+    }
     private Task ShowResourcesAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Resources);
     private Task ShowPreferencesAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Settings);
     private Task ShowDiagnosticsAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Diagnostics);
@@ -82,6 +89,7 @@ public sealed partial class PhotoWorkspaceWindow
         {
             templatePage.SetDesktopViewportWidth(ClientSize.Width);
             resourcesPage.SetDesktopViewportWidth(ClientSize.Width);
+            marketPage.SetDesktopViewportWidth(ClientSize.Width);
             libraryPage.Present(target);
             if (!wasVisible) libraryPage.Back.Focus();
             else if (focused is not { IsEffectivelyVisible: true }) libraryPage.FocusNavigation();

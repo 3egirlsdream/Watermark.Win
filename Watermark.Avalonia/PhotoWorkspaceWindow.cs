@@ -156,7 +156,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         appliedSession.Failed += error => Dispatcher.UIThread.Post(() => ShowToast(error, true));
         templateLibrary = new WMNativeTemplateLibraryHost(libraryRoot ?? (workingRoot is null ? NativeApplicationPaths.DataRoot : Path.Combine(workingRoot, "native-resources")));
         this.accounts = accounts ?? new WMAccountService(new APIHelper(), NativeDesktopIdentity.Key);
-        adminPage = new AdminDashboardControls(adminDashboard ?? new WMAdminDashboardService(new APIHelper(), this.accounts), showClose: false);
+        var adminService = adminDashboard ?? new WMAdminDashboardService(new APIHelper(), this.accounts);
+        adminPage = new AdminDashboardControls(adminService, showClose: false);
         adminPage.Notice += ShowToast; adminPage.ReturnRequested += () => { ShowLibrary(false); return Task.CompletedTask; };
         adminMenu = MoreCommand("运营看板", "squares-four", ShowAdminAsync);
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions);
@@ -168,7 +169,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         this.marketplace = marketplace ?? new WMTemplateMarketplaceService(new APIHelper(), templateLibrary.Store, templateLibrary.Library,
             this.accounts, ConfirmOnUiAsync, () => this.accounts.RefreshAsync());
         marketPage = new TemplateMarketControls(this.marketplace, id => templateLibrary.Library.Templates.Any(item => string.Equals(item.ID, id, StringComparison.OrdinalIgnoreCase)),
-            () => this.accounts.State.IsAuthenticated && AdminAccessPolicy.IsAdmin(Global.CurrentUser));
+            () => adminService.IsAuthorized);
         marketPage.Notice += ShowToast; marketPage.LoginRequested += async () => await RunAsync(() => OpenAccountAsync(NativeAccountMode.Login));
         marketPage.Downloaded += async () => { await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); };
         preferencesPage.CacheCleared += async area =>
@@ -252,6 +253,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         {
             templatePage.SetDesktopViewportWidth(e.NewSize.Width);
             resourcesPage.SetDesktopViewportWidth(e.NewSize.Width);
+            marketPage.SetDesktopViewportWidth(e.NewSize.Width);
         };
         Grid.SetRowSpan(libraryPage, 2); root.Children.Add(libraryPage);
         RefreshAccount();

@@ -8,7 +8,7 @@
 
 `/?case=desktop&outer=desktop` 使用桌面调用处的原版 MDialog 属性，实按 Esc 后保存关闭状态。`/outer-compare` 采集 390×844、768×600、310×400 的移动全屏弹窗及 1280×300 的桌面短窗口。移动全屏显示、桌面非 persistent、400px 宽度与各自 ContentStyle 均按原调用处配置；这些外层数据用于后续布局适配，不说明原生外层已经一致。768px 参照运行在鼠标浏览器中，不能替代真实 coarse pointer 平板。
 
-宿主只监听本机 5128 端口。选图服务只返回合成文件名且拒绝打开照片，市场服务拒绝联网并只提供本地失败样本；不读取用户照片、不创建模板。`/measure/{name}` 仅保存参照报告到忽略的 `artifacts/test-results/`。
+宿主监听本机 5128 端口。选图服务提供合成文件名，模板市场查询返回合成记录，新建模板服务返回失败样本。`/measure/{name}` 保存参照报告到忽略的 `artifacts/test-results/`。
 
 `/desktop-dialog-compare` 为后续浏览器验收提供四种桌面尺寸/策略的原版弹层。`/overlay-defaults` 单独输出未改动 Masa `MOverlay` 和 `MDialog` 的服务端标记；前者提供黑色 scrim，透明度来自包内 `.m-overlay__scrim{opacity:var(--m-overlay-opacity,.32)}`。SSR 不运行 portal/焦点脚本，因此该端点不能替代浏览器计算样式或点击行为验收。`capture-desktop-new-template-dialog-baseline.py` 只读取已有 925×923、1280×300 实时浏览器矩形以及这份包默认值，不混入原生测量；原版短窗口外框是 270px，内部 445px 卡片溢出，原生保留外框并让正文滚动。
 
@@ -21,3 +21,5 @@
 `/auxiliary-shell?measure=wide` 使用原版功能中心外壳和「我的模板」组件。可点左栏切换标题和选中项、点返回核对退出回调。`/auxiliary-shell-compact` 在 900px 视口展示有管理员权限时的运营入口。其余页面仅切换外壳状态，各页内容由独立参照验收。
 
 `/resource-library?measure=standard` 使用原版「图标与字体」页面和功能中心外壳，资源由离线服务提供合成图标和字体记录。点「字体库」保存切换后的卡片和按钮坐标。`/resource-library-compare` 提供 900px 和 1280px 的浏览器视口，`/resource-library?measure=empty&empty=true` 采集空图标列表。坐标以资源管理区为原点。
+
+`/template-market-compare` 在功能中心内依次渲染原版市场的 900、1040、1041、1280px 以及 900px 空结果。1040px 参照包含搜索词和清除按钮，1280px 参照包含管理员按钮。打开 Windows WebView2 采集后执行 `python scripts/capture-desktop-template-market-baseline.py`，生成以市场内容区为原点的回归基准。市场列表样本来自本地替身，包含推荐、已添加、空缩略图、认证作者和下载计数。

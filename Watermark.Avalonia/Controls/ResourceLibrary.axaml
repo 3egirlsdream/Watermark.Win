@@ -1,6 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Styles.Resources>
-    <ControlTheme x:Key="ResourceCommandTheme" TargetType="Button">
+    <ControlTheme x:Key="DesktopCompactCommandTheme" TargetType="Button">
       <Setter Property="FocusAdorner" Value="{x:Null}" />
       <Setter Property="Template">
         <ControlTemplate>
@@ -19,7 +19,7 @@
     </ControlTheme>
   </Styles.Resources>
   <Style Selector="Button.resource-command">
-    <Setter Property="Theme" Value="{StaticResource ResourceCommandTheme}" />
+    <Setter Property="Theme" Value="{StaticResource DesktopCompactCommandTheme}" />
     <Setter Property="Background" Value="Transparent" />
   </Style>
   <Style Selector="Button.resource-import">

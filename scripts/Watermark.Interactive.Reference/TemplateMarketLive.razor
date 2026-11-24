@@ -1,0 +1,32 @@
+@namespace InteractiveReference
+@page "/template-market"
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using Watermark.Razor.Components.Desktop
+@using Watermark.Razor.Workspace
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject IJSRuntime Js
+@inject NavigationManager Navigation
+@inject WMTemplateMarketFeedStore Feeds
+@inject IWMAdminDashboardService AdminDashboard
+
+<WMDesktopAuxiliaryShell Title="模板市场" Subtitle="发现和下载模板" ActiveSection="market" Account="account" CanOpenDashboard="AdminDashboard.IsAuthorized">
+    <ChildContent><WMDesktopTemplateMarket /></ChildContent>
+</WMDesktopAuxiliaryShell>
+
+@code {
+    private readonly WMAccountState account = new(false, null, "轻影用户", null, null, false, 0, null);
+
+    protected override void OnInitialized()
+    {
+        Feeds.MarkDownloaded("fixture-1");
+        var query = new Uri(Navigation.Uri).Query;
+        if (query.Contains("search=true", StringComparison.Ordinal)) Feeds.Search = "照片";
+        if (query.Contains("empty=true", StringComparison.Ordinal)) Feeds.SelectedCategory = WMTemplateMarketCategory.Popular;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await Js.InvokeVoidAsync("measureTemplateMarket");
+    }
+}

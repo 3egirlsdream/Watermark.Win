@@ -237,7 +237,8 @@ public sealed class NativeAccountMarketTests
         var pending = new TaskCompletionSource<WMTemplateMarketplaceResult>(); var service = new Market { Download = (_, _) => pending.Task };
         var view = new TemplateMarketControls(service, _ => false, () => false, (_, _) => Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null)); var window = new Window { Content = view }; window.Show();
         await view.ActivateAsync(WMTemplateMarketCategory.Recommended, ""); var loginRequests = 0; view.LoginRequested += () => loginRequests++;
-        service.FavoriteResult = new(WMTemplateMarketplaceStatus.LoginRequired, [], "请登录。"); Click(view, "收藏"); await WaitAsync(() => loginRequests == 1);
+        service.FavoriteResult = new(WMTemplateMarketplaceStatus.LoginRequired, [], "请登录。");
+        ClickMarketContext(view, "market-tabs", "收藏"); await WaitAsync(() => loginRequests == 1);
         await view.ActivateAsync(WMTemplateMarketCategory.Recommended, "");
         Click(view, "下载模板 ONE"); Assert.Equal(1, service.DownloadCalls); var closing = view.DisposeAsync().AsTask(); Assert.False(closing.IsCompleted);
         pending.SetResult(new(WMTemplateMarketplaceStatus.Succeeded)); await closing.WaitAsync(TimeSpan.FromSeconds(2)); Assert.Equal(1, service.DownloadCalls); window.Close();
@@ -251,9 +252,53 @@ public sealed class NativeAccountMarketTests
         {
             await view.ActivateAsync(WMTemplateMarketCategory.Recommended, "");
             Click(view, "加入推荐"); Assert.True(service.LastItem!.Recommend); Assert.Equal("ONE", service.LastItem.WatermarkId);
-            await view.ShowFavoritesAsync(); Click(view, "取消收藏模板 ONE"); Assert.Empty(DownloadButtons(view)); Assert.False(service.LastFavorite);
+            await view.ShowFavoritesAsync(); ClickMarketContext(view, "market-card", "取消收藏模板 ONE"); Assert.Empty(DownloadButtons(view)); Assert.False(service.LastFavorite);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Market_LateFavoriteMutationDoesNotChangeTheNextAccountList()
+    {
+        var pending = new TaskCompletionSource<WMTemplateMarketplaceResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new Market { FavoriteMutation = pending.Task };
+        await using var view = new TemplateMarketControls(service, _ => false, () => false, (_, _) => Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null));
+        var window = new Window { Content = view };
+        window.Show();
+        try
+        {
+            var notices = new List<string>();
+            view.Notice += (message, _) => notices.Add(message);
+            await view.ShowFavoritesAsync();
+            ClickMarketContext(view, "market-card", "取消收藏模板 ONE");
+            Assert.False(service.LastFavorite);
+            view.RefreshAccount();
+            var card = view.GetVisualDescendants().OfType<Border>().Single(border => AutomationProperties.GetAutomationId(border) == "market-card");
+            var favorite = Assert.IsType<MenuItem>(Assert.Single(card.ContextMenu!.Items));
+            Assert.False(favorite.IsEnabled);
+            pending.SetResult(new(WMTemplateMarketplaceStatus.Succeeded));
+            await WaitAsync(() => favorite.IsEnabled);
+            Assert.Single(DownloadButtons(view));
+            Assert.Empty(notices);
+        }
+        finally
+        {
+            pending.TrySetCanceled();
+            window.Close();
+        }
+    }
+
+    private static void ClickMarketContext(TemplateMarketControls view, string anchorId, string command)
+    {
+        var target = view.GetVisualDescendants().OfType<Border>().Single(border => AutomationProperties.GetAutomationId(border) == anchorId);
+        var menu = Assert.IsType<ContextMenu>(target.ContextMenu);
+        menu.Open(target);
+        try
+        {
+            var item = menu.Items.OfType<MenuItem>().Single(item => (AutomationProperties.GetName(item) ?? item.Header?.ToString()) == command);
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        finally { if (menu.IsOpen) menu.Close(); }
     }
 
     [AvaloniaFact]
@@ -301,6 +346,7 @@ public sealed class NativeAccountMarketTests
         public Func<WMTemplateMarketplaceQuery, CancellationToken, Task<WMTemplateMarketplacePageResult>> Search = (_, _) => Task.FromResult(new WMTemplateMarketplacePageResult(WMTemplateMarketplaceStatus.Succeeded, [Item("ONE")]));
         public Func<WMZipedTemplate, CancellationToken, Task<WMTemplateMarketplaceResult>> Download = (_, _) => Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded));
         public WMTemplateMarketplacePageResult FavoriteResult = new(WMTemplateMarketplaceStatus.Succeeded, [Item("ONE")]);
+        public Task<WMTemplateMarketplaceResult>? FavoriteMutation;
         public WMTemplateUploadDefaults? Defaults;
         public WMTemplateUploadRequest? Uploaded;
         public WMZipedTemplate? LastItem;
@@ -308,7 +354,7 @@ public sealed class NativeAccountMarketTests
         public int DownloadCalls;
         public Task<WMTemplateMarketplacePageResult> SearchAsync(WMTemplateMarketplaceQuery query, CancellationToken cancellationToken = default) { Queries.Add(query); return Search(query, cancellationToken); }
         public Task<WMTemplateMarketplacePageResult> GetFavoritesAsync(CancellationToken cancellationToken = default) => Task.FromResult(FavoriteResult);
-        public Task<WMTemplateMarketplaceResult> SetFavoriteAsync(WMZipedTemplate template, bool favorite, CancellationToken cancellationToken = default) { LastItem = template; LastFavorite = favorite; return Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded)); }
+        public Task<WMTemplateMarketplaceResult> SetFavoriteAsync(WMZipedTemplate template, bool favorite, CancellationToken cancellationToken = default) { LastItem = template; LastFavorite = favorite; return FavoriteMutation ?? Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded)); }
         public Task<WMTemplateMarketplaceResult> SetRecommendedAsync(WMZipedTemplate template, bool recommended, CancellationToken cancellationToken = default) { LastItem = template; template.Recommend = recommended; return Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded)); }
         public Task<WMTemplateMarketplaceResult> DownloadAsync(WMZipedTemplate template, CancellationToken cancellationToken = default) { DownloadCalls++; return Download(template, cancellationToken); }
         public Task<WMLocalTemplateResult> CreateLocalAsync(IWMPhotoImportSource source, string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
