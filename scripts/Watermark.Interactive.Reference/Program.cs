@@ -25,6 +25,14 @@ Static("/_content/Masa.Blazor",Path.Combine(Environment.GetFolderPath(Environmen
 app.MapGet("/original-scoped.css",()=>Results.File(Path.Combine(repository,"Watermark.Razor/obj/Release/net10.0/scopedcss/projectbundle/Watermark.Razor.bundle.scp.css"),"text/css"));
 app.MapGet("/live-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/live-measure.js"),"text/javascript"));
 app.MapGet("/inspector-resource-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-resource-measure.js"),"text/javascript"));
+app.MapGet("/inspector-color-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-color-measure.js"),"text/javascript"));
+app.MapGet("/inspector-color-compare",()=>Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版桌面颜色测量</title></head><body><p id='status'>正在测量原版颜色组件</p><script>const cases=[['closed-alpha',265,'20406080',false,false],['open-alpha',265,'20406080',true,false],['closed-rgb',265,'123456',false,false],['open-wide',320,'2563EBFF',true,false],['open-locked',265,'2563EBFF',true,true],['empty',265,'',false,false],['invalid',265,'invalid',false,false],['open-zero',265,'ABCDEF00',true,false]];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成八组原版颜色测量';return;}const[name,w,value,open,locked]=cases[i++];frame=document.createElement('iframe');frame.width=1280;frame.height=900;frame.style.border=0;frame.src='/inspector-color?case='+name+'&width='+w+'&value='+encodeURIComponent(value)+'&open='+open+'&locked='+locked;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-color-measured')next();});next();</script></body></html>","text/html"));
+app.MapPost("/color-measure/{name}",async(string name,HttpContext context)=>
+{
+    if(!Regex.IsMatch(name,"^[a-z0-9-]{1,64}$"))return Results.BadRequest();
+    using var json=await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+    await File.WriteAllTextAsync(Path.Combine(repository,"artifacts/test-results/original-inspector-color-"+name+".json"),json.RootElement.GetRawText());return Results.Ok();
+});
 app.MapGet("/inspector-compare",()=>Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版桌面属性测量</title></head><body><p id='status'>正在测量原版桌面属性</p><script>const cases=[['canvas-empty','canvas',false,false],['canvas-filled','canvas',true,false],['container-empty','container',false,false],['container-filled','container',true,false],['container-locked','container',true,true],['logo-empty','logo',false,false],['logo-filled','logo',true,false]];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成七组原版桌面属性测量';return;}const[name,kind,filled,locked]=cases[i++];frame=document.createElement('iframe');frame.width=1280;frame.height=900;frame.style.border=0;frame.src='/inspector-resources?case='+name+'&kind='+kind+'&filled='+filled+'&locked='+locked;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-inspector-measured')next();});next();</script></body></html>","text/html"));
 app.MapPost("/inspector-measure/{name}",async(string name,HttpContext context)=>
 {
@@ -69,6 +77,7 @@ sealed class ReferenceActivator(IServiceProvider services):IComponentActivator
     public IComponent CreateInstance([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]Type type)
     {
         var component=(IComponent)ActivatorUtilities.CreateInstance(services,type);
+        if(component is Watermark.Razor.Components.Mac.MacColorInput && services.GetRequiredService<NavigationManager>().Uri.Contains("open=true"))type.GetField("open",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(component,true);
         if(component is WMNewPosterTemplateDialog){var uri=services.GetRequiredService<NavigationManager>().Uri;type.GetField("templateName",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(component,uri.Contains("blank")?"":"测试模板");if(uri.Contains("desktop-dialog-fixed"))type.GetField("sizingMode",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(component,WMCanvasSizingMode.Fixed);}
         return component;
     }

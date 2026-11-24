@@ -10,7 +10,9 @@
 
 当前 Windows 验收使用 `./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore`，只运行三个 `net10.0` 测试程序集并排除原生移动页面专用用例，不构建 Android/iOS，也不运行 .NET 8。下文跨框架与移动端记录均为此前已完成的历史证据，不再作为当前阶段的必跑门禁。
 
-当前 Windows .NET 10 门禁 **1599 项、零失败、零跳过**，三个程序集与原生 Skia 后端均已核对；Windows x64 发布通过。修复隐藏模板页持有已释放预览位图的问题，先清除图片引用再回收缓存，关闭窗口也遵循相同顺序；两项回归覆盖模板页可见/隐藏及关闭。裁切提交在历史更新时立即进入预览处理中，直到唯一一次新预览完成才恢复就绪，避免显示旧的就绪状态；新增同步状态检查，原桌面解码/重放/编码各一次的断言保留。此前记录见 `artifacts/test-results/windows-desktop-priority-validation.json`。这些检查不代表 Windows 全功能和全部视觉验收已经完成。
+当前 Windows .NET 10 门禁 **1625 项、零失败、零跳过**，三个程序集与原生 Skia 后端均已核对；Windows x64 发布通过。修复隐藏模板页持有已释放预览位图的问题，先清除图片引用再回收缓存，关闭窗口也遵循相同顺序；两项回归覆盖模板页可见/隐藏及关闭。裁切提交在历史更新时立即进入预览处理中，直到唯一一次新预览完成才恢复就绪，避免显示旧的就绪状态；新增同步状态检查，原桌面解码/重放/编码各一次的断言保留。此前记录见 `artifacts/test-results/windows-desktop-priority-validation.json`。这些检查不代表 Windows 全功能和全部视觉验收已经完成。
+
+Windows 设计器颜色控件补齐 34px 色块/输入、30px 展开按钮、16 个常用色及内联透明度条，容器背景色也接入同一控件。RGB 选择保留透明度，连续操作一次撤销、Esc 取消，未编辑的大小写/空值不改写原模板；原保存、关闭确认和渲染次数断言保留。新增 26 项检查及四组原版浏览器收起状态基准，Windows x64 发布通过。展开色盘的原版浏览器测量、Windows 实窗及任意色选择器的完整视觉一致性仍未证明，具体边界与离屏 DPI 问题见 [设计器核对记录](docs/windows-designer-inspector.md)。记录见 `artifacts/test-results/windows-inspector-color-validation.json`。
 
 Windows 设计器图片资源行已按原版浏览器七组状态恢复为单行，匹配 32px 资源行、28px 透明文字按钮、禁用状态、文件名省略和文字居中，桌面属性区保留原版 11px 滚动条空间。容器和图标复用资源库，画布仍用照片选择；新增 13 项检查覆盖实测几何、悬停、选图/清除/撤销、重复点击和过期结果隔离。实窗检查 1360/1000px、2× 缩放；颜色控件、头部图标、分组与完整编辑器外层仍有差异，详见 [桌面设计器核对记录](docs/windows-designer-inspector.md)，不能据此认定全界面已一致。记录见 `artifacts/test-results/windows-inspector-resource-validation.json`。
 

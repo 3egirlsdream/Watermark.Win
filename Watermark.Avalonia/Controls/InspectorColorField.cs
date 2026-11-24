@@ -21,13 +21,19 @@ public sealed class InspectorColorField : StackPanel, IDisposable
     private bool syncing;
     private readonly Flyout? flyout;
     private readonly Popup? popup;
-    public bool IsPaletteOpen => popup?.IsOpen ?? flyout?.IsOpen == true;
+    private readonly DesktopInspectorColorPresentation? desktop;
+    public bool IsPaletteOpen => desktop?.IsOpen ?? (popup?.IsOpen ?? flyout?.IsOpen == true);
     private bool disposed, flushingText;
     private Action commitText = () => { };
 
     public InspectorColorField(string label, string? value, Action<string> changed, Action begin, Action end,
-        Action cancel, Action<string> error, bool useOverlay = false)
+        Action cancel, Action<string> error, bool useOverlay = false, bool desktopStyle = false)
     {
+        if (desktopStyle)
+        {
+            desktop = new DesktopInspectorColorPresentation(this, label, value, changed, begin, end, cancel, error, () => TextValidated?.Invoke());
+            Palette = desktop.Palette; Hex = desktop.Hex; Swatch = desktop.Swatch; return;
+        }
         Spacing = 5;
         Children.Add(new TextBlock { Text = label, FontSize = 11 });
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("30,*"), ColumnSpacing = 6 };
@@ -105,19 +111,20 @@ public sealed class InspectorColorField : StackPanel, IDisposable
     public event Action? TextValidated;
 
     public void CommitPendingText(bool force = false)
-    { if (disposed) return; flushingText = force; try { commitText(); } finally { flushingText = false; } }
+    { if (disposed) return; if (desktop is not null) { desktop.CommitText(force); return; } flushingText = force; try { commitText(); } finally { flushingText = false; } }
 
     public void Present(string? value, bool force = false)
     {
+        if (desktop is not null) { desktop.Present(value, force); return; }
         var color = WMTemplateColor.TryParse(value, out var parsed) ? FromSkia(parsed) : Colors.Transparent;
         if (!force && color == Palette.Color) return;
         syncing = true;
         try { Palette.Color = color; Hex.Text = value ?? ""; ((Border)Swatch.Content!).Background = new SolidColorBrush(color); }
         finally { syncing = false; }
     }
-    public void ClosePalette() { if (popup is not null) popup.IsOpen = false; else flyout?.Hide(); }
+    public void ClosePalette() { if (desktop is not null) desktop.Close(); else if (popup is not null) popup.IsOpen = false; else flyout?.Hide(); }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { ClosePalette(); base.OnDetachedFromVisualTree(e); }
-    public void Dispose() { if (disposed) return; disposed = true; ClosePalette(); }
+    public void Dispose() { if (disposed) return; disposed = true; if (desktop is not null) desktop.Dispose(); else ClosePalette(); }
 
     private static Color FromSkia(SKColor color) => Color.FromArgb(color.Alpha, color.Red, color.Green, color.Blue);
     private static string ToRgba(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}{color.A:X2}";

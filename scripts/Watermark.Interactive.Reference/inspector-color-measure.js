@@ -1,0 +1,8 @@
+window.watermarkColorReference={async capture(){
+ await document.fonts.ready;await new Promise(r=>setTimeout(r,250));
+ const measure=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return{tag:e.tagName,text:e.textContent.trim(),value:e.value,classes:e.className,disabled:e.disabled,rect:{x:r.x,y:r.y,width:r.width,height:r.height},fontFamily:s.fontFamily,fontSize:s.fontSize,fontWeight:s.fontWeight,lineHeight:s.lineHeight,color:s.color,background:s.backgroundColor,border:s.border,borderRadius:s.borderRadius,padding:s.padding,margin:s.margin,boxShadow:s.boxShadow,opacity:s.opacity,display:s.display,gap:s.gap};};
+ const selectors=['.mac-color-input','.color-label','.color-control-row','.color-preview','.color-text-input','.color-expand-button','.color-expand-button svg','.color-palette','.palette-main-row','.native-color-picker','.palette-copy','.palette-copy strong','.palette-copy span','.quick-colors','.quick-color','.alpha-control','.mac-slider','.mac-slider-heading','.mac-slider-label','.mac-slider-value','.mac-slider-control'];
+ const name=new URLSearchParams(location.search).get('case')||'single';
+ await fetch('/color-measure/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,provenance:'Live Edge unmodified MacColorInput, MacSlider, WmIcon and original CSS. Only private open state seeded in the reference page; no native UI values.',viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},elements:Object.fromEntries(selectors.map(s=>[s,[...document.querySelectorAll(s)].filter(e=>e.getClientRects().length).map(measure)]))})});
+ parent.postMessage({type:'wm-color-measured'},location.origin);
+}};

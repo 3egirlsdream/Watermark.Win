@@ -297,7 +297,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         var validation = new TextBlock { IsVisible = false, FontSize = 10, Foreground = Brush("#BA3346"), TextWrapping = TextWrapping.Wrap }; inputErrors.Add(validation);
         var field = new InspectorColorField(label, value,
             next => { if (current()) { Write(label, () => set(next)); validation.IsVisible = false; } }, () => { if (current()) BeginNumber(label, LayoutPaint); },
-            () => EndNumber(), () => EndNumber(true), message => { validation.Text = message; validation.IsVisible = true; }, useOverlay: MobileStyle);
+            () => EndNumber(), () => EndNumber(true), message => { validation.Text = message; validation.IsVisible = true; }, useOverlay: MobileStyle, desktopStyle: !MobileStyle);
         if (MobileStyle) { field.Hex.MinHeight = field.Hex.Height = 40; field.Hex.HorizontalContentAlignment = HorizontalAlignment.Center; field.Hex.VerticalContentAlignment = VerticalAlignment.Center; field.Hex.TextAlignment = TextAlignment.Center; }
         field.TextValidated += () => validation.IsVisible = false;
         colorFields.Add(field); AddField(field, label); group.Children.Add(validation);

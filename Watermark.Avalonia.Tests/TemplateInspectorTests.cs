@@ -91,6 +91,8 @@ public sealed class TemplateInspectorTests
         var field = Assert.Single(inspector.GetVisualDescendants().OfType<InspectorColorField>(),
             field => AutomationProperties.GetName(field.Hex) == "背景颜色");
         field.Swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+        Assert.True(field.IsPaletteOpen);
+        inspector.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "选择背景颜色").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
         var tabs = field.Palette.GetVisualDescendants().OfType<TabControl>().SelectMany(control => control.Items.OfType<TabItem>()).ToArray();
         Assert.Equal(3, tabs.Length);
         Assert.All(tabs, tab => Assert.IsType<PhosphorIcon>(tab.Header));

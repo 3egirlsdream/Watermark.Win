@@ -11,14 +11,23 @@ public sealed partial class TemplateInspector
     private void BuildContainer(WMContainer container)
     {
         Section("容器");
-        Text("背景颜色（留空为透明）", container.BackgroundColor, value =>
+        if (!MobileStyle)
         {
-            if (!string.IsNullOrEmpty(value) && !WMTemplateColor.TryParse(value, out _))
-                throw new ArgumentException("请输入有效的十六进制颜色。");
-            container.BackgroundColor = string.IsNullOrWhiteSpace(value) ? null : value;
-        });
-        if (!MobileStyle || sectionFilter is null) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
-        BuildAssetSlot(container);
+            Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
+            BuildAssetSlot(container);
+            ColorField("背景颜色", container.BackgroundColor, value => container.BackgroundColor = value);
+        }
+        else
+        {
+            Text("背景颜色（留空为透明）", container.BackgroundColor, value =>
+            {
+                if (!string.IsNullOrEmpty(value) && !WMTemplateColor.TryParse(value, out _))
+                    throw new ArgumentException("请输入有效的十六进制颜色。");
+                container.BackgroundColor = string.IsNullOrWhiteSpace(value) ? null : value;
+            });
+            if (!MobileStyle || sectionFilter is null) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
+            BuildAssetSlot(container);
+        }
         Section("容器效果");
         InspectorSwitchGrid? cards = null;
         if (Show(WMTemplateMobileInspectorSection.ContainerImage))

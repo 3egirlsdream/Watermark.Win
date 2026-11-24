@@ -1,0 +1,9 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- A separate CSS-sized surface owns the hex field border and focus ring. -->
+  <Style Selector="TextBox.inspector-color-hex /template/ Border#PART_BorderElement, TextBox.inspector-color-hex:pointerover /template/ Border#PART_BorderElement, TextBox.inspector-color-hex:focus /template/ Border#PART_BorderElement, TextBox.inspector-color-hex:disabled /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="TextBox.inspector-color-hex:disabled /template/ TextPresenter#PART_TextPresenter">
+    <Setter Property="TextElement.Foreground" Value="#2E3A4A" /><Setter Property="Opacity" Value="1" />
+  </Style>
+</Styles>

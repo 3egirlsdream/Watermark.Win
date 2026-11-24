@@ -1,0 +1,23 @@
+@namespace InteractiveReference
+@page "/inspector-color"
+@using Masa.Blazor
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using Watermark.Razor.Components.Mac
+@rendermode @(new InteractiveServerRenderMode(prerender:false))
+@inject IJSRuntime Js
+<MAppThemeStylesheet /><MApp>
+    <div style="width:@(Width)px;margin:24px"><MacColorInput @ref="field" Label="背景颜色" Value="@Value" Disabled="Locked" ValueChanged="next=>Value=next" /></div>
+</MApp>
+@code {
+    [SupplyParameterFromQuery] public double Width {get;set;}=265;
+    [SupplyParameterFromQuery] public string? Value {get;set;}="#20406080";
+    [SupplyParameterFromQuery] public bool Open {get;set;}
+    [SupplyParameterFromQuery] public bool Locked {get;set;}
+    private MacColorInput? field;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if(firstRender)await Js.InvokeVoidAsync("watermarkColorReference.capture");
+    }
+}
