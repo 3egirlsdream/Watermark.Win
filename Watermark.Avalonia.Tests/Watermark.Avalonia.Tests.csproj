@@ -36,6 +36,7 @@
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopInspectorColorBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopInspectorSlotBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopInspectorLayoutBrowserBaseline.json" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Fixtures/DesktopDesignerToolbarBrowserBaseline.json" /></ItemGroup>
   <Target Name="CopyFontLifetimeProbe" AfterTargets="Build">
     <ItemGroup>
       <FontLifetimeProbeOutput Include="$(MSBuildProjectDirectory)/../Watermark.FontLifetime.Probe/bin/$(Configuration)/net10.0/**/*" />
