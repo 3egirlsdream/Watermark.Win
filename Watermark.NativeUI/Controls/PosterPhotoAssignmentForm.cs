@@ -8,6 +8,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 using Watermark.Razor.Workspace;
@@ -22,7 +23,8 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     private readonly int slots;
     private readonly IWMPhotoPicker picker;
     private readonly IWMHapticFeedback? haptic;
-    private readonly Border card,header;
+    private readonly Border card,header,footerFrame;
+    private readonly StackPanel headingCopy;
     private readonly StackPanel rows=new(){Spacing=8};
     private readonly TextBlock count=Text("",11.52,17.28,"#687386");
     private readonly ScrollViewer scroll;
@@ -31,7 +33,7 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     private readonly CancellationTokenSource lifetime=new();
     private readonly DispatcherTimer dragScroll=new(){Interval=TimeSpan.FromMilliseconds(16)};
     private TopLevel? dragRoot;private Point dragPoint;
-    private IPointer? pointer;private Border? draggedRow;private int dragIndex;private Point start;private bool moved,busy,disposed,narrow;
+    private IPointer? pointer;private Border? draggedRow;private int dragIndex;private Point start;private bool moved,busy,disposed,narrow,desktopDialog;
     private double viewportWidth=1280,viewportHeight=850;
     public bool IsBusy=>!disposed&&busy;
     public Task PendingReplacement{get;private set;}=Task.CompletedTask;
@@ -42,10 +44,9 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     {
         if(slots<1||selection.Sources.Count>slots)throw new ArgumentOutOfRangeException(nameof(slots));
         this.selection=selection;this.slots=slots;this.picker=picker;this.haptic=haptic;UseLayoutRounding=false;TextElement.SetFontFamily(this,Families);TextElement.SetFontSize(this,16);TextElement.SetForeground(this,Brush("#DE000000"));
-        // MCard/MCardActions do not receive the parent's scoped-CSS attribute. Preserve their
-        // actual 4px corner, no border, and 8px footer padding, rather than inactive CSS rules.
+        // MCard does not receive the parent's scoped-CSS attribute.
         var layout=new Grid{RowDefinitions=new("Auto,*,Auto")};card=new Border{Child=layout,Background=Brushes.White,CornerRadius=new(4),ClipToBounds=true};Children.Add(card);Id(card,"poster-assignment-card");
-        var heading=new Grid{ColumnDefinitions=new("*,50"),ColumnSpacing=16};var copy=new StackPanel();
+        var heading=new Grid{ColumnDefinitions=new("*,50"),ColumnSpacing=16};headingCopy=new StackPanel();var copy=headingCopy;
         var kicker=Text("PHOTO SLOTS",10.88,16.32,"#155FCF",800);kicker.LetterSpacing=1.3056;
         copy.Children.Add(new Border{Height=24,Child=kicker});var title=Text("确认照片顺序",18.56,27.84,"#DE000000",700);title.Margin=new(0,4,0,0);copy.Children.Add(title);
         var description=Text("照片会按从上到下的顺序填入海报槽位。",12.48,18.72,"#687386");description.Margin=new(0,5,0,0);description.TextWrapping=TextWrapping.Wrap;copy.Children.Add(description);heading.Children.Add(copy);
@@ -55,13 +56,40 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
         var footer=new Grid{ColumnDefinitions=new("*,Auto,Auto"),ColumnSpacing=8};count.VerticalAlignment=VerticalAlignment.Center;footer.Children.Add(count);Id(count,"poster-assignment-count");
         var cancel=FooterButton("取消照片顺序","取消",()=>Finish(false));var done=FooterButton("生成海报","生成海报",()=>Finish(true));done.Background=Brush("#4318FF");done.Foreground=Brushes.White;
         Grid.SetColumn(cancel,1);Grid.SetColumn(done,2);footer.Children.Add(cancel);footer.Children.Add(done);footerCommands.Add(cancel);footerCommands.Add(done);
-        var footerFrame=new Border{Child=footer,Padding=new(8)};Grid.SetRow(footerFrame,2);layout.Children.Add(footerFrame);Id(footerFrame,"poster-assignment-footer");
+        footerFrame=new Border{Child=footer,Padding=new(8)};Grid.SetRow(footerFrame,2);layout.Children.Add(footerFrame);Id(footerFrame,"poster-assignment-footer");
         done.TemplateApplied+=(_,_)=>PaintButtons();dragScroll.Tick+=(_,_)=>ScrollDrag();ApplyViewport(1280,850);Refresh();
     }
+
+    public void UseDesktopDialogLayout()
+    {
+        if (desktopDialog || disposed) return;
+        desktopDialog = true;
+        headingCopy.HorizontalAlignment = HorizontalAlignment.Left;
+        footerFrame.Padding = new Thickness(16, 8);
+        count.HorizontalAlignment = HorizontalAlignment.Left;
+        scroll.AllowAutoHide = false;
+        scroll.Styles.Add(new Style(selector => selector.OfType<ScrollBar>())
+        {
+            Setters =
+            {
+                new Setter(WidthProperty, 11d),
+                new Setter(MinWidthProperty, 0d),
+                new Setter(MaxWidthProperty, 11d)
+            }
+        });
+        ApplyViewport(viewportWidth, viewportHeight);
+        Refresh();
+    }
+
     public void ApplyViewport(double width,double height)
     {
         if(disposed)return;viewportWidth=Math.Max(0,width);viewportHeight=Math.Max(0,height);var next=viewportWidth<=600;var changed=next!=narrow;narrow=next;
-        header.Padding=narrow?new(16,18,16,12):new(22,22,22,14);scroll.Padding=narrow?new(12,4,12,16):new(18,4,18,16);scroll.MaxHeight=narrow?double.PositiveInfinity:Math.Min(viewportHeight*.54,480);scroll.VerticalScrollBarVisibility=narrow?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto;
+        header.Padding=narrow?new(16,18,16,12):new(22,22,22,14);
+        var listPadding = narrow ? new Thickness(12, 4, 12, 16) : new Thickness(18, 4, 18, 16);
+        // The CSS inset is part of the scroll extent and counts toward the height cap.
+        rows.Margin = desktopDialog ? listPadding : default;
+        scroll.Padding = desktopDialog ? default : listPadding;
+        scroll.MaxHeight=narrow?double.PositiveInfinity:Math.Min(viewportHeight*.54,480);scroll.VerticalScrollBarVisibility=narrow?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto;
         if(changed)Refresh();
     }
     private void Refresh()
@@ -71,7 +99,14 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
         {
             var index=i;var filled=i<selection.Sources.Count;var row=new Grid{ColumnDefinitions=new(narrow?"16,28,*":"18,30,*,Auto"),ColumnSpacing=10,RowSpacing=10,MinHeight=44,Margin=new(10,8)};Id(row,$"photo-row-{i}");
             var icon=new PhosphorIcon("dots-six"){Width=24,Height=24,RenderTransform=new RotateTransform(90),RenderTransformOrigin=RelativePoint.Center};TextElement.SetForeground(icon,Brush("#687386"));
-            var grip=new Border{Child=icon,Background=Brushes.Transparent,Cursor=new(StandardCursorType.SizeAll),VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=filled&&!busy};AutomationProperties.SetName(grip,$"拖动照片槽 {i+1}");Id(grip,$"photo-grip-{i}");
+            Control gripContent = icon;
+            if (desktopDialog)
+            {
+                // The inline SVG starts at the left of its track even though it is wider than the track.
+                Canvas.SetTop(icon, .875);
+                gripContent = new Canvas { Height = 24, Children = { icon } };
+            }
+            var grip=new Border{Child=gripContent,Background=Brushes.Transparent,Cursor=new(StandardCursorType.SizeAll),VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=filled&&!busy};AutomationProperties.SetName(grip,$"拖动照片槽 {i+1}");Id(grip,$"photo-grip-{i}");
             var frame=new Border{Child=row,MinHeight=62,Background=Brush("#F6F7F9"),BorderBrush=Brush("#1A1E293B"),BorderThickness=new(1),CornerRadius=new(11),Opacity=filled?1:.58};Id(frame,$"poster-assignment-item-{i}");
             grip.PointerPressed+=(_,e)=>BeginDrag(e,grip,frame,index,filled);row.Children.Add(grip);
             frame.PointerPressed+=(_,e)=>

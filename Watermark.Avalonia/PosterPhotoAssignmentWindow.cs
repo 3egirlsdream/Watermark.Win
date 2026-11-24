@@ -12,7 +12,7 @@ public sealed class PosterPhotoAssignmentWindow:Window,IAsyncDisposable
     public PosterPhotoAssignmentWindow(WMNativePhotoSelection selection,int slotCount,Func<Task<IReadOnlyList<IWMPhotoImportSource>>>? pickReplacement=null)
     {
         Title="确认照片顺序";Width=560;SizeToContent=SizeToContent.Height;MaxHeight=640;CanResize=false;SystemDecorations=SystemDecorations.None;ShowInTaskbar=false;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        Form=new(selection,slotCount,pickReplacement is null?NativePhotoPicker.ForWindow(this,"替换照片",false):new Picker(pickReplacement));Content=new Grid{Children={Form,toast}};
+        Form=new(selection,slotCount,pickReplacement is null?NativePhotoPicker.ForWindow(this,"替换照片",false):new Picker(pickReplacement));Form.UseDesktopDialogLayout();Content=new Grid{Children={Form,toast}};
         Form.Finished+=value=>Close(value);Form.Notice+=toast.Show;Closing+=(_,_)=>Form.Dispose();Closed+=(_,_)=>toast.Dispose();
     }
     public async ValueTask DisposeAsync(){Form.Dispose();await Form.PendingDisposal;toast.Dispose();}

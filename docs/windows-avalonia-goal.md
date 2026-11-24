@@ -45,3 +45,5 @@ Windows 测试入口：
 模板市场在整窗宽度 1040 DIP 及以下使用两行工具栏，1041 DIP 起切为单行。卡片按原版网格分列，保留 4:3 缩略图和可滚动内容。搜索、清除、刷新、推荐和下载状态变化复用同一模板的卡片及已缓存缩略图。收藏入口位于分类和卡片的右键菜单，也可从主窗口的「更多 → 工作台 → 模板收藏」进入。Windows 实窗通过离线市场服务验证了搜索、清除、推荐、收藏、下载和真实本地索引更新，下载的 V2 样本可在模板设计器打开。短列表保留滚动条栏位，长列表恢复上次滚动位置，主动刷新回到顶部。记录位于 `artifacts/test-results/windows-template-market-validation.json`。
 
 市场卡片悬停和下载淡入淡出使用原版 140ms 曲线。推荐和下载按钮按原版的 8 DIP 模糊采样，采样边界镜像延拓。Windows 200% 缩放实窗验证鼠标进入、退出和键盘焦点，始终使用同一缩略图位图。原版五个时间点、两档缩放的像素回归及实窗采样计数见 `artifacts/test-results/windows-template-market-motion-validation.json`。[CSS 背景滤镜边界](https://drafts.fxtf.org/filter-effects-2/#BackdropFilterProperty)
+
+照片分配弹窗按原版 Windows WebView2 的四组视口实测校正列表留白、长列表 11 DIP 滚动条、Phosphor 手柄和页脚按钮。窄窗空间不足时可以滚动至「生成海报」。Windows 实窗用合成照片验证整行和手柄拖拽、替换、取消与确认。取消时源图读取、渲染和新增历史均为零。确认只渲染和编码一次海报，读取两张最终选定的照片各一次。生成图像左、中、右三区依次为蓝、绿和空槽背景白。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopPosterAssignmentBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-poster-assignment-window/session.json`。此次 Windows .NET 10 门禁 1828 项通过，零失败、零跳过，win-x64 自包含发布成功。
