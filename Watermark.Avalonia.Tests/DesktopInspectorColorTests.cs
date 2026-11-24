@@ -222,6 +222,76 @@ public sealed class DesktopInspectorColorTests
         field.ClosePalette();Pump();Assert.False(f.Editor.IsTransactionActive);Assert.Equal(2,f.Editor.HistoryCount);Assert.True(f.Editor.Undo());Pump();Assert.Equal("#20406080",f.Container.BackgroundColor);
     }
 
+    [AvaloniaTheory]
+    [InlineData(0, "R", "17", "#11406080")]
+    [InlineData(1, "H", "120", "#20602080")]
+    [InlineData(2, "HEX", "#123456", "#12345680")]
+    public void DesktopPicker_ProvidesCenteredChannelsAndCommitsOneColorEdit(int formatChanges, string channel, string input, string expected)
+    {
+        using var fixture = new Fixture();
+        var original = Global.CanvasSerialize(fixture.Editor.Draft);
+        var field = fixture.Field;
+        Tap(field.Swatch);
+        Tap(Named<Button>(field, "选择背景颜色"));
+        Pump();
+        fixture.Window.UpdateLayout();
+        var palette = field.Palette;
+        var format = Assert.IsType<Button>(Id(palette, "desktop-rgb-format"));
+        var plane = Id(palette, "desktop-rgb-plane");
+        var hue = Assert.IsType<Slider>(Id(palette, "desktop-rgb-hue"));
+        Assert.Equal(new Size(234, 252), palette.Bounds.Size);
+        Assert.Equal(new Size(232, 137), plane.Bounds.Size);
+        Near(130, hue.Bounds.Width);
+        Assert.Equal(210, hue.Value, 4);
+        var thumb = Assert.Single(hue.GetVisualDescendants().OfType<Thumb>());
+        var center = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), hue)!.Value;
+        Near(hue.Bounds.Width * (1 - hue.Value / 360), center.X);
+        Near(hue.Bounds.Height / 2, center.Y);
+        var swatch = Id(palette, "desktop-rgb-sample");
+        Assert.Equal(new Size(32, 32), swatch.Bounds.Size);
+        Assert.Equal(1, fixture.Editor.HistoryCount);
+
+        for (var index = 0; index < formatChanges; index++) Tap(format);
+        Pump();
+        fixture.Window.UpdateLayout();
+        var value = Named<TextBox>(palette, channel);
+        Assert.Equal(32, value.Bounds.Height);
+        Assert.Equal(global::Avalonia.Media.TextAlignment.Center, value.TextAlignment);
+        Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, value.VerticalContentAlignment);
+        value.Text = "invalid";
+        Assert.Equal("#20406080", fixture.Container.BackgroundColor);
+        value.Text = input;
+        Assert.Equal(expected, fixture.Container.BackgroundColor);
+        Assert.Equal(1, fixture.Editor.HistoryCount);
+        Assert.True(fixture.Editor.IsTransactionActive);
+        field.ClosePalette();
+        Pump();
+        Assert.Equal(2, fixture.Editor.HistoryCount);
+        Assert.True(fixture.Editor.Undo());
+        Assert.Equal(original, Global.CanvasSerialize(fixture.Editor.Draft));
+    }
+
+    [AvaloniaFact]
+    public void DesktopPicker_EscapeRevertsDraftAndLeavesTheInlinePaletteOpen()
+    {
+        using var fixture = new Fixture();
+        var original = Global.CanvasSerialize(fixture.Editor.Draft);
+        Tap(fixture.Field.Swatch);
+        Tap(Named<Button>(fixture.Field, "选择背景颜色"));
+        Pump();
+        var retired = fixture.Field;
+        Named<TextBox>(retired.Palette, "B").Text = "191";
+        Assert.Equal("#2040BF80", fixture.Container.BackgroundColor);
+        retired.Palette.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Pump();
+        Assert.Equal(original, Global.CanvasSerialize(fixture.Editor.Draft));
+        Assert.Equal(1, fixture.Editor.HistoryCount);
+        Assert.False(fixture.Editor.IsTransactionActive);
+        Assert.NotSame(retired, fixture.Field);
+        Assert.True(fixture.Field.IsPaletteOpen);
+        Assert.NotNull(Named<Button>(fixture.Field, "收起色盘"));
+    }
+
     [AvaloniaFact]
     public void LockedAndHiddenPaletteControls_DoNotPublishAndForcedSaveFlushesThePendingText()
     {

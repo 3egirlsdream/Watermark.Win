@@ -30,6 +30,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private bool keepTransformRatio = true;
     private IWMControl? displayedNode;
     private bool displayedNodeLocked;
+    private (WMCanvas Draft, string? Selection)? preserveColorPalettes;
     private readonly List<INativeNumericPresentation> numericFields = [];
     private readonly List<InspectorColorField> colorFields = [];
     private readonly List<Action> inputCommits = [];
@@ -107,6 +108,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         if (editor is not null) editor.DetailedChanged -= OnChanged;
         editor = state;
         displayedNode = null;
+        preserveColorPalettes = null;
         editor.DetailedChanged += OnChanged;
         Refresh();
     }
@@ -115,7 +117,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     {
         EndNumber(true);
         if (editor is not null) editor.DetailedChanged -= OnChanged;
-        editor = null!; displayedNode = null; DisposeFields(); nameInput = null; header.Children.Clear(); body.Children.Clear();
+        editor = null!; displayedNode = null; preserveColorPalettes = null; DisposeFields(); nameInput = null; header.Children.Clear(); body.Children.Clear();
     }
 
     private void OnChanged(WMTemplateChangeSet change)
@@ -140,7 +142,9 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         var node = Selected;
         var locked = node?.IsLocked == true;
         var lockChanged = !MobileStyle && node is not null && ReferenceEquals(node, displayedNode) && locked != displayedNodeLocked;
-        var expandedColors = lockChanged
+        var restoreAfterCancel = preserveColorPalettes is { } restored && ReferenceEquals(restored.Draft, editor.Draft) && restored.Selection == editor.SelectedControlId;
+        preserveColorPalettes = null;
+        var expandedColors = lockChanged || restoreAfterCancel
             ? colorFields.Where(field => field.IsInlinePaletteOpen).Select(field => AutomationProperties.GetName(field.Hex)).ToHashSet()
             : null;
         building = true;
@@ -195,14 +199,19 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         finally { applying = false; }
     }
 
-    private void EndNumber(bool cancel = false)
+    private void EndNumber(bool cancel = false, bool restoreColorPalette = false)
     {
         if (!ownsTransaction) return;
         ownsTransaction = false; var owner = transactionOwner; transactionOwner = null;
+        var draft = owner?.Draft;
         applying = true;
         try { if (cancel) owner?.CancelTransaction(); else owner?.CommitTransaction(); }
         finally { applying = false; }
-        if (cancel) RefreshLater();
+        if (cancel && owner is not null && (MobileStyle || !ReferenceEquals(draft, owner.Draft)))
+        {
+            if (restoreColorPalette && ReferenceEquals(editor, owner)) preserveColorPalettes = (owner.Draft, owner.SelectedControlId);
+            RefreshLater();
+        }
     }
 
     private void Section(string title, Control? action = null)
@@ -348,7 +357,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         var validation = new TextBlock { IsVisible = false, FontSize = 10, Foreground = Brush("#BA3346"), TextWrapping = TextWrapping.Wrap }; inputErrors.Add(validation);
         var field = new InspectorColorField(label, value,
             next => { if (current()) { Write(label, () => set(next)); validation.IsVisible = false; } }, () => { if (current()) BeginNumber(label, LayoutPaint); },
-            () => EndNumber(), () => EndNumber(true), message => { validation.Text = message; validation.IsVisible = true; }, useOverlay: MobileStyle, desktopStyle: !MobileStyle);
+            () => EndNumber(), () => EndNumber(true, restoreColorPalette: !MobileStyle), message => { validation.Text = message; validation.IsVisible = true; }, useOverlay: MobileStyle, desktopStyle: !MobileStyle);
         if (MobileStyle) { field.Hex.MinHeight = field.Hex.Height = 40; field.Hex.HorizontalContentAlignment = HorizontalAlignment.Center; field.Hex.VerticalContentAlignment = VerticalAlignment.Center; field.Hex.TextAlignment = TextAlignment.Center; }
         field.TextValidated += () => validation.IsVisible = false;
         colorFields.Add(field); AddField(field, label); group.Children.Add(validation);
@@ -408,6 +417,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         EndNumber(true); disposed = true;
         if (editor is not null) editor.DetailedChanged -= OnChanged;
         displayedNode = null;
+        preserveColorPalettes = null;
         DisposeFields();
     }
 }

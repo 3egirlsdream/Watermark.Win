@@ -45,6 +45,12 @@ Windows WebView2 已采集 265px、320px、全透明及展开后锁定四组原�
 
 锁定或解锁同一图层时保留展开状态，禁用色盘保留原 0.58 整体透明度和 0.56 透明度区系数。实际 Windows 设计器通过锁定、点击禁用色块、解锁、改色、拖动透明度和撤销。改色及拖动各增加一条历史、一次布局和一次合成，解码和编码计数保持不变，撤销后模板 JSON 完全恢复。证据保存在 `artifacts/test-results/windows-inspector-expanded-color-validation.json`。
 
+### 任意颜色浮层
+
+属性检查器与文字片段共用原生 234×252 颜色浮层，包含饱和度／明度色面、反向色相条、圆形预览、RGB／HSL／HEX 输入和 Phosphor 吸管。浮层关闭时沿用原编辑事务，Esc 恢复草稿，属性检查器的内联色盘继续展开。两项原有 UI 检查改为核对吸管及格式按钮图标，保留原模板、取消和事务断言。
+
+Windows 吸管由用户启动后接收一次选点，只在选点时读取可见像素。释放、取消或关闭浮层会交还鼠标；取色保留原透明度。实窗对照使用原 WebView2 颜色浮层和隔离模板。报告位于 `artifacts/test-results/windows-desktop-rgb-picker-validation.json`。
+
 最新证据：`artifacts/test-results/windows-inspector-color-validation.json`；本机渲染图在 `artifacts/test-results/inspector-color-render/1x/` 和 `2x-manual/`。
 
 ## 桌面文字片段样式卡片

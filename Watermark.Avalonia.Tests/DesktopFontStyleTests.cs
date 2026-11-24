@@ -76,13 +76,17 @@ public sealed class DesktopFontStyleTests
     }
 
     [AvaloniaFact]
-    public void RgbPicker_OpenCloseIsFreeAndCommitKeepsTheLastRgbWithAllThreePhosphorTabs()
+    public void RgbPicker_OpenCloseIsFreeAndCommitKeepsTheLastRgbWithPhosphorActions()
     {
         var model=Style();var changes=0;using var card=new DesktopFontStyleEditor("字段值",model,[],()=>true,()=>changes++);var window=Show(card);
         try
         {
             var original=JsonSerializer.Serialize(model);Click(Named<Button>(card,"字段值颜色"),window);Assert.True(card.TryHandleBack());Assert.Equal(0,changes);Assert.Equal(original,JsonSerializer.Serialize(model));
-            Click(Named<Button>(card,"字段值颜色"),window);var tabs=card.Palette.GetVisualDescendants().OfType<TabControl>().SelectMany(t=>t.Items.OfType<TabItem>()).ToArray();Assert.Equal(3,tabs.Length);Assert.All(tabs,t=>Assert.IsType<PhosphorIcon>(t.Header));
+            Click(Named<Button>(card,"字段值颜色"),window);
+            var actions = card.Palette.GetVisualDescendants().OfType<Button>().Where(button =>
+                AutomationProperties.GetAutomationId(button) is "desktop-rgb-eyedropper" or "desktop-rgb-format").ToArray();
+            Assert.Equal(2, actions.Length);
+            Assert.All(actions, action => Assert.IsType<PhosphorIcon>(action.Content));
             card.Palette.Color=Color.FromRgb(1,2,3);card.Palette.Color=Color.FromRgb(10,20,30);card.CommitPendingInputs();Assert.False(card.IsColorPickerOpen);Assert.Equal("#0a141e80",model.FontColor);Assert.Equal(2,changes);Assert.False(card.TryHandleBack());
         }
         finally{window.Close();}

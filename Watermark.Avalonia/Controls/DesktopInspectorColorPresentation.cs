@@ -8,8 +8,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
-using Avalonia.Threading;
-using Avalonia.VisualTree;
 using static Watermark.Avalonia.Controls.DesktopColorTypography;
 
 namespace Watermark.Avalonia.Controls;
@@ -76,14 +74,15 @@ internal sealed class DesktopInspectorColorPresentation : IDisposable
         AutomationProperties.SetName(alpha,"透明度");alphaBody.Children.Add(alpha);
         alphaSurface=new Border{Child=alphaBody,Padding=new(0,1,0,3)};
         body.Children.Add(alphaSurface);Id(alphaSurface,"inspector-color-alpha");
-        Palette=new ColorView{Color=color,IsAlphaEnabled=true,IsAlphaVisible=false,IsColorPaletteVisible=true,HexInputAlphaPosition=AlphaComponentPosition.Trailing,MaxWidth=320};
-        Palette.TemplateApplied+=(_,_)=>Dispatcher.UIThread.Post(()=>{if(disposed)return;var names=new[]{"eyedropper","palette","sliders-horizontal"};foreach(var tabs in Palette.GetVisualDescendants().OfType<TabControl>())foreach(var(tab,i)in tabs.Items.OfType<TabItem>().Select((t,i)=>(t,i)))if(i<names.Length)tab.Header=new PhosphorIcon(names[i]);},DispatcherPriority.Loaded);
-        flyout=new Flyout{Content=Palette};flyout.Opened+=(_,_)=>Begin();flyout.Closed+=(_,_)=>End();
+        var picker = new DesktopRgbPicker { Color = color };
+        Palette = picker;
+        flyout = picker.CreateFlyout(native.Height);
+        flyout.Opened+=(_,_)=>Begin();flyout.Closed+=(_,_)=>End();
         Swatch.Click+=(_,_)=>Toggle();expand.Click+=(_,_)=>Toggle();native.Click+=(_,_)=>{if(CanEdit()&&inline.IsVisible)flyout.ShowAt(native);};
         Hex.GotFocus+=(_,_)=>Focus(true);Hex.LostFocus+=(_,_)=>{Focus(false);CommitText();};
         Hex.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){CommitText();e.Handled=true;}else if(e.Key==Key.Escape){Hex.Text=(committed??"#FFFFFFFF").ToUpperInvariant();validated();Cancel();Close();e.Handled=true;}};
         Palette.ColorChanged+=(_,e)=>{if(!syncing&&CanEdit()&&flyout.IsOpen)Apply(Color.FromArgb(color.A,e.NewColor.R,e.NewColor.G,e.NewColor.B));};
-        Palette.KeyDown+=(_,e)=>{if(e.Key==Key.Escape){Cancel();Close();e.Handled=true;}};
+        Palette.KeyDown+=(_,e)=>{if(e.Key==Key.Escape&&!e.Handled){Cancel();flyout.Hide();e.Handled=true;}};
         alpha.ValueChanged+=(_,_)=>{if(!syncing&&CanEdit()&&inline.IsVisible){Begin();Apply(Color.FromArgb((byte)Math.Round(alpha.Value/100*255),color.R,color.G,color.B));}};
         alpha.AddHandler(InputElement.PointerPressedEvent,(_,_)=>Begin(),RoutingStrategies.Tunnel);alpha.AddHandler(InputElement.PointerReleasedEvent,(_,_)=>End(),RoutingStrategies.Bubble,true);alpha.PointerCaptureLost+=(_,_)=>End();
         alpha.AddHandler(InputElement.KeyDownEvent,(_,e)=>{if(e.Key==Key.Escape){Cancel();e.Handled=true;}else Begin();},RoutingStrategies.Tunnel);alpha.KeyUp+=(_,_)=>End();alpha.LostFocus+=(_,_)=>End();

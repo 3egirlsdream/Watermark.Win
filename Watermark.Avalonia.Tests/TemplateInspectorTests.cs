@@ -83,7 +83,7 @@ public sealed class TemplateInspectorTests
     }
 
     [AvaloniaFact]
-    public void ColorPopup_UsesPhosphorTabsAndDoesNotDirtyTemplateOnOpenClose()
+    public void ColorPopup_UsesPhosphorActionsAndDoesNotDirtyTemplateOnOpenClose()
     {
         var editor = WMTemplateEditorState.Create(Canvas());
         using var inspector = new TemplateInspector();
@@ -93,13 +93,15 @@ public sealed class TemplateInspectorTests
         field.Swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
         Assert.True(field.IsPaletteOpen);
         inspector.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "选择背景颜色").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-        var tabs = field.Palette.GetVisualDescendants().OfType<TabControl>().SelectMany(control => control.Items.OfType<TabItem>()).ToArray();
-        Assert.Equal(3, tabs.Length);
-        Assert.All(tabs, tab => Assert.IsType<PhosphorIcon>(tab.Header));
+        var actions = field.Palette.GetVisualDescendants().OfType<Button>().Where(button =>
+            AutomationProperties.GetAutomationId(button) is "desktop-rgb-eyedropper" or "desktop-rgb-format").ToArray();
+        Assert.Equal(2, actions.Length);
+        Assert.All(actions, action => Assert.IsType<PhosphorIcon>(action.Content));
         field.Palette.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         Pump();
         Assert.False(editor.IsTransactionActive);
         Assert.False(editor.IsDirty);
+        Assert.True(field.IsPaletteOpen);
         window.Close();
     }
 

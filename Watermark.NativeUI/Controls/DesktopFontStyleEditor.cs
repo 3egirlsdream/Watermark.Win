@@ -6,8 +6,6 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
-using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Watermark.Shared.Models;
 using static Watermark.Avalonia.Controls.DesktopColorTypography;
 using Color = Avalonia.Media.Color;
@@ -54,16 +52,9 @@ public sealed class DesktopFontStyleEditor : Border, IDisposable
         EnabledToggle = new ToggleSwitch { IsChecked = style.Enabled, OnContent = "", OffContent = "", Width = 38, Height = 22, MinWidth = 0, MinHeight = 0, Padding = new(0), VerticalAlignment = VerticalAlignment.Center, Classes = { "compact-font-switch" } };
         AutomationProperties.SetName(EnabledToggle, label + "样式覆盖"); Grid.SetColumn(EnabledToggle, 1); heading.Children.Add(EnabledToggle);
         header = new Border { Child = heading }; layout.Children.Add(header);
-        Palette = new ColorView { MaxWidth = 320, IsAlphaEnabled = false, IsAlphaVisible = false, IsColorPaletteVisible = true };
-        Palette.TemplateApplied += (_, _) => Dispatcher.UIThread.Post(() =>
-        {
-            if (disposed) return;
-            var names = new[] { "eyedropper", "palette", "sliders-horizontal" };
-            foreach (var tabs in Palette.GetVisualDescendants().OfType<TabControl>())
-                foreach (var (tab, index) in tabs.Items.OfType<TabItem>().Select((tab, index) => (tab, index)))
-                    if (index < names.Length) tab.Header = new PhosphorIcon(names[index]);
-        }, DispatcherPriority.Loaded);
-        flyout = new Flyout { Content = Palette };
+        var picker = new DesktopRgbPicker(preserveAlpha: false);
+        Palette = picker;
+        flyout = picker.CreateFlyout(24);
         flyout.Opened += (_, _) => { if (CanEdit()) { previousColor = style.FontColor; picking = true; } };
         flyout.Closed += (_, _) => picking = false;
         Palette.ColorChanged += (_, args) =>
@@ -74,7 +65,7 @@ public sealed class DesktopFontStyleEditor : Border, IDisposable
             style.FontColor = $"#{args.NewColor.R:x2}{args.NewColor.G:x2}{args.NewColor.B:x2}{alpha}";
             PresentColor(); changed();
         };
-        Palette.KeyDown += (_, args) => { if (args.Key == Key.Escape) { CancelPicker(); args.Handled = true; } };
+        Palette.KeyDown += (_, args) => { if (args.Key == Key.Escape && !args.Handled) { CancelPicker(); args.Handled = true; } };
         EnabledToggle.IsCheckedChanged += (_, _) =>
         {
             if (!CanUse()) return;
