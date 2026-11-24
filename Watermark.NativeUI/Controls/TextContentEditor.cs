@@ -290,7 +290,13 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     }
     private void UpdatePreview()
     {
-        try { previewEmpty=string.IsNullOrWhiteSpace(PreviewText);preview.Text = previewEmpty ? "尚未添加文字" : PreviewText;UpdateDesktopPreview(); }
+        try
+        {
+            var text = PreviewText;
+            previewEmpty = string.IsNullOrWhiteSpace(text);
+            preview.Text = previewEmpty ? "尚未添加文字" : mobileStyle ? text : DesktopPreviewDisplayText(text);
+            UpdateDesktopPreview();
+        }
         catch (Exception ex) { toast.Show(ex.Message, true); }
         count.Text = $"{entries.Count} 个内容片段";
     }

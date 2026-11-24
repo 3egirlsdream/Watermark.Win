@@ -8,7 +8,9 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Retains the fractional line boxes and glyph advances used by the original CSS.</summary>
 internal sealed class NativeCssTextBlock : TextBlock
 {
+    private double measuredHeight;
     public bool KeepCollapsedLineWidth { get; set; }
+    public bool PreserveLastLineAtNaturalHeight { get; set; }
     protected override TextLayout CreateTextLayout(string? text)
     {
         if (FontWeight != FontWeight.Normal || Inlines is { Count: > 0 }) return base.CreateTextLayout(text);
@@ -27,7 +29,18 @@ internal sealed class NativeCssTextBlock : TextBlock
         base.MeasureOverride(availableSize);
         var width = KeepCollapsedLineWidth && TextLayout.TextLines.Any(line => line.HasCollapsed)
             ? TextLayout.MaxWidth : TextLayout.WidthIncludingTrailingWhitespace;
-        return new Size(width + Padding.Left + Padding.Right, TextLayout.Height + Padding.Top + Padding.Bottom);
+        measuredHeight = TextLayout.Height + Padding.Top + Padding.Bottom;
+        return new Size(width + Padding.Left + Padding.Right, measuredHeight);
     }
 
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        // Removing the card padding can leave a fractionally smaller height than the measured last line.
+        var difference = measuredHeight - finalSize.Height;
+        if (PreserveLastLineAtNaturalHeight && difference is > 0 and < 1e-6)
+            base.ArrangeOverride(new Size(finalSize.Width, measuredHeight));
+        else
+            base.ArrangeOverride(finalSize);
+        return finalSize;
+    }
 }

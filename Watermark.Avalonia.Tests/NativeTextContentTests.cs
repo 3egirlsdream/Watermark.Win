@@ -92,9 +92,11 @@ public sealed class NativeTextContentTests
     }
 
     [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DesignerModal_CancelIsFreeAndCompleteCommitsOneCanonicalRender(bool complete)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task DesignerModal_CancelIsFreeAndCompleteCommitsOneCanonicalRender(bool complete, bool addTrailingBreaks)
     {
         var document = new WMCanvas { Name = "内容编辑验收", LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }, BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false } };
         document.Children.Add(new WMText { ID = "TEXT", FontSize = 4, Exifs = [new() { Prefix = "BEFORE", SeparatorAfter = "" }], Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(80) } });
@@ -110,11 +112,22 @@ public sealed class NativeTextContentTests
             Assert.Empty(window.OwnedWindows);
             window.UpdateLayout(); var view = dialog.Form; var literal = Field(view, "自定义文字");
             literal.Focus(); literal.SelectAll(); window.KeyTextInput("AFTER");
+            if (addTrailingBreaks)
+            {
+                var commands = view.GetVisualDescendants().OfType<Control>()
+                    .Single(control => AutomationProperties.GetAutomationId(control) == "text-composer-actions");
+                Click(commands, "换行");
+                Click(commands, "换行");
+            }
+            var expectedDraft = addTrailingBreaks ? "AFTER\n\n" : "AFTER";
+            Assert.Equal(expectedDraft, view.PreviewText);
             Assert.Equal(before, renderer.Metrics); Assert.Equal(history, editor.HistoryCount); Assert.False(await window.RequestCloseAsync());
             Click(view, complete ? "完成" : "取消"); await Until(() => !dialog.IsVisible && !(bool)NativeDesignerTestAccess.Field(window,"editingContent")); await Settled(window);
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();window.UpdateLayout();
             Assert.True(window.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="编辑文字内容").IsFocused);
-            Assert.Equal(complete ? "AFTER" : "BEFORE", Assert.IsType<WMText>(editor.Draft.Children[0]).Exifs[0].Prefix);
+            var persisted = Assert.IsType<WMText>(editor.Draft.Children[0]);
+            Assert.Equal(complete ? "AFTER" : "BEFORE", persisted.Exifs[0].Prefix);
+            Assert.Equal(complete ? expectedDraft : "BEFORE", WMTextContentPreview.Resolve(persisted.Exifs));
             Assert.Equal(history + (complete ? 1 : 0), editor.HistoryCount); Assert.False(editor.IsTransactionActive);
             Assert.Equal(before.DecodeCount, renderer.Metrics!.DecodeCount); Assert.Equal(before.CompositeCount + (complete ? 1 : 0), renderer.Metrics.CompositeCount);
             Assert.Equal(before.EncodeCount, renderer.Metrics.EncodeCount);

@@ -44,6 +44,7 @@
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopTextSourceBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopTextResponsiveBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopTextTypographyBrowserBaseline.json" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Fixtures/DesktopTextPreviewWrapBrowserBaseline.json" /></ItemGroup>
   <Target Name="CopyFontLifetimeProbe" AfterTargets="Build">
     <ItemGroup>
       <FontLifetimeProbeOutput Include="$(MSBuildProjectDirectory)/../Watermark.FontLifetime.Probe/bin/$(Configuration)/net10.0/**/*" />

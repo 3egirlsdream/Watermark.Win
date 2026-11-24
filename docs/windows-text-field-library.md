@@ -50,4 +50,12 @@ Windows 2× 实窗验证了输入、搜索、清除、取消、完成和撤销�
 
 实际设计器原先在文字弹层开启时把 Tab 标记为已处理，导致焦点停在原控件。现在弹层负责隔离工作区，设计器快捷键放行弹层的按键。文字框的键盘焦点与片段选择独立，鼠标点击才切换文字片段选择。按钮轮廓随片段滚动，避免默认装饰裁掉超出控件边界的部分。 [Avalonia 11.3.23 的装饰层裁切实现](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/Avalonia.Controls/Primitives/AdornerLayer.cs#L196-L248)
 
-1100×850、2× Windows 实窗核对 Tab 和 Shift+Tab、Enter 选中 EXIF、空格选中换行及继续输入。切换焦点、片段和编辑草稿期间模板配置、撤销记录、解码和合成次数保持一致。点击完成新增一次合成和一条记录，撤销后模板 JSON 与起点完全一致。证据为 `artifacts/test-results/windows-text-segment-states-validation.json`。末尾为换行片段时，实窗样本的预览卡片仍比原版约高 7px，属于下一轮需核对的预览布局。
+1100×850、2× Windows 实窗核对 Tab 和 Shift+Tab、Enter 选中 EXIF、空格选中换行及继续输入。切换焦点、片段和编辑草稿期间模板配置、撤销记录、解码和合成次数保持一致。点击完成新增一次合成和一条记录，撤销后模板 JSON 与起点完全一致。证据为 `artifacts/test-results/windows-text-segment-states-validation.json`。当时末尾换行造成的预览卡片高度差异已在下节校准。
+
+## Windows 预览换行
+
+原版参照 `/text-content-compare?group=preview-wrap` 测量了 12 组原版文字预览，覆盖开头、段间和末尾换行、连续空行、CRLF 和单独 CR、换行后的空格、长词、中英混排及 640px 窄窗口。运行 `python scripts/capture-text-content-baseline.py --preview-wrap` 可更新浏览器基准。
+
+Windows 预览按原版 WebView2 呈现末尾换行和空行。一个末尾换行的卡片从 119.1 DIP 恢复为 112 DIP。两个末尾换行保留一行空白，卡片高 119.1 DIP，原版测量为 119.09375 DIP。保留预览小数行高，避免布局减去留白后因舍入裁掉最后一行。回归同时核对预览文本块的行数、高度及位置。 [Avalonia 11.3.23 的文本布局实现](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/Avalonia.Base/Media/TextFormatting/TextLayout.cs#L527-L547)
+
+Windows 实窗在隔离目录保存了含两个末尾换行片段的 `config.json`，并通过原生文件选择器导出 1080×720 JPEG。重新读取配置后仍能解析出两个换行片段。用共享渲染器从保存的配置独立重绘，得到的 JPEG 与实窗导出逐字节相同。草稿编辑保持原合成计数，确认时合成一次，导出复用结果并只编码一次。证据为 `artifacts/test-results/windows-text-preview-wrap-validation.json`。

@@ -1,4 +1,4 @@
-window.watermarkTextContentReference = { async capture() {
+window.watermarkTextContentReference = { async capture(sourceText) {
     await document.fonts.ready;
     await new Promise(r => setTimeout(r, 600));
     const editor = document.querySelector('.text-content-editor');
@@ -69,6 +69,16 @@ window.watermarkTextContentReference = { async capture() {
                 letterSpacing: context.letterSpacing, fontWeight: style.fontWeight, width: input ? rect(element).width : bounds.width,
                 advance: metrics.width, ascent: metrics.actualBoundingBoxAscent, descent: metrics.actualBoundingBoxDescent };
         }
+    }
+    if (name?.startsWith('preview-')) {
+        const copy = editor.querySelector('.resolved-copy');
+        const style = getComputedStyle(copy);
+        const range = document.createRange();
+        range.selectNodeContents(copy);
+        Object.assign(data, { sourceText, devicePixelRatio, copy: measure('.resolved-copy'),
+            copyText: copy.textContent, whiteSpace: style.whiteSpace, overflowWrap: style.overflowWrap,
+            lineRects: Array.from(range.getClientRects(), r => ({ x: r.x, y: r.y, width: r.width, height: r.height })) });
+        delete data.fields;
     }
     await fetch('/text-content-measure/'+data.name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     parent.postMessage({type:'wm-text-content-measured'},location.origin);

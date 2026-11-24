@@ -73,7 +73,11 @@ public sealed partial class TextContentEditor
 
     private Border DesktopPreview()
     {
-        preview=DesktopCopy("",19,19*1.45,"#FFFFFF",740);preview.TextWrapping=TextWrapping.Wrap;preview.LetterSpacing=.19;
+        var copy = DesktopCopy("", 19, 19 * 1.45, "#FFFFFF", 740);
+        copy.TextWrapping = TextWrapping.Wrap;
+        copy.LetterSpacing = .19;
+        copy.PreserveLastLineAtNaturalHeight = true;
+        preview = copy;
         AutomationProperties.SetAutomationId(preview,"text-content-preview-copy");
         previewGradient=new LinearGradientBrush{GradientStops={new GradientStop(Color.Parse("#3B4D61"),0),new GradientStop(Color.Parse("#1A2633"),1)}};
         previewGlow=new RadialGradientBrush{Center=new RelativePoint(.83,.2,RelativeUnit.Relative),GradientOrigin=new RelativePoint(.83,.2,RelativeUnit.Relative),GradientStops={new GradientStop(Color.FromArgb(38,80,145,207),0),new GradientStop(Color.FromArgb(0,80,145,207),.24)}};
@@ -86,6 +90,13 @@ public sealed partial class TextContentEditor
         desktopPreviewBody.Children.Add(new Border{BorderThickness=new(1),BorderBrush=Brush("#12FFFFFF"),CornerRadius=new(10),IsHitTestVisible=false});
         desktopPreview=new Border{Child=desktopPreviewBody,CornerRadius=new(10),ClipToBounds=true,MinHeight=112};
         AutomationProperties.SetAutomationId(desktopPreview,"text-content-preview");desktopPreview.SizeChanged+=(_,_)=>UpdateDesktopPreview();return desktopPreview;
+    }
+
+    private static string DesktopPreviewDisplayText(string value)
+    {
+        // The original pre-wrap preview ignores CR and does not draw a new line box after the final LF.
+        var text = value.Replace("\r", string.Empty, StringComparison.Ordinal);
+        return text.EndsWith('\n') ? text[..^1] : text;
     }
 
     private void UpdateDesktopPreview()

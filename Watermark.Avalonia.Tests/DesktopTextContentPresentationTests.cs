@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -80,6 +82,62 @@ public sealed class DesktopTextContentPresentationTests
             window.Width=900;Pump(window);Assert.Equal(18.9,copy.FontSize,4);Assert.Equal(copy.FontSize*1.45,copy.LineHeight,4);
         }
         finally{window.Close();}
+    }
+
+    [AvaloniaTheory]
+    [InlineData("single-final")]
+    [InlineData("double-final")]
+    [InlineData("triple-final")]
+    [InlineData("leading")]
+    [InlineData("interior")]
+    [InlineData("crlf")]
+    [InlineData("cr")]
+    [InlineData("space-after-break")]
+    [InlineData("break-only")]
+    [InlineData("word-wrap")]
+    [InlineData("long-token")]
+    [InlineData("combined-narrow")]
+    public async Task PreviewWrapping_MatchesOriginalLineBoxesWithoutChangingDraft(string name)
+    {
+        using var stream = typeof(DesktopTextContentPresentationTests).Assembly
+            .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopTextPreviewWrapBrowserBaseline.json")!;
+        using var fixture = JsonDocument.Parse(stream);
+        var original = fixture.RootElement.GetProperty("cases").EnumerateArray()
+            .Single(item => item.GetProperty("name").GetString() == "preview-" + name);
+        var viewport = original.GetProperty("viewport");
+        var source = original.GetProperty("sourceText").GetString()!;
+        using var form = new TextContentEditor(new WMText { Exifs = [new() { Prefix = source, SeparatorAfter = "" }] }, fontNames: []);
+        var background = new Grid();
+        var root = new Grid { Children = { background } };
+        var window = new Window { Width = viewport.GetProperty("width").GetDouble(), Height = viewport.GetProperty("height").GetDouble(), Content = root, UseLayoutRounding = false };
+        window.Show();
+        await using var dialog = new DesktopTextContentDialog(window, background, form);
+        root.Children.Add(dialog);
+        Pump(window);
+        try
+        {
+            var card = Id(form, "text-content-preview");
+            var copy = Assert.IsAssignableFrom<TextBlock>(Id(form, "text-content-preview-copy"));
+            var cardRect = original.GetProperty("preview");
+            var copySpec = original.GetProperty("copy");
+            var copyRect = copySpec.GetProperty("rect");
+            var position = copy.TranslatePoint(default, card)!.Value;
+            var lines = copy.TextLayout.TextLines.Count;
+            Assert.Equal(source, form.PreviewText);
+            Assert.Equal(source, Assert.Single(form.CopyEntries()).Prefix);
+            Assert.Equal(Pixels(copySpec.GetProperty("fontSize").GetString()!), copy.FontSize, 3);
+            Assert.Equal(Pixels(copySpec.GetProperty("lineHeight").GetString()!), copy.LineHeight, 3);
+            Assert.True(original.GetProperty("lines").GetInt32() == lines,
+                $"{name}: {lines} native lines / {original.GetProperty("lines")} original lines. Card height {card.Bounds.Height:F3} / {cardRect.GetProperty("height")}.");
+            Assert.InRange(Math.Abs(copy.Bounds.Height - copyRect.GetProperty("height").GetDouble()), 0, .12);
+            Assert.InRange(Math.Abs(card.Bounds.Height - cardRect.GetProperty("height").GetDouble()), 0, .12);
+            Assert.InRange(Math.Abs(card.Bounds.Width - cardRect.GetProperty("width").GetDouble()), 0, .5);
+            Assert.Equal(copyRect.GetProperty("x").GetDouble() - cardRect.GetProperty("x").GetDouble(), position.X, 2);
+            Assert.InRange(Math.Abs(position.Y - (copyRect.GetProperty("y").GetDouble() - cardRect.GetProperty("y").GetDouble())), 0, .12);
+        }
+        finally { await dialog.DisposeAsync(); window.Close(); }
+
+        static double Pixels(string value) => double.Parse(value[..^2], CultureInfo.InvariantCulture);
     }
 
     private static TextContentEditor Editor(bool empty=false)=>new(new WMText{Exifs=empty?[]:[new(){Prefix="BEFORE",SeparatorAfter=""}]},fontNames:[]);

@@ -57,14 +57,20 @@ app.MapGet("/text-content-compare",()=>Results.Content("""
 <!doctype html><html><head><meta charset="utf-8"><title>轻影原版文字弹层测量</title></head>
 <body><p id="status">正在测量文字弹层</p><script>
 const responsive = new URLSearchParams(location.search).get('group') === 'responsive';
-const cases = responsive
+const previewWrap = new URLSearchParams(location.search).get('group') === 'preview-wrap';
+const cases = previewWrap
+    ? [['preview-single-final',1100,760], ['preview-double-final',1100,760], ['preview-triple-final',1100,760],
+       ['preview-leading',1100,760], ['preview-interior',1100,760], ['preview-crlf',1100,760], ['preview-cr',1100,760],
+       ['preview-space-after-break',1100,760], ['preview-break-only',1100,760], ['preview-word-wrap',900,670],
+       ['preview-long-token',1100,760], ['preview-combined-narrow',640,650]]
+    : responsive
     ? [['responsive-wide', 761, 600], ['responsive-boundary', 760, 600], ['responsive-narrow', 640, 500], ['responsive-library', 640, 500]]
     : [['large',1280,850], ['medium',900,600], ['short',1100,300], ['boundary',720,500], ['narrow',640,500]];
 let i = 0, frame;
 function next() {
     frame?.remove();
     if (i === cases.length) {
-        document.getElementById('status').textContent = responsive ? '已完成四组原版断点测量' : '已完成五组原版文字弹层测量';
+        document.getElementById('status').textContent = previewWrap ? '已完成十二组原版文字预览测量' : responsive ? '已完成四组原版断点测量' : '已完成五组原版文字弹层测量';
         return;
     }
     const [name, width, height] = cases[i++];
