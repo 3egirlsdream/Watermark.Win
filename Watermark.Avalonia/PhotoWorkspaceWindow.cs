@@ -248,7 +248,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
             page.IsVisible = false;
             libraryPage.Pages.Children.Add(page);
         }
-        libraryPage.SizeChanged += (_, e) => templatePage.SetDesktopViewportWidth(e.NewSize.Width);
+        libraryPage.SizeChanged += (_, e) =>
+        {
+            templatePage.SetDesktopViewportWidth(e.NewSize.Width);
+            resourcesPage.SetDesktopViewportWidth(e.NewSize.Width);
+        };
         Grid.SetRowSpan(libraryPage, 2); root.Children.Add(libraryPage);
         RefreshAccount();
         ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);

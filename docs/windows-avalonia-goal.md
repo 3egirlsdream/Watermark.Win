@@ -37,3 +37,5 @@ Windows 测试入口：
 模板管理区使用 Windows WebView2 在 1087px 和 900px 两种视口下的测量数据校正页头、搜索框和单张模板卡片。窄窗搜索框横向扩展，宽窗保持 230px。Tab 聚焦使用 1px 深色外描边，搜索框只显示原有外框，按钮标签和 Phosphor 图标在聚焦前后坐标一致。两种 Windows 实窗尺寸下，搜索框、按钮、图标及标签的坐标与原版相差最多 0.013 DIP。记录位于 `artifacts/test-results/windows-template-library-style-validation.json`。
 
 功能中心使用独立的 44px 标题栏和 184px 左栏，窗口宽度达到 960px 或以下时左栏为 154px。「我的模板」仍按整窗宽度判断响应式断点。模板库、市场、图标与字体、设置和运营看板复用原有服务，运营入口随权限更新。实窗已核对宽窄布局、资源与设置导航、当前照片和焦点恢复，以及功能中心内的工作台快捷键隔离。切换页面和返回工作台期间，预览 URL、解码和编码计数保持一致。验证记录位于 `artifacts/test-results/windows-auxiliary-shell-validation.json`，各子页内容及整版视觉仍需完整验收。
+
+「图标与字体」按整窗宽度使用原版的 4、5、6 列图标网格和 2、3 列字体网格。实窗使用原生文件选择器导入合成 PNG，核对副本内容、删除取消及删除确认。字体切换和下载后的计数及按钮通过离线样本验收。原版 WebView2 测量、实际窗口和测试门禁记录位于 `artifacts/test-results/windows-resource-library-validation.json`。

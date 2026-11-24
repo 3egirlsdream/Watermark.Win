@@ -17,6 +17,7 @@ builder.Services.AddSingleton(DispatchProxy.Create<IWMTemplateMarketplaceService
 builder.Services.AddScoped<IComponentActivator,ReferenceActivator>();
 builder.Services.AddSingleton<ReferenceTemplateLibrary>();
 builder.Services.AddSingleton(services=>services.GetRequiredService<ReferenceTemplateLibrary>().Library);
+builder.Services.AddScoped<IWMResourceLibraryService,ReferenceResources>();
 Global.DeviceType=DeviceType.Win;
 var referenceFonts=Path.Combine(repository,"artifacts/interactive-reference-fonts");Directory.CreateDirectory(referenceFonts);Global.AppPath.FontFolder=referenceFonts+Path.DirectorySeparatorChar;
 var app=builder.Build();
@@ -34,6 +35,15 @@ app.MapGet("/inspector-layout-measure.js",()=>Results.File(Path.Combine(reposito
 app.MapGet("/text-content-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/text-content-measure.js"),"text/javascript"));
 app.MapGet("/layer-tree-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/layer-tree-measure.js"),"text/javascript"));
 app.MapGet("/template-library-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/template-library-measure.js"),"text/javascript"));
+app.MapGet("/resource-library-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/resource-library-measure.js"),"text/javascript"));
+app.MapGet("/resource-library-compare",()=>Results.Content("<!doctype html><meta charset='utf-8'><title>轻影资源库参照</title><iframe src='/resource-library?measure=compact' width='900' height='762' style='border:0'></iframe><iframe src='/resource-library?measure=wide' width='1280' height='804' style='border:0'></iframe>","text/html"));
+app.MapPost("/resource-library-measure/{variant}",async(string variant,HttpContext context)=>
+{
+    if(variant is not ("standard" or "wide" or "compact" or "empty"))return Results.BadRequest();
+    using var json=await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+    await File.WriteAllTextAsync(Path.Combine(repository,"artifacts/test-results/original-resource-library-"+variant+".json"),json.RootElement.GetRawText());
+    return Results.Ok();
+});
 app.MapGet("/auxiliary-shell-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/auxiliary-shell-measure.js"),"text/javascript"));
 app.MapGet("/auxiliary-shell-compact",()=>Results.Content("<!doctype html><title>轻影功能中心窄窗参照</title><iframe src='/auxiliary-shell?measure=compact&amp;admin=true' width='900' height='700' style='border:0'></iframe>","text/html"));
 app.MapPost("/auxiliary-shell-measure/{variant}",async(string variant,HttpContext context)=>

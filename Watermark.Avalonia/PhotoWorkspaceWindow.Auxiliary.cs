@@ -81,6 +81,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (section is { } target)
         {
             templatePage.SetDesktopViewportWidth(ClientSize.Width);
+            resourcesPage.SetDesktopViewportWidth(ClientSize.Width);
             libraryPage.Present(target);
             if (!wasVisible) libraryPage.Back.Focus();
             else if (focused is not { IsEffectivelyVisible: true }) libraryPage.FocusNavigation();

@@ -19,3 +19,5 @@
 `/template-library?measure=wide` 记录页头、搜索框以及第一张模板内按钮和图标的浏览器坐标。在原版窗口点击搜索框并按 Tab，报告同时记录焦点描边的计算样式。`/template-library-compact` 使用 900px 的实际浏览器视口验证窄窗排列。坐标相对模板管理区，参照组件未包含桌面功能中心外壳。
 
 `/auxiliary-shell?measure=wide` 使用原版功能中心外壳和「我的模板」组件。可点左栏切换标题和选中项、点返回核对退出回调。`/auxiliary-shell-compact` 在 900px 视口展示有管理员权限时的运营入口。其余页面仅切换外壳状态，各页内容由独立参照验收。
+
+`/resource-library?measure=standard` 使用原版「图标与字体」页面和功能中心外壳，资源由离线服务提供合成图标和字体记录。点「字体库」保存切换后的卡片和按钮坐标。`/resource-library-compare` 提供 900px 和 1280px 的浏览器视口，`/resource-library?measure=empty&empty=true` 采集空图标列表。坐标以资源管理区为原点。
