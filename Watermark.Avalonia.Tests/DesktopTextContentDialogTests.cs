@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Shared.Models;
 using Xunit;
+using System.Text.Json;
 
 namespace Watermark.Avalonia.Tests;
 
@@ -27,6 +28,9 @@ public sealed class DesktopTextContentDialogTests
     {
         await using var scene = new Scene(width,height);
         AssertFrame(expectedWidth,expectedHeight);
+        using var baseline=JsonDocument.Parse(typeof(DesktopTextContentDialogTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopTextContentBrowserBaseline.json")!);
+        var original=baseline.RootElement.GetProperty("cases").EnumerateArray().Single(c=>c.GetProperty("viewport").GetProperty("width").GetDouble()==width&&c.GetProperty("viewport").GetProperty("height").GetDouble()==height).GetProperty("dialog").GetProperty("rect");
+        Assert.Equal(original.GetProperty("x").GetDouble(),scene.Frame.Bounds.X,4);Assert.Equal(original.GetProperty("y").GetDouble(),scene.Frame.Bounds.Y,4);Assert.Equal(original.GetProperty("width").GetDouble(),scene.Frame.Bounds.Width,4);Assert.Equal(original.GetProperty("height").GetDouble(),scene.Frame.Bounds.Height,4);
         Assert.Empty(scene.Window.OwnedWindows);
         var brush=Assert.IsType<SolidColorBrush>(scene.Dialog.Background);Assert.Equal(Colors.Black,brush.Color);Assert.Equal(.32,brush.Opacity);
         var before=scene.Dialog.Form.CopyEntries();

@@ -7,7 +7,8 @@ window.watermarkTextContentReference = { async capture() {
     const data = { name:new URLSearchParams(location.search).get('case'),viewport:{width:innerWidth,height:innerHeight},
         provenance:'Original ExifConfig in unmodified persistent MDialog, original desktop ContentStyle and host styles. No native measurements.',
         dialog:measure('.m-dialog'),editor:measure('.text-content-editor'),header:measure('.editor-header'),body:measure('.editor-body'),
-        compose:measure('.compose-pane'),library:measure('.field-library'),title:measure('.header-title'),preview:measure('.resolved-preview') };
+        compose:measure('.compose-pane'),library:measure('.field-library'),title:measure('.header-title'),preview:measure('.resolved-preview'),
+        fields:Object.fromEntries(['.field-library-header','.field-search','.field-search input','.field-categories','.field-categories button','.field-list','.field-row','.field-main','.field-main strong','.field-main small','.field-actions','.field-used','.field-add','.field-add .wm-icon'].map(selector=>[selector,Array.from(document.querySelectorAll(selector)).map(el=>{const s=getComputedStyle(el);return {rect:rect(el),text:el.textContent.trim(),fontSize:s.fontSize,lineHeight:s.lineHeight,fontWeight:s.fontWeight,padding:s.padding,gap:s.gap,color:s.color,background:s.backgroundColor,border:s.borderBottomWidth,display:s.display};})])) };
     await fetch('/text-content-measure/'+data.name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     parent.postMessage({type:'wm-text-content-measured'},location.origin);
 } };

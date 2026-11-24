@@ -1,0 +1,15 @@
+# Windows 文字编辑字段库
+
+范围遵循 [Windows / .NET 10 目标](windows-avalonia-goal.md)。没有修改原 Razor、模板模型或原测试的模型/像素断言。
+
+原版参照现可通过可见的 WPF WebView2 验收宿主运行。它只加载本地交互参照服务中的未修改 `ExifConfig` / MDialog、原宿主 CSS 与 Masa.Blazor 1.11.9；浏览器配置隔离，不读取用户照片、模板或浏览器配置。初次验证用忽略目录内的最小宿主，随后加入 `scripts/Watermark.Interactive.Reference.Windows` 以便复现，两个窗口均完成五组测量。没有读取原生布局回填参照。
+
+五组实际视口为 1280×850、900×600、1100×300、720×500、640×500。原生弹层的五组边界与实测一致。三个桌面展开字段库的视口另比较标题、搜索框及输入框、分类按钮、滚动区域、全部八个常用字段行、名称、示例、插入按钮与 Phosphor Regular 图标的位置/字号/字重。原滚动容器保留 10px 固定留白，原生字段库和左侧编辑区均已补齐；分类按钮在该布局中实际拉伸至 29px，不能只按 28px 最小高度推断。
+
+字段库使用原 62px 标题、36px 搜索框、39px 横向可滚动分类栏、60px 字段行及 29px 插入按钮。示例与名称分为两行，不再额外显示英文 Key，英文仍可用于搜索。恢复清除搜索、搜索图标、“已使用”横向标记、行与插入按钮悬停、空结果图标和说明。字段选择复用 `WMTextContentFields.Filter`，插入复用原脱离模板的草稿流程；已移除的旧行、隐藏控件及释放后的按钮不能继续插入。
+
+新增五项检查覆盖原源文件哈希、三组浏览器几何，以及搜索/清除/插入/使用次数和旧控件失效；原五组外框检查也加入实际浏览器基准，保留原数值断言。基准为 `Watermark.Avalonia.Tests/Fixtures/DesktopTextContentBrowserBaseline.json`，包含原源文件与原始测量的 SHA-256。
+
+复现步骤（均为 .NET 10）：先从仓库启动 `scripts/Watermark.Interactive.Reference`，再运行 `scripts/Watermark.Interactive.Reference.Windows`。默认打开本地 `/text-content-compare`，页面完成后运行 `python scripts/capture-text-content-baseline.py`。参照窗口地址栏只接受 `http://127.0.0.1:5128`，可打开 `/text-content?case=manual` 查看并操作原编辑器。需要指定隔离数据位置时，运行前设置 `WM_REFERENCE_PROFILE`。
+
+本轮不代表整个文字编辑器已完成。窄桌面原版采用 58px 头部、72px 底栏及独立字段库浮层；原生对应呈现仍待核对。片段卡片、内容工具栏、表单布局、背景禁用样式和完整字体像素亦未完成。Windows 实窗与最终门禁证据汇总为 `artifacts/test-results/windows-text-field-library-validation.json`。

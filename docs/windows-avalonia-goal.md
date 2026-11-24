@@ -29,3 +29,5 @@ Windows 测试入口：
 工具栏稳态尺寸、图标和保存反馈见 [工具栏核对记录](windows-designer-toolbar.md)。
 
 文字编辑弹层的客户区尺寸、嵌套焦点与关闭释放见 [文字弹层核对记录](windows-text-content-dialog.md)。
+
+可见 WebView2 原版参照及文字字段库的实际浏览器测量见 [字段库核对记录](windows-text-field-library.md)。

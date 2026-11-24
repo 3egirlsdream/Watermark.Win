@@ -81,7 +81,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         var headerFrame=new Border { Child = header, Background = mobileStyle?Brushes.White:Brush("#FAFFFFFF"), BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(0, 0, 0, 1) };
         AutomationProperties.SetAutomationId(headerFrame,"text-content-header");Children.Add(headerFrame);
 
-        var compose = new StackPanel { Spacing = 18, Margin = new Thickness(20, 18, 20, 24) };
+        var compose = new StackPanel { Spacing = 18, Margin = new Thickness(20, 18, mobileStyle?20:30, 24) };
         var previewSection = new StackPanel { Spacing = 8 }; previewSection.Children.Add(mobileStyle?Heading("实际效果", "使用模板示例数据"):DesktopSectionHeading("实际效果", "使用模板示例数据"));
         if(mobileStyle){var previewBody = new StackPanel { Spacing = 10 }; previewBody.Children.Add(Caption("LIVE PREVIEW", 8, "#8C9AAC")); previewBody.Children.Add(preview);previewSection.Children.Add(Card(previewBody, 16));}
         else previewSection.Children.Add(DesktopPreview());
@@ -99,6 +99,9 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         composeScroll = new ScrollViewer { Content = compose, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         panes.Children.Add(composeScroll);
 
+        if(!mobileStyle)library=DesktopFieldLibrary();
+        else
+        {
         var fieldPane = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), Margin = new Thickness(16, 18, 16, 16), RowSpacing = 12 };
         var fieldHeading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         fieldHeading.Children.Add(Heading("照片信息", "插入到当前片段之后"));
@@ -117,6 +120,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         var fieldScroll = new ScrollViewer { Content = fieldList, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         AutomationProperties.SetName(fieldScroll, "照片信息字段"); Grid.SetRow(fieldScroll, 3); fieldPane.Children.Add(fieldScroll);
         library = new Border { Child = fieldPane, Background = Brushes.White, BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(1, 0, 0, 0) };
+        }
         Grid.SetColumn(library, 1); panes.Children.Add(library); Grid.SetRow(panes, 1); Children.Add(panes);
         Grid.SetRowSpan(toast, 2); Children.Add(toast);
         SizeChanged += (_, _) => ResizePanes();
@@ -143,6 +147,8 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     {
         UpdateDesktopPreview();
         var narrow = mobileStyle || Bounds.Width < 720;
+        if(desktopFieldBack is not null)desktopFieldBack.IsVisible=narrow;
+        if(desktopFieldClose is not null)desktopFieldClose.IsVisible=narrow;
         foreach(var card in settingEditors.OfType<DesktopFontStyleEditor>())card.CompactLayout=Bounds.Width<=760;
         foreach(var grid in settings.GetVisualDescendants().OfType<DesktopFontStyleGrid>())grid.CompactLayout=Bounds.Width<=760;
         panes.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "1.12*,.88*");
@@ -228,6 +234,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     }
     private void RenderFields()
     {
+        if(!mobileStyle){RenderDesktopFields();return;}
         fieldList.Children.Clear();
         foreach (var (key, button) in categoryButtons) { button.Background = Brush(key == category ? "#EDF5FF" : "#F5F7F9"); button.Foreground = Brush(key == category ? "#176FD1" : "#6B788B"); }
         foreach (var field in WMTextContentFields.Filter(fields, category, search.Text))
