@@ -25,7 +25,7 @@ public sealed class NativeResourcePickerTests
         {
             var surface = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
             await Until(() => surface.CurrentFrame is not null); await Settled(window); surface.Editor!.Select("TEXT");
-            var renderer = (WMNativeDesignerSession)typeof(MainWindow).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var inspector = Assert.Single(window.GetVisualDescendants().OfType<TemplateInspector>());
             await Until(() => inspector.GetVisualDescendants().OfType<ComboBox>().Any(box => AutomationProperties.GetName(box) == "字体"));
             var before = renderer.Metrics!; var history = surface.Editor.HistoryCount;
@@ -178,7 +178,7 @@ public sealed class NativeResourcePickerTests
     private static T ByName<T>(Control control, string name) where T : Control => Assert.Single(control.GetVisualDescendants().OfType<T>(), item => AutomationProperties.GetName(item) == name);
     private static void Click(Control control, string name) => ByName<Button>(control, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static async Task Until(Func<bool> ready) { var end = DateTime.UtcNow.AddSeconds(10); while (!ready() && DateTime.UtcNow < end) await Task.Delay(10); Assert.True(ready()); }
-    private static async Task Settled(MainWindow window) => await Until(() => ((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted);
+    private static async Task Settled(MainWindow window) => await Until(() => ((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted);
     private sealed class Resources(IReadOnlyList<WMResourceItem> items) : IWMResourceLibraryService
     {
         public int ListCalls; public bool WaitForCancellation; public bool Cancelled;

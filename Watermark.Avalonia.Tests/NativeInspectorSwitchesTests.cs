@@ -28,13 +28,13 @@ public sealed class NativeInspectorSwitchesTests
         async Task Settled()
         {
             var limit = DateTime.UtcNow.AddSeconds(10);
-            while ((canvas.CurrentFrame is null || !((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted) && DateTime.UtcNow < limit) await Task.Delay(10);
-            Assert.NotNull(canvas.CurrentFrame); Assert.True(((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted); Pump();
+            while ((canvas.CurrentFrame is null || !((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted) && DateTime.UtcNow < limit) await Task.Delay(10);
+            Assert.NotNull(canvas.CurrentFrame); Assert.True(((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted); Pump();
         }
         try
         {
             await Settled(); canvas.Editor!.Select("NODE"); Pump(); var beforeJson = Global.CanvasSerialize(canvas.Editor.Draft);
-            var renderer = (WMNativeDesignerSession)typeof(MainWindow).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!; var before = renderer.Metrics!;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer"); var before = renderer.Metrics!;
             var toggle = Toggle(window, "自动换行"); toggle.BringIntoView(); Pump(); var p = toggle.TranslatePoint(Center(toggle), window)!.Value;
             window.MouseDown(p, MouseButton.Left); window.MouseUp(p, MouseButton.Left); await Settled(); Assert.True(Assert.IsType<WMText>(canvas.Editor.Draft.Children[0]).TextWrap);
             var ready = renderer.Metrics!; Assert.Equal(before.DecodeCount, ready.DecodeCount); Assert.Equal(before.EncodeCount, ready.EncodeCount);

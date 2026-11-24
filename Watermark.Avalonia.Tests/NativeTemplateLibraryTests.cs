@@ -87,7 +87,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         var document = Template("单次预览");
         await new WMTemplateStore().SaveAsync(document, Path.Combine(data, "Templates"));
         var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: data);
-        MainWindow? designer = null;
+        DesktopTemplateDesigner? designer = null;
         window.Show();
         try
         {
@@ -100,9 +100,9 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             var before = library.Metrics.Snapshot();
             window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "编辑模板 单次预览")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => window.OwnedWindows.OfType<MainWindow>().Any());
-            designer = Assert.Single(window.OwnedWindows.OfType<MainWindow>());
-            await ((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(designer)!)
+            await WaitForAsync(() => window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
+            designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+            await ((Task)NativeDesignerTestAccess.Field(designer, "renderTask"))
                 .WaitAsync(TimeSpan.FromSeconds(15));
             var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             designer.TemplateSaved += _ => saved.TrySetResult();
@@ -270,12 +270,12 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             await WaitForAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑模板 关闭保护"));
             var edit = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "编辑模板 关闭保护");
             edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => window.OwnedWindows.OfType<MainWindow>().Any());
-            var designer = Assert.Single(window.OwnedWindows.OfType<MainWindow>());
+            await WaitForAsync(() => window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
+            var designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
             Button Tool(string label) => Assert.Single(designer.GetVisualDescendants().OfType<Button>(), button => button.Content is StackPanel panel && panel.Children.OfType<TextBlock>().Any(text => text.Text == label));
             NativeLayerTestActions.AddLine(designer);
-            window.Close(); await WaitForAsync(() => designer.OwnedWindows.Any());
-            var confirmation = Assert.Single(designer.OwnedWindows);
+            window.Close(); await WaitForAsync(() => window.OwnedWindows.Any());
+            var confirmation = Assert.Single(window.OwnedWindows);
             var keepEditing = Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "继续编辑");
             keepEditing.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(20);
             Assert.True(window.IsVisible); Assert.True(designer.IsVisible);

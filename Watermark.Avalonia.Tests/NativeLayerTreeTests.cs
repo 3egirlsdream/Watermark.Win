@@ -360,12 +360,12 @@ public sealed class NativeLayerTreeTests
     private static async Task<(DesignerLayerTree, TemplateCanvas, WMNativeDesignerSession)> Ready(MainWindow window)
     {
         var surface = window.GetVisualDescendants().OfType<TemplateCanvas>().Single();
-        var renderer = (WMNativeDesignerSession)typeof(MainWindow).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
         await Until(() => surface.CurrentFrame is not null); await Settled(window, renderer);
         return (window.GetVisualDescendants().OfType<DesignerLayerTree>().Single(), surface, renderer);
     }
     private static async Task Settled(MainWindow window, WMNativeDesignerSession renderer)
-    { await Until(() => (Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)! is { IsCompleted: true }); }
+    { await Until(() => (Task)NativeDesignerTestAccess.Field(window, "renderTask") is { IsCompleted: true }); }
     private static async Task Until(Func<bool> ready)
     { var end = DateTime.UtcNow.AddSeconds(10); while (!ready() && DateTime.UtcNow < end) await Task.Delay(10); Assert.True(ready()); }
     private static async Task Close(MainWindow window)

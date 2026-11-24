@@ -26,15 +26,15 @@ public sealed class NativeCanvasKeyboardTests
         async Task Settled()
         {
             var limit = DateTime.UtcNow.AddSeconds(10);
-            while ((canvas.CurrentFrame is null || !((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted) && DateTime.UtcNow < limit) await Task.Delay(10);
+            while ((canvas.CurrentFrame is null || !((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted) && DateTime.UtcNow < limit) await Task.Delay(10);
             Assert.NotNull(canvas.CurrentFrame);
-            Assert.True(((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted);
+            Assert.True(((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted);
         }
         try
         {
             await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); Assert.True(canvas.Focus()); Assert.True(canvas.IsKeyboardFocusWithin);
             var trace = new List<WMTemplateChangeSet>(); editor.DetailedChanged += trace.Add;
-            var renderer = (WMNativeDesignerSession)typeof(MainWindow).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var before = renderer.Metrics!;
             window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); await Settled();
             Assert.True(editor.HistoryCount == 2, $"History={editor.HistoryCount}; Focus={window.FocusManager?.GetFocusedElement()}; Changes={string.Join(';', trace.Select(change => change.Phase.ToString() + '/' + change.Label))}"); Assert.False(editor.IsTransactionActive);

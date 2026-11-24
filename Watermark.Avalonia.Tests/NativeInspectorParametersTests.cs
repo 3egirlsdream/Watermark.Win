@@ -31,13 +31,13 @@ public sealed class NativeInspectorParametersTests
         async Task Settled()
         {
             var limit = DateTime.UtcNow.AddSeconds(10);
-            while ((canvas.CurrentFrame is null || !((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted) && DateTime.UtcNow < limit) await Task.Delay(10);
-            Assert.NotNull(canvas.CurrentFrame); Assert.True(((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted); Pump();
+            while ((canvas.CurrentFrame is null || !((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted) && DateTime.UtcNow < limit) await Task.Delay(10);
+            Assert.NotNull(canvas.CurrentFrame); Assert.True(((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted); Pump();
         }
         try
         {
             await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); Pump(); var original = Global.CanvasSerialize(editor.Draft);
-            var renderer = (WMNativeDesignerSession)typeof(MainWindow).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!; var before = renderer.Metrics!;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer"); var before = renderer.Metrics!;
             var button = window.GetVisualDescendants().OfType<ToggleButton>().Single(control => AutomationProperties.GetName(control) == label); button.BringIntoView(); Pump();
             var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
             window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); await Settled();

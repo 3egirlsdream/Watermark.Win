@@ -116,13 +116,13 @@ public sealed class NativeInspectorHeaderTests
         async Task Settled()
         {
             var limit = DateTime.UtcNow.AddSeconds(10);
-            while ((canvas.CurrentFrame is null || !((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted) && DateTime.UtcNow < limit) await Task.Delay(10);
-            Assert.NotNull(canvas.CurrentFrame); Assert.True(((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).IsCompleted); Pump();
+            while ((canvas.CurrentFrame is null || !((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted) && DateTime.UtcNow < limit) await Task.Delay(10);
+            Assert.NotNull(canvas.CurrentFrame); Assert.True(((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted); Pump();
         }
         try
         {
             await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); Pump();
-            var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single(); var renderer = (WMNativeDesignerSession)typeof(MainWindow).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single(); var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var before = renderer.Metrics!; var original = Global.CanvasSerialize(editor.Draft); var history = editor.HistoryCount;
             canvas.Focus(); window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); Pump();
             var input = Name(inspector); Assert.True(input.IsKeyboardFocusWithin); input.Text = "  实际窗口改名  "; window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); await Settled();

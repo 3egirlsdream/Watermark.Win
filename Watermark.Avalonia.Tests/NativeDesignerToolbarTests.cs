@@ -27,8 +27,8 @@ public sealed class NativeDesignerToolbarTests
             var toolbar = window.GetVisualDescendants().OfType<DesignerToolbar>().Single();
             var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
             Assert.Equal(48, toolbar.Bounds.Height); Assert.Equal(300, inspector.Bounds.Width);
-            Assert.Equal(248, surface.TranslatePoint(default, window)!.Value.X);
-            var renderer = (WMNativeDesignerSession)typeof(MainWindow).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            Assert.Equal(249, surface.TranslatePoint(default, window)!.Value.X);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var metrics = renderer.Metrics; var history = surface.Editor!.HistoryCount;
             Assert.False(Command(window, "撤销").IsEnabled); Assert.False(Command(window, "重做").IsEnabled);
             Click(Command(window, "放大")); Assert.Equal(1.1, surface.Zoom, 6);

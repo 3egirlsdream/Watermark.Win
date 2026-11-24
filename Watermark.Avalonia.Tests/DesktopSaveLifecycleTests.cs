@@ -278,7 +278,7 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
             });
             Window.TemplateSaved += _ => Saved.TrySetResult();
         }
-        private object Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Window)!;
+        private object Field(string name) => NativeDesignerTestAccess.Field(Window, name);
         public async Task Settled()
         {
             while (true)
@@ -298,7 +298,7 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
             await WaitForSaveCount(Calls);
             if (!Window.IsVisible) return;
             // Approve only fixture teardown; the cases above exercise the real dialog choices.
-            typeof(MainWindow).GetField("ownerCloseApproved", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Window, true);
+            NativeDesignerTestAccess.SetField(Window, "ownerCloseApproved", true);
             foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(true);
             Window.Close();
             await Until(() => !Window.IsVisible);

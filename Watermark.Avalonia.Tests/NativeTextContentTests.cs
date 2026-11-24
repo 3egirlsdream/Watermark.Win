@@ -102,7 +102,7 @@ public sealed class NativeTextContentTests
         try
         {
             var surface = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>()); await Until(() => surface.CurrentFrame is not null);
-            var renderer = (WMNativeDesignerSession)typeof(MainWindow).GetField("renderer", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             await Settled(window); var editor = surface.Editor!; editor.Select("TEXT");
             await Until(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑文字内容"));
             var before = renderer.Metrics!; var history = editor.HistoryCount; Click(window, "编辑文字内容");
@@ -131,6 +131,6 @@ public sealed class NativeTextContentTests
     private static void Click(Control view, string name) => view.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void Choose(Control view, string name, string label)
     { var box = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), input => AutomationProperties.GetName(input) == name); box.SelectedItem = box.Items.Cast<object>().First(item => item.ToString() == label); }
-    private static async Task Settled(MainWindow window) => await Until(() => ((Task)typeof(MainWindow).GetField("renderTask", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!).IsCompleted);
+    private static async Task Settled(MainWindow window) => await Until(() => ((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted);
     private static async Task Until(Func<bool> condition) { var end = DateTime.UtcNow.AddSeconds(10); while (!condition() && DateTime.UtcNow < end) await Task.Delay(10); Assert.True(condition()); }
 }

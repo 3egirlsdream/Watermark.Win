@@ -194,7 +194,7 @@ public sealed class NativeAppliedTemplateTests : IDisposable
         var template = Template();
         var window = new PhotoWorkspaceWindow(() => template, Path.Combine(root, "workbench")); window.Show();
         var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(window)!;
-        static Button Command(Window owner, string label) => Assert.Single(owner.GetVisualDescendants().OfType<Button>(), item =>
+        static Button Command(Control owner, string label) => Assert.Single(owner.GetVisualDescendants().OfType<Button>(), item =>
             global::Avalonia.Automation.AutomationProperties.GetName(item) == label || item.Content is StackPanel stack && stack.Children.OfType<TextBlock>().Any(text => text.Text == label));
         static void Click(Button button) => button.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         try
@@ -205,7 +205,8 @@ public sealed class NativeAppliedTemplateTests : IDisposable
             await UntilAsync(() => host.Controller.State.HasTransientEdits && window.GetVisualDescendants().OfType<TemplateCanvas>().Any(canvas => canvas.IsVisible && canvas.CurrentFrame is not null));
             var history = host.Controller.State.History.Count;
             Click(Command(window, "完整编辑"));
-            var designer = Assert.Single(window.OwnedWindows.OfType<MainWindow>());
+            var designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+            window.UpdateLayout();
             NativeLayerTestActions.AddLine(designer);
             Click(Command(designer, "应用到工作台"));
             await UntilAsync(() => !designer.IsVisible);

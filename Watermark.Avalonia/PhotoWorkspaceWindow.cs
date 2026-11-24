@@ -44,7 +44,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
     private readonly Func<string,bool,IWMPhotoPicker> photoPickers;
     private bool pickingPhotoFiles;
-    private readonly HashSet<MainWindow> designers = [];
+    private DesktopTemplateDesignerDialog? designerDialog;
+    private bool openingDesigner;
     private readonly Grid workspacePage;
     private readonly Grid applicationContent;
     private readonly Grid overlayRoot;
@@ -360,8 +361,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
                 if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } accountDialog) { accountDialog.Activate(); return; }
                 foreach (var commonImage in commonImageWindows.ToArray()) await commonImage.DisposeAsync();
-                foreach (var designer in designers.ToArray())
-                    if (!await designer.RequestCloseAsync(waitForSave: true)) return;
+                if (designerDialog is { } activeDesigner
+                    && !await activeDesigner.Designer.RequestCloseAsync(waitForSave: true)) return;
                 await accountButton.DisposeAsync();
                 // Cancel navigation targets before draining settings commands which
                 // can be awaiting those targets. Keep the workspace alive meanwhile.
@@ -655,21 +656,42 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task EditTemplateAsync(string id)
     {
-        var path = templateLibrary.ConfigPath(id);
-        var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
-        OpenDesigner(new MainWindow(document, path, templateLibrary.TemplatesRoot, resources: application.Resources,
-            saveTemplate: (draft, root) => Path.GetRelativePath(templateLibrary.TemplatesRoot, Path.GetFullPath(root)) == "."
-                ? templateLibrary.SaveAsync(draft)
-                : new WMTemplateStore().SaveAsync(draft, root)));
+        if (openingDesigner || designerDialog is { IsOpen: true } || closing || closed) return;
+        openingDesigner = true;
+        try
+        {
+            var path = templateLibrary.ConfigPath(id);
+            var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
+            if (closing || closed) return;
+            OpenDesigner(new DesktopTemplateDesigner(document, path, templateLibrary.TemplatesRoot, resources: application.Resources,
+                saveTemplate: (draft, root) => Path.GetRelativePath(templateLibrary.TemplatesRoot, Path.GetFullPath(root)) == "."
+                    ? templateLibrary.SaveAsync(draft)
+                    : new WMTemplateStore().SaveAsync(draft, root)));
+        }
+        finally { openingDesigner = false; }
     }
 
-    private void OpenDesigner(MainWindow designer, bool modal = false)
+    private void OpenDesigner(DesktopTemplateDesigner designer)
     {
-        designers.Add(designer); designer.Closed += (_, _) => designers.Remove(designer);
+        if (closed || closing || designerDialog is { IsOpen: true })
+        { _ = RunAsync(async () => await designer.DisposeAsync()); return; }
+        previewPane.EndComparison(); moreMenu.Close(); historyMenu.Close(); accountButton.Close();
         // Library-owned saves already refreshed the entry. Rescan external save roots
         // without invalidating and publishing the same fingerprint a second time.
         designer.TemplateSaved += saved => { _ = RunAsync(() => templateLibrary.Library.RefreshChangedAsync()); };
-        if (modal) _ = designer.ShowDialog(this); else designer.Show(this);
+        var dialog = new DesktopTemplateDesignerDialog(this, applicationContent, designer);
+        designerDialog = dialog; overlayRoot.Children.Add(dialog);
+        _ = RunAsync(() => ObserveDesignerAsync(dialog));
+    }
+
+    private async Task ObserveDesignerAsync(DesktopTemplateDesignerDialog dialog)
+    {
+        try { await dialog.Result; }
+        finally
+        {
+            overlayRoot.Children.Remove(dialog); await dialog.DisposeAsync();
+            if (ReferenceEquals(designerDialog, dialog)) designerDialog = null;
+        }
     }
 
     private async Task ImportTemplateAsync()
@@ -985,7 +1007,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if (e.Handled || e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
-        if (closed || closing || editingApplied || appliedSession.IsCommitting || newTemplateDialog is{IsOpen:true} || posterAssignmentDialog is{IsOpen:true}) return;
+        if (closed || closing || editingApplied || appliedSession.IsCommitting || designerDialog is { IsOpen: true } || newTemplateDialog is{IsOpen:true} || posterAssignmentDialog is{IsOpen:true}) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && e.Key is Key.Z or Key.Y)
         { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }
@@ -996,17 +1018,22 @@ public sealed partial class PhotoWorkspaceWindow : Window
     }
     private async Task OpenAppliedDesignerAsync()
     {
-        if (!CanEditApplied) return;
-        var expectedEditor = appliedSession.Editor;
-        await appliedSession.WaitForPreviewAsync();
-        if (!CanEditApplied || appliedSession.Editor is not { } editor || !ReferenceEquals(expectedEditor,editor)) return;
-        var instance = new NativeTemplateInstancePresenter(host.Controller.BeginTemplateInstanceDesign(),previewPixels);
+        if (closed || closing || !CanEditApplied || openingDesigner || designerDialog is { IsOpen: true }) return;
+        openingDesigner = true;
         try
         {
-            OpenDesigner(new MainWindow(WMTemplateEditorState.Create(editor.Draft).Draft, applyInstance: async draft =>
-            { await instance.CommitAsync(draft); ThrowWorkspaceError(); ShowToast("当前图片模板已应用"); }, resources: application.Resources, instancePreview: instance), modal: true);
+            var expectedEditor = appliedSession.Editor;
+            await appliedSession.WaitForPreviewAsync();
+            if (closed || closing || !CanEditApplied || appliedSession.Editor is not { } editor || !ReferenceEquals(expectedEditor,editor)) return;
+            var instance = new NativeTemplateInstancePresenter(host.Controller.BeginTemplateInstanceDesign(),previewPixels);
+            try
+            {
+                OpenDesigner(new DesktopTemplateDesigner(WMTemplateEditorState.Create(editor.Draft).Draft, applyInstance: async draft =>
+                { await instance.CommitAsync(draft); ThrowWorkspaceError(); ShowToast("当前图片模板已应用"); }, resources: application.Resources, instancePreview: instance));
+            }
+            catch { await instance.DisposeAsync(); throw; }
         }
-        catch { await instance.DisposeAsync(); throw; }
+        finally { openingDesigner = false; }
     }
 
     private void RefreshAppliedTemplate(WMWorkspaceState state, bool replacedPreview)

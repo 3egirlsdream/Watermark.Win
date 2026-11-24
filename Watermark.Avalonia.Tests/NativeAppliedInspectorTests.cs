@@ -196,7 +196,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         await using var context=await OpenAsync(); var state=context.Host.Controller.State; var metrics=context.Host.Metrics.Snapshot();
         var pixels=Field<NativePreviewBitmapCache>(context.Window,"previewPixels"); var decoded=pixels.DecodeCount;
-        Click(context.Window,"完整编辑"); await Until(()=>context.Window.OwnedWindows.OfType<MainWindow>().Any()); var designer=Assert.Single(context.Window.OwnedWindows.OfType<MainWindow>());
+        Click(context.Window,"完整编辑"); await Until(()=>context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any()); var designer=Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
         try
         {
             await Until(()=>Field<Task>(designer,"renderTask").IsCompleted && Field<TemplateCanvas>(designer,"canvas").CurrentFrame is not null);
@@ -256,7 +256,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             await Until(() => !Field<bool>(Window, "editingApplied")); Window.Close(); await Until(() => !Window.IsVisible);
         }
     }
-    private static T Field<T>(object value, string name) => (T)value.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(value)!;
+    private static T Field<T>(object value, string name) => (T)NativeDesignerTestAccess.Field(value, name);
     private static byte[] Preview(WMNativeWorkspaceHost host)
     { using var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!); using var buffer = new MemoryStream(); stream!.CopyTo(buffer); return buffer.ToArray(); }
     private static T ByName<T>(Control owner, string name) where T : Control => Assert.Single(owner.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetName(control) == name);
