@@ -31,6 +31,7 @@
     </FluentTheme>
     <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSlider.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/PreferencesStyles.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSwitch.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorOptionGroup.axaml" />
     <Style Selector="Window">
@@ -56,7 +57,7 @@
     <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed, Button.color-action:pressed:not(.text-composer-token)">
       <Setter Property="Opacity" Value="0.8" />
     </Style>
-    <Style Selector="Button.crop-tile:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.crop-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.color-action:focus-visible:not(.text-composer-token) /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.crop-tile:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.crop-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.color-action:focus-visible:not(.text-composer-token):not(.settings-command) /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="BorderBrush" Value="#2878E5" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>

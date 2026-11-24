@@ -163,7 +163,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions);
         preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmOnUiAsync);
         preferencesPage.Notice += ShowToast; preferencesPage.OpenAccount += OpenAccountAsync; preferencesPage.OpenMembership += OpenMembershipAsync; preferencesPage.OpenResources += ShowResourcesAsync;
-        preferencesPage.OpenDiagnostics += ShowDiagnosticsAsync;
         resourcesPage = new ResourceLibraryControls(application.Resources, ConfirmOnUiAsync);
         resourcesPage.Notice += ShowToast; resourcesPage.AssetsChanged += async () => { await templateLibrary.Library.ForceReloadAsync(); RefreshLibrary(); };
         this.marketplace = marketplace ?? new WMTemplateMarketplaceService(new APIHelper(), templateLibrary.Store, templateLibrary.Library,

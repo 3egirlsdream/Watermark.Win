@@ -1,0 +1,92 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ControlTheme x:Key="SettingsRangeThumb" TargetType="Thumb">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="#1769D2" CornerRadius="8" />
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+    <ControlTheme x:Key="SettingsRangeButton" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate><Border Background="Transparent" /></ControlTemplate>
+      </Setter>
+    </ControlTheme>
+    <ControlTheme x:Key="SettingsRangeDoneButton" TargetType="RepeatButton" BasedOn="{StaticResource SettingsRangeButton}">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent">
+            <Border Height="8" VerticalAlignment="Center" Background="#1769D2" BorderBrush="#4776A7"
+                    BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Margin="0,0,-8,0"
+                    IsHitTestVisible="False" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+    <ControlTheme x:Key="SettingsRange" TargetType="Slider">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent">
+            <Border Height="8" VerticalAlignment="Center" Background="#EFEFEF" BorderBrush="#AEAEAE"
+                    BorderThickness="1" CornerRadius="4" IsHitTestVisible="False" />
+            <Track Name="PART_Track" Orientation="Horizontal"
+                   Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                   Value="{TemplateBinding Value, Mode=TwoWay}"
+                   IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+              <Track.DecreaseButton>
+                <RepeatButton Name="PART_DecreaseButton" Theme="{StaticResource SettingsRangeDoneButton}" />
+              </Track.DecreaseButton>
+              <Track.Thumb>
+                <Thumb Name="thumb" Theme="{StaticResource SettingsRangeThumb}" />
+              </Track.Thumb>
+              <Track.IncreaseButton>
+                <RepeatButton Name="PART_IncreaseButton" Theme="{StaticResource SettingsRangeButton}" />
+              </Track.IncreaseButton>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+    <ControlTheme x:Key="SettingsCheck" TargetType="CheckBox">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+            <Grid ColumnDefinitions="*,17" ColumnSpacing="12">
+              <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+              <Border Name="mark" Grid.Column="1" Width="17" Height="17" CornerRadius="2.5"
+                      Background="White" BorderBrush="#767676" BorderThickness="1"
+                      HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Path Name="tick" Width="12" Height="10" Stretch="Uniform" HorizontalAlignment="Center"
+                      VerticalAlignment="Center" Data="M 0,4 L 4,8 L 11,0" Stroke="White" StrokeThickness="2" IsVisible="False" />
+              </Border>
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:checked /template/ Border#mark">
+        <Setter Property="Background" Value="#1769D2" />
+        <Setter Property="BorderBrush" Value="#1769D2" />
+      </Style>
+      <Style Selector="^:checked /template/ Path#tick">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#mark">
+        <Setter Property="BoxShadow" Value="0 0 0 2 #FFFFFF, 0 0 0 3 #101010" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="CheckBox.settings-checkbox">
+    <Setter Property="Theme" Value="{StaticResource SettingsCheck}" />
+  </Style>
+  <Style Selector="Slider.settings-slider">
+    <Setter Property="Theme" Value="{StaticResource SettingsRange}" />
+  </Style>
+  <Style Selector="Button.settings-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#F7F9FB" />
+    <Setter Property="Foreground" Value="#1769D2" />
+  </Style>
+</Styles>

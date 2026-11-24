@@ -1,0 +1,24 @@
+@namespace InteractiveReference
+@page "/desktop-settings"
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using Watermark.Razor.Components.Desktop
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject ReferenceSettings Fixture
+@inject IJSRuntime Js
+
+<WMDesktopAuxiliaryShell Title="设置" Subtitle="桌面偏好与账号" ActiveSection="settings" Account="Fixture.Account">
+    <ChildContent><WMDesktopSettingsPage /></ChildContent>
+</WMDesktopAuxiliaryShell>
+
+@code {
+    [SupplyParameterFromQuery] public bool SignedIn { get; set; }
+    [SupplyParameterFromQuery] public bool UpdateAvailable { get; set; }
+
+    protected override void OnInitialized() => Fixture.Initialize(SignedIn, UpdateAvailable);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await Js.InvokeVoidAsync("measureDesktopSettings");
+    }
+}

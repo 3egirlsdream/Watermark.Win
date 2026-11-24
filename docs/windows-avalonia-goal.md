@@ -47,3 +47,5 @@ Windows 测试入口：
 市场卡片悬停和下载淡入淡出使用原版 140ms 曲线。推荐和下载按钮按原版的 8 DIP 模糊采样，采样边界镜像延拓。Windows 200% 缩放实窗验证鼠标进入、退出和键盘焦点，始终使用同一缩略图位图。原版五个时间点、两档缩放的像素回归及实窗采样计数见 `artifacts/test-results/windows-template-market-motion-validation.json`。[CSS 背景滤镜边界](https://drafts.fxtf.org/filter-effects-2/#BackdropFilterProperty)
 
 照片分配弹窗按原版 Windows WebView2 的四组视口实测校正列表留白、长列表 11 DIP 滚动条、Phosphor 手柄和页脚按钮。窄窗空间不足时可以滚动至「生成海报」。Windows 实窗用合成照片验证整行和手柄拖拽、替换、取消与确认。取消时源图读取、渲染和新增历史均为零。确认只渲染和编码一次海报，读取两张最终选定的照片各一次。生成图像左、中、右三区依次为蓝、绿和空槽背景白。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopPosterAssignmentBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-poster-assignment-window/session.json`。此次 Windows .NET 10 门禁 1828 项通过，零失败、零跳过，win-x64 自包含发布成功。
+
+设置页按原版 WebView2 五组视口对齐页头、卡片、复选框、滑条、16 DIP 图标和按钮。980 DIP 使用单栏，981 DIP 起使用双栏。Windows 实窗核对了短窗滚动、点击解释文字切换增强 EXIF、点击滑条并用方向键调节线程、保存落盘和重新进入读回。线程数保留直接键入。键盘聚焦使用 1 DIP 深色外描边，保存按钮的图标和文字位置保持一致。诊断与日志通过「更多 → 工作台 → 诊断与日志」打开。布局坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopSettingsBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-settings-workbench/save-reload-session.json`。
