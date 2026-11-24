@@ -56,6 +56,21 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
+    <Style Selector="Button.workspace-toolbar-button">
+      <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+    </Style>
+    <Style Selector="Button.workspace-toolbar-plain /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="0.62" />
+    </Style>
+    <Style Selector="Button.workspace-toolbar-plain:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.workspace-toolbar-plain:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.workspace-toolbar-plain:disabled">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
+    <Style Selector="Border.workspace-toolbar-export:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
     <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action">
       <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
     </Style>

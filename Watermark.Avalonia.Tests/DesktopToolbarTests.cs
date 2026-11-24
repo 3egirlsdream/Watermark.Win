@@ -36,7 +36,7 @@ public sealed class DesktopToolbarTests
             foreach (var name in new[] { "撤销", "重做", "历史", "导出", "更多" })
             {
                 var button = ByName(window, name);
-                Assert.Equal(30, button.Bounds.Height);
+                Assert.Equal(28, button.Bounds.Height);
                 Assert.Equal(7, button.CornerRadius.TopLeft);
                 Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment);
                 Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
@@ -58,6 +58,87 @@ public sealed class DesktopToolbarTests
     }
 
     private static Button ByName(Control parent, string name) => Assert.Single(parent.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == name);
+
+    [AvaloniaTheory]
+    [InlineData(900, false, 488.1640625)]
+    [InlineData(982, false, 570.1640625)]
+    [InlineData(1280, true, 892.1640625)]
+    public async Task Toolbar_MatchesWebView2ButtonAndIconPositions(int width, bool signedIn, double actionsLeft)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-toolbar-geometry", Guid.NewGuid().ToString("N"));
+        var accounts = DispatchProxy.Create<IWMAccountService, DesktopAccountMenuTests.AccountProxy>();
+        if (signedIn)
+            ((DesktopAccountMenuTests.AccountProxy)accounts).Value = new(true, "toolbar-fixture", "验收账号", "sample", null, false, 0, null);
+        var window = new PhotoWorkspaceWindow(accounts: accounts, workingRoot: root) { Width = width };
+        try
+        {
+            window.Show();
+            await UntilAsync(() => (bool)typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!);
+            window.UpdateLayout();
+            Near(new Rect(4, 8, 99.9453125, 28), Bounds(ByName(window, "导入图片"), window));
+            var runs = new[] { ("撤销", 50d), ("重做", 50d), ("历史", 75.9453125), ("导出", 75.9453125), ("更多", 75.9453125) };
+            var x = actionsLeft;
+            foreach (var (name, commandWidth) in runs)
+            {
+                var button = ByName(window, name);
+                Near(new Rect(x, 8, commandWidth, 28), Bounds(button, window));
+                var icon = Assert.Single(button.GetVisualDescendants().OfType<PhosphorIcon>());
+                Near(commandWidth == 50 ? new Rect(17, 6, 16, 16) : new Rect(12.4375, 5, 18, 18), Bounds(icon, button));
+                if (commandWidth != 50)
+                {
+                    var caption = Assert.Single(button.GetVisualDescendants().OfType<TextBlock>());
+                    Near(new Rect(39.5078125, 6, 24, 16), Bounds(caption, button));
+                }
+                x += commandWidth + 4;
+            }
+            var trigger = Assert.Single(window.GetVisualDescendants().OfType<DesktopAccountMenu>()).Trigger;
+            Near(signedIn ? new Rect(width - 34, 9, 26, 26) : new Rect(width - 58, 8, 50, 28), Bounds(trigger, window));
+            var headings = window.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            var title = Assert.Single(headings, label => label.Text == "模板预设");
+            var subtitle = Assert.Single(headings, label => label.Text == "统一海报模板");
+            Assert.InRange(Math.Abs(Bounds(title, window).Y - 8.3046875), 0, .03);
+            Assert.InRange(Math.Abs(Bounds(subtitle, window).Y - 23.6015625), 0, .03);
+            Assert.False(ByName(window, "取消任务").IsVisible);
+            Assert.Equal(global::Avalonia.Media.Color.Parse("#4318FF"), Assert.IsAssignableFrom<ISolidColorBrush>(ByName(window, "导出").Background).Color);
+        }
+        finally
+        {
+            window.Close(); await UntilAsync(() => !window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+
+        static Rect Bounds(Control control, Control relative) => new(control.TranslatePoint(default, relative)!.Value, control.Bounds.Size);
+        static void Near(Rect expected, Rect actual)
+        {
+            Assert.InRange(Math.Abs(expected.X - actual.X), 0, .03);
+            Assert.InRange(Math.Abs(expected.Y - actual.Y), 0, .03);
+            Assert.InRange(Math.Abs(expected.Width - actual.Width), 0, .03);
+            Assert.InRange(Math.Abs(expected.Height - actual.Height), 0, .03);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task WorkbenchMenu_RemovesSelectedMediaThroughTheUndoableWorkspaceCommand()
+    {
+        await using var fixture = await HistoryFixture.OpenAsync();
+        var controller = fixture.Host.Controller;
+        var prior = controller.State;
+        var media = Assert.Single(prior.Media);
+        Assert.True(media.IsSelected);
+        var more = ByName(fixture.Window, "更多");
+        Click(more);
+        var workbench = more.ContextMenu!.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "工作台");
+        var remove = workbench.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "移除选中图片");
+        Assert.True(remove.IsEnabled);
+        Click(remove);
+        more.ContextMenu.Close();
+        await UntilAsync(() => controller.State.Media.Count == 0 && !remove.IsEnabled);
+        Assert.Equal(prior.HistoryCursor + 1, controller.State.HistoryCursor);
+        Assert.Equal("移除素材", controller.State.History[^1].Label);
+        await controller.UndoAsync();
+        Assert.Equal(media.Id, Assert.Single(controller.State.Media).Id);
+        Assert.Equal(prior.HistoryCursor, controller.State.HistoryCursor);
+    }
 
     [AvaloniaTheory]
     [InlineData(625, 3, 220, 166)]

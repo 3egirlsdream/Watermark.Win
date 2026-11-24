@@ -134,14 +134,20 @@ public sealed partial class DesktopExportPanelTests
         foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(before.Calls.GetValueOrDefault(stage), fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
     }
 
-    [AvaloniaFact]
-    public async Task CancelButton_CancelsTheOwnedJobAndAllowsAnotherExport()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelButton_CancelsTheOwnedJobAndAllowsAnotherExport(bool fromToolbar)
     {
         await using var fixture = await ExportFixture.CreateAsync(); var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Sink.BeforeSave = async token => { entered.TrySetResult(); await Task.Delay(Timeout.Infinite, token); };
         Click(ByName(fixture.View, "导出 1 张照片")); await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await Until(() => fixture.View.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "取消导出"));
-        Click(ByName(fixture.View, "取消导出")); await Until(() => !fixture.Host.Controller.State.ExportTool.IsBusy);
+        var toolbarCancel = fixture.Window.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == "取消任务");
+        await Until(() => toolbarCancel.IsEffectivelyVisible && toolbarCancel.IsEnabled);
+        Click(fromToolbar ? toolbarCancel : ByName(fixture.View, "取消导出"));
+        await Until(() => !fixture.Host.Controller.State.ExportTool.IsBusy && !toolbarCancel.IsVisible);
         Assert.Empty(fixture.Sink.Saved); fixture.Sink.BeforeSave = null;
         await Until(() => fixture.View.GetVisualDescendants().OfType<Button>().Any(button => Matches(button, "导出 1 张照片")));
         Click(ByName(fixture.View, "导出 1 张照片")); await fixture.ExportedAsync(2); Assert.Single(fixture.Sink.Saved);

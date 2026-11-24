@@ -21,6 +21,7 @@ public sealed class DesktopAccountMenu : UserControl, IAsyncDisposable
 {
     private static readonly IBrush Primary = new SolidColorBrush(Color.Parse("#4318FF"));
     private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#DE000000"));
+    private static readonly IBrush ToolbarInk = new SolidColorBrush(Color.Parse("#334155"));
     private readonly NativeMarketImageCache avatars;
     private readonly CancellationTokenSource lifetime = new();
     private readonly HashSet<Task> loads = [];
@@ -50,9 +51,10 @@ public sealed class DesktopAccountMenu : UserControl, IAsyncDisposable
         avatars = new(avatarLoader, maximumBytes: 4 * 1024 * 1024, decodeWidth: 96, maximumCachedPreviews: 1);
         triggerAvatar = Avatar(26, triggerImage, triggerInitial);
         cardAvatar = Avatar(48, cardImage, cardInitial);
-        Trigger = new Button { Height = 30, MinHeight = 30, MinWidth = 30, Padding = new(8, 0), CornerRadius = new(7),
-            FontSize = 12, FontWeight = (FontWeight)680, Background = Brushes.Transparent, BorderThickness = new(0),
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "tool" } };
+        Trigger = new Button { Padding = default, CornerRadius = new(7),
+            FontSize = 12, FontWeight = FontWeight.Medium, Background = Brushes.Transparent, BorderThickness = new(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, Classes = { "tool" } };
         AutomationProperties.SetAutomationId(Trigger, "desktop-account-trigger");
         Card = new Border { MinWidth = 280, Background = Brushes.White, CornerRadius = new(4), Child = rows, Focusable = true,
             BoxShadow = new(new BoxShadow { OffsetY = 5, Blur = 10, Color = Color.Parse("#55000000") }) };
@@ -87,8 +89,11 @@ public sealed class DesktopAccountMenu : UserControl, IAsyncDisposable
         state = next;
         if (changed) version++;
         triggerInitial.Text = cardInitial.Text = StringInfo.GetNextTextElement(next.DisplayName ?? "");
-        Trigger.Content = next.IsAuthenticated ? triggerAvatar : Copy("登录", 12, Ink, (FontWeight)680);
-        Trigger.Padding = next.IsAuthenticated ? new(0) : new(8, 0);
+        Trigger.Width = Trigger.MinWidth = next.IsAuthenticated ? 26 : 50;
+        Trigger.Height = Trigger.MinHeight = next.IsAuthenticated ? 26 : 28;
+        Trigger.Content = next.IsAuthenticated ? triggerAvatar
+            : new TextBlock { Text = "登录", FontSize = 12, FontWeight = FontWeight.Medium, Foreground = ToolbarInk,
+                Width = 24, Height = 16, LineHeight = 16, TextAlignment = TextAlignment.Center };
         AutomationProperties.SetName(Trigger, next.IsAuthenticated ? "账户 " + next.DisplayName : "登录");
         // Reuse the image controls before disposing a replaced cache entry.
         if (cardAvatar.Parent is Border previousAvatar) previousAvatar.Child = null;

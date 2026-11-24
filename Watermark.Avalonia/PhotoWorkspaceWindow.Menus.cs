@@ -78,7 +78,11 @@ public sealed partial class PhotoWorkspaceWindow
         workspace.Items.Add(MoreCommand("模板收藏", "heart", ShowMarketFavoritesAsync));
         workspace.Items.Add(MoreCommand("空白模板编辑器", "pencil", () => { OpenDesigner(new DesktopTemplateDesigner(defaultTemplatesRoot: templateLibrary.TemplatesRoot, resources: application.Resources)); return Task.CompletedTask; }));
         workspace.Items.Add(MoreCommand("会员与权益", "crown", OpenMembershipAsync));
-        workspace.Items.Add(MoreCommand("诊断与日志", "pulse", ShowDiagnosticsAsync)); menu.Items.Add(workspace);
+        workspace.Items.Add(MoreCommand("诊断与日志", "pulse", ShowDiagnosticsAsync));
+        workspace.Items.Add(new Separator());
+        workspace.Items.Add(compare);
+        workspace.Items.Add(removeMedia);
+        menu.Items.Add(workspace);
         foreach (var item in menu.Items.OfType<MenuItem>()) item.TemplateApplied += ArrangeMoreMenuItem;
         menu.Opening += (_, _) => PrepareMoreMenu(); return menu;
     }
@@ -104,7 +108,8 @@ public sealed partial class PhotoWorkspaceWindow
         var surface = new Panel { Background = Brushes.Transparent, Children = { panel } };
         surface.PointerPressed += (_, args) =>
         {
-            if (panel.Bounds.Contains(args.GetPosition(surface))) return;
+            // Descendant popups can bubble input from outside this panel.
+            if (!ReferenceEquals(args.Source, surface)) return;
             args.Handled = true;
             menu.Close();
         };

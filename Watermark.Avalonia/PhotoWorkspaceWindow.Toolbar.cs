@@ -14,7 +14,8 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
-    private readonly TextBlock modeSubtitle = new() { Text = "统一海报模板", FontSize = 11, LineHeight = 12.1, Foreground = Brush("#7B8492") };
+    private readonly TextBlock modeSubtitle = new() { Text = "统一海报模板", FontSize = 11,
+        LineHeight = 12.09375, Height = 12.09375, Foreground = Brush("#7B8492") };
     private readonly Button history;
     private readonly ContextMenu historyMenu = CreateHistoryMenu();
     private WMWorkspaceState? historySnapshot;
@@ -44,21 +45,58 @@ public sealed partial class PhotoWorkspaceWindow
         return menu;
     }
 
-    private Button ToolbarCommand(string icon, string label, Func<Task> command, bool iconOnly = false)
+    private Button ToolbarCommand(string icon, string label, Func<Task> command, bool iconOnly = false, bool primary = false)
     {
         var button = Command(icon, label, command);
-        button.Height = button.MinHeight = 30; button.MinWidth = 0;
-        button.Padding = new(9, 0); button.CornerRadius = new(7);
-        button.FontSize = 12; button.FontWeight = (FontWeight)680; button.Foreground = Brush("#334155");
+        button.Classes.Add("workspace-toolbar-button");
+        button.Height = button.MinHeight = 28;
+        button.MinWidth = 50;
+        button.Padding = new(12.4375, 0);
+        button.CornerRadius = new(7);
+        button.FontSize = 12;
+        button.FontWeight = FontWeight.Medium;
+        button.Foreground = primary ? Brushes.White : Brush("#334155");
+        button.Background = primary ? Brush("#4318FF") : Brushes.Transparent;
         button.VerticalAlignment = VerticalAlignment.Center;
-        var symbol = new PhosphorIcon(icon) { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+        if (!primary) button.Classes.Add("workspace-toolbar-plain");
+        var iconSize = iconOnly ? 16 : 18;
+        var symbol = new PhosphorIcon(icon)
+        {
+            Width = iconSize, Height = iconSize, VerticalAlignment = VerticalAlignment.Center, DisabledForeground = button.Foreground
+        };
         if (iconOnly) { button.Content = symbol; ToolTip.SetTip(button, label); }
         else
         {
-            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-            content.Children.Add(symbol); content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }); button.Content = content;
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9.0703125, VerticalAlignment = VerticalAlignment.Center };
+            content.Children.Add(symbol);
+            var caption = new TextBlock { Text = label, LineHeight = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+            if (label is "导入图片" or "历史" or "导出" or "更多") caption.Width = 12 * label.Length;
+            content.Children.Add(caption);
+            button.Content = content;
         }
         return button;
+    }
+
+    private bool CanUseMediaCommands(WMWorkspaceState state) =>
+        initialized && !closed && !closing && !recovering && !editingApplied && state.Recovery is null
+        && state.CurrentMediaId is not null && state.TransientEditMode != WMWorkspaceMode.Crop
+        && !appliedSession.IsCommitting && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
+
+    private async Task TogglePinnedComparisonAsync()
+    {
+        var state = host.Controller.State;
+        if (!CanUseMediaCommands(state)) return;
+        var requested = !state.IsComparingOriginal;
+        previewPane.EndComparison();
+        await host.Controller.SetCompareOriginalAsync(requested);
+    }
+
+    private Task RemoveSelectedMediaAsync()
+    {
+        var state = host.Controller.State;
+        return CanUseMediaCommands(state)
+            ? host.Controller.RemoveMediaAsync(state.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())
+            : Task.CompletedTask;
     }
 
     private bool CanSelectHistory(WMWorkspaceState state) => initialized && !closed && !closing && !recovering && !editingApplied
