@@ -27,8 +27,9 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         IWMPhotoDecoder? photoDecoder = null, IWMTiff16Encoder? tiff16Encoder = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        root = Path.GetFullPath(root);
         var nativeCapabilities = new WMNativeImagingCapabilities();
-        Capabilities = new WMHostImagingCapabilityProvider(nativeCapabilities);
+        Capabilities = new WMHostImagingCapabilityProvider(nativeCapabilities, root);
         var execution = new WMExecutionProfileProvider(nativeCapabilities);
         var helper = new WatermarkHelper();
         var renderer = templateRenderer ?? new WMTemplateRenderer(helper);

@@ -103,7 +103,7 @@ public static class WMImagingCapabilityPolicy
 /// and Windows expose the capabilities already supplied by their native host,
 /// while still applying the same memory and disk safety checks.
 /// </summary>
-public sealed class WMHostImagingCapabilityProvider(IWMImagingCapabilities native)
+public sealed class WMHostImagingCapabilityProvider(IWMImagingCapabilities native, string? storageDirectory = null)
     : IWMImagingCapabilityProvider
 {
     public WMImagingCapabilities Current => native.Current;
@@ -141,11 +141,13 @@ public sealed class WMHostImagingCapabilityProvider(IWMImagingCapabilities nativ
         catch { return 0; }
     }
 
-    private static long GetAvailableDiskBytes()
+    private long GetAvailableDiskBytes()
     {
         try
         {
-            var root = Path.GetPathRoot(Path.GetFullPath(Global.AppPath.BasePath));
+            // Native sessions may live on a different volume from the app.
+            // Legacy hosts keep their existing application-data fallback.
+            var root = Path.GetPathRoot(Path.GetFullPath(storageDirectory ?? Global.AppPath.BasePath));
             return string.IsNullOrWhiteSpace(root) ? 0 : new DriveInfo(root).AvailableFreeSpace;
         }
         catch { return 0; }
