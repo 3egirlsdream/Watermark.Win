@@ -11,3 +11,5 @@
 宿主只监听本机 5128 端口。选图服务只返回合成文件名且拒绝打开照片，市场服务拒绝联网并只提供本地失败样本；不读取用户照片、不创建模板。`/measure/{name}` 仅保存参照报告到忽略的 `artifacts/test-results/`。
 
 `/desktop-dialog-compare` 为后续浏览器验收提供四种桌面尺寸/策略的原版弹层。`/overlay-defaults` 单独输出未改动 Masa `MOverlay` 和 `MDialog` 的服务端标记；前者提供黑色 scrim，透明度来自包内 `.m-overlay__scrim{opacity:var(--m-overlay-opacity,.32)}`。SSR 不运行 portal/焦点脚本，因此该端点不能替代浏览器计算样式或点击行为验收。`capture-desktop-new-template-dialog-baseline.py` 只读取已有 925×923、1280×300 实时浏览器矩形以及这份包默认值，不混入原生测量；原版短窗口外框是 270px，内部 445px 卡片溢出，原生保留外框并让正文滚动。
+
+`/poster-assignment-markup` 渲染真实 `WMPosterPhotoAssignmentDialog`，使用两份只含名称、拒绝读取的照片来源和三个槽位。原组件曾引用未打包的 `dots-six-vertical`，现复用同一 Phosphor Regular 六点图标旋转 90°；两套 TFM 的真实组件渲染检查覆盖此错误。该端点可核对卡片/页脚没有父 scoped-CSS 属性、内部原生标签有该属性，不能当作浏览器矩形或像素参照。素材分配的原生布局检查读取原 CSS 规则和 Masa 默认值，另保存六组原生光栅；它们没有被冒充为原版截图。

@@ -978,7 +978,8 @@ public sealed partial class WMWorkspaceController
                 HasTransientEdits = false,
                 TransientEditMode = null,
                 IsComparingOriginal = false,
-                Message = "裁切已应用"
+                Message = "裁切已应用",
+                Activity = updated.Mode == WMWorkspaceMode.TemplateDesign ? value.Activity : WMWorkspaceActivity.Previewing
             });
             await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
         }, cancellationToken);

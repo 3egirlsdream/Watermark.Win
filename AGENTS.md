@@ -4,6 +4,9 @@
 
 ## 当前工作范围
 
+- 当前重构目标优先完成 Windows 桌面 Avalonia + .NET 10；移动端专用开发与 Android/iOS 构建、运行验收暂停，Mac 不验证。
+- 当前任务只验证 .NET 10，不运行 .NET 8 或跨 TFM 对等门禁；保留旧项目和原测试断言。具体目标与 Windows 验收命令见 [当前目标](docs/windows-avalonia-goal.md)。
+
 - `Watermark.Andorid` 修改要考虑  macOS / Mac Catalyst / 安卓 / Windows / IOS 版本代码， 统一分为移动端和桌面端。
 - 修改共享层代码要考虑其他端的适配，要能在桌面和移动端都完美适配显示，如果不能在其专有的组件目录下创建。
 - 移动端和桌面端入口不同导向不同的UI，注意不要搞混。

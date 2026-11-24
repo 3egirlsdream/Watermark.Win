@@ -13,18 +13,6 @@ namespace Watermark.MobileUI;
 public sealed partial class MobileTemplatesPage
 {
     private Grid? detailPanel;
-    private Border? ownedFormFrame;
-    private Border PresentAssignmentForm(Control form)
-    {
-        ownedFormFrame=new(){Child=form,Background=Brushes.White,BorderBrush=MobileVisuals.Divider,BorderThickness=new(1),CornerRadius=new(16),HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Top};
-        ResizeOwnedForm();return ownedFormFrame;
-    }
-    private void ResizeOwnedForm()
-    {
-        if(ownedFormFrame is not{} frame)return;
-        frame.Margin=new(Math.Max(12,safeArea.Left),Math.Max(12,safeArea.Top),Math.Max(12,safeArea.Right),Math.Max(12,safeArea.Bottom));
-        frame.MaxHeight=Math.Max(0,shell.Bounds.Height-frame.Margin.Top-frame.Margin.Bottom);
-    }
     private long detailVersion;
     private readonly List<Button> detailCommands=[];
     public void OpenLocalDetails(WMTemplateList item)
@@ -169,10 +157,11 @@ public sealed partial class MobileTemplatesPage
     private async Task<bool> ConfirmPhotoOrderAsync(WMNativePhotoSelection selection,int slots)
     {
         var form=new MobilePosterPhotoAssignment(selection,slots,picker,haptic);form.Notice+=ShowFormNotice;
-        var dialog=shell.Dialogs.Show<bool>(new Grid{Children={PresentAssignmentForm(form)}},false,()=>disposed||!form.IsBusy,new(new(0),Brushes.White,Fullscreen:true));Action close=()=>dialog.Close();closeOwned=close;
+        using var surface=new MobilePosterPhotoAssignmentSurface(form,shell.Dialogs);
+        var dialog=shell.Dialogs.Show<bool>(surface,false,()=>disposed||!form.IsBusy,new(new(0),Brushes.White,Fullscreen:true),()=>{form.TryHandleBack();return true;});Action close=()=>dialog.Close();closeOwned=close;
         form.Finished+=result=>dialog.Close(result);
         try{return await dialog.Result;}
-        finally{if(ReferenceEquals(closeOwned,close)){closeOwned=null;ownedFormFrame=null;}form.Notice-=ShowFormNotice;form.Dispose();await form.PendingDisposal;}
+        finally{if(ReferenceEquals(closeOwned,close))closeOwned=null;form.Notice-=ShowFormNotice;form.Dispose();await form.PendingDisposal;}
     }
     private void ShowFormNotice(string message,bool error)=>ShowNotice(message,error);
 

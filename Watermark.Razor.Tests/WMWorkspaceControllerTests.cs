@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Watermark.Razor.Tests;
 
-public sealed class WMWorkspaceControllerTests : IDisposable
+public sealed partial class WMWorkspaceControllerTests : IDisposable
 {
     private readonly List<string> templateDirectories = [];
     private readonly string previewPath = Path.Combine(

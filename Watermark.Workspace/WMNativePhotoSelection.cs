@@ -16,15 +16,28 @@ public sealed class WMNativePhotoSelection : IAsyncDisposable
     }
     public async Task ReplaceAsync(int index, IWMPhotoImportSource source)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        // The caller transfers ownership even when this selection was closed meanwhile.
+        if(disposed||index<0||index>=sources.Count)
+        {
+            await source.DisposeAsync().ConfigureAwait(false);
+            ObjectDisposedException.ThrowIf(disposed,this);
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
         var previous = sources[index]; sources[index] = new Lease(source);
         await previous.DisposeAsync().ConfigureAwait(false);
     }
     public async ValueTask DisposeAsync()
     {
         if (disposed) return; disposed = true;
-        foreach (var source in sources) await source.DisposeAsync().ConfigureAwait(false);
-        sources.Clear();
+        var owned=sources.ToArray();sources.Clear();
+        await DisposeSourcesAsync(owned).ConfigureAwait(false);
+    }
+    public static async ValueTask DisposeSourcesAsync(IEnumerable<IWMPhotoImportSource> sources)
+    {
+        List<Exception>? errors=null;
+        foreach(var source in sources)try{await source.DisposeAsync().ConfigureAwait(false);}catch(Exception error){(errors??=[]).Add(error);}
+        if(errors is{Count:1})System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if(errors is{Count:>1})throw new AggregateException(errors);
     }
     // The controller owns imported sources too. A canceled command may never reach its importer;
     // this lease covers both paths without closing an OS picker handle twice.

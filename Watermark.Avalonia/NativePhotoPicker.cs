@@ -6,11 +6,11 @@ namespace Watermark.Avalonia;
 
 public static class NativePhotoPicker
 {
-    public static IWMPhotoPicker ForWindow(Window owner)=>new WindowPicker(owner);
-    private sealed class WindowPicker(Window owner):IWMPhotoPicker
+    public static IWMPhotoPicker ForWindow(Window owner,string title="选择默认主图",bool multiple=true)=>new WindowPicker(owner,title,multiple);
+    private sealed class WindowPicker(Window owner,string title,bool multiple):IWMPhotoPicker
     {
         public async Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken cancellationToken=default,WMPhotoPickerPresentation presentation=WMPhotoPickerPresentation.SystemPhotoPicker)
-        {cancellationToken.ThrowIfCancellationRequested();return await PickAsync(owner.StorageProvider,"选择默认主图");}
+        {cancellationToken.ThrowIfCancellationRequested();return await PickAsync(owner.StorageProvider,title,multiple);}
     }
     public static readonly FilePickerFileType Photos = new("照片与 RAW")
     {

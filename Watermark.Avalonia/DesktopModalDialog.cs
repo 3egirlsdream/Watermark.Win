@@ -1,0 +1,78 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Watermark.Avalonia.Controls;
+
+namespace Watermark.Avalonia;
+
+/// <summary>Shared in-client MDialog geometry, focus isolation and owned form lifetime.</summary>
+public class DesktopModalDialog<T>:Grid,IAsyncDisposable
+{
+    private readonly Window owner;
+    private readonly Control backgroundContent;
+    private readonly Control? previousFocus;
+    private readonly bool previousHitTest,persistent;
+    private readonly KeyboardNavigationMode previousTabNavigation;
+    private readonly TaskCompletionSource<T?> result=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Border frame;
+    private readonly double width;
+    private readonly Action disposeForm,requestClose;
+    private readonly Func<Task> pendingDisposal;
+    private readonly Func<bool>? handleBack;
+    private bool outsidePressed,subscribed;
+    public Task<T?> Result=>result.Task;
+    public bool IsOpen{get;private set;}=true;
+    protected DesktopModalDialog(Window owner,Control backgroundContent,Control content,double width,string prefix,string name,bool persistent,Action disposeForm,Func<Task> pendingDisposal,Action requestClose,Func<bool>? handleBack=null)
+    {
+        this.owner=owner;this.backgroundContent=backgroundContent;this.width=width;this.persistent=persistent;this.disposeForm=disposeForm;this.pendingDisposal=pendingDisposal;this.requestClose=requestClose;this.handleBack=handleBack;
+        previousHitTest=backgroundContent.IsHitTestVisible;previousTabNavigation=KeyboardNavigation.GetTabNavigation(backgroundContent);previousFocus=owner.FocusManager?.GetFocusedElement()as Control;
+        UseLayoutRounding=false;Background=new SolidColorBrush(Colors.Black,.32);
+        frame=new Border{Child=content,Focusable=true,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};Children.Add(frame);KeyboardNavigation.SetTabNavigation(frame,KeyboardNavigationMode.Cycle);
+        AutomationProperties.SetAutomationId(this,prefix+"-overlay");AutomationProperties.SetAutomationId(frame,prefix+"-frame");AutomationProperties.SetName(frame,name);
+        AddHandler(PointerPressedEvent,OnPointerPressed,RoutingStrategies.Tunnel);AddHandler(PointerReleasedEvent,OnPointerReleased,RoutingStrategies.Tunnel);
+        KeyDown+=(_,e)=>{if(e.Key==Key.Escape&&!e.Handled){Escape();e.Handled=true;}};
+    }
+    public void RequestClose(){if(IsOpen)requestClose();}
+    private void Escape(){if(handleBack?.Invoke()!=true&&!persistent)RequestClose();}
+    private bool InFrame(object? source)=>source is Visual visual&&(ReferenceEquals(visual,frame)||visual.GetVisualAncestors().Contains(frame));
+    private void OnPointerPressed(object? sender,PointerPressedEventArgs e)
+    {
+        if(!IsOpen)return;outsidePressed=!frame.Bounds.Contains(e.GetPosition(this))&&e.GetCurrentPoint(this).Properties.IsLeftButtonPressed;if(outsidePressed)e.Handled=true;
+    }
+    private void OnPointerReleased(object? sender,PointerReleasedEventArgs e)
+    {
+        var dismiss=outsidePressed&&!frame.Bounds.Contains(e.GetPosition(this))&&e.InitialPressMouseButton==MouseButton.Left;outsidePressed=false;
+        if(IsOpen&&dismiss){e.Handled=true;if(!persistent)RequestClose();}
+    }
+    private void OwnerGotFocus(object? sender,GotFocusEventArgs e)
+    {
+        if(!IsOpen||InFrame(e.Source))return;Dispatcher.UIThread.Post(()=>{if(IsOpen&&this.GetVisualRoot()is not null)frame.Focus();},DispatcherPriority.Input);
+    }
+    private void OwnerClosed(object? sender,EventArgs e)=>Complete(default);
+    private void OwnerKeyDown(object? sender,KeyEventArgs e){if(!IsOpen||InFrame(e.Source))return;e.Handled=true;if(e.Key==Key.Escape)Escape();else frame.Focus();}
+    private void OwnerTextInput(object? sender,TextInputEventArgs e){if(IsOpen&&!InFrame(e.Source))e.Handled=true;}
+    protected void Complete(T? value)
+    {
+        if(!IsOpen)return;IsOpen=false;outsidePressed=false;IsVisible=false;disposeForm();Unsubscribe();backgroundContent.IsHitTestVisible=previousHitTest;KeyboardNavigation.SetTabNavigation(backgroundContent,previousTabNavigation);
+        if(previousFocus is{IsEffectivelyEnabled:true,IsEffectivelyVisible:true}&&previousFocus.GetVisualRoot()is not null)previousFocus.Focus();result.TrySetResult(value);
+    }
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);if(!IsOpen)return;backgroundContent.IsHitTestVisible=false;KeyboardNavigation.SetTabNavigation(backgroundContent,KeyboardNavigationMode.None);
+        foreach(var choice in backgroundContent.GetVisualDescendants().OfType<NativeSelect>())choice.IsDropDownOpen=false;
+        foreach(var control in backgroundContent.GetVisualDescendants().OfType<Control>())control.ContextMenu?.Close();
+        if(!subscribed){owner.AddHandler(GotFocusEvent,OwnerGotFocus,RoutingStrategies.Bubble,true);owner.AddHandler(KeyDownEvent,OwnerKeyDown,RoutingStrategies.Tunnel);owner.AddHandler(TextInputEvent,OwnerTextInput,RoutingStrategies.Tunnel);owner.Closed+=OwnerClosed;subscribed=true;}
+        ResizeFrame();Dispatcher.UIThread.Post(()=>{if(IsOpen&&this.GetVisualRoot()is not null)frame.Focus();},DispatcherPriority.Loaded);
+    }
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e){Complete(default);base.OnDetachedFromVisualTree(e);}
+    protected override void OnSizeChanged(SizeChangedEventArgs e){base.OnSizeChanged(e);ResizeFrame();}
+    private void ResizeFrame(){if(frame is null)return;frame.Width=Math.Min(width,Math.Max(0,Bounds.Width-48));frame.MaxHeight=Math.Max(0,Bounds.Height*.9);}
+    private void Unsubscribe(){if(!subscribed)return;owner.RemoveHandler(GotFocusEvent,OwnerGotFocus);owner.RemoveHandler(KeyDownEvent,OwnerKeyDown);owner.RemoveHandler(TextInputEvent,OwnerTextInput);owner.Closed-=OwnerClosed;subscribed=false;}
+    public async ValueTask DisposeAsync(){Complete(default);await pendingDisposal();}
+}

@@ -16,7 +16,7 @@ using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class DesktopTemplateDeletionTests
+public sealed partial class DesktopTemplateDeletionTests
 {
     [AvaloniaFact]
     public async Task DeleteAndToastUndo_RestoreExactConfigurationAndReuseCachedPreviewOnce()

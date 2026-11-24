@@ -47,6 +47,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly Grid applicationContent;
     private readonly Grid overlayRoot;
     private DesktopNewTemplateDialog? newTemplateDialog;
+    private DesktopPosterPhotoAssignmentDialog? posterAssignmentDialog;
     private readonly Grid libraryPage;
     private readonly Grid previewColumn;
     private readonly DesktopMediaStrip mediaPane = new();
@@ -352,6 +353,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             try
             {
                 if(newTemplateDialog is{} creating)await creating.DisposeAsync();
+                if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
                 if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } accountDialog) { accountDialog.Activate(); return; }
                 foreach (var commonImage in commonImageWindows.ToArray()) await commonImage.DisposeAsync();
                 foreach (var designer in designers.ToArray())
@@ -363,6 +365,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 await Task.WhenAll(preferencesPage.PendingDisposal, resourcesPage.PendingDisposal);
                 // Remove image consumers before releasing their owned bitmaps. Closing is
                 // asynchronous, so the compositor can still render this window until Close.
+                if(Content is Control closingContent)
+                    foreach(var image in closingContent.GetVisualDescendants().OfType<Image>())image.Source=null;
                 Content = null;
                 previewPane.Dispose(); gpuPreview.Dispose();
                 await diagnosticsPage.DisposeAsync();
@@ -609,7 +613,16 @@ public sealed partial class PhotoWorkspaceWindow : Window
         var items = templateLibrary.Library.Templates;
         if (selectedTemplate is not null) selectedTemplate = items.FirstOrDefault(item => item.ID == selectedTemplate.ID);
         var active = items.Select(item => item.Src).Where(url => !string.IsNullOrEmpty(url)).ToHashSet(StringComparer.Ordinal);
-        foreach (var url in templateBitmaps.Keys.Where(url => !active.Contains(url)).ToArray()) { templateBitmaps[url].Dispose(); templateBitmaps.Remove(url); }
+        var retired=templateBitmaps.Where(pair=>!active.Contains(pair.Key)).ToArray();
+        if(retired.Length>0)
+        {
+            var bitmaps=retired.Select(pair=>pair.Value).ToHashSet();
+            // Hidden library cards remain attached and may have a pending compositor update.
+            // Detach every borrower before releasing the cached bitmap, not just visible cards.
+            foreach(var image in applicationContent.GetVisualDescendants().OfType<Image>())
+                if(image.Source is Bitmap bitmap&&bitmaps.Contains(bitmap))image.Source=null;
+            foreach(var pair in retired){templateBitmaps.Remove(pair.Key);pair.Value.Dispose();}
+        }
         templateSidebar.Present(items, selectedTemplate?.ID ?? host.Controller.State.TemplateId, Image, undoDeleteToken is not null);
         // The original full library exposes recovery in the bottom toast. The
         // workbench sidebar retains its existing fallback for a dismissed notice.
@@ -969,7 +982,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if (e.Handled || e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
-        if (closed || closing || editingApplied || appliedSession.IsCommitting || newTemplateDialog is{IsOpen:true}) return;
+        if (closed || closing || editingApplied || appliedSession.IsCommitting || newTemplateDialog is{IsOpen:true} || posterAssignmentDialog is{IsOpen:true}) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && e.Key is Key.Z or Key.Y)
         { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }
@@ -1102,12 +1115,20 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (slots > 1 && selection.Sources.Count > slots)
             { ShowToast($"该海报最多选择 {slots} 张照片。", true); return; }
             if (slots > 1 && selection.Sources.Count > 0
-                && !await new PosterPhotoAssignmentWindow(selection, slots).ShowDialog<bool>(this)) return;
+                && !await ConfirmPosterPhotoOrderAsync(selection,slots)) return;
             await host.Controller.ApplyPosterAsync(edit, selection.Sources, imagesFirst: false);
             showingExport = true;
         }
         ThrowWorkspaceError(); Refresh();
         if (!host.Controller.State.HasTransientEdits) ShowToast("海报已生成");
+    }
+    private async Task<bool> ConfirmPosterPhotoOrderAsync(WMNativePhotoSelection selection,int slots)
+    {
+        if(closed||closing||posterAssignmentDialog is not null)return false;
+        previewPane.EndComparison();moreMenu.Close();historyMenu.Close();accountButton.Close();
+        var dialog=new DesktopPosterPhotoAssignmentDialog(this,applicationContent,selection,slots);posterAssignmentDialog=dialog;dialog.Form.Notice+=ShowToast;overlayRoot.Children.Add(dialog);
+        try{return await dialog.Result&&!closed&&!closing;}
+        finally{overlayRoot.Children.Remove(dialog);dialog.Form.Notice-=ShowToast;await dialog.DisposeAsync();if(ReferenceEquals(posterAssignmentDialog,dialog))posterAssignmentDialog=null;}
     }
 
     private async Task ExportAsync(bool retry = false)

@@ -26,7 +26,7 @@
                      @ondragend="EndDrag"
                      @ondragover:preventDefault="true"
                      @ondrop="() => DropAsync(itemIndex)">
-                <span class="poster-assignment-grip" aria-hidden="true"><WmIcon Icon="dots-six-vertical" /></span>
+                <span class="poster-assignment-grip" aria-hidden="true"><WmIcon Icon="dots-six" Style="transform:rotate(90deg)" /></span>
                 <span class="poster-assignment-index">@(index + 1)</span>
                 <span class="poster-assignment-copy">
                     <strong>照片槽 @(index + 1)</strong>
@@ -46,7 +46,7 @@
         @for (var index = assignments.Count; index < SlotCount; index++)
         {
             <article class="poster-assignment-item is-empty">
-                <span class="poster-assignment-grip" aria-hidden="true"><WmIcon Icon="dots-six-vertical" /></span>
+                <span class="poster-assignment-grip" aria-hidden="true"><WmIcon Icon="dots-six" Style="transform:rotate(90deg)" /></span>
                 <span class="poster-assignment-index">@(index + 1)</span>
                 <span class="poster-assignment-copy">
                     <strong>照片槽 @(index + 1)</strong>
