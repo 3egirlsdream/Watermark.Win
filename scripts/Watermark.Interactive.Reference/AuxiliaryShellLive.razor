@@ -1,0 +1,45 @@
+@namespace InteractiveReference
+@page "/auxiliary-shell"
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using Watermark.Razor.Components.Desktop
+@using Watermark.Razor.Workspace
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject ReferenceTemplateLibrary Fixture
+@inject IJSRuntime Js
+
+@if (ready && !returned)
+{
+    <WMDesktopAuxiliaryShell Title="@Title" Subtitle="@Subtitle" ActiveSection="@section" CanOpenDashboard="@Admin"
+                             Account="account" Back="Return" NavigateSection="Navigate">
+        <ChildContent>
+            @if (section == "templates")
+            {
+                <WMDesktopTemplateLibraryPage />
+            }
+        </ChildContent>
+    </WMDesktopAuxiliaryShell>
+}
+else if (returned)
+{
+    <p>返回工作台</p>
+}
+
+@code {
+    [SupplyParameterFromQuery] public bool Admin { get; set; }
+    private readonly WMAccountState account = new(false, null, "轻影用户", null, null, false, 0, null);
+    private string section = "templates";
+    private bool ready, returned, measuring;
+    private string Title => section switch { "market" => "模板市场", "resources" => "图标与字体", "settings" => "设置", "admin" => "运营看板", _ => "我的模板" };
+    private string Subtitle => section switch { "market" => "发现和下载模板", "resources" => "管理桌面设计资源", "settings" => "桌面偏好与账号", "admin" => "数据概览与运营分析", _ => "管理和编辑本地模板" };
+
+    protected override async Task OnInitializedAsync() { await Fixture.SeedAsync(); ready = true; }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!ready || measuring) return;
+        measuring = true;
+        await Js.InvokeVoidAsync("measureAuxiliaryShell");
+    }
+    private void Navigate(string value) => section = value;
+    private void Return() => returned = true;
+}

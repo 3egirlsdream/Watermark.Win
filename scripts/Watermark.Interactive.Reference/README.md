@@ -17,3 +17,5 @@
 `/template-library` 加载原版 `WMDesktopTemplateLibraryPage`，在独立临时目录通过共享模板存储和索引创建两份合成模板。可在可见 WebView2 点按缩略图，或从「新建模板」按 Tab 前往「上传」和「编辑」。新建和编辑回调在页面底部显示请求，合成缩略图来自现有索引工作线程。
 
 `/template-library?measure=wide` 记录页头、搜索框以及第一张模板内按钮和图标的浏览器坐标。在原版窗口点击搜索框并按 Tab，报告同时记录焦点描边的计算样式。`/template-library-compact` 使用 900px 的实际浏览器视口验证窄窗排列。坐标相对模板管理区，参照组件未包含桌面功能中心外壳。
+
+`/auxiliary-shell?measure=wide` 使用原版功能中心外壳和「我的模板」组件。可点左栏切换标题和选中项、点返回核对退出回调。`/auxiliary-shell-compact` 在 900px 视口展示有管理员权限时的运营入口。其余页面仅切换外壳状态，各页内容由独立参照验收。

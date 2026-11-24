@@ -165,7 +165,9 @@ public sealed class NativeAdminDashboardTests
         try
         {
             Pump(window);
-            var navigation = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "管理面板");
+            var library = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "我的模板" && button.IsEffectivelyVisible);
+            library.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(window);
+            var navigation = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "运营看板" && button.IsEffectivelyVisible);
             navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(window); Assert.Single(service.Calls);
             var page = Assert.Single(window.GetVisualDescendants().OfType<AdminDashboardControls>()); Assert.True(page.IsVisible);
             var back = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "返回工作台" && button.IsEffectivelyVisible);

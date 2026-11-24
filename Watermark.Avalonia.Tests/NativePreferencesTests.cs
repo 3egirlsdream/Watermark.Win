@@ -231,9 +231,13 @@ public sealed partial class NativePreferencesTests
         try
         {
             Click(window, "我的模板"); Click(window, "设置"); await WaitAsync(() => window.GetVisualDescendants().OfType<PreferencesControls>().Single().IsEffectivelyVisible);
-            window.UpdateLayout(); await WaitAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "图标与字体"));
-            Click(window, "图标与字体"); await WaitAsync(() => window.GetVisualDescendants().OfType<ResourceLibraryControls>().Single().IsEffectivelyVisible);
+            var preferences = window.GetVisualDescendants().OfType<PreferencesControls>().Single();
+            window.UpdateLayout(); await WaitAsync(() => preferences.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "图标与字体"));
+            Click(preferences, "图标与字体"); await WaitAsync(() => window.GetVisualDescendants().OfType<ResourceLibraryControls>().Single().IsEffectivelyVisible);
             Click(window, "设置"); Assert.False(window.GetVisualDescendants().OfType<ResourceLibraryControls>().Single().IsEffectivelyVisible);
+            var shell = window.GetVisualDescendants().OfType<DesktopAuxiliaryShell>().Single();
+            Click(shell.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("auxiliary-route") && AutomationProperties.GetName(button) == "图标与字体"));
+            await WaitAsync(() => window.GetVisualDescendants().OfType<ResourceLibraryControls>().Single().IsEffectivelyVisible);
             Click(window, "我的模板"); Assert.False(window.GetVisualDescendants().OfType<PreferencesControls>().Single().IsEffectivelyVisible);
         }
         finally { window.Close(); await WaitAsync(() => !window.IsVisible); if (Directory.Exists(root)) Directory.Delete(root, true); }

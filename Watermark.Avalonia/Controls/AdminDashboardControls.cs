@@ -47,7 +47,7 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
     public event Func<Task>? ReturnRequested;
     public event Action<string, bool>? Notice;
 
-    public AdminDashboardControls(IWMAdminDashboardService service, Func<DateTime>? today = null, bool mobilePresentation = false)
+    public AdminDashboardControls(IWMAdminDashboardService service, Func<DateTime>? today = null, bool mobilePresentation = false, bool showClose = true)
     {
         this.mobilePresentation = mobilePresentation;
         Session = new(service, today); Session.Changed += QueueRender;
@@ -64,7 +64,8 @@ public sealed class AdminDashboardControls : Grid, IAsyncDisposable
         heading.Children.Add(titleRow); heading.Children.Add(Text("从流量抵达内容，再到会员转化的一体化观测面板。", 12, "#777973")); header.Children.Add(heading);
         actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Top }; updated.VerticalAlignment = VerticalAlignment.Center; updated.Margin = new Thickness(0, 0, 7, 0); actions.Children.Add(updated);
         refresh = Icon("刷新数据", "arrows-clockwise", () => Session.LoadAsync(true)); actions.Children.Add(refresh);
-        actions.Children.Add(Icon("关闭看板", "x", () => ReturnRequested?.Invoke() ?? Task.CompletedTask)); Grid.SetColumn(actions, 1); header.Children.Add(actions);
+        if (showClose) actions.Children.Add(Icon("关闭看板", "x", () => ReturnRequested?.Invoke() ?? Task.CompletedTask));
+        Grid.SetColumn(actions, 1); header.Children.Add(actions);
         shell.Children.Add(new Border { Child = header, Background = Brush("#D1F4F2EC"), BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(0, 0, 0, 1) });
         var body = mobilePresentation ? new Grid { RowDefinitions = new("Auto,Auto,Auto,Auto") } : shell;
         var rowOffset = mobilePresentation ? 0 : 1;

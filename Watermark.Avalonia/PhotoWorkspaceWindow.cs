@@ -34,7 +34,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly DiagnosticsControls diagnosticsPage;
     private readonly AdminDashboardControls adminPage;
     private readonly MenuItem adminMenu;
-    private readonly Button adminNavigation;
     private readonly DesktopAccountMenu accountButton;
     private readonly HashSet<Window> accountDialogs = [];
     private bool marketInitialized;
@@ -47,11 +46,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private DesktopTemplateDesignerDialog? designerDialog;
     private bool openingDesigner;
     private readonly Grid workspacePage;
+    private readonly Border workspaceToolbar;
     private readonly Grid applicationContent;
     private readonly Grid overlayRoot;
     private DesktopNewTemplateDialog? newTemplateDialog;
     private DesktopPosterPhotoAssignmentDialog? posterAssignmentDialog;
-    private readonly Grid libraryPage;
+    private readonly DesktopAuxiliaryShell libraryPage;
     private readonly Grid previewColumn;
     private readonly DesktopMediaStrip mediaPane = new();
     private double mediaStripHeight = 126;
@@ -66,7 +66,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private string? undoDeleteToken;
     private bool deletingTemplate;
     private readonly HashSet<string> restoringTemplates = new(StringComparer.Ordinal);
-    private bool showingLibrary;
     private int libraryRefreshQueued;
     private readonly Image preview = new() { Stretch = Stretch.Uniform };
     private readonly TextBlock caption;
@@ -157,10 +156,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
         appliedSession.Failed += error => Dispatcher.UIThread.Post(() => ShowToast(error, true));
         templateLibrary = new WMNativeTemplateLibraryHost(libraryRoot ?? (workingRoot is null ? NativeApplicationPaths.DataRoot : Path.Combine(workingRoot, "native-resources")));
         this.accounts = accounts ?? new WMAccountService(new APIHelper(), NativeDesktopIdentity.Key);
-        adminPage = new AdminDashboardControls(adminDashboard ?? new WMAdminDashboardService(new APIHelper(), this.accounts));
+        adminPage = new AdminDashboardControls(adminDashboard ?? new WMAdminDashboardService(new APIHelper(), this.accounts), showClose: false);
         adminPage.Notice += ShowToast; adminPage.ReturnRequested += () => { ShowLibrary(false); return Task.CompletedTask; };
         adminMenu = MoreCommand("运营看板", "squares-four", ShowAdminAsync);
-        adminNavigation = Command("chart-line", "管理面板", ShowAdminAsync);
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions);
         preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmOnUiAsync);
         preferencesPage.Notice += ShowToast; preferencesPage.OpenAccount += OpenAccountAsync; preferencesPage.OpenMembership += OpenMembershipAsync; preferencesPage.OpenResources += ShowResourcesAsync;
@@ -208,10 +206,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
         moreMenu = CreateMoreMenu(); more.ContextMenu = moreMenu;
         more.Click += (_, _) => { PrepareMoreMenu(); moreMenu.Open(more); }; actions.Children.Add(more);
         accountButton = new DesktopAccountMenu(commonImageLoader) { Execute = (action, snapshot) => RunAsync(() => ExecuteAccountActionAsync(action, snapshot)) }; actions.Children.Add(accountButton);
-        this.accounts.Changed += OnAccountChanged; RefreshAccount();
+        this.accounts.Changed += OnAccountChanged;
         toolbar.Children.Add(At(actions, 2));
-        var toolbarFrame = new Border { Child = toolbar, BoxShadow = new(new BoxShadow { IsInset = true, OffsetY = -1, Color = Color.Parse("#1A1F2937") }) };
-        AutomationProperties.SetAutomationId(toolbarFrame, "desktop-workspace-toolbar"); root.Children.Add(toolbarFrame);
+        workspaceToolbar = new Border { Child = toolbar, BoxShadow = new(new BoxShadow { IsInset = true, OffsetY = -1, Color = Color.Parse("#1A1F2937") }) };
+        AutomationProperties.SetAutomationId(workspaceToolbar, "desktop-workspace-toolbar"); root.Children.Add(workspaceToolbar);
         blockedWhileCropping.AddRange(actions.Children.Where(control => control != cancel)); blockedWhileCropping.Add(leading);
         workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,300,*,340") };
         AutomationProperties.SetAutomationId(workspacePage, "desktop-workspace");
@@ -243,20 +241,16 @@ public sealed partial class PhotoWorkspaceWindow : Window
         Grid.SetRow(mediaGrip, 1); previewColumn.Children.Add(mediaGrip);
         workspacePage.Children.Add(At(previewColumn, 2));
         var work = workspaceInspector = new Grid(); workspacePage.Children.Add(At(work, 3));
-        var pages = new Grid(); pages.Children.Add(workspacePage);
-        libraryPage = new Grid { RowDefinitions = new RowDefinitions("40,*"), IsVisible = false };
-        var libraryNavigation = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.White, Spacing = 8 };
-        libraryNavigation.Children.Add(Command("arrow-left", "返回工作台", () => { ShowLibrary(false); return Task.CompletedTask; }));
-        libraryNavigation.Children.Add(Command("squares-four", "我的模板", () => { ShowLibrary(true); return Task.CompletedTask; }));
-        libraryNavigation.Children.Add(Command("storefront", "模板市场", ShowMarketAsync)); libraryPage.Children.Add(libraryNavigation);
-        libraryNavigation.Children.Add(Command("gear", "设置", ShowPreferencesAsync));
-        libraryNavigation.Children.Add(adminNavigation);
-        Grid.SetRow(templatePage, 1); libraryPage.Children.Add(templatePage); Grid.SetRow(marketPage, 1); marketPage.IsVisible = false; libraryPage.Children.Add(marketPage);
-        Grid.SetRow(preferencesPage, 1); preferencesPage.IsVisible = false; libraryPage.Children.Add(preferencesPage);
-        Grid.SetRow(resourcesPage, 1); resourcesPage.IsVisible = false; resourcesPage.Deactivate(); libraryPage.Children.Add(resourcesPage);
-        Grid.SetRow(diagnosticsPage, 1); diagnosticsPage.IsVisible = false; libraryPage.Children.Add(diagnosticsPage);
-        Grid.SetRow(adminPage, 1); adminPage.IsVisible = false; libraryPage.Children.Add(adminPage);
-        pages.Children.Add(libraryPage); Grid.SetRow(pages, 1); root.Children.Add(pages);
+        Grid.SetRow(workspacePage, 1); root.Children.Add(workspacePage);
+        libraryPage = new DesktopAuxiliaryShell(() => ShowLibrary(false), section => _ = RunAsync(() => NavigateAuxiliaryAsync(section))) { IsVisible = false };
+        foreach (var page in new Control[] { templatePage, marketPage, preferencesPage, resourcesPage, diagnosticsPage, adminPage })
+        {
+            page.IsVisible = false;
+            libraryPage.Pages.Children.Add(page);
+        }
+        libraryPage.SizeChanged += (_, e) => templatePage.SetDesktopViewportWidth(e.NewSize.Width);
+        Grid.SetRowSpan(libraryPage, 2); root.Children.Add(libraryPage);
+        RefreshAccount();
         ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
         var settings = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
         settings.Children.Add(new TextBlock { Text = "TEMPLATE", FontSize = 9, LineHeight = 14, Foreground = Brushes.SlateGray });
@@ -460,62 +454,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
         });
     }
 
-    private void ShowLibrary(bool visible)
-    {
-        preferencesPage.Deactivate();
-        HideAdmin();
-        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false; resourcesPage.Deactivate();
-        showingLibrary = visible; workspacePage.IsVisible = !visible; libraryPage.IsVisible = visible;
-        if (visible) { templatePage.IsVisible = true; marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; }
-        RefreshLibrary();
-    }
-
-    private async Task ShowMarketAsync()
-    {
-        preferencesPage.Deactivate();
-        HideAdmin();
-        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
-        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true; templatePage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate(); marketPage.IsVisible = true;
-        marketPage.RefreshDownloads();
-        if (!marketInitialized) { marketInitialized = true; await marketPage.ActivateAsync(WMTemplateMarketCategory.Recommended, ""); }
-    }
-
-    private async Task ShowPreferencesAsync()
-    {
-        HideAdmin();
-        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
-        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
-        templatePage.IsVisible = marketPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate(); preferencesPage.IsVisible = true;
-        await preferencesPage.LoadAsync();
-    }
-    private async Task ShowResourcesAsync()
-    {
-        preferencesPage.Deactivate();
-        HideAdmin();
-        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
-        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
-        templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = false; resourcesPage.IsVisible = true;
-        await resourcesPage.ActivateAsync();
-    }
-    private async Task ShowDiagnosticsAsync()
-    {
-        preferencesPage.Deactivate();
-        HideAdmin();
-        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
-        templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate();
-        diagnosticsPage.IsVisible = true; await diagnosticsPage.ActivateAsync();
-    }
-    private void HideAdmin() { adminPage.Deactivate(); adminPage.IsVisible = false; }
-    private async Task ShowAdminAsync()
-    {
-        adminPage.RefreshAuthorization();
-        if (!adminPage.Session.IsAuthorized) { ShowToast("当前账号没有管理员权限。", true); return; }
-        preferencesPage.Deactivate();
-        diagnosticsPage.Deactivate(); diagnosticsPage.IsVisible = false;
-        showingLibrary = true; workspacePage.IsVisible = false; libraryPage.IsVisible = true;
-        templatePage.IsVisible = marketPage.IsVisible = preferencesPage.IsVisible = resourcesPage.IsVisible = false; resourcesPage.Deactivate();
-        adminPage.IsVisible = true; await adminPage.ActivateAsync();
-    }
     private async Task OpenMembershipAsync()
     {
         if (!accounts.State.IsAuthenticated) { await OpenAccountAsync(NativeAccountMode.Login); if (!accounts.State.IsAuthenticated) return; }
@@ -532,7 +470,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private void RefreshAccount()
     {
         adminPage.RefreshAuthorization();
-        adminMenu.IsVisible = adminNavigation.IsVisible = adminPage.Session.IsAuthorized;
+        adminMenu.IsVisible = adminPage.Session.IsAuthorized;
+        libraryPage.PresentAccount(accounts.State, adminMenu.IsVisible);
         accountButton.Refresh(accounts.State);
         accountButton.Trigger.ContextMenu?.Close();
         accountButton.Trigger.ContextMenu = CreateAccountCommands();
@@ -632,7 +571,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         templateSidebar.Present(items, selectedTemplate?.ID ?? host.Controller.State.TemplateId, Image, undoDeleteToken is not null);
         // The original full library exposes recovery in the bottom toast. The
         // workbench sidebar retains its existing fallback for a dismissed notice.
-        if (showingLibrary) templatePage.Present(items, selectedTemplate?.ID, Image);
+        if (templatePage.IsVisible) templatePage.Present(items, selectedTemplate?.ID, Image);
         Bitmap? Image(string url)
         {
             if (string.IsNullOrEmpty(url)) return null;
@@ -1011,7 +950,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if (e.Handled || e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
-        if (closed || closing || editingApplied || appliedSession.IsCommitting || designerDialog is { IsOpen: true } || newTemplateDialog is{IsOpen:true} || posterAssignmentDialog is{IsOpen:true}) return;
+        if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsCommitting || designerDialog is { IsOpen: true } || newTemplateDialog is{IsOpen:true} || posterAssignmentDialog is{IsOpen:true}) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && e.Key is Key.Z or Key.Y)
         { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }

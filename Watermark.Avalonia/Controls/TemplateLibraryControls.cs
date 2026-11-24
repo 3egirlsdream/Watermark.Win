@@ -21,6 +21,7 @@ public sealed partial class TemplateLibraryControls : UserControl
     private Grid? pageHeading;
     private Grid? pageActions;
     private Border? pageSearch;
+    private double desktopViewportWidth;
     private readonly StackPanel emptyState = new() { Spacing = 8, MinHeight = 360, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top };
     private IReadOnlyList<WMTemplateList> templates = [];
     private Func<string, Bitmap?> image = _ => null;
@@ -113,6 +114,13 @@ public sealed partial class TemplateLibraryControls : UserControl
         foreach (var button in headingMutations) button.IsEnabled = !busy;
         foreach (var card in pageCards.Values)
             card.Upload.IsEnabled = card.Delete.IsEnabled = !busy;
+    }
+
+    public void SetDesktopViewportWidth(double width)
+    {
+        if (sidebar || desktopViewportWidth == width) return;
+        desktopViewportWidth = width;
+        ResizeCards();
     }
 
     private void AddHeadingMutation(Button button)
@@ -212,15 +220,16 @@ public sealed partial class TemplateLibraryControls : UserControl
 
     private void ResizeCards()
     {
+        var viewportWidth = desktopViewportWidth > 0 ? desktopViewportWidth : Bounds.Width;
         if (pageHeading is not null && pageActions is not null && pageSearch is not null)
         {
-            var compact = Bounds.Width <= 980;
+            var compact = viewportWidth <= 980;
             pageHeading.RowSpacing = compact ? 24 : 0;
             Grid.SetRow(pageActions, compact ? 1 : 0); Grid.SetColumn(pageActions, compact ? 0 : 1); Grid.SetColumnSpan(pageActions, compact ? 2 : 1);
             pageSearch.Width = compact ? double.NaN : 230;
             pageActions.HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
         }
-        var columns = Bounds.Width <= 980 ? 3 : Bounds.Width <= 1240 ? 4 : 5;
+        var columns = viewportWidth <= 980 ? 3 : viewportWidth <= 1240 ? 4 : 5;
         if (cards.ColumnDefinitions.Count != columns) cards.ColumnDefinitions = new ColumnDefinitions(string.Join(',', Enumerable.Repeat("*", columns)));
         var rows = (cards.Children.Count + columns - 1) / columns;
         if (cards.RowDefinitions.Count != rows) cards.RowDefinitions = new RowDefinitions(string.Join(',', Enumerable.Repeat("Auto", rows)));

@@ -71,6 +71,7 @@ public sealed class NativeAccountMarketTests
         {
             Click(window, "我的模板"); Click(window, "模板市场");
             await WaitAsync(() => window.GetVisualDescendants().OfType<TemplateMarketControls>().Single().IsVisible);
+            Click(window, "返回工作台");
             Click(window, "登录");
             var accountCard = window.GetVisualDescendants().OfType<DesktopAccountMenu>().Single();
             Click(accountCard.Card, "登录"); await WaitAsync(() => window.OwnedWindows.OfType<AccountWindow>().Any());

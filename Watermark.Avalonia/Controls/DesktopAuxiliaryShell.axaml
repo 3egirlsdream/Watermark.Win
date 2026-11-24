@@ -1,0 +1,52 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ControlTheme x:Key="AuxiliaryCommandTheme" TargetType="Button">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid>
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Background="{TemplateBinding Background}" Foreground="{TemplateBinding Foreground}"
+                              BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                              CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <Border Name="KeyboardOutline" IsVisible="False" IsHitTestVisible="False" Margin="-3"
+                    BorderThickness="2" BorderBrush="#591769D2" CornerRadius="{TemplateBinding CornerRadius}" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="Button.auxiliary-command">
+    <Setter Property="Theme" Value="{StaticResource AuxiliaryCommandTheme}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.auxiliary-back">
+    <Setter Property="Foreground" Value="#475467" />
+  </Style>
+  <Style Selector="Button.auxiliary-back:pointerover">
+    <Setter Property="Background" Value="#EDF1F5" />
+    <Setter Property="Foreground" Value="#1769D2" />
+  </Style>
+  <Style Selector="Button.auxiliary-route">
+    <Setter Property="Foreground" Value="#667386" />
+  </Style>
+  <Style Selector="Button.auxiliary-route:pointerover">
+    <Setter Property="Background" Value="#EEF2F7" />
+    <Setter Property="Foreground" Value="#344054" />
+  </Style>
+  <Style Selector="Button.auxiliary-route.active">
+    <Setter Property="Background" Value="#EAF3FF" />
+    <Setter Property="BorderBrush" Value="#C6DCFB" />
+    <Setter Property="Foreground" Value="#1769D2" />
+  </Style>
+  <Style Selector="Button.auxiliary-command:focus-visible">
+    <Setter Property="ZIndex" Value="1" />
+  </Style>
+  <Style Selector="Button.auxiliary-command:focus-visible /template/ Border#KeyboardOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+</Styles>
