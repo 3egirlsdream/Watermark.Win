@@ -215,20 +215,29 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         var restoredBackup = false;
         try
         {
-            session = await ReadManifestAsync(path, token).ConfigureAwait(false);
-            if (session is null)
+            // MoveFileEx cannot replace an open destination on Windows, even when
+            // its reader grants delete sharing. Reuse the writer's manifest lock
+            // until the read (and any backup recovery) has released its handle.
+            var manifestLock = ManifestLocks.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
+            await manifestLock.WaitAsync(token).ConfigureAwait(false);
+            try
             {
-                (session, restoredBackup) = await TryRestoreBackupAsync(path, token).ConfigureAwait(false);
+                session = await ReadManifestAsync(path, token).ConfigureAwait(false);
                 if (session is null)
-                    return new WMWorkspaceOpenResult(
-                        WMWorkspaceOpenStatus.CorruptManifest,
-                        null,
-                        [new WMWorkspaceRecoveryIssue(
+                {
+                    (session, restoredBackup) = await TryRestoreBackupAsync(path, token).ConfigureAwait(false);
+                    if (session is null)
+                        return new WMWorkspaceOpenResult(
                             WMWorkspaceOpenStatus.CorruptManifest,
-                            "编辑会话清单已损坏，且没有可用备份。",
-                            [],
-                            [WMWorkspaceRecoveryAction.DiscardSession])]);
+                            null,
+                            [new WMWorkspaceRecoveryIssue(
+                                WMWorkspaceOpenStatus.CorruptManifest,
+                                "编辑会话清单已损坏，且没有可用备份。",
+                                [],
+                                [WMWorkspaceRecoveryAction.DiscardSession])]);
+                }
             }
+            finally { manifestLock.Release(); }
             if (session.SchemaVersion > WMWorkspaceSession.CurrentSchemaVersion)
                 return new WMWorkspaceOpenResult(
                     WMWorkspaceOpenStatus.UnsupportedVersion,

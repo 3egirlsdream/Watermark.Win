@@ -28,6 +28,35 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Save_WithConcurrentManifestReaders_PublishesEveryRevisionWithoutSharingViolations()
+    {
+        var store = CreateStore(new WMWorkspacePerformanceCounters());
+        var id = await store.CreateEmptyAsync(WMWorkspaceMode.MultiFrame, "/windows");
+        var initial = Opened(await store.OpenAsync(id));
+        var current = initial with { Revision = initial.Revision + 1, ReturnPath = new string('x', 2_000_000) };
+        await store.SaveAsync(current);
+        var readerStore = CreateStore(new WMWorkspacePerformanceCounters());
+        var reads = Enumerable.Range(0, 6).Select(async _ =>
+        {
+            for (var i = 0; i < 30; i++)
+            {
+                var snapshot = Opened(await readerStore.OpenAsync(id));
+                Assert.Equal(2_000_000, snapshot.ReturnPath!.Length);
+            }
+        }).ToArray();
+        try
+        {
+            for (var i = 0; i < 15; i++)
+            {
+                current = current with { Revision = current.Revision + 1 };
+                await store.SaveAsync(current);
+            }
+        }
+        finally { await Task.WhenAll(reads); }
+        Assert.Equal(current.Revision, Opened(await store.OpenAsync(id)).Revision);
+    }
+
+    [Fact]
     public async Task Create_StagesAndDecodesSourceExactlyOnce()
     {
         var metrics = new WMWorkspacePerformanceCounters();
