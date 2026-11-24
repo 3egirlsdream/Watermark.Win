@@ -209,9 +209,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
         var exportButton = ToolbarCommand("export", "导出", () => { ToggleExport(); return Task.CompletedTask; });
         exportButton.Classes.Add("color-action"); exportButton.Background = Brush("#1769D2"); exportButton.Foreground = Brushes.White; actions.Children.Add(exportButton);
         blockedForRecovery.Add(exportButton);
-        var more = ToolbarCommand(ICONS.Setting, "更多", () => Task.CompletedTask);
-        moreMenu = CreateMoreMenu(); more.ContextMenu = moreMenu;
-        more.Click += (_, _) => { PrepareMoreMenu(); moreMenu.Open(more); }; actions.Children.Add(more);
+        moreButton = ToolbarCommand(ICONS.Setting, "更多", () => Task.CompletedTask);
+        moreMenu = CreateMoreMenu(); moreButton.ContextMenu = moreMenu;
+        moreButton.Click += (_, _) => { PrepareMoreMenu(); moreMenu.Open(moreButton); }; actions.Children.Add(moreButton);
         accountButton = new DesktopAccountMenu(commonImageLoader) { Execute = (action, snapshot) => RunAsync(() => ExecuteAccountActionAsync(action, snapshot)) }; actions.Children.Add(accountButton);
         this.accounts.Changed += OnAccountChanged;
         toolbar.Children.Add(At(actions, 2));
@@ -374,6 +374,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 activeUpload.KeepFocus();
                 return;
             }
+            if (commonImageDialog is { IsOpen: true } activeImage)
+            {
+                activeImage.KeepFocus();
+                return;
+            }
             closing = true;
             host.Controller.CancelCurrentOperation();
             try
@@ -382,7 +387,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
                 if (membershipDialog is { } membershipEnding) await membershipEnding.DisposeAsync();
                 if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } childDialog) { childDialog.Activate(); return; }
-                foreach (var commonImage in commonImageWindows.ToArray()) await commonImage.DisposeAsync();
+                foreach (var commonImage in commonImageDialogs.ToArray()) await commonImage.DisposeAsync();
                 if (designerDialog is { } activeDesigner
                     && !await activeDesigner.Designer.RequestCloseAsync(waitForSave: true)) return;
                 await accountButton.DisposeAsync();
@@ -1083,7 +1088,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
         if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsCommitting
             || designerDialog is { IsOpen: true } || newTemplateDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
-            || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }) return;
+            || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
+            || commonImageDialog is { IsOpen: true }) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && e.Key is Key.Z or Key.Y)
         { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }

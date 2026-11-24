@@ -23,7 +23,8 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     private readonly TaskCompletionSource<T?> result=new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Border frame;
     private readonly double width;
-    private readonly Action disposeForm,requestClose;
+    private readonly Action disposeForm;
+    private readonly Action? requestClose;
     private readonly Func<Task> pendingDisposal;
     private readonly Func<bool>? handleBack;
     private bool outsidePressed,subscribed;
@@ -31,7 +32,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     public bool IsOpen{get;private set;}=true;
     protected Border Frame => frame;
     protected virtual Size? FrameSizeForViewport(Size viewport) => null;
-    protected DesktopModalDialog(Window owner,Control backgroundContent,Control content,double width,string prefix,string name,bool persistent,Action disposeForm,Func<Task> pendingDisposal,Action requestClose,Func<bool>? handleBack=null,bool fullscreen=false)
+    protected DesktopModalDialog(Window owner,Control backgroundContent,Control content,double width,string prefix,string name,bool persistent,Action disposeForm,Func<Task> pendingDisposal,Action? requestClose=null,Func<bool>? handleBack=null,bool fullscreen=false)
     {
         this.owner=owner;this.backgroundContent=backgroundContent;this.width=width;this.persistent=persistent;this.fullscreen=fullscreen;this.disposeForm=disposeForm;this.pendingDisposal=pendingDisposal;this.requestClose=requestClose;this.handleBack=handleBack;
         previousHitTest=backgroundContent.IsHitTestVisible;previousTabNavigation=KeyboardNavigation.GetTabNavigation(backgroundContent);previousFocus=owner.FocusManager?.GetFocusedElement()as Control;
@@ -41,7 +42,12 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         AddHandler(PointerPressedEvent,OnPointerPressed,RoutingStrategies.Tunnel);AddHandler(PointerReleasedEvent,OnPointerReleased,RoutingStrategies.Tunnel);
         KeyDown+=(_,e)=>{if(e.Key==Key.Escape&&!e.Handled){Escape();e.Handled=true;}};
     }
-    public void RequestClose(){if(IsOpen)requestClose();}
+    public void RequestClose()
+    {
+        if (!IsOpen) return;
+        if (requestClose is null) Complete(default);
+        else requestClose();
+    }
     private void Escape(){if(handleBack?.Invoke()!=true&&!persistent)RequestClose();}
     private bool InFrame(object? source) => ReferenceEquals(source, frame)
         || source is Visual visual && visual.GetVisualAncestors().Contains(frame)

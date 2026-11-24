@@ -2,6 +2,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -13,10 +16,14 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
+    private const double MoreMenuWidth = 192.6328125;
+    private const double MoreMenuTop = 36;
+    private static readonly Thickness MoreMenuShadowInsets = new(16, 12, 12, 20);
     private readonly ContextMenu moreMenu;
+    private readonly Button moreButton;
     private readonly Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader;
-    private readonly HashSet<NativeImageWindow> commonImageWindows = [];
-    private NativeImageWindow? commonImageWindow;
+    private readonly HashSet<DesktopCommonImageDialog> commonImageDialogs = [];
+    private DesktopCommonImageDialog? commonImageDialog;
 
     private MenuItem MoreCommand(string label, string icon, Func<Task>? command = null)
     {
@@ -29,18 +36,21 @@ public sealed partial class PhotoWorkspaceWindow
 
     private ContextMenu CreateMoreMenu()
     {
-        var menu = new ContextMenu { MinWidth = 220, Placement = PlacementMode.BottomEdgeAlignedRight, Background = Brushes.White, BorderThickness = new(0), CornerRadius = new(0), Padding = new(0) };
+        var width = MoreMenuWidth + MoreMenuShadowInsets.Left + MoreMenuShadowInsets.Right;
+        var menu = new ContextMenu
+        {
+            Width = width, MinWidth = width, Placement = PlacementMode.BottomEdgeAlignedRight, UseLayoutRounding = false,
+            Template = new FuncControlTemplate<ContextMenu>(BuildMoreMenuPanel)
+        };
         menu.Resources["MenuFlyoutPresenterBackground"] = Brushes.White;
         menu.Resources["MenuFlyoutPresenterBorderThemeThickness"] = new Thickness(0);
-        menu.Resources["OverlayCornerRadius"] = new CornerRadius(0);
+        menu.Resources["OverlayCornerRadius"] = new CornerRadius(4);
         menu.Resources["MenuFlyoutScrollerMargin"] = new Thickness(0, 8);
-        // Fluent wraps menu icons in a 16px Viewbox. Match the original 24px
-        // Phosphor icon and 32px trailing gap without changing other menus.
-        menu.Resources["MenuIconPresenterMargin"] = new Thickness(0, 0, 32, 0);
+        menu.Resources["MenuIconPresenterMargin"] = new Thickness(0, 0, 12, 0);
         menu.Styles.Add(new Style(selector => selector.OfType<MenuItem>().Template().OfType<ContentControl>().Name("PART_IconPresenter"))
         { Setters = { new Setter(WidthProperty, 24d), new Setter(HeightProperty, 24d) } });
         void Add(string label, string icon, Func<Task>? command = null) => menu.Items.Add(MoreCommand(label, icon, command));
-        void Divider() => menu.Items.Add(new Separator { Height = 1, MinHeight = 1, Margin = new(0) });
+        void Divider() => menu.Items.Add(new Separator { Height = 1, MinHeight = 1, Margin = default, Background = Brush("#1F000000") });
         Add("新建模板", ICONS.Pencil, CreateTemplateAsync);
         Add("我的模板", ICONS.Star, () => { ShowLibrary(true); return Task.CompletedTask; });
         Add("模板市场", ICONS.Market, ShowMarketAsync); Add("图标库", ICONS.ImageStore, ShowResourcesAsync);
@@ -68,26 +78,93 @@ public sealed partial class PhotoWorkspaceWindow
         workspace.Items.Add(MoreCommand("空白模板编辑器", "pencil", () => { OpenDesigner(new DesktopTemplateDesigner(defaultTemplatesRoot: templateLibrary.TemplatesRoot, resources: application.Resources)); return Task.CompletedTask; }));
         workspace.Items.Add(MoreCommand("会员与权益", "crown", OpenMembershipAsync));
         workspace.Items.Add(MoreCommand("诊断与日志", "pulse", ShowDiagnosticsAsync)); menu.Items.Add(workspace);
-        foreach (var item in menu.Items.OfType<MenuItem>().SkipLast(1)) item.Margin = new(0, 0, 0, 4);
+        foreach (var item in menu.Items.OfType<MenuItem>()) item.TemplateApplied += ArrangeMoreMenuItem;
         menu.Opening += (_, _) => PrepareMoreMenu(); return menu;
+    }
+
+    private static Control BuildMoreMenuPanel(ContextMenu menu, INameScope names)
+    {
+        var items = new ItemsPresenter { Name = "PART_ItemsPresenter", ItemsPanel = menu.ItemsPanel, Margin = new Thickness(0, 8) };
+        names.Register(items.Name, items);
+        Grid.SetIsSharedSizeScope(items, true);
+        KeyboardNavigation.SetTabNavigation(items, KeyboardNavigationMode.Continue);
+        var scroll = new ScrollViewer
+        {
+            Content = items, Padding = default, AllowAutoHide = false, Classes = { "desktop-webview-scroll" },
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        var panel = new Border
+        {
+            Child = scroll, Background = Brushes.White, CornerRadius = new CornerRadius(4), Margin = MoreMenuShadowInsets,
+            BoxShadow = BoxShadows.Parse("0 5 5 -3 #33000000, 0 8 10 1 #24000000, 0 3 14 2 #1F000000")
+        };
+        AutomationProperties.SetAutomationId(panel, "desktop-more-menu-panel");
+        // The windowed popup needs its own space for the shadow.
+        var surface = new Panel { Background = Brushes.Transparent, Children = { panel } };
+        surface.PointerPressed += (_, args) =>
+        {
+            if (panel.Bounds.Contains(args.GetPosition(surface))) return;
+            args.Handled = true;
+            menu.Close();
+        };
+        return surface;
+    }
+
+    private static void ArrangeMoreMenuItem(object? sender, TemplateAppliedEventArgs args)
+    {
+        if (args.NameScope.Find<Border>("PART_LayoutRoot") is not { Child: Grid row }
+            || args.NameScope.Find<ContentControl>("PART_IconPresenter") is not { } icon
+            || args.NameScope.Find<ContentPresenter>("PART_HeaderPresenter") is not { } caption) return;
+        // Retain Fluent's MenuItem selection, access keys and submenu machinery.
+        row.ColumnDefinitions[1].Width = GridLength.Star;
+        row.ColumnDefinitions[1].SharedSizeGroup = null;
+        row.ColumnDefinitions[2].Width = GridLength.Auto;
+        row.ColumnDefinitions[3].SharedSizeGroup = null;
+        row.ColumnDefinitions[4].SharedSizeGroup = null;
+        Grid.SetColumn(caption, 1);
+        Grid.SetColumn(icon, 2);
+        icon.Margin = default;
+        if (sender is MenuItem { InputGesture: null } && args.NameScope.Find<TextBlock>("PART_InputGestureText") is { } gesture)
+            gesture.IsVisible = false;
     }
 
     private void PrepareMoreMenu()
     {
         moreMenu.FontFamily = FontFamily; moreMenu.Foreground = Brush("#DE000000");
-        moreMenu.MaxHeight = Math.Max(180, Bounds.Height - 44);
+        var available = Math.Max(0, Bounds.Height - MoreMenuTop);
+        var rows = moreMenu.Items.OfType<Control>().Where(item => item.IsVisible).Sum(item => item.MinHeight);
+        // The WebView2 scrollbar reserves 11 DIP without moving the captions or icons.
+        var scrollbar = rows + 16 > available ? 11 : 0;
+        moreMenu.Width = moreMenu.MinWidth = MoreMenuWidth + scrollbar + MoreMenuShadowInsets.Left + MoreMenuShadowInsets.Right;
+        moreMenu.MaxHeight = available + MoreMenuShadowInsets.Top + MoreMenuShadowInsets.Bottom;
+        if (moreButton.TranslatePoint(new Point(moreButton.Bounds.Width, moreButton.Bounds.Height), this) is { } bottomRight)
+        {
+            // WebView2 places this trailing menu 216 DIP from the client right edge.
+            moreMenu.HorizontalOffset = Bounds.Width - 216 + moreMenu.Width - MoreMenuShadowInsets.Left - bottomRight.X;
+            moreMenu.VerticalOffset = MoreMenuTop - bottomRight.Y - MoreMenuShadowInsets.Top;
+        }
     }
 
     private async Task ShowAndroidQrAsync()
     {
-        if (commonImageWindow is { IsVisible: true } existing) { existing.Activate(); return; }
-        var dialog = new NativeImageWindow("安卓版", "https://cdn.thankful.top/andorid.png", commonImageLoader);
-        commonImageWindow = dialog; commonImageWindows.Add(dialog);
-        try { await dialog.ShowDialog<bool>(this); }
+        if (commonImageDialog is { IsOpen: true } existing) { existing.KeepFocus(); return; }
+        moreMenu.Close();
+        moreButton.Focus();
+        previewPane.EndComparison();
+        var dialog = new DesktopCommonImageDialog(this, applicationContent, "安卓版", "https://cdn.thankful.top/andorid.png", commonImageLoader);
+        commonImageDialog = dialog;
+        commonImageDialogs.Add(dialog);
+        overlayRoot.Children.Add(dialog);
+        try { await dialog.Result; }
         finally
         {
+            overlayRoot.Children.Remove(dialog);
             try { await dialog.DisposeAsync(); }
-            finally { commonImageWindows.Remove(dialog); if (ReferenceEquals(commonImageWindow, dialog)) commonImageWindow = null; }
+            finally
+            {
+                commonImageDialogs.Remove(dialog);
+                if (ReferenceEquals(commonImageDialog, dialog)) commonImageDialog = null;
+            }
         }
     }
 }

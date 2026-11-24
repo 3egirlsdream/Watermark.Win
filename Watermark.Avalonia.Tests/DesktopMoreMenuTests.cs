@@ -2,7 +2,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
@@ -13,11 +16,13 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopMoreMenuTests
 {
-    [AvaloniaFact]
-    public async Task MoreMenu_RestoresOriginalCommandsIconsAndAlignment_WithoutRemovingRecentSessions()
+    [AvaloniaTheory]
+    [InlineData(640, 0)]
+    [InlineData(250, 11)]
+    public async Task MoreMenu_RestoresOriginalCommandsIconsAndAlignment_WithoutRemovingRecentSessions(int height, int scrollbar)
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-more", Guid.NewGuid().ToString("N"));
-        var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 1000, Height = 640 }; window.Show();
+        var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 1000, MinHeight = 200, Height = height }; window.Show();
         try
         {
             var more = window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "更多");
@@ -27,8 +32,16 @@ public sealed class DesktopMoreMenuTests
             foreach (var name in new[] { "注册账号", "注销账号", "设置", "官网", "提交反馈", "安卓版", "交流群：836325187", "最近工作台", "新建工作台" })
                 Assert.Contains(items, item => item.Header as string == name);
             Assert.Equal(window.FontFamily, menu.FontFamily);
-            Assert.True(menu.Bounds.Height <= window.Height - 44);
-            foreach (var item in items.Take(4))
+            var panel = Assert.Single(menu.GetVisualDescendants().OfType<Border>(), control => AutomationProperties.GetAutomationId(control) == "desktop-more-menu-panel");
+            Assert.True(panel.Bounds.Height <= window.Height - 36);
+            Assert.Equal(192.6328125 + scrollbar, panel.Bounds.Width);
+            var firstRows = new Dictionary<string, int>
+            {
+                ["新建模板"] = 8, ["我的模板"] = 48, ["模板市场"] = 88, ["图标库"] = 128,
+                ["注册账号"] = 169, ["注销账号"] = 209, ["设置"] = 250, ["官网"] = 290,
+                ["提交反馈"] = 330, ["安卓版"] = 370, ["交流群：836325187"] = 411
+            };
+            foreach (var item in items.Where(item => item.Header is string caption && firstRows.ContainsKey(caption)))
             {
                 var icon = Assert.IsType<PhosphorIcon>(item.Icon);
                 Assert.Equal(40, item.Bounds.Height); Assert.Equal(24, icon.Bounds.Height);
@@ -36,6 +49,9 @@ public sealed class DesktopMoreMenuTests
                 Assert.InRange(Math.Abs(icon.TranslatePoint(new(12, 12), item)!.Value.Y - item.Bounds.Height / 2), 0, 1);
                 var caption = item.GetVisualDescendants().OfType<ContentPresenter>().Single(control => control.Name == "PART_HeaderPresenter");
                 Assert.InRange(Math.Abs(caption.TranslatePoint(new(0, caption.Bounds.Height / 2), item)!.Value.Y - 20), 0, 1);
+                Assert.Equal(firstRows[(string)item.Header!], item.TranslatePoint(default, panel)!.Value.Y);
+                Assert.Equal(16, caption.TranslatePoint(default, panel)!.Value.X);
+                Assert.Equal(152.6328125, icon.TranslatePoint(default, panel)!.Value.X);
             }
             menu.Close();
         }
@@ -70,11 +86,16 @@ public sealed class DesktopMoreMenuTests
     {
         var calls = 0; string? requested = null; var bitmap = NativeImageWindowTests.Pixels();
         await using var fixture = await Fixture.OpenAsync((url, _) => { calls++; requested = url; return Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(bitmap); });
-        fixture.Click("安卓版"); await UntilAsync(() => fixture.Window.OwnedWindows.OfType<NativeImageWindow>().Any());
-        var dialog = Assert.Single(fixture.Window.OwnedWindows.OfType<NativeImageWindow>()); await dialog.PendingLoad;
+        fixture.Click("安卓版"); await UntilAsync(() => fixture.ImageDialogs().Any());
+        var dialog = Assert.Single(fixture.ImageDialogs()); await dialog.PendingLoad;
         Assert.Equal("https://cdn.thankful.top/andorid.png", requested); Assert.Equal(1, calls);
-        fixture.Click("安卓版"); Assert.Single(fixture.Window.OwnedWindows.OfType<NativeImageWindow>()); Assert.Equal(1, calls);
-        dialog.Close(); await dialog.DisposeAsync(); await UntilAsync(() => !fixture.Window.OwnedWindows.Any());
+        Assert.Empty(fixture.Window.OwnedWindows);
+        fixture.Click("安卓版"); Assert.Single(fixture.ImageDialogs()); Assert.Equal(1, calls);
+        fixture.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        fixture.Window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Assert.False(dialog.IsOpen);
+        await dialog.DisposeAsync(); await UntilAsync(() => !fixture.ImageDialogs().Any());
+        Assert.True(fixture.MoreButton.IsFocused);
         Assert.Equal(1, bitmap.DisposeCalls); Assert.Empty(fixture.External.Opened);
     }
 
@@ -86,14 +107,14 @@ public sealed class DesktopMoreMenuTests
         var late = new TaskCompletionSource<global::Avalonia.Media.Imaging.Bitmap?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var pixels = NativeImageWindowTests.Pixels(); var calls = 0;
         await using var fixture = await Fixture.OpenAsync((_, _) => ++calls == 1 ? late.Task : Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(NativeImageWindowTests.Pixels()));
-        fixture.Click("安卓版"); await UntilAsync(() => fixture.Window.OwnedWindows.OfType<NativeImageWindow>().Any());
-        var dialog = Assert.Single(fixture.Window.OwnedWindows.OfType<NativeImageWindow>());
-        dialog.Close();
+        fixture.Click("安卓版"); await UntilAsync(() => fixture.ImageDialogs().Any());
+        var dialog = Assert.Single(fixture.ImageDialogs());
+        dialog.RequestClose();
         if (reopen)
         {
-            fixture.Click("安卓版"); await UntilAsync(() => fixture.Window.OwnedWindows.OfType<NativeImageWindow>().Any());
-            var second = Assert.Single(fixture.Window.OwnedWindows.OfType<NativeImageWindow>()); Assert.NotSame(dialog, second);
-            await second.PendingLoad; second.Close(); await second.DisposeAsync();
+            fixture.Click("安卓版"); await UntilAsync(() => fixture.ImageDialogs().Any());
+            var second = Assert.Single(fixture.ImageDialogs()); Assert.NotSame(dialog, second);
+            await second.PendingLoad; second.RequestClose(); await second.DisposeAsync();
         }
         fixture.Window.Close();
         try { Assert.True(fixture.Window.IsVisible); Assert.NotNull(fixture.Window.Content); }
@@ -115,6 +136,8 @@ public sealed class DesktopMoreMenuTests
         public PhotoWorkspaceWindow Window { get; private set; } = null!;
         public External External { get; } = new();
         public Accounts Accounts { get; } = new();
+        public Button MoreButton => Window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "更多");
+        public IEnumerable<DesktopCommonImageDialog> ImageDialogs() => Window.GetVisualDescendants().OfType<DesktopCommonImageDialog>().Where(dialog => dialog.IsOpen);
         public static async Task<Fixture> OpenAsync(Func<string, CancellationToken, Task<global::Avalonia.Media.Imaging.Bitmap?>>? loader = null)
         {
             var fixture = new Fixture();
@@ -130,15 +153,16 @@ public sealed class DesktopMoreMenuTests
         }
         public void Click(string name)
         {
-            var more = Window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "更多");
-            var item = more.ContextMenu!.Items.OfType<MenuItem>().Single(item => item.Header as string == name);
+            var item = MoreButton.ContextMenu!.Items.OfType<MenuItem>().Single(item => item.Header as string == name);
             item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Window.UpdateLayout();
         }
         public async ValueTask DisposeAsync()
         {
             if (Window is not null)
             {
                 foreach (var owned in Window.OwnedWindows.ToArray()) owned.Close();
+                foreach (var dialog in ImageDialogs().ToArray()) dialog.RequestClose();
                 Window.Close(); await UntilAsync(() => !Window.IsVisible);
             }
             if (Directory.Exists(root)) Directory.Delete(root, true);

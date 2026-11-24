@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1873 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/ce7ca18bea8645c397a9cba86694c8cf/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1876 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/a913d7b4b331493b8b7ce3aaf9268638/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -61,3 +61,5 @@ Windows 测试入口：
 看板日期弹窗根据原版 Windows WebView2 的实窗测量实现 218 × 281 DIP 面板、周一开头的 28 DIP 日期格、年份和月份选择、清除及今天按钮。未编辑时显示 `yyyy/MM/dd`，键入时沿用 `yyyy-MM-dd`。键盘浏览只预览日期，Esc 取消预览，提交有效日期后查询一次。清空日期时保留上一份有效统计并显示字段校验。Windows 200% 缩放实窗使用离线数据验证起始日期的月份切换和选择、结束日期的清除和今天按钮。原版截图、验收截图和查询序列位于 `artifacts/test-results/windows-admin-calendar/`。
 
 「我的模板」上传入口使用按原版 Windows WebView2 实测对齐的 420 DIP 客户区弹窗。四个 40 DIP 输入框、Phosphor 关闭图标、授权复选框、36 DIP 页脚按钮和提交进度保留原版布局。短窗可滚动到授权和操作按钮。模板发布继续复用共享市场服务，包含已有发布信息回填、标签规范化和覆盖确认。上传期间保留关闭保护，失败使用底部 Toast 并保留可重试表单。Windows 200% 缩放实窗使用离线服务验证授权、上传中 Esc、失败后重试、成功后焦点恢复以及短窗取消无请求。截图与请求序列位于 `artifacts/test-results/windows-template-upload/`。实际市场发布仍需集成验收。
+
+工作台「更多」菜单按原版对齐 192.633 DIP 内容宽度、40 DIP 行、左侧标签、右侧 24 DIP Phosphor 图标、分隔线及三层阴影。菜单溢出时单独预留 11 DIP 滚动条，底部保留已有工作台命令。安卓版二维码使用 300 DIP 工作台客户区弹窗，短窗保留原版 90% 高度上限和滚动条。Windows 200% 实窗加载正式 400 × 400 像素二维码。常规窗口和短窗中，两组二维码截图区域的 RGB 像素均与原版相同。短窗滚动 75 DIP 前后使用同一位图，Esc 和点击遮罩均将焦点还给「更多」。关闭时取消加载并释放位图，关闭工作台前等待迟到的加载结果。参照截图、DOM 坐标、像素对照和实窗记录位于 `artifacts/test-results/windows-common-image/`。
