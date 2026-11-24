@@ -33,6 +33,15 @@ app.MapGet("/inspector-slot-measure.js",()=>Results.File(Path.Combine(repository
 app.MapGet("/inspector-layout-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-layout-measure.js"),"text/javascript"));
 app.MapGet("/text-content-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/text-content-measure.js"),"text/javascript"));
 app.MapGet("/layer-tree-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/layer-tree-measure.js"),"text/javascript"));
+app.MapGet("/template-library-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/template-library-measure.js"),"text/javascript"));
+app.MapGet("/template-library-compact",()=>Results.Content("<!doctype html><title>轻影模板库窄窗参照</title><iframe src='/template-library?measure=compact' width='900' height='742' style='border:0'></iframe>","text/html"));
+app.MapPost("/template-library-measure/{variant}",async(string variant,HttpContext context)=>
+{
+    if(variant is not ("wide" or "compact"))return Results.BadRequest();
+    using var json=await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+    await File.WriteAllTextAsync(Path.Combine(repository,"artifacts/test-results/original-template-library-"+variant+".json"),json.RootElement.GetRawText());
+    return Results.Ok();
+});
 app.MapPost("/layer-tree-measure", async (HttpContext context) =>
 {
     using var trace = await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);

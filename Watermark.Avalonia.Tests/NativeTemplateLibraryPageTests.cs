@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -9,11 +10,14 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Components.Compatibility;
 using Watermark.Shared.Models;
 using Xunit;
+using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 
@@ -89,6 +93,117 @@ public sealed class NativeTemplateLibraryPageTests
             }
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("wide")]
+    [InlineData("compact")]
+    public void Page_MatchesMeasuredBrowserHeaderSearchAndCardGeometry(string variant)
+    {
+        using var fixture = BrowserFixture();
+        var match = fixture.RootElement.GetProperty("cases").GetProperty(variant);
+        var page = new TemplateLibraryControls(); page.Present(Templates()[..2], null, _ => null);
+        var window = new Window { Width = match.GetProperty("width").GetDouble(), Height = 740, Content = page }; window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var visuals = page.GetVisualDescendants().ToArray();
+            TextBlock Text(string value) => visuals.OfType<TextBlock>().First(t => t.Text == value);
+            var input = visuals.OfType<TextBox>().Single();
+            var field = Assert.IsType<Border>(input.Parent!.Parent);
+            var title = Text("我的模板");
+            var heading = Assert.IsType<Border>(title.FindAncestorOfType<Grid>()!.Parent);
+            var preview = visuals.OfType<Grid>().First(g => AutomationProperties.GetAutomationId(g) == "template-library-preview");
+            var layout = Assert.IsType<Grid>(preview.Parent);
+            var card = Assert.IsType<Border>(layout.Parent);
+            var upload = Button(page, "上传模板 海报 0");
+            var elements = new Dictionary<string, Control>
+            {
+                ["heading"] = heading, ["title"] = title, ["subtitle"] = Text("管理本机模板，编辑后会立即同步到桌面工作台。"),
+                ["search"] = field, ["input"] = input, ["searchIcon"] = field.GetVisualDescendants().OfType<PhosphorIcon>().Single(),
+                ["card"] = card, ["preview"] = preview, ["badge"] = Assert.IsType<Border>(Text("固定画布").Parent),
+                ["name"] = Text("海报 0"), ["description"] = Text("纯文字 / 图形海报"),
+                ["actions"] = Assert.IsType<Border>(upload.Parent!.Parent), ["upload"] = upload,
+                ["refresh"] = Button(page, "刷新"), ["create"] = Button(page, "新建模板"),
+                ["edit"] = Button(page, "编辑模板 海报 0"), ["delete"] = Button(page, "删除模板 海报 0")
+            };
+            foreach (var (name, button) in elements.Where(pair => pair.Value is Button).ToArray())
+            {
+                elements[name + "-icon"] = button.GetVisualDescendants().OfType<PhosphorIcon>().Single();
+                if (button.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault() is { } label)
+                    elements[name + "-label"] = label;
+            }
+            var rects = match.GetProperty("rects");
+            var mismatches = new List<string>();
+            foreach (var (name, control) in elements)
+            {
+                var rect = RectIn(control, page);
+                var expected = rects.GetProperty(name);
+                Check(rect.X, "x"); Check(rect.Y, "y"); Check(rect.Width, "width"); Check(rect.Height, "height");
+                void Check(double actual, string field)
+                {
+                    var measured = expected.GetProperty(field).GetDouble();
+                    if (Math.Abs(actual - measured) > .05) mismatches.Add($"{name}.{field}: expected {measured}, got {actual}");
+                }
+            }
+            Assert.True(mismatches.Count == 0, string.Join(Environment.NewLine, mismatches));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void KeyboardOutline_MatchesWebViewAndDoesNotMoveButtonContent()
+    {
+        using var fixture = BrowserFixture();
+        var outline = fixture.RootElement.GetProperty("outline");
+        var page = new TemplateLibraryControls(); page.Present([Templates()[0]], null, _ => null);
+        var window = new Window { Width = 1087, Height = 740, Content = page }; window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var refresh = Button(page, "刷新");
+            var upload = Button(page, "上传模板 海报 0");
+            var icon = upload.GetVisualDescendants().OfType<PhosphorIcon>().Single();
+            var iconBefore = RectIn(icon, upload);
+            window.MouseDown(RectIn(refresh, window).Center, MouseButton.Left); window.MouseUp(RectIn(refresh, window).Center, MouseButton.Left);
+            window.UpdateLayout();
+            Assert.True(refresh.IsFocused);
+            Assert.Empty(SelectionOutlines());
+            for (var step = 0; step < 2; step++)
+            {
+                window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            }
+            window.UpdateLayout();
+            Assert.True(upload.IsFocused);
+            var border = Assert.Single(SelectionOutlines());
+            var thickness = outline.GetProperty("width").GetDouble();
+            Assert.Equal(new Thickness(thickness), border.BorderThickness);
+            Assert.Equal(Color.Parse(outline.GetProperty("color").GetString()!), Assert.IsAssignableFrom<ISolidColorBrush>(border.BorderBrush).Color);
+            Assert.Equal(new Thickness(-thickness - outline.GetProperty("offset").GetDouble()), border.Margin);
+            Assert.Equal(RectIn(upload, window).Inflate(thickness), RectIn(border, window));
+            Assert.Equal(iconBefore, RectIn(icon, upload));
+            var presenter = upload.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter");
+            Assert.Equal(new Thickness(0), presenter.BorderThickness);
+
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            using var rendered = window.CaptureRenderedFrame()!;
+            using var bytes = new MemoryStream(); rendered.Save(bytes);
+            using var raster = SKBitmap.Decode(bytes.ToArray());
+            var bounds = RectIn(border, window);
+            var row = (int)Math.Floor(bounds.Center.Y);
+            var stroke = raster.GetPixel((int)Math.Floor(bounds.Left + thickness / 2), row);
+            Assert.Equal(SKColor.Parse(outline.GetProperty("color").GetString()!), stroke);
+            var sharedEdge = raster.GetPixel((int)Math.Floor(bounds.Right - thickness / 2), row);
+            Assert.True(Math.Max(sharedEdge.Red, Math.Max(sharedEdge.Green, sharedEdge.Blue)) <= 120,
+                $"The adjacent button obscured the focus stroke: {sharedEdge}");
+        }
+        finally { window.Close(); }
+
+        IEnumerable<Border> SelectionOutlines() => window.GetVisualDescendants().OfType<Border>()
+            .Where(border => border.Name == "KeyboardOutline" && border.IsEffectivelyVisible);
     }
 
     [AvaloniaFact]
@@ -209,6 +324,8 @@ public sealed class NativeTemplateLibraryPageTests
     private static Button Button(Control page, string name) => page.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == name);
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
     private static Rect RectIn(Visual control, Visual root) => new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
+    private static JsonDocument BrowserFixture() => JsonDocument.Parse(typeof(NativeTemplateLibraryPageTests).Assembly
+        .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopTemplateLibraryBrowserBaseline.json")!);
     private static void Centered(Button button)
     {
         Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment); Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment);

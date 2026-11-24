@@ -15,3 +15,5 @@
 `/poster-assignment-markup` 渲染真实 `WMPosterPhotoAssignmentDialog`，使用两份只含名称、拒绝读取的照片来源和三个槽位。原组件曾引用未打包的 `dots-six-vertical`，现复用同一 Phosphor Regular 六点图标旋转 90°；两套 TFM 的真实组件渲染检查覆盖此错误。该端点可核对卡片/页脚没有父 scoped-CSS 属性、内部原生标签有该属性，不能当作浏览器矩形或像素参照。素材分配的原生布局检查读取原 CSS 规则和 Masa 默认值，另保存六组原生光栅；它们没有被冒充为原版截图。
 
 `/template-library` 加载原版 `WMDesktopTemplateLibraryPage`，在独立临时目录通过共享模板存储和索引创建两份合成模板。可在可见 WebView2 点按缩略图，或从「新建模板」按 Tab 前往「上传」和「编辑」。新建和编辑回调在页面底部显示请求，合成缩略图来自现有索引工作线程。
+
+`/template-library?measure=wide` 记录页头、搜索框以及第一张模板内按钮和图标的浏览器坐标。在原版窗口点击搜索框并按 Tab，报告同时记录焦点描边的计算样式。`/template-library-compact` 使用 900px 的实际浏览器视口验证窄窗排列。坐标相对模板管理区，参照组件未包含桌面功能中心外壳。
