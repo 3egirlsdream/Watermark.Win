@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -39,8 +40,11 @@ public sealed partial class TextContentEditor
         // The header's padding participates in its 62px border-box minimum.
         var header=new Border{Child=heading,MinHeight=62,Background=Brushes.White,BorderBrush=Brush("#E2E7ED"),BorderThickness=new(0,0,0,1)};pane.Children.Add(header);AutomationProperties.SetAutomationId(header,"text-field-library-header");
         var searchGrid=new Grid{ColumnDefinitions=new("16,*,Auto")};
-        searchGrid.Children.Add(new PhosphorIcon("magnifying-glass"){Width=16,Height=16,VerticalAlignment=VerticalAlignment.Center});
-        search.MinHeight=0;search.Height=15;search.MinWidth=0;search.Padding=new(0);search.BorderThickness=new(0);search.Background=Brushes.Transparent;search.Foreground=Brush("#37465A");search.FontFamily=DesktopColorTypography.Family;search.FontSize=10;search.LineHeight=15;search.VerticalAlignment=VerticalAlignment.Center;search.VerticalContentAlignment=VerticalAlignment.Center;search.Watermark="搜索名称、字段或示例值";
+        var searchIcon = new PhosphorIcon("magnifying-glass") { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(searchIcon, Brush("#8995A5"));
+        searchGrid.Children.Add(searchIcon);
+        search.MinHeight=0;search.Height=15;search.MinWidth=0;search.Padding=new(0);search.BorderThickness=new(0);search.Background=Brushes.Transparent;search.Foreground=Brush("#37465A");search.FontSize=10;search.LineHeight=15;search.VerticalAlignment=VerticalAlignment.Center;search.VerticalContentAlignment=VerticalAlignment.Center;search.Watermark="搜索名称、字段或示例值";
+        ApplyDesktopInputFont(search);
         search.FocusAdorner = null;
         search.Styles.Add(new Style(s => s.OfType<TextBox>().Class(":focus").Template().OfType<Border>().Name("PART_BorderElement"))
         {

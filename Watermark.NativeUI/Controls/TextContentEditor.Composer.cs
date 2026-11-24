@@ -119,7 +119,7 @@ public sealed partial class TextContentEditor
         input.Padding = new(5, 0);
         input.BorderThickness = new(1);
         input.CornerRadius = new(6);
-        input.FontFamily = DesktopColorTypography.Family;
+        ApplyDesktopInputFont(input);
         input.LineHeight = 18;
         input.Foreground = Brush("#2F3B4C");
         UpdateDesktopLiteralWidth(input);

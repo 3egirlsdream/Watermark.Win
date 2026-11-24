@@ -22,7 +22,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private readonly Dictionary<WMExifConfigInfo, Control> tokens = [];
     private readonly Dictionary<WMTextFieldCategory, Button> categoryButtons = [];
     private TextBlock preview = new() { FontSize = 17, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock count = Caption("", 9, "#98A2B0");
+    private readonly TextBlock count;
     private readonly TextBox search = new() { Watermark = "搜索字段名称、英文标识或示例值", MinHeight = 34, FontSize = 11 };
     private readonly ScrollViewer composeScroll;
     private readonly Border library;
@@ -73,7 +73,8 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         title.Children.Add(mobileStyle?new TextBlock { Text = "编辑文字内容", FontWeight = FontWeight.Bold, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center }:DesktopCopy("编辑文字内容",14,21,"#202A38",780));
         ((TextBlock)title.Children[0]).HorizontalAlignment=HorizontalAlignment.Center;
-        if(!mobileStyle){count.FontFamily=DesktopColorTypography.Family;count.LineHeight=13.5;DesktopHeaderCommand(cancel,false);}
+        count = mobileStyle ? Caption("", 9, "#98A2B0") : DesktopCopy("", 9, 13.5, "#98A2B0");
+        if(!mobileStyle)DesktopHeaderCommand(cancel,false);
         count.HorizontalAlignment = HorizontalAlignment.Center; title.Children.Add(count); Grid.SetColumn(title, 1); header.Children.Add(title);
         var done = Command("完成", null, Complete); done.Foreground = Brush("#176FD1"); done.FontWeight = FontWeight.Bold;
         done.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(done, 2); header.Children.Add(done);

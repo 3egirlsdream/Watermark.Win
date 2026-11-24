@@ -198,7 +198,7 @@ public sealed partial class TextContentEditor
             input.MinWidth = 0;
             input.FontSize = 10;
             input.LineHeight = 15;
-            input.FontFamily = DesktopColorTypography.Family;
+            ApplyDesktopInputFont(input);
             input.Background = Brush("#FBFCFD");
             input.BorderBrush = Brush("#D3DBE4");
             input.BorderThickness = new(1);

@@ -40,6 +40,32 @@ window.watermarkTextContentReference = { async capture() {
             ...measureElement(el), text: el.textContent.trim(), visible: !!el.getClientRects().length
         }))]));
     }
+    if (name === 'typography') {
+        const context = document.createElement('canvas').getContext('2d');
+        const selectors = ['.header-command:not(.is-primary)', '.header-command.is-primary', '.header-title strong', '.header-title span',
+            '.section-heading h2', '.resolved-copy', '.preview-tag', '.field-library-header strong',
+            '.field-categories button', '.field-main strong', '.field-main small', '.literal-input',
+            '.field-control input', '.field-search input'];
+        data.typography = Object.fromEntries(selectors.map(selector => [selector, measureText(editor.querySelector(selector))]));
+        data.devicePixelRatio = devicePixelRatio;
+
+        function measureText(element) {
+            if (!element) return null;
+            const input = element instanceof HTMLInputElement;
+            const placeholder = input && !element.value;
+            const style = getComputedStyle(element, placeholder ? '::placeholder' : null);
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const bounds = range.getBoundingClientRect();
+            context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            context.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
+            const text = input ? element.value || element.placeholder : element.textContent.trim();
+            const metrics = context.measureText(text);
+            return { text, font: context.font, fontSize: style.fontSize, lineHeight: style.lineHeight,
+                letterSpacing: context.letterSpacing, fontWeight: style.fontWeight, width: input ? rect(element).width : bounds.width,
+                advance: metrics.width, ascent: metrics.actualBoundingBoxAscent, descent: metrics.actualBoundingBoxDescent };
+        }
+    }
     await fetch('/text-content-measure/'+data.name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     parent.postMessage({type:'wm-text-content-measured'},location.origin);
 

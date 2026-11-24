@@ -35,3 +35,11 @@ WebView2 参照的 `/text-content-compare?group=responsive` 测量了 761×600�
 窄版恢复 58px 头部、72px 固定底栏和 46px 完成按钮。编排区使用两行居中按钮，片段设置为单列，末尾提供逐片段排序。字段库从头部下方覆盖滚动区与底栏，保留原版的搜索、插入后继续浏览、返回与关闭行为。Esc 返回内容编辑，切换窗口宽窄时保留字段库状态和草稿。字段已使用次数保持 18px 高，搜索框只有外框，插入图标保持居中。
 
 640×700 Windows 隔离实窗已核对插入字段、Esc、滚动、调整片段顺序和底栏完成。完整字体像素、部分禁用与交互样式继续纳入 Windows 整版验收。
+
+## Windows 字形与搜索图标
+
+原版参照 `/text-content?case=typography` 用当前 DOM 的计算样式测量了 14 处文字，包括头部按钮、片段计数、中英混排预览和三个输入框。测量来自 2× Windows WebView2，保存在 `DesktopTextTypographyBrowserBaseline.json`。原版加载的是原 `ExifConfig` 和宿主 CSS，基准记录字形前进宽度、字号和行高。
+
+在装有 MiSans 的 Windows 上，字体缓存先请求 500 或 700 时，编辑器原先会把这两种字重用于常规的片段计数、自定义文字、片段设置和字段搜索。先请求 500 时，计数宽度为 53.505px，原版为 52.704px。计数现复用 `NativeCssTextBlock`。输入框及其占位文字使用原 CSS 常规字重对应的实际系统字面，三个冷启动顺序都得到 MiSans Regular。在同字体下，14 处字宽与原版测量的误差不超过 0.015px。16px Phosphor Regular 搜索图标恢复原版的 `#8995A5`，并在搜索框内垂直居中。
+
+Windows 2× 实窗验证了输入、搜索、清除、取消、完成和撤销。草稿输入和取消期间，画布的解码、布局和合成次数保持为 1。完成新增一次合成及一条撤销记录，撤销恢复原模板 JSON。证据汇总为 `artifacts/test-results/windows-text-typography-validation.json`。其他页面的完整字体像素和交互状态仍待验收。

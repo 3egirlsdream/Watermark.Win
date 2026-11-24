@@ -22,6 +22,13 @@ public sealed partial class TextContentEditor
         Foreground=Brush(color),VerticalAlignment=VerticalAlignment.Center
     };
 
+    private static void ApplyDesktopInputFont(TextBox input)
+    {
+        var face = NativeCssFontWeight.SystemTypeface(DesktopColorTypography.Family, FontWeight.Normal);
+        input.FontFamily = face.FontFamily;
+        input.FontWeight = face.Weight;
+    }
+
     private static void DesktopHeaderCommand(Button button,bool primary)
     {
         var text=DesktopCopy(primary?"完成":"取消",12,18,primary?"#176FD1":"#627085",primary?780:680);

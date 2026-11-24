@@ -17,6 +17,11 @@ var family = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetic
 var firstWeight = args.Length == 0 ? 400 : int.Parse(args[0]);
 var warm = new TextBlock { Text = "字体缓存 Abc123", FontFamily = family, FontWeight = (FontWeight)firstWeight };
 warm.Measure(Size.Infinity);
+if (args.Skip(1).Contains("text-content"))
+{
+    Console.WriteLine(JsonSerializer.Serialize(TextContentTypography.Measure(firstWeight)));
+    return;
+}
 var cropMode = args.Skip(1).Contains("crop");
 var globalBold = cropMode ? new Typeface(family, FontStyle.Normal, FontWeight.Bold).GlyphTypeface : null;
 var media = Enumerable.Range(0, 4).Select(i => new WMWorkspaceMedia { Id = i.ToString(), DisplayName = "fixture.jpg", OriginalReference = "never-read.jpg", Artifact = new WMImageArtifact { Id = i.ToString(), FilePath = "never-read.jpg" }, IsSelected = i % 2 == 0 }).ToArray();

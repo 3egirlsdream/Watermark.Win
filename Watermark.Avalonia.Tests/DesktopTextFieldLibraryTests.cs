@@ -3,9 +3,11 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
@@ -57,6 +59,11 @@ public sealed class DesktopTextFieldLibraryTests
                 }
             }
             Assert.True(failures.Count==0,string.Join(Environment.NewLine,failures));
+            var searchFrame = Id(form, "text-field-search");
+            var searchIcon = searchFrame.GetVisualDescendants().OfType<PhosphorIcon>().Single(icon => icon.IsEffectivelyVisible);
+            Assert.Equal(new Size(16, 16), searchIcon.Bounds.Size);
+            Assert.Equal(searchFrame.Bounds.Height / 2, searchIcon.TranslatePoint(new Point(8, 8), searchFrame)!.Value.Y, 3);
+            Assert.Equal(global::Avalonia.Media.Color.Parse("#8995A5"), Assert.IsAssignableFrom<ISolidColorBrush>(TextElement.GetForeground(searchIcon)).Color);
         }
         finally{await dialog.DisposeAsync();window.Close();}
     }
