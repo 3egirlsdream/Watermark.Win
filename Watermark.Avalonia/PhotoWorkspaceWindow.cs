@@ -40,6 +40,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly DesktopAccountMenu accountButton;
     private DesktopAccountDialog? accountDialog;
     private DesktopMembershipDialog? membershipDialog;
+    private DesktopTemplateUploadDialog? templateUploadDialog;
     private bool marketInitialized;
     private readonly DesktopModeSidebar modeSidebar = new();
     private readonly DesktopFeatureRail featureRail = new();
@@ -368,6 +369,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 activeMembership.KeepFocus();
                 return;
             }
+            if (templateUploadDialog is { IsOpen: true } activeUpload)
+            {
+                activeUpload.KeepFocus();
+                return;
+            }
             closing = true;
             host.Controller.CancelCurrentOperation();
             try
@@ -606,9 +612,38 @@ public sealed partial class PhotoWorkspaceWindow : Window
     }
     private async Task UploadTemplateAsync(WMTemplateList item)
     {
-        if (!accounts.State.IsAuthenticated) { await OpenAccountAsync(NativeAccountMode.Login); if (!accounts.State.IsAuthenticated) return; }
-        var dialog = new TemplateUploadWindow(marketplace, item); dialog.Notice += ShowToast;
-        await dialog.ShowDialog<bool>(this);
+        if (closed || closing) return;
+        if (!accounts.State.IsAuthenticated)
+        {
+            await OpenAccountAsync(NativeAccountMode.Login);
+            if (!accounts.State.IsAuthenticated || closed || closing) return;
+        }
+        if (templateUploadDialog is { } existing)
+        {
+            existing.KeepFocus();
+            await existing.Result;
+            return;
+        }
+        moreMenu.Close();
+        historyMenu.Close();
+        accountButton.Close();
+        previewPane.EndComparison();
+        var form = new DesktopTemplateUploadForm(marketplace, item);
+        var dialog = new DesktopTemplateUploadDialog(this, applicationContent, form);
+        templateUploadDialog = dialog;
+        form.Notice += ShowToast;
+        var toastOrder = toast.ZIndex;
+        toast.ZIndex = Math.Max(1, toast.ZIndex);
+        overlayRoot.Children.Add(dialog);
+        try { await dialog.Result; }
+        finally
+        {
+            overlayRoot.Children.Remove(dialog);
+            form.Notice -= ShowToast;
+            await dialog.DisposeAsync();
+            toast.ZIndex = toastOrder;
+            templateUploadDialog = null;
+        }
     }
     private async Task<bool> ConfirmOnUiAsync(string title, string text)
     {
@@ -1048,7 +1083,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
         if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsCommitting
             || designerDialog is { IsOpen: true } || newTemplateDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
-            || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true }) return;
+            || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && e.Key is Key.Z or Key.Y)
         { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }

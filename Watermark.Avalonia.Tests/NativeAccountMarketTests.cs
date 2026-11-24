@@ -332,7 +332,7 @@ public sealed partial class NativeAccountMarketTests
 
     private sealed class Accounts : IWMAccountService
     {
-        public WMAccountState State { get; } = new(false, null, "轻影用户", null, null, false, 0, null);
+        public WMAccountState State { get; init; } = new(false, null, "轻影用户", null, null, false, 0, null);
         public event Action? Changed;
         public object? LastRequest; public int Calls; public int CodeCalls; public TaskCompletionSource<WMAccountResult>? Pending;
         private Task<WMAccountResult> Result(object request) { LastRequest = request; Calls++; return Pending?.Task ?? Task.FromResult(new WMAccountResult(true, "操作成功。")); }
@@ -354,6 +354,8 @@ public sealed partial class NativeAccountMarketTests
         public Task<WMTemplateMarketplaceResult>? FavoriteMutation;
         public WMTemplateUploadDefaults? Defaults;
         public WMTemplateUploadRequest? Uploaded;
+        public Func<Task<WMTemplateMarketplaceResult>> Upload = () => Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded));
+        public int UploadCalls;
         public WMZipedTemplate? LastItem;
         public bool LastFavorite;
         public int DownloadCalls;
@@ -363,7 +365,7 @@ public sealed partial class NativeAccountMarketTests
         public Task<WMTemplateMarketplaceResult> SetRecommendedAsync(WMZipedTemplate template, bool recommended, CancellationToken cancellationToken = default) { LastItem = template; template.Recommend = recommended; return Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded)); }
         public Task<WMTemplateMarketplaceResult> DownloadAsync(WMZipedTemplate template, CancellationToken cancellationToken = default) { DownloadCalls++; return Download(template, cancellationToken); }
         public Task<WMLocalTemplateResult> CreateLocalAsync(IWMPhotoImportSource source, string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<WMTemplateMarketplaceResult> UploadLocalAsync(WMTemplateUploadRequest request, CancellationToken cancellationToken = default) { Uploaded = request; return Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded)); }
+        public Task<WMTemplateMarketplaceResult> UploadLocalAsync(WMTemplateUploadRequest request, CancellationToken cancellationToken = default) { Uploaded = request; UploadCalls++; return Upload(); }
         public Task<WMTemplateUploadDefaults?> GetUploadDefaultsAsync(string templateId, CancellationToken cancellationToken = default) => Task.FromResult(Defaults);
         public Task<WMLocalTemplateResult> DeleteLocalAsync(WMTemplateList template, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<WMLocalTemplateResult> UndoDeleteLocalAsync(string undoToken, CancellationToken cancellationToken = default) => throw new NotSupportedException();

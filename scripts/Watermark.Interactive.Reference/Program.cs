@@ -28,6 +28,7 @@ ReferenceSettings.Register(builder.Services);
 builder.Services.AddScoped<IWMMembershipService, ReferenceMembership>();
 Global.DeviceType=DeviceType.Win;
 var referenceFonts=Path.Combine(repository,"artifacts/interactive-reference-fonts");Directory.CreateDirectory(referenceFonts);Global.AppPath.FontFolder=referenceFonts+Path.DirectorySeparatorChar;
+Global.AppPath.TemplatesFolder = Path.Combine(repository, "artifacts", "interactive-reference-templates");
 var app=builder.Build();
 void Static(string prefix,string path)=>app.UseStaticFiles(new StaticFileOptions{RequestPath=prefix,FileProvider=new PhysicalFileProvider(path)});
 Static("/host",Path.Combine(repository,"Watermark.Win/wwwroot"));
@@ -248,8 +249,16 @@ public class ReferenceMarket : DispatchProxy
     {
         nameof(IWMTemplateMarketplaceService.CreateLocalAsync) => Task.FromResult(new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: "模板创建失败。")),
         nameof(IWMTemplateMarketplaceService.SearchAsync) => Task.FromResult(Search((WMTemplateMarketplaceQuery)args![0]!)),
+        nameof(IWMTemplateMarketplaceService.GetUploadDefaultsAsync) => Task.FromResult<WMTemplateUploadDefaults?>(new("夏日海报", "拍摄日期和相机信息", 5, "托管;海报")),
+        nameof(IWMTemplateMarketplaceService.UploadLocalAsync) => TemplateUploadAsync(),
         _ => throw new InvalidOperationException("Reference must not contact the marketplace.")
     };
+
+    private static async Task<WMTemplateMarketplaceResult> TemplateUploadAsync()
+    {
+        await Task.Delay(1500);
+        return new(WMTemplateMarketplaceStatus.Failed, Message: "模板上传失败，请稍后重试。");
+    }
 
     private static WMTemplateMarketplacePageResult Search(WMTemplateMarketplaceQuery query)
     {

@@ -35,6 +35,7 @@
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopAccount.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopMembership.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/AdminDashboard.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopTemplateUpload.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSwitch.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorOptionGroup.axaml" />
     <Style Selector="Window">
@@ -64,7 +65,7 @@
       <Setter Property="BorderBrush" Value="#2878E5" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
-    <Style Selector="Button.color-action:disabled">
+    <Style Selector="Button.color-action:disabled:not(.template-upload-primary)">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
     <Style Selector="Button.preview-compare, Button.preview-exif">
