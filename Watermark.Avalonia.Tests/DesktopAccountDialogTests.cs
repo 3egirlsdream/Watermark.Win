@@ -1,0 +1,178 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed partial class NativeAccountMarketTests
+{
+    [AvaloniaTheory]
+    [InlineData("login", NativeAccountMode.Login, 1280, 850)]
+    [InlineData("register", NativeAccountMode.Register, 1280, 850)]
+    [InlineData("recover", NativeAccountMode.Recover, 1280, 850)]
+    [InlineData("change-password", NativeAccountMode.ChangePassword, 1280, 850)]
+    [InlineData("delete", NativeAccountMode.Delete, 1280, 850)]
+    [InlineData("register-short", NativeAccountMode.Register, 900, 480)]
+    public async Task DesktopAccount_MatchesTheOriginalWindowsWebView2Form(string scenario, NativeAccountMode mode, int width, int height)
+    {
+        var underlying = new Border();
+        var root = new Grid { Children = { underlying } };
+        var window = new Window { Width = width, Height = height, Content = root };
+        using var form = new DesktopAccountForm(new Accounts(), (_, _) => Task.FromResult(false), _ => Task.CompletedTask, mode);
+        await using var modal = new DesktopAccountDialog(window, underlying, form);
+        root.Children.Add(modal);
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var footer = Find("account-footer");
+            var links = footer.GetVisualDescendants().OfType<Button>().ToArray();
+            var fields = form.GetVisualDescendants().OfType<TextBox>().ToArray();
+            var check = form.GetVisualDescendants().OfType<CheckBox>().SingleOrDefault();
+            var boxes = new Dictionary<string, Control>
+            {
+                ["dialog"] = Find("desktop-account-dialog-frame"),
+                ["card"] = form,
+                ["header"] = Find("account-header"),
+                ["title"] = Find("account-title"),
+                ["description"] = Find("account-description"),
+                ["symbol"] = Find("account-symbol"),
+                ["symbolIcon"] = Icon(Find("account-symbol")),
+                ["close"] = Find("account-close"),
+                ["closeIcon"] = Icon(Find("account-close")),
+                ["form"] = Find("account-form"),
+                ["footer"] = footer,
+                ["footerLeft"] = links[0],
+                ["submit"] = Find("account-submit")
+            };
+            if (mode == NativeAccountMode.Login) boxes["footerRight"] = links[1];
+            else boxes["backIcon"] = Icon(links[0]);
+            if (mode is NativeAccountMode.Register or NativeAccountMode.Recover or NativeAccountMode.Delete)
+                boxes["codeButton"] = Find("account-send-code");
+            if (check is not null)
+            {
+                boxes["agreement"] = check;
+                boxes["checkbox"] = check.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "mark");
+            }
+            if (mode == NativeAccountMode.Delete) boxes["danger"] = Find("account-danger-note");
+            for (var index = 0; index < fields.Length; index++)
+            {
+                boxes[$"label{index}"] = Find($"account-label-{index}");
+                boxes[$"input{index}"] = fields[index];
+            }
+            var measured = boxes.ToDictionary(pair => pair.Key, pair => Measure(pair.Value));
+            using var stream = typeof(NativeAccountMarketTests).Assembly.GetManifestResourceStream(
+                "Watermark.Avalonia.Tests.Fixtures.DesktopAccountBrowserBaseline.json");
+            using var baseline = JsonDocument.Parse(stream!);
+            var layout = baseline.RootElement.GetProperty("samples").GetProperty(scenario);
+            foreach (var (name, rectangle) in measured)
+            {
+                var expected = layout.GetProperty(name);
+                for (var axis = 0; axis < rectangle.Length; axis++)
+                {
+                    var difference = Math.Abs(rectangle[axis] - expected[axis].GetDouble());
+                    Assert.True(difference <= .025, $"{scenario}/{name}[{axis}] differs by {difference:F3} DIP.");
+                }
+            }
+            foreach (var field in fields)
+            {
+                var text = field.GetVisualDescendants().OfType<TextPresenter>().Single();
+                var center = text.TranslatePoint(new Point(0, text.Bounds.Height / 2), field)!.Value;
+                Assert.InRange(Math.Abs(center.Y - field.Bounds.Height / 2), 0, .5);
+            }
+            if (scenario == "login")
+            {
+                Assert.True(fields[0].Focus());
+                window.UpdateLayout();
+                var border = fields[0].GetVisualDescendants().OfType<Border>().Single(item => item.Name == "PART_BorderElement");
+                Assert.Equal(Color.Parse("#5592DF"), Assert.IsAssignableFrom<ISolidColorBrush>(border.BorderBrush).Color);
+                Assert.Equal(3, border.BoxShadow[0].Spread);
+                Assert.Equal(measured["input0"], Measure(fields[0]));
+            }
+            if (scenario == "register-short")
+            {
+                var submit = boxes["submit"];
+                var frame = Assert.IsType<Border>(boxes["dialog"]);
+                var scroll = Assert.IsType<ScrollViewer>(frame.Child);
+                Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+                submit.BringIntoView();
+                window.UpdateLayout();
+                Assert.True(scroll.Offset.Y > 0);
+                var top = submit.TranslatePoint(default, frame)!.Value.Y;
+                Assert.InRange(top + submit.Bounds.Height, 0, scroll.Viewport.Height + .025);
+                var point = submit.TranslatePoint(new Point(submit.Bounds.Width / 2, submit.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Assert.True(Find("account-validation").IsEffectivelyVisible);
+            }
+        }
+        finally { window.Close(); }
+
+        Control Find(string id) => modal.GetVisualDescendants().OfType<Control>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == id);
+        static PhosphorIcon Icon(Control root) => root.GetVisualDescendants().OfType<PhosphorIcon>().Single();
+        double[] Measure(Control control)
+        {
+            var point = control.TranslatePoint(default, root)!.Value;
+            return [point.X, point.Y, control.Bounds.Width, control.Bounds.Height];
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopAccount_BlocksDismissalWhileSubmittingAndRestoresTheOriginalFocus()
+    {
+        var result = new TaskCompletionSource<WMAccountResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var accounts = new Accounts { Pending = result };
+        var trigger = new Button { Content = "账号入口", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        var root = new Grid { Children = { trigger } };
+        var window = new Window { Width = 900, Height = 640, Content = root };
+        window.Show();
+        Assert.True(trigger.Focus());
+        using var form = new DesktopAccountForm(accounts, (_, _) => Task.FromResult(false), _ => Task.CompletedTask);
+        await using var modal = new DesktopAccountDialog(window, trigger, form);
+        root.Children.Add(modal);
+        try
+        {
+            window.UpdateLayout();
+            var email = Field(form, "邮箱");
+            var password = Field(form, "密码");
+            email.Text = "fixture@example.test";
+            password.Text = "synthetic";
+            Assert.True(password.Focus());
+            Press(PhysicalKey.Enter);
+            Assert.True(form.IsBusy);
+            Assert.Equal(1, accounts.Calls);
+            Press(PhysicalKey.Escape);
+            window.MouseDown(new Point(5, 5), MouseButton.Left);
+            window.MouseUp(new Point(5, 5), MouseButton.Left);
+            modal.RequestClose();
+            Assert.True(modal.IsOpen);
+            Assert.False(trigger.IsHitTestVisible);
+            result.SetResult(new(true, "登录成功。"));
+            Assert.True(await modal.Result.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.True(trigger.IsFocused);
+            Assert.True(trigger.IsHitTestVisible);
+            Assert.Empty(password.Text!);
+            Assert.Equal(1, accounts.Calls);
+        }
+        finally { result.TrySetResult(new(false)); window.Close(); }
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+        }
+    }
+}

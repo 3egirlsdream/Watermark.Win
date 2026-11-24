@@ -53,12 +53,16 @@ public sealed class DesktopMoreMenuTests
         await using var fixture = await Fixture.OpenAsync();
         fixture.Click("官网"); fixture.Click("提交反馈");
         Assert.Equal(new[] { "https://thankful.top/", "https://github.com/3egirlsdream/Watermark.Win/issues" }, fixture.External.Opened);
-        fixture.Click("注册账号"); await UntilAsync(() => fixture.Window.OwnedWindows.OfType<AccountWindow>().Any());
-        var register = Assert.Single(fixture.Window.OwnedWindows.OfType<AccountWindow>()); Assert.Equal(NativeAccountMode.Register, register.Mode);
-        register.Close(); await UntilAsync(() => !fixture.Window.OwnedWindows.Any());
-        fixture.Click("注销账号"); await UntilAsync(() => fixture.Window.OwnedWindows.OfType<AccountWindow>().Any());
-        var delete = Assert.Single(fixture.Window.OwnedWindows.OfType<AccountWindow>()); Assert.Equal(NativeAccountMode.Delete, delete.Mode); delete.Close();
-        await UntilAsync(() => !fixture.Window.OwnedWindows.Any()); Assert.Equal(0, fixture.Accounts.Submissions);
+        fixture.Click("注册账号"); await UntilAsync(() => AccountDialogs().Any());
+        var register = Assert.Single(AccountDialogs()); Assert.Equal(NativeAccountMode.Register, register.Form.Mode);
+        Assert.Empty(fixture.Window.OwnedWindows);
+        register.RequestClose(); await UntilAsync(() => !AccountDialogs().Any());
+        fixture.Click("注销账号"); await UntilAsync(() => AccountDialogs().Any());
+        var delete = Assert.Single(AccountDialogs()); Assert.Equal(NativeAccountMode.Delete, delete.Form.Mode); delete.RequestClose();
+        await UntilAsync(() => !AccountDialogs().Any()); Assert.Equal(0, fixture.Accounts.Submissions);
+
+        IEnumerable<DesktopAccountDialog> AccountDialogs() =>
+            fixture.Window.GetVisualDescendants().OfType<DesktopAccountDialog>();
     }
 
     [AvaloniaFact]

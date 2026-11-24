@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class NativeAccountMarketTests
+public sealed partial class NativeAccountMarketTests
 {
     [AvaloniaFact]
     public void NoticesAcrossWindows_ReplaceThePreviousToast_AndReleaseOnClose()
@@ -75,11 +75,14 @@ public sealed class NativeAccountMarketTests
             Click(window, "返回工作台");
             Click(window, "登录");
             var accountCard = window.GetVisualDescendants().OfType<DesktopAccountMenu>().Single();
-            Click(accountCard.Card, "登录"); await WaitAsync(() => window.OwnedWindows.OfType<AccountWindow>().Any());
-            window.Close(); Assert.True(window.IsVisible); var account = Assert.Single(window.OwnedWindows.OfType<AccountWindow>()); account.Close();
-            await Task.Delay(20); window.Close(); await WaitAsync(() => !window.IsVisible);
+            Click(accountCard.Card, "登录"); await WaitAsync(() => Dialogs().Any());
+            Assert.Empty(window.OwnedWindows);
+            window.Close(); Assert.True(window.IsVisible); var account = Assert.Single(Dialogs()); account.RequestClose();
+            await WaitAsync(() => !Dialogs().Any()); window.Close(); await WaitAsync(() => !window.IsVisible);
         }
-        finally { foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close(); window.Close(); await WaitAsync(() => !window.IsVisible); if (Directory.Exists(root)) Directory.Delete(root, true); }
+        finally { foreach (var dialog in Dialogs().ToArray()) dialog.RequestClose(); foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close(); window.Close(); await WaitAsync(() => !window.IsVisible); if (Directory.Exists(root)) Directory.Delete(root, true); }
+
+        IEnumerable<DesktopAccountDialog> Dialogs() => window.GetVisualDescendants().OfType<DesktopAccountDialog>();
     }
 
     [AvaloniaFact]

@@ -40,6 +40,7 @@ app.MapGet("/layer-tree-measure.js",()=>Results.File(Path.Combine(repository,"sc
 app.MapGet("/template-library-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/template-library-measure.js"),"text/javascript"));
 app.MapGet("/template-market-measure.js", () => Results.File(Path.Combine(repository, "scripts/Watermark.Interactive.Reference/template-market-measure.js"), "text/javascript"));
 app.MapGet("/desktop-settings-measure.js", () => Results.File(Path.Combine(repository, "scripts/Watermark.Interactive.Reference/desktop-settings-measure.js"), "text/javascript"));
+app.MapGet("/desktop-account-measure.js", () => Results.File(Path.Combine(repository, "scripts/Watermark.Interactive.Reference/desktop-account-measure.js"), "text/javascript"));
 app.MapGet("/template-market-stripes.svg", () => Results.Content("""
     <svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 240 180">
       <pattern id="stripes" width="32" height="180" patternUnits="userSpaceOnUse">

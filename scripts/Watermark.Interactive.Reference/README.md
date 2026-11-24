@@ -18,6 +18,8 @@
 
 `/desktop-settings` 在原版功能中心内加载 `WMDesktopSettingsPage`。使用离线合成的账号、缓存和版本状态。浏览器通过 `desktop-settings` 消息报告页头、卡片、控件和滚动区域的矩形。回归基准使用 1280×850 普通状态、1100×600 短窗、980×850 和 981×850 断点，以及 1280×850 的 `?signedIn=true&updateAvailable=true`，均以 200% 设备缩放采集。
 
+`/desktop-account?mode=login` 在原版 390px MDialog 中加载账号表单。也可切换 `register`、`recover`、`change-password` 和 `delete`，账号来自离线替身。WebView2 宿主监听 `desktop-account` 消息，采集五种 1280×850 表单和 900×480 注册页的矩形，以及邮箱框聚焦后的边框和阴影。
+
 `/template-library` 加载原版 `WMDesktopTemplateLibraryPage`，在独立临时目录通过共享模板存储和索引创建两份合成模板。可在可见 WebView2 点按缩略图，或从「新建模板」按 Tab 前往「上传」和「编辑」。新建和编辑回调在页面底部显示请求，合成缩略图来自现有索引工作线程。
 
 `/template-library?measure=wide` 记录页头、搜索框以及第一张模板内按钮和图标的浏览器坐标。在原版窗口点击搜索框并按 Tab，报告同时记录焦点描边的计算样式。`/template-library-compact` 使用 900px 的实际浏览器视口验证窄窗排列。坐标相对模板管理区，参照组件未包含桌面功能中心外壳。

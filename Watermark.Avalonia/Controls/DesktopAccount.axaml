@@ -1,0 +1,49 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ControlTheme x:Key="AccountAgreementTheme" TargetType="CheckBox">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="16,*" ColumnSpacing="7" Background="Transparent">
+            <Border Name="mark" Width="16" Height="16" VerticalAlignment="Top" HorizontalAlignment="Left"
+                    CornerRadius="2" Background="White" BorderBrush="#767676" BorderThickness="1">
+              <Path Name="tick" Width="11" Height="9" Stretch="Uniform" HorizontalAlignment="Center"
+                    VerticalAlignment="Center" Data="M 0,4 L 4,8 L 11,0" Stroke="White" StrokeThickness="2" IsVisible="False" />
+            </Border>
+            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" VerticalAlignment="Top" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:checked /template/ Border#mark">
+        <Setter Property="Background" Value="#1769D2" />
+        <Setter Property="BorderBrush" Value="#1769D2" />
+      </Style>
+      <Style Selector="^:checked /template/ Path#tick">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#mark">
+        <Setter Property="BoxShadow" Value="0 0 0 2 #FFFFFF, 0 0 0 3 #101010" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+
+  <Style Selector="CheckBox.account-agreement">
+    <Setter Property="Theme" Value="{StaticResource AccountAgreementTheme}" />
+  </Style>
+  <Style Selector="TextBox.account-field /template/ Border#PART_BorderElement, TextBox.account-field:pointerover /template/ Border#PART_BorderElement, TextBox.account-field:disabled /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="#F7F8FA" />
+    <Setter Property="BorderBrush" Value="#DCE2E9" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+  </Style>
+  <Style Selector="TextBox.account-field:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="#F7F8FA" />
+    <Setter Property="BorderBrush" Value="#5592DF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="BoxShadow" Value="0 0 0 3 #1A1769D2" />
+  </Style>
+  <Style Selector="Button.account-close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#EEF2F6" />
+  </Style>
+</Styles>

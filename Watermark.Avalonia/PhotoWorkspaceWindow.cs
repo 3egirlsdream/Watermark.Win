@@ -35,7 +35,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly AdminDashboardControls adminPage;
     private readonly MenuItem adminMenu;
     private readonly DesktopAccountMenu accountButton;
-    private readonly HashSet<Window> accountDialogs = [];
+    private DesktopAccountDialog? accountDialog;
     private bool marketInitialized;
     private readonly DesktopModeSidebar modeSidebar = new();
     private readonly DesktopFeatureRail featureRail = new();
@@ -352,13 +352,18 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (closed) return;
             e.Cancel = true;
             if (closing || editingApplied) return;
+            if (accountDialog is { IsOpen: true } activeAccount)
+            {
+                activeAccount.KeepFocus();
+                return;
+            }
             closing = true;
             host.Controller.CancelCurrentOperation();
             try
             {
                 if(newTemplateDialog is{} creating)await creating.DisposeAsync();
                 if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
-                if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } accountDialog) { accountDialog.Activate(); return; }
+                if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } childDialog) { childDialog.Activate(); return; }
                 foreach (var commonImage in commonImageWindows.ToArray()) await commonImage.DisposeAsync();
                 if (designerDialog is { } activeDesigner
                     && !await activeDesigner.Designer.RequestCloseAsync(waitForSave: true)) return;
@@ -507,11 +512,34 @@ public sealed partial class PhotoWorkspaceWindow : Window
     }
     private async Task OpenAccountAsync(NativeAccountMode mode)
     {
-        if (accountDialogs.FirstOrDefault(dialog => dialog.IsVisible) is { } existing) { existing.Activate(); return; }
-        AccountWindow? dialog = null;
-        dialog = new AccountWindow(accounts, (title, text) => NativeDialogs.ConfirmAsync(dialog!, title, text), application.External.OpenUrlAsync, mode);
-        dialog.Notice += ShowToast; accountDialogs.Add(dialog);
-        try { await dialog.ShowDialog<bool>(this); } finally { accountDialogs.Remove(dialog); RefreshAccount(); }
+        if (closed || closing) return;
+        if (accountDialog is { } existing)
+        {
+            existing.KeepFocus();
+            await existing.Result;
+            return;
+        }
+        moreMenu.Close();
+        historyMenu.Close();
+        accountButton.Close();
+        previewPane.EndComparison();
+        var form = new DesktopAccountForm(accounts, (title, text) => NativeDialogs.ConfirmAsync(this, title, text), application.External.OpenUrlAsync, mode);
+        var dialog = new DesktopAccountDialog(this, applicationContent, form);
+        accountDialog = dialog;
+        form.Notice += ShowToast;
+        var toastOrder = toast.ZIndex;
+        toast.ZIndex = Math.Max(1, toast.ZIndex);
+        overlayRoot.Children.Add(dialog);
+        try { await dialog.Result; }
+        finally
+        {
+            overlayRoot.Children.Remove(dialog);
+            form.Notice -= ShowToast;
+            await dialog.DisposeAsync();
+            toast.ZIndex = toastOrder;
+            accountDialog = null;
+            if (!closed && !closing) RefreshAccount();
+        }
     }
     private async Task UploadTemplateAsync(WMTemplateList item)
     {
@@ -955,7 +983,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if (e.Handled || e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
-        if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsCommitting || designerDialog is { IsOpen: true } || newTemplateDialog is{IsOpen:true} || posterAssignmentDialog is{IsOpen:true}) return;
+        if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsCommitting || designerDialog is { IsOpen: true } || newTemplateDialog is{IsOpen:true} || posterAssignmentDialog is{IsOpen:true} || accountDialog is { IsOpen: true }) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && e.Key is Key.Z or Key.Y)
         { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }
