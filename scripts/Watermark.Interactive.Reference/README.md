@@ -32,6 +32,8 @@
 
 `/desktop-common-image` 使用原工作台工具栏和 300px MDialog。点「更多 → 安卓版」后，原组件显示当前二维码。200% 缩放下分别采集 982 × 625 和 982 × 250 的客户区，以及菜单未滚动、二维码初始和短窗滚动到底部的状态。
 
+`/desktop-history` 使用原工作台工具栏和三个合成历史记录，`?long=true` 使用 24 条。点「历史」查看时间、已撤销状态和两种图标，选择记录后可从页面上的游标读数确认生效。Windows WebView2 下分别使用 982 × 625 和 982 × 360 的客户区，系统缩放为 200%。
+
 `/auxiliary-shell?measure=wide` 使用原版功能中心外壳和「我的模板」组件。可点左栏切换标题和选中项、点返回核对退出回调。`/auxiliary-shell-compact` 在 900px 视口展示有管理员权限时的运营入口。其余页面仅切换外壳状态，各页内容由独立参照验收。
 
 `/resource-library?measure=standard` 使用原版「图标与字体」页面和功能中心外壳，资源由离线服务提供合成图标和字体记录。点「字体库」保存切换后的卡片和按钮坐标。`/resource-library-compare` 提供 900px 和 1280px 的浏览器视口，`/resource-library?measure=empty&empty=true` 采集空图标列表。坐标以资源管理区为原点。

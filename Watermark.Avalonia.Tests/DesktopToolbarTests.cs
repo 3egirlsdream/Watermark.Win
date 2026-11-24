@@ -8,8 +8,10 @@ using Avalonia.Input.Raw;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using SkiaSharp;
+using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -56,6 +58,59 @@ public sealed class DesktopToolbarTests
     }
 
     private static Button ByName(Control parent, string name) => Assert.Single(parent.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == name);
+
+    [AvaloniaTheory]
+    [InlineData(625, 3, 220, 166)]
+    [InlineData(360, 8, 231, 324)]
+    public async Task HistoryMenu_MatchesWebView2RowsAndKeepsTheLastRecordVisible(int height, int rowCount, int width, int visibleHeight)
+    {
+        await using var fixture = await HistoryFixture.OpenAsync();
+        var window = fixture.Window;
+        window.Width = 982;
+        window.MinHeight = 200;
+        window.Height = height;
+        for (var i = 3; i < rowCount; i++) await fixture.CropAsync(.6 - (i - 2) * .04);
+        await fixture.Host.Controller.UndoAsync();
+        await UntilAsync(() => ByName(window, "重做").IsEnabled);
+        var counters = fixture.Host.Metrics.Snapshot().Calls;
+
+        var button = ByName(window, "历史");
+        Click(button);
+        window.UpdateLayout();
+        var menu = button.ContextMenu!;
+        var panel = Assert.Single(menu.GetVisualDescendants().OfType<Border>(),
+            control => AutomationProperties.GetAutomationId(control) == "desktop-history-menu-panel");
+        var scroll = Assert.Single(panel.GetVisualDescendants().OfType<ScrollViewer>());
+        Assert.Equal(new Size(width, visibleHeight), panel.Bounds.Size);
+        var items = menu.Items.OfType<MenuItem>().ToArray();
+        Assert.Equal(rowCount, items.Length);
+        Assert.Equal(rowCount * 50 + 16, scroll.Extent.Height);
+        for (var i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            var icon = Assert.IsType<PhosphorIcon>(item.Icon);
+            var copy = Assert.IsType<StackPanel>(item.Header).Children.OfType<TextBlock>().ToArray();
+            Assert.Equal(new Size(220, 50), item.Bounds.Size);
+            Assert.Equal(new Point(0, 8 + i * 50), item.TranslatePoint(default, panel));
+            Assert.Equal(new Point(16, 8), icon.TranslatePoint(default, item));
+            Assert.Equal(new Size(24, 24), icon.Bounds.Size);
+            Assert.Equal(new Point(72, 8), copy[0].TranslatePoint(default, item));
+            Assert.Equal(new Point(72, 26), copy[1].TranslatePoint(default, item));
+            Assert.All(copy, text =>
+            {
+                Assert.Equal(new Size(132, 16), text.Bounds.Size);
+                Assert.Equal(13, text.FontSize);
+                Assert.Equal(FontWeight.Medium, text.FontWeight);
+            });
+        }
+        Assert.Equal("已撤销", ((TextBlock)((StackPanel)items[0].Header!).Children[1]).Text);
+
+        scroll.Offset = new Vector(0, scroll.Extent.Height);
+        window.UpdateLayout();
+        Assert.InRange(items[^1].TranslatePoint(new Point(0, 50), panel)!.Value.Y, 0, visibleHeight - 8);
+        menu.Close();
+        Assert.Equal(counters.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+    }
 
     [AvaloniaFact]
     public async Task HistoryMenu_UsesRealCursorAndPixels_AndOpeningNeverReplaysImages()

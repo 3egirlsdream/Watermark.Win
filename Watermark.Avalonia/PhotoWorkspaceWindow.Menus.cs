@@ -17,8 +17,9 @@ namespace Watermark.Avalonia;
 public sealed partial class PhotoWorkspaceWindow
 {
     private const double MoreMenuWidth = 192.6328125;
-    private const double MoreMenuTop = 36;
-    private static readonly Thickness MoreMenuShadowInsets = new(16, 12, 12, 20);
+    private const double ToolbarMenuTop = 36;
+    private const double ToolbarMenuListPadding = 8;
+    private static readonly Thickness ToolbarMenuShadowInsets = new(16, 12, 12, 20);
     private readonly ContextMenu moreMenu;
     private readonly Button moreButton;
     private readonly Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader;
@@ -36,11 +37,11 @@ public sealed partial class PhotoWorkspaceWindow
 
     private ContextMenu CreateMoreMenu()
     {
-        var width = MoreMenuWidth + MoreMenuShadowInsets.Left + MoreMenuShadowInsets.Right;
+        var width = MoreMenuWidth + ToolbarMenuShadowInsets.Left + ToolbarMenuShadowInsets.Right;
         var menu = new ContextMenu
         {
             Width = width, MinWidth = width, Placement = PlacementMode.BottomEdgeAlignedRight, UseLayoutRounding = false,
-            Template = new FuncControlTemplate<ContextMenu>(BuildMoreMenuPanel)
+            Template = new FuncControlTemplate<ContextMenu>((control, names) => BuildToolbarMenuPanel(control, names, "desktop-more-menu-panel"))
         };
         menu.Resources["MenuFlyoutPresenterBackground"] = Brushes.White;
         menu.Resources["MenuFlyoutPresenterBorderThemeThickness"] = new Thickness(0);
@@ -82,9 +83,9 @@ public sealed partial class PhotoWorkspaceWindow
         menu.Opening += (_, _) => PrepareMoreMenu(); return menu;
     }
 
-    private static Control BuildMoreMenuPanel(ContextMenu menu, INameScope names)
+    private static Control BuildToolbarMenuPanel(ContextMenu menu, INameScope names, string panelId)
     {
-        var items = new ItemsPresenter { Name = "PART_ItemsPresenter", ItemsPanel = menu.ItemsPanel, Margin = new Thickness(0, 8) };
+        var items = new ItemsPresenter { Name = "PART_ItemsPresenter", ItemsPanel = menu.ItemsPanel, Margin = new Thickness(0, ToolbarMenuListPadding) };
         names.Register(items.Name, items);
         Grid.SetIsSharedSizeScope(items, true);
         KeyboardNavigation.SetTabNavigation(items, KeyboardNavigationMode.Continue);
@@ -95,10 +96,10 @@ public sealed partial class PhotoWorkspaceWindow
         };
         var panel = new Border
         {
-            Child = scroll, Background = Brushes.White, CornerRadius = new CornerRadius(4), Margin = MoreMenuShadowInsets,
+            Child = scroll, Background = Brushes.White, CornerRadius = new CornerRadius(4), Margin = ToolbarMenuShadowInsets,
             BoxShadow = BoxShadows.Parse("0 5 5 -3 #33000000, 0 8 10 1 #24000000, 0 3 14 2 #1F000000")
         };
-        AutomationProperties.SetAutomationId(panel, "desktop-more-menu-panel");
+        AutomationProperties.SetAutomationId(panel, panelId);
         // The windowed popup needs its own space for the shadow.
         var surface = new Panel { Background = Brushes.Transparent, Children = { panel } };
         surface.PointerPressed += (_, args) =>
@@ -131,18 +132,23 @@ public sealed partial class PhotoWorkspaceWindow
     private void PrepareMoreMenu()
     {
         moreMenu.FontFamily = FontFamily; moreMenu.Foreground = Brush("#DE000000");
-        var available = Math.Max(0, Bounds.Height - MoreMenuTop);
         var rows = moreMenu.Items.OfType<Control>().Where(item => item.IsVisible).Sum(item => item.MinHeight);
-        // The WebView2 scrollbar reserves 11 DIP without moving the captions or icons.
-        var scrollbar = rows + 16 > available ? 11 : 0;
-        moreMenu.Width = moreMenu.MinWidth = MoreMenuWidth + scrollbar + MoreMenuShadowInsets.Left + MoreMenuShadowInsets.Right;
-        moreMenu.MaxHeight = available + MoreMenuShadowInsets.Top + MoreMenuShadowInsets.Bottom;
+        SizeToolbarMenu(moreMenu, MoreMenuWidth, rows);
         if (moreButton.TranslatePoint(new Point(moreButton.Bounds.Width, moreButton.Bounds.Height), this) is { } bottomRight)
         {
             // WebView2 places this trailing menu 216 DIP from the client right edge.
-            moreMenu.HorizontalOffset = Bounds.Width - 216 + moreMenu.Width - MoreMenuShadowInsets.Left - bottomRight.X;
-            moreMenu.VerticalOffset = MoreMenuTop - bottomRight.Y - MoreMenuShadowInsets.Top;
+            moreMenu.HorizontalOffset = ClientSize.Width - 216 + moreMenu.Width - ToolbarMenuShadowInsets.Left - bottomRight.X;
+            moreMenu.VerticalOffset = ToolbarMenuTop - bottomRight.Y - ToolbarMenuShadowInsets.Top;
         }
+    }
+
+    private void SizeToolbarMenu(ContextMenu menu, double contentWidth, double rowsHeight)
+    {
+        var available = Math.Max(0, ClientSize.Height - ToolbarMenuTop);
+        // The WebView2 scrollbar reserves 11 DIP without moving the captions or icons.
+        var scrollbar = rowsHeight + 2 * ToolbarMenuListPadding > available ? 11 : 0;
+        menu.Width = menu.MinWidth = contentWidth + scrollbar + ToolbarMenuShadowInsets.Left + ToolbarMenuShadowInsets.Right;
+        menu.MaxHeight = available + ToolbarMenuShadowInsets.Top + ToolbarMenuShadowInsets.Bottom;
     }
 
     private async Task ShowAndroidQrAsync()

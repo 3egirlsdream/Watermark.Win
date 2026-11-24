@@ -1,9 +1,12 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 
@@ -13,8 +16,33 @@ public sealed partial class PhotoWorkspaceWindow
 {
     private readonly TextBlock modeSubtitle = new() { Text = "统一海报模板", FontSize = 11, LineHeight = 12.1, Foreground = Brush("#7B8492") };
     private readonly Button history;
-    private readonly ContextMenu historyMenu = new() { MinWidth = 220, Placement = PlacementMode.BottomEdgeAlignedLeft };
+    private readonly ContextMenu historyMenu = CreateHistoryMenu();
     private WMWorkspaceState? historySnapshot;
+    private const double HistoryMenuWidth = 220;
+    private const double HistoryRowHeight = 50;
+
+    private static ContextMenu CreateHistoryMenu()
+    {
+        var menu = new ContextMenu
+        {
+            Placement = PlacementMode.BottomEdgeAlignedLeft, UseLayoutRounding = false,
+            WindowManagerAddShadowHint = false,
+            Template = new FuncControlTemplate<ContextMenu>((control, names) => BuildToolbarMenuPanel(control, names, "desktop-history-menu-panel"))
+        };
+        menu.Resources["MenuFlyoutItemBackgroundPointerOver"] = Brush("#0A000000");
+        menu.Resources["MenuIconPresenterMargin"] = new Thickness(0, 8, 32, 0);
+        menu.Resources["MenuInputGestureTextMargin"] = default(Thickness);
+        menu.Styles.Add(new Style(selector => selector.OfType<MenuItem>().Template().OfType<ContentControl>().Name("PART_IconPresenter"))
+        {
+            Setters =
+            {
+                new Setter(WidthProperty, 24d),
+                new Setter(HeightProperty, 24d),
+                new Setter(VerticalAlignmentProperty, VerticalAlignment.Top)
+            }
+        });
+        return menu;
+    }
 
     private Button ToolbarCommand(string icon, string label, Func<Task> command, bool iconOnly = false)
     {
@@ -56,19 +84,34 @@ public sealed partial class PhotoWorkspaceWindow
         var state = host.Controller.State;
         if (!CanSelectHistory(state)) return false;
         historySnapshot = state; historyMenu.Items.Clear();
-        historyMenu.FontFamily = FontFamily; historyMenu.Foreground = Brush("#334155");
+        historyMenu.FontFamily = FontFamily;
+        SizeToolbarMenu(historyMenu, HistoryMenuWidth, state.History.Count * HistoryRowHeight);
+        if (history.TranslatePoint(new Point(0, history.Bounds.Height), this) is { } bottomLeft)
+        {
+            historyMenu.HorizontalOffset = -ToolbarMenuShadowInsets.Left;
+            historyMenu.VerticalOffset = ToolbarMenuTop - bottomLeft.Y - ToolbarMenuShadowInsets.Top;
+        }
         foreach (var entry in state.History.Reverse())
         {
             var copy = new StackPanel { Spacing = 2 };
-            copy.Children.Add(new TextBlock { Text = entry.Label, FontSize = 12 });
-            copy.Children.Add(new TextBlock { Text = entry.IsApplied ? entry.CreatedAtUtc.ToLocalTime().ToString("HH:mm:ss") : "已撤销", FontSize = 11, Foreground = Brush("#7B8492") });
-            var item = new MenuItem { Header = copy, Icon = new PhosphorIcon(entry.IsApplied ? "check-circle" : "clock-counter-clockwise") { Width = 18, Height = 18 } };
+            copy.Children.Add(HistoryText(entry.Label, .87));
+            copy.Children.Add(HistoryText(entry.IsApplied ? entry.CreatedAtUtc.ToLocalTime().ToString("HH:mm:ss") : "已撤销", .87 * .6));
+            var icon = new PhosphorIcon(entry.IsApplied ? "check-circle" : "clock-counter-clockwise") { Width = 24, Height = 24 };
+            TextElement.SetForeground(icon, Brush("#DE000000"));
+            var item = new MenuItem
+            {
+                Header = copy, Icon = icon, Height = HistoryRowHeight, Padding = new Thickness(16, 0), CornerRadius = default
+            };
             AutomationProperties.SetName(item, entry.Label);
             item.Click += async (_, _) => await RunAsync(() => SelectHistoryAsync(state, entry));
             historyMenu.Items.Add(item);
         }
         return true;
     }
+
+    private static TextBlock HistoryText(string text, double opacity) =>
+        new() { Text = text, FontSize = 13, FontWeight = FontWeight.Medium, LineHeight = 16, Height = 16,
+            Foreground = Brushes.Black, Opacity = opacity, TextTrimming = TextTrimming.CharacterEllipsis };
 
     private async Task SelectHistoryAsync(WMWorkspaceState snapshot, WMWorkspaceHistoryItem entry)
     {

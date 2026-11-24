@@ -1,0 +1,41 @@
+@namespace InteractiveReference
+@page "/desktop-history"
+@using Masa.Blazor
+@using Microsoft.AspNetCore.Components.Web
+@using Watermark.Razor.Components.Desktop
+@using Watermark.Razor.Components.Mac
+@using Watermark.Razor.Workspace
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<MAppThemeStylesheet />
+<MacWorkspaceShell>
+    <ToolbarContent>
+        <WMDesktopAppToolbar CanUndo="true" CanRedo="true" History="history" HistorySelected="Select" />
+    </ToolbarContent>
+    <WorkspaceContent>
+        <output id="history-cursor">@cursor</output>
+    </WorkspaceContent>
+</MacWorkspaceShell>
+
+@code {
+    [SupplyParameterFromQuery] public bool Long { get; set; }
+    private WMWorkspaceHistoryItem[] history = [];
+    private int cursor = 2;
+
+    protected override void OnParametersSet()
+    {
+        var count = Long ? 24 : 3;
+        cursor = count - 1;
+        var time = new DateTime(2026, 11, 24, 10, 8, 12);
+        history = Enumerable.Range(1, count)
+            .Select(index => new WMWorkspaceHistoryItem(index.ToString(), index == 1 ? "添加图片" : "裁剪图片",
+                index, index <= cursor, time.AddSeconds(index)))
+            .ToArray();
+    }
+
+    private void Select(int value)
+    {
+        cursor = value;
+        history = history.Select(entry => entry with { IsApplied = entry.Cursor <= cursor }).ToArray();
+    }
+}
