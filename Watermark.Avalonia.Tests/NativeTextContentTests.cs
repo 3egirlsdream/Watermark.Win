@@ -47,7 +47,7 @@ public sealed class NativeTextContentTests
     [AvaloniaFact]
     public void StylesDatesAndSources_RoundTripWithoutChangingUneditedValues()
     {
-        var source = new WMText { BindedContainerId = "B", Exifs = [new() { Key = "DateTimeOriginal", SeparatorAfter = " · ", ValueStyle = new() { FontSize = 2.7 } }] };
+        var source = new WMText { BindedContainerId = "B", Exifs = [new() { Key = "DateTimeOriginal", SeparatorAfter = " · ", ValueStyle = new() { FontSize = 2.7, FontColor = "#00000080" } }] };
         using var view = new TextContentEditor(source, new Dictionary<string, string> { ["A"] = "第一张照片", ["B"] = "第二张照片" }, ["test.ttf"]); var window = Show(view);
         try
         {
@@ -56,11 +56,12 @@ public sealed class NativeTextContentTests
             Click(view, "片段样式覆盖"); Toggle(view, "字段值样式覆盖").IsChecked = true;
             Toggle(view, "字段值粗体").IsChecked = true; Toggle(view, "字段值斜体").IsChecked = true;
             Choose(view, "字段值字体", "test");
-            var size = Assert.Single(view.GetVisualDescendants().OfType<InspectorNumericField>());
-            size.Number.Value = 5; size.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-            Assert.Equal(2.7m, size.Number.Value);
-            var color = Assert.Single(view.GetVisualDescendants().OfType<InspectorColorField>()); color.Hex.Text = "#12345680";
-            color.Hex.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            // Original CompactFontStyleEditor preserves imported size and alpha;
+            // its visible color control chooses RGB, rather than editing RGBA text.
+            Assert.Empty(view.GetVisualDescendants().OfType<InspectorNumericField>());
+            var color = Assert.Single(view.GetVisualDescendants().OfType<DesktopFontStyleEditor>(), card => AutomationProperties.GetName(card.EnabledToggle) == "字段值样式覆盖");
+            Click(view, "字段值颜色"); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            color.Palette.Color = global::Avalonia.Media.Color.FromRgb(0x12, 0x34, 0x56); color.CommitPendingInputs();
             var entry = view.CopyEntries()[0]; Assert.Equal("yyyy.MM.dd", entry.DateTimeFormat); Assert.True(entry.ValueStyle.IsBold); Assert.True(entry.ValueStyle.IsItalic);
             Assert.Equal("test.ttf", entry.ValueStyle.FontFamily); Assert.Equal("#12345680", entry.ValueStyle.FontColor); Assert.Equal(2.7, entry.ValueStyle.FontSize);
             Assert.False(source.Exifs[0].ValueStyle.Enabled);
@@ -126,7 +127,7 @@ public sealed class NativeTextContentTests
 
     private static Window Show(TextContentEditor view, int width = 980) { var window = new Window { Width = width, Height = 760, Content = view }; window.Show(); window.UpdateLayout(); return window; }
     private static TextBox Field(Control view, string name) => Assert.Single(view.GetVisualDescendants().OfType<TextBox>(), input => AutomationProperties.GetName(input) == name);
-    private static ToggleSwitch Toggle(Control view, string name) => Assert.Single(view.GetVisualDescendants().OfType<ToggleSwitch>(), input => AutomationProperties.GetName(input) == name);
+    private static global::Avalonia.Controls.Primitives.ToggleButton Toggle(Control view, string name) => Assert.Single(view.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.ToggleButton>(), input => AutomationProperties.GetName(input) == name);
     private static void Click(Control view, string name) => view.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void Choose(Control view, string name, string label)
     { var box = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), input => AutomationProperties.GetName(input) == name); box.SelectedItem = box.Items.Cast<object>().First(item => item.ToString() == label); }

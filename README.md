@@ -10,7 +10,9 @@
 
 当前 Windows 验收使用 `./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore`，只运行三个 `net10.0` 测试程序集并排除原生移动页面专用用例，不构建 Android/iOS，也不运行 .NET 8。下文跨框架与移动端记录均为此前已完成的历史证据，不再作为当前阶段的必跑门禁。
 
-当前 Windows .NET 10 门禁 **1625 项、零失败、零跳过**，三个程序集与原生 Skia 后端均已核对；Windows x64 发布通过。修复隐藏模板页持有已释放预览位图的问题，先清除图片引用再回收缓存，关闭窗口也遵循相同顺序；两项回归覆盖模板页可见/隐藏及关闭。裁切提交在历史更新时立即进入预览处理中，直到唯一一次新预览完成才恢复就绪，避免显示旧的就绪状态；新增同步状态检查，原桌面解码/重放/编码各一次的断言保留。此前记录见 `artifacts/test-results/windows-desktop-priority-validation.json`。这些检查不代表 Windows 全功能和全部视觉验收已经完成。
+当前 Windows .NET 10 门禁 **1655 项、零失败、零跳过**，三个程序集与原生 Skia 后端均已核对；Windows x64 发布通过。修复隐藏模板页持有已释放预览位图的问题，先清除图片引用再回收缓存，关闭窗口也遵循相同顺序；两项回归覆盖模板页可见/隐藏及关闭。裁切提交在历史更新时立即进入预览处理中，直到唯一一次新预览完成才恢复就绪，避免显示旧的就绪状态；新增同步状态检查，原桌面解码/重放/编码各一次的断言保留。此前记录见 `artifacts/test-results/windows-desktop-priority-validation.json`。这些检查不代表 Windows 全功能和全部视觉验收已经完成。
+
+桌面文字片段样式卡片按原 `CompactFontStyleEditor` 恢复开关、居中的 Phosphor 粗体/斜体按钮、RGB 色块/只读色码和字体下拉，保留导入的字号、透明度、缺失字体和未编辑原值。18 项新增原生检查及 6 项原组件检查覆盖布局、鼠标/键盘、过期控件、完成/取消和原像素/渲染次数。修复会话放在另一磁盘时仍检测程序盘空间的问题，保留原资源门槛与执行前检查，另加 6 项回归；验证使用 D 盘任务临时目录，未清理用户文件。Windows 实窗和完整对话框的视觉一致性仍待验收，具体边界见 [设计器核对记录](docs/windows-designer-inspector.md)，本轮证据见 `artifacts/test-results/windows-font-style-validation.json`。
 
 Windows 设计器颜色控件补齐 34px 色块/输入、30px 展开按钮、16 个常用色及内联透明度条，容器背景色也接入同一控件。RGB 选择保留透明度，连续操作一次撤销、Esc 取消，未编辑的大小写/空值不改写原模板；原保存、关闭确认和渲染次数断言保留。新增 26 项检查及四组原版浏览器收起状态基准，Windows x64 发布通过。展开色盘的原版浏览器测量、Windows 实窗及任意色选择器的完整视觉一致性仍未证明，具体边界与离屏 DPI 问题见 [设计器核对记录](docs/windows-designer-inspector.md)。记录见 `artifacts/test-results/windows-inspector-color-validation.json`。
 

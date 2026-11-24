@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Watermark.Shared.Models;
 
@@ -67,14 +68,47 @@ public sealed partial class TextContentEditor
             panel.Children.Add(values);
             if (!IsLiteral(entry))
             {
+                if (!mobileStyle) { BuildDesktopStyles(panel, entry); }
+                else
+                {
                 panel.Children.Add(Command("片段样式覆盖", "text-aa", () => { showStyles = !showStyles; RenderSettings(); }));
                 if (showStyles)
                 {
                     BuildStyle(panel, "字段值", entry.ValueStyle); BuildStyle(panel, "前缀", entry.PrefixStyle); BuildStyle(panel, "后缀", entry.SuffixStyle);
                 }
+                }
             }
         }
         settings.Children.Add(Card(panel, 16));
+    }
+
+    private void BuildDesktopStyles(StackPanel parent, WMExifConfigInfo entry)
+    {
+        var version = settingsVersion;
+        var section = new StackPanel { Spacing = 0 };
+        var caption = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        caption.Children.Add(new PhosphorIcon("text-aa") { Width = 15, Height = 15 });
+        caption.Children.Add(new NativeCssTextBlock { Text = "片段样式覆盖", FontFamily = DesktopColorTypography.Family, FontSize = 10, FontWeight = FontWeight.Bold, LineHeight = 15 });
+        var content = new Grid { ColumnDefinitions = new("*,14") }; content.Children.Add(caption);
+        var chevron = new PhosphorIcon(showStyles ? "caret-up" : "caret-down") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(chevron, 1); content.Children.Add(chevron);
+        var toggle = new Button { Content = content, Padding = new(0), BorderThickness = new(0), MinHeight = 30, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } };
+        toggle.Styles.Add(new global::Avalonia.Styling.Style(s => s.OfType<Button>()) { Setters = { new Setter(Button.BackgroundProperty, Brushes.Transparent), new Setter(Button.ForegroundProperty, Brush("#667488")) } });
+        toggle.Styles.Add(new global::Avalonia.Styling.Style(s => s.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(Button.ForegroundProperty, Brush("#3F5065")) } });
+        AutomationProperties.SetName(toggle, "片段样式覆盖");
+        toggle.Click += (_, _) => { if (!disposed && version == settingsVersion && ReferenceEquals(entry, selected) && toggle.IsEffectivelyEnabled && toggle.GetVisualRoot() is not null) { showStyles = !showStyles; RenderSettings(); } };
+        section.Children.Add(toggle);
+        if (showStyles)
+        {
+            var compact = Bounds.Width > 0 && Bounds.Width <= 760;
+            var grid = new DesktopFontStyleGrid { CompactLayout = compact, Margin = new(0, 8, 0, 0) };
+            foreach (var (name, style) in new[] { ("字段值", entry.ValueStyle), ("前缀", entry.PrefixStyle), ("后缀", entry.SuffixStyle) })
+            {
+                var card = new DesktopFontStyleEditor(name, style, fonts, () => !disposed && version == settingsVersion && ReferenceEquals(entry, selected), Changed, compact);
+                settingEditors.Add(card); grid.Children.Add(card);
+            }
+            section.Children.Add(grid);
+        }
+        parent.Children.Add(section);
     }
 
     private void Changed()

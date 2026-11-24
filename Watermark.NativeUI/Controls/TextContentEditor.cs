@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Watermark.Shared.Models;
 using Color = Avalonia.Media.Color;
 
@@ -42,6 +43,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     public bool TryHandleBack()
     {
         foreach(var choice in settingChoices.Concat(persistentChoices))if(choice.TryHandleBack())return true;
+        foreach(var card in settingEditors.OfType<DesktopFontStyleEditor>())if(card.TryHandleBack())return true;
         if (!libraryOpen) return false;
         libraryOpen = false; ResizePanes(); return true;
     }
@@ -114,7 +116,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         SizeChanged += (_, _) => ResizePanes();
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) { if (libraryOpen && (mobileStyle || Bounds.Width < 720)) { libraryOpen = false; ResizePanes(); } else Cancelled?.Invoke(); e.Handled = true; }
+            if (e.Key == Key.Escape) { if(settingEditors.OfType<DesktopFontStyleEditor>().Any(card=>card.TryHandleBack())) { e.Handled=true;return; } if (libraryOpen && (mobileStyle || Bounds.Width < 720)) { libraryOpen = false; ResizePanes(); } else Cancelled?.Invoke(); e.Handled = true; }
             else if (e.Key == Key.Enter && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta))) { Complete(); e.Handled = true; }
         };
         RebuildComposer(); RenderSettings(); RenderFields(); UpdatePreview();
@@ -122,6 +124,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
 
     public bool CommitPendingInputs()
     {
+        foreach (var card in settingEditors.OfType<DesktopFontStyleEditor>()) card.CommitPendingInputs();
         foreach (var field in settingEditors.OfType<InspectorColorField>()) field.CommitPendingText(force: true);
         foreach (var field in settingEditors.OfType<INativeNumericPresentation>()) field.CloseEditor();
         if (!settingErrors.Any(error => error.IsVisible)) return true;
@@ -133,6 +136,8 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private void ResizePanes()
     {
         var narrow = mobileStyle || Bounds.Width < 720;
+        foreach(var card in settingEditors.OfType<DesktopFontStyleEditor>())card.CompactLayout=Bounds.Width<=760;
+        foreach(var grid in settings.GetVisualDescendants().OfType<DesktopFontStyleGrid>())grid.CompactLayout=Bounds.Width<=760;
         panes.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "1.12*,.88*");
         Grid.SetColumn(library, narrow ? 0 : 1); library.IsVisible = !narrow || libraryOpen; composeScroll.IsVisible = !narrow || !libraryOpen;
         if (reportedLibrary != libraryOpen) { reportedLibrary = libraryOpen; FieldLibraryChanged?.Invoke(libraryOpen); }
