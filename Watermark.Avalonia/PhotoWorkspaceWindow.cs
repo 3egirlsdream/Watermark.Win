@@ -361,7 +361,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } accountDialog) { accountDialog.Activate(); return; }
                 foreach (var commonImage in commonImageWindows.ToArray()) await commonImage.DisposeAsync();
                 foreach (var designer in designers.ToArray())
-                    if (!await designer.RequestCloseAsync()) return;
+                    if (!await designer.RequestCloseAsync(waitForSave: true)) return;
                 await accountButton.DisposeAsync();
                 // Cancel navigation targets before draining settings commands which
                 // can be awaiting those targets. Keep the workspace alive meanwhile.

@@ -31,6 +31,7 @@ public sealed class MainWindow : Window
     private bool closeApproved;
     private bool ownerCloseApproved;
     private bool saving;
+    private TaskCompletionSource? saveCompletion;
     private bool editingContent;
     private bool pickingResource;
     private readonly IWMResourceLibraryService resourceLibrary;
@@ -140,9 +141,13 @@ public sealed class MainWindow : Window
         LoadDocument(document ?? NewCanvas());
     }
 
-    public async Task<bool> RequestCloseAsync()
+    public async Task<bool> RequestCloseAsync(bool waitForSave = false)
     {
         if (closeApproved) return true;
+        // An owner close must drain an ordinary template save before releasing
+        // its library. Direct/instance close requests retain their busy guard.
+        if (waitForSave && saving && applyInstance is null && saveCompletion is { } pendingSave)
+            await pendingSave.Task;
         if (closing || saving || editingContent || pickingResource || layers.IsBusy || !await ConfirmDiscardAsync()) return false;
         ownerCloseApproved = true; Close(); await closedCompletion.Task; return true;
     }
@@ -299,9 +304,12 @@ public sealed class MainWindow : Window
         if (canvas.IsInteracting || !inspector.CommitPendingInputs()) return;
         inspector.CloseEditors();
         if (editor.IsTransactionActive) return;
-        saving = true; RefreshToolbar();
+        saving = true;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        saveCompletion = completion;
+        RefreshToolbar();
         try { await SaveCoreAsync(); }
-        finally { saving = false; RefreshToolbar(); }
+        finally { saving = false; RefreshToolbar(); completion.TrySetResult(); }
     }
 
     private async Task SaveCoreAsync()

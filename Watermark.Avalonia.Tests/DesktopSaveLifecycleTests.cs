@@ -83,6 +83,42 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task OwnerClose_WaitsForTheSingleTemplateSaveBeforeClosing()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var fixture = await CreateAsync(() => release.Task);
+        Input(fixture.Window, "名称").Text = "等待保存完成";
+        Save(fixture.Window, keyboard: false);
+        Assert.True(fixture.Saving); Assert.Equal(1, fixture.Calls);
+        Assert.False(await fixture.Window.RequestCloseAsync());
+        var closing = fixture.Window.RequestCloseAsync(waitForSave: true);
+        Assert.False(closing.IsCompleted); Assert.True(fixture.Window.IsVisible);
+        release.TrySetResult();
+        Assert.True(await closing.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.False(fixture.Window.IsVisible); Assert.False(fixture.Saving);
+        Assert.Equal(1, fixture.Calls);
+        Assert.Equal("等待保存完成", Global.ReadConfig(await File.ReadAllTextAsync(fixture.Config)).Name);
+    }
+
+    [AvaloniaFact]
+    public async Task OwnerClose_AfterFailedSaveStillOffersContinueEditing()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var fixture = await CreateAsync(async () => { await release.Task; throw new IOException("保存失败"); });
+        Input(fixture.Window, "名称").Text = "保存失败仍保留的修改";
+        Save(fixture.Window, keyboard: false);
+        var closing = fixture.Window.RequestCloseAsync(waitForSave: true);
+        Assert.False(closing.IsCompleted); release.TrySetResult();
+        await Until(() => fixture.Window.OwnedWindows.Any());
+        var dialog = Assert.Single(fixture.Window.OwnedWindows);
+        dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "继续编辑")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(await closing.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.True(fixture.Window.IsVisible); Assert.True(fixture.Editor.IsDirty);
+        Assert.Equal("保存失败仍保留的修改", fixture.Editor.Draft.Name); Assert.Equal(1, fixture.Calls);
+    }
+
+    [AvaloniaFact]
     public async Task TextEditingShortcuts_RemainLocalToTheFocusedInspector()
     {
         await using var fixture = await CreateAsync();
