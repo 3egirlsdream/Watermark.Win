@@ -10,8 +10,10 @@
 
 桌面原版没有额外的“更多”图标按钮。原生原有新建、打开、图片工作台和导出预览命令仍可从工具栏右键菜单访问，也支持在工具栏按钮上按 Shift+F10 或菜单键；鼠标与键盘回归验证实际打开并派发命令。保存圆环只在保存且已挂载时运转，移除控件即停止，再挂载且仍保存时恢复；保存结束停止并恢复原图标。
 
-基准为 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerToolbarBrowserBaseline.json`，记录原源文件及原始浏览器采集的 SHA-256。新增十项回归比较稳态按钮、图标、标题、缩放和保存文字边界、禁用状态、透明度、主色、字号、字重、字距、菜单访问和动画生命周期；原缩放不改历史、不增加渲染的测试继续保留。相关布局、保存及生命周期 32 项已通过。完整验收使用 `scripts/test-avalonia-windows.ps1`，证据汇总路径为 `artifacts/test-results/windows-designer-toolbar-validation.json`。
+基准为 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerToolbarBrowserBaseline.json`，记录原源文件及原始浏览器采集的 SHA-256。新增十一项回归比较稳态按钮、图标、标题、缩放和保存文字边界、禁用状态、透明度、主色、字号、字重、字距、两种键盘菜单手势和动画生命周期；原缩放不改历史、不增加渲染的测试继续保留。初始相关布局、保存及生命周期 32 项通过，随后补充松键时序与菜单键回归。完整验收使用 `scripts/test-avalonia-windows.ps1`，证据汇总路径为 `artifacts/test-results/windows-designer-toolbar-validation.json`。
 
 完整门禁期间原 `BusyCircle_PausesWithAncestorAndStopsOnDisposeWithoutPhotoReads` 发现新建模板圆环恢复显示后未重启。祖先在子级有效可见性缓存更新前发出通知，现按当前可见性标志判断是否恢复时钟；原测试的等待及断言均保留，原生命周期测试组通过。该改动只修正共享控件已有行为，未开展移动端专用开发。
 
 以上稳态几何和保存动画证据不能证明整版逐像素一致。鼠标悬停/焦点/涟漪的完整视觉状态、字形像素、文字对话框和展开色盘仍需继续核对。
+
+实窗发现键盘菜单在按下后立即打开，会在原生弹出层获得焦点后接收松键并关闭；[Avalonia 11.3.23 的 ContextMenu 松键处理](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/Avalonia.Controls/ContextMenu.cs#L367)明确执行该行为。现只在松键时打开并锚定当前按钮；补充按下期间尚未打开、松开后保持、Esc 关闭的断言，保留原有鼠标、键盘命令派发检查。

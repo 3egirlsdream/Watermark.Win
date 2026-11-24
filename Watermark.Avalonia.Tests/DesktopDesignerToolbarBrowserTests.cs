@@ -96,8 +96,10 @@ public sealed class DesktopDesignerToolbarBrowserTests
         finally { window.Close(); }
     }
 
-    [AvaloniaFact]
-    public void ToolbarContextCommands_RemainReachableByPointerAndKeyboard()
+    [AvaloniaTheory]
+    [InlineData(PhysicalKey.F10, RawInputModifiers.Shift)]
+    [InlineData(PhysicalKey.ContextMenu, RawInputModifiers.None)]
+    public void ToolbarContextCommands_RemainReachableByPointerAndKeyboard(PhysicalKey key, RawInputModifiers modifiers)
     {
         var toolbar = new DesignerToolbar(); var calls = 0; var command = new MenuItem { Header = "打开模板" }; command.Click += (_, _) => calls++;
         toolbar.MoreMenu.Items.Add(command);
@@ -107,8 +109,12 @@ public sealed class DesktopDesignerToolbarBrowserTests
             window.MouseDown(new Point(300, 24), MouseButton.Right); window.MouseUp(new Point(300, 24), MouseButton.Right); Pump(window);
             Assert.True(toolbar.MoreMenu.IsOpen); command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); toolbar.MoreMenu.Close(); Assert.Equal(1, calls);
             Command(toolbar, "返回上一页").Focus();
-            window.KeyPressQwerty(PhysicalKey.F10, RawInputModifiers.Shift); window.KeyReleaseQwerty(PhysicalKey.F10, RawInputModifiers.Shift); Pump(window);
+            window.KeyPressQwerty(key, modifiers); Pump(window);
+            Assert.False(toolbar.MoreMenu.IsOpen); // A native popup would consume and dismiss on this key's release.
+            window.KeyReleaseQwerty(key, modifiers); Pump(window);
             Assert.True(toolbar.MoreMenu.IsOpen); command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Assert.Equal(2, calls);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None); Pump(window);
+            Assert.False(toolbar.MoreMenu.IsOpen);
         }
         finally { toolbar.MoreMenu.Close(); window.Close(); }
     }

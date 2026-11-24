@@ -7,6 +7,8 @@ using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Styling;
 using Avalonia.Input;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -43,9 +45,18 @@ public sealed class DesignerToolbar : Border
         ContextMenu = MoreMenu; AutomationProperties.SetHelpText(this, "右键打开模板操作");
         KeyDown += (_, args) =>
         {
-            if (args.Key == Key.Apps || args.Key == Key.F10 && args.KeyModifiers.HasFlag(KeyModifiers.Shift))
-            { MoreMenu.Open(this); args.Handled = true; }
+            if (!MoreMenu.IsOpen && IsContextKey(args)) args.Handled = true;
         };
+        // Native popup focus changes immediately. Opening on key down would send
+        // its matching key up to ContextMenu, whose standard handler closes it.
+        AddHandler(KeyUpEvent, (_, args) =>
+        {
+            if (MoreMenu.IsOpen || !IsContextKey(args)) return;
+            var placement = MoreMenu.Placement; var target = MoreMenu.PlacementTarget;
+            try { MoreMenu.Placement = PlacementMode.Bottom; MoreMenu.PlacementTarget = args.Source as Control ?? this; MoreMenu.Open(this); }
+            finally { MoreMenu.Placement = placement; MoreMenu.PlacementTarget = target; }
+            args.Handled = true;
+        }, RoutingStrategies.Tunnel);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Margin = new Thickness(10, 0) };
         grid.ColumnDefinitions[0].MinWidth = 180; grid.ColumnDefinitions[1].MinWidth = 160; grid.ColumnDefinitions[2].MinWidth = 300;
         var leading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
@@ -107,6 +118,7 @@ public sealed class DesignerToolbar : Border
         ToolTip.SetTip(button, label); AutomationProperties.SetName(button, label); button.Click += (_, _) => action(); return button;
     }
     private static void DisabledStyle(Button button) => button.Styles.Add(new Style(s => s.OfType<Button>().Class(":disabled")) { Setters = { new Setter(OpacityProperty, .38d) } });
+    private static bool IsContextKey(KeyEventArgs args) => args.Key == Key.Apps || args.Key == Key.F10 && args.KeyModifiers.HasFlag(KeyModifiers.Shift);
     private static Grid CreateSpinner()
     {
         var spinner = new Grid { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, RenderTransform = new RotateTransform(), RenderTransformOrigin = RelativePoint.Center };
