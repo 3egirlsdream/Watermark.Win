@@ -112,7 +112,9 @@ public sealed class DesktopDesignerToolbarBrowserTests
             window.KeyPressQwerty(key, modifiers); Pump(window);
             Assert.False(toolbar.MoreMenu.IsOpen); // A native popup would consume and dismiss on this key's release.
             window.KeyReleaseQwerty(key, modifiers); Pump(window);
-            Assert.True(toolbar.MoreMenu.IsOpen); command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Assert.Equal(2, calls);
+            Assert.True(toolbar.MoreMenu.IsOpen);
+            Assert.InRange(toolbar.MoreMenu.PointToScreen(default).X - Command(toolbar, "返回上一页").PointToScreen(default).X, -1, 1);
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Assert.Equal(2, calls);
             window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None); Pump(window);
             Assert.False(toolbar.MoreMenu.IsOpen);
         }

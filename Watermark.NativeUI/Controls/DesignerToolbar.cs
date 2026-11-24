@@ -53,7 +53,7 @@ public sealed class DesignerToolbar : Border
         {
             if (MoreMenu.IsOpen || !IsContextKey(args)) return;
             var placement = MoreMenu.Placement; var target = MoreMenu.PlacementTarget;
-            try { MoreMenu.Placement = PlacementMode.Bottom; MoreMenu.PlacementTarget = args.Source as Control ?? this; MoreMenu.Open(this); }
+            try { MoreMenu.Placement = PlacementMode.BottomEdgeAlignedLeft; MoreMenu.PlacementTarget = args.Source as Control ?? this; MoreMenu.Open(this); }
             finally { MoreMenu.Placement = placement; MoreMenu.PlacementTarget = target; }
             args.Handled = true;
         }, RoutingStrategies.Tunnel);
