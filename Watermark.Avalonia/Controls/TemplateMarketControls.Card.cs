@@ -22,7 +22,6 @@ public sealed partial class TemplateMarketControls
         private readonly Border seal = new() { Width = 13, Height = 13, Child = Icon("seal-check", 13, "#FF6948") };
         private readonly Button download = OverlayCommand("下载", "market-download", "download-simple");
         private readonly Button recommend = OverlayCommand("加入推荐", "market-recommend", "star");
-        private readonly TranslateTransform downloadOffset = new(0, 4);
         private readonly NativeCssTextBlock title = Copy("", 11, "#263244", 760);
         private readonly NativeCssTextBlock creator = Copy("", 9, "#7D899B");
         private readonly NativeCssTextBlock count = Copy("", 9, "#718096");
@@ -45,7 +44,6 @@ public sealed partial class TemplateMarketControls
             BorderThickness = new Thickness(1);
             Padding = new Thickness(6, 6, 6, 4);
             CornerRadius = new CornerRadius(9);
-            ClipToBounds = true;
             VerticalAlignment = VerticalAlignment.Top;
             Classes.Add("market-card");
             AutomationProperties.SetAutomationId(this, "market-card");
@@ -53,14 +51,10 @@ public sealed partial class TemplateMarketControls
             var pictureContent = new Grid { Children = { picture, placeholder, recommendedBadge, downloadedBadge, recommend, download } };
             preview = Tagged(new Border { Child = pictureContent, Background = Brush("#EEF1F5"), ClipToBounds = true, CornerRadius = new CornerRadius(9) }, "market-preview");
             recommend.HorizontalAlignment = HorizontalAlignment.Left;
-            download.RenderTransform = downloadOffset;
             download.Click += async (_, _) => await owner.DownloadAsync(this.item);
             recommend.Click += async (_, _) => await owner.RecommendAsync(this.item);
-            download.GotFocus += (_, _) => UpdateDownloadVisibility();
-            download.LostFocus += (_, _) => UpdateDownloadVisibility();
-            PointerEntered += (_, _) => UpdateDownloadVisibility();
-            PointerExited += (_, _) => UpdateDownloadVisibility();
-            UpdateDownloadVisibility();
+            download.PropertyChanged += RepaintBackdrop;
+            recommend.PropertyChanged += RepaintBackdrop;
 
             title.HorizontalAlignment = HorizontalAlignment.Stretch;
             title.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -178,11 +172,12 @@ public sealed partial class TemplateMarketControls
             finally { if (version == previewVersion) HasPendingPreview = false; }
         }
 
-        private void UpdateDownloadVisibility()
+        private void RepaintBackdrop(object? sender, AvaloniaPropertyChangedEventArgs change)
         {
-            var shown = IsPointerOver || download.IsKeyboardFocusWithin;
-            download.Opacity = shown ? 1 : 0;
-            downloadOffset.Y = shown ? 0 : 4;
+            // Repaint the existing thumbnail around the filter so partial damage never
+            // supplies pixels from the previous button frame to the backdrop sampler.
+            if (change.Property == OpacityProperty || change.Property == RenderTransformProperty || change.Property == Button.BackgroundProperty)
+                preview.InvalidateVisual();
         }
 
         private static Button OverlayCommand(string label, string style, string icon)
@@ -193,6 +188,7 @@ public sealed partial class TemplateMarketControls
             button.Margin = new Thickness(7);
             button.Padding = new Thickness(8, 0);
             button.BorderThickness = new Thickness(1);
+            RenderOptions.SetRequiresFullOpacityHandling(button, true);
             return button;
         }
 

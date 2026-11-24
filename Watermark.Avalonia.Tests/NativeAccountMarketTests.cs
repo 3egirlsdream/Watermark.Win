@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
@@ -183,8 +184,9 @@ public sealed class NativeAccountMarketTests
             await view.ActivateAsync(WMTemplateMarketCategory.Latest, "照片"); Assert.Equal(before, service.Queries.Count); Assert.Equal(3, DownloadButtons(view).Length);
             await view.ActivateAsync(WMTemplateMarketCategory.Latest, "照片", true); Assert.True(service.Queries.Last().ForceRefresh); Assert.Equal(0, service.Queries.Last().Start);
             Assert.All(view.GetVisualDescendants().OfType<Button>(), button => Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment));
-            var download = DownloadButtons(view).First(); Assert.Equal(0, download.Opacity); download.Focus(); Assert.Equal(1, download.Opacity);
-            view.GetVisualDescendants().OfType<TextBox>().Single().Focus(); Assert.Equal(0, download.Opacity);
+            var download = DownloadButtons(view).First(); Assert.Equal(0, download.Opacity);
+            download.Focus(NavigationMethod.Tab); await WaitAsync(() => download.Opacity == 1);
+            view.GetVisualDescendants().OfType<TextBox>().Single().Focus(); await WaitAsync(() => download.Opacity == 0);
             view.IsVisible = false; view.ResetPreviewCache(); Assert.Equal(1, imageLoads);
             view.IsVisible = true; view.RefreshDownloads(); Assert.Equal(2, imageLoads);
         }

@@ -9,23 +9,27 @@ using SkiaSharp;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>Filters the already composited preview behind the loading card.</summary>
-internal sealed class DesktopPreviewBackdrop : Control
+/// <summary>Filters the pixels already drawn behind a rounded surface.</summary>
+internal sealed class DesktopBackdropBlur : Control
 {
     private long frames, sampledPixels, elapsedTicks;
     public long Frames => Interlocked.Read(ref frames);
     public long SampledPixels => Interlocked.Read(ref sampledPixels);
     public double ElapsedMilliseconds => Interlocked.Read(ref elapsedTicks) * 1000d / Stopwatch.Frequency;
 
-    public DesktopPreviewBackdrop() => IsHitTestVisible = false;
+    public double Sigma { get; set; } = 10;
+    public double Radius { get; set; } = 10;
+    public bool MirrorEdges { get; set; }
+
+    public DesktopBackdropBlur() => IsHitTestVisible = false;
     protected override Size MeasureOverride(Size availableSize) => default;
     public override void Render(DrawingContext context)
     {
-        if (Bounds.Width > 0 && Bounds.Height > 0)
-            context.Custom(new BackdropOperation(new Rect(Bounds.Size), this));
+        if (Bounds.Width > 0 && Bounds.Height > 0 && Sigma > 0)
+            context.Custom(new BackdropOperation(new Rect(Bounds.Size), Sigma, Radius, MirrorEdges, this));
     }
 
-    private sealed class BackdropOperation(Rect bounds, DesktopPreviewBackdrop owner) : ICustomDrawOperation
+    private sealed class BackdropOperation(Rect bounds, double sigma, double radius, bool mirrorEdges, DesktopBackdropBlur owner) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
         public bool HitTest(Point p) => false;
@@ -36,16 +40,16 @@ internal sealed class DesktopPreviewBackdrop : Control
             var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
             if (feature is null) return;
             using var lease = feature.Lease();
-            if (lease.SkSurface is not { } surface) return;
+            if (lease.SkSurface is not { } surface || lease.CurrentOpacity <= 0) return;
             var canvas = lease.SkCanvas;
             var matrix = canvas.TotalMatrix;
-            // Desktop preview coordinates have a translation and the current DPI scale.
-            // Sample three Gaussian standard deviations beyond the card, before its
-            // background, border, shadow and foreground have been drawn.
             var scaleX = Math.Sqrt(matrix.ScaleX * matrix.ScaleX + matrix.SkewY * matrix.SkewY);
             var scaleY = Math.Sqrt(matrix.ScaleY * matrix.ScaleY + matrix.SkewX * matrix.SkewX);
             if (scaleX <= 0 || scaleY <= 0 || !double.IsFinite(scaleX + scaleY)) return;
-            var source = matrix.MapRect(new SKRect(-30, -30, (float)bounds.Width + 30, (float)bounds.Height + 30));
+            // CSS backdrop-filter reflects pixels at the clipped border box. The
+            // preview loading card uses its established surrounding-pixel sample.
+            var outset = mirrorEdges ? 0 : (float)(sigma * 3);
+            var source = matrix.MapRect(new SKRect(-outset, -outset, (float)bounds.Width + outset, (float)bounds.Height + outset));
             var available = canvas.DeviceClipBounds;
             var area = new SKRectI(Math.Max(available.Left, (int)Math.Floor(source.Left)), Math.Max(available.Top, (int)Math.Floor(source.Top)),
                 Math.Min(available.Right, (int)Math.Ceiling(source.Right)), Math.Min(available.Bottom, (int)Math.Ceiling(source.Bottom)));
@@ -53,9 +57,15 @@ internal sealed class DesktopPreviewBackdrop : Control
             var started = Stopwatch.GetTimestamp();
             using var pixels = surface.Snapshot(area);
             if (pixels is null) return;
-            using var filter = SKImageFilter.CreateBlur((float)(10 * scaleX), (float)(10 * scaleY), SKShaderTileMode.Clamp);
-            using var paint = new SKPaint { ImageFilter = filter, BlendMode = SKBlendMode.Src };
-            using var clip = new SKRoundRect(new SKRect(0, 0, (float)bounds.Width, (float)bounds.Height), 10);
+            var tileMode = mirrorEdges ? SKShaderTileMode.Mirror : SKShaderTileMode.Clamp;
+            using var filter = SKImageFilter.CreateBlur((float)(sigma * scaleX), (float)(sigma * scaleY), tileMode);
+            using var paint = new SKPaint
+            {
+                Color = SKColors.White.WithAlpha((byte)Math.Round(lease.CurrentOpacity * 255)),
+                ImageFilter = filter,
+                BlendMode = lease.CurrentOpacity >= 1 ? SKBlendMode.Src : SKBlendMode.SrcOver
+            };
+            using var clip = new SKRoundRect(new SKRect(0, 0, (float)bounds.Width, (float)bounds.Height), (float)radius);
             var count = canvas.Save();
             try
             {

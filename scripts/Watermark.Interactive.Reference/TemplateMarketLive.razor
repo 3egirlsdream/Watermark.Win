@@ -22,6 +22,7 @@
         Feeds.MarkDownloaded("fixture-1");
         var query = new Uri(Navigation.Uri).Query;
         if (query.Contains("search=true", StringComparison.Ordinal)) Feeds.Search = "照片";
+        if (query.Contains("measure=motion", StringComparison.Ordinal)) Feeds.Search = "市场动效样本";
         if (query.Contains("empty=true", StringComparison.Ordinal)) Feeds.SelectedCategory = WMTemplateMarketCategory.Popular;
     }
 

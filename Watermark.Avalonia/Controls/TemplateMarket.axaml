@@ -1,4 +1,26 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Watermark.Avalonia.Controls">
+  <Styles.Resources>
+    <SplineEasing x:Key="MarketEase" X1="0.25" Y1="0.1" X2="0.25" Y2="1" />
+    <ControlTheme x:Key="MarketOverlayTheme" TargetType="Button">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid>
+            <controls:DesktopBackdropBlur Sigma="8" Radius="6" MirrorEdges="True" AutomationProperties.AutomationId="market-button-backdrop" />
+            <Border Name="CommandSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+            <Border Name="KeyboardOutline" IsVisible="False" IsHitTestVisible="False"
+                    CornerRadius="{TemplateBinding CornerRadius}" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
   <Style Selector="Button.market-command">
     <Setter Property="Theme" Value="{StaticResource DesktopCompactCommandTheme}" />
     <Setter Property="Background" Value="Transparent" />
@@ -34,6 +56,7 @@
     <Setter Property="Foreground" Value="#7D899B" />
   </Style>
   <Style Selector="Button.market-download, Button.market-recommend">
+    <Setter Property="Theme" Value="{StaticResource MarketOverlayTheme}" />
     <Setter Property="Background" Value="#F0FFFFFF" />
     <Setter Property="BorderBrush" Value="#F2FFFFFF" />
   </Style>
@@ -42,12 +65,30 @@
   </Style>
   <Style Selector="Button.market-download">
     <Setter Property="Foreground" Value="#1769D2" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransform" Value="translateY(4px)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.market-card:pointerover Button.market-download, Button.market-download:focus-visible">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="RenderTransform" Value="translateY(0px)" />
   </Style>
   <Style Selector="Button.market-download.downloaded">
     <Setter Property="Foreground" Value="#526174" />
   </Style>
   <Style Selector="Button.market-recommend">
     <Setter Property="Foreground" Value="#7D899B" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.market-recommend.recommended">
     <Setter Property="Background" Value="#F0FF6948" />
@@ -69,6 +110,14 @@
   <Style Selector="Border.market-card">
     <Setter Property="BorderBrush" Value="#DFE4EA" />
     <Setter Property="BoxShadow" Value="0 4 14 #0F172033" />
+    <Setter Property="RenderTransform" Value="translateY(0px)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
+        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Border.market-card:pointerover">
     <Setter Property="BorderBrush" Value="#B9D1EF" />

@@ -23,3 +23,5 @@
 `/resource-library?measure=standard` 使用原版「图标与字体」页面和功能中心外壳，资源由离线服务提供合成图标和字体记录。点「字体库」保存切换后的卡片和按钮坐标。`/resource-library-compare` 提供 900px 和 1280px 的浏览器视口，`/resource-library?measure=empty&empty=true` 采集空图标列表。坐标以资源管理区为原点。
 
 `/template-market-compare` 在功能中心内依次渲染原版市场的 900、1040、1041、1280px 以及 900px 空结果。1040px 参照包含搜索词和清除按钮，1280px 参照包含管理员按钮。打开 Windows WebView2 采集后执行 `python scripts/capture-desktop-template-market-baseline.py`，生成以市场内容区为原点的回归基准。市场列表样本来自本地替身，包含推荐、已添加、空缩略图、认证作者和下载计数。
+
+`/template-market?measure=motion&admin=true` 在同一页显示条纹缩略图。将指针移入卡片再移出，脚本通过 Web Animations API 记录两组 0、35、70、105 和 140ms 的原版过渡帧。WebView2 宿主监听 `market-motion` 消息，在 `enter` 和 `leave` 各完成时用 `CapturePreviewAsync` 保存 `original-template-market-motion-enter.png` 和 `original-template-market-motion-leave.png`。执行 `python scripts/capture-desktop-template-market-motion.py`，从原版帧和像素生成基准。

@@ -175,6 +175,12 @@ public sealed class DesktopTemplateMarketTests
         private WMTemplateMarketplacePageResult Page(WMTemplateMarketplaceQuery query)
         {
             LastQuery = query;
+            if (query.Keyword == "市场动效样本")
+                return new(WMTemplateMarketplaceStatus.Succeeded, [new WMZipedTemplate
+                {
+                    WatermarkId = "motion-fixture", Name = query.Keyword, UserDisplayName = "轻影创作者",
+                    Src = "https://example.test/market-motion-stripes", Visible = true
+                }]);
             var count = query.Category == WMTemplateMarketCategory.Popular ? 0 : query.Keyword.Length == 0 ? 7 : 3;
             LastSearchItems = Enumerable.Range(0, count).Select(i => new WMZipedTemplate
             {

@@ -3,6 +3,10 @@ window.measureTemplateMarket = async function () {
     if (!variant) return;
     await document.fonts.ready;
     const page = document.querySelector('.desktop-market');
+    if (variant === 'motion') {
+        await measureTemplateMarketMotion(page);
+        return;
+    }
     const selectors = {
         toolbar: '.market-controls', tabs: '.market-controls nav', category: '.market-controls nav button',
         field: '.market-search', input: '.market-search input', searchIcon: '.market-search>svg', clear: '.market-search-clear',
@@ -37,3 +41,43 @@ window.measureTemplateMarket = async function () {
         {subtree: true, childList: true, attributes: true, attributeFilter: ['aria-busy', 'class']});
     requestAnimationFrame(sample);
 };
+
+async function measureTemplateMarketMotion(page) {
+    const card = page.querySelector('.market-card');
+    const download = card.querySelector('.card-download');
+    const recommend = card.querySelector('.card-recommend');
+    const image = card.querySelector('img');
+    await image.decode();
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await frame();
+    const read = (element) => {
+        const style = getComputedStyle(element);
+        const {x, y, width, height} = element.getBoundingClientRect();
+        return {x, y, width, height, translateY: new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform).m42,
+            opacity: Number(style.opacity), border: style.borderTopColor, shadow: style.boxShadow, background: style.backgroundColor,
+            color: style.color, borderRadius: style.borderTopLeftRadius, filter: style.backdropFilter,
+            transition: style.transition};
+    };
+    const sample = () => ({card: read(card), download: read(download), recommend: read(recommend)});
+    const report = {viewport: innerWidth, dpr: devicePixelRatio, image: read(image), idle: sample(), enter: [], leave: []};
+    async function capture(direction) {
+        await frame();
+        // Read the changed pseudo-class style so Chromium has created its CSSTransitions.
+        sample();
+        const transitions = card.getAnimations({subtree: true}).filter(animation => animation instanceof CSSTransition);
+        for (const transition of transitions) transition.pause();
+        for (const time of [0, 35, 70, 105, 140]) {
+            for (const transition of transitions) transition.currentTime = time;
+            report[direction].push({time, ...sample()});
+        }
+        for (const transition of transitions) transition.finish();
+        const names = transitions.map(animation => animation.transitionProperty).sort();
+        report[direction + 'Properties'] = names;
+        if (names.length === 0) return;
+        const result = await fetch('/template-market-measure/motion',
+            {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(report)});
+        if (result.ok) window.chrome?.webview?.postMessage({type: 'market-motion', direction});
+    }
+    card.addEventListener('pointerenter', () => capture('enter'), {once: true});
+    card.addEventListener('pointerleave', () => capture('leave'), {once: true});
+}

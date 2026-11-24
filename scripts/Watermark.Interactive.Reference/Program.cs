@@ -38,6 +38,13 @@ app.MapGet("/text-content-measure.js",()=>Results.File(Path.Combine(repository,"
 app.MapGet("/layer-tree-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/layer-tree-measure.js"),"text/javascript"));
 app.MapGet("/template-library-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/template-library-measure.js"),"text/javascript"));
 app.MapGet("/template-market-measure.js", () => Results.File(Path.Combine(repository, "scripts/Watermark.Interactive.Reference/template-market-measure.js"), "text/javascript"));
+app.MapGet("/template-market-stripes.svg", () => Results.Content("""
+    <svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 240 180">
+      <pattern id="stripes" width="32" height="180" patternUnits="userSpaceOnUse">
+        <rect width="32" height="180" fill="white"/><rect width="16" height="180" fill="black"/>
+      </pattern><rect width="240" height="180" fill="url(#stripes)"/>
+    </svg>
+    """, "image/svg+xml"));
 app.MapGet("/template-market-compare", () => Results.Content("""
     <!doctype html><meta charset="utf-8"><title>轻影原版模板市场测量</title>
     <p id="status">正在测量模板市场</p><script>
@@ -62,7 +69,7 @@ app.MapGet("/template-market-compare", () => Results.Content("""
     """, "text/html"));
 app.MapPost("/template-market-measure/{variant}", async (string variant, HttpContext context) =>
 {
-    if (variant is not ("compact" or "boundary" or "above" or "wide" or "empty")) return Results.BadRequest();
+    if (variant is not ("compact" or "boundary" or "above" or "wide" or "empty" or "motion")) return Results.BadRequest();
     using var json = await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
     await File.WriteAllTextAsync(Path.Combine(repository, $"artifacts/test-results/original-template-market-{variant}.json"), json.RootElement.GetRawText());
     return Results.Ok();
@@ -234,6 +241,12 @@ public class ReferenceMarket : DispatchProxy
 
     private static WMTemplateMarketplacePageResult Search(WMTemplateMarketplaceQuery query)
     {
+        if (query.Keyword == "市场动效样本")
+            return new(WMTemplateMarketplaceStatus.Succeeded, [new WMZipedTemplate
+            {
+                WatermarkId = "motion-fixture", Name = "市场动效样本", UserDisplayName = "轻影创作者", Visible = true,
+                Src = "/template-market-stripes.svg"
+            }]);
         var count = query.Category == WMTemplateMarketCategory.Popular ? 0 : string.IsNullOrEmpty(query.Keyword) ? 7 : 3;
         return new(WMTemplateMarketplaceStatus.Succeeded, Enumerable.Range(0, count).Select(i => new WMZipedTemplate
         {

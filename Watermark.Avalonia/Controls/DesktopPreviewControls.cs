@@ -20,7 +20,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
 {
     private readonly Grid surface;
     private readonly Grid root, busyLayer;
-    private readonly DesktopPreviewBackdrop backdrop = new();
+    private readonly DesktopBackdropBlur backdrop = new();
     private readonly Grid emptyFrame;
     private readonly Border toolbar, originalBadge, busyFrame;
     private readonly TextBlock mode = Text("模板预览", 12, "#3B4658", 720);
