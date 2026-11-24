@@ -117,6 +117,9 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private void Refresh()
     {
         if (editor is null || disposed) return;
+        // Original desktop CSS reserves a stable 11px scrollbar gutter, even
+        // when no scrollbar is visible. Avalonia's overlay bar reserves none.
+        if (!MobileStyle) body.Margin = new Thickness(0, 0, 11, 18);
         building = true;
         try
         {

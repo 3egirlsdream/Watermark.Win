@@ -16,6 +16,7 @@ builder.Services.AddWatermarkMasaBlazor();builder.Services.AddSingleton<IWMPhoto
 builder.Services.AddSingleton(DispatchProxy.Create<IWMTemplateMarketplaceService,ReferenceMarket>());
 builder.Services.AddScoped<IComponentActivator,ReferenceActivator>();
 Global.DeviceType=DeviceType.Win;
+var referenceFonts=Path.Combine(repository,"artifacts/interactive-reference-fonts");Directory.CreateDirectory(referenceFonts);Global.AppPath.FontFolder=referenceFonts+Path.DirectorySeparatorChar;
 var app=builder.Build();
 void Static(string prefix,string path)=>app.UseStaticFiles(new StaticFileOptions{RequestPath=prefix,FileProvider=new PhysicalFileProvider(path)});
 Static("/host",Path.Combine(repository,"Watermark.Win/wwwroot"));
@@ -23,6 +24,14 @@ Static("/_content/Watermark.Razor",Path.Combine(repository,"Watermark.Razor/wwwr
 Static("/_content/Masa.Blazor",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".nuget/packages/masa.blazor/1.11.9/staticwebassets"));
 app.MapGet("/original-scoped.css",()=>Results.File(Path.Combine(repository,"Watermark.Razor/obj/Release/net10.0/scopedcss/projectbundle/Watermark.Razor.bundle.scp.css"),"text/css"));
 app.MapGet("/live-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/live-measure.js"),"text/javascript"));
+app.MapGet("/inspector-resource-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-resource-measure.js"),"text/javascript"));
+app.MapGet("/inspector-compare",()=>Results.Content("<!doctype html><html><head><meta charset='utf-8'><title>轻影原版桌面属性测量</title></head><body><p id='status'>正在测量原版桌面属性</p><script>const cases=[['canvas-empty','canvas',false,false],['canvas-filled','canvas',true,false],['container-empty','container',false,false],['container-filled','container',true,false],['container-locked','container',true,true],['logo-empty','logo',false,false],['logo-filled','logo',true,false]];let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成七组原版桌面属性测量';return;}const[name,kind,filled,locked]=cases[i++];frame=document.createElement('iframe');frame.width=1280;frame.height=900;frame.style.border=0;frame.src='/inspector-resources?case='+name+'&kind='+kind+'&filled='+filled+'&locked='+locked;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-inspector-measured')next();});next();</script></body></html>","text/html"));
+app.MapPost("/inspector-measure/{name}",async(string name,HttpContext context)=>
+{
+    if(!Regex.IsMatch(name,"^[a-z0-9-]{1,64}$"))return Results.BadRequest();
+    using var json=await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+    await File.WriteAllTextAsync(Path.Combine(repository,"artifacts/test-results/original-inspector-resource-"+name+".json"),json.RootElement.GetRawText());return Results.Ok();
+});
 app.MapGet("/overlay-defaults",async(HttpContext context)=>
 {
     await using var renderer=new Microsoft.AspNetCore.Components.Web.HtmlRenderer(context.RequestServices,context.RequestServices.GetRequiredService<ILoggerFactory>());

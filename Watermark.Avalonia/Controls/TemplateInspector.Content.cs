@@ -120,6 +120,36 @@ public sealed partial class TemplateInspector
 
     private void Resource(string label, string? path, Action<string> set, Action clear)
     {
+        if (!MobileStyle)
+        {
+            var current = CurrentContext(); var pending = false;
+            var field = new InspectorResourceField(Selected is null ? label : "图片", path, Selected is null ? "选择" : "资源库", label);
+            field.Choose.Click += async (_, _) =>
+            {
+                if (!current() || pending || !field.Choose.IsEffectivelyEnabled) return;
+                pending = true; field.Choose.IsEnabled = false;
+                try
+                {
+                    await PickForCurrentAsync(Selected is null ? InspectorResourceKind.Photo : InspectorResourceKind.Image, "替换图片", next =>
+                    {
+                        set(next);
+                        if (Selected is { } node && WMPosterAssetSlots.Find(editor.Draft, node) is { } slot) slot.DefaultAssetId = $"template:{node.ID}";
+                    });
+                }
+                catch (Exception ex) { if (current()) ReportError(ex.Message); }
+                finally { pending = false; if (current()) field.Choose.IsEnabled = true; }
+            };
+            field.Clear.Click += (_, _) =>
+            {
+                if (!current() || !field.Clear.IsEffectivelyEnabled) return;
+                Write("清除图片", () =>
+                {
+                    clear();
+                    if (Selected is { } node && WMPosterAssetSlots.Find(editor.Draft, node) is { } slot) slot.DefaultAssetId = null;
+                }, WMTemplateChangeKind.Resource | LayoutPaint | (Selected is null ? WMTemplateChangeKind.Canvas : 0), true);
+            };
+            AddField(field, label); return;
+        }
         group.Children.Add(new TextBlock { Text = $"{label}：{(string.IsNullOrWhiteSpace(path) ? "未选择" : System.IO.Path.GetFileName(path))}",
             FontSize = 11, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis });
         Button("选择" + label, "image", async () =>
