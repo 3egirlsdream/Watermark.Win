@@ -24,6 +24,7 @@
   <ItemGroup><EmbeddedResource Include="Fixtures/EditorSelectBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/NewTemplateBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/NewTemplateLiveFieldBaseline.json" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Fixtures/MobileNewTemplateOuterBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopChromeBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopSidebarBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopTemplateSidebarBrowserBaseline.json" /></ItemGroup>

@@ -14,9 +14,9 @@ public sealed partial class MobileTemplatesPage
 {
     private Grid? detailPanel;
     private Border? ownedFormFrame;
-    private Border PresentForm(Control form,bool creation)
+    private Border PresentAssignmentForm(Control form)
     {
-        ownedFormFrame=new(){Child=form,Background=creation?Brushes.Transparent:Brushes.White,BorderBrush=creation?Brushes.Transparent:MobileVisuals.Divider,BorderThickness=new(creation?0:1),CornerRadius=new(creation?4:16),HorizontalAlignment=creation?HorizontalAlignment.Center:HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Top,MaxWidth=creation?400:double.PositiveInfinity};
+        ownedFormFrame=new(){Child=form,Background=Brushes.White,BorderBrush=MobileVisuals.Divider,BorderThickness=new(1),CornerRadius=new(16),HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Top};
         ResizeOwnedForm();return ownedFormFrame;
     }
     private void ResizeOwnedForm()
@@ -24,7 +24,6 @@ public sealed partial class MobileTemplatesPage
         if(ownedFormFrame is not{} frame)return;
         frame.Margin=new(Math.Max(12,safeArea.Left),Math.Max(12,safeArea.Top),Math.Max(12,safeArea.Right),Math.Max(12,safeArea.Bottom));
         frame.MaxHeight=Math.Max(0,shell.Bounds.Height-frame.Margin.Top-frame.Margin.Bottom);
-        if(frame.MaxWidth==400)frame.Width=Math.Min(400,Math.Max(0,shell.Bounds.Width-frame.Margin.Left-frame.Margin.Right));
     }
     private long detailVersion;
     private readonly List<Button> detailCommands=[];
@@ -101,9 +100,9 @@ public sealed partial class MobileTemplatesPage
     public Task CreateTemplateAsync()=>RunTracked(async()=>
     {
         if(!IsCurrent||acting||shell.Dialogs.Count>0)return;
-        var form=new MobileNewTemplateForm(library,picker);var dialog=shell.Dialogs.Show<string>(new Grid{Children={PresentForm(form,true)}},false,()=>disposed||!form.IsBusy,new(new(0),Brushes.White,Fullscreen:true));Action close=()=>dialog.Close();closeOwned=close;
+        var form=new MobileNewTemplateForm(library,picker);using var surface=new MobileNewTemplateSurface(form,shell.Dialogs);var dialog=shell.Dialogs.Show<string>(surface,false,()=>disposed||!form.IsBusy,new(new(0),Brushes.White,Fullscreen:true),form.TryHandleBack);Action close=()=>dialog.Close();closeOwned=close;
         form.Created+=id=>dialog.Close(id);form.Canceled+=()=>dialog.Close();string? created=null;
-        try{created=await dialog.Result;}finally{if(ReferenceEquals(closeOwned,close)){closeOwned=null;ownedFormFrame=null;}form.Dispose();await form.PendingDisposal;}
+        try{created=await dialog.Result;}finally{if(ReferenceEquals(closeOwned,close))closeOwned=null;form.Dispose();await form.PendingDisposal;}
         if(!disposed&&created is not null){await ReloadLocalAsync();await EditLocalAsync(created);}
     });
 
@@ -170,7 +169,7 @@ public sealed partial class MobileTemplatesPage
     private async Task<bool> ConfirmPhotoOrderAsync(WMNativePhotoSelection selection,int slots)
     {
         var form=new MobilePosterPhotoAssignment(selection,slots,picker,haptic);form.Notice+=ShowFormNotice;
-        var dialog=shell.Dialogs.Show<bool>(new Grid{Children={PresentForm(form,false)}},false,()=>disposed||!form.IsBusy,new(new(0),Brushes.White,Fullscreen:true));Action close=()=>dialog.Close();closeOwned=close;
+        var dialog=shell.Dialogs.Show<bool>(new Grid{Children={PresentAssignmentForm(form)}},false,()=>disposed||!form.IsBusy,new(new(0),Brushes.White,Fullscreen:true));Action close=()=>dialog.Close();closeOwned=close;
         form.Finished+=result=>dialog.Close(result);
         try{return await dialog.Result;}
         finally{if(ReferenceEquals(closeOwned,close)){closeOwned=null;ownedFormFrame=null;}form.Notice-=ShowFormNotice;form.Dispose();await form.PendingDisposal;}

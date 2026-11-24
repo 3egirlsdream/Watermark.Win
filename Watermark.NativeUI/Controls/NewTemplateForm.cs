@@ -46,11 +46,11 @@ public partial class NewTemplateForm:Grid,IDisposable
     public Task PendingDisposal{get;private set;}=Task.CompletedTask;
     public event Action<string>? Created;
     public event Action? Canceled,BusyChanged;
-    public NewTemplateForm(WMNativeTemplateLibraryHost library,IWMPhotoPicker picker,bool touch=false):this(library.Local.CreateLocalAsync,picker,touch) { }
-    public NewTemplateForm(Func<WMNewPosterTemplateOptions,CancellationToken,Task<WMLocalTemplateResult>> createTemplate,IWMPhotoPicker picker,bool touch=false)
+    public NewTemplateForm(WMNativeTemplateLibraryHost library,IWMPhotoPicker picker,bool touch=false,bool scrollBody=true):this(library.Local.CreateLocalAsync,picker,touch,scrollBody) { }
+    public NewTemplateForm(Func<WMNewPosterTemplateOptions,CancellationToken,Task<WMLocalTemplateResult>> createTemplate,IWMPhotoPicker picker,bool touch=false,bool scrollBody=true)
     {
         this.createTemplate=createTemplate;this.picker=picker;UseLayoutRounding=false;TextElement.SetFontFamily(this,Families);MaxWidth=400;
-        var card=new Border{CornerRadius=new(4),Background=Brushes.White,ClipToBounds=true};var layout=new Grid{RowDefinitions=new("Auto,*,Auto")};card.Child=layout;Children.Add(card);Id(card,"new-template-card");
+        var card=new Border{CornerRadius=new(4),Background=Brushes.White,ClipToBounds=true};var layout=new Grid{RowDefinitions=new(scrollBody?"Auto,*,Auto":"Auto,Auto,Auto"),VerticalAlignment=scrollBody?VerticalAlignment.Stretch:VerticalAlignment.Top};card.Child=layout;Children.Add(card);Id(card,"new-template-card");
         var heading=new Grid{ColumnDefinitions=new("*,Auto")};var titles=new StackPanel{Spacing=3,HorizontalAlignment=HorizontalAlignment.Left};var kicker=Text("TEMPLATE",11,16.5,"#7B8492",760);var title=Text("新建模板",16,20,"#182131",760);titles.Children.Add(kicker);titles.Children.Add(title);heading.Children.Add(titles);
         close=Button("关闭新建模板",new PhosphorIcon("x"){Width=16,Height=16},50,28);close.Click+=(_,_)=>RequestCancel();Grid.SetColumn(close,1);heading.Children.Add(close);
         var header=new Border{Child=heading,Padding=new(16,14,16,12),BorderThickness=new(0,0,0,1),BorderBrush=Brush("#1A1F2937")};layout.Children.Add(header);Id(header,"new-template-header");Id(kicker,"new-template-kicker");Id(title,"new-template-title");Id(close,"new-template-close");
@@ -68,7 +68,7 @@ public partial class NewTemplateForm:Grid,IDisposable
         choose.PointerEntered+=(_,_)=>PaintPhoto();choose.PointerExited+=(_,_)=>PaintPhoto();Id(choose,"new-template-photo");Id(pickInner,"new-template-photo-content");Id(tile,"new-template-photo-icon-frame");Id(icon,"new-template-photo-icon");Id(selected,"new-template-photo-name");Id(hint,"new-template-photo-hint");
         message.TextWrapping=TextWrapping.Wrap;messageBox=new Border{Child=message,Padding=new(10,8),CornerRadius=new(6),Background=Brush("#FFF2F0"),IsVisible=false};fields.Children.Add(messageBox);Id(messageBox,"new-template-error");
         processing=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,IsVisible=false};spinner.VerticalAlignment=VerticalAlignment.Center;processing.Children.Add(spinner);var progressText=Text("正在创建模板...",12,18,"#64748B");processing.Children.Add(progressText);fields.Children.Add(processing);Id(processing,"new-template-progress");Id(spinner,"new-template-spinner");Id(progressText,"new-template-progress-text");
-        var body=new Border{Child=fields,Padding=new(18,16,18,14)};var scroll=new ScrollViewer{Content=body,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};Grid.SetRow(scroll,1);layout.Children.Add(scroll);Id(body,"new-template-body");Id(scroll,"new-template-scroll");
+        var body=new Border{Child=fields,Padding=new(18,16,18,14)};var scroll=new ScrollViewer{Content=body,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=scrollBody?ScrollBarVisibility.Auto:ScrollBarVisibility.Disabled};Grid.SetRow(scroll,1);layout.Children.Add(scroll);Id(body,"new-template-body");Id(scroll,"new-template-scroll");
         var cancelText=Text("取消",14,18.5,"#DE000000",500);cancelText.LetterSpacing=1.25;cancelText.Padding=new(1.25,0,0,0);var createText=Text("创建并编辑",14,18.5,"#FFFFFF",500);createText.LetterSpacing=1.25;createText.Padding=new(1.25,0,0,0);
         cancel=Button("取消新建模板",cancelText,64,36);cancel.Click+=(_,_)=>RequestCancel();create=Button("创建并编辑",createText,93.5,36);create.Background=Brush("#4318FF");create.Click+=(_,_)=>_=CreateAsync();
         create.TemplateApplied+=(_,_)=>PaintCreateShadow();

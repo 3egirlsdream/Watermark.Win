@@ -18,12 +18,13 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     public double BottomSafeArea
     {
         get => bottomSafeArea;
-        set { bottomSafeArea = MobileSafeArea.NormalizeInset(value); ResizeFrames(); }
+        set { var next=MobileSafeArea.NormalizeInset(value);if(bottomSafeArea==next)return;bottomSafeArea=next;ResizeFrames();SafeAreaChanged?.Invoke(); }
     }
     public event Action? Changed;
+    public event Action? SafeAreaChanged;
     public MobileOverlayHost() { IsVisible = false; }
 
-    public MobileDialog<T> Show<T>(Control content, bool bottomSheet = true, Func<bool>? canDismiss = null, MobileOverlayAppearance? appearance = null)
+    public MobileDialog<T> Show<T>(Control content, bool bottomSheet = true, Func<bool>? canDismiss = null, MobileOverlayAppearance? appearance = null,Func<bool>? handleBack=null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
@@ -38,7 +39,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             if (disposed || entry is null || !entries.Contains(entry)) return false;
             entry.BottomSheet = bottom; entry.Fullscreen=style?.Fullscreen==true;StyleFrame(frame, bottom, style); ResizeFrames(); return true;
         });
-        entry = new(layer, frame, bottomSheet, session.Dismiss, () => session.Finish(default), focused){Fullscreen=appearance?.Fullscreen==true};
+        entry = new(layer, frame, bottomSheet, session.Dismiss, () => session.Finish(default), focused){Fullscreen=appearance?.Fullscreen==true,HandleBack=handleBack};
         foreach (var item in entries) item.Layer.IsEnabled = false;
         entries.Add(entry); Children.Add(layer); ResizeFrames(); IsVisible = true; Changed?.Invoke();
         Dispatcher.UIThread.Post(() =>
@@ -80,6 +81,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     public bool TryHandleBack()
     {
         if (entries.LastOrDefault() is not { } top) return false;
+        if(top.HandleBack?.Invoke()==true)return true;
         top.Dismiss(); return true; // A busy dialog consumes back while it protects its operation.
     }
 
@@ -122,6 +124,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         public Border Frame { get; } = frame;
         public bool BottomSheet { get; set; } = bottomSheet;
         public bool Fullscreen {get;set;}
+        public Func<bool>? HandleBack{get;init;}
         public Func<bool> Dismiss { get; } = dismiss;
         public Action Abort { get; } = abort;
         public Control? PreviousFocus { get; } = previousFocus;

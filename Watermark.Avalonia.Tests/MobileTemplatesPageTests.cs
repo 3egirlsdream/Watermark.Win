@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class MobileTemplatesPageTests
+public sealed partial class MobileTemplatesPageTests
 {
     [AvaloniaTheory]
     [InlineData(320,700,2)]
