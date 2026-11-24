@@ -137,6 +137,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                     case WMLine line: BuildLine(line); break;
                 }
                 BuildStyle(node);
+                if (!MobileStyle && node is WMContainer effectContainer) BuildContainerEffects(effectContainer);
                 if (node.Style.Position == WMPosition.Absolute) BuildTransform(node);
             }
             foreach (var section in body.Children.OfType<Border>()) section.IsEnabled = node?.IsLocked != true;

@@ -28,6 +28,11 @@ public sealed partial class TemplateInspector
             if (!MobileStyle || sectionFilter is null) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
             BuildAssetSlot(container);
         }
+        if (MobileStyle) BuildContainerEffects(container);
+    }
+
+    private void BuildContainerEffects(WMContainer container)
+    {
         Section("容器效果");
         InspectorSwitchGrid? cards = null;
         if (Show(WMTemplateMobileInspectorSection.ContainerImage))
@@ -74,9 +79,14 @@ public sealed partial class TemplateInspector
     {
         Section("图片");
         if (!MobileStyle || sectionFilter is null) Resource("图片素材", logo.Path, value => { logo.Path = value; logo.AutoSetLogo = false; }, () => logo.Path = "");
-        var cards = Switches("图片操作"); BuildAssetSlot(logo, cards);
+        var cards = Switches("图片操作");
+        if (MobileStyle) BuildAssetSlot(logo, cards);
+        else Toggle("可替换图片槽", WMPosterAssetSlots.Find(editor.Draft, logo) is not null,
+            value => WMPosterAssetSlots.SetReplaceable(editor.Draft, logo, value), WMTemplateChangeKind.Resource | LayoutPaint,
+            cards: cards, caption: "允许作为可替换图片槽");
         Toggle("白色转透明", logo.White2Transparent, value => logo.White2Transparent = value, WMTemplateChangeKind.Resource | LayoutPaint, cards: cards);
         Toggle("自动识别品牌 Logo", logo.AutoSetLogo, value => logo.AutoSetLogo = value, WMTemplateChangeKind.Resource | LayoutPaint, cards: cards);
+        if (!MobileStyle && WMPosterAssetSlots.Find(editor.Draft, logo) is { } logoSlot) BuildDesktopAssetSlot(logo, logoSlot);
         // Interaction preferences are not template mutations and do not add undo entries.
         Toggle("角点调整保持图片比例", editor.IsLogoAspectRatioLocked(logo.ID),
             value => editor.SetLogoAspectRatioLocked(logo.ID, value), WMTemplateChangeKind.Selection);
@@ -185,6 +195,7 @@ public sealed partial class TemplateInspector
         var slot = WMPosterAssetSlots.Find(editor.Draft, node);
         Toggle("可替换图片槽", slot is not null, value => WMPosterAssetSlots.SetReplaceable(editor.Draft, node, value), WMTemplateChangeKind.Resource | LayoutPaint, cards: cards, caption: "允许作为可替换图片槽");
         if (slot is null) return;
+        if (!MobileStyle) { BuildDesktopAssetSlot(node, slot); return; }
         Text("素材槽名称", slot.Name, value => slot.Name = value, WMTemplateChangeKind.Selection);
         Options("素材用途", slot.Purpose, new[] { (WMPosterAssetPurpose.Photo, "照片"), (WMPosterAssetPurpose.Graphic, "图形") }, value => slot.Purpose = value, WMTemplateChangeKind.Selection);
         Toggle("必须有素材", slot.IsRequired, value => slot.IsRequired = value, WMTemplateChangeKind.Selection);
@@ -193,15 +204,34 @@ public sealed partial class TemplateInspector
         Button("自动填充顺序下移", "arrow-down", () => MoveSlot(slot, 1));
     }
 
+    private void BuildDesktopAssetSlot(IWMControl node, WMPosterAssetSlot slot)
+    {
+        Options("素材用途", slot.Purpose, new[] { (WMPosterAssetPurpose.Photo, "照片"), (WMPosterAssetPurpose.Graphic, "图形") }, value => slot.Purpose = value, WMTemplateChangeKind.Selection);
+        var slots = editor.Draft.PosterManifest.AssetSlots;
+        var index = slots.IndexOf(slot);
+        var field = new InspectorAssetOrderField(node is WMLogo,
+            index > (editor.Draft.HasPrimaryImage ? 1 : 0), index < slots.Count - 1);
+        var current = CurrentContext();
+        void Move(int delta, Button button)
+        {
+            if (!current() || !button.IsEffectivelyEnabled || !field.IsEffectivelyVisible) return;
+            Write("调整素材槽顺序", () => WMPosterAssetSlots.Move(editor.Draft, slot.Id,
+                editor.Draft.PosterManifest.AssetSlots.IndexOf(slot) + delta), WMTemplateChangeKind.Order, true);
+        }
+        field.Up.Click += (_, _) => Move(-1, field.Up);
+        field.Down.Click += (_, _) => Move(1, field.Down);
+        AddField(field, "自动填充顺序");
+    }
+
     private Task MoveSlot(WMPosterAssetSlot slot, int delta)
     {
         Write("调整素材槽顺序", () => WMPosterAssetSlots.Move(editor.Draft, slot.Id, editor.Draft.PosterManifest.AssetSlots.IndexOf(slot) + delta), WMTemplateChangeKind.Order, true);
         return Task.CompletedTask;
     }
 
-    private void BuildAssetFit(WMPosterAssetSlot slot)
+    private void BuildAssetFit(WMPosterAssetSlot slot, bool primary = false)
     {
-        Options("图片填充", slot.Fit, new[] { (WMPosterAssetFit.Cover, "覆盖"), (WMPosterAssetFit.Contain, "包含"), (WMPosterAssetFit.Fill, "拉伸") }, value => slot.Fit = value);
+        Options(primary && !MobileStyle ? "主图填充" : "图片填充", slot.Fit, new[] { (WMPosterAssetFit.Cover, "覆盖"), (WMPosterAssetFit.Contain, "包含"), (WMPosterAssetFit.Fill, "拉伸") }, value => slot.Fit = value);
         var size = CropSourceSize();
         Number("裁切比例", WMPosterCropEditor.ReadAspect(slot.Crop, size.Width, size.Height), 0, 10, .01,
             value => WMPosterCropEditor.SetAspect(slot.Crop, size.Width, size.Height, value));

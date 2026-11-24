@@ -28,7 +28,7 @@ public sealed partial class TemplateInspector
         {
             Resource("默认主图", canvas.Path, path => canvas.Path = path,
                 () => { canvas.Path = ""; if (WMPosterAssetSlots.FindPrimary(canvas) is { } slot) slot.DefaultAssetId = null; });
-            if (WMPosterAssetSlots.FindPrimary(canvas) is { } primary) BuildAssetFit(primary);
+            if (WMPosterAssetSlots.FindPrimary(canvas) is { } primary) BuildAssetFit(primary, primary: true);
         }
         Section("尺寸");
         if (canvas.CanvasSizing.Mode == WMCanvasSizingMode.Fixed)

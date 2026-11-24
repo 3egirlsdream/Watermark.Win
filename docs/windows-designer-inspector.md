@@ -20,7 +20,7 @@ dotnet run --project scripts/Watermark.Interactive.Reference/Watermark.Interacti
 
 - 颜色控件的最新实现和验证范围见下文；展开色盘的原浏览器几何、Windows 实窗及任意色选择器的完整视觉对照仍待补齐。
 - 文字片段样式卡片已按原 `CompactFontStyleEditor` 恢复，验证范围见下文；完整对话框外围、原浏览器实测和 Windows 实窗视觉对照仍待补齐。
-- 容器内容顺序、V2 效果分组、素材槽额外字段与自动填充顺序按钮尚需按原版逐项对齐。
+- 素材槽内容、单行顺序按钮及容器效果所在顺序已恢复，见下文；V2 布局内部的紧凑小标题/分组边界、尺寸行和原生额外父容器入口仍需继续核对。
 - 属性头部的真实图标尺寸、字体、行高，其他数值/文本字段和完整滚动位置尚需测量。
 - 原版完整桌面编辑器嵌在工作台弹层中，原生编辑器当前使用独立窗口并带底部状态栏；整页结构和返回流程尚未完成对照。
 - 资源库自身的全部选择/替换/裁切流程，以及字体、模板、目录和导出选择器的文件所有权仍需继续审查。
@@ -56,3 +56,19 @@ dotnet run --project scripts/Watermark.Interactive.Reference/Watermark.Interacti
 完整 Windows/.NET 10 门禁 1655 项通过（原生 952、Razor 516、共享 187），零失败、零跳过，九项结果校验通过；未运行 .NET 8、移动宿主或 Mac 验证。Windows x64 自包含发布通过，测试、渲染探针与发布包的控件程序集哈希一致，工作区程序集的测试/发布哈希也一致。发布目录为 `D:/CodexWatermarkValidation/font-style-20261124/publish-win-x64/`。
 
 本轮证据汇总：`artifacts/test-results/windows-font-style-validation.json`；完整门禁：`artifacts/test-results/avalonia-windows-ci/f3e3740da68d452cae33f002ec6d3996/summary.json`；渲染图：`artifacts/test-results/compact-font-style-render/1x/` 和 `2x/`。整版 Windows 目标仍未完成。
+
+## 桌面素材槽与容器效果顺序
+
+素材槽恢复为原版的“素材用途”和单行“自动填充顺序”：移除先前迁移额外显示的槽名称、必填、普通槽填充与裁切字段，导入模型中的对应值完整保留。主图填充仍保留在画布属性中，并恢复原版“主图填充”标签。Logo 的素材用途和顺序行放在图片操作开关组之后；容器效果放在 V2 布局字段之后、变换之前。移动分支沿用已有实现，本轮没有继续开发移动端。
+
+使用原 `MacSelectionInspector`、Masa 与宿主 CSS 在 Edge 实际采集九组状态：有/无主图的首、中、末普通槽，以及 Logo 首/末和锁定。顺序行宽 265px、高 32px，标题与说明为 10px/15px，间距 2px；两按钮宽 50px、高 28px，Phosphor Regular 图标为 24px，内容居中，按钮间距 5px。Masa 的禁用状态通过 `m-btn--disabled` 类表达，并未设置原生 DOM `disabled`；采集器同时记录原属性与组件禁用类，未用原生测量回填基准。禁用透明度为 0.38。
+
+原生资源行与顺序行复用同一排版和按钮样式，保留原先七组图片资源基准断言。首个普通槽不能越过主图，末槽不能再下移，禁用/隐藏/锁定/旧选择与已释放控件不会写入清单。排序复用 `WMPosterAssetSlots.Move`，照片自动分配继续走原规划器，图形槽不参与照片覆盖。用途切换、关闭槽位和撤销保留原始名称、必填、适配及裁切数据。原有分段按钮测试只把普通槽中额外出现的“图片填充”用例移到实际保留的主图入口，继续验证相同三个选项、图标和居中断言；未减少用例或修改原模型/像素断言。
+
+新增 23 项检查通过，相关 70 项通过；真实设计器排序一次增加一条历史、一次布局和一次组合，无新解码和编码，最终像素与原渲染入口相同，重复 Flush 复用既有产物。完整 Windows/.NET 10 门禁 1678 项通过（原生 975、Razor 516、共享 187），零失败、零跳过，九项结果校验通过；Windows x64 自包含发布通过。仅验证 .NET 10。
+
+Windows 实窗使用实际 `MainWindow` 和隔离合成模板，在 1100×850、系统 2× 缩放下检查顺序行、图标与颜色/选项布局；上移到首个普通槽和下移到末槽后，按钮分别禁用，两次撤销恢复相同模板 JSON，没有修改用户照片或模板库。测试、实窗探针与发布包的控件程序集哈希一致。已关闭本任务实窗和参照标签，停止本地参照服务。首次实窗探针因相对日志路径落入启动器工作目录退出，改为绝对任务日志路径后运行通过；这是忽略的验证探针，产品代码未受影响。
+
+复现原版测量：启动上文参照服务，访问 `http://127.0.0.1:5128/inspector-slot-compare`，完成后运行 `python scripts/capture-inspector-slot-baseline.py`。基准只依赖原组件和原 CSS，不读取原生布局。完整证据为 `artifacts/test-results/windows-inspector-slot-validation.json`，门禁为 `artifacts/test-results/avalonia-windows-ci/37779acae89044daa8d50ebb9a88436c/summary.json`，发布目录为 `D:/CodexWatermarkValidation/font-style-20261124/publish-inspector-slot-win-x64/`。
+
+上述结果只覆盖素材槽、容器效果相对顺序及相关交互。原生 V2 布局仍把多个原版紧凑小标题做成独立分组，另有父容器字段、Logo 标题、变换字段顺序和设计器外层结构差异；展开色盘、完整文字对话框及所有页面的字形像素一致性也未完成验收，整版目标继续保持未完成。

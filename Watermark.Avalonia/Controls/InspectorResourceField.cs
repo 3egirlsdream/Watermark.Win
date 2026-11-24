@@ -8,7 +8,7 @@ using Avalonia.Styling;
 namespace Watermark.Avalonia.Controls;
 
 /// <summary>The desktop inspector's original resource caption and two Masa text buttons.</summary>
-public sealed class InspectorResourceField : Grid
+public abstract class InspectorResourceRow : Grid
 {
     private static readonly FontFamily Families = new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
     public TextBlock Caption { get; }
@@ -16,18 +16,17 @@ public sealed class InspectorResourceField : Grid
     public Button Choose { get; }
     public Button Clear { get; }
 
-    public InspectorResourceField(string caption, string? path, string chooseLabel, string automationLabel)
+    protected InspectorResourceRow(string caption, string detail, Button choose, Button clear)
     {
         UseLayoutRounding = false;
         ColumnDefinitions = new("*,Auto,Auto"); ColumnSpacing = 5;
         var copy = new StackPanel { Spacing = 2, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         Caption = Text(caption, 10, 15, "#657284", 700);
-        Detail = Text(string.IsNullOrWhiteSpace(path) ? "未选择" : Path.GetFileName(path), 10, 15, "#8A95A3");
+        Detail = Text(detail, 10, 15, "#8A95A3");
         Detail.TextTrimming = TextTrimming.CharacterEllipsis;
         ToolTip.SetTip(Detail, Detail.Text);
         copy.Children.Add(Caption); copy.Children.Add(Detail); Children.Add(copy);
-        Choose = Command(chooseLabel, "选择" + automationLabel);
-        Clear = Command("清除", "清除" + automationLabel); Clear.IsEnabled = !string.IsNullOrWhiteSpace(path);
+        Choose = choose; Clear = clear;
         Grid.SetColumn(Choose, 1); Children.Add(Choose); Grid.SetColumn(Clear, 2); Children.Add(Clear);
     }
 
@@ -38,7 +37,7 @@ public sealed class InspectorResourceField : Grid
         Foreground = Brush(color), UseLayoutRounding = false
     };
 
-    private static Button Command(string label, string name)
+    protected static Button Command(string label, string name)
     {
         // The original scoped resource-field button rules do not cross the MButton
         // component boundary: its active presentation is Masa Text Small, not a bordered 29px button.
@@ -46,9 +45,14 @@ public sealed class InspectorResourceField : Grid
         // CSS letter-spacing includes the final glyph's advance; Avalonia applies
         // it between glyphs. Keep that final advance inside the centered line box.
         content.Padding = new(0, 0, content.LetterSpacing, 0);
+        return Command(content, name);
+    }
+
+    protected static Button Command(Control content, string name)
+    {
         var button = new Button
         {
-            Content = content, MinHeight = 0, Height = 28, MinWidth = 50, Padding = new(112d / 9, 0),
+            Content = content, Foreground = Brush("#263241"), MinHeight = 0, Height = 28, MinWidth = 50, Padding = new(112d / 9, 0),
             BorderThickness = new(0), CornerRadius = new(4),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center, UseLayoutRounding = false, Classes = { "color-action" }
@@ -61,4 +65,24 @@ public sealed class InspectorResourceField : Grid
     }
 
     private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));
+}
+
+public sealed class InspectorResourceField : InspectorResourceRow
+{
+    public InspectorResourceField(string caption, string? path, string chooseLabel, string automationLabel)
+        : base(caption, string.IsNullOrWhiteSpace(path) ? "未选择" : Path.GetFileName(path),
+            Command(chooseLabel, "选择" + automationLabel), Command("清除", "清除" + automationLabel))
+    { Clear.IsEnabled = !string.IsNullOrWhiteSpace(path); }
+}
+
+/// <summary>The original resource row with two centered, icon-only ordering commands.</summary>
+public sealed class InspectorAssetOrderField : InspectorResourceRow
+{
+    public Button Up => Choose;
+    public Button Down => Clear;
+    public InspectorAssetOrderField(bool logo, bool canMoveUp, bool canMoveDown)
+        : base("自动填充顺序", logo ? "图形槽不会被照片覆盖" : "照片槽按清单顺序填充",
+            Command(new PhosphorIcon("arrow-up") { Width = 24, Height = 24 }, "自动填充顺序上移"),
+            Command(new PhosphorIcon("arrow-down") { Width = 24, Height = 24 }, "自动填充顺序下移"))
+    { Up.IsEnabled = canMoveUp; Down.IsEnabled = canMoveDown; }
 }

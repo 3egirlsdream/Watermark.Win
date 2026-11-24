@@ -36,7 +36,7 @@ public sealed class NativeInspectorOptionsTests
     [InlineData("flow", "伸缩方式", "固定尺寸|允许收缩|填充剩余", 0)]
     [InlineData("line", "方向", "横向|纵向", 2)]
     [InlineData("asset", "素材用途", "照片|图形", 2)]
-    [InlineData("asset", "图片填充", "覆盖|包含|拉伸", 3)]
+    [InlineData("primary", "主图填充", "覆盖|包含|拉伸", 3)]
     public void OriginalFixedOptions_AreCenteredEqualWidthSegmentsWithPhosphorIcons(string kind, string name, string labels, int icons)
     {
         var editor = Editor(kind); using var inspector = new TemplateInspector(); inspector.Display(editor);
@@ -170,10 +170,11 @@ public sealed class NativeInspectorOptionsTests
         var doc = new WMCanvas { LayoutSchemaVersion = 2, Name = "分段选项验收", CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false } };
         IWMControl node = kind == "line" ? new WMLine { ID = "NODE" } : new WMContainer { ID = "NODE" };
         node.Style = new() { Position = kind == "flow" ? WMPosition.Static : WMPosition.Absolute, Width = WMStyleLength.Percent(40), Height = WMStyleLength.Percent(30) };
-        if (kind != "canvas") doc.Children.Add(node);
+        if (kind is not "canvas" and not "primary") doc.Children.Add(node);
+        if (kind == "primary") WMPosterAssetSlots.EnsurePrimary(doc);
         if (kind == "flow") { doc.Children.Clear(); var parent = new WMContainer { ID = "PARENT", Style = new() { Position = WMPosition.Absolute } }; parent.Controls.Add(node); doc.Children.Add(parent); }
         if (kind == "asset") WMPosterAssetSlots.SetReplaceable(doc, node, true);
-        var editor = WMTemplateEditorState.Create(doc); if (kind != "canvas") editor.Select("NODE"); return editor;
+        var editor = WMTemplateEditorState.Create(doc); if (kind is not "canvas" and not "primary") editor.Select("NODE"); return editor;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();
 }
