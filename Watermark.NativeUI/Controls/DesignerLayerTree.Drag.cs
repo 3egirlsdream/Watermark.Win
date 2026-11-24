@@ -5,17 +5,21 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
+using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Controls;
 
 public sealed partial class DesignerLayerTree
 {
+    private static readonly Color InsertionColor = Color.Parse("#2F73CF");
+    private static readonly Color ContainerOutlineColor = Color.Parse("#6D9DE0");
     private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private readonly DispatcherTimer scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private IPointer? dragPointer;
     private string? draggedId, hoverId;
     private Point dragStart, lastPoint;
     private bool dragging;
+    private bool refreshDropAfterLayout;
     private DropCandidate? candidate;
     private sealed record DropCandidate(Control View, string? Parent, int Index, string? IntoContainer, bool After);
 
@@ -99,8 +103,8 @@ public sealed partial class DesignerLayerTree
                 return new(row.View, id, container.Controls.Count, id, false);
             return new(row.View, row.Parent, row.Index + (fraction > .5 ? 1 : 0), null, fraction > .5);
         }
-        // The blank end of the root list is also a root-level drop destination.
-        if (body.TranslatePoint(new Point(0, body.Bounds.Height), this) is { } end && point.Y >= end.Y)
+        // Keep the existing touch shortcut below the last root item.
+        if (MobileStyle && body.TranslatePoint(new Point(0, body.Bounds.Height), this) is { } end && point.Y >= end.Y)
             return new(slots.LastOrDefault(slot => slot.Parent is null).View ?? body, null, editor!.Draft.Children.Count, null, true);
         return null;
     }
@@ -113,8 +117,18 @@ public sealed partial class DesignerLayerTree
         ClearCandidate(); candidate = next;
         if (next?.View is Border border)
         {
-            border.Background = Brush("#E4EEFC"); border.BorderBrush = Brush("#2F73CF");
-            border.BorderThickness = next.IntoContainer is not null ? new Thickness(1) : next.After ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0);
+            if (MobileStyle)
+            {
+                border.Background = Brush("#E4EEFC"); border.BorderBrush = new SolidColorBrush(InsertionColor);
+                border.BorderThickness = next.IntoContainer is not null ? new Thickness(1) : next.After ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0);
+            }
+            else if (border.Child is Border line) line.Background = new SolidColorBrush(InsertionColor);
+            else if (next.IntoContainer is not null)
+            {
+                border.Background = Brush("#E4EEFC");
+                border.BoxShadow = new BoxShadows(new BoxShadow { IsInset = true, Spread = 1, Color = ContainerOutlineColor });
+            }
+            else border.BoxShadow = new BoxShadows(new BoxShadow { IsInset = true, OffsetY = next.After ? -2 : 2, Color = InsertionColor });
         }
         if (next?.IntoContainer is { } containerId && collapsed.Contains(containerId)) { hoverId = containerId; hoverTimer.Start(); }
     }
@@ -123,9 +137,18 @@ public sealed partial class DesignerLayerTree
         hoverTimer.Stop(); hoverId = null;
         if (candidate?.View is Border border)
         {
-            border.BorderThickness = new Thickness(0);
-            var selected = rows.FirstOrDefault(item => ReferenceEquals(item.Value.View, border)).Key;
-            border.Background = selected is not null && editor?.SelectedControlId == selected ? Brush("#DFEAFA") : Brushes.Transparent;
+            if (!MobileStyle && border.Child is Border line) line.Background = null;
+            else
+            {
+                border.BoxShadow = default;
+                if (MobileStyle || candidate.IntoContainer is not null)
+                {
+                    if (MobileStyle) border.BorderThickness = new Thickness(0);
+                    var rowId = rows.FirstOrDefault(item => ReferenceEquals(item.Value.View, border)).Key;
+                    border.Background = rowId is not null && editor?.SelectedControlId == rowId ? Brush("#DFEAFA")
+                        : !MobileStyle && border.IsPointerOver ? Brush("#EEF1F5") : Brushes.Transparent;
+                }
+            }
         }
         candidate = null;
     }
@@ -133,7 +156,9 @@ public sealed partial class DesignerLayerTree
     {
         var id = hoverId; hoverTimer.Stop(); hoverId = null;
         if (!dragging || id is null || !collapsed.Remove(id)) return;
-        Refresh(true); candidate = null; UpdateCandidate(lastPoint);
+        ClearCandidate();
+        refreshDropAfterLayout = true;
+        Refresh(true);
     }
     private void AutoScroll()
     {
@@ -142,11 +167,19 @@ public sealed partial class DesignerLayerTree
         if (delta == 0) return;
         var next = Math.Clamp(scroll.Offset.Y + delta, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
         if (next == scroll.Offset.Y) return;
-        scroll.Offset = new Vector(0, next); UpdateCandidate(lastPoint);
+        refreshDropAfterLayout = true;
+        scroll.Offset = new Vector(scroll.Offset.X, next);
+    }
+
+    private void RefreshDropAfterLayout()
+    {
+        if (!refreshDropAfterLayout) return;
+        refreshDropAfterLayout = false;
+        if (dragging) UpdateCandidate(lastPoint);
     }
     private void EndDrag()
     {
-        var pointer = dragPointer; dragPointer = null; draggedId = null; dragging = false;
+        var pointer = dragPointer; dragPointer = null; draggedId = null; dragging = false; refreshDropAfterLayout = false;
         scrollTimer.Stop(); ClearCandidate();
         if (ReferenceEquals(pointer?.Captured, this)) pointer!.Capture(null);
     }

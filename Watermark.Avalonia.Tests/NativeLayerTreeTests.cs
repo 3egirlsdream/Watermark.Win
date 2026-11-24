@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -6,6 +7,8 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -13,6 +16,7 @@ using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
+using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 
@@ -117,6 +121,106 @@ public sealed class NativeLayerTreeTests
             using var reference = SKBitmap.Decode(canonical.ImageBytes); Assert.Equal(reference.Pixels, actual.Pixels);
             Assert.Equal(30, WMControlTree.Find(editor.Draft, "OUTSIDE")!.Style.Width.Value);
             editor.Undo(); Assert.Null(WMControlTree.FindParent(editor.Draft, "OUTSIDE"));
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopNestedDropSlot_UsesOriginalFullWidthAndIndentedLine()
+    {
+        using var fixture = ReadDropFixture();
+        var original = fixture.RootElement.GetProperty("nestedSlot");
+        var window = new MainWindow(Document());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var initial = Global.CanvasSerialize(editor.Draft);
+            var history = editor.HistoryCount;
+            var metrics = renderer.Metrics!;
+            var slot = tree.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "layer-drop-slot-ROOT-0");
+            var line = Assert.IsType<Border>(slot.Child);
+            MatchRect(slot, original.GetProperty("bounds"));
+            MatchRect(line, original.GetProperty("line"));
+            var edge = slot.TranslatePoint(new Point(3, slot.Bounds.Height / 2), window)!.Value;
+            var markerOrigin = line.TranslatePoint(default, window)!.Value;
+            Assert.True(edge.X < markerOrigin.X);
+
+            StartDrag(tree, window, "OUTSIDE", edge);
+            var marker = Color.Parse(fixture.RootElement.GetProperty("markerColor").GetString()!);
+            Assert.Equal(marker, Assert.IsAssignableFrom<ISolidColorBrush>(line.Background).Color);
+            Assert.Equal(initial, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(metrics, renderer.Metrics);
+            DrainLayout(window);
+            using var snapshot = window.CaptureRenderedFrame()!;
+            using var bytes = new MemoryStream(); snapshot.Save(bytes);
+            using var raster = SKBitmap.Decode(bytes.ToArray());
+            var y = (int)Math.Floor(markerOrigin.Y + line.Bounds.Height / 2);
+            var color = new SKColor(marker.R, marker.G, marker.B, marker.A);
+            Assert.Equal(color, raster.GetPixel((int)Math.Floor(markerOrigin.X + 24), y));
+            Assert.NotEqual(color, raster.GetPixel((int)Math.Floor(edge.X), y));
+
+            window.MouseUp(edge, MouseButton.Left);
+            var target = Assert.IsType<WMContainer>(WMControlTree.Find(editor.Draft, "ROOT"));
+            Assert.Equal("OUTSIDE", target.Controls[0].ID);
+            Assert.Equal("INNER", target.Controls[1].ID);
+            Assert.Equal(history + 1, editor.HistoryCount);
+            await Settled(window, renderer);
+            Assert.Equal(metrics.DecodeCount, renderer.Metrics!.DecodeCount);
+            Assert.Equal(metrics.CompositeCount + 1, renderer.Metrics.CompositeCount);
+            Assert.Equal(metrics.EncodeCount, renderer.Metrics.EncodeCount);
+            editor.Undo();
+            Assert.Equal(initial, Global.CanvasSerialize(editor.Draft));
+
+            void MatchRect(Control control, JsonElement expected)
+            {
+                var origin = control.TranslatePoint(default, tree)!.Value;
+                Assert.Equal(expected.GetProperty("x").GetDouble(), origin.X, 3);
+                Assert.Equal(expected.GetProperty("y").GetDouble(), origin.Y, 3);
+                Assert.Equal(expected.GetProperty("width").GetDouble(), control.Bounds.Width, 3);
+                Assert.Equal(expected.GetProperty("height").GetDouble(), control.Bounds.Height, 3);
+            }
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("before", 2)]
+    [InlineData("after", 30)]
+    [InlineData("target", 16)]
+    public async Task DesktopRowDropCue_MatchesOriginalInsetAndKeepsIconsCentered(string kind, double y)
+    {
+        using var fixture = ReadDropFixture();
+        var expected = fixture.RootElement.GetProperty("rowCues").GetProperty(kind);
+        var window = new MainWindow(Document());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var initial = Global.CanvasSerialize(editor.Draft);
+            var metrics = renderer.Metrics;
+            var row = Row(tree, "OTHER");
+            var icon = row.GetVisualDescendants().OfType<PhosphorIcon>().First();
+            var original = icon.TranslatePoint(default, row);
+            var destination = row.TranslatePoint(new Point(100, y), window)!.Value;
+            StartDrag(tree, window, "CHILD-LINE", destination);
+            DrainLayout(window);
+
+            var shadow = new BoxShadow { Color = Color.Parse(expected.GetProperty("color").GetString()!), IsInset = true,
+                OffsetY = expected.GetProperty("offsetY").GetDouble(), Spread = expected.GetProperty("spread").GetDouble() };
+            Assert.Equal(new BoxShadows(shadow), row.BoxShadow);
+            Assert.Equal(new Thickness(0), row.BorderThickness);
+            Assert.Equal(original, icon.TranslatePoint(default, row));
+            var fill = Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color;
+            Assert.Equal(kind == "target" ? Color.Parse("#E4EEFC") : Colors.Transparent, fill);
+
+            var blank = tree.TranslatePoint(new Point(100, tree.Bounds.Height - 100), window)!.Value;
+            window.MouseMove(blank); window.MouseUp(blank, MouseButton.Left);
+            Assert.Equal(default, row.BoxShadow);
+            Assert.Equal(initial, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(metrics, renderer.Metrics);
         }
         finally { await Close(window); }
     }
@@ -286,6 +390,8 @@ public sealed class NativeLayerTreeTests
             var start = handle.TranslatePoint(new Point(8, 12), window)!.Value; var target = Row(tree, "ROOT").TranslatePoint(new Point(90, 16), window)!.Value;
             window.MouseDown(start, MouseButton.Left); window.MouseMove(target);
             await Until(() => tree.GetVisualDescendants().OfType<Border>().Any(item => AutomationProperties.GetAutomationId(item) == "layer-row-INNER-LINE"));
+            await Until(() => Row(tree, "ROOT").BoxShadow.Count == 1);
+            Assert.Equal(Color.Parse("#6D9DE0"), Row(tree, "ROOT").BoxShadow[0].Color);
             Assert.Equal(history, editor.HistoryCount); Assert.Null(WMControlTree.FindParent(editor.Draft, "OUTSIDE"));
             window.MouseUp(target, MouseButton.Left); Assert.Equal("ROOT", WMControlTree.FindParent(editor.Draft, "OUTSIDE")?.ID); Assert.Equal(history + 1, editor.HistoryCount);
         }
@@ -354,6 +460,22 @@ public sealed class NativeLayerTreeTests
     }
 
     private static Border Row(DesignerLayerTree tree, string id) => Assert.Single(tree.GetVisualDescendants().OfType<Border>(), row => AutomationProperties.GetAutomationId(row) == "layer-row-" + id);
+    private static JsonDocument ReadDropFixture() => JsonDocument.Parse(typeof(NativeLayerTreeTests).Assembly
+        .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopLayerDropBrowserBaseline.json")!);
+    private static void StartDrag(DesignerLayerTree tree, Window window, string id, Point destination)
+    {
+        var grip = tree.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "drag-" + id);
+        var start = grip.TranslatePoint(new Point(8, 12), window)!.Value;
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(destination);
+    }
+    private static void DrainLayout(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
     private static Button Button(DesignerLayerTree tree, string id) => Assert.Single(tree.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == id);
     private static Button ByName(Window window, string label) => Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == label);
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));

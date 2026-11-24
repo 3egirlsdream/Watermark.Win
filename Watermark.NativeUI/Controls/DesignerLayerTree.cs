@@ -57,6 +57,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         if (MobileStyle) Children.Add(mobileMenu);
         hoverTimer.Tick += (_, _) => ExpandHovered();
         scrollTimer.Tick += (_, _) => AutoScroll();
+        LayoutUpdated += (_, _) => RefreshDropAfterLayout();
     }
 
     public void Present(WMTemplateEditorState state)
@@ -116,7 +117,19 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
 
     private void AddSlot(string? parent, int index, int depth)
     {
-        var slot = new Border { Height = 5, Margin = new Thickness(12 + depth * 14, 0, 6, 0), Background = Brushes.Transparent };
+        var indent = new Thickness(12 + depth * 14, 0, 6, 0);
+        var slot = new Border { Height = 5, Background = Brushes.Transparent };
+        if (MobileStyle) slot.Margin = indent;
+        else
+        {
+            slot.UseLayoutRounding = false;
+            slot.Child = new Border
+            {
+                Height = 2, Margin = indent, VerticalAlignment = VerticalAlignment.Center,
+                CornerRadius = new(1), IsHitTestVisible = false
+            };
+        }
+        AutomationProperties.SetAutomationId(slot, $"layer-drop-slot-{parent ?? "root"}-{index}");
         body.Children.Add(slot); slots.Add((slot, parent, index));
     }
 

@@ -19,3 +19,13 @@
 完整门禁曾暴露原多帧配置保存用例失败：轮询清单的读句柄与原子替换发生竞争。新增六个读者、十五次修订发布的回归在修复前复现 `SaveCoreAsync` 的 `UnauthorizedAccessException`；仅增加 delete sharing 仍失败，与 [.NET 运行时问题记录](https://github.com/dotnet/runtime/issues/114230) 的行为一致。最终复用现有按清单路径的写锁保护读取和备份恢复，读取完成后释放锁，再执行原迁移流程，避免重入；原子发布、版本保护及原 UI 用例均保留。修复后的全部会话存储回归通过，未扩大等待时长或降低断言。
 
 新增九项原生回归和一项存储回归；Windows/.NET 10 完整门禁 1716 项通过（原生 1012、Razor 517、共享 187），零失败、零跳过，九项结果校验通过。提交前门禁为 `artifacts/test-results/avalonia-windows-ci/b7c31997bcfe4e34afdb758e534e1459/summary.json`。最终实窗、程序集哈希及发布证据汇总到 `artifacts/test-results/windows-embedded-designer-validation.json`，发布目录为 `D:/CodexWatermarkValidation/font-style-20261124/publish-embedded-designer-win-x64/`。验证探针必须正常重新生成项目依赖；`BuildProjectReferences=false` 配合自定义输出目录会保留旧依赖，不能将该结果作为最终宿主验收证据。
+
+## Windows 图层拖拽落点
+
+原版图层树通过可见 WebView2 的 `/layer-tree` 参照页测量。248px 面板内，目标容器首个子图层前的插入区从 `x=5` 起，宽 238px、高 5px。蓝色提示线从 `x=31` 起，宽 206px、高 2px，并在插入区内垂直居中。行首和行尾使用 2px 内侧蓝线，移到容器中间显示浅蓝底和 1px 内描边。
+
+Avalonia 的桌面插入区和提示线各自使用原版尺寸。行提示通过内阴影绘制，拖动时图标位置保持一致。停留展开容器或自动滚动后，布局完成即按当前指针重新计算落点。列表底部空白处放下会取消此次移动。
+
+以系统 2× 缩放在原版和 Avalonia 实窗拖到面板 `x=8` 处。修复前原版把图层插入目标容器首位，Avalonia 保留根层顺序。修复后两边落点一致。随后在列表空白处放下、点保存、撤销和重做，分别核对历史、序列化和保存的 V2 父级与顺序。一次有效拖拽写入一条历史并完成一次组合，解码和编码次数保持一致。
+
+新增四项拖拽回归并补强停留展开回归。Windows .NET 10 门禁共 1794 项通过，零失败、零跳过。实窗轨迹、保存配置和 Windows x64 发布验证见 `artifacts/test-results/windows-layer-tree-drop-validation.json`。

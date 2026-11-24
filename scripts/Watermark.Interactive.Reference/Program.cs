@@ -28,6 +28,13 @@ app.MapGet("/inspector-resource-measure.js",()=>Results.File(Path.Combine(reposi
 app.MapGet("/inspector-slot-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-slot-measure.js"),"text/javascript"));
 app.MapGet("/inspector-layout-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-layout-measure.js"),"text/javascript"));
 app.MapGet("/text-content-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/text-content-measure.js"),"text/javascript"));
+app.MapGet("/layer-tree-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/layer-tree-measure.js"),"text/javascript"));
+app.MapPost("/layer-tree-measure", async (HttpContext context) =>
+{
+    using var trace = await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+    await File.WriteAllTextAsync(Path.Combine(repository, "artifacts/test-results/original-layer-tree-drag.json"), trace.RootElement.GetRawText());
+    return Results.Ok();
+});
 app.MapGet("/text-segment-compare",()=>Results.Content("""
 <!doctype html><meta charset="utf-8"><title>原版文字片段</title>
 <p id="status">正在测量原版文字片段</p>
