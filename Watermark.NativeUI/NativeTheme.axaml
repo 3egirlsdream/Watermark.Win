@@ -63,6 +63,21 @@
     <Style Selector="Button.color-action:disabled">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
+    <Style Selector="Button.preview-compare, Button.preview-exif">
+      <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+    </Style>
+    <Style Selector="Button.preview-compare:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="Button.preview-exif">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.preview-exif:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1F64748B" />
+    </Style>
+    <Style Selector="Button.preview-exif:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#0A64748B" />
+    </Style>
     <Style Selector="Button.tool:disabled">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="#9AA6B5" />

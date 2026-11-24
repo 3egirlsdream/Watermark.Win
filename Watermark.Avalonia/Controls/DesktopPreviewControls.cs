@@ -4,6 +4,7 @@ using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -62,9 +63,14 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         AutomationProperties.SetAutomationId(emptyFrame, "desktop-preview-empty");
         mode.Margin = new Thickness(2, 0, 6, 0); mode.VerticalAlignment = VerticalAlignment.Center; mode.TextWrapping = TextWrapping.Wrap;
         var holdText = Text("按住看原图", 11, "#465268"); holdText.TextWrapping = TextWrapping.Wrap; holdText.TextAlignment = TextAlignment.Center;
-        hold = Button("按住看原图", holdText); hold.Padding = new Thickness(9, 5); hold.BorderThickness = new Thickness(1); hold.BorderBrush = Brush("#3864748B"); hold.Background = Brush("#E6FFFFFF"); hold.CornerRadius = new CornerRadius(999);
+        hold = Button("按住看原图", holdText, "preview-compare"); hold.Padding = new Thickness(9, 5); hold.BorderThickness = new Thickness(1); hold.BorderBrush = Brush("#3864748B"); hold.Background = Brush("#E6FFFFFF"); hold.CornerRadius = new CornerRadius(999);
+        hold.FocusAdorner = new FuncTemplate<Control>(() => new Border
+        {
+            Name = "PreviewCompareFocusRing", BorderBrush = Brush("#101010"), BorderThickness = new Thickness(2),
+            CornerRadius = hold.CornerRadius, IsHitTestVisible = false
+        });
         var exifIcon = new PhosphorIcon("info") { Width = 20, Height = 20 }; TextElement.SetForeground(exifIcon, Brush("#64748B"));
-        exif = Button("查看 EXIF", exifIcon); exif.Width = exif.Height = 28; exif.CornerRadius = new CornerRadius(6); exif.Click += (_, _) => { EndComparison(); if (!disposed) ExifRequested?.Invoke(); };
+        exif = Button("查看 EXIF", exifIcon, "preview-exif"); exif.Width = exif.Height = 28; exif.CornerRadius = new CornerRadius(6); exif.Click += (_, _) => { EndComparison(); if (!disposed) ExifRequested?.Invoke(); };
         var commands = new PreviewToolbarLayout(mode, hold, exif);
         toolbar = new Border { Child = commands, Background = Brush("#EBFFFFFF"), BorderBrush = Brush("#141F2937"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0), BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 8, Blur = 22, Color = Color.Parse("#1F1F2937") }) }; root.Children.Add(toolbar);
         AutomationProperties.SetAutomationId(toolbar, "desktop-preview-toolbar");
@@ -173,7 +179,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     public void Dispose() { if (disposed) return; EndComparison(); disposed = true; StopBusyAnimation(reset: true); UnhookVisibility(); busyLayer.IsVisible = false; }
     private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));
     private static TextBlock Text(string text, double size, string color, int weight = 400) => new NativeCssTextBlock { Text = text, FontSize = size, LineHeight = size * 1.5, FontWeight = (FontWeight)weight, Foreground = Brush(color) };
-    private static Button Button(string name, Control content) { var button = new Button { Content = content, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } }; AutomationProperties.SetName(button, name); return button; }
+    private static Button Button(string name, Control content, string styleClass = "color-action") { var button = new Button { Content = content, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { styleClass } }; AutomationProperties.SetName(button, name); return button; }
     private sealed class PreviewToolbarLayout : Panel
     {
         private readonly Control label, hold, exif;

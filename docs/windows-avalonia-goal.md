@@ -39,3 +39,5 @@ Windows 测试入口：
 功能中心使用独立的 44px 标题栏和 184px 左栏，窗口宽度达到 960px 或以下时左栏为 154px。「我的模板」仍按整窗宽度判断响应式断点。模板库、市场、图标与字体、设置和运营看板复用原有服务，运营入口随权限更新。实窗已核对宽窄布局、资源与设置导航、当前照片和焦点恢复，以及功能中心内的工作台快捷键隔离。切换页面和返回工作台期间，预览 URL、解码和编码计数保持一致。验证记录位于 `artifacts/test-results/windows-auxiliary-shell-validation.json`，各子页内容及整版视觉仍需完整验收。
 
 「图标与字体」按整窗宽度使用原版的 4、5、6 列图标网格和 2、3 列字体网格。实窗使用原生文件选择器导入合成 PNG，核对副本内容、删除取消及删除确认。字体切换和下载后的计数及按钮通过离线样本验收。原版 WebView2 测量、实际窗口和测试门禁记录位于 `artifacts/test-results/windows-resource-library-validation.json`。
+
+图片工作台预览工具栏在 Windows 实窗核对 274、369、370 DIP 的预览区。原图对比按钮文字分别为三行、两行和一行，键盘聚焦时完整显示黑色圆角边框。EXIF 按钮使用原版的悬停和聚焦底色，20 DIP Phosphor 图标保持居中。用合成 JPEG 验证原图对比、打开 EXIF 和 Esc 关闭后的焦点恢复。对比、缩放窗口及查看 EXIF 期间共用原有预览，解码和编码计数保持不变。记录位于 `artifacts/test-results/windows-preview-toolbar-validation.json`。

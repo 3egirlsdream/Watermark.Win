@@ -181,7 +181,15 @@ static string FindRepository()
 }
 static string PreviewBatch()
 {
-    var cases = new object[][] { ["empty-274-390",274,390,"&empty"], ["empty-421-390",421,390,"&empty"], ["empty-580-673",580,673,"&empty"], ["empty-660-650",660,650,"&empty"], ["empty-1024-700",1024,700,"&empty"], ["image-274-390",274,390,""], ["image-580-673",580,673,""], ["image-660-650",660,650,""], ["busy-660-650",660,650,"&busy"], ["original-660-650",660,650,"&original"], ["color-660-650",660,650,"&color"] };
+    var cases = new object[][]
+    {
+        ["empty-274-390",274,390,"&empty"], ["empty-421-390",421,390,"&empty"], ["empty-580-673",580,673,"&empty"],
+        ["empty-660-650",660,650,"&empty"], ["empty-1024-700",1024,700,"&empty"],
+        ["image-274-390",274,390,""], ["image-300-390",300,390,""], ["image-320-390",320,390,""],
+        ["image-334-390",334,390,""], ["image-348-390",348,390,""], ["image-369-390",369,390,""],
+        ["image-370-390",370,390,""], ["image-580-673",580,673,""], ["image-660-650",660,650,""],
+        ["busy-660-650",660,650,"&busy"], ["original-660-650",660,650,"&original"], ["color-660-650",660,650,"&color"]
+    };
     return "<!doctype html><html><head><meta charset='utf-8'><title>轻影原版预览状态测量</title></head><body><h2 id='status'>正在测量原版预览状态</h2><script>const cases=" + System.Text.Json.JsonSerializer.Serialize(cases) + ";let i=0,frame;function next(){if(frame)frame.remove();if(i===cases.length){document.getElementById('status').textContent='已完成 '+cases.length+' 个原版预览状态测量';return;}const [id,w,h,state]=cases[i++];frame=document.createElement('iframe');frame.width=1280;frame.height=900;frame.style.border=0;frame.src='/?preview&w='+w+'&h='+h+'&id=preview-'+id+state;document.body.appendChild(frame);}window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data.type==='wm-reference-measured')next();});next();</script></body></html>";
 }
 static string ChromeBatch()
