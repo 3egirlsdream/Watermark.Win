@@ -29,3 +29,13 @@ Avalonia 的桌面插入区和提示线各自使用原版尺寸。行提示通�
 以系统 2× 缩放在原版和 Avalonia 实窗拖到面板 `x=8` 处。修复前原版把图层插入目标容器首位，Avalonia 保留根层顺序。修复后两边落点一致。随后在列表空白处放下、点保存、撤销和重做，分别核对历史、序列化和保存的 V2 父级与顺序。一次有效拖拽写入一条历史并完成一次组合，解码和编码次数保持一致。
 
 新增四项拖拽回归并补强停留展开回归。Windows .NET 10 门禁共 1794 项通过，零失败、零跳过。实窗轨迹、保存配置和 Windows x64 发布验证见 `artifacts/test-results/windows-layer-tree-drop-validation.json`。
+
+## Windows 图层列表与操作菜单
+
+Windows WebView2 在 200% 缩放下使用原版 248 DIP 图层列表测量常规、空列表、长列表、新增菜单、容器右键菜单和重命名。图层页头高 48 DIP，行高 32 DIP，四个行操作按钮为 24 × 24 DIP，Phosphor 图标为 14 DIP。空列表按原版居中，长列表溢出时占用 11 DIP 滚动槽。重命名框高 24 DIP，水平内边距为 5 DIP。
+
+「添加」使用 28 DIP 按钮与 18 DIP 图标。新增弹层为 127 × 176 DIP，四行各 40 DIP，左侧图标为 24 DIP，右侧文字共用同一起点。容器右键菜单为 126 DIP 宽的纯文字菜单，命令行高 30 DIP，删除命令用原版红色。两个菜单仍由原生键盘导航和共享图层命令处理。
+
+Windows 实窗的图层行、按钮图标、重命名框和两种菜单矩形与原版测量一致，计数数字的布局宽度相差约 0.023 DIP。实际点击新增分割线、从右键菜单重命名，再拖拽换父。打开菜单及重命名期间渲染计数保持一致；换父增加一次布局、一次图层光栅化和一次合成，解码和编码次数保持一致。撤销后模板 JSON 与交互前逐字节一致。回归基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopLayerTreeBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-layer-tree-geometry/validation.json`。全页文字光栅仍待核对。
+
+25 项图层回归通过。首次全量运行时 C 盘低于高精度导出和多帧能力检查的 2 GiB 门槛，三项测试失败。通过本次测试进程的 `TEMP` 与 `TMP` 将临时会话放到 D 盘后，原断言和能力检查全部通过。最终 Windows .NET 10 Release 共 1890 项通过，零失败、零跳过。Windows x64 自包含发布位于 `D:/CodexWatermarkValidation/font-style-20261124/publish-layer-tree-geometry-win-x64/`，发布、测试、实窗的原生控件程序集哈希相同。

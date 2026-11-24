@@ -1,0 +1,164 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace Watermark.Avalonia.Controls;
+
+public sealed partial class DesignerLayerTree
+{
+    private const double AddTriggerWidth = 74.09375;
+    private const double AddMenuWidth = 127;
+    private static readonly Thickness MenuShadowInsets = new(16, 12, 16, 36);
+    private ContextMenu? desktopAddMenu;
+    private ContextMenu? desktopContextMenu;
+
+    private static void StyleDesktopRowButton(Button button, string color)
+    {
+        button.Classes.Add("desktop-layer-action");
+        button.Foreground = Brush(color);
+        button.CornerRadius = new CornerRadius(4);
+        button.VerticalAlignment = VerticalAlignment.Center;
+    }
+
+    private void ConfigureDesktopAdd(Button button, IEnumerable<MenuItem> entries)
+    {
+        button.Classes.Add("desktop-layer-add");
+        button.Width = AddTriggerWidth;
+        button.Height = button.MinHeight = 28;
+        button.Padding = default;
+        button.CornerRadius = new CornerRadius(4);
+        button.Foreground = Brush("#263241");
+        button.VerticalAlignment = VerticalAlignment.Center;
+        button.Content = new Panel
+        {
+            Width = button.Width,
+            Height = 18,
+            Children =
+            {
+                new PhosphorIcon("plus") { Width = 18, Height = 18, Margin = new Thickness(8.4375, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left },
+                new NativeCssTextBlock { Text = "添加", FontSize = 12, LineHeight = 18, FontWeight = FontWeight.Medium,
+                    Margin = new Thickness(35.4375, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center }
+            }
+        };
+        var menu = CreateDesktopMenu(entries, isAddMenu: true);
+        desktopAddMenu = menu;
+        menu.Opening += (_, args) => args.Cancel = !CanEdit;
+        button.ContextMenu = menu;
+        button.Click += (_, _) =>
+        {
+            if (menu.IsOpen) menu.Close();
+            else if (CanEdit) menu.Open(button);
+        };
+    }
+
+    private static ContextMenu CreateDesktopMenu(IEnumerable<MenuItem> entries, bool isAddMenu)
+    {
+        var menu = new ContextMenu
+        {
+            Width = (isAddMenu ? AddMenuWidth : 126) + MenuShadowInsets.Left + MenuShadowInsets.Right,
+            UseLayoutRounding = false,
+            FontFamily = DesktopColorTypography.Family,
+            Placement = isAddMenu ? PlacementMode.BottomEdgeAlignedLeft : PlacementMode.BottomEdgeAlignedRight,
+            // Masa anchors the add menu to whole CSS pixels. The row menu uses the row's inset.
+            HorizontalOffset = isAddMenu ? AddTriggerWidth - Math.Floor(AddTriggerWidth) - MenuShadowInsets.Left : MenuShadowInsets.Right - 5,
+            VerticalOffset = -MenuShadowInsets.Top + (isAddMenu ? .5 : -3),
+            Template = new FuncControlTemplate<ContextMenu>((control, scope) =>
+            {
+                var items = new ItemsPresenter { Name = "PART_ItemsPresenter", ItemsPanel = control.ItemsPanel };
+                scope.Register(items.Name, items);
+                KeyboardNavigation.SetTabNavigation(items, KeyboardNavigationMode.Continue);
+                var panel = new Border
+                {
+                    Margin = MenuShadowInsets,
+                    Child = items,
+                    Background = Brushes.White,
+                    CornerRadius = new CornerRadius(isAddMenu ? 4 : 7),
+                    BorderBrush = isAddMenu ? null : Brush("#CFD6DF"),
+                    BorderThickness = isAddMenu ? default : new Thickness(1),
+                    Padding = isAddMenu ? new Thickness(0, 8) : new Thickness(5),
+                    BoxShadow = BoxShadows.Parse(isAddMenu
+                        ? "0 5 5 -3 #33000000, 0 8 10 1 #24000000, 0 3 14 2 #1F000000"
+                        : "0 10 24 0 #2E1C2633")
+                };
+                AutomationProperties.SetAutomationId(panel, isAddMenu ? "desktop-layer-add-menu" : "desktop-layer-context-menu");
+                var surface = new Panel { Background = Brushes.Transparent, Children = { panel } };
+                surface.PointerPressed += (_, args) =>
+                {
+                    if (!ReferenceEquals(args.Source, surface)) return;
+                    args.Handled = true;
+                    control.Close();
+                };
+                return surface;
+            })
+        };
+        foreach (var entry in entries)
+        {
+            var label = entry.Header as string ?? "";
+            entry.Classes.Add(isAddMenu ? "desktop-layer-add-item" : "desktop-layer-context-item");
+            entry.Height = entry.MinHeight = isAddMenu ? 40 : 30;
+            if (!isAddMenu) entry.Margin = new Thickness(0, 0, 0, 2);
+            entry.Template = new FuncControlTemplate<MenuItem>((item, _) =>
+            {
+                var text = DesktopColorTypography.Text(label, isAddMenu ? 13 : 12, isAddMenu ? 16 : 18,
+                    isAddMenu ? "#DE000000" : label == "删除" ? "#A13A2B" : "#374456", isAddMenu ? 500 : 400);
+                text.VerticalAlignment = VerticalAlignment.Center;
+                var content = new Panel { Margin = new Thickness(isAddMenu ? 16 : 9, 0), Children = { text } };
+                if (isAddMenu && item.Icon is PhosphorIcon icon)
+                {
+                    icon.Width = icon.Height = 24;
+                    icon.HorizontalAlignment = HorizontalAlignment.Left;
+                    icon.VerticalAlignment = VerticalAlignment.Center;
+                    TextElement.SetForeground(icon, Brush("#DE000000"));
+                    text.Width = 39;
+                    text.HorizontalAlignment = HorizontalAlignment.Right;
+                    content.Children.Add(icon);
+                }
+                return new Border { Name = "PART_LayoutRoot", Child = content, CornerRadius = new CornerRadius(isAddMenu ? 0 : 5) };
+            });
+            AutomationProperties.SetName(entry, label);
+            menu.Items.Add(entry);
+        }
+        if (!isAddMenu && menu.Items[^1] is MenuItem last) last.Margin = default;
+        return menu;
+    }
+
+    private void OpenDesktopContext(Control anchor, IReadOnlyList<MenuItem> entries)
+    {
+        CloseDesktopMenus();
+        var menu = CreateDesktopMenu(entries, isAddMenu: false);
+        desktopContextMenu = menu;
+        anchor.ContextMenu = menu;
+        menu.Open(anchor);
+    }
+
+    private void CloseDesktopMenus()
+    {
+        desktopAddMenu?.Close();
+        desktopContextMenu?.Close();
+        desktopContextMenu = null;
+    }
+
+    private static Control DesktopEmpty() => new Border
+    {
+        Height = 160,
+        Child = new StackPanel
+        {
+            Spacing = 7,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new PhosphorIcon("stack") { Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Center,
+                    [TextElement.ForegroundProperty] = Brush("#8A95A4") },
+                DesktopColorTypography.Text("暂无图层", 12, 18, "#8A95A4")
+            }
+        }
+    };
+}

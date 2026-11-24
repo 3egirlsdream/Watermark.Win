@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1886 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/7a1a65ff98b04f2a96fa9f596830f7fd/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1890 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/610ba946ae424d7ba531a4bbeb4fcf53/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -29,6 +29,8 @@ Windows 测试入口：
 属性面板标题、名称框、图层路径、Phosphor 图标和文字编辑摘要按原版 Windows WebView2 实测对齐。实窗核对包含 11 DIP 固定滚动槽、画布拖拽、锁定、重命名以及撤销恢复原配置。实窗汇总位于 `artifacts/test-results/windows-inspector-header/validation.json`。
 
 设计器全客户区容器、焦点隔离及关闭生命周期见 [桌面设计器容器核对记录](windows-designer-shell.md)。
+
+图层列表、重命名框、新增菜单和右键菜单按原版 Windows WebView2 实测对齐。实窗核对通过菜单新增图层、回车重命名、拖拽换父及撤销恢复原配置。长列表溢出时使用原版 11 DIP 滚动槽。实窗汇总位于 `artifacts/test-results/windows-layer-tree-geometry/validation.json`。
 
 工具栏稳态尺寸、图标和保存反馈见 [工具栏核对记录](windows-designer-toolbar.md)。
 

@@ -38,6 +38,8 @@
 
 `/inspector-header` 加载真实属性检查器。可用 `?kind=canvas`、`?kind=container`、`?kind=logo` 和 `?kind=line` 切换合成选区，默认选中文字。使用 `?width=265&locked=true&hidden=true&longName=true` 测量窄面板中锁定、隐藏的长名称文字。200% 缩放的 Windows WebView2 采集标题、图标、滚动槽和文字摘要坐标。
 
+`/layer-tree` 在 248 DIP 面板内加载原版桌面图层树和四个合成图层。通过添加按钮、容器右键和重命名实测菜单、文字及 Phosphor 图标位置。可用 `?empty=true` 查看空态，`?extraLayers=30` 查看滚动槽与图层行宽度。拖拽过程继续由原参照脚本记录。
+
 `/auxiliary-shell?measure=wide` 使用原版功能中心外壳和「我的模板」组件。可点左栏切换标题和选中项、点返回核对退出回调。`/auxiliary-shell-compact` 在 900px 视口展示有管理员权限时的运营入口。其余页面仅切换外壳状态，各页内容由独立参照验收。
 
 `/resource-library?measure=standard` 使用原版「图标与字体」页面和功能中心外壳，资源由离线服务提供合成图标和字体记录。点「字体库」保存切换后的卡片和按钮坐标。`/resource-library-compare` 提供 900px 和 1280px 的浏览器视口，`/resource-library?measure=empty&empty=true` 采集空图标列表。坐标以资源管理区为原点。

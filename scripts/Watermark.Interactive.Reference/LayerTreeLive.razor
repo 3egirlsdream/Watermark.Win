@@ -19,6 +19,8 @@
 </MApp>
 
 @code {
+    [SupplyParameterFromQuery] public bool Empty { get; set; }
+    [SupplyParameterFromQuery] public int ExtraLayers { get; set; }
     private WMTemplateEditorState editor = null!;
     private WMDesignRenderResult? frame;
 
@@ -34,12 +36,17 @@
             ID = "TARGET", Name = "目标容器", Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(100), Height = WMStyleLength.Percent(100) }
         };
         target.Controls.Add(new WMLine { ID = "CHILD", Name = "子图层", Thickness = 2 });
-        canvas.Children.Add(target);
-        canvas.Children.Add(new WMLine
+        if (!Empty)
         {
-            ID = "SOURCE", Name = "拖动图层", Thickness = 2, Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(30) }
-        });
-        canvas.Children.Add(new WMLine { ID = "LAST", Name = "尾部图层", Thickness = 2, Style = new() { Position = WMPosition.Absolute } });
+            canvas.Children.Add(target);
+            canvas.Children.Add(new WMLine
+            {
+                ID = "SOURCE", Name = "拖动图层", Thickness = 2, Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(30) }
+            });
+            canvas.Children.Add(new WMLine { ID = "LAST", Name = "尾部图层", Thickness = 2, Style = new() { Position = WMPosition.Absolute } });
+            for (var index = 0; index < Math.Clamp(ExtraLayers, 0, 40); index++)
+                canvas.Children.Add(new WMLine { ID = "EXTRA-" + index, Name = "分割线 " + (index + 1), Style = new() { Position = WMPosition.Absolute } });
+        }
         editor = WMTemplateEditorState.Create(canvas);
         editor.Changed += OnEditorChanged;
         frame = await new WatermarkHelper().GenerationDesignPreviewAsync(editor.Draft, null);

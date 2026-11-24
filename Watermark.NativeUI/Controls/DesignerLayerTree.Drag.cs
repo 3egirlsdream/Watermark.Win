@@ -82,11 +82,11 @@ public sealed partial class DesignerLayerTree
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    { mobileMenu.IsOpen = false; EndDrag(); base.OnDetachedFromVisualTree(e); }
+    { mobileMenu.IsOpen = false; CloseDesktopMenus(); EndDrag(); base.OnDetachedFromVisualTree(e); }
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled) { mobileMenu.IsOpen = false; EndDrag(); }
+        if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled) { mobileMenu.IsOpen = false; CloseDesktopMenus(); EndDrag(); }
     }
 
     private DropCandidate? Locate(Point point)
