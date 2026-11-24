@@ -13,3 +13,5 @@
 强制移除还复现了下拉组件的真实异常：祖先解除视觉父级后，在其移除回调内禁用子树，后代的连接缓存尚未清除，重建 Phosphor 子图标会抛出 `Visual is atached to visual tree but root could not be found`。`NativeSelect` 现跟踪挂载生命周期，在实际祖先链已无 TopLevel 的过渡区间停止重建，重新挂载后刷新。另增打开/关闭两种下拉状态的移除和重挂载回归。设计器禁用也移入异步释放的异常处理内，避免异常发生后释放完成任务永久悬挂。
 
 整个文字编辑器的预览底色、字段库、头部排版、片段卡片及完整字体像素仍需继续对照原版；本轮弹层与生命周期修正不代表文字编辑界面或整版目标已经完成。最新证据保存在 `artifacts/test-results/windows-text-content-dialog-validation.json`。
+
+后续实窗发现原焦点在弹层创建前已被宿主的忙碌禁用清除，通用弹层无法恢复该按钮。两个桌面入口的完成/取消四种情况均以新增焦点断言复现；关闭后现在先恢复宿主可用状态，再由属性面板等待已排队的刷新完成，定位当前文字的编辑按钮。若选择已变化、控件锁定、会话替换或面板已释放，则不恢复到失效目标。原模型、像素和渲染计数断言不变；相关 41 项通过。修复前后日志为 `desktop-text-content-focus-before.log` / `desktop-text-content-focus-after.log`。

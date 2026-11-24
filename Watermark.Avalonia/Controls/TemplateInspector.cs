@@ -1,8 +1,10 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Color = Avalonia.Media.Color;
@@ -57,6 +59,18 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         }
         if (disposed || nameInput is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } input) return false;
         var focused = input.Focus(); if (focused) input.SelectAll(); return focused;
+    }
+    public bool FocusTextContent(string id)
+    {
+        if (disposed || editor is null || editor.SelectedControlId != id || Selected is not WMText { IsLocked: false }) return false;
+        if (queued)
+        {
+            var owner = editor;
+            Dispatcher.UIThread.Post(() => { if (!disposed && ReferenceEquals(editor, owner)) FocusTextContent(id); });
+            return true;
+        }
+        var button = this.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => AutomationProperties.GetName(b) == "编辑文字内容");
+        return button is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true } && button.GetVisualRoot() is not null && button.Focus();
     }
     public bool CommitPendingInputs()
     { flushingInputs = true; try { foreach (var commit in inputCommits.ToArray()) commit(); foreach (var field in colorFields.ToArray()) field.CommitPendingText(force: true); } finally { flushingInputs = false; } return !inputErrors.Any(error => error.IsEffectivelyVisible); }

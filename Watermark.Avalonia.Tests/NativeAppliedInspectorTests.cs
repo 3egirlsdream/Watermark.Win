@@ -26,7 +26,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         await using var context = await OpenAsync(); var editor = context.Editor;
         await context.SelectAsync("TEXT");
         var history = editor.HistoryCount; var imageHistory = context.Host.Controller.State.History.Count;
-        var before = context.Host.Metrics.Snapshot(); Click(context.Inspector, "编辑文字内容");
+        var before = context.Host.Metrics.Snapshot(); ByName<Button>(context.Inspector,"编辑文字内容").Focus(); Click(context.Inspector, "编辑文字内容");
         await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTextContentDialog>().Any()); var dialog = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTextContentDialog>());
         Assert.Empty(context.Window.OwnedWindows);
         context.Window.UpdateLayout(); var view = dialog.Form;
@@ -39,6 +39,8 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.True(context.Window.IsVisible); Assert.True(dialog.IsVisible); Assert.Equal(history, editor.HistoryCount);
         Click(view, complete ? "完成" : "取消"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
         await context.Session.WaitForPreviewAsync();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();context.Window.UpdateLayout();
+        Assert.True(ByName<Button>(context.Inspector,"编辑文字内容").IsFocused);
         Assert.Equal(complete ? "AFTER" : "BEFORE", ((WMText)WMControlTree.Find(editor.Draft, "TEXT")!).Exifs[0].Prefix);
         Assert.Equal(history + (complete ? 1 : 0), editor.HistoryCount);
         Assert.Equal(imageHistory, context.Host.Controller.State.History.Count);

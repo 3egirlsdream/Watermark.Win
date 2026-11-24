@@ -989,7 +989,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
             await NativeTextContentDialog.EditAsync(this, overlayRoot, applicationContent, origin, id,
                 () => !closed && !closing && !appliedSession.IsCommitting && ReferenceEquals(appliedSession.Editor, origin));
         }
-        finally { editingApplied = false; if (!closed) Refresh(); }
+        finally
+        {
+            editingApplied = false;
+            if (!closed) { Refresh(); if (ReferenceEquals(appliedSession.Editor, origin)) appliedInspector.FocusTextContent(id); }
+        }
     }
 
     private Task MoveHistoryAsync(bool forward)

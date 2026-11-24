@@ -105,13 +105,15 @@ public sealed class NativeTextContentTests
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             await Settled(window); var editor = surface.Editor!; editor.Select("TEXT");
             await Until(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑文字内容"));
-            var before = renderer.Metrics!; var history = editor.HistoryCount; Click(window, "编辑文字内容");
+            var before = renderer.Metrics!; var history = editor.HistoryCount; window.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="编辑文字内容").Focus(); Click(window, "编辑文字内容");
             await Until(() => window.GetVisualDescendants().OfType<DesktopTextContentDialog>().Any()); var dialog = Assert.Single(window.GetVisualDescendants().OfType<DesktopTextContentDialog>());
             Assert.Empty(window.OwnedWindows);
             window.UpdateLayout(); var view = dialog.Form; var literal = Field(view, "自定义文字");
             literal.Focus(); literal.SelectAll(); window.KeyTextInput("AFTER");
             Assert.Equal(before, renderer.Metrics); Assert.Equal(history, editor.HistoryCount); Assert.False(await window.RequestCloseAsync());
             Click(view, complete ? "完成" : "取消"); await Until(() => !dialog.IsVisible && !(bool)NativeDesignerTestAccess.Field(window,"editingContent")); await Settled(window);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();window.UpdateLayout();
+            Assert.True(window.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="编辑文字内容").IsFocused);
             Assert.Equal(complete ? "AFTER" : "BEFORE", Assert.IsType<WMText>(editor.Draft.Children[0]).Exifs[0].Prefix);
             Assert.Equal(history + (complete ? 1 : 0), editor.HistoryCount); Assert.False(editor.IsTransactionActive);
             Assert.Equal(before.DecodeCount, renderer.Metrics!.DecodeCount); Assert.Equal(before.CompositeCount + (complete ? 1 : 0), renderer.Metrics.CompositeCount);

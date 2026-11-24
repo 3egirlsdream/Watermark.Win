@@ -279,7 +279,11 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         {
             await NativeTextContentDialog.EditAsync(HostWindow, overlayRoot, editorRoot, origin, id, () => !disposing && ReferenceEquals(editor, origin));
         }
-        finally { editingContent = false; RefreshToolbar(); }
+        finally
+        {
+            editingContent = false; RefreshToolbar();
+            if (!disposing && ReferenceEquals(editor, origin)) inspector.FocusTextContent(id);
+        }
     }
 
     private async Task NewAsync()
