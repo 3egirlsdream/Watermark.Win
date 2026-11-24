@@ -42,6 +42,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly DesktopFeatureRail featureRail = new();
     private IReadOnlyDictionary<WMWorkspaceMode, Button> modeButtons => featureRail.ModeButtons;
     private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
+    private readonly Func<string,bool,IWMPhotoPicker> photoPickers;
+    private bool pickingPhotoFiles;
     private readonly HashSet<MainWindow> designers = [];
     private readonly Grid workspacePage;
     private readonly Grid applicationContent;
@@ -125,8 +127,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
         IWMAccountService? accounts = null, IWMTemplateMarketplaceService? marketplace = null,
         NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null,
         IWMAdminDashboardService? adminDashboard = null, Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader = null,
-        IWMExportSink? exportSink = null, IWMColorPresetLibrary? colorPresetLibrary = null)
+        IWMExportSink? exportSink = null, IWMColorPresetLibrary? colorPresetLibrary = null,
+        Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null)
     {
+        photoPickers=photoPickerFactory??((title,multiple)=>NativePhotoPicker.ForWindow(this,title,multiple));
         this.commonImageLoader = commonImageLoader;
         this.getTemplate = getTemplate;
         // Child editors close asynchronously after their save/discard decision. Own the
@@ -391,9 +395,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
         stage.AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = !wasCropping && !host.Controller.State.MultiFrameTool.IsBusy && e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None);
         stage.AddHandler(DragDrop.DropEvent, async (_, e) =>
         {
+            if(closed||closing||wasCropping||host.Controller.State.MultiFrameTool.IsBusy)return;
             var files = e.Data.GetFiles()?.OfType<IStorageFile>().ToArray();
-            if (wasCropping || host.Controller.State.MultiFrameTool.IsBusy || files is not { Length: > 0 }) return;
-            await RunAsync(() => ImportFilesAsync(files));
+            if (files is not { Length: > 0 }) return;
+            await ImportFilesAsync(files);
         });
     }
 
@@ -641,7 +646,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if(newTemplateDialog is not null||closed||closing)return;
         previewPane.EndComparison();moreMenu.Close();historyMenu.Close();accountButton.Close();
-        await using var dialog=new DesktopNewTemplateDialog(this,applicationContent,templateLibrary);newTemplateDialog=dialog;overlayRoot.Children.Add(dialog);string? id;
+        await using var dialog=new DesktopNewTemplateDialog(this,applicationContent,templateLibrary,photoPickers("选择默认主图",true));newTemplateDialog=dialog;overlayRoot.Children.Add(dialog);string? id;
         try{id=await dialog.Result;}
         finally{overlayRoot.Children.Remove(dialog);await dialog.DisposeAsync();if(ReferenceEquals(newTemplateDialog,dialog))newTemplateDialog=null;}
         if (id is null||closed||closing) return;
@@ -914,12 +919,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task ChooseColorReferenceAsync()
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        { Title = "选择调色参考图", AllowMultiple = false, FileTypeFilter = [FilePickerFileTypes.ImageAll] });
-        if (files.FirstOrDefault() is not { } file) return;
-        await using var source = new WMPhotoImportSource(file.Name, async token =>
-        { token.ThrowIfCancellationRequested(); return await file.OpenReadAsync(); });
-        await host.Controller.ImportColorReferenceAsync(source); ThrowWorkspaceError(); ShowToast("参考风格已匹配");
+        var expected=host.Controller.State;
+        await using var selection=await PickWorkspacePhotosAsync("选择调色参考图",false);
+        if(selection is null||selection.Sources.Count==0||!IsPhotoPickerContextCurrent(expected))return;
+        await host.Controller.ImportColorReferenceAsync(selection.Sources[0]);ThrowWorkspaceError();ShowToast("参考风格已匹配");
     }
 
     private async Task<string?> PickInspectorResourceAsync(InspectorResourceKind kind)
@@ -1077,11 +1080,30 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private async Task ImportAsync()
     {
         if (!initialized || recovering || host.Controller.State.Recovery is not null) return;
-        await host.Controller.ImportMediaAsync(await NativePhotoPicker.PickAsync(StorageProvider));
+        var expected=host.Controller.State;
+        await using var selection=await PickWorkspacePhotosAsync("导入图片",true);
+        if(selection is null||selection.Sources.Count==0||!IsPhotoPickerContextCurrent(expected))return;
+        await host.Controller.ImportMediaAsync(selection.Sources);
     }
 
-    private Task ImportFilesAsync(IReadOnlyList<IStorageFile> files) => recovering || host.Controller.State.Recovery is not null
-        ? Task.CompletedTask : host.Controller.ImportMediaAsync(NativePhotoPicker.FromFiles(files));
+    private async Task ImportFilesAsync(IReadOnlyList<IStorageFile> files)
+    {
+        await using var selection=new WMNativePhotoSelection(NativePhotoPicker.FromFiles(files));
+        await RunAsync(async()=>
+        {
+            if(!initialized||recovering||host.Controller.State.Recovery is not null||wasCropping)return;
+            await host.Controller.ImportMediaAsync(selection.Sources);
+        });
+    }
+    private async Task<WMNativePhotoSelection?> PickWorkspacePhotosAsync(string title,bool multiple)
+    {
+        if(pickingPhotoFiles||closed||closing||!initialized||recovering||host.Controller.State.Recovery is not null)return null;
+        pickingPhotoFiles=true;
+        try{return new(await photoPickers(title,multiple).PickMultipleAsync());}
+        finally{pickingPhotoFiles=false;}
+    }
+    private bool IsPhotoPickerContextCurrent(WMWorkspaceState expected)=>!closed&&!closing&&!recovering&&host.Controller.State.Recovery is null
+        &&host.Controller.State.SessionId==expected.SessionId&&host.Controller.State.SessionGeneration==expected.SessionGeneration;
 
     private async Task ApplyTemplateAsync()
     {
@@ -1110,12 +1132,14 @@ public sealed partial class PhotoWorkspaceWindow : Window
         else
         {
             var slots = WMPosterAssetSlots.OrderedPhotoSlots(template).Count;
-            await using var selection = new WMNativePhotoSelection(slots > 0
-                ? await NativePhotoPicker.PickAsync(StorageProvider, "选择海报照片") : []);
+            var expected=host.Controller.State;
+            await using var selection = slots>0?await PickWorkspacePhotosAsync("选择海报照片",true):new WMNativePhotoSelection([]);
+            if(selection is null||!IsPhotoPickerContextCurrent(expected)||slots>0&&selection.Sources.Count==0)return;
             if (slots > 1 && selection.Sources.Count > slots)
             { ShowToast($"该海报最多选择 {slots} 张照片。", true); return; }
             if (slots > 1 && selection.Sources.Count > 0
                 && !await ConfirmPosterPhotoOrderAsync(selection,slots)) return;
+            if(!IsPhotoPickerContextCurrent(expected))return;
             await host.Controller.ApplyPosterAsync(edit, selection.Sources, imagesFirst: false);
             showingExport = true;
         }
@@ -1126,7 +1150,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if(closed||closing||posterAssignmentDialog is not null)return false;
         previewPane.EndComparison();moreMenu.Close();historyMenu.Close();accountButton.Close();
-        var dialog=new DesktopPosterPhotoAssignmentDialog(this,applicationContent,selection,slots);posterAssignmentDialog=dialog;dialog.Form.Notice+=ShowToast;overlayRoot.Children.Add(dialog);
+        var dialog=new DesktopPosterPhotoAssignmentDialog(this,applicationContent,selection,slots,photoPickers("替换照片",false));posterAssignmentDialog=dialog;dialog.Form.Notice+=ShowToast;overlayRoot.Children.Add(dialog);
         try{return await dialog.Result&&!closed&&!closing;}
         finally{overlayRoot.Children.Remove(dialog);dialog.Form.Notice-=ShowToast;await dialog.DisposeAsync();if(ReferenceEquals(posterAssignmentDialog,dialog))posterAssignmentDialog=null;}
     }

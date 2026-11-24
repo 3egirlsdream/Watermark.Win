@@ -386,9 +386,9 @@ public sealed partial class DesktopPreviewWorkspaceTests
     {
         public string Root = Path.Combine(Path.GetTempPath(), "watermark-desktop-preview", Guid.NewGuid().ToString("N"));
         public PhotoWorkspaceWindow Window = null!; public WMNativeWorkspaceHost Host = null!;
-        public static async Task<Fixture> Open(IWMColorPresetLibrary? presets = null, IWMTemplateMarketplaceService? marketplace = null)
+        public static async Task<Fixture> Open(IWMColorPresetLibrary? presets = null, IWMTemplateMarketplaceService? marketplace = null,Func<string,bool,IWMPhotoPicker>? photoPickerFactory=null)
         {
-            var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(workingRoot: fixture.Root, accounts: new Accounts(), colorPresetLibrary: presets, marketplace: marketplace); fixture.Window.Show();
+            var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(workingRoot: fixture.Root, accounts: new Accounts(), colorPresetLibrary: presets, marketplace: marketplace,photoPickerFactory:photoPickerFactory); fixture.Window.Show();
             await Until(() => Field<bool>(fixture.Window, "initialized")); fixture.Host = Field<WMNativeWorkspaceHost>(fixture.Window, "host");
             var sources = new List<IWMPhotoImportSource>();
             for (var i = 0; i < 2; i++) { var path = Path.Combine(fixture.Root, $"source-{i}.png"); using var bitmap = new SKBitmap(240, 160); bitmap.Erase(i == 0 ? SKColors.Coral : SKColors.RoyalBlue); using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, bytes.ToArray()); sources.Add(new WMPhotoImportSource(Path.GetFileName(path), _ => Task.FromResult<Stream>(File.OpenRead(path)))); }
