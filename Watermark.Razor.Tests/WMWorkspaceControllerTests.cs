@@ -1212,6 +1212,35 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
         Assert.Null(store.Saved);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiscardDebouncedColor_CannotRenderOrRestoreTheRetiredDraftAfterNavigation(bool navigate)
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var committed = new WMColorRecipe { Name = "committed", Grade = new() { Exposure = .5f } };
+        var initial = Session("discard-debounce", "media") with { Mode = WMWorkspaceMode.ColorGrade, ColorRecipe = committed };
+        var store = new RecordingSessionStore(initial); var renderer = new StrictlyIncreasingRenderCoordinator(previewPath);
+        var controller = new WMWorkspaceController(store, renderer, new NoopObjectUrlRegistry(), CreatePreviewService(), null!, null!);
+        try
+        {
+            Assert.True(await controller.OpenAsync(initial.Id));
+            await controller.UpdateColorDraftAsync(new WMColorRecipe { Name = "retired", Grade = new() { Exposure = 2 } });
+            Assert.True(controller.State.HasTransientEdits);
+            await controller.DiscardTransientEditsAsync();
+            if (navigate) await controller.SetModeAsync(WMWorkspaceMode.Template);
+            var renders = renderer.RequestedVersions.Count; var history = controller.State.History.Count;
+            // Drain the real owned debounce task, so no wall-clock retry can hide late work.
+            var drain = (Task)typeof(WMWorkspaceController).GetMethod("AwaitOwnedTasksAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(controller, null)!;
+            await drain.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(controller.State.HasTransientEdits); Assert.Null(controller.State.TransientEditMode);
+            Assert.Equal(.5f, controller.State.ColorGradeTool.Draft.Grade.Exposure);
+            Assert.Equal(renders, renderer.RequestedVersions.Count); Assert.Equal(history, controller.State.History.Count);
+            Assert.Equal(navigate ? WMWorkspaceMode.Template : WMWorkspaceMode.ColorGrade, controller.State.Mode);
+        }
+        finally { await controller.CloseAsync(); }
+    }
+
     [Fact]
     public async Task SwitchingMedia_KeepsUnappliedColorDraftWithoutCommittingIt()
     {

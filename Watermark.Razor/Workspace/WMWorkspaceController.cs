@@ -1222,6 +1222,7 @@ public sealed partial class WMWorkspaceController
         {
             if (requiredGeneration.HasValue && requiredGeneration != epoch || requiredMediaId is not null && requiredMediaId != session?.CurrentMediaId) throw new OperationCanceledException("模板编辑会话已切换。", cancellationToken);
             if (closed || session is null || epochCancellation is null) return Task.CompletedTask;
+            transientPreviews.Cancel(); gpuPreviews.Cancel();
             colorReferenceRevision++; colorReferences.Cancel();
             current = session;
             transientMode = state.TransientEditMode;
@@ -1302,6 +1303,7 @@ public sealed partial class WMWorkspaceController
         EnsureColorEngineAvailable();
         var normalized = NormalizeRecipe(recipe);
         CancellationTokenSource? debounce = null;
+        CancellationToken debounceToken = default;
         long currentEpoch;
         long currentIntent = 0;
         var useGpu = false;
@@ -1318,9 +1320,12 @@ public sealed partial class WMWorkspaceController
             if (useGpu)
                 currentIntent = ++intentRevision;
             else
+            {
                 debounce = transientPreviews.ReplaceDebounce(
                     cancellationToken,
                     epochCancellation.Token);
+                debounceToken = debounce.Token;
+            }
             draftColorRecipe = CloneRecipe(normalized);
             state = state with
             {
@@ -1339,7 +1344,7 @@ public sealed partial class WMWorkspaceController
         Changed.Invoke(State);
         var task = useGpu
             ? PreviewColorDraftGpuAsync(normalized, currentEpoch, currentIntent, cancellationToken)
-            : PreviewColorDraftAfterDelayAsync(normalized, debounce!);
+            : PreviewColorDraftAfterDelayAsync(normalized, debounce!, debounceToken);
         TrackOwned(task);
         return Task.CompletedTask;
     }
@@ -1438,14 +1443,15 @@ public sealed partial class WMWorkspaceController
 
     private async Task PreviewColorDraftAfterDelayAsync(
         WMColorRecipe recipe,
-        CancellationTokenSource debounce)
+        CancellationTokenSource debounce,
+        CancellationToken token)
     {
         try
         {
-            await Task.Delay(100, debounce.Token).ConfigureAwait(false);
+            await Task.Delay(100, token).ConfigureAwait(false);
             WMApplyScope scope;
             lock (gate) scope = state.ApplyScope;
-            await PreviewColorGradeAsync(recipe, scope, debounce.Token).ConfigureAwait(false);
+            await PreviewColorGradeAsync(recipe, scope, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -3179,6 +3185,7 @@ public sealed partial class WMWorkspaceController
         long intent;
         lock (gate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (closed || session is null || epochCancellation is null)
                 throw new InvalidOperationException("工作台会话尚未打开。");
             currentEpoch = epoch;
