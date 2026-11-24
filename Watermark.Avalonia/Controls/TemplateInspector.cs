@@ -28,6 +28,8 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private long fieldsVersion;
     private WMTemplateEditorState? transactionOwner;
     private bool keepTransformRatio = true;
+    private IWMControl? displayedNode;
+    private bool displayedNodeLocked;
     private readonly List<INativeNumericPresentation> numericFields = [];
     private readonly List<InspectorColorField> colorFields = [];
     private readonly List<Action> inputCommits = [];
@@ -104,6 +106,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         EndNumber(true);
         if (editor is not null) editor.DetailedChanged -= OnChanged;
         editor = state;
+        displayedNode = null;
         editor.DetailedChanged += OnChanged;
         Refresh();
     }
@@ -112,7 +115,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     {
         EndNumber(true);
         if (editor is not null) editor.DetailedChanged -= OnChanged;
-        editor = null!; DisposeFields(); nameInput = null; header.Children.Clear(); body.Children.Clear();
+        editor = null!; displayedNode = null; DisposeFields(); nameInput = null; header.Children.Clear(); body.Children.Clear();
     }
 
     private void OnChanged(WMTemplateChangeSet change)
@@ -134,11 +137,16 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         // Original desktop CSS reserves a stable 11px scrollbar gutter, even
         // when no scrollbar is visible. Avalonia's overlay bar reserves none.
         if (!MobileStyle) body.Margin = new Thickness(0, 0, 11, 18);
+        var node = Selected;
+        var locked = node?.IsLocked == true;
+        var lockChanged = !MobileStyle && node is not null && ReferenceEquals(node, displayedNode) && locked != displayedNodeLocked;
+        var expandedColors = lockChanged
+            ? colorFields.Where(field => field.IsInlinePaletteOpen).Select(field => AutomationProperties.GetName(field.Hex)).ToHashSet()
+            : null;
         building = true;
         try
         {
             DisposeFields(); header.Children.Clear(); body.Children.Clear();
-            var node = Selected;
             BuildHeader(node);
             if (node is null) BuildCanvas();
             else
@@ -154,7 +162,14 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                 if (!MobileStyle && node is WMContainer effectContainer) BuildContainerEffects(effectContainer);
                 if (node.Style.Position == WMPosition.Absolute) BuildTransform(node);
             }
-            foreach (var section in body.Children.OfType<Border>()) section.IsEnabled = node?.IsLocked != true;
+            foreach (var section in body.Children.OfType<Border>()) section.IsEnabled = !locked;
+            if (expandedColors is not null)
+            {
+                foreach (var field in colorFields)
+                    if (expandedColors.Contains(AutomationProperties.GetName(field.Hex))) field.RestoreInlinePalette();
+            }
+            displayedNode = node;
+            displayedNodeLocked = locked;
         }
         finally { building = false; }
     }
@@ -392,6 +407,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         if (disposed) return;
         EndNumber(true); disposed = true;
         if (editor is not null) editor.DetailedChanged -= OnChanged;
+        displayedNode = null;
         DisposeFields();
     }
 }

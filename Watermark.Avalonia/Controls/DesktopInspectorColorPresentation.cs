@@ -22,7 +22,7 @@ internal sealed class DesktopInspectorColorPresentation : IDisposable
     private readonly Action<string> changed;
     private readonly Action begin, end, cancel, validated;
     private readonly Action<string> error;
-    private readonly Border inline, hexSurface, fill, nativeFill;
+    private readonly Border inline, hexSurface, fill, nativeFill, alphaSurface;
     private readonly Button expand;
     private readonly TextBlock rgb, alphaValue;
     private readonly Slider alpha;
@@ -38,6 +38,7 @@ internal sealed class DesktopInspectorColorPresentation : IDisposable
     public TextBox Hex { get; }
     public Button Swatch { get; }
     public bool IsOpen => inline.IsVisible || flyout.IsOpen;
+    public bool IsInlineOpen => inline.IsVisible;
 
     public DesktopInspectorColorPresentation(InspectorColorField owner, string label, string? value, Action<string> changed, Action begin, Action end, Action cancel, Action<string> error, Action validated)
     {
@@ -67,10 +68,14 @@ internal sealed class DesktopInspectorColorPresentation : IDisposable
             var ring=new Border{Child=button,CornerRadius=new(6)};quick.Add((hex,ring));Grid.SetColumn(ring,index%8);Grid.SetRow(ring,index/8);grid.Children.Add(ring);
             button.Click+=(_,_)=>{if(CanEdit()&&inline.IsVisible)Apply(Color.FromArgb(color.A,Parse(hex).R,Parse(hex).G,Parse(hex).B));};
         }
-        var alphaBody=new StackPanel{Spacing=1,Margin=new(0,1,0,3)};var heading=new Grid{ColumnDefinitions=new("*,Auto"),Height=17.5,UseLayoutRounding=false};
-        var alphaLabel=Text("透明度",10,13.5,"#657284",700);alphaLabel.Margin=new(0,2,0,0);heading.Children.Add(alphaLabel);
+        var alphaBody=new StackPanel{Spacing=1};var heading=new Grid{ColumnDefinitions=new("*,Auto"),Height=17.5,UseLayoutRounding=false};
+        var alphaLabel=Text("透明度",10,13.5,"#657284",700);
+        alphaLabel.Margin=new(0,2,0,0);alphaLabel.HorizontalAlignment=HorizontalAlignment.Left;alphaLabel.VerticalAlignment=VerticalAlignment.Top;heading.Children.Add(alphaLabel);
         alphaValue=Text("",10,13.5,"#8994A2");var output=new Border{Child=alphaValue,Padding=new(5,1,0,1),BorderThickness=new(1),BorderBrush=Brushes.Transparent,MinWidth=42};alphaValue.TextAlignment=TextAlignment.Right;Grid.SetColumn(output,1);heading.Children.Add(output);alphaBody.Children.Add(heading);
-        alpha=new Slider{Minimum=0,Maximum=100,TickFrequency=1,IsSnapToTickEnabled=true,Height=20,MinHeight=0,MinWidth=0,Classes={"color-range"}};AutomationProperties.SetName(alpha,"透明度");alphaBody.Children.Add(alpha);body.Children.Add(alphaBody);Id(alphaBody,"inspector-color-alpha");
+        alpha=new Slider{Minimum=0,Maximum=100,TickFrequency=1,IsSnapToTickEnabled=true,Height=20,MinHeight=0,MinWidth=0,Classes={"color-range"}};
+        AutomationProperties.SetName(alpha,"透明度");alphaBody.Children.Add(alpha);
+        alphaSurface=new Border{Child=alphaBody,Padding=new(0,1,0,3)};
+        body.Children.Add(alphaSurface);Id(alphaSurface,"inspector-color-alpha");
         Palette=new ColorView{Color=color,IsAlphaEnabled=true,IsAlphaVisible=false,IsColorPaletteVisible=true,HexInputAlphaPosition=AlphaComponentPosition.Trailing,MaxWidth=320};
         Palette.TemplateApplied+=(_,_)=>Dispatcher.UIThread.Post(()=>{if(disposed)return;var names=new[]{"eyedropper","palette","sliders-horizontal"};foreach(var tabs in Palette.GetVisualDescendants().OfType<TabControl>())foreach(var(tab,i)in tabs.Items.OfType<TabItem>().Select((t,i)=>(t,i)))if(i<names.Length)tab.Header=new PhosphorIcon(names[i]);},DispatcherPriority.Loaded);
         flyout=new Flyout{Content=Palette};flyout.Opened+=(_,_)=>Begin();flyout.Closed+=(_,_)=>End();
@@ -86,9 +91,28 @@ internal sealed class DesktopInspectorColorPresentation : IDisposable
     }
 
     private void OwnerChanged(object? sender,AvaloniaPropertyChangedEventArgs e)
-    {if(e.Property==InputElement.IsEffectivelyEnabledProperty){owner.Opacity=owner.IsEffectivelyEnabled?1:.58;if(!owner.IsEffectivelyEnabled)Close();}}
+    {
+        if(e.Property!=InputElement.IsEffectivelyEnabledProperty)return;
+        var enabled=owner.IsEffectivelyEnabled;
+        owner.Opacity=enabled?1:.58;
+        alphaSurface.Opacity=enabled?1:.56;
+        if(enabled)return;
+        flyout.Hide();
+        End();
+    }
     private bool CanEdit()=>!disposed&&owner.IsEffectivelyEnabled&&owner.IsEffectivelyVisible&&TopLevel.GetTopLevel(owner)is not null;
-    private void Toggle(){if(!CanEdit())return;if(inline.IsVisible)Close();else{inline.IsVisible=true;ExpandState();}}
+    private void Toggle()
+    {
+        if (!CanEdit()) return;
+        if (inline.IsVisible) Close();
+        else OpenInline();
+    }
+    public void OpenInline()
+    {
+        if (disposed || inline.IsVisible) return;
+        inline.IsVisible = true;
+        ExpandState();
+    }
     private void ExpandState(){expand.Content=new PhosphorIcon(inline.IsVisible?"caret-up":"caret-down"){Width=16,Height=16};AutomationProperties.SetName(expand,inline.IsVisible?"收起色盘":"展开色盘");}
     private void Focus(bool focused){hexSurface.BorderBrush=Brush(focused?"#2D6CDF":"#CFD6DF");hexSurface.BoxShadow=focused?BoxShadows.Parse("0 0 0 2 #242D6CDF"):default;}
     private void Begin(){if(active||!CanEdit()||!inline.IsVisible&&!flyout.IsOpen)return;gestureColor=color;gestureCommitted=committed;gestureNormalizeOnChoice=normalizeOnChoice;active=true;begin();}

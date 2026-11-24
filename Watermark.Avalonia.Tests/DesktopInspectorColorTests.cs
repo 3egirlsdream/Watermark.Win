@@ -1,7 +1,9 @@
 using System.Text.Json;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -51,6 +53,117 @@ public sealed class DesktopInspectorColorTests
             }
         }
         finally{window.Close();}
+    }
+
+    [AvaloniaTheory]
+    [InlineData("open-alpha", "20406080", 265, false)]
+    [InlineData("open-wide", "2563EBFF", 320, false)]
+    [InlineData("open-zero", "ABCDEF00", 265, false)]
+    [InlineData("open-locked", "2563EBFF", 265, true)]
+    public void ExpandedPalette_MatchesOriginalBrowserBeforeAndAfterDisable(string scenario, string value, int width, bool locked)
+    {
+        using var source = JsonDocument.Parse(typeof(DesktopInspectorColorTests).Assembly
+            .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopInspectorExpandedColorBrowserBaseline.json")!);
+        var elements = source.RootElement.GetProperty("cases").GetProperty(scenario).GetProperty("elements");
+        var writes = 0;
+        var transactions = 0;
+        using var field = new InspectorColorField("背景颜色", value, _ => writes++, () => transactions++, () => { }, () => { }, _ => { }, desktopStyle: true);
+        var parent = new StackPanel { Children = { field } };
+        var window = new Window { Width = width, Height = 500, Content = parent, UseLayoutRounding = false };
+        window.Show();
+        try
+        {
+            Tap(field.Swatch);
+            Pump();
+            parent.IsEnabled = !locked;
+            Pump();
+            window.UpdateLayout();
+            Assert.True(field.IsPaletteOpen);
+            var expand = Named<Button>(field, "收起色盘");
+            var native = Id(field, "inspector-color-native");
+            var paletteMain = Assert.IsType<StackPanel>(native.GetVisualParent());
+            var copy = Assert.Single(paletteMain.Children.OfType<StackPanel>());
+            var alpha = Named<Slider>(field, "透明度");
+            var sliderBody = Assert.IsType<StackPanel>(alpha.GetVisualParent());
+            var sliderSurface = Id(field, "inspector-color-alpha");
+            var heading = Assert.Single(sliderBody.Children.OfType<Grid>());
+            var readout = Assert.Single(heading.Children.OfType<Border>());
+            var quick = field.GetVisualDescendants().OfType<Button>()
+                .Where(b => AutomationProperties.GetName(b)?.StartsWith("使用颜色 ") == true).ToArray();
+            var controls = new Dictionary<string, Control[]>
+            {
+                [".mac-color-input"] = [field],
+                [".color-label"] = [Id(field, "inspector-color-label")],
+                [".color-control-row"] = [Id(field, "inspector-color-row")],
+                [".color-preview"] = [field.Swatch],
+                [".color-text-input"] = [Id(field, "inspector-color-input")],
+                [".color-expand-button"] = [expand],
+                [".color-expand-button svg"] = [Assert.IsType<PhosphorIcon>(expand.Content)],
+                [".color-palette"] = [Id(field, "inspector-color-palette")],
+                [".palette-main-row"] = [paletteMain],
+                [".native-color-picker"] = [native],
+                [".palette-copy"] = [copy],
+                [".palette-copy strong"] = [copy.Children[0]],
+                [".palette-copy span"] = [copy.Children[1]],
+                [".quick-colors"] = [Id(field, "inspector-quick-colors")],
+                [".quick-color"] = quick,
+                [".alpha-control"] = [sliderSurface],
+                [".mac-slider"] = [sliderSurface],
+                [".mac-slider-heading"] = [heading],
+                [".mac-slider-label"] = [Assert.Single(heading.Children.OfType<TextBlock>())],
+                [".mac-slider-value"] = [readout],
+                [".mac-slider-control"] = [alpha]
+            };
+            var differences = new List<string>();
+            foreach (var (selector, nativeControls) in controls)
+            {
+                var boxes = elements.GetProperty(selector).EnumerateArray().ToArray();
+                Assert.Equal(boxes.Length, nativeControls.Length);
+                for (var index = 0; index < nativeControls.Length; index++)
+                {
+                    var control = nativeControls[index];
+                    var point = control.TranslatePoint(default, field)!.Value;
+                    var observed = new[] { point.X, point.Y, control.Bounds.Width, control.Bounds.Height };
+                    var expected = boxes[index].GetProperty("rect").EnumerateArray().Select(number => number.GetDouble()).ToArray();
+                    for (var axis = 0; axis < observed.Length; axis++)
+                        if (Math.Abs(observed[axis] - expected[axis]) > .6)
+                            differences.Add($"{selector}[{index}].{new[] { "x", "y", "width", "height" }[axis]}: {observed[axis]:F3} / {expected[axis]:F3}");
+                    if (control is TextBlock text) CompareText(boxes[index], text);
+                }
+            }
+            Assert.True(differences.Count == 0, string.Join(Environment.NewLine, differences));
+            Assert.Equal(elements.GetProperty(".color-text-input")[0].GetProperty("value").GetString(), field.Hex.Text);
+            Assert.Equal(elements.GetProperty(".mac-slider-control")[0].GetProperty("value").GetString(), $"{alpha.Value:0}");
+            CompareText(elements.GetProperty(".mac-slider-value")[0], Assert.IsAssignableFrom<TextBlock>(readout.Child));
+            var thumb = Assert.Single(alpha.GetVisualDescendants().OfType<Thumb>());
+            var thumbCenter = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), alpha)!.Value;
+            Assert.Equal(13, thumb.Bounds.Width);
+            Assert.Equal(13, thumb.Bounds.Height);
+            Assert.Equal(alpha.Bounds.Height / 2, thumbCenter.Y, 2);
+            Assert.Equal(6.5 + (alpha.Bounds.Width - 13) * alpha.Value / 100, thumbCenter.X, 2);
+            Assert.Equal(locked ? .58 : 1, field.Opacity);
+            Assert.Equal(locked ? .56 : 1, sliderSurface.Opacity);
+            Assert.Equal(!locked, alpha.IsEffectivelyEnabled);
+            if (locked)
+            {
+                Tap(expand);
+                Tap(quick[0]);
+                Assert.True(field.IsPaletteOpen);
+            }
+            Assert.Equal(0, transactions);
+            Assert.Equal(0, writes);
+        }
+        finally { window.Close(); }
+
+        static void CompareText(JsonElement expected, TextBlock text)
+        {
+            Assert.Equal(expected.GetProperty("text").GetString(), text.Text);
+            Assert.Equal(double.Parse(expected.GetProperty("fontSize").GetString()![..^2], CultureInfo.InvariantCulture), text.FontSize);
+            Assert.Equal(double.Parse(expected.GetProperty("lineHeight").GetString()![..^2], CultureInfo.InvariantCulture), text.LineHeight);
+            Assert.Equal(int.Parse(expected.GetProperty("fontWeight").GetString()!, CultureInfo.InvariantCulture), (int)text.FontWeight);
+            var color = Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(text.Foreground).Color;
+            Assert.Equal($"rgb({color.R}, {color.G}, {color.B})", expected.GetProperty("color").GetString());
+        }
     }
 
     [AvaloniaTheory]
@@ -115,6 +228,32 @@ public sealed class DesktopInspectorColorTests
         using var f=new Fixture();var field=f.Field;Tap(Named<Button>(field,"使用颜色 #2563EB"));Assert.Equal(1,f.Editor.HistoryCount);
         field.Hex.Text="ABCDEF00";f.Inspector.IsEnabled=false;Pump();Assert.Equal(.58,field.Opacity,3);Tap(field.Swatch);Assert.False(field.IsPaletteOpen);Assert.True(f.Inspector.CommitPendingInputs());Assert.Equal("#ABCDEF00",f.Container.BackgroundColor);Assert.Equal(2,f.Editor.HistoryCount);
         f.Inspector.IsEnabled=true;Pump();f.Editor.Mutate("锁定",()=>f.Container.IsLocked=true,WMTemplateChangeKind.Selection);Pump();var history=f.Editor.HistoryCount;var locked=f.Field;Assert.False(locked.IsEffectivelyEnabled);Tap(locked.Swatch);Assert.False(locked.IsPaletteOpen);locked.Hex.Text="#01020304";Enter(locked.Hex);Assert.Equal(history,f.Editor.HistoryCount);Assert.Equal("#ABCDEF00",f.Container.BackgroundColor);
+    }
+
+    [AvaloniaFact]
+    public void LayerLockRetainsTheOpenPaletteAndPreventsColorChanges()
+    {
+        using var fixture = new Fixture();
+        var original = Global.CanvasSerialize(fixture.Editor.Draft);
+        Tap(fixture.Field.Swatch);
+        Pump();
+        Assert.True(fixture.Field.IsPaletteOpen);
+
+        Tap(Named<Button>(fixture.Inspector, "锁定或解锁"));
+        Pump();
+        Assert.True(fixture.Container.IsLocked);
+        Assert.True(fixture.Field.IsPaletteOpen);
+        Assert.False(fixture.Field.IsEffectivelyEnabled);
+        Tap(Named<Button>(fixture.Field, "使用颜色 #2563EB"));
+        Assert.Equal("#20406080", fixture.Container.BackgroundColor);
+        Assert.Equal(2, fixture.Editor.HistoryCount);
+
+        Tap(Named<Button>(fixture.Inspector, "锁定或解锁"));
+        Pump();
+        Assert.True(fixture.Field.IsPaletteOpen);
+        Assert.True(fixture.Field.IsEffectivelyEnabled);
+        Assert.Equal(3, fixture.Editor.HistoryCount);
+        Assert.Equal(original, Global.CanvasSerialize(fixture.Editor.Draft));
     }
 
     [AvaloniaFact]

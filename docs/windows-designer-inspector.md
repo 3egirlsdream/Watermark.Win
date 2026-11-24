@@ -39,6 +39,12 @@ dotnet run --project scripts/Watermark.Interactive.Reference/Watermark.Interacti
 
 离屏检查保留了 1× 与 2× 结果：标准 `RenderTargetBitmap` 在 192 DPI 时，带阴影容器的内容出现重复缩放，与 [Avalonia #20693](https://github.com/AvaloniaUI/Avalonia/issues/20693) 和本地固定版本 `DrawingContextImpl` 的 DPI 变换恢复逻辑一致。验证探针使用 96 DPI 加显式绘图缩放后，1×/2× 均可完整查看；这一处理仅在忽略的验证工具中，未修改产品或框架。代码搜索显示当前原生产品项目不使用 `RenderTargetBitmap`，不能用此离屏异常断言实窗也有相同问题，也不能用探针替代实窗验证。字形逐像素、展开色盘与原浏览器的完整几何，以及 Avalonia 任意色选择器与浏览器系统色盘的视觉一致性仍未证明。
 
+### 展开与锁定色盘
+
+Windows WebView2 已采集 265px、320px、全透明及展开后锁定四组原版呈现。运行 `python scripts/capture-inspector-color-baseline.py --expanded` 可更新展开基准。回归逐项比较输入框、Phosphor 箭头、16 个常用色、RGB 文本和滑块边界，并检查字号、字重、前景色和滑块中心。
+
+锁定或解锁同一图层时保留展开状态，禁用色盘保留原 0.58 整体透明度和 0.56 透明度区系数。实际 Windows 设计器通过锁定、点击禁用色块、解锁、改色、拖动透明度和撤销。改色及拖动各增加一条历史、一次布局和一次合成，解码和编码计数保持不变，撤销后模板 JSON 完全恢复。证据保存在 `artifacts/test-results/windows-inspector-expanded-color-validation.json`。
+
 最新证据：`artifacts/test-results/windows-inspector-color-validation.json`；本机渲染图在 `artifacts/test-results/inspector-color-render/1x/` 和 `2x-manual/`。
 
 ## 桌面文字片段样式卡片

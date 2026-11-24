@@ -23,6 +23,8 @@ public sealed class InspectorColorField : StackPanel, IDisposable
     private readonly Popup? popup;
     private readonly DesktopInspectorColorPresentation? desktop;
     public bool IsPaletteOpen => desktop?.IsOpen ?? (popup?.IsOpen ?? flyout?.IsOpen == true);
+    internal bool IsInlinePaletteOpen => desktop?.IsInlineOpen == true;
+    internal void RestoreInlinePalette() => desktop?.OpenInline();
     private bool disposed, flushingText;
     private Action commitText = () => { };
 
