@@ -147,6 +147,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
     public async Task RealWorkbench_BusyChromeFramesReusePublishedPixelsWithoutPhotoWork()
     {
         await using var fixture = await Fixture.Open(); var window = fixture.Window; var host = fixture.Host;
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
         var view = Field<DesktopPreviewControls>(window, "previewPane");
         var image = view.ImageViewport.GetVisualDescendants().OfType<Image>().Single(); var pixels = image.Source;
         var before = host.Metrics.Snapshot(); var decodes = Field<NativePreviewBitmapCache>(window, "previewPixels").DecodeCount;
@@ -154,8 +156,20 @@ public sealed partial class DesktopPreviewWorkspaceTests
         view.Present("busy-chrome", true, "模板预览", true, false, true); window.UpdateLayout();
         var backdrop = view.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-preview-backdrop");
         long Frames() => (long)backdrop.GetType().GetProperty("Frames")!.GetValue(backdrop)!;
-        for (var i = 0; i < 20; i++) { AvaloniaHeadlessPlatform.ForceRenderTimerTick(); await Task.Delay(10); using var frame = window.CaptureRenderedFrame(); Assert.NotNull(frame); }
-        Assert.True(Frames() >= 10); Assert.Same(pixels, image.Source); Assert.Equal(decodes, Field<NativePreviewBitmapCache>(window, "previewPixels").DecodeCount);
+        var initialFrames = Frames();
+        for (var i = 0; i < 20; i++)
+        {
+            var previous = Frames();
+            await Until(() =>
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                using var frame = window.CaptureRenderedFrame();
+                Assert.NotNull(frame);
+                return Frames() > previous;
+            });
+        }
+        Assert.True(Frames() - initialFrames >= 10); Assert.Same(pixels, image.Source); Assert.Equal(decodes, Field<NativePreviewBitmapCache>(window, "previewPixels").DecodeCount);
         Assert.Equal(url, host.Controller.State.PreviewUrl); Assert.Equal(history, host.Controller.State.History.Count);
         Assert.Equal(before.Calls.OrderBy(p => p.Key), host.Metrics.Snapshot().Calls.OrderBy(p => p.Key));
         view.Present("busy-chrome", true, "模板预览", false, false, true);
