@@ -21,6 +21,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
     private readonly TemplateInspector inspector = new();
     private readonly DesignerToolbar toolbar;
     private readonly Grid editorWorkspace;
+    private readonly Grid overlayRoot, editorRoot;
     private readonly NativeToast toast = new();
     private WMTemplateEditorState editor = null!;
     private WMNativeDesignerSession renderer = null!;
@@ -63,7 +64,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         templateDirectory = configPath is null ? null : Path.GetDirectoryName(configPath);
         Focusable = true; ClipToBounds = true;
         Background = new SolidColorBrush(Color.Parse("#EEF1F5"));
-        var root = new Grid { RowDefinitions = new RowDefinitions("48,*") };
+        var root = editorRoot = new Grid { RowDefinitions = new RowDefinitions("48,*") };
         toolbar = new DesignerToolbar(applyInstance is not null);
         toolbar.ExitRequested += Close;
         toolbar.UndoRequested += () => { if (!saving && !editingContent && !pickingResource && !layers.IsBusy) editor.Undo(); };
@@ -98,7 +99,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
             BorderBrush = new SolidColorBrush(Color.Parse("#D7DDE6")), ClipToBounds = true }, 0, 1));
         work.Children.Add(At(inspector, 0, 2));
         root.Children.Add(At(work, 1, 0));
-        var overlay = new Grid();
+        var overlay = overlayRoot = new Grid();
         overlay.Children.Add(root);
         overlay.Children.Add(toast);
         Content = overlay;
@@ -142,7 +143,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        if (!disposing) { disposing = true; IsEnabled = false; _ = DisposeCoreAsync(); }
+        if (!disposing) { disposing = true; _ = DisposeCoreAsync(); }
         return new ValueTask(closedCompletion.Task);
     }
 
@@ -150,7 +151,9 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
     {
         try
         {
+            IsEnabled = false;
             if (saving && saveCompletion is { } pendingSave) await pendingSave.Task;
+            foreach (var dialog in overlayRoot.Children.OfType<DesktopTextContentDialog>().ToArray()) await dialog.DisposeAsync();
             inspector.Dispose(); layers.Dispose();
             var instanceDisposal = instancePreview?.DisposeAsync().AsTask();
             await renderTask; await renderer.DisposeAsync();
@@ -274,7 +277,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         editingContent = true; RefreshToolbar();
         try
         {
-            await NativeTextContentDialog.EditAsync(HostWindow, origin, id, () => ReferenceEquals(editor, origin));
+            await NativeTextContentDialog.EditAsync(HostWindow, overlayRoot, editorRoot, origin, id, () => !disposing && ReferenceEquals(editor, origin));
         }
         finally { editingContent = false; RefreshToolbar(); }
     }

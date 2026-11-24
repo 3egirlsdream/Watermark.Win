@@ -1,0 +1,16 @@
+@namespace InteractiveReference
+@page "/text-content"
+@using Masa.Blazor
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using Watermark.Razor.Components
+@using Watermark.Shared.Models
+@rendermode @(new InteractiveServerRenderMode(prerender:false))
+@inject IJSRuntime Js
+<MAppThemeStylesheet /><MApp><MDialog Persistent Value="true" ContentStyle="width:min(980px,94vw);height:min(760px,92vh);">
+    <div class="exif-editor-shell" style="height:100%;min-height:0;overflow:hidden;position:relative;"><ExifConfig mText="text" /></div>
+</MDialog></MApp>
+@code {
+    private readonly WMText text = new() { Exifs = [new() { Prefix = "文字参照", SeparatorAfter = " " }, new() { Key = "Model", Value = "CAMERA", SeparatorAfter = "" }] };
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Js.InvokeVoidAsync("watermarkTextContentReference.capture"); }
+}

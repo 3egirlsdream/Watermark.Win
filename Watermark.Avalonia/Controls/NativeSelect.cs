@@ -34,6 +34,7 @@ public sealed class NativeSelect : ComboBox
     private readonly Popup popup = new() { Name = "PART_Popup", Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 5, IsLightDismissEnabled = true, ShouldUseOverlayLayer = true };
     private readonly List<(Button Button, NativeCssTextBlock Label, Grid Layout)> rows = [];
     private int revision;
+    private bool attached,detaching;
     /// <summary>WmSelect also commits when the user clicks the already selected option.</summary>
     public event EventHandler? SelectionReselected;
     internal Button Trigger => trigger;
@@ -82,7 +83,9 @@ public sealed class NativeSelect : ComboBox
         if (change.Property == TouchStyleProperty) { Height=TouchStyle?42:32; Rebuild(); }
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    { IsDropDownOpen=false; base.OnDetachedFromVisualTree(e); }
+    { detaching=true;try{IsDropDownOpen=false;base.OnDetachedFromVisualTree(e);}finally{attached=false;detaching=false;} }
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    { attached=true;base.OnAttachedToVisualTree(e);Refresh(); }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -122,6 +125,10 @@ public sealed class NativeSelect : ComboBox
     private void Refresh()
     {
         if (caption is null || surface is null || rows is null) return;
+        // A parent can disable its subtree from its detach callback, before
+        // descendant attachment flags are cleared. Do not rebuild icons in
+        // that interval; Avalonia has already disconnected the ancestor root.
+        if (detaching || attached && !this.GetVisualAncestors().OfType<TopLevel>().Any()) return;
         var open=IsDropDownOpen;var hover=open||trigger.IsPointerOver;
         trigger.IsEnabled=!ReadOnly;trigger.Opacity=IsEffectivelyEnabled&&!ReadOnly?1:.55;
         AutomationProperties.SetName(trigger,AutomationProperties.GetName(this));

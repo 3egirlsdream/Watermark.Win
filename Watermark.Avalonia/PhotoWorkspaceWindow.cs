@@ -986,7 +986,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         editingApplied = true; Refresh();
         try
         {
-            await NativeTextContentDialog.EditAsync(this, origin, id,
+            await NativeTextContentDialog.EditAsync(this, overlayRoot, applicationContent, origin, id,
                 () => !closed && !closing && !appliedSession.IsCommitting && ReferenceEquals(appliedSession.Editor, origin));
         }
         finally { editingApplied = false; if (!closed) Refresh(); }

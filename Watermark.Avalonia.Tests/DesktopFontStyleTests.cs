@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -152,11 +152,11 @@ public sealed class DesktopFontStyleTests
         try
         {
             var surface=window.GetVisualDescendants().OfType<TemplateCanvas>().Single();await Settled(window);var editor=surface.Editor!;editor.Select("TEXT");Pump(window);var renderer=(WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");await Settled(window);var before=renderer.Metrics!;var original=Global.CanvasSerialize(editor.Draft);var history=editor.HistoryCount;
-            Tap(Named<Button>(window,"编辑文字内容"));await Until(()=>window.OwnedWindows.Any());var dialog=window.OwnedWindows.Single();var view=Assert.IsType<TextContentEditor>(dialog.Content);Tap(Named<Button>(view,"片段样式覆盖"));Pump(dialog);var card=view.GetVisualDescendants().OfType<DesktopFontStyleEditor>().First();Tap(Named<Button>(card,"字段值颜色"));Pump(dialog);card.Palette.Color=Color.FromRgb(0x12,0x34,0x56);card.CommitPendingInputs();Assert.Equal(before,renderer.Metrics);Assert.Equal(history,editor.HistoryCount);Assert.Equal(original,Global.CanvasSerialize(editor.Draft));
-            Tap(Named<Button>(view,complete?"完成":"取消"));await Until(()=>!dialog.IsVisible);await Settled(window);Assert.Equal(history+(complete?1:0),editor.HistoryCount);Assert.Equal(before.DecodeCount,renderer.Metrics!.DecodeCount);Assert.Equal(before.CompositeCount+(complete?1:0),renderer.Metrics.CompositeCount);Assert.Equal(before.EncodeCount,renderer.Metrics.EncodeCount);
+            Tap(Named<Button>(window,"编辑文字内容"));await Until(()=>window.GetVisualDescendants().OfType<DesktopTextContentDialog>().Any());var dialog=window.GetVisualDescendants().OfType<DesktopTextContentDialog>().Single();Assert.Empty(window.OwnedWindows);Pump(window);var view=dialog.Form;Tap(Named<Button>(view,"片段样式覆盖"));Pump(window);var card=view.GetVisualDescendants().OfType<DesktopFontStyleEditor>().First();Tap(Named<Button>(card,"字段值颜色"));Pump(window);card.Palette.Color=Color.FromRgb(0x12,0x34,0x56);card.CommitPendingInputs();Assert.Equal(before,renderer.Metrics);Assert.Equal(history,editor.HistoryCount);Assert.Equal(original,Global.CanvasSerialize(editor.Draft));
+            Tap(Named<Button>(view,complete?"完成":"取消"));await Until(()=>!dialog.IsVisible&&!(bool)NativeDesignerTestAccess.Field(window,"editingContent"));await Settled(window);Assert.Equal(history+(complete?1:0),editor.HistoryCount);Assert.Equal(before.DecodeCount,renderer.Metrics!.DecodeCount);Assert.Equal(before.CompositeCount+(complete?1:0),renderer.Metrics.CompositeCount);Assert.Equal(before.EncodeCount,renderer.Metrics.EncodeCount);
             if(complete){var text=Assert.IsType<WMText>(editor.Draft.Children[0]);Assert.Equal("#12345680",text.Exifs[0].ValueStyle.FontColor);Assert.Equal(2.7,text.Exifs[0].ValueStyle.FontSize);var actual=await renderer.FlushAsync();var expected=await new WatermarkHelper().GenerationDesignPreviewAsync(editor.Draft,null);using var a=SkiaSharp.SKBitmap.Decode(actual!.ImageBytes);using var b=SkiaSharp.SKBitmap.Decode(expected.ImageBytes);Assert.Equal(b.Pixels,a.Pixels);Assert.True(editor.Undo());Pump(window);}Assert.Equal(original,Global.CanvasSerialize(editor.Draft));
         }
-        finally{foreach(var dialog in window.OwnedWindows.ToArray())dialog.Close(false);window.GetVisualDescendants().OfType<TemplateCanvas>().Single().Editor!.MarkSaved();window.Close();await Until(()=>!window.IsVisible);}
+        finally{foreach(var dialog in window.GetVisualDescendants().OfType<DesktopTextContentDialog>().ToArray())await dialog.DisposeAsync();await Until(()=>!(bool)NativeDesignerTestAccess.Field(window,"editingContent"));window.GetVisualDescendants().OfType<TemplateCanvas>().Single().Editor!.MarkSaved();window.Close();await Until(()=>!window.IsVisible);}
     }
 
     private static WMFontStyle Style(bool enabled=true)=>new(){Enabled=enabled,FontColor="#AbCdEf80",FontFamily="first.ttf",FontSize=2.7};

@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -106,11 +106,12 @@ public sealed class NativeTextContentTests
             await Settled(window); var editor = surface.Editor!; editor.Select("TEXT");
             await Until(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑文字内容"));
             var before = renderer.Metrics!; var history = editor.HistoryCount; Click(window, "编辑文字内容");
-            await Until(() => window.OwnedWindows.Any()); var dialog = Assert.Single(window.OwnedWindows);
-            var view = Assert.IsType<TextContentEditor>(dialog.Content); var literal = Field(view, "自定义文字");
-            literal.Focus(); literal.SelectAll(); dialog.KeyTextInput("AFTER");
+            await Until(() => window.GetVisualDescendants().OfType<DesktopTextContentDialog>().Any()); var dialog = Assert.Single(window.GetVisualDescendants().OfType<DesktopTextContentDialog>());
+            Assert.Empty(window.OwnedWindows);
+            window.UpdateLayout(); var view = dialog.Form; var literal = Field(view, "自定义文字");
+            literal.Focus(); literal.SelectAll(); window.KeyTextInput("AFTER");
             Assert.Equal(before, renderer.Metrics); Assert.Equal(history, editor.HistoryCount); Assert.False(await window.RequestCloseAsync());
-            Click(view, complete ? "完成" : "取消"); await Until(() => !dialog.IsVisible); await Settled(window);
+            Click(view, complete ? "完成" : "取消"); await Until(() => !dialog.IsVisible && !(bool)NativeDesignerTestAccess.Field(window,"editingContent")); await Settled(window);
             Assert.Equal(complete ? "AFTER" : "BEFORE", Assert.IsType<WMText>(editor.Draft.Children[0]).Exifs[0].Prefix);
             Assert.Equal(history + (complete ? 1 : 0), editor.HistoryCount); Assert.False(editor.IsTransactionActive);
             Assert.Equal(before.DecodeCount, renderer.Metrics!.DecodeCount); Assert.Equal(before.CompositeCount + (complete ? 1 : 0), renderer.Metrics.CompositeCount);
@@ -122,7 +123,7 @@ public sealed class NativeTextContentTests
                 editor.Undo(); Assert.Equal("BEFORE", Assert.IsType<WMText>(editor.Draft.Children[0]).Exifs[0].Prefix);
             }
         }
-        finally { if (window.OwnedWindows.FirstOrDefault() is { } dialog) dialog.Close(false); var editor = window.GetVisualDescendants().OfType<TemplateCanvas>().Single().Editor!; editor.MarkSaved(); window.Close(); await Until(() => !window.IsVisible); }
+        finally { if (window.GetVisualDescendants().OfType<DesktopTextContentDialog>().FirstOrDefault() is { } dialog) await dialog.DisposeAsync(); await Until(() => !(bool)NativeDesignerTestAccess.Field(window, "editingContent")); var editor = window.GetVisualDescendants().OfType<TemplateCanvas>().Single().Editor!; editor.MarkSaved(); window.Close(); await Until(() => !window.IsVisible); }
     }
 
     private static Window Show(TextContentEditor view, int width = 980) { var window = new Window { Width = width, Height = 760, Content = view }; window.Show(); window.UpdateLayout(); return window; }

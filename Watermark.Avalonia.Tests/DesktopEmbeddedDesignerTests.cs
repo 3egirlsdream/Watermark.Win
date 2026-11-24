@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -173,6 +173,29 @@ public sealed class DesktopEmbeddedDesignerTests
         Children = [new WMContainer { ID = "NODE", Name = "可拖动图层", BackgroundColor = "#2468ACFF",
             Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(25), Top = WMStyleLength.Percent(25), Width = WMStyleLength.Percent(20), Height = WMStyleLength.Percent(20) } }]
     };
+    [AvaloniaFact]
+    public async Task NestedTextDialog_TrapsFocusWithoutOuterDesignerUndoAndDetachCancelsItsDraft()
+    {
+        await using var scene = new Scene(); await scene.Settled();
+        scene.Editor.Mutate("加入文字",()=>scene.Editor.Draft.Children.Add(new WMText{ID="TEXT",Exifs=[new(){Prefix="BEFORE",SeparatorAfter=""}],Style=new(){Position=WMPosition.Absolute,Width=WMStyleLength.Percent(80)}}));
+        scene.Editor.Select("TEXT");await scene.Settled();
+        var original=Global.CanvasSerialize(scene.Editor.Draft);var history=scene.Editor.HistoryCount;var metrics=scene.Renderer.Metrics;
+        Click(scene.Designer.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="编辑文字内容"));Pump(scene.Window);
+        var textDialog=Assert.Single(scene.Designer.GetVisualDescendants().OfType<DesktopTextContentDialog>());
+        Assert.Empty(scene.Window.OwnedWindows);
+        var input=textDialog.Form.GetVisualDescendants().OfType<TextBox>().Single(t=>AutomationProperties.GetName(t)=="自定义文字");
+        input.Focus();input.SelectAll();scene.Window.KeyTextInput("AFTER");Pump(scene.Window);Assert.True(input.IsFocused);
+        Assert.Equal("AFTER",textDialog.Form.PreviewText);
+        scene.Window.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Z,KeyModifiers=KeyModifiers.Control});Pump(scene.Window);
+        Assert.Equal(original,Global.CanvasSerialize(scene.Editor.Draft));Assert.Equal(history,scene.Editor.HistoryCount);
+        for(var i=0;i<20;i++){scene.Window.KeyPressQwerty(PhysicalKey.Tab,RawInputModifiers.None);scene.Window.KeyReleaseQwerty(PhysicalKey.Tab,RawInputModifiers.None);Pump(scene.Window);var focused=Assert.IsAssignableFrom<Control>(scene.Window.FocusManager!.GetFocusedElement());Assert.Contains(textDialog,focused.GetVisualAncestors());}
+        Assert.Equal(metrics,scene.Renderer.Metrics);
+        scene.Root.Children.Remove(scene.Dialog);await scene.Dialog.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(await textDialog.Result);Assert.False(textDialog.IsOpen);Assert.Equal(original,Global.CanvasSerialize(scene.Editor.Draft));
+        var disposedMetrics=scene.Renderer.Metrics!;Assert.Equal(metrics!.DecodeCount,disposedMetrics.DecodeCount);Assert.Equal(metrics.CompositeCount,disposedMetrics.CompositeCount);Assert.Equal(metrics.EncodeCount,disposedMetrics.EncodeCount);Assert.Equal(0,disposedMetrics.SurfaceCacheBytes);Assert.Equal(0,disposedMetrics.ResourceCacheBytes);
+        Assert.True(scene.Background.IsHitTestVisible);Assert.True(scene.Prior.IsFocused);
+    }
+
     private sealed class Scene : IAsyncDisposable
     {
         public Window Window { get; } public Grid Root { get; } public Grid Background { get; } public Button Prior { get; }
@@ -199,7 +222,7 @@ public sealed class DesktopEmbeddedDesignerTests
         public async ValueTask DisposeAsync()
         {
             foreach (var window in Window.OwnedWindows.ToArray()) window.Close();
-            Editor.MarkSaved(); await Dialog.DisposeAsync(); Root.Children.Remove(Dialog); Window.Close();
+            Editor.MarkSaved(); await Dialog.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)); Root.Children.Remove(Dialog); Window.Close();
         }
     }
 }

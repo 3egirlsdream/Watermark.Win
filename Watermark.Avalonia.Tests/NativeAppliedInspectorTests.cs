@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -27,9 +27,10 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         await context.SelectAsync("TEXT");
         var history = editor.HistoryCount; var imageHistory = context.Host.Controller.State.History.Count;
         var before = context.Host.Metrics.Snapshot(); Click(context.Inspector, "编辑文字内容");
-        await Until(() => context.Window.OwnedWindows.Any()); var dialog = Assert.Single(context.Window.OwnedWindows);
-        var view = Assert.IsType<TextContentEditor>(dialog.Content);
-        var literal = ByName<TextBox>(view, "自定义文字"); literal.Focus(); literal.SelectAll(); dialog.KeyTextInput("AFTER");
+        await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTextContentDialog>().Any()); var dialog = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTextContentDialog>());
+        Assert.Empty(context.Window.OwnedWindows);
+        context.Window.UpdateLayout(); var view = dialog.Form;
+        var literal = ByName<TextBox>(view, "自定义文字"); literal.Focus(); literal.SelectAll(); context.Window.KeyTextInput("AFTER");
         Assert.Equal("AFTER", view.PreviewText);
         AssertStages(before, context.Host.Metrics.Snapshot(), 0);
         Assert.False(ByName<Button>(context.Window, "应用模板").IsEffectivelyEnabled);
@@ -123,8 +124,9 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         await using var context = await OpenAsync(); var editor = context.Editor;
         if (change == "undo") editor.Mutate("预先编辑", () => editor.Draft.Name = "Changed", WMTemplateChangeKind.Selection);
         await context.SelectAsync("TEXT"); Click(context.Inspector, "编辑文字内容");
-        await Until(() => context.Window.OwnedWindows.Any()); var dialog = Assert.Single(context.Window.OwnedWindows);
-        var view = Assert.IsType<TextContentEditor>(dialog.Content); var literal = ByName<TextBox>(view, "自定义文字"); literal.Focus(); literal.SelectAll(); dialog.KeyTextInput("STALE");
+        await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTextContentDialog>().Any()); var dialog = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTextContentDialog>());
+        Assert.Empty(context.Window.OwnedWindows);
+        context.Window.UpdateLayout(); var view = dialog.Form; var literal = ByName<TextBox>(view, "自定义文字"); literal.Focus(); literal.SelectAll(); context.Window.KeyTextInput("STALE");
         if (change == "undo") editor.Undo();
         else if (change == "edit") editor.Mutate("外部变化", () => editor.Draft.Name = "Latest", WMTemplateChangeKind.Selection);
         else if (change == "selection") editor.Select("LOGO");
@@ -252,6 +254,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         }
         public async ValueTask DisposeAsync()
         {
+            foreach (var dialog in Window.GetVisualDescendants().OfType<DesktopTextContentDialog>().ToArray()) await dialog.DisposeAsync();
             foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(false);
             await Until(() => !Field<bool>(Window, "editingApplied")); Window.Close(); await Until(() => !Window.IsVisible);
         }

@@ -28,6 +28,8 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     private bool outsidePressed,subscribed;
     public Task<T?> Result=>result.Task;
     public bool IsOpen{get;private set;}=true;
+    protected Border Frame => frame;
+    protected virtual Size? FrameSizeForViewport(Size viewport) => null;
     protected DesktopModalDialog(Window owner,Control backgroundContent,Control content,double width,string prefix,string name,bool persistent,Action disposeForm,Func<Task> pendingDisposal,Action requestClose,Func<bool>? handleBack=null,bool fullscreen=false)
     {
         this.owner=owner;this.backgroundContent=backgroundContent;this.width=width;this.persistent=persistent;this.fullscreen=fullscreen;this.disposeForm=disposeForm;this.pendingDisposal=pendingDisposal;this.requestClose=requestClose;this.handleBack=handleBack;
@@ -54,7 +56,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     {
         if(!IsOpen||InFrame(e.Source))return;Dispatcher.UIThread.Post(FocusFrame,DispatcherPriority.Input);
     }
-    private void FocusFrame(){if(IsOpen&&this.GetVisualRoot()is not null){if(!fullscreen||frame.Child is not Control content||!content.Focus())frame.Focus();}}
+    private void FocusFrame(){if(IsOpen&&this.GetVisualRoot()is not null&&!InFrame(owner.FocusManager?.GetFocusedElement())){if(!fullscreen||frame.Child is not Control content||!content.Focus())frame.Focus();}}
     private void OwnerClosed(object? sender,EventArgs e)=>Complete(default);
     private void OwnerKeyDown(object? sender,KeyEventArgs e){if(!IsOpen||InFrame(e.Source))return;e.Handled=true;if(e.Key==Key.Escape)Escape();else FocusFrame();}
     private void OwnerTextInput(object? sender,TextInputEventArgs e){if(IsOpen&&!InFrame(e.Source))e.Handled=true;}
@@ -76,7 +78,8 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     private void ResizeFrame()
     {
         if(frame is null)return;
-        if(fullscreen){frame.Width=Math.Max(0,Bounds.Width);frame.Height=frame.MaxHeight=Math.Max(0,Bounds.Height);}
+        if(FrameSizeForViewport(Bounds.Size) is { } size){frame.Width=Math.Max(0,size.Width);frame.Height=frame.MaxHeight=Math.Max(0,size.Height);}
+        else if(fullscreen){frame.Width=Math.Max(0,Bounds.Width);frame.Height=frame.MaxHeight=Math.Max(0,Bounds.Height);}
         else{frame.Width=Math.Min(width,Math.Max(0,Bounds.Width-48));frame.MaxHeight=Math.Max(0,Bounds.Height*.9);}
     }
     private void Unsubscribe(){if(!subscribed)return;owner.RemoveHandler(GotFocusEvent,OwnerGotFocus);owner.RemoveHandler(KeyDownEvent,OwnerKeyDown);owner.RemoveHandler(TextInputEvent,OwnerTextInput);owner.Closed-=OwnerClosed;subscribed=false;}

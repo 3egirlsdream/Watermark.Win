@@ -18,6 +18,26 @@ namespace Watermark.Avalonia.Tests;
 public sealed class NativeSelectTests
 {
     [AvaloniaTheory]
+    [InlineData(false)][InlineData(true)]
+    public void ParentDisableDuringDetach_DoesNotRebuildDisconnectedVisualsAndReattachRefreshes(bool open)
+    {
+        var select=Select();var parent=new DisableOnDetach{Child=select};var root=new Grid{Children={parent}};var window=new Window{Width=600,Height=400,Content=root};window.Show();Pump(window);
+        try
+        {
+            select.IsDropDownOpen=open;Pump(window);
+            root.Children.Remove(parent);Assert.False(select.IsDropDownOpen);
+            select.SelectedIndex=2;select.Dark=true;parent.IsEnabled=true;root.Children.Add(parent);Pump(window);
+            var trigger=Trigger(select);Assert.Equal("Winsorized Mean",trigger.GetVisualDescendants().OfType<TextBlock>().Single().Text);Assert.Equal(1,trigger.Opacity);
+            Click(trigger);Pump(window);Assert.True(select.IsDropDownOpen);Assert.Equal("rgb(21, 32, 44)",CssColor(trigger.Background!));
+        }
+        finally{window.Close();}
+    }
+    private sealed class DisableOnDetach:Border
+    {
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e){IsEnabled=false;base.OnDetachedFromVisualTree(e);}
+    }
+
+    [AvaloniaTheory]
     [InlineData("closed-240")][InlineData("open-240")][InlineData("selected-240")][InlineData("narrow-140")][InlineData("wide-340")][InlineData("dark-240")]
     [InlineData("disabled-240")][InlineData("readonly-240")][InlineData("empty-240")][InlineData("many-240")][InlineData("touch-240")][InlineData("focus-240")][InlineData("content-240")]
     public void Presentation_MatchesOriginalBrowser(string name)

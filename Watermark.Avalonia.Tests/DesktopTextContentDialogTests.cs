@@ -1,0 +1,97 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Watermark.Avalonia.Controls;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class DesktopTextContentDialogTests
+{
+    // Original desktop ContentStyle: min(980px,94vw), min(760px,92vh).
+    // Masa's default max-width calc(100%-48px), max-height 90vh still constrain it.
+    [AvaloniaTheory]
+    [InlineData(1280,850,980,760)]
+    [InlineData(900,600,846,540)]
+    [InlineData(1100,300,980,270)]
+    [InlineData(720,500,672,450)]
+    [InlineData(640,500,592,450)]
+    public async Task ClientSizedDialog_ResizesAndKeepsHeaderInsideShortViewport(double width,double height,double expectedWidth,double expectedHeight)
+    {
+        await using var scene = new Scene(width,height);
+        AssertFrame(expectedWidth,expectedHeight);
+        Assert.Empty(scene.Window.OwnedWindows);
+        var brush=Assert.IsType<SolidColorBrush>(scene.Dialog.Background);Assert.Equal(Colors.Black,brush.Color);Assert.Equal(.32,brush.Opacity);
+        var before=scene.Dialog.Form.CopyEntries();
+        scene.Window.Width=1000;scene.Window.Height=400;Pump(scene.Window);
+        AssertFrame(940,360);
+        Assert.Equal(before.Count,scene.Dialog.Form.Entries.Count);
+        Assert.Equal(before[0].Prefix,scene.Dialog.Form.Entries[0].Prefix);
+        void AssertFrame(double w,double h)
+        {
+            var frame=scene.Frame;
+            Assert.Equal(w,frame.Bounds.Width,5);Assert.Equal(h,frame.Bounds.Height,5);
+            Assert.Equal((scene.Window.ClientSize.Width-w)/2,frame.Bounds.X,5);Assert.Equal((scene.Window.ClientSize.Height-h)/2,frame.Bounds.Y,5);
+            foreach(var name in new[]{"取消","完成"})
+            {
+                var button=scene.Dialog.Form.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)==name);
+                Assert.True(new Rect(default,frame.Bounds.Size).Contains(new Rect(button.TranslatePoint(default,frame)!.Value,button.Bounds.Size)));
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PersistentScrimAndTab_KeepBackgroundInactiveRestoreFocusAndDoNotStealAnAlreadyFocusedInput()
+    {
+        await using var scene=new Scene(pump:false);
+        var input=scene.Dialog.Form.GetVisualDescendants().OfType<TextBox>().Single(t=>AutomationProperties.GetName(t)=="自定义文字");
+        input.Focus();Pump(scene.Window);Assert.True(input.IsFocused);
+        Assert.False(scene.Background.IsHitTestVisible);Assert.True(scene.Background.IsEnabled);
+        for(var i=0;i<30;i++)
+        {
+            scene.Window.KeyPressQwerty(PhysicalKey.Tab,i%2==0?RawInputModifiers.None:RawInputModifiers.Shift);
+            scene.Window.KeyReleaseQwerty(PhysicalKey.Tab,i%2==0?RawInputModifiers.None:RawInputModifiers.Shift);Pump(scene.Window);
+            var focused=Assert.IsAssignableFrom<Control>(scene.Window.FocusManager!.GetFocusedElement());
+            Assert.True(ReferenceEquals(focused,scene.Frame)||focused.GetVisualAncestors().Contains(scene.Frame));
+        }
+        scene.Window.MouseDown(new Point(2,2),MouseButton.Left);scene.Window.MouseUp(new Point(2,2),MouseButton.Left);Pump(scene.Window);
+        Assert.True(scene.Dialog.IsOpen);Assert.Equal(0,scene.Clicks);
+        input.Focus();scene.Window.KeyPressQwerty(PhysicalKey.Escape,RawInputModifiers.None);scene.Window.KeyReleaseQwerty(PhysicalKey.Escape,RawInputModifiers.None);Pump(scene.Window);
+        Assert.True(scene.Dialog.IsOpen);Assert.True(input.IsFocused);
+        scene.Prior.Focus();Pump(scene.Window);Assert.True(scene.Frame.IsFocused);
+        await scene.Dialog.DisposeAsync();Pump(scene.Window);
+        Assert.False(await scene.Dialog.Result);Assert.True(scene.Prior.IsFocused);Assert.True(scene.Background.IsHitTestVisible);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)][InlineData(true)]
+    public async Task OwnerCloseOrDetach_CancelsOnceAndRetiredCompletionCannotCommit(bool closeOwner)
+    {
+        await using var scene=new Scene();
+        if(closeOwner)scene.Window.Close();else scene.Root.Children.Remove(scene.Dialog);Assert.False(await scene.Dialog.Result);
+        var button=scene.Dialog.Form.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="完成");
+        button.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.False(await scene.Dialog.Result);Assert.True(scene.Background.IsHitTestVisible);
+    }
+
+    private static void Pump(Window window){Dispatcher.UIThread.RunJobs();window.UpdateLayout();AvaloniaHeadlessPlatform.ForceRenderTimerTick();Dispatcher.UIThread.RunJobs();window.UpdateLayout();}
+    private sealed class Scene:IAsyncDisposable
+    {
+        public Window Window{get;}public Grid Root{get;}public Grid Background{get;}public Button Prior{get;}public DesktopTextContentDialog Dialog{get;}public int Clicks;
+        public Control Frame=>Dialog.GetVisualDescendants().OfType<Control>().Single(c=>AutomationProperties.GetAutomationId(c)=="desktop-text-content-frame");
+        public Scene(double width=1100,double height=850,bool pump=true)
+        {
+            Prior=new Button{Content="背景"};Prior.Click+=(_,_)=>Clicks++;
+            Background=new Grid{Children={Prior}};Root=new Grid{Children={Background}};Window=new Window{Width=width,Height=height,Content=Root,UseLayoutRounding=false};Window.Show();Prior.Focus();
+            Dialog=new(Window,Background,new TextContentEditor(new WMText{Exifs=[new(){Prefix="文字",SeparatorAfter=""}]},fontNames:[]));Root.Children.Add(Dialog);Window.UpdateLayout();if(pump)Pump(Window);
+        }
+        public async ValueTask DisposeAsync(){await Dialog.DisposeAsync();Window.Close();}
+    }
+}

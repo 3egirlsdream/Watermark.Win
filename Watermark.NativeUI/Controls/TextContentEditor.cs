@@ -39,6 +39,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private readonly List<TextBlock> settingErrors = [];
     private bool? reportedLibrary;
     public bool IsFieldLibraryOpen => libraryOpen;
+    public bool CloseOnEscape { get; set; } = true;
     public event Action<bool>? FieldLibraryChanged;
     public bool TryHandleBack()
     {
@@ -116,7 +117,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         SizeChanged += (_, _) => ResizePanes();
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) { if(settingEditors.OfType<DesktopFontStyleEditor>().Any(card=>card.TryHandleBack())) { e.Handled=true;return; } if (libraryOpen && (mobileStyle || Bounds.Width < 720)) { libraryOpen = false; ResizePanes(); } else Cancelled?.Invoke(); e.Handled = true; }
+            if (e.Key == Key.Escape) { if(TryHandleBack()) { e.Handled=true;return; } if (CloseOnEscape) Cancelled?.Invoke(); e.Handled = true; }
             else if (e.Key == Key.Enter && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta))) { Complete(); e.Handled = true; }
         };
         RebuildComposer(); RenderSettings(); RenderFields(); UpdatePreview();
