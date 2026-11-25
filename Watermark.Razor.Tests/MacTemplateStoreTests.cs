@@ -331,6 +331,38 @@ public sealed class WMTemplateStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplacingThePrimaryImage_PreservesALayerUsingThePreviousDefaultAndPackagesTheNewDefault()
+    {
+        var canvas = SplitCanvas();
+        var directory = Path.Combine(root, canvas.ID);
+        Directory.CreateDirectory(directory);
+        var previous = Path.Combine(directory, "default.jpg");
+        var replacement = Path.Combine(directory, "other.jpg");
+        await File.WriteAllBytesAsync(previous, [1, 2, 3]);
+        await File.WriteAllBytesAsync(replacement, [4, 5, 6]);
+        var container = new WMContainer { Path = previous };
+        container.Controls.Add(new WMLogo { Path = "default.jpg" });
+        canvas.Children.Add(container);
+        canvas.Path = replacement;
+
+        var store = new WMTemplateStore();
+        await store.SaveAsync(canvas, root);
+        var path = Path.Combine(directory, "config.json");
+        var reopened = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
+        var savedContainer = Assert.IsType<WMContainer>(Assert.Single(reopened.Children));
+        var savedLogo = Assert.IsType<WMLogo>(Assert.Single(savedContainer.Controls));
+        Assert.Equal([4, 5, 6], await File.ReadAllBytesAsync(reopened.Path));
+        Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(savedContainer.Path));
+        Assert.Equal(savedContainer.Path, savedLogo.Path);
+        Assert.NotEqual(reopened.Path, savedContainer.Path);
+        Assert.Equal(replacement, canvas.Path);
+        Assert.Equal(previous, container.Path);
+        var config = await File.ReadAllTextAsync(path);
+        await store.SaveAsync(reopened, root);
+        Assert.Equal(config, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
     public async Task FailedPublish_DoesNotCopyDraftResourcesIntoLiveTemplate()
     {
         Directory.CreateDirectory(root);

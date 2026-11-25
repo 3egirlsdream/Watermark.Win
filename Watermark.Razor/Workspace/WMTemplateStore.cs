@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Security.Cryptography;
 using Watermark.Shared.Models;
 using Watermark.Editor;
 
@@ -39,13 +40,7 @@ public sealed class WMTemplateStore
             if (Directory.Exists(directory))
                 CopyDirectory(directory, staging);
 
-            var pendingCopies = PrepareResources(persistedCanvas, directory, staging);
-            foreach (var copy in pendingCopies)
-            {
-                var destinationDirectory = Path.GetDirectoryName(copy.Destination)!;
-                Directory.CreateDirectory(destinationDirectory);
-                File.Copy(copy.Source, copy.Destination, true);
-            }
+            await PrepareResourcesAsync(persistedCanvas, directory, staging).ConfigureAwait(false);
 
             var target = Path.Combine(staging, "config.json");
             var temporary = target + ".tmp";
@@ -103,39 +98,19 @@ public sealed class WMTemplateStore
         return clone;
     }
 
-    private static List<ResourceCopy> PrepareResources(WMCanvas canvas, string templateDirectory, string stagingDirectory)
+    private static async Task PrepareResourcesAsync(WMCanvas canvas, string templateDirectory, string stagingDirectory)
     {
-        var copies = new List<ResourceCopy>();
-        canvas.Path = NormalizeResource(
-            canvas.Path,
-            templateDirectory,
-            stagingDirectory,
-            DefaultImageFileName,
-            required: true,
-            copies);
-
-        var resourceIndex = 0;
+        var resources = new ResourceStaging(templateDirectory, stagingDirectory);
+        canvas.Path = resources.StagePrimary(canvas.Path);
         foreach (var control in Global.EnumerateControls(canvas))
         {
             switch (control)
             {
                 case WMContainer container:
-                    container.Path = NormalizeResource(
-                        container.Path,
-                        templateDirectory,
-                        stagingDirectory,
-                        ResourceName(++resourceIndex, container.Path),
-                        required: true,
-                        copies);
+                    container.Path = await resources.StageAsync(container.Path, required: true).ConfigureAwait(false);
                     break;
                 case WMLogo logo:
-                    logo.Path = NormalizeResource(
-                        logo.Path,
-                        templateDirectory,
-                        stagingDirectory,
-                        ResourceName(++resourceIndex, logo.Path),
-                        required: false,
-                        copies);
+                    logo.Path = await resources.StageAsync(logo.Path, required: false).ConfigureAwait(false);
                     break;
             }
         }
@@ -144,36 +119,96 @@ public sealed class WMTemplateStore
         {
             var resource = font.Read();
             if (!IsFileResource(resource!)) continue;
-            font.Write(NormalizeResource(resource, templateDirectory, stagingDirectory,
-                ResourceName(++resourceIndex, resource), required: false, copies));
+            font.Write(await resources.StageAsync(resource, required: false).ConfigureAwait(false));
         }
-
-        return copies;
     }
 
-    private static string NormalizeResource(
-        string? resourcePath,
-        string templateDirectory,
-        string stagingDirectory,
-        string destinationName,
-        bool required,
-        List<ResourceCopy> copies)
+    private sealed class ResourceStaging(string templateDirectory, string stagingDirectory)
     {
-        if (string.IsNullOrWhiteSpace(resourcePath)) return string.Empty;
-        if (!Path.IsPathRooted(resourcePath)) return resourcePath;
+        private static readonly StringComparer PathComparer =
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-        var source = Path.GetFullPath(resourcePath);
-        if (!File.Exists(source)) return required ? resourcePath : string.Empty;
+        private readonly Dictionary<string, string> packagedSources = new(PathComparer);
 
-        var root = Path.GetFullPath(templateDirectory);
-        var relativeSource = Path.GetRelativePath(root, source);
-        if (IsSafeRelativePath(relativeSource)) return relativeSource;
+        public string StagePrimary(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+            var source = Resolve(path);
+            var relative = Path.GetRelativePath(templateDirectory, source);
+            if ((!Path.IsPathRooted(path) && !IsSafeRelativePath(relative)) || !File.Exists(source))
+                return path;
 
-        var relativeDestination = destinationName == DefaultImageFileName
-            ? DefaultImageFileName
-            : Path.Combine(ResourceDirectoryName, destinationName);
-        copies.Add(new ResourceCopy(source, Path.Combine(stagingDirectory, relativeDestination)));
-        return relativeDestination;
+            // The primary path is runtime-only. LoadAsync looks for the conventional
+            // name even if the photo was selected from inside the template folder.
+            if (!PathComparer.Equals(relative, DefaultImageFileName))
+                File.Copy(source, Path.Combine(stagingDirectory, DefaultImageFileName), overwrite: true);
+            return DefaultImageFileName;
+        }
+
+        public async Task<string> StageAsync(string? path, bool required)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+            var rooted = Path.IsPathRooted(path);
+            if (!rooted && !PathComparer.Equals(Path.GetFileName(NormalizeSeparators(path)), DefaultImageFileName)) return path;
+
+            var source = Resolve(path);
+            if (!File.Exists(source)) return !rooted || required ? path : string.Empty;
+            var relative = Path.GetRelativePath(templateDirectory, source);
+            if (IsSafeRelativePath(relative))
+            {
+                // Another layer may use the primary file as ordinary artwork.
+                // Give that layer its own stable reference before the default can change.
+                if (!PathComparer.Equals(relative, DefaultImageFileName)) return rooted ? relative : path;
+            }
+            else if (!rooted) return path;
+
+            if (packagedSources.TryGetValue(source, out var packaged)) return packaged;
+            packaged = await StageContentAsync(source).ConfigureAwait(false);
+            packagedSources.Add(source, packaged);
+            return packaged;
+        }
+
+        private async Task<string> StageContentAsync(string source)
+        {
+            var resourceFolder = Path.Combine(stagingDirectory, ResourceDirectoryName);
+            Directory.CreateDirectory(resourceFolder);
+            await using var input = OpenResource(source);
+            var digest = await SHA256.HashDataAsync(input).ConfigureAwait(false);
+            var stem = $"asset-{Convert.ToHexString(digest).ToLowerInvariant()}";
+            var extension = Path.GetExtension(source).ToLowerInvariant();
+            for (var suffix = 0; ; suffix++)
+            {
+                var name = suffix == 0 ? $"{stem}{extension}" : $"{stem}-{suffix}{extension}";
+                var destination = Path.Combine(resourceFolder, name);
+                if (Directory.Exists(destination)) continue;
+                if (File.Exists(destination))
+                {
+                    await using var existing = OpenResource(destination);
+                    if (existing.Length != input.Length) continue;
+                    var stagedDigest = await SHA256.HashDataAsync(existing).ConfigureAwait(false);
+                    if (!digest.AsSpan().SequenceEqual(stagedDigest)) continue;
+                }
+                else
+                {
+                    input.Position = 0;
+                    await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                        bufferSize: 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    await input.CopyToAsync(output).ConfigureAwait(false);
+                }
+                return Path.Combine(ResourceDirectoryName, name);
+            }
+        }
+
+        private string Resolve(string path) => Path.IsPathRooted(path)
+            ? Path.GetFullPath(path)
+            : Path.GetFullPath(Path.Combine(templateDirectory, NormalizeSeparators(path)));
+
+        private static string NormalizeSeparators(string path) =>
+            path.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+
+        private static FileStream OpenResource(string path) =>
+            new(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 
     private static void CopyDirectory(string source, string destination)
@@ -217,14 +252,6 @@ public sealed class WMTemplateStore
             || Path.GetExtension(fontFamily).Length > 0
             && (fontFamily.Contains(Path.DirectorySeparatorChar)
                 || fontFamily.Contains(Path.AltDirectorySeparatorChar)));
-
-    private static string ResourceName(int index, string? sourcePath)
-    {
-        var extension = Path.GetExtension(sourcePath);
-        return $"asset-{index:000}{extension}";
-    }
-
-    private sealed record ResourceCopy(string Source, string Destination);
 
     private static void EnsureSafeTemplateId(string id)
     {

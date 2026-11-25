@@ -65,14 +65,27 @@ public sealed class WMPosterAssetLibrary(
             WMPosterAssetSource.Template => EnumerateTemplateAssets(templateId),
             _ => []
         };
-        return await CreateReferencesAsync(
+        return await ListReferencesAsync(paths, source, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<IReadOnlyList<WMPosterAssetReference>> ListTemplateDirectoryAsync(
+        string templateDirectory, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(templateDirectory);
+        return ListReferencesAsync(EnumerateImages(Path.GetFullPath(templateDirectory)),
+            WMPosterAssetSource.Template, cancellationToken);
+    }
+
+    private Task<IReadOnlyList<WMPosterAssetReference>> ListReferencesAsync(
+        IEnumerable<string> paths, WMPosterAssetSource source, CancellationToken cancellationToken) =>
+        CreateReferencesAsync(
             paths
                 .Where(File.Exists)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(MaximumAssetsPerSource),
             source,
-            cancellationToken).ConfigureAwait(false);
-    }
+            cancellationToken);
 
     public async Task<IReadOnlyList<WMPosterAssetReference>> ImportFromDeviceAsync(
         CancellationToken cancellationToken = default)

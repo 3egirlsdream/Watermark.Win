@@ -318,7 +318,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         if (!await ConfirmDiscardAsync() || disposing) return;
         var files = await HostWindow.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
-        var path = files.FirstOrDefault()?.TryGetLocalPath();
+        var path = ReadPickedLocalPath(files);
         if (path is null || disposing) return;
         var document = await WMTemplateDocument.LoadAsync(path);
         if (disposing) return;
@@ -371,7 +371,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         else if (templateDirectory is null)
         {
             var folders = await HostWindow.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "选择模板库文件夹" });
-            root = folders.FirstOrDefault()?.TryGetLocalPath() ?? "";
+            root = ReadPickedLocalPath(folders) ?? "";
             if (root.Length == 0) return;
         }
         else
@@ -393,7 +393,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private async Task ExportAsync()
     {
         if (assetEditor is not null) return;
-        var file = await HostWindow.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        using var file = await HostWindow.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         { Title = "导出当前预览", SuggestedFileName = editor.Draft.Name + (instancePreview is null ? ".jpg" : ".png"), DefaultExtension = instancePreview is null ? "jpg" : "png" });
         if (file is null || disposing) return;
         await renderTask;
@@ -408,6 +408,15 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         { await using var input = File.OpenRead(current.Artifact.FilePath); await input.CopyToAsync(output); }
         else await output.WriteAsync(result!.ImageBytes);
         ShowToast("预览已导出");
+    }
+
+    private static string? ReadPickedLocalPath<T>(IReadOnlyList<T> items) where T : class, IStorageItem
+    {
+        try { return items.FirstOrDefault()?.TryGetLocalPath(); }
+        finally
+        {
+            foreach (var item in items.Distinct<T>(ReferenceEqualityComparer.Instance)) item.Dispose();
+        }
     }
 
     private async Task<bool> ConfirmDiscardAsync()

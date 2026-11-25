@@ -7,14 +7,18 @@ public sealed class WMNativePosterAssetLibrary : IWMPosterAssetLibrary, IAsyncDi
 {
     private readonly WMObjectUrlRegistry urls;
     private readonly WMPosterAssetLibrary library;
+    private readonly string? templateDirectory;
     public WMNativeSurfaceBackend Surfaces { get; } = new();
     public WMWorkspacePerformanceCounters Metrics { get; } = new();
-    public WMNativePosterAssetLibrary(IWMPhotoPicker photos)
+    public WMNativePosterAssetLibrary(IWMPhotoPicker photos, string? templateDirectory = null)
     {
+        this.templateDirectory = templateDirectory;
         urls = new(Surfaces, Metrics); library = new(photos, urls, Metrics);
     }
     public Task<IReadOnlyList<WMPosterAssetReference>> ListAsync(WMPosterAssetSource source, string templateId, CancellationToken cancellationToken = default)
-        => library.ListAsync(source, templateId, cancellationToken);
+        => source == WMPosterAssetSource.Template && templateDirectory is not null
+            ? library.ListTemplateDirectoryAsync(templateDirectory, cancellationToken)
+            : library.ListAsync(source, templateId, cancellationToken);
     public Task<IReadOnlyList<WMPosterAssetReference>> ImportFromDeviceAsync(CancellationToken cancellationToken = default)
         => library.ImportFromDeviceAsync(cancellationToken);
     public Task RememberUseAsync(WMPosterAssetReference asset, CancellationToken cancellationToken = default)

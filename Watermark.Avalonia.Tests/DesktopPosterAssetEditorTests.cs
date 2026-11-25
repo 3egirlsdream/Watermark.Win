@@ -186,6 +186,95 @@ public sealed class DesktopPosterAssetEditorTests
         finally { await window.Designer.DisposeAsync(); }
     }
 
+    [AvaloniaFact]
+    public async Task SavingAfterAddingAndCroppingAnEarlierLayerPreservesExistingResourcesOnReopen()
+    {
+        using var asset = new AssetFixture();
+        var root = Path.Combine(Path.GetTempPath(), $"wm-designer-save-assets-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var externalLogo = Path.Combine(root, "red.png");
+            using (var red = new SKBitmap(120, 80))
+            {
+                red.Erase(SKColors.Red);
+                using var png = red.Encode(SKEncodedImageFormat.Png, 100);
+                File.WriteAllBytes(externalLogo, png.ToArray());
+            }
+            var templates = Path.Combine(root, "templates");
+            var document = Document(true);
+            var logo = Assert.IsType<WMLogo>(document.Children.Single());
+            logo.PNode = new WMPNode(0, "0");
+            logo.AutoSetLogo = false;
+            logo.Path = externalLogo;
+            await new WMTemplateStore().SaveAsync(document, templates);
+            var config = Path.Combine(templates, document.ID, "config.json");
+            var saved = await WMTemplateDocument.LoadAsync(config);
+            var retainedPath = Assert.IsType<WMLogo>(saved.Children.Single()).Path;
+            var retainedBytes = File.ReadAllBytes(retainedPath);
+            File.Delete(externalLogo);
+
+            var window = new MainWindow(saved, config, templates, posterAssets: asset, openAssetPreview: asset.OpenPreview);
+            window.Show();
+            SKColor[] expectedPixels;
+            try
+            {
+                var editor = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>()).Editor!;
+                var background = new WMContainer
+                {
+                    ID = "BACKGROUND", Name = "右侧背景",
+                    Style = new()
+                    {
+                        Position = WMPosition.Absolute, Left = WMStyleLength.Percent(50),
+                        Width = WMStyleLength.Percent(50), Height = WMStyleLength.Percent(50)
+                    }
+                };
+                editor.Mutate("插入容器", () =>
+                {
+                    WMControlTree.Add(editor.Draft, background, preferredParentId: null);
+                    Assert.True(WMControlTree.Move(editor.Draft, background.ID, parentId: null, index: 0));
+                });
+                editor.Select(background.ID);
+                Click(window, "选择背景图片");
+                var panel = Assert.Single(window.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
+                Click(panel, "选择素材 Blue.png");
+                Click(panel, "下一步");
+                Click(panel, "完整");
+                Click(panel, "1:1");
+                Click(panel, "旋转");
+                Click(panel, "完成");
+                await Settled(window);
+                var frame = await new WatermarkHelper().GenerationDesignPreviewAsync(editor.Draft, null);
+                using var expected = SKBitmap.Decode(frame.ImageBytes);
+                Assert.True(expected.GetPixel(expected.Width / 4, expected.Height / 4).Red > 235);
+                Assert.True(expected.GetPixel(expected.Width * 3 / 4, expected.Height / 4).Blue > 235);
+                expectedPixels = expected.Pixels;
+                var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                window.TemplateSaved += id => completion.TrySetResult(id);
+                Click(window, "保存");
+                Assert.Equal(document.ID, await completion.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+                File.Delete(asset.Reference.ResourcePath);
+            }
+            finally { await window.Designer.DisposeAsync(); }
+
+            Assert.Equal(retainedBytes, File.ReadAllBytes(retainedPath));
+            var reopened = await WMTemplateDocument.LoadAsync(config);
+            Assert.Collection(reopened.Children,
+                control => Assert.IsType<WMContainer>(control),
+                control => Assert.Equal(retainedPath, Assert.IsType<WMLogo>(control).Path));
+            var crop = WMPosterAssetSlots.Find(reopened, reopened.Children[0])!;
+            Assert.Equal(WMPosterAssetFit.Contain, crop.Fit);
+            Assert.Equal(asset.Reference.Id, crop.DefaultAssetId);
+            Assert.Equal(1, crop.Crop.Settings!.QuarterTurns);
+            Assert.Equal(WMCropAspectPreset.Square, crop.Crop.Settings.AspectPreset);
+            Assert.DoesNotContain(asset.Reference.ResourcePath, await File.ReadAllTextAsync(config));
+            var replay = await new WatermarkHelper().GenerationDesignPreviewAsync(reopened, null);
+            using var actual = SKBitmap.Decode(replay.ImageBytes);
+            Assert.Equal(expectedPixels, actual.Pixels);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static WMCanvas Document(bool isLogo) => new()
     {
         LayoutSchemaVersion = 2, Name = "素材替换", ImageProperties = new() { Show = false },
