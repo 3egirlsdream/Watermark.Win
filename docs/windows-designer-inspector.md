@@ -23,7 +23,7 @@ dotnet run --project scripts/Watermark.Interactive.Reference/Watermark.Interacti
 - 素材槽、容器效果顺序和 V2 内部小标题、分组、尺寸行、变换标题已恢复，见下文；原生滑轨与原输入元素的 1px 边框位置差异和完整字形像素仍待继续核对。
 - 属性标题、文字摘要和滚动条槽的原版实测见下文。其他数值和文本字段仍需核对。
 - 原版完整桌面编辑器嵌在工作台弹层中，原生编辑器当前使用独立窗口并带底部状态栏；整页结构和返回流程尚未完成对照。
-- 完整设计器的素材替换、裁剪、模板文件打开和预览导出已实测。字体和首次保存时的目录选择仍需实窗核对。
+- 完整设计器的素材替换、裁剪、模板文件打开、预览导出、字体导入和首次保存时的目录选择均已实测。
 
 当前全局范围以 [目标文件](windows-avalonia-goal.md) 为准，整版完成状态仍为未完成。此次证据：`artifacts/test-results/windows-inspector-resource-validation.json`。
 
@@ -138,3 +138,9 @@ Windows WebView2 在 200% 缩放下测量了 300 和 265 DIP 宽的属性面板�
 Windows 实窗通过方向键将宽度改为 1601，再输入 1800，并按 Tab 完成同一笔历史。失焦命中一次渲染缓存，解码、布局、光栅化、合成和编码计数保持一致。比例输入 3:2 回车后同步得到 6000 × 4000 和第二笔历史，连续两次撤销逐字节恢复原配置。证据位于 `artifacts/test-results/windows-canvas-fields/validation.json`。全页字形像素仍需继续核对。
 
 42 项相关测试和 1897 项完整 Windows .NET 10 Release 测试通过，零失败、零跳过。Windows x64 自包含发布位于 `D:/CodexWatermarkValidation/font-style-20261124/publish-canvas-fields-win-x64/`，实窗、测试与发布的原生控件程序集哈希一致。
+
+## 字体选择和首次保存
+
+字体标签使用原版 15 DIP 行高，选择框与「导入」之间留 8 DIP。「导入」复用原版 28 DIP 文本按钮几何和 12% 键盘焦点底色。300 DIP Windows 实窗以 200% 缩放与原版 WebView2 对照，字体行、选择框、按钮及文字框的坐标最大差值为 0.010 DIP。回归比较 265、300、340 DIP 属性栏及锁定状态，基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopInspectorFontBrowserBaseline.json`。
+
+实窗验证了选择已安装字体、取消导入、导入并应用字体、撤销和重做。导入文件与源文件哈希一致，应用只新增一条历史和一次预览合成。首次选择保存目录时按 Esc 保留草稿。确认目录后写入 V2 `config.json`，再次保存继续使用该目录。两次保存复用当前预览，新进程从保存文件重开后使用同一字体。实窗记录位于 `artifacts/test-results/windows-designer-font/validation.json`。

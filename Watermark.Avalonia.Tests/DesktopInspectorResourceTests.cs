@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -18,6 +19,98 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopInspectorResourceTests
 {
+    [AvaloniaTheory]
+    [InlineData("standard")]
+    [InlineData("narrow")]
+    [InlineData("wide")]
+    [InlineData("locked")]
+    public async Task FontRow_MatchesOriginalWebView2GeometryAndKeyboardFocus(string name)
+    {
+        using var baseline = JsonDocument.Parse(typeof(DesktopInspectorResourceTests).Assembly
+            .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopInspectorFontBrowserBaseline.json")!);
+        var reference = baseline.RootElement.GetProperty("cases").EnumerateArray()
+            .Single(item => item.GetProperty("name").GetString() == name);
+        var canvas = new WMCanvas
+        {
+            Name = "海报模板",
+            LayoutSchemaVersion = 2,
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 },
+            Children =
+            [
+                new WMContainer
+                {
+                    ID = "PARENT", Name = "信息条", Style = new() { Position = WMPosition.Absolute },
+                    Controls =
+                    [
+                        new WMText
+                        {
+                            ID = "TEXT", Name = "底部信息", PNode = new(0, "PARENT"), FontFamily = Global.DefaultFont,
+                            Exifs = [new() { Prefix = "信息" }], IsLocked = name == "locked"
+                        }
+                    ]
+                }
+            ]
+        };
+        var editor = WMTemplateEditorState.Create(canvas);
+        editor.Select("TEXT");
+        using var inspector = new TemplateInspector { FontNames = () => [] };
+        inspector.Display(editor);
+        var window = new Window { Width = reference.GetProperty("inputWidth").GetDouble(), Height = 800, Content = inspector };
+        window.Show();
+        Pump();
+        try
+        {
+            var button = Assert.Single(inspector.GetVisualDescendants().OfType<Button>(), item => AutomationProperties.GetName(item) == "导入字体");
+            var row = Assert.IsType<Grid>(button.GetVisualParent());
+            var select = Assert.Single(row.GetVisualDescendants().OfType<NativeSelect>());
+            var trigger = Assert.Single(select.GetVisualDescendants().OfType<Button>(), item => AutomationProperties.GetAutomationId(item) == "native-select-trigger");
+            var display = Assert.Single(trigger.GetVisualDescendants().OfType<TextBlock>());
+            var caption = Assert.IsAssignableFrom<TextBlock>(button.Content);
+            var tint = Assert.Single(button.GetVisualDescendants().OfType<Border>(), item => item.Name == "PART_InteractionTint");
+            CheckGeometry();
+            Near(reference.GetProperty("opacity").GetDouble(), button.Opacity, .001);
+            Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
+            Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment);
+            Assert.Equal(name != "locked", button.IsEffectivelyEnabled);
+            Assert.Equal(name != "locked", select.IsEffectivelyEnabled);
+            if (name == "standard")
+            {
+                Assert.True(button.Focus(NavigationMethod.Tab));
+                await Task.Delay(270);
+                Pump();
+                var focus = baseline.RootElement.GetProperty("keyboardFocus");
+                Near(focus.GetProperty("opacity").GetDouble(), tint.Opacity, .001);
+                Assert.Equal(global::Avalonia.Media.Color.Parse(focus.GetProperty("color").GetString()!),
+                    Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
+                CheckGeometry();
+            }
+            Assert.Equal(1, editor.HistoryCount);
+
+            void CheckGeometry()
+            {
+                Check("row", row);
+                Check("label", Assert.Single(row.GetVisualDescendants().OfType<TextBlock>(), item => item.Text == "字体"));
+                Check("fontSelect", trigger);
+                Check("display", display);
+                Check("importButton", button);
+                Check("importCaption", caption);
+            }
+
+            void Check(string role, Control element)
+            {
+                var position = element.TranslatePoint(default, inspector)!.Value;
+                var expected = reference.GetProperty(role);
+                var actual = new[] { position.X, position.Y, element.Bounds.Width, element.Bounds.Height };
+                for (var index = 0; index < actual.Length; index++)
+                {
+                    var target = expected[index].GetDouble();
+                    Assert.True(Math.Abs(target - actual[index]) <= .6, $"{name}/{role}[{index}]: expected {target}, actual {actual[index]}");
+                }
+            }
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void ResourceCommand_HoverPaintsWithoutMovingTheCenteredTextOrEnablingClear()
     {

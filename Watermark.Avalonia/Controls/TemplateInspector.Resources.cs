@@ -19,8 +19,6 @@ public sealed partial class TemplateInspector
         choices.AddRange(FontNames().Where(name => !string.IsNullOrWhiteSpace(name) && name != Global.DefaultFont)
             .Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.CurrentCulture)
             .Select(name => new Choice<string>(name, Path.GetFileName(name))));
-        var panel = new StackPanel { Spacing = 5 }; panel.Children.Add(new TextBlock { Text = "字体", FontSize = 11 });
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 7 };
         var input = new NativeSelect { ItemsSource = choices, SelectedItem = choices.FirstOrDefault(item => item.Value == text.FontFamily),
             TouchStyle = MobileStyle, PlaceholderText = text.FontFamily, VerticalContentAlignment = VerticalAlignment.Center };
         selects.Add(input);
@@ -28,12 +26,35 @@ public sealed partial class TemplateInspector
         var current = CurrentContext();
         input.SelectionChanged += (_, _) => { if (current() && input.SelectedItem is Choice<string> item && text.FontFamily != item.Value)
             Write("修改字体", () => text.FontFamily = item.Value, WMTemplateChangeKind.Resource | LayoutPaint, true); };
-        row.Children.Add(input);
-        var import = new Button { Content = "导入", MinHeight = 30, FontSize = 11, Padding = new Thickness(10, 0),
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "tool" } };
+        var import = MobileStyle
+            ? new Button { Content = "导入", MinHeight = 30, FontSize = 11, Padding = new Thickness(10, 0),
+                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "tool" } }
+            : InspectorResourceRow.Command("导入", "导入字体", useInteractionTint: true);
         AutomationProperties.SetName(import, "导入字体");
         import.Click += async (_, _) => { if (!current()) return; try { await PickForCurrentAsync(InspectorResourceKind.Font, "替换字体", path => text.FontFamily = path); } catch (Exception ex) { if (!disposed) ReportError(ex.Message); } };
-        Grid.SetColumn(import, 1); row.Children.Add(import); panel.Children.Add(row); group.Children.Add(panel);
+        var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = MobileStyle ? 7 : 8 };
+        Grid.SetColumn(import, 1);
+        row.Children.Add(import);
+        if (MobileStyle)
+        {
+            row.Children.Insert(0, input);
+            group.Children.Add(new StackPanel
+            {
+                Spacing = 5,
+                Children = { new TextBlock { Text = "字体", FontSize = 11 }, row }
+            });
+            return;
+        }
+
+        row.UseLayoutRounding = false;
+        import.VerticalAlignment = VerticalAlignment.Bottom;
+        row.Children.Insert(0, new StackPanel
+        {
+            Spacing = 5,
+            UseLayoutRounding = false,
+            Children = { InspectorResourceRow.FieldLabel("字体"), input }
+        });
+        group.Children.Add(row);
     }
 
     public Func<(int Width, int Height)?> PrimarySourceSize { get; set; } = () => null;

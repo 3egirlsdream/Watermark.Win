@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1931 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-workspace-collage/final-gate/2bbe2eb404e54bc2ab00f1b69748b577/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1935 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-designer-font/final-gate/dcb337da7bb24925ae0689507bfb73aa/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -35,6 +35,8 @@ Windows 测试入口：
 Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪后保存、移出外部源图、重新打开和导出预览。新资源写入模板相对路径，旧 Logo 和裁剪参数保持一致，保存时和重新打开后的 1080×810 预览像素完全相同。记录位于 `artifacts/test-results/windows-designer-persistence/validation.json`。
 
 只替换默认主图也会显示未保存状态，并触发关闭确认。实窗验证了保存后移出源图、撤销并保存和重做并保存。主图与引用原图的 Logo 分别读取正确的文件，三次保存复用各自的当前帧。运行时照片路径继续参与历史，原测试对其未保存状态的断言也保持通过。记录位于 `artifacts/test-results/windows-designer-primary-history/validation.json`。
+
+文字属性的字体栏按原版 Windows WebView2 校正标签、选择框、「导入」按钮底边和键盘焦点。Windows 实窗验证导入、撤销、重做、首次保存目录取消和重选，以及新进程重开后恢复同一字体。两次保存复用当前预览。核对见 [字体与首次保存](windows-designer-inspector.md#字体选择和首次保存)。
 
 设计器全客户区容器、焦点隔离及关闭生命周期见 [桌面设计器容器核对记录](windows-designer-shell.md)。
 

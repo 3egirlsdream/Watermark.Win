@@ -29,13 +29,15 @@ public abstract class InspectorResourceRow : Grid
     internal static (StackPanel View, TextBlock Title, TextBlock Summary) CreateCaption(string caption, string detail)
     {
         var copy = new StackPanel { Spacing = 2, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-        var title = Text(caption, 10, 15, "#657284", 700);
+        var title = FieldLabel(caption);
         var summary = Text(detail, 10, 15, "#8A95A3");
         summary.TextTrimming = TextTrimming.CharacterEllipsis;
         ToolTip.SetTip(summary, summary.Text);
         copy.Children.Add(title); copy.Children.Add(summary);
         return (copy, title, summary);
     }
+
+    internal static NativeCssTextBlock FieldLabel(string caption) => Text(caption, 10, 15, "#657284", 700);
 
     private static NativeCssTextBlock Text(string value, double size, double line, string color, int weight = 400) => new()
     {
@@ -44,7 +46,7 @@ public abstract class InspectorResourceRow : Grid
         Foreground = Brush(color), UseLayoutRounding = false
     };
 
-    protected internal static Button Command(string label, string name)
+    protected internal static Button Command(string label, string name, bool useInteractionTint = false)
     {
         // The original scoped resource-field button rules do not cross the MButton
         // component boundary: its active presentation is Masa Text Small, not a bordered 29px button.
@@ -52,22 +54,26 @@ public abstract class InspectorResourceRow : Grid
         // CSS letter-spacing includes the final glyph's advance; Avalonia applies
         // it between glyphs. Keep that final advance inside the centered line box.
         content.Padding = new(0, 0, content.LetterSpacing, 0);
-        return Command(content, name);
+        return Command(content, name, useInteractionTint);
     }
 
-    internal static Button Command(Control content, string name)
+    internal static Button Command(Control content, string name, bool useInteractionTint = false)
     {
         var button = new Button
         {
             Content = content, Foreground = Brush("#263241"), MinHeight = 0, Height = 28, MinWidth = 50, Padding = new(112d / 9, 0),
             BorderThickness = new(0), CornerRadius = new(4),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center, UseLayoutRounding = false, Classes = { "color-action" }
+            VerticalAlignment = VerticalAlignment.Center, UseLayoutRounding = false,
+            Classes = { useInteractionTint ? "workspace-toolbar-button" : "color-action" }
         };
         button.Styles.Add(new Style(s => s.OfType<Button>()) { Setters = { new Setter(BackgroundProperty, Brushes.Transparent) } });
         button.Styles.Add(new Style(s => s.OfType<Button>().Class(":disabled")) { Setters = { new Setter(OpacityProperty, .38d) } });
-        button.Styles.Add(new Style(s => s.OfType<Button>().Class(":pointerover").Not(s => s.Class(":disabled"))) { Setters = { new Setter(BackgroundProperty, Brush("#14263241")) } });
-        button.Styles.Add(new Style(s => s.OfType<Button>().Class(":pressed")) { Setters = { new Setter(OpacityProperty, .8d) } });
+        if (!useInteractionTint)
+        {
+            button.Styles.Add(new Style(s => s.OfType<Button>().Class(":pointerover").Not(s => s.Class(":disabled"))) { Setters = { new Setter(BackgroundProperty, Brush("#14263241")) } });
+            button.Styles.Add(new Style(s => s.OfType<Button>().Class(":pressed")) { Setters = { new Setter(OpacityProperty, .8d) } });
+        }
         AutomationProperties.SetName(button, name); return button;
     }
 
