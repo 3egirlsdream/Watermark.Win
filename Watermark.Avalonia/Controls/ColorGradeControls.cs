@@ -3,6 +3,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -34,13 +36,19 @@ public sealed class ColorGradeControls:UserControl
     private readonly StackPanel referenceSection;
     private readonly Button apply,save,reset,rematch,clearReference;
     private readonly MenuItem cancel,export,chooseReference,clearReferenceCommand,delete,presetMenu,scopeMenu;
-    private readonly TextBox presetName=new(){Watermark="风格名称",MinWidth=160};
+    private readonly TextBox presetName=new()
+    {
+        Watermark="风格名称",MinWidth=160,Height=34,FontSize=13,Padding=new Thickness(10,0),
+        VerticalContentAlignment=VerticalAlignment.Center
+    };
     private WMColorRecipe recipe=new(){Name="桌面调整"};
     private WMColorRecipe? fieldStart;
     private string activeSection="Basic",channel="RGB",presetSignature="";
     private WMHslBand band=WMHslBand.Red;
-    private bool updating,available=true,busy;
+    private bool updating,available=true,busy,presetMutationBusy;
     private string? selectedPreset;
+    private (long Session, string Recipe)? presetNameOwner;
+    private string? suggestedPresetName;
     public event Action<WMColorRecipe>? RecipeChanged;
     public event Action<WMApplyScope>? ScopeChanged;
     public event Action? ApplyRequested,CancelRequested,ChooseReferenceRequested,ClearReferenceRequested,ExportRequested;
@@ -84,6 +92,14 @@ public sealed class ColorGradeControls:UserControl
         cancel=Menu("取消未应用调整",()=>CancelRequested?.Invoke());export=Menu("导出成片",()=>ExportRequested?.Invoke());chooseReference=Menu("选择参考图",()=>ChooseReferenceRequested?.Invoke());clearReferenceCommand=Menu("清除参考风格",()=>ClearReferenceRequested?.Invoke());delete=Menu("删除所选风格",()=>{if(selectedPreset is{} id)DeletePresetRequested?.Invoke(id);});presetMenu=new MenuItem{Header="调色风格"};scopeMenu=new MenuItem{Header="调色应用范围"};
         foreach(var(value,label)in new[]{(WMApplyScope.Current,"当前照片"),(WMApplyScope.Selected,"选中照片")}){var item=Menu(label,()=>ScopeChanged?.Invoke(value));item.Tag=value;scopeMenu.Items.Add(item);}
         var nameBody=new StackPanel{Spacing=4};nameBody.Children.Add(Text("调色风格名称",11,16.5,"#64748B"));nameBody.Children.Add(presetName);AutomationProperties.SetName(presetName,"调色风格名称");ContextMenu=new ContextMenu{ItemsSource=new object[]{chooseReference,clearReferenceCommand,presetMenu,new MenuItem{Header=nameBody,StaysOpenOnClick=true},delete,scopeMenu,new Separator(),cancel,export}};
+        delete.Icon=Icon("trash",16,"#A84437");
+        presetName.AddHandler(InputElement.KeyDownEvent,(_,args)=>
+        {
+            if(args.Key!=Key.Enter||!save.IsEnabled)return;
+            args.Handled=true;
+            Save();
+            ContextMenu.Close();
+        },RoutingStrategies.Tunnel);
         Id(this,"color-inspector");Id(root,"color-layout");Id(scroll,"color-scroll");referenceSection.Classes.Add("color-block");placeholder.Classes.Add("color-block");Id(heading,"color-reference-heading");Id(kicker,"color-reference-kicker");Id(title,"color-reference-title");Id(placeholder,"color-placeholder");Id(referenceCard,"color-card");Id(metrics,"color-metrics");Id(referencePreview,"color-reference-preview");Id(referenceImage,"color-reference-image");Id(referenceName,"color-reference-name");Id(referenceActions,"color-reference-actions");Id(rematch,"color-reference-action");Id(clearReference,"color-reference-action");Id(hint,"color-hint");Id(tabs,"color-channel-tabs");Id(curveFrame,"color-curve-frame");Id(curveHeading,"color-curve-heading");Id(curveTitle,"color-curve-title");Id(curveDescription,"color-curve-description");Id(curveReset,"color-curve-reset");Id(curve,"color-curve-graph");Id(bandField,"color-band-field");Id(bandLabel,"color-band-label");Id(bandGrid,"color-bands");Id(footer,"color-footer");Id(actions,"color-actions");Id(apply,"color-apply");Id(save,"color-save");Id(reset,"color-reset");RefreshFields();
 
         void AddSection(string key,string label,string summary,Control panel,bool curveSection)
@@ -108,10 +124,21 @@ public sealed class ColorGradeControls:UserControl
             var has=recipe.ReferenceProfile is not null;referenceSection.IsVisible=has;placeholder.IsVisible=!has;referenceEnabled.IsChecked=recipe.ReferenceMapping.Enabled;preserveLuminance.IsChecked=recipe.ReferenceMapping.PreserveLuminance;
             referenceEnabled.IsEnabled=preserveLuminance.IsEnabled=strength.IsEnabled=clearReferenceCommand.IsEnabled=has&&available&&!busy;referenceImage.Source=reference;referencePreview.IsVisible=referenceActions.IsVisible=has&&reference is not null;
             referenceName.Text=state.ColorGradeTool.Reference.DisplayName??recipe.ReferenceProfile?.SourceName??"";recipeName.Text=recipe.Name;presetCount.Text=state.ColorGradeTool.Presets.Count.ToString();
-            apply.IsEnabled=available&&!busy&&state.CurrentMediaId is not null;var applyLabel=state.ApplyScope==WMApplyScope.Current?"应用到当前照片":"应用到选中照片";((TextBlock)apply.Content!).Text=applyLabel;AutomationProperties.SetName(apply,applyLabel);save.IsEnabled=reset.IsEnabled=rematch.IsEnabled=clearReference.IsEnabled=available&&!busy;
-            cancel.IsEnabled=state.HasTransientEdits&&state.TransientEditMode==WMWorkspaceMode.ColorGrade;chooseReference.IsEnabled=available&&!busy;export.IsEnabled=!busy;selectedPreset=state.ColorGradeTool.SelectedPresetId;delete.IsEnabled=selectedPreset is not null&&!busy;
-            if(!presetName.IsKeyboardFocusWithin)presetName.Text=recipe.Name;
+            apply.IsEnabled=available&&!busy&&state.CurrentMediaId is not null;var applyLabel=state.ApplyScope==WMApplyScope.Current?"应用到当前照片":"应用到选中照片";((TextBlock)apply.Content!).Text=applyLabel;AutomationProperties.SetName(apply,applyLabel);reset.IsEnabled=rematch.IsEnabled=clearReference.IsEnabled=available&&!busy;
+            cancel.IsEnabled=state.HasTransientEdits&&state.TransientEditMode==WMWorkspaceMode.ColorGrade;chooseReference.IsEnabled=available&&!busy;export.IsEnabled=!busy;selectedPreset=state.ColorGradeTool.SelectedPresetId;
+            var nameOwner=(state.SessionGeneration,recipe.Id);
+            var suggestion=state.ColorGradeTool.Presets.FirstOrDefault(preset=>preset.Id==selectedPreset)?.Name??recipe.Name;
+            if(presetNameOwner!=nameOwner||presetName.Text==suggestedPresetName)
+                presetName.Text=suggestion;
+            presetNameOwner=nameOwner;
+            suggestedPresetName=suggestion;
+            RefreshPresetCommands();
             var signature=string.Join('|',state.ColorGradeTool.Presets.Select(p=>p.Id+":"+p.Name));if(signature!=presetSignature){presetSignature=signature;presetMenu.Items.Clear();presetItems.Clear();foreach(var p in state.ColorGradeTool.Presets){MenuItem? item=null;var id=p.Id;item=Menu(p.Name,()=>{if(presetItems.TryGetValue(id,out var current)&&ReferenceEquals(current,item))PresetSelected?.Invoke(id);});presetItems[id]=item;presetMenu.Items.Add(item);}}
+            foreach(var(id,item)in presetItems)
+            {
+                if(id==selectedPreset) item.Icon??=Icon("check",16,"#2878E5");
+                else item.Icon=null;
+            }
             foreach(var item in scopeMenu.Items.OfType<MenuItem>())item.Icon=item.Tag is WMApplyScope v&&v==state.ApplyScope?new PhosphorIcon("check"):null;
             foreach(var f in basic.Values)f.Field.IsEnabled=available&&!busy;foreach(var f in hsl.Values)f.IsEnabled=available&&!busy;curve.IsEnabled=available&&!busy;
         }
@@ -131,7 +158,25 @@ public sealed class ColorGradeControls:UserControl
     private bool CanEdit()=>!updating&&available&&!busy&&IsEffectivelyVisible&&IsEffectivelyEnabled;
     private void Change(Action<WMColorRecipe> mutation){if(!CanEdit())return;var next=WMColorRecipeSnapshot.Copy(recipe)!;mutation(next);next.UserAdjustments=next.Grade;Replace(next);}
     private void Replace(WMColorRecipe value){if(!CanEdit())return;recipe=WMColorRecipeSnapshot.Copy(value)!;recipe.Normalize();RefreshFields();RecipeChanged?.Invoke(WMColorRecipeSnapshot.Copy(recipe)!);}
-    private void Save(){var name=presetName.Text??recipe.Name;if(string.IsNullOrWhiteSpace(name)||name is "桌面调整" or "未命名调色")name=$"调色预设 {DateTime.Now:MMdd HHmm}";SavePresetRequested?.Invoke(name);}
+    public void SetPresetMutationBusy(bool value)
+    {
+        presetMutationBusy=value;
+        RefreshPresetCommands();
+    }
+    private void RefreshPresetCommands()
+    {
+        save.IsEnabled=presetName.IsEnabled=available&&!busy&&!presetMutationBusy;
+        delete.IsEnabled=selectedPreset is not null&&!busy&&!presetMutationBusy;
+    }
+    private void Save()
+    {
+        if(!CanEdit()||presetMutationBusy)return;
+        var name=(presetName.Text??recipe.Name).Trim();
+        if(string.IsNullOrWhiteSpace(name)||name is "桌面调整" or "未命名调色")
+            name=$"调色预设 {DateTime.Now:MMdd HHmm}";
+        presetName.Text=name;
+        SavePresetRequested?.Invoke(name);
+    }
     private IReadOnlyList<WMCurvePoint> ReadCurve(WMColorGradeSettings g)=>channel switch{"R"=>g.RedCurve,"G"=>g.GreenCurve,"B"=>g.BlueCurve,_=>g.MasterCurve};
     private void WriteCurve(WMColorGradeSettings g,IReadOnlyList<WMCurvePoint> points){var copy=WMCurvePoint.Normalize(points);switch(channel){case"R":g.RedCurve=copy;break;case"G":g.GreenCurve=copy;break;case"B":g.BlueCurve=copy;break;default:g.MasterCurve=copy;break;}}
     private MenuItem Menu(string label,Action action){var m=new MenuItem{Header=label};AutomationProperties.SetName(m,label);m.Click+=(_,_)=>{if(m.IsEnabled&&IsEffectivelyVisible&&IsEffectivelyEnabled)action();};return m;}

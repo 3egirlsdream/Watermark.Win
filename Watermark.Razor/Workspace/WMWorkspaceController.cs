@@ -395,6 +395,7 @@ public sealed partial class WMWorkspaceController
             var currentMediaId = opened.CurrentMediaId ?? opened.Media.FirstOrDefault()?.Id;
             var currentRecipe = CloneRecipe(GetEffectiveColorRecipe(opened, currentMediaId))
                                 ?? new WMColorRecipe { Name = "工作台调整" };
+            var colorPresets = colorPresetLibrary?.Load() ?? [];
             var currentCrop = GetEffectiveCropSettings(opened, currentMediaId);
             var multiFrameDraft = NormalizeMultiFrameDraft(opened.MultiFrameConfiguration, opened.Media);
             var collageDraft = NormalizeCollageDraft(opened.CollageConfiguration, opened.Media);
@@ -415,8 +416,8 @@ public sealed partial class WMWorkspaceController
                 ColorRecipe = CloneRecipe(currentRecipe),
                 ColorGradeTool = new WMColorGradeToolState(
                     CloneRecipe(currentRecipe)!,
-                    colorPresetLibrary?.Load() ?? [],
-                    null,
+                    colorPresets,
+                    FindColorPreset(colorPresets, currentRecipe.Id),
                     new WMColorReferenceState(null, null),
                     false),
                 MultiFrameTool = new WMMultiFrameToolState(
@@ -519,11 +520,7 @@ public sealed partial class WMWorkspaceController
                 TemplateId = GetEffectiveTemplateId(updated, mediaId),
                 TemplateEdit = GetEffectiveTemplateEdit(updated, mediaId),
                 ColorRecipe = CloneRecipe(visibleColor),
-                ColorGradeTool = value.ColorGradeTool with
-                {
-                    Draft = CloneRecipe(visibleColor)
-                            ?? new WMColorRecipe { Name = "工作台调整" }
-                },
+                ColorGradeTool = UseColorDraft(value.ColorGradeTool, visibleColor),
                 CropTool = CreateCropToolState(updated, mediaId),
                 TemplateLayout = null,
                 Activity = pendingColor is null
@@ -1057,10 +1054,8 @@ public sealed partial class WMWorkspaceController
                     : CloneRecipe(GetEffectiveColorRecipe(updated, updated.CurrentMediaId)),
                 ColorGradeTool = pendingColor is null
                     ? value.ColorGradeTool
-                    : value.ColorGradeTool with
+                    : UseColorDraft(value.ColorGradeTool, GetEffectiveColorRecipe(updated, updated.CurrentMediaId)) with
                     {
-                        Draft = CloneRecipe(GetEffectiveColorRecipe(updated, updated.CurrentMediaId))
-                                ?? new WMColorRecipe { Name = "工作台调整" },
                         IsBusy = false
                     },
                 HasTransientEdits = pendingColor is null && value.HasTransientEdits,
@@ -1248,10 +1243,9 @@ public sealed partial class WMWorkspaceController
                 TemplateId = GetEffectiveTemplateId(current, current.CurrentMediaId),
                 TemplateEdit = GetEffectiveTemplateEdit(current, current.CurrentMediaId),
                 ColorRecipe = CloneRecipe(GetEffectiveColorRecipe(current, current.CurrentMediaId)),
-                ColorGradeTool = state.ColorGradeTool with
+                ColorGradeTool = UseColorDraft(state.ColorGradeTool, GetEffectiveColorRecipe(current, current.CurrentMediaId)) with
                 {
-                    Draft = CloneRecipe(GetEffectiveColorRecipe(current, current.CurrentMediaId))
-                            ?? new WMColorRecipe { Name = "工作台调整" }, IsBusy = false, ReferenceImportPending = false
+                    IsBusy = false, ReferenceImportPending = false
                 },
                 MultiFrameTool = state.MultiFrameTool with
                 {
@@ -1305,7 +1299,7 @@ public sealed partial class WMWorkspaceController
         CancellationToken cancellationToken = default) => UpdateColorDraftCore(recipe, cancellationToken);
 
     private Task UpdateColorDraftCore(WMColorRecipe recipe, CancellationToken cancellationToken,
-        long? requiredEpoch = null, long? requiredReference = null, string? selectedPreset = null)
+        long? requiredEpoch = null, long? requiredReference = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(recipe);
@@ -1339,10 +1333,8 @@ public sealed partial class WMWorkspaceController
             state = state with
             {
                 ColorRecipe = CloneRecipe(normalized),
-                ColorGradeTool = state.ColorGradeTool with
+                ColorGradeTool = UseColorDraft(state.ColorGradeTool, normalized) with
                 {
-                    Draft = CloneRecipe(normalized)!,
-                    SelectedPresetId = selectedPreset ?? state.ColorGradeTool.SelectedPresetId,
                     ReferenceImportPending = requiredReference.HasValue && state.ColorGradeTool.ReferenceImportPending,
                     IsBusy = false
                 },
@@ -1876,7 +1868,7 @@ public sealed partial class WMWorkspaceController
         {
             await colorPresetLibrary!.SaveAsync(recipe, referencePath, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            RefreshColorPresets(recipe.Id, currentEpoch);
+            RefreshColorPresets(currentEpoch);
         }
         finally { cancellation.Dispose(); }
     }
@@ -1889,7 +1881,7 @@ public sealed partial class WMWorkspaceController
         if (colorPresetLibrary is null)
             throw new PlatformNotSupportedException("当前宿主未注册调色预设服务。");
         colorPresetLibrary.Delete(presetId);
-        RefreshColorPresets(null);
+        RefreshColorPresets();
         return Task.CompletedTask;
     }
 
@@ -1903,7 +1895,7 @@ public sealed partial class WMWorkspaceController
         {
             var preset = state.ColorGradeTool.Presets.FirstOrDefault(item => item.Id == presetId)
                          ?? throw new KeyNotFoundException("调色预设不存在。");
-            return UpdateColorDraftCore(preset, cancellationToken, selectedPreset: presetId);
+            return UpdateColorDraftCore(preset, cancellationToken);
         }
     }
 
@@ -2759,11 +2751,7 @@ public sealed partial class WMWorkspaceController
                 TemplateId = GetEffectiveTemplateId(updated, updated.CurrentMediaId),
                 TemplateEdit = GetEffectiveTemplateEdit(updated, updated.CurrentMediaId),
                 ColorRecipe = CloneRecipe(GetEffectiveColorRecipe(updated, updated.CurrentMediaId)),
-                ColorGradeTool = value.ColorGradeTool with
-                {
-                    Draft = CloneRecipe(GetEffectiveColorRecipe(updated, updated.CurrentMediaId))
-                            ?? new WMColorRecipe { Name = "工作台调整" }
-                },
+                ColorGradeTool = UseColorDraft(value.ColorGradeTool, GetEffectiveColorRecipe(updated, updated.CurrentMediaId)),
                 CropTool = CreateCropToolState(updated, updated.CurrentMediaId),
                 HasTransientEdits = false,
                 TransientEditMode = null,
@@ -2942,7 +2930,17 @@ public sealed partial class WMWorkspaceController
         if (previous is not null) await objectUrls.ReleaseAsync(previous).ConfigureAwait(false);
     }
 
-    private void RefreshColorPresets(string? selectedPresetId, long? requiredEpoch = null)
+    private static string? FindColorPreset(IReadOnlyList<WMColorRecipe> presets, string? recipeId) =>
+        recipeId is not null && presets.Any(preset => preset.Id == recipeId) ? recipeId : null;
+
+    private static WMColorGradeToolState UseColorDraft(WMColorGradeToolState tool, WMColorRecipe? recipe) =>
+        tool with
+        {
+            Draft = CloneRecipe(recipe) ?? new WMColorRecipe { Name = "工作台调整" },
+            SelectedPresetId = FindColorPreset(tool.Presets, recipe?.Id)
+        };
+
+    private void RefreshColorPresets(long? requiredEpoch = null)
     {
         var presets = colorPresetLibrary?.Load() ?? [];
         var currentEpoch = requiredEpoch ?? epoch;
@@ -2951,7 +2949,7 @@ public sealed partial class WMWorkspaceController
             ColorGradeTool = value.ColorGradeTool with
             {
                 Presets = presets,
-                SelectedPresetId = selectedPresetId
+                SelectedPresetId = FindColorPreset(presets, value.ColorGradeTool.Draft.Id)
             }
         });
     }
@@ -3235,9 +3233,8 @@ public sealed partial class WMWorkspaceController
                 var legacyIntent = CommitSession(context.Epoch, legacyUpdated, clearColorDraft: true, value => value with
                 {
                     ColorRecipe = CloneRecipe(recipe),
-                    ColorGradeTool = value.ColorGradeTool with
+                    ColorGradeTool = UseColorDraft(value.ColorGradeTool, recipe) with
                     {
-                        Draft = CloneRecipe(recipe)!,
                         IsBusy = false
                     },
                     HasTransientEdits = false,
@@ -3269,9 +3266,8 @@ public sealed partial class WMWorkspaceController
             var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
             {
                 ColorRecipe = CloneRecipe(currentRecipe),
-                ColorGradeTool = value.ColorGradeTool with
+                ColorGradeTool = UseColorDraft(value.ColorGradeTool, currentRecipe) with
                 {
-                    Draft = CloneRecipe(currentRecipe) ?? new WMColorRecipe { Name = "工作台调整" },
                     IsBusy = false
                 },
                 HasTransientEdits = false,
@@ -3301,9 +3297,8 @@ public sealed partial class WMWorkspaceController
             state = state with
             {
                 ColorRecipe = CloneRecipe(recipe),
-                ColorGradeTool = state.ColorGradeTool with
+                ColorGradeTool = UseColorDraft(state.ColorGradeTool, recipe) with
                 {
-                    Draft = CloneRecipe(recipe)!,
                     IsBusy = false
                 },
                 HasTransientEdits = true,
@@ -4318,11 +4313,7 @@ public sealed partial class WMWorkspaceController
             TemplateId = GetEffectiveTemplateId(session, currentMediaId),
             TemplateEdit = GetEffectiveTemplateEdit(session, currentMediaId),
             ColorRecipe = CloneRecipe(GetEffectiveColorRecipe(session, currentMediaId)),
-            ColorGradeTool = state.ColorGradeTool with
-            {
-                Draft = CloneRecipe(GetEffectiveColorRecipe(session, currentMediaId))
-                        ?? new WMColorRecipe { Name = "工作台调整" }
-            },
+            ColorGradeTool = UseColorDraft(state.ColorGradeTool, GetEffectiveColorRecipe(session, currentMediaId)),
             MultiFrameTool = state.MultiFrameTool with
             {
                 Draft = NormalizeMultiFrameDraft(session.MultiFrameConfiguration, session.Media)

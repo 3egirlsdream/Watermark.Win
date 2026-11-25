@@ -497,6 +497,122 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_ColorPresetNameSurvivesRefreshAndDelayedSaveDoesNotSelectAnOldDraft()
+    {
+        var library = new SidebarPresets
+        {
+            SaveEntered = new TaskCompletionSource<WMColorRecipe>(TaskCreationOptions.RunContinuationsAsynchronously),
+            SaveRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+        await using var fixture = await Fixture.Open(library);
+        var window = fixture.Window;
+        var host = fixture.Host;
+        await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade);
+        var inspector = Field<ColorGradeControls>(window, "colorControls");
+        await Until(() => inspector.IsEffectivelyVisible);
+        var first = new WMColorRecipe { Name = "桌面调整", Grade = new WMColorGradeSettings { Exposure = .5f } };
+        await host.Controller.UpdateColorDraftAsync(first);
+        await Until(() => host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        var field = Field<TextBox>(inspector, "presetName");
+        await Until(() => field.Text == "桌面调整");
+        field.Text = "  窗边暖色  ";
+        host.Controller.SetApplyScope(WMApplyScope.Selected);
+        host.Controller.SetApplyScope(WMApplyScope.Current);
+        await Until(() => inspector.GetVisualDescendants().OfType<Button>().Any(button =>
+            button.IsEnabled && AutomationProperties.GetName(button) == "应用到当前照片"));
+        Assert.Equal("  窗边暖色  ", field.Text);
+
+        var save = Button(inspector, "保存调色风格");
+        field.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        try
+        {
+            var draft = await library.SaveEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("窗边暖色", draft.Name);
+            Assert.Equal(.5f, draft.Grade.Exposure);
+            Assert.False(save.IsEnabled);
+            save.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            var replacement = new WMColorRecipe { Name = "桌面调整" };
+            await host.Controller.UpdateColorDraftAsync(replacement);
+            await Until(() => host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+            var url = host.Controller.State.PreviewUrl;
+            var calls = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
+            library.SaveRelease.SetResult();
+            await Until(() => save.IsEnabled && host.Controller.State.ColorGradeTool.Presets.Count == 1);
+            Assert.Equal(1, library.SaveCalls);
+            Assert.Equal(first.Id, Assert.Single(host.Controller.State.ColorGradeTool.Presets).Id);
+            Assert.Equal(replacement.Id, host.Controller.State.ColorGradeTool.Draft.Id);
+            Assert.Null(host.Controller.State.ColorGradeTool.SelectedPresetId);
+            Assert.Equal("桌面调整", field.Text);
+            Assert.Equal(url, host.Controller.State.PreviewUrl);
+            Assert.Equal(calls, host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+        }
+        finally { library.SaveRelease.TrySetResult(); }
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_ColorPresetSelectionFollowsReopenResetAndDeleteWithoutRegeneratingThePreview()
+    {
+        var library = new SidebarPresets();
+        var target = new WMColorRecipe { Name = "实际风格", Grade = new WMColorGradeSettings { Exposure = .6f } };
+        var other = new WMColorRecipe { Name = "另一风格" };
+        await library.SaveAsync(target, null);
+        await library.SaveAsync(other, null);
+        await using var fixture = await Fixture.Open(library);
+        var window = fixture.Window;
+        var host = fixture.Host;
+        await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade);
+        await host.Controller.ApplyColorPresetAsync(target.Id);
+        Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
+        var sessionId = host.Controller.State.SessionId!;
+        Assert.True(await host.OpenAsync(sessionId));
+        Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
+        await host.Controller.UpdateColorDraftAsync(new WMColorRecipe { Name = "桌面调整" });
+        Assert.Null(host.Controller.State.ColorGradeTool.SelectedPresetId);
+        await host.Controller.DiscardTransientEditsAsync();
+        Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
+
+        var inspector = Field<ColorGradeControls>(window, "colorControls");
+        var delete = inspector.ContextMenu!.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "删除所选风格");
+        await Until(() => inspector.IsEffectivelyVisible && delete.IsEnabled && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        var preview = host.Controller.State.PreviewUrl;
+        var history = host.Controller.State.History.Count;
+        var metrics = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
+        await host.Controller.DeleteColorPresetAsync(other.Id);
+        Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
+        try
+        {
+            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(() => Modal() is { IsOpen: true });
+            var warning = Modal()!;
+            window.UpdateLayout();
+            Assert.Empty(window.OwnedWindows);
+            Assert.Contains(warning.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "确定删除“实际风格”？");
+            Assert.Equal(Color.Parse("#FB8C00"), Assert.IsAssignableFrom<ISolidColorBrush>(Button(warning, "确定").Background).Color);
+            Button(warning, "取消").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            await Until(() => Modal() is null && delete.IsEnabled);
+            Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
+            Assert.Single(library.Load());
+
+            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(() => Modal() is { IsOpen: true });
+            window.UpdateLayout();
+            Button(Modal()!, "确定").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            await Until(() => Modal() is null && host.Controller.State.ColorGradeTool.Presets.Count == 0);
+            Assert.Null(host.Controller.State.ColorGradeTool.SelectedPresetId);
+            Assert.Equal(.6f, host.Controller.State.ColorGradeTool.Draft.Grade.Exposure);
+            Assert.Equal(preview, host.Controller.State.PreviewUrl);
+            Assert.Equal(history, host.Controller.State.History.Count);
+            Assert.Equal(metrics, host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+            Assert.Empty(library.Load());
+        }
+        finally { Modal()?.RequestClose(); }
+
+        DesktopModalDialog<bool>? Modal() => window.GetVisualDescendants().OfType<DesktopModalDialog<bool>>()
+            .SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == "desktop-confirm-overlay");
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_TemplateSidebarMarketAndLibraryReturnPreserveSessionAndPreview_AndApplyOnce()
     {
         var market = new SidebarMarket(); await using var fixture = await Fixture.Open(marketplace: market);
@@ -578,8 +694,18 @@ public sealed partial class DesktopPreviewWorkspaceTests
     private sealed class SidebarPresets : IWMColorPresetLibrary
     {
         private readonly List<WMColorRecipe> items = [];
+        public TaskCompletionSource<WMColorRecipe>? SaveEntered { get; init; }
+        public TaskCompletionSource? SaveRelease { get; init; }
+        public int SaveCalls { get; private set; }
         public IReadOnlyList<WMColorRecipe> Load() => items.Select(item => WMColorRecipeSnapshot.Copy(item)!).ToArray();
-        public Task SaveAsync(WMColorRecipe recipe, string? referenceImagePath, CancellationToken token = default) { items.RemoveAll(item => item.Id == recipe.Id); items.Add(WMColorRecipeSnapshot.Copy(recipe)!); return Task.CompletedTask; }
+        public async Task SaveAsync(WMColorRecipe recipe, string? referenceImagePath, CancellationToken token = default)
+        {
+            SaveCalls++;
+            SaveEntered?.TrySetResult(recipe);
+            if (SaveRelease is not null) await SaveRelease.Task.WaitAsync(token);
+            items.RemoveAll(item => item.Id == recipe.Id);
+            items.Add(WMColorRecipeSnapshot.Copy(recipe)!);
+        }
         public bool Delete(string id) => items.RemoveAll(item => item.Id == id) > 0;
         public string? GetReferenceThumbnailPath(WMColorRecipe recipe) => null;
     }

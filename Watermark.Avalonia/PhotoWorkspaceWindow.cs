@@ -114,6 +114,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly Button emptyPreview;
     private readonly ScrollViewer mediaScroll;
     private readonly ColorGradeControls colorControls = new();
+    private bool colorPresetMutation;
     private readonly NativeColorPreview gpuPreview;
     private long gpuCapabilityGeneration = -1;
     private readonly MultiFrameControls multiFrameControls = new();
@@ -347,8 +348,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         colorControls.CancelRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
         colorControls.ChooseReferenceRequested += async () => await RunAsync(ChooseColorReferenceAsync);
         colorControls.ClearReferenceRequested += async () => await RunAsync(() => host.Controller.ClearColorReferenceAsync());
-        colorControls.SavePresetRequested += async name => await RunAsync(async () =>
-        { await host.Controller.SaveColorPresetAsync(name); ShowToast("调色风格已保存"); });
+        colorControls.SavePresetRequested += async name => await RunAsync(() => SaveColorPresetAsync(name));
         colorControls.PresetSelected += async id => await RunAsync(() => host.Controller.ApplyColorPresetAsync(id));
         colorControls.DeletePresetRequested += async id => await RunAsync(() => DeleteColorPresetAsync(id));
         colorControls.ExportRequested += ToggleExport;
@@ -1242,19 +1242,35 @@ public sealed partial class PhotoWorkspaceWindow : Window
         }
     }
 
-    private async Task DeleteColorPresetAsync(string id)
+    private Task SaveColorPresetAsync(string name) => MutateColorPresetsAsync(async expected =>
     {
-        var preset = host.Controller.State.ColorGradeTool.Presets.FirstOrDefault(item => item.Id == id);
+        try { await host.Controller.SaveColorPresetAsync(name); }
+        catch (OperationCanceledException) when (!IsWorkspaceContextCurrent(expected)) { return; }
+        if (IsWorkspaceContextCurrent(expected)) ShowToast("调色风格已保存");
+    });
+
+    private Task DeleteColorPresetAsync(string id) => MutateColorPresetsAsync(async expected =>
+    {
+        var preset = expected.ColorGradeTool.Presets.FirstOrDefault(item => item.Id == id);
         if (preset is null) return;
-        var dialog = new Window { Title = "删除调色风格", Width = 400, Height = 180, CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var content = new StackPanel { Margin = new Thickness(20), Spacing = 20 };
-        content.Children.Add(new TextBlock { Text = $"删除“{preset.Name}”？", TextWrapping = TextWrapping.Wrap });
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
-        var no = new Button { Content = "取消" }; no.Click += (_, _) => dialog.Close(false);
-        var yes = new Button { Content = "删除" }; yes.Click += (_, _) => dialog.Close(true);
-        actions.Children.Add(no); actions.Children.Add(yes); content.Children.Add(actions); dialog.Content = content;
-        if (await dialog.ShowDialog<bool>(this)) { await host.Controller.DeleteColorPresetAsync(id); ShowToast("调色风格已删除"); }
+        if (!await PresentConfirmationAsync("删除调色风格", $"确定删除“{preset.Name}”？", warning: true)
+            || !IsWorkspaceContextCurrent(expected)
+            || !host.Controller.State.ColorGradeTool.Presets.Any(item => item.Id == id)) return;
+        await host.Controller.DeleteColorPresetAsync(id);
+        if (IsWorkspaceContextCurrent(expected)) ShowToast("调色风格已删除");
+    });
+
+    private async Task MutateColorPresetsAsync(Func<WMWorkspaceState, Task> action)
+    {
+        if (colorPresetMutation || !CanUseModeSidebar(WMWorkspaceMode.ColorGrade) || host.Controller.State.ColorGradeTool.IsBusy) return;
+        colorPresetMutation = true;
+        colorControls.SetPresetMutationBusy(true);
+        try { await action(host.Controller.State); }
+        finally
+        {
+            colorPresetMutation = false;
+            colorControls.SetPresetMutationBusy(false);
+        }
     }
 
     private async Task OpenRecentAsync()
