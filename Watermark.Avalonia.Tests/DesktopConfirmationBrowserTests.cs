@@ -21,6 +21,7 @@ public sealed class DesktopConfirmationBrowserTests
     [InlineData("narrow-download")]
     [InlineData("upload")]
     [InlineData("warning")]
+    [InlineData("library-delete")]
     public async Task ConfirmationMatchesOriginalGeometryAndContainsKeyboardFocus(string scenario)
     {
         using var source = typeof(DesktopConfirmationBrowserTests).Assembly.GetManifestResourceStream(

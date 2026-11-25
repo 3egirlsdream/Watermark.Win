@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Watermark.Avalonia.Controls;
@@ -72,16 +73,20 @@ internal sealed class DesktopConfirmDialog : DesktopModalDialog<bool>
 
     private static Button Action(string name, string id, IBrush background, IBrush foreground)
     {
-        var label = WithId(Text(name, 14, 18.5, FontWeight.Medium, foreground), id + "-label");
-        label.Width = 48;
-        label.Height = 18.5;
-        label.TextAlignment = TextAlignment.Center;
-        label.LetterSpacing = 1.25;
         var action = WithId(new Button
         {
             Width = 64, Height = 36, MinWidth = 0, MinHeight = 0, Padding = default,
             BorderThickness = default, CornerRadius = new CornerRadius(4),
-            Background = background, Foreground = foreground, Content = label,
+            Background = background, Foreground = foreground, Content = name,
+            ContentTemplate = new FuncDataTemplate<string>((label, _) =>
+            {
+                var copy = WithId(Text(label ?? "", 14, 18.5, FontWeight.Medium, foreground), id + "-label");
+                copy.Width = 48;
+                copy.Height = 18.5;
+                copy.TextAlignment = TextAlignment.Center;
+                copy.LetterSpacing = 1.25;
+                return copy;
+            }),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
             Classes = { "desktop-confirm-action" }
         }, id);

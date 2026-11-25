@@ -377,6 +377,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
             e.Cancel = true;
             if (closing || editingApplied || recovering) return;
             if (confirmationDialog is { IsOpen: true }) return;
+            if (OwnedWindows.OfType<NativeDialogs.DesktopConfirmationWindow>().FirstOrDefault(dialog => dialog.IsVisible) is { } nativeConfirmation)
+            {
+                nativeConfirmation.Activate();
+                return;
+            }
             if (accountDialog is { IsOpen: true } activeAccount)
             {
                 activeAccount.KeepFocus();
@@ -808,11 +813,14 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private async Task DeleteTemplateAsync(WMTemplateList item)
     {
         if (deletingTemplate || restoringTemplates.Count > 0) return;
+        var origin = FocusManager?.GetFocusedElement() as Control;
+        var cancelled = false;
         deletingTemplate = true;
         SetTemplateLibraryBusy();
         try
         {
-            if (!await ConfirmAsync("删除模板", $"将“{item.Canvas.Name}”移到回收区？")) return;
+            cancelled = !await ConfirmAsync("删除模板", $"确定删除“{item.Canvas.Name}”？可在当前页面撤销。", warning: true);
+            if (cancelled) return;
             var result = await templateLibrary.Local.DeleteLocalAsync(item.ID);
             if (!result.IsSuccess) throw new IOException(result.Message);
             var token = undoDeleteToken = result.UndoToken;
@@ -821,7 +829,13 @@ public sealed partial class PhotoWorkspaceWindow : Window
             toast.Show("模板已移到回收区。", false, string.IsNullOrWhiteSpace(token) ? null : "撤销删除",
                 string.IsNullOrWhiteSpace(token) ? null : () => { _ = RunAsync(() => UndoDeleteTemplateAsync(token)); });
         }
-        finally { deletingTemplate = false; SetTemplateLibraryBusy(); }
+        finally
+        {
+            deletingTemplate = false;
+            SetTemplateLibraryBusy();
+            if (cancelled && origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && origin.GetVisualRoot() is not null)
+                origin.Focus();
+        }
     }
 
     private Task UndoDeleteTemplateAsync() => undoDeleteToken is { } token ? UndoDeleteTemplateAsync(token) : Task.CompletedTask;
@@ -846,8 +860,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         templateSidebar.SetMutationBusy(busy); templatePage.SetMutationBusy(busy);
     }
 
-    private Task<bool> ConfirmAsync(string title, string text) => NativeDialogs.ConfirmAsync(
-        OwnedWindows.LastOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) ?? this, title, text);
+    private Task<bool> ConfirmAsync(string title, string text, bool warning = false) => NativeDialogs.ConfirmAsync(
+        OwnedWindows.LastOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) ?? this, title, text, warning);
 
     private async Task<bool> PresentConfirmationAsync(string title, string text, bool warning)
     {
@@ -1042,7 +1056,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         try
         {
             if (request.Action == WMWorkspaceRecoveryAction.DiscardSession
-                && !await ConfirmAsync("放弃这个会话", "将删除此工作台的暂存素材和编辑记录，原始照片与模板库不受影响。继续吗？")) return;
+                && !await ConfirmAsync("放弃这个会话", "将删除此工作台的暂存素材和编辑记录，原始照片与模板库不受影响。继续吗？", warning: true)) return;
             if (!ReferenceEquals(recovery, host.Controller.State.Recovery)) return;
             await appliedSession.StopPendingPreviewAsync();
             var opened = await host.RecoverIfCurrentAsync(request, recovery);

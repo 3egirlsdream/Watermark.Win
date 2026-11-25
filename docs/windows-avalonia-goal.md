@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1962 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-market-confirm/verified-gate/6261bbfea6044656ad57667c428f0f18/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1964 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-library-confirm/final-gate/e4c24671b61040bcaae6a84e6d40c8d9/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -73,6 +73,8 @@ Windows 工作台预览区的拖入提示与实际接收共用状态检查。200
 市场下载在模板库同卷暂存 ZIP，复用模板文档和资源校验后再替换本地目录。Windows 200% 缩放实窗使用隔离服务验证了取消覆盖、网络中断后重试、市场卡片下载状态、本地列表刷新和设计器打开。取消及失败时，原配置 SHA-256 一致。重试成功后可见新模板及包内 Logo，临时目录已清理。回归同时覆盖旧版模板配置逐字节保留、配置缺失或损坏、模板 ID 不一致和下载期间发生的本地修改。实窗记录位于 `artifacts/test-results/windows-market-download/validation.json`。生产下载授权和记录写入仍待集成验收。
 
 市场下载和上传覆盖使用原版 Win WebView2 的 420 DIP 客户区确认框。四组基准覆盖窄窗、信息和警告样式。Windows 200% 缩放实窗对照弹框、Phosphor 图标、正文、按钮及居中文字的 7 组矩形，下载和上传的坐标一致。Esc 和遮罩点击保留确认框，Tab 在两个按钮间循环。取消下载回到同一张市场卡片，取消上传回到原表单，预览生成和发布请求均为零。再次确认后，隔离服务收到一份新版本，更新前后本地模板哈希一致。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopConfirmationBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-market-confirm/validation.json`。
+
+「我的模板」删除使用原版 420 × 132 DIP 警告框，保留原生模态窗口的归属和测试断言。Windows 200% 实窗核对弹框、警告图标、正文、按钮和居中文字，七组坐标与原版一致。取消后焦点返回模板删除按钮。分别通过底部 Toast 和工作台侧栏撤销两次删除，原配置 SHA-256 一致，每次仅重新挂载一次缩略图资源，未新增重放或编码。会话放弃复用同一警告样式，实窗验证取消保留待恢复状态，确认只删除选定会话的暂存数据并打开空工作台，两张源照片的哈希保持一致。记录位于 `artifacts/test-results/windows-library-confirm/validation.json`。
 
 市场卡片悬停和下载淡入淡出使用原版 140ms 曲线。推荐和下载按钮按原版的 8 DIP 模糊采样，采样边界镜像延拓。Windows 200% 缩放实窗验证鼠标进入、退出和键盘焦点，始终使用同一缩略图位图。原版五个时间点、两档缩放的像素回归及实窗采样计数见 `artifacts/test-results/windows-template-market-motion-validation.json`。[CSS 背景滤镜边界](https://drafts.fxtf.org/filter-effects-2/#BackdropFilterProperty)
 

@@ -2,10 +2,13 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
@@ -18,6 +21,47 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed partial class DesktopTemplateDeletionTests
 {
+    [AvaloniaFact]
+    public async Task OwnedDeletionConfirmationUsesTheClientAreaAndRestoresKeyboardFocusOnCancel()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var window = fixture.Window;
+        var trigger = Button(fixture.Page, "删除模板 甲模板");
+        Assert.True(trigger.Focus(NavigationMethod.Tab));
+        Click(trigger);
+        await UntilAsync(() => fixture.Confirmations().Length == 1);
+        var modal = Assert.Single(fixture.Confirmations());
+        Assert.Equal(SystemDecorations.None, modal.SystemDecorations);
+        Assert.False(modal.ShowInTaskbar);
+        Assert.Equal(window.ClientSize, modal.ClientSize);
+        var frame = modal.GetVisualDescendants().OfType<Border>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "desktop-confirm-frame");
+        Assert.Equal(new Size(420, 132), frame.Bounds.Size);
+        Assert.Equal(window.ClientSize.Width / 2, frame.Bounds.Center.X, 2);
+        Assert.Equal(window.ClientSize.Height / 2, frame.Bounds.Center.Y, 2);
+        void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            modal.KeyPressQwerty(key, modifiers);
+            if (modal.IsVisible) modal.KeyReleaseQwerty(key, modifiers);
+            Dispatcher.UIThread.RunJobs();
+        }
+        modal.MouseDown(new Point(10, 20), MouseButton.Left);
+        modal.MouseUp(new Point(10, 20), MouseButton.Left);
+        Press(PhysicalKey.Escape);
+        Assert.True(modal.IsVisible);
+        window.Close();
+        Assert.True(window.IsVisible);
+        Press(PhysicalKey.Tab);
+        Assert.Same(Button(modal, "取消"), modal.FocusManager!.GetFocusedElement());
+        Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+        Assert.Same(Button(modal, "确定"), modal.FocusManager.GetFocusedElement());
+        Press(PhysicalKey.Tab);
+        Press(PhysicalKey.Enter);
+        await UntilAsync(() => !modal.IsVisible && trigger.IsFocused);
+        Assert.True(File.Exists(fixture.Config("DELETE-A")));
+        Assert.False(fixture.Toast.IsVisible);
+    }
+
     [AvaloniaFact]
     public async Task DeleteAndToastUndo_RestoreExactConfigurationAndReuseCachedPreviewOnce()
     {
