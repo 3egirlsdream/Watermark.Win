@@ -133,6 +133,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private string? lastError;
     private int refreshQueued;
     private bool initialized;
+    private bool switchingWorkspace;
     private bool closing;
     private bool closed;
 
@@ -382,9 +383,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 activeMetadata.Activate();
                 return;
             }
-            if (OwnedWindows.OfType<NativeDialogs.DesktopConfirmationWindow>().FirstOrDefault(dialog => dialog.IsVisible) is { } nativeConfirmation)
+            if (OwnedWindows.FirstOrDefault(dialog => dialog.IsVisible &&
+                dialog is NativeDialogs.DesktopConfirmationWindow or WorkspaceSessionsWindow) is { } nativeModal)
             {
-                nativeConfirmation.Activate();
+                nativeModal.Activate();
                 return;
             }
             if (accountDialog is { IsOpen: true } activeAccount)
@@ -1275,26 +1277,50 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task OpenRecentAsync()
     {
-        if (!initialized || recovering) return;
-        var sessions = await host.Sessions.ListRecentEntriesAsync(20);
-        if (recovering || closing || closed) return;
-        var selection = await new WorkspaceSessionsWindow(sessions, host.Controller.State.SessionId).ShowDialog<string?>(this);
-        if (selection is null || recovering || closing || closed) return;
-        await appliedSession.StopPendingPreviewAsync();
-        if (recovering || closing || closed) return;
-        showingExport = false; ShowLibrary(false);
-        if (!await host.OpenAsync(selection) && host.Controller.State.Recovery is null)
-            ShowToast(host.Controller.State.ErrorMessage ?? "无法打开工作台", true);
+        if (!CanSwitchWorkspace()) return;
+        switchingWorkspace = true;
+        var initial = host.Controller.State;
+        try
+        {
+            moreMenu.Close();
+            moreButton.Focus();
+            var sessions = await host.Sessions.ListRecentEntriesAsync(20);
+            if (!IsRecentContextCurrent()) return;
+            var selection = await new WorkspaceSessionsWindow(sessions, initial.SessionId).ShowInWorkbenchAsync(this);
+            if (!IsRecentContextCurrent()) return;
+            if (selection is null)
+            {
+                moreButton.Focus();
+                return;
+            }
+            await appliedSession.StopPendingPreviewAsync();
+            if (!IsRecentContextCurrent()) return;
+            showingExport = false;
+            ShowLibrary(false);
+            if (!await host.OpenAsync(selection) && !closing && !closed && host.Controller.State.Recovery is null)
+                ShowToast(host.Controller.State.ErrorMessage ?? "无法打开工作台", true);
+        }
+        finally { switchingWorkspace = false; }
+
+        bool IsRecentContextCurrent() => !recovering && !closing && !closed && !editingApplied &&
+            host.Controller.State.SessionGeneration == initial.SessionGeneration;
     }
 
     private async Task CreateWorkspaceAsync()
     {
-        if (!initialized || recovering) return;
-        await appliedSession.StopPendingPreviewAsync();
-        if (recovering || closing || closed) return;
-        await host.CreateAsync();
-        showingExport = false; ShowLibrary(false); Refresh();
+        if (!CanSwitchWorkspace()) return;
+        switchingWorkspace = true;
+        try
+        {
+            await appliedSession.StopPendingPreviewAsync();
+            if (recovering || closing || closed) return;
+            await host.CreateAsync();
+            showingExport = false; ShowLibrary(false); Refresh();
+        }
+        finally { switchingWorkspace = false; }
     }
+
+    private bool CanSwitchWorkspace() => initialized && !switchingWorkspace && !recovering && !closing && !closed;
 
     private async Task ImportAsync()
     {

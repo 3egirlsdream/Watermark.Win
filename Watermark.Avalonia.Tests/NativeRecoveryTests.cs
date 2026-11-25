@@ -4,7 +4,10 @@ using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -291,6 +294,82 @@ public sealed class NativeRecoveryTests : IDisposable
         }
         finally { window.Close(); }
     }
+
+    [AvaloniaFact]
+    public async Task RecentSessions_OpensOneDialogAndCancelsWithoutChangingTheCurrentSession()
+    {
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"));
+        window.Show();
+        var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        try
+        {
+            await WaitAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true);
+            await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red)]);
+            var previous = host.Controller.State.SessionId;
+            await host.CreateAsync();
+            var initial = host.Controller.State;
+            var more = Button(window, "更多");
+            var recent = Assert.Single(more.ContextMenu!.Items.OfType<MenuItem>(), item => item.Header as string == "最近工作台");
+            var create = Assert.Single(more.ContextMenu.Items.OfType<MenuItem>(), item => item.Header as string == "新建工作台");
+            Invoke(recent);
+            Invoke(recent);
+            Invoke(create);
+            await WaitAsync(() => window.OwnedWindows.Any());
+            var dialog = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
+            dialog.UpdateLayout();
+            Assert.Equal(window.ClientSize, dialog.ClientSize);
+            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
+            var blank = list.TranslatePoint(new Point(50, list.Bounds.Height - 10), dialog)!.Value;
+            for (var press = 0; press < 2; press++)
+            {
+                dialog.MouseDown(blank, MouseButton.Left);
+                dialog.MouseUp(blank, MouseButton.Left);
+            }
+            Assert.True(dialog.IsVisible);
+            Assert.True(Assert.IsType<ListBoxItem>(list.SelectedItem).Focus());
+            dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            await WaitAsync(() => !window.OwnedWindows.Any() && ReferenceEquals(more, window.FocusManager!.GetFocusedElement()));
+            Assert.Equal(initial.SessionId, host.Controller.State.SessionId);
+            Assert.Equal(initial.SessionGeneration, host.Controller.State.SessionGeneration);
+
+            Invoke(recent);
+            await WaitAsync(() => window.OwnedWindows.Any());
+            dialog = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
+            dialog.UpdateLayout();
+            list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
+            var item = Assert.Single(list.Items.OfType<ListBoxItem>(), item => item.Tag as string == previous);
+            list.SelectedItem = item;
+            Assert.True(item.Focus());
+            dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await WaitAsync(() => !window.OwnedWindows.Any() && host.Controller.State.Media.Count == 1);
+            Assert.Equal(previous, host.Controller.State.SessionId);
+            Assert.Null(host.Controller.State.Recovery);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            window.Close();
+            await WaitAsync(() => !window.IsVisible);
+        }
+
+        static void Invoke(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
+    [AvaloniaFact]
+    public void RecentSessions_EmptyListDisablesOpeningAndOffersCancel()
+    {
+        var window = new WorkspaceSessionsWindow(Array.Empty<WMWorkspaceRecentEntry>(), null);
+        window.Show();
+        try
+        {
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "暂无最近工作台");
+            Assert.False(Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开").IsEnabled);
+            Click(Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "取消"));
+            Assert.False(window.IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
     private async Task<WMNativeWorkspaceHost> HostAsync()
     {
         var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions")); await host.CreateAsync();

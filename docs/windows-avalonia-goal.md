@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1972 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-color-presets/final-gate/933d2ab40f3846058647fe80cf0b0749/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1974 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-recent-sessions/release-gate/557932d1089f47eb955cef3bf049d25f/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -67,6 +67,8 @@ Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪
 「查看 EXIF」的信息窗按 Windows 原版 WebView2 显示两列密集表格，宽度上限 450 DIP，高度为客户区的 90%。五组实测涵盖常规、长值、窄窗、多字段和空元数据，所测坐标最大差值约 0.011 DIP。长值可换行或横向滚动，选择复制时保留 EXIF 原始空白。Windows 200% 实窗导入合成 JPEG，核对相机型号、横纵滚动、Esc、遮罩关闭和键盘重开。全程复用同一预览地址及元数据，解码、重放和编码计数保持不变。参照坐标位于 `Watermark.Avalonia.Tests/Fixtures/DesktopPhotoExifBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-photo-exif/validation.json`。
 
 会话恢复卡片按原版位于预览区左上角，最大宽度 520 DIP，使用 24 DIP Phosphor 图标和居中的操作文字。五组 WebView2 回归覆盖宽窄布局、忙碌状态、多个问题和不支持的会话版本。旧按钮和等待中的恢复请求都核对会话，取消放弃后焦点回到原按钮。Windows 200% 缩放实窗将合成会话中的两张素材恢复为一张，并从最近工作台重开同一会话。两张原图的文件哈希保持一致，恢复及重开期间的解码、重放和编码计数保持一致。记录位于 `artifacts/test-results/windows-workspace-recovery/validation.json`。
+
+「最近工作台」沿用桌面客户区弹层、Phosphor 图标和居中的页脚按钮。旧 Windows 工作台没有对应的独立弹窗。Windows 200% 缩放实窗显示 18 个会话，长列表使用 11 DIP 滚动条。滚动后按 Esc 保持当前会话并将焦点还给「更多」。方向键和回车能打开正常会话，点击和双击分别验证了版本不兼容和素材缺失的恢复提示。浏览及打开这些样本期间，解码、重放和编码计数保持一致，源图和高版本清单的哈希保持一致。回归覆盖连续触发命令只打开一个弹层、空列表、取消及恢复。实窗记录位于 `artifacts/test-results/windows-recent-sessions/validation.json`。
 
 Windows 工作台预览区的拖入提示与实际接收共用状态检查。200% 缩放实窗用同窗口的测试拖拽源和 Windows 原生拖放验证两张照片与一个文件夹。照片按拖入顺序进入素材列表，源文件和工作台副本的哈希一致，每张照片各解码和编码一次，整批新增一条历史。裁切时拖入不改变素材和历史，相关处理计数为零。回归同时覆盖文件夹句柄释放和待打开文件流在会话替换时取消。实窗记录位于 `artifacts/test-results/windows-workbench-photo-drop/native-drop.json`。
 
