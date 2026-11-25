@@ -83,7 +83,7 @@
                 name,
                 coins,
                 description,
-                NormalizeTags(tags)));
+                NormalizeTags(tags)), CancellationToken.None, Template.Path);
             if (result.IsSuccess)
             {
                 await OnUploaded.InvokeAsync(result.Message ?? "模板已上传到市场。");

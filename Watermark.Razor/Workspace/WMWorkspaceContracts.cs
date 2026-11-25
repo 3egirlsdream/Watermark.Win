@@ -919,6 +919,10 @@ public interface IWMTemplateMarketplaceService
     Task<WMTemplateMarketplaceResult> UploadLocalAsync(
         WMTemplateUploadRequest request,
         CancellationToken cancellationToken = default);
+    Task<WMTemplateMarketplaceResult> UploadLocalAsync(
+        WMTemplateUploadRequest request,
+        CancellationToken cancellationToken,
+        string? localConfigPath) => UploadLocalAsync(request, cancellationToken);
     Task<WMTemplateUploadDefaults?> GetUploadDefaultsAsync(
         string templateId,
         CancellationToken cancellationToken = default);

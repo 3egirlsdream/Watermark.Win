@@ -296,7 +296,7 @@ public sealed class WMTemplateStore
             && (fontFamily.Contains(Path.DirectorySeparatorChar)
                 || fontFamily.Contains(Path.AltDirectorySeparatorChar)));
 
-    private static void EnsureSafeTemplateId(string id)
+    public static void EnsureSafeTemplateId(string id)
     {
         if (string.IsNullOrWhiteSpace(id) || id is "." or ".." || Path.IsPathRooted(id)
             || id.Contains('/') || id.Contains('\\') || Path.GetFileName(id) != id)

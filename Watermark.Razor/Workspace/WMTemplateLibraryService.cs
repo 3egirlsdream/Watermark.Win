@@ -80,6 +80,8 @@ public class WMTemplateLibraryService : IAsyncDisposable
     }
 
     public event Action Changed = delegate { };
+    internal string TemplatesRoot => templatesRoot;
+    internal string PreviewRoot => previewRoot;
 
     public IReadOnlyList<WMTemplateList> Templates
     {

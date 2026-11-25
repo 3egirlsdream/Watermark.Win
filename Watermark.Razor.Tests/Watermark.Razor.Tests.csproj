@@ -18,6 +18,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Watermark.Razor\Watermark.Razor.csproj" />
+    <None Include="..\Watermark.Shared\Tests\Fixtures\fonts\WatermarkTestMarks.ttf" Link="Fixtures\WatermarkTestMarks.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\Watermark.Web\Watermark.Web\Services\WMWebsiteLoginTickets.cs" Link="Web\WMWebsiteLoginTickets.cs" />
     <Compile Include="..\Watermark.Web\Watermark.Web\Services\WMWebsiteBackend.cs" Link="Web\WMWebsiteBackend.cs" />
     <Compile Include="..\Watermark.Web\Watermark.Web\Services\WMWebsiteLoginEndpoints.cs" Link="Web\WMWebsiteLoginEndpoints.cs" />

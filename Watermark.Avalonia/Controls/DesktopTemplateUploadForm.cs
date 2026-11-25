@@ -153,7 +153,7 @@ public sealed class DesktopTemplateUploadForm : Border, IDisposable
         var succeeded = false;
         try
         {
-            var result = await marketplace.UploadLocalAsync(request, lifetime.Token);
+            var result = await marketplace.UploadLocalAsync(request, lifetime.Token, template.Path);
             if (disposed) return;
             succeeded = result.IsSuccess;
             if (succeeded) Report(result.Message ?? "模板已上传到市场。", false);

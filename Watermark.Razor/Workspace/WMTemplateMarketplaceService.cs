@@ -1,6 +1,12 @@
 #nullable enable
 
+using System.Collections.Concurrent;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using Masa.Blazor;
+using SkiaSharp;
+using Watermark.Editor;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
@@ -11,12 +17,19 @@ namespace Watermark.Razor.Workspace;
 /// </summary>
 public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
 {
+    private const long PublicationPreviewCacheBudget = 32 * 1024 * 1024;
+    private static readonly ConcurrentDictionary<string, byte> ActivePublications = new(StringComparer.OrdinalIgnoreCase);
     private readonly APIHelper api;
     private readonly IWMAccountService accounts;
     private readonly Func<string, string, Task<bool>> confirm;
     private readonly Func<Task> refreshAccount;
     private readonly WMLocalTemplateService localTemplates;
     private readonly WMTemplateMarketPager marketPager;
+    private readonly WMTemplateStore templateStore;
+    private readonly WMTemplateLibraryService templateLibrary;
+    private readonly IWMMarketTemplatePublicationApi publicationApi;
+    private readonly IWMTemplateRenderer publicationRenderer;
+    private readonly WMArtifactCache publicationPreviews = new();
 
     public WMTemplateMarketplaceService(APIHelper api, IPopupService popupService, IClientInstance client,
         WMTemplateStore templateStore, WMTemplateLibraryService templateLibrary, IWMAccountService accounts)
@@ -28,9 +41,19 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
     public WMTemplateMarketplaceService(APIHelper api, WMTemplateStore templateStore,
         WMTemplateLibraryService templateLibrary, IWMAccountService accounts,
         Func<string, string, Task<bool>> confirm, Func<Task> refreshAccount)
+        : this(api, templateStore, templateLibrary, accounts, confirm, refreshAccount, api, new WMTemplateRenderer(new WatermarkHelper())) { }
+
+    public WMTemplateMarketplaceService(APIHelper api, WMTemplateStore templateStore,
+        WMTemplateLibraryService templateLibrary, IWMAccountService accounts,
+        Func<string, string, Task<bool>> confirm, Func<Task> refreshAccount,
+        IWMMarketTemplatePublicationApi publicationApi, IWMTemplateRenderer publicationRenderer)
     {
         this.api = api; this.accounts = accounts; this.confirm = confirm; this.refreshAccount = refreshAccount;
-        localTemplates = new(templateStore, templateLibrary);
+        this.templateStore = templateStore;
+        this.templateLibrary = templateLibrary;
+        this.publicationApi = publicationApi;
+        this.publicationRenderer = publicationRenderer;
+        localTemplates = new(templateStore, templateLibrary, templateLibrary.TemplatesRoot);
         marketPager = new(new WMTemplateMarketApiPageSource(api));
     }
 
@@ -242,31 +265,50 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
     public Task<WMLocalTemplateResult> CreateLocalAsync(WMNewPosterTemplateOptions options, CancellationToken cancellationToken = default)
         => localTemplates.CreateLocalAsync(options, cancellationToken);
 
+    public Task<WMTemplateMarketplaceResult> UploadLocalAsync(
+        WMTemplateUploadRequest request,
+        CancellationToken cancellationToken = default) => UploadLocalAsync(request, cancellationToken, null);
+
     public async Task<WMTemplateMarketplaceResult> UploadLocalAsync(
         WMTemplateUploadRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken,
+        string? localConfigPath)
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
-        var user = Global.CurrentUser;
-        if (user is null || string.IsNullOrWhiteSpace(user.ID))
+        var account = accounts.State;
+        var userId = account.UserId;
+        if (!account.IsAuthenticated || string.IsNullOrWhiteSpace(userId))
             return new WMTemplateMarketplaceResult(
                 WMTemplateMarketplaceStatus.LoginRequired,
                 "登录后才能上传模板到市场。");
-        if (string.IsNullOrWhiteSpace(request.TemplateId))
-            return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Failed, "模板标识无效。");
         if (string.IsNullOrWhiteSpace(request.Name))
             return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Failed, "请输入模板名称。");
 
+        string? publicationKey = null;
+        string? staging = null;
         try
         {
-            var ownership = await api.TemplateIsExsist(request.TemplateId, user.ID).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (ownership.Item1 && !ownership.Item2)
+            WMTemplateStore.EnsureSafeTemplateId(request.TemplateId);
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(templateLibrary.TemplatesRoot));
+            var source = Path.GetFullPath(string.IsNullOrWhiteSpace(localConfigPath)
+                ? Path.Combine(root, request.TemplateId, "config.json")
+                : localConfigPath);
+            var directory = Path.GetDirectoryName(source);
+            if (!string.Equals(Path.GetFileName(source), "config.json", StringComparison.OrdinalIgnoreCase)
+                || directory is null || Path.GetDirectoryName(directory) is not { } parent
+                || Path.GetRelativePath(root, parent) != ".")
+                throw new InvalidDataException("请选择模板库中的模板配置。");
+            if (!ActivePublications.TryAdd(request.TemplateId, 0))
+                return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Failed, "这个模板正在上传，请等待发布完成。");
+            publicationKey = request.TemplateId;
+
+            var ownership = await publicationApi.InspectPublicationAsync(request.TemplateId, userId, cancellationToken).ConfigureAwait(false);
+            if (ownership.Exists && !ownership.Owned)
                 return new WMTemplateMarketplaceResult(
                     WMTemplateMarketplaceStatus.Denied,
                     "该模板属于其他创作者，请另存为新模板后再上传。");
-            if (ownership.Item1)
+            if (ownership.Exists)
             {
                 var confirmed = await confirm(
                     "确认覆盖",
@@ -275,13 +317,31 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
                     return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Cancelled);
             }
 
-            var result = await api.UploadWatermark(
-                request.TemplateId,
-                request.Name.Trim(),
-                Math.Max(0, request.Coins),
-                request.Description?.Trim() ?? string.Empty,
-                request.Tags?.Trim() ?? string.Empty).ConfigureAwait(false);
+            var document = await WMTemplateDocument.LoadAsync(source, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(document.ID, request.TemplateId, StringComparison.Ordinal))
+                throw new InvalidDataException("模板配置与本地模板标识不一致。");
+            document.Name = request.Name.Trim();
+            document.Version = checked(Math.Max(document.Version, ownership.Version) + 1);
+            ResolveInstalledFonts(document);
+
+            staging = Directory.CreateTempSubdirectory("WatermarkMarketPublication-").FullName;
+            await templateStore.SaveAsync(document, staging).ConfigureAwait(false);
+            var packageDirectory = Path.Combine(staging, document.ID);
+            var previewDocument = await WMTemplateDocument.LoadAsync(
+                Path.Combine(packageDirectory, "config.json"), cancellationToken).ConfigureAwait(false);
+            previewDocument.Exif[previewDocument.ID] = ExifHelper.DefaultMeta;
+            var previewPath = Path.Combine(staging, "preview.jpg");
+            var archivePath = Path.Combine(staging, "template.zip");
+            await WritePublicationPreviewAsync(packageDirectory, previewDocument, previewPath, cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => ZipFile.CreateFromDirectory(packageDirectory, archivePath), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            if (!accounts.State.IsAuthenticated || !string.Equals(accounts.State.UserId, userId, StringComparison.Ordinal))
+                return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.LoginRequired, "登录账号已变更，请重新上传。");
+
+            var publication = new WMMarketTemplatePublication(document.ID, userId, document.Name, document.Version,
+                (int)previewDocument.CanvasType, Math.Max(0, request.Coins), request.Description?.Trim() ?? string.Empty,
+                request.Tags?.Trim() ?? string.Empty, previewPath, archivePath);
+            var result = await publicationApi.PublishMarketTemplateAsync(publication, cancellationToken).ConfigureAwait(false);
             if (result?.success == true)
             {
                 return new WMTemplateMarketplaceResult(
@@ -303,7 +363,69 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
         }
         finally
         {
-            TryDeleteFile(Path.Combine(Global.AppPath.TemplatesFolder, $"{request.TemplateId}.zip"));
+            TryDeleteDirectory(staging);
+            if (publicationKey is not null) ActivePublications.TryRemove(publicationKey, out _);
+        }
+    }
+
+    private async Task WritePublicationPreviewAsync(string packageDirectory, WMCanvas canvas, string destination, CancellationToken token)
+    {
+        using var content = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        content.AppendData("market-jpeg-1080-75-v1"u8);
+        foreach (var path in Directory.EnumerateFiles(packageDirectory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            token.ThrowIfCancellationRequested();
+            content.AppendData(Encoding.UTF8.GetBytes(Path.GetRelativePath(packageDirectory, path)));
+            await using var input = File.OpenRead(path);
+            content.AppendData(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
+        }
+        var fingerprint = Convert.ToHexString(content.GetHashAndReset());
+        var cacheRoot = Path.Combine(templateLibrary.PreviewRoot, "market-publication");
+        using var lease = publicationPreviews.AcquireLease(cacheRoot, fingerprint);
+        try
+        {
+            var cached = await publicationPreviews.TryGetAsync(cacheRoot, fingerprint, token).ConfigureAwait(false);
+            if (cached is not null)
+            {
+                File.Copy(cached.FilePath, destination);
+                return;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+
+        var preview = await publicationRenderer.RenderAsync(
+            new WMTemplateRenderRequest(canvas, Format: SKEncodedImageFormat.Jpeg, Quality: 75) { MaximumShortSide = 1080 },
+            token).ConfigureAwait(false);
+        if (preview.Length == 0) throw new InvalidDataException("模板预览结果为空。");
+        await File.WriteAllBytesAsync(destination, preview, token).ConfigureAwait(false);
+        var finalPath = Path.Combine(cacheRoot, fingerprint + ".jpg");
+        var temporary = finalPath + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            Directory.CreateDirectory(cacheRoot);
+            File.Copy(destination, temporary);
+            File.Move(temporary, finalPath, true);
+            await publicationPreviews.CommitAsync(cacheRoot, fingerprint, finalPath, PublicationPreviewCacheBudget, token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static void ResolveInstalledFonts(WMCanvas document)
+    {
+        var fontDirectory = Global.AppPath.FontFolder;
+        if (string.IsNullOrWhiteSpace(fontDirectory)) return;
+        foreach (var font in WMTemplateFontReferences.Enumerate(document))
+        {
+            var name = font.Read();
+            if (string.IsNullOrWhiteSpace(name) || name == Global.DefaultFont || Path.GetFileName(name) != name)
+                continue;
+            var installed = Path.Combine(fontDirectory, name);
+            if (File.Exists(installed)) font.Write(installed);
         }
     }
 
@@ -378,11 +500,6 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
                 Directory.Delete(path, true);
         }
         catch { }
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
     }
 
 }
