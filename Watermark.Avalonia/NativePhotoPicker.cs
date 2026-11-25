@@ -1,5 +1,6 @@
 using Avalonia.Platform.Storage;
 using Avalonia.Controls;
+using System.Runtime.ExceptionServices;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
@@ -23,7 +24,19 @@ public static class NativePhotoPicker
     {
         cancellationToken.ThrowIfCancellationRequested();
         var files=await storage.OpenFilePickerAsync(new FilePickerOpenOptions{Title=title,AllowMultiple=multiple,FileTypeFilter=[Photos]});
-        if(cancellationToken.IsCancellationRequested)ReleaseFilesAndThrow(files,new OperationCanceledException(cancellationToken));
+        if(cancellationToken.IsCancellationRequested)ReleaseItemsAndThrow(files,new OperationCanceledException(cancellationToken));
+        return FromFiles(files);
+    }
+    internal static IReadOnlyList<IWMPhotoImportSource> FromDroppedItems(IReadOnlyList<IStorageItem> items)
+    {
+        var files = items.OfType<IStorageFile>().ToArray();
+        var errors = new List<Exception>();
+        ReleaseItems(items.Where(item => item is not IStorageFile), errors);
+        if (errors.Count > 0)
+        {
+            ReleaseItems(files, errors);
+            ThrowReleaseErrors(errors);
+        }
         return FromFiles(files);
     }
     /// <summary>Transfers ownership of the selected storage objects without opening photo streams.</summary>
@@ -35,11 +48,28 @@ public static class NativePhotoPicker
             var owned=new Dictionary<IStorageFile,NativeStoragePhotoSource>(ReferenceEqualityComparer.Instance);var sources=new List<IWMPhotoImportSource>(files.Count);
             foreach(var file in files){if(!owned.TryGetValue(file,out var source))owned.Add(file,source=new(file));sources.Add(source);}return sources;
         }
-        catch(Exception error){ReleaseFilesAndThrow(files,error);throw;}
+        catch(Exception error){ReleaseItemsAndThrow(files,error);throw;}
     }
-    private static void ReleaseFilesAndThrow(IReadOnlyList<IStorageFile> files,Exception error)
+
+    private static void ReleaseItemsAndThrow(IEnumerable<IStorageItem> items, Exception error)
     {
-        var errors=new List<Exception>{error};foreach(var file in files.Distinct(ReferenceEqualityComparer.Instance).OfType<IStorageFile>())try{file.Dispose();}catch(Exception failure){errors.Add(failure);}
-        if(errors.Count>1)throw new AggregateException(errors);System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+        var errors = new List<Exception> { error };
+        ReleaseItems(items, errors);
+        ThrowReleaseErrors(errors);
+    }
+
+    private static void ReleaseItems(IEnumerable<IStorageItem> items, List<Exception> errors)
+    {
+        foreach (var item in items.Distinct<IStorageItem>(ReferenceEqualityComparer.Instance))
+        {
+            try { item.Dispose(); }
+            catch (Exception error) { errors.Add(error); }
+        }
+    }
+
+    private static void ThrowReleaseErrors(List<Exception> errors)
+    {
+        if (errors.Count > 1) throw new AggregateException(errors);
+        ExceptionDispatchInfo.Capture(errors[0]).Throw();
     }
 }

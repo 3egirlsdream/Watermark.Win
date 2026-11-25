@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1918 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-workspace-recovery/verified-gate/41a9f369cbd14b1ca9ed130984843753/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1921 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-workbench-photo-drop/gate/efbb269401f240e0a6dbc5676aecd7ed/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -63,6 +63,8 @@ Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪
 图片工作台预览工具栏在 Windows 实窗核对 274、369、370 DIP 的预览区。原图对比按钮文字分别为三行、两行和一行，键盘聚焦时完整显示黑色圆角边框。EXIF 按钮使用原版的悬停和聚焦底色，20 DIP Phosphor 图标保持居中。用合成 JPEG 验证原图对比、打开 EXIF 和 Esc 关闭后的焦点恢复。对比、缩放窗口及查看 EXIF 期间共用原有预览，解码和编码计数保持不变。记录位于 `artifacts/test-results/windows-preview-toolbar-validation.json`。
 
 会话恢复卡片按原版位于预览区左上角，最大宽度 520 DIP，使用 24 DIP Phosphor 图标和居中的操作文字。五组 WebView2 回归覆盖宽窄布局、忙碌状态、多个问题和不支持的会话版本。旧按钮和等待中的恢复请求都核对会话，取消放弃后焦点回到原按钮。Windows 200% 缩放实窗将合成会话中的两张素材恢复为一张，并从最近工作台重开同一会话。两张原图的文件哈希保持一致，恢复及重开期间的解码、重放和编码计数保持一致。记录位于 `artifacts/test-results/windows-workspace-recovery/validation.json`。
+
+Windows 工作台预览区的拖入提示与实际接收共用状态检查。200% 缩放实窗用同窗口的测试拖拽源和 Windows 原生拖放验证两张照片与一个文件夹。照片按拖入顺序进入素材列表，源文件和工作台副本的哈希一致，每张照片各解码和编码一次，整批新增一条历史。裁切时拖入不改变素材和历史，相关处理计数为零。回归同时覆盖文件夹句柄释放和待打开文件流在会话替换时取消。实窗记录位于 `artifacts/test-results/windows-workbench-photo-drop/native-drop.json`。
 
 模板市场在整窗宽度 1040 DIP 及以下使用两行工具栏，1041 DIP 起切为单行。卡片按原版网格分列，保留 4:3 缩略图和可滚动内容。搜索、清除、刷新、推荐和下载状态变化复用同一模板的卡片及已缓存缩略图。收藏入口位于分类和卡片的右键菜单，也可从主窗口的「更多 → 工作台 → 模板收藏」进入。Windows 实窗通过离线市场服务验证了搜索、清除、推荐、收藏、下载和真实本地索引更新，下载的 V2 样本可在模板设计器打开。短列表保留滚动条栏位，长列表恢复上次滚动位置，主动刷新回到顶部。记录位于 `artifacts/test-results/windows-template-market-validation.json`。
 

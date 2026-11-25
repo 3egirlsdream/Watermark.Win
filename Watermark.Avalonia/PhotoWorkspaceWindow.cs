@@ -49,6 +49,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
     private readonly Func<string,bool,IWMPhotoPicker> photoPickers;
     private bool pickingPhotoFiles;
+    private bool importingDroppedPhotos;
     private DesktopTemplateDesignerDialog? designerDialog;
     private bool openingDesigner;
     private readonly Grid workspacePage;
@@ -431,14 +432,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
             finally { closing = false; }
         };
         DragDrop.SetAllowDrop(stage, true);
-        stage.AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = !wasCropping && !host.Controller.State.MultiFrameTool.IsBusy && e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None);
-        stage.AddHandler(DragDrop.DropEvent, async (_, e) =>
-        {
-            if(closed||closing||wasCropping||host.Controller.State.MultiFrameTool.IsBusy)return;
-            var files = e.Data.GetFiles()?.OfType<IStorageFile>().ToArray();
-            if (files is not { Length: > 0 }) return;
-            await ImportFilesAsync(files);
-        });
+        stage.AddHandler(DragDrop.DragEnterEvent, UpdatePhotoDropEffect);
+        stage.AddHandler(DragDrop.DragOverEvent, UpdatePhotoDropEffect);
+        stage.AddHandler(DragDrop.DropEvent, OnPhotoDrop);
     }
 
     private WMApplyScope ApplyScope => scope.SelectedItem is Option<WMApplyScope> option ? option.Value : WMApplyScope.Selected;
@@ -1232,14 +1228,47 @@ public sealed partial class PhotoWorkspaceWindow : Window
         await host.Controller.ImportMediaAsync(selection.Sources);
     }
 
-    private async Task ImportFilesAsync(IReadOnlyList<IStorageFile> files)
+    private bool CanAcceptPhotoDrop()
     {
-        await using var selection=new WMNativePhotoSelection(NativePhotoPicker.FromFiles(files));
-        await RunAsync(async()=>
+        var state = host.Controller.State;
+        return initialized && !closed && !closing && !recovering && !editingApplied
+            && !appliedSession.IsCommitting && !pickingPhotoFiles && !importingDroppedPhotos
+            && state.SessionId is not null && state.Recovery is null && state.Activity != WMWorkspaceActivity.Loading
+            && state.TransientEditMode != WMWorkspaceMode.Crop
+            && !state.ExportTool.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
+    }
+
+    private void UpdatePhotoDropEffect(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = (e.DragEffects & DragDropEffects.Copy) != 0 && CanAcceptPhotoDrop()
+            && e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    private async void OnPhotoDrop(object? sender, DragEventArgs e)
+    {
+        UpdatePhotoDropEffect(sender, e);
+        if (e.DragEffects == DragDropEffects.None) return;
+        e.DragEffects = DragDropEffects.None;
+        await RunAsync(async () =>
         {
-            if(!initialized||recovering||host.Controller.State.Recovery is not null||wasCropping)return;
-            await host.Controller.ImportMediaAsync(selection.Sources);
+            // The native data transfer expires when this routed event returns.
+            var items = e.DataTransfer.TryGetFiles();
+            if (items is not { Length: > 0 }) return;
+            if (items.Any(item => item is IStorageFile)) e.DragEffects = DragDropEffects.Copy;
+            await ImportFilesAsync(items);
         });
+    }
+
+    private async Task ImportFilesAsync(IReadOnlyList<IStorageItem> items)
+    {
+        await using var selection = new WMNativePhotoSelection(NativePhotoPicker.FromDroppedItems(items));
+        if (selection.Sources.Count == 0 || !CanAcceptPhotoDrop()) return;
+        importingDroppedPhotos = true;
+        try
+        {
+            await host.Controller.ImportMediaAsync(selection.Sources);
+        }
+        finally { importingDroppedPhotos = false; }
     }
     private async Task<WMNativePhotoSelection?> PickWorkspacePhotosAsync(string title,bool multiple)
     {

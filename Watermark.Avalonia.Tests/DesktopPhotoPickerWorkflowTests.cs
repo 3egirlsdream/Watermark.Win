@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
@@ -43,6 +45,121 @@ public sealed partial class DesktopPreviewWorkspaceTests
     public async Task RealWorkbench_RejectedDropStillReleasesEveryTransferredStorageItem()
     {
         await using var fixture=await Fixture.Open();fixture.Window.Close();await Until(()=>!fixture.Window.IsVisible);var first=NativePhotoPickerLifetimeTests.File("first.png");var second=NativePhotoPickerLifetimeTests.File("second.png");await PhotoCommand(fixture.Window,"ImportFilesAsync",new global::Avalonia.Platform.Storage.IStorageFile[]{first.File,second.File});Assert.Equal(0,first.State.Opens+second.State.Opens);Assert.Equal(1,first.State.Disposals);Assert.Equal(1,second.State.Disposals);
+    }
+    [AvaloniaFact]
+    public async Task RealWorkbench_NativePhotoDropImportsInOrderAndIgnoresFolders()
+    {
+        await using var fixture = await Fixture.Open(emptyWorkspaceTemplate: new WMCanvas());
+        using var bitmap = Bitmap();
+        var photoPath = Path.Combine(fixture.Root, "drop.png");
+        bitmap.Save(photoPath);
+        var first = NativePhotoPickerLifetimeTests.File("first.png");
+        var second = NativePhotoPickerLifetimeTests.File("second.png");
+        first.State.Open = second.State.Open = () => Task.FromResult<Stream>(File.OpenRead(photoPath));
+        var folder = DispatchProxy.Create<IStorageFolder, NativePhotoPickerLifetimeTests.StorageFileProxy>();
+        var folderState = (NativePhotoPickerLifetimeTests.StorageFileProxy)(object)folder;
+        using var data = Transfer(first.File, folder, second.File, folder);
+        var (point, stage) = DropTarget(fixture);
+        var effect = DragDropEffects.None;
+        stage.AddHandler(DragDrop.DragEnterEvent, (_, e) => effect = e.DragEffects);
+        var before = fixture.Host.Metrics.Snapshot();
+
+        fixture.Window.DragDrop(point, RawDragEventType.DragEnter, data, DragDropEffects.Copy | DragDropEffects.Move);
+        Assert.Equal(DragDropEffects.Copy, effect);
+        Assert.Equal(0, first.State.NameReads + second.State.NameReads + folderState.Disposals);
+        fixture.Window.DragDrop(point, RawDragEventType.Drop, data, DragDropEffects.Copy | DragDropEffects.Move);
+        await Until(() => !Field<bool>(fixture.Window, "importingDroppedPhotos"));
+
+        Assert.Equal(new[] { "first.png", "second.png" }, fixture.Host.Controller.State.Media.Select(item => item.DisplayName));
+        Assert.Single(fixture.Host.Controller.State.History);
+        Assert.Null(fixture.Host.Controller.State.ErrorMessage);
+        Assert.Equal(1, first.State.Opens);
+        Assert.Equal(1, second.State.Opens);
+        Assert.Equal(1, first.State.Disposals);
+        Assert.Equal(1, second.State.Disposals);
+        Assert.Equal(1, folderState.Disposals);
+        Assert.Equal(0, folderState.NameReads + folderState.Opens);
+        var after = fixture.Host.Metrics.Snapshot();
+        Assert.Equal(2, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode) - before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
+        Assert.Equal(2, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode) - before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_PhotoDropWithdrawsCopyWhenCropStartsDuringDrag()
+    {
+        await using var fixture = await Fixture.Open();
+        var file = NativePhotoPickerLifetimeTests.File("uncropped.png");
+        using var data = Transfer(file.File);
+        var (point, stage) = DropTarget(fixture);
+        var effect = DragDropEffects.None;
+        stage.AddHandler(DragDrop.DragEnterEvent, (_, e) => effect = e.DragEffects);
+        stage.AddHandler(DragDrop.DropEvent, (_, e) => effect = e.DragEffects);
+        fixture.Window.DragDrop(point, RawDragEventType.DragEnter, data, DragDropEffects.Copy);
+        Assert.Equal(DragDropEffects.Copy, effect);
+
+        await fixture.Host.Controller.BeginCropEditAsync();
+        fixture.Window.DragDrop(point, RawDragEventType.Drop, data, DragDropEffects.Copy);
+
+        Assert.Equal(DragDropEffects.None, effect);
+        Assert.Equal(0, file.State.NameReads + file.State.Opens + file.State.Disposals);
+        Assert.Equal(WMWorkspaceMode.Crop, fixture.Host.Controller.State.TransientEditMode);
+        Assert.Equal(2, fixture.Host.Controller.State.Media.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_ReplacingSessionCancelsAPendingNativePhotoDrop()
+    {
+        await using var fixture = await Fixture.Open();
+        var file = NativePhotoPickerLifetimeTests.File("late-drop.png");
+        var response = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        file.State.Open = () => response.Task;
+        using var data = Transfer(file.File);
+        var (point, _) = DropTarget(fixture);
+        var controller = fixture.Host.Controller;
+        var generation = controller.SessionGeneration;
+        var metrics = fixture.Host.Metrics.Snapshot();
+        var late = new NativePhotoPickerLifetimeTests.CountedStream();
+
+        fixture.Window.DragDrop(point, RawDragEventType.DragEnter, data, DragDropEffects.Copy);
+        fixture.Window.DragDrop(point, RawDragEventType.Drop, data, DragDropEffects.Copy);
+        Task<string>? replacement = null;
+        try
+        {
+            await Until(() => file.State.Opens == 1);
+            replacement = fixture.Host.CreateAsync();
+            await Until(() => controller.SessionGeneration != generation);
+            Assert.False(replacement.IsCompleted);
+            Assert.Equal(0, file.State.Disposals);
+            response.SetResult(late);
+            Assert.Equal(await replacement, controller.State.SessionId);
+            await Until(() => !Field<bool>(fixture.Window, "importingDroppedPhotos"));
+            Assert.Empty(controller.State.Media);
+            Assert.Empty(controller.State.History);
+            Assert.Equal(0, late.Reads);
+            Assert.Equal(1, late.Disposals);
+            Assert.Equal(1, file.State.Disposals);
+            Assert.Equal(metrics.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode),
+                fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
+        }
+        finally
+        {
+            response.TrySetResult(late);
+            if (replacement is not null) await replacement;
+        }
+    }
+
+    private static (global::Avalonia.Point Point, Grid Stage) DropTarget(Fixture fixture)
+    {
+        var preview = Field<DesktopPreviewControls>(fixture.Window, "previewPane");
+        var stage = Assert.IsType<Grid>(preview.GetVisualParent());
+        return (Center(stage, fixture.Window), stage);
+    }
+
+    private static DataTransfer Transfer(params IStorageItem[] items)
+    {
+        var transfer = new DataTransfer();
+        foreach (var item in items) transfer.Add(DataTransferItem.CreateFile(item));
+        return transfer;
     }
     [AvaloniaFact]
     public async Task RealWorkbench_NewTemplatePickerSharesOwnershipAndCancellationDoesNotReadThePhoto()
