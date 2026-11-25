@@ -209,6 +209,44 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_MediaGripUsesTheSameDividerAndHoverAcrossPreviewModes()
+    {
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var host = fixture.Host;
+        var splitter = Field<GridSplitter>(window, "mediaSplitter");
+        var divider = Field<Border>(window, "mediaDivider");
+        var grip = Field<Border>(window, "mediaGrip");
+        var idle = Color.Parse("#5C64748B");
+        var hover = Color.Parse("#C72F81FF");
+        var before = host.Metrics.Snapshot();
+
+        AssertChrome();
+        await host.Controller.BeginCropEditAsync();
+        await Until(() => !splitter.IsEffectivelyVisible);
+        Assert.False(divider.IsEffectivelyVisible);
+        Assert.False(grip.IsEffectivelyVisible);
+        await host.Controller.DiscardTransientEditsAsync();
+        await Until(() => splitter.IsEffectivelyVisible);
+        AssertChrome();
+        Assert.Equal(before.Calls.OrderBy(pair => pair.Key), host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+
+        void AssertChrome()
+        {
+            window.UpdateLayout();
+            Assert.True(divider.IsEffectivelyVisible);
+            Assert.Equal(1, divider.Bounds.Height);
+            Assert.Equal(44, grip.Bounds.Width);
+            Assert.Equal(.5, grip.CornerRadius.TopLeft);
+            Assert.Equal(Center(splitter, window) + new Vector(0, .5), Center(grip, window));
+            window.MouseMove(Center(splitter, window) - new Vector(70, 0));
+            Assert.Equal(hover, Assert.IsAssignableFrom<ISolidColorBrush>(grip.Background).Color);
+            window.MouseMove(new Point(8, 85));
+            Assert.Equal(idle, Assert.IsAssignableFrom<ISolidColorBrush>(grip.Background).Color);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_CropInspectorKeepsActionsVisibleResetsItsPresentationAndCommitsOnce()
     {
         await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;window.Width=900;window.Height=600;window.UpdateLayout();

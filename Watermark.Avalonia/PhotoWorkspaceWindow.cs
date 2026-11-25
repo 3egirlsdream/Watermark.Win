@@ -70,7 +70,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private bool closeAfterRecovery;
     private readonly GridSplitter mediaSplitter;
     private readonly Border mediaGrip;
-    private readonly Border appliedMediaDivider;
+    private readonly Border mediaDivider;
     private readonly TextBlock modeTitle = new() { Text = "模板预设", FontWeight = (FontWeight)760, FontSize = 13,
         LineHeight = 14.296875, Height = 14.296875, Foreground = Brush("#1F2937") };
     private WMTemplateList? selectedTemplate;
@@ -272,16 +272,23 @@ public sealed partial class PhotoWorkspaceWindow : Window
         previewColumn.RowDefinitions[2].MinHeight = 96; previewColumn.RowDefinitions[2].MaxHeight = 220;
         mediaSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush("#F7F8FA"), Height = 7 };
         Grid.SetRow(mediaSplitter, 1); previewColumn.Children.Add(mediaSplitter); Grid.SetRow(mediaPane, 2); previewColumn.Children.Add(mediaPane);
-        appliedMediaDivider = new Border
+        mediaDivider = new Border
         {
             Height = 1, VerticalAlignment = VerticalAlignment.Top, Background = Brush("#141F2937"),
-            IsHitTestVisible = false, IsVisible = false
+            IsHitTestVisible = false
         };
-        Grid.SetRow(appliedMediaDivider, 1); previewColumn.Children.Add(appliedMediaDivider);
-        mediaGrip = new Border { Width = 44, Height = 1, Background = Brush("#AAB2BF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, UseLayoutRounding = false };
+        Grid.SetRow(mediaDivider, 1); previewColumn.Children.Add(mediaDivider);
+        var idleGrip = Brush("#5C64748B");
+        var hoverGrip = Brush("#C72F81FF");
+        mediaGrip = new Border
+        {
+            Width = 44, Height = 1, Margin = new Thickness(0, 1, 0, 0), CornerRadius = new CornerRadius(.5),
+            Background = idleGrip, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false, UseLayoutRounding = false
+        };
         Grid.SetRow(mediaGrip, 1); previewColumn.Children.Add(mediaGrip);
-        mediaSplitter.PointerEntered += (_, _) => { if (appliedLayoutActive) mediaGrip.Background = Brush("#C72F81FF"); };
-        mediaSplitter.PointerExited += (_, _) => { if (appliedLayoutActive) mediaGrip.Background = Brush("#5C64748B"); };
+        mediaSplitter.PointerEntered += (_, _) => mediaGrip.Background = hoverGrip;
+        mediaSplitter.PointerExited += (_, _) => mediaGrip.Background = idleGrip;
         workspacePage.Children.Add(At(previewColumn, 2));
         var work = workspaceInspector = new Grid(); workspacePage.Children.Add(At(work, 3));
         Grid.SetRow(workspacePage, 1); root.Children.Add(workspacePage);
@@ -937,7 +944,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         lastError = state.ErrorMessage;
         var cropping = state.TransientEditMode == WMWorkspaceMode.Crop;
         RefreshModeSidebar(state);
-        mediaPane.IsVisible = mediaSplitter.IsVisible = mediaGrip.IsVisible = !cropping;
+        mediaPane.IsVisible = mediaSplitter.IsVisible = mediaGrip.IsVisible = mediaDivider.IsVisible = !cropping;
         if (cropping)
         {
             if (!wasCropping) mediaStripHeight = Math.Clamp(previewColumn.RowDefinitions[2].ActualHeight, 96, 220);
@@ -1260,9 +1267,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 mediaRow.Height = new GridLength(126);
             }
             else if (state.TransientEditMode != WMWorkspaceMode.Crop) mediaRow.Height = new GridLength(mediaStripHeight);
-            mediaGrip.Margin = active ? new Thickness(0, 1, 0, 0) : default;
-            mediaGrip.Background = Brush(active ? "#5C64748B" : "#AAB2BF");
-            appliedMediaDivider.IsVisible = active;
             UpdateWorkspaceColumns(Bounds.Width);
         }
         var editor = appliedSession.Editor;
