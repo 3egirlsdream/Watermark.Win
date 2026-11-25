@@ -27,7 +27,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     private readonly Action? requestClose;
     private readonly Func<Task> pendingDisposal;
     private readonly Func<bool>? handleBack;
-    private bool outsidePressed,subscribed;
+    private bool outsidePressed,subscribed,nestedOpen;
     public Task<T?> Result=>result.Task;
     public bool IsOpen{get;private set;}=true;
     protected Border Frame => frame;
@@ -47,7 +47,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     {
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Tab || (e.KeyModifiers & ~KeyModifiers.Shift) != 0) return;
+            if (nestedOpen || e.Key != Key.Tab || (e.KeyModifiers & ~KeyModifiers.Shift) != 0) return;
             e.Handled = true;
             if (!commands[0].IsEffectivelyEnabled) return;
 
@@ -63,33 +63,47 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
             commands[next].Focus(NavigationMethod.Tab);
         }, RoutingStrategies.Tunnel);
     }
+    internal async Task<T?> ShowNestedAsync(Func<Control, DesktopModalDialog<T>> create)
+    {
+        if (!IsOpen || nestedOpen) return default;
+        await using var child = create(frame);
+        nestedOpen = true;
+        outsidePressed = false;
+        Children.Add(child);
+        try { return await child.Result; }
+        finally
+        {
+            Children.Remove(child);
+            nestedOpen = false;
+        }
+    }
     public void RequestClose()
     {
         if (!IsOpen) return;
         if (requestClose is null) Complete(default);
         else requestClose();
     }
-    private void Escape(){if(handleBack?.Invoke()!=true&&!persistent)RequestClose();}
+    private void Escape(){if(!nestedOpen&&handleBack?.Invoke()!=true&&!persistent)RequestClose();}
     private bool InFrame(object? source) => ReferenceEquals(source, frame)
         || source is Visual visual && visual.GetVisualAncestors().Contains(frame)
         || source is ILogical logical && logical.GetLogicalAncestors().Contains(frame);
     private void OnPointerPressed(object? sender,PointerPressedEventArgs e)
     {
-        if(!IsOpen)return;outsidePressed=!InFrame(e.Source)&&!frame.Bounds.Contains(e.GetPosition(this))&&e.GetCurrentPoint(this).Properties.IsLeftButtonPressed;if(outsidePressed)e.Handled=true;
+        if(!IsOpen||nestedOpen)return;outsidePressed=!InFrame(e.Source)&&!frame.Bounds.Contains(e.GetPosition(this))&&e.GetCurrentPoint(this).Properties.IsLeftButtonPressed;if(outsidePressed)e.Handled=true;
     }
     private void OnPointerReleased(object? sender,PointerReleasedEventArgs e)
     {
         var dismiss=outsidePressed&&!frame.Bounds.Contains(e.GetPosition(this))&&e.InitialPressMouseButton==MouseButton.Left;outsidePressed=false;
-        if(IsOpen&&dismiss){e.Handled=true;if(!persistent)RequestClose();}
+        if(IsOpen&&!nestedOpen&&dismiss){e.Handled=true;if(!persistent)RequestClose();}
     }
     private void OwnerGotFocus(object? sender,GotFocusEventArgs e)
     {
-        if(!IsOpen||InFrame(e.Source))return;Dispatcher.UIThread.Post(FocusFrame,DispatcherPriority.Input);
+        if(!IsOpen||nestedOpen||InFrame(e.Source))return;Dispatcher.UIThread.Post(FocusFrame,DispatcherPriority.Input);
     }
-    private void FocusFrame(){if(IsOpen&&this.GetVisualRoot()is not null&&!InFrame(owner.FocusManager?.GetFocusedElement())){if(!fullscreen||frame.Child is not Control content||!content.Focus())frame.Focus();}}
+    private void FocusFrame(){if(IsOpen&&!nestedOpen&&this.GetVisualRoot()is not null&&!InFrame(owner.FocusManager?.GetFocusedElement())){if(!fullscreen||frame.Child is not Control content||!content.Focus())frame.Focus();}}
     private void OwnerClosed(object? sender,EventArgs e)=>Complete(default);
-    private void OwnerKeyDown(object? sender,KeyEventArgs e){if(!IsOpen||InFrame(e.Source))return;e.Handled=true;if(e.Key==Key.Escape)Escape();else FocusFrame();}
-    private void OwnerTextInput(object? sender,TextInputEventArgs e){if(IsOpen&&!InFrame(e.Source))e.Handled=true;}
+    private void OwnerKeyDown(object? sender,KeyEventArgs e){if(!IsOpen||nestedOpen||InFrame(e.Source))return;e.Handled=true;if(e.Key==Key.Escape)Escape();else FocusFrame();}
+    private void OwnerTextInput(object? sender,TextInputEventArgs e){if(IsOpen&&!nestedOpen&&!InFrame(e.Source))e.Handled=true;}
     protected void Complete(T? value)
     {
         if(!IsOpen)return;IsOpen=false;outsidePressed=false;IsVisible=false;disposeForm();Unsubscribe();backgroundContent.IsHitTestVisible=previousHitTest;KeyboardNavigation.SetTabNavigation(backgroundContent,previousTabNavigation);

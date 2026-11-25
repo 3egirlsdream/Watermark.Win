@@ -104,7 +104,7 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="Button.workspace-toolbar-button">
+    <Style Selector="Button.workspace-toolbar-button, Button.desktop-confirm-action">
       <Setter Property="Theme" Value="{StaticResource WorkspaceToolbarButtonTheme}" />
     </Style>
     <Style Selector="Button.workspace-toolbar-plain /template/ ContentPresenter#PART_ContentPresenter">

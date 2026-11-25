@@ -51,7 +51,7 @@ public sealed partial class TemplateMarketControls
             var pictureContent = new Grid { Children = { picture, placeholder, recommendedBadge, downloadedBadge, recommend, download } };
             preview = Tagged(new Border { Child = pictureContent, Background = Brush("#EEF1F5"), ClipToBounds = true, CornerRadius = new CornerRadius(9) }, "market-preview");
             recommend.HorizontalAlignment = HorizontalAlignment.Left;
-            download.Click += async (_, _) => await owner.DownloadAsync(this.item);
+            download.Click += async (_, _) => await owner.DownloadAsync(this.item, download);
             recommend.Click += async (_, _) => await owner.RecommendAsync(this.item);
             download.PropertyChanged += RepaintBackdrop;
             recommend.PropertyChanged += RepaintBackdrop;

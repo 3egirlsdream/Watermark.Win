@@ -135,21 +135,35 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
 
     private void Report(WMTemplateMarketplaceStatus status, string message)
     { if (disposed) return; Notice?.Invoke(message, status != WMTemplateMarketplaceStatus.Succeeded); if (status == WMTemplateMarketplaceStatus.LoginRequired) LoginRequested?.Invoke(); }
-    private async Task DownloadAsync(WMZipedTemplate item)
+    private async Task DownloadAsync(WMZipedTemplate item, Button origin)
     {
         if (downloading is not null || disposed) return;
         using var operation = Operation.Begin(this);
+        var previousFeed = active;
+        var restoreFocus = origin.IsFocused;
+        var cancelled = false;
         downloading = item.WatermarkId; Refresh();
         try
         {
             var result = await market.DownloadAsync(item, lifetime.Token);
-            if (disposed || result.Status == WMTemplateMarketplaceStatus.Cancelled) return;
+            cancelled = result.Status == WMTemplateMarketplaceStatus.Cancelled;
+            if (disposed || cancelled) return;
             Report(result.Status, result.Message ?? (result.IsSuccess ? "模板已下载到我的模板。" : "模板下载失败。"));
             if (result.IsSuccess) { feeds.MarkDownloaded(item.WatermarkId); if (Downloaded is not null) await Downloaded(); }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception ex) { if (!disposed) Notice?.Invoke(ex.Message, true); }
-        finally { downloading = null; if (!disposed) Refresh(); }
+        finally
+        {
+            downloading = null;
+            if (!disposed)
+            {
+                Refresh();
+                if (cancelled && restoreFocus && ReferenceEquals(active, previousFeed)
+                    && origin.IsEffectivelyVisible && origin.IsEffectivelyEnabled)
+                    origin.Focus();
+            }
+        }
     }
     private async Task FavoriteAsync(WMZipedTemplate item)
     {

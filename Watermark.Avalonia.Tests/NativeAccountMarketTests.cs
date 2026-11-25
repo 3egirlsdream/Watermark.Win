@@ -1,9 +1,11 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
@@ -272,9 +274,11 @@ public sealed partial class NativeAccountMarketTests
         {
             await view.ActivateAsync(WMTemplateMarketCategory.Recommended, "");
             var download = Assert.Single(DownloadButtons(view));
+            Assert.True(download.Focus(NavigationMethod.Tab));
             Click(view, "下载模板 ONE");
             Assert.Empty(notices);
             Assert.True(download.IsEnabled);
+            Assert.True(download.IsFocused);
 
             answer = WMTemplateMarketplaceStatus.Succeeded;
             Click(view, "下载模板 ONE");
@@ -289,6 +293,81 @@ public sealed partial class NativeAccountMarketTests
             Assert.Equal(3, service.DownloadCalls);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Workbench_MarketUploadConfirmationStaysAboveUploadAndCancelReturnsToSubmit()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-market-confirm", Guid.NewGuid().ToString("N"));
+        var service = new Market();
+        var accounts = new Accounts { State = new(true, "creator", "创作者", null, null, false, 1, null) };
+        var window = new PhotoWorkspaceWindow(workingRoot: root, accounts: accounts, marketplace: service);
+        var confirm = typeof(PhotoWorkspaceWindow).GetMethod("ConfirmOnUiAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var openUpload = typeof(PhotoWorkspaceWindow).GetMethod("UploadTemplateAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var accepted = 0;
+        service.Upload = async () =>
+        {
+            if (!await (Task<bool>)confirm.Invoke(window, ["确认覆盖", "该模板已上传，是否用当前本地版本覆盖市场版本？"])!)
+                return new(WMTemplateMarketplaceStatus.Cancelled);
+            accepted++;
+            return new(WMTemplateMarketplaceStatus.Succeeded);
+        };
+        window.Show();
+        try
+        {
+            var template = new WMTemplateList { ID = "PUBLISHED", Canvas = new WMCanvas { Name = "已发布模板" } };
+            var uploadTask = (Task)openUpload.Invoke(window, [template])!;
+            Pump();
+            var parent = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateUploadDialog>());
+            var submit = FindButton(parent, "上传到市场");
+            Assert.Single(parent.GetVisualDescendants().OfType<CheckBox>()).IsChecked = true;
+            await WaitAsync(() => submit.IsEnabled);
+            Assert.True(submit.Focus(NavigationMethod.Tab));
+            Click(parent, "上传到市场");
+            Pump();
+            var child = Assert.IsAssignableFrom<DesktopModalDialog<bool>>(Find("overlay"));
+            Assert.Contains(child, parent.GetVisualDescendants());
+            Assert.Empty(window.OwnedWindows);
+            Assert.False(submit.IsEffectivelyEnabled);
+            Assert.Same(Find("frame"), window.FocusManager!.GetFocusedElement());
+            window.Close();
+            Assert.True(window.IsVisible);
+            Press(PhysicalKey.Escape);
+            Assert.True(child.IsOpen);
+            Press(PhysicalKey.Tab);
+            Assert.Same(Find("cancel"), window.FocusManager.GetFocusedElement());
+            Press(PhysicalKey.Enter);
+            await WaitAsync(() => !child.IsOpen && submit.IsEnabled && submit.IsFocused);
+            Assert.True(parent.IsOpen);
+            Assert.Equal(0, accepted);
+
+            Click(parent, "上传到市场");
+            Pump();
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.Same(Find("accept"), window.FocusManager.GetFocusedElement());
+            Press(PhysicalKey.Enter);
+            await uploadTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, accepted);
+            Assert.Equal(2, service.UploadCalls);
+        }
+        finally
+        {
+            foreach (var dialog in window.GetVisualDescendants().OfType<DesktopModalDialog<bool>>().Reverse().ToArray())
+                dialog.RequestClose();
+            window.Close();
+            await WaitAsync(() => !window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+
+        Control Find(string id) => window.GetVisualDescendants().OfType<Control>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "desktop-confirm-" + id);
+        void Pump() { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
+        void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+            Pump();
+        }
     }
 
     [AvaloniaFact]

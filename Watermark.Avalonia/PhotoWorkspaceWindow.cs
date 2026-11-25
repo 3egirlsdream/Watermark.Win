@@ -42,6 +42,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private DesktopAccountDialog? accountDialog;
     private DesktopMembershipDialog? membershipDialog;
     private DesktopTemplateUploadDialog? templateUploadDialog;
+    private DesktopConfirmDialog? confirmationDialog;
     private bool marketInitialized;
     private readonly DesktopModeSidebar modeSidebar = new();
     private readonly DesktopFeatureRail featureRail = new();
@@ -176,9 +177,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
         adminPage.Notice += ShowToast; adminPage.ReturnRequested += () => { ShowLibrary(false); return Task.CompletedTask; };
         adminMenu = MoreCommand("运营看板", "squares-four", ShowAdminAsync);
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions);
-        preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmOnUiAsync);
+        preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmWarningOnUiAsync);
         preferencesPage.Notice += ShowToast; preferencesPage.OpenAccount += OpenAccountAsync; preferencesPage.OpenMembership += OpenMembershipAsync; preferencesPage.OpenResources += ShowResourcesAsync;
-        resourcesPage = new ResourceLibraryControls(application.Resources, ConfirmOnUiAsync);
+        resourcesPage = new ResourceLibraryControls(application.Resources, ConfirmWarningOnUiAsync);
         resourcesPage.Notice += ShowToast; resourcesPage.AssetsChanged += async () => { await templateLibrary.Library.ForceReloadAsync(); RefreshLibrary(); };
         this.marketplace = marketplace ?? new WMTemplateMarketplaceService(new APIHelper(), templateLibrary.Store, templateLibrary.Library,
             this.accounts, ConfirmOnUiAsync, () => this.accounts.RefreshAsync());
@@ -375,6 +376,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (closed) return;
             e.Cancel = true;
             if (closing || editingApplied || recovering) return;
+            if (confirmationDialog is { IsOpen: true }) return;
             if (accountDialog is { IsOpen: true } activeAccount)
             {
                 activeAccount.KeepFocus();
@@ -614,7 +616,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         historyMenu.Close();
         accountButton.Close();
         previewPane.EndComparison();
-        var form = new DesktopAccountForm(accounts, (title, text) => NativeDialogs.ConfirmAsync(this, title, text), application.External.OpenUrlAsync, mode);
+        var form = new DesktopAccountForm(accounts, ConfirmWarningOnUiAsync, application.External.OpenUrlAsync, mode);
         var dialog = new DesktopAccountDialog(this, applicationContent, form);
         accountDialog = dialog;
         form.Notice += ShowToast;
@@ -667,10 +669,14 @@ public sealed partial class PhotoWorkspaceWindow : Window
             templateUploadDialog = null;
         }
     }
-    private async Task<bool> ConfirmOnUiAsync(string title, string text)
+    private Task<bool> ConfirmOnUiAsync(string title, string text) => DispatchConfirmationAsync(title, text, title == "删除模板");
+
+    private Task<bool> ConfirmWarningOnUiAsync(string title, string text) => DispatchConfirmationAsync(title, text, warning: true);
+
+    private async Task<bool> DispatchConfirmationAsync(string title, string text, bool warning)
     {
-        if (Dispatcher.UIThread.CheckAccess()) return await ConfirmAsync(title, text);
-        return await Dispatcher.UIThread.InvokeAsync(() => ConfirmAsync(title, text));
+        if (Dispatcher.UIThread.CheckAccess()) return await PresentConfirmationAsync(title, text, warning);
+        return await Dispatcher.UIThread.InvokeAsync(() => PresentConfirmationAsync(title, text, warning));
     }
 
     private void ToggleExport()
@@ -842,6 +848,24 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private Task<bool> ConfirmAsync(string title, string text) => NativeDialogs.ConfirmAsync(
         OwnedWindows.LastOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) ?? this, title, text);
+
+    private async Task<bool> PresentConfirmationAsync(string title, string text, bool warning)
+    {
+        if (closing || closed || confirmationDialog is not null) return false;
+        DesktopConfirmDialog Create(Control background) =>
+            confirmationDialog = new DesktopConfirmDialog(this, background, title, text, warning);
+        DesktopModalDialog<bool>? parent = templateUploadDialog is { IsOpen: true } upload ? upload
+            : accountDialog is { IsOpen: true } account ? account : null;
+        try
+        {
+            if (parent is not null) return await parent.ShowNestedAsync(Create);
+            await using var dialog = Create(applicationContent);
+            overlayRoot.Children.Add(dialog);
+            try { return await dialog.Result; }
+            finally { overlayRoot.Children.Remove(dialog); }
+        }
+        finally { confirmationDialog = null; }
+    }
 
     private void RefreshModeSidebar(WMWorkspaceState state)
     {
@@ -1136,7 +1160,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsCommitting
             || designerDialog is { IsOpen: true } || newTemplateDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
             || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
-            || commonImageDialog is { IsOpen: true }) return;
+            || confirmationDialog is { IsOpen: true } || commonImageDialog is { IsOpen: true }) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && e.Key is Key.Z or Key.Y)
         { e.Handled = true; await RunAsync(() => MoveHistoryAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift))); }

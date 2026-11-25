@@ -147,21 +147,25 @@ public sealed class DesktopTemplateUploadForm : Border, IDisposable
     private async Task UploadAsync()
     {
         if (disposed || !upload.IsEnabled || busy) return;
+        var restoreFocus = upload.IsFocused;
         busy = true;
         var request = new WMTemplateUploadRequest(template.ID, name.Text ?? "", (int)(coins.Value ?? 0), description.Text, NormalizeTags(tags.Text));
         Refresh();
         var succeeded = false;
+        var cancelled = false;
         try
         {
             var result = await marketplace.UploadLocalAsync(request, lifetime.Token, template.Path);
             if (disposed) return;
             succeeded = result.IsSuccess;
+            cancelled = result.Status == WMTemplateMarketplaceStatus.Cancelled;
             if (succeeded) Report(result.Message ?? "模板已上传到市场。", false);
-            else if (result.Status != WMTemplateMarketplaceStatus.Cancelled) Report(result.Message ?? "模板上传失败，请稍后重试。", true);
+            else if (!cancelled) Report(result.Message ?? "模板上传失败，请稍后重试。", true);
         }
         catch (OperationCanceledException) when (disposed) { }
         catch (Exception ex) { Report(ex.Message, true); }
         finally { busy = false; EndOperation(); }
+        if (cancelled && restoreFocus && !disposed && upload.IsEffectivelyEnabled) upload.Focus();
         if (succeeded && !disposed) Finished?.Invoke(true);
     }
 
