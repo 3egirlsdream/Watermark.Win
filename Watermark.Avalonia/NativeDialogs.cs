@@ -7,8 +7,11 @@ namespace Watermark.Avalonia;
 
 internal static class NativeDialogs
 {
+    internal static readonly BoxShadows DesktopDialogShadow = BoxShadows.Parse(
+        "0 11 15 -7 #33000000, 0 24 38 3 #24000000, 0 9 46 8 #1F000000");
+
     public static Task<bool> ConfirmAsync(Window owner, string title, string text, bool warning = false) =>
-        new DesktopConfirmationWindow(owner, title, text, warning).ShowConfirmationAsync();
+        new DesktopConfirmationWindow(title, text, warning).ShowConfirmationAsync(owner);
 
     public static Task OpenUrlAsync(string url)
     {
@@ -18,69 +21,73 @@ internal static class NativeDialogs
         return Task.CompletedTask;
     }
 
-    /// <summary>Projects the shared confirmation over its owner's client area for commands using a native modal window.</summary>
+    internal static void ConfigureClientOverlay(Window dialog)
+    {
+        dialog.SystemDecorations = SystemDecorations.None;
+        dialog.ShowInTaskbar = false;
+        dialog.CanResize = false;
+        dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+        dialog.TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
+        dialog.Background = Brushes.Transparent;
+        dialog.UseLayoutRounding = false;
+    }
+
+    /// <summary>Present an owned Windows modal over exactly the owner's client area, even if it moves or changes DPI.</summary>
+    internal static async Task<T?> ShowOverClientAsync<T>(Window owner, Window dialog, DesktopModalDialog<T> overlay)
+    {
+        SyncClientArea();
+        owner.PositionChanged += OnOwnerMoved;
+        owner.SizeChanged += OnOwnerResized;
+        owner.ScalingChanged += OnScalingChanged;
+        owner.Activated += OnOwnerActivated;
+        dialog.ScalingChanged += OnScalingChanged;
+        try
+        {
+            var closed = dialog.ShowDialog<T?>(owner);
+            dialog.UpdateLayout();
+            if (await Task.WhenAny(closed, overlay.Result) == overlay.Result && dialog.IsVisible)
+                dialog.Close(await overlay.Result);
+            return await closed;
+        }
+        finally
+        {
+            owner.PositionChanged -= OnOwnerMoved;
+            owner.SizeChanged -= OnOwnerResized;
+            owner.ScalingChanged -= OnScalingChanged;
+            owner.Activated -= OnOwnerActivated;
+            dialog.ScalingChanged -= OnScalingChanged;
+            await overlay.DisposeAsync();
+        }
+
+        void OnOwnerMoved(object? sender, PixelPointEventArgs args) => SyncClientArea();
+        void OnOwnerResized(object? sender, SizeChangedEventArgs args) => SyncClientArea();
+        void OnScalingChanged(object? sender, EventArgs args) => SyncClientArea();
+        void OnOwnerActivated(object? sender, EventArgs args)
+        {
+            if (dialog.IsVisible) dialog.Activate();
+        }
+
+        void SyncClientArea()
+        {
+            dialog.Position = owner.PointToScreen(default);
+            dialog.Width = owner.ClientSize.Width;
+            dialog.Height = owner.ClientSize.Height;
+        }
+    }
+
     internal sealed class DesktopConfirmationWindow : Window
     {
-        private readonly Window owner;
         private readonly DesktopConfirmDialog confirmation;
 
-        public DesktopConfirmationWindow(Window owner, string title, string text, bool warning)
+        public DesktopConfirmationWindow(string title, string text, bool warning)
         {
-            this.owner = owner;
             Title = title;
-            SystemDecorations = SystemDecorations.None;
-            ShowInTaskbar = false;
-            CanResize = false;
-            WindowStartupLocation = WindowStartupLocation.Manual;
-            TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
-            Background = Brushes.Transparent;
-            UseLayoutRounding = false;
-
+            ConfigureClientOverlay(this);
             var backdrop = new Grid();
             confirmation = new DesktopConfirmDialog(this, backdrop, title, text, warning);
             Content = new Grid { Children = { backdrop, confirmation } };
         }
 
-        public async Task<bool> ShowConfirmationAsync()
-        {
-            SyncClientArea();
-            owner.PositionChanged += OnOwnerMoved;
-            owner.SizeChanged += OnOwnerResized;
-            owner.ScalingChanged += OnScalingChanged;
-            owner.Activated += OnOwnerActivated;
-            ScalingChanged += OnScalingChanged;
-            try
-            {
-                var closed = ShowDialog<bool>(owner);
-                UpdateLayout();
-                if (await Task.WhenAny(closed, confirmation.Result) == confirmation.Result && IsVisible)
-                    Close(await confirmation.Result);
-                return await closed;
-            }
-            finally
-            {
-                owner.PositionChanged -= OnOwnerMoved;
-                owner.SizeChanged -= OnOwnerResized;
-                owner.ScalingChanged -= OnScalingChanged;
-                owner.Activated -= OnOwnerActivated;
-                ScalingChanged -= OnScalingChanged;
-                await confirmation.DisposeAsync();
-            }
-        }
-
-        private void OnOwnerMoved(object? sender, PixelPointEventArgs args) => SyncClientArea();
-        private void OnOwnerResized(object? sender, SizeChangedEventArgs args) => SyncClientArea();
-        private void OnScalingChanged(object? sender, EventArgs args) => SyncClientArea();
-        private void OnOwnerActivated(object? sender, EventArgs args)
-        {
-            if (IsVisible) Activate();
-        }
-
-        private void SyncClientArea()
-        {
-            Position = owner.PointToScreen(default);
-            Width = owner.ClientSize.Width;
-            Height = owner.ClientSize.Height;
-        }
+        public Task<bool> ShowConfirmationAsync(Window owner) => ShowOverClientAsync(owner, this, confirmation);
     }
 }

@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
@@ -24,12 +26,20 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task ShowPhotoMetadataAsync()
     {
+        if (closed || closing) return;
         if (metadataWindow is { IsVisible: true } existing) { existing.Activate(); return; }
         if (host.Controller.State.CurrentMedia is not { } media) return;
+        var origin = FocusManager?.GetFocusedElement() as Control;
         previewPane.EndComparison();
-        var dialog = new PhotoMetadataWindow(media) { Width = Math.Min(640, Math.Max(360, ClientSize.Width - 80)), Height = Math.Min(580, Math.Max(260, ClientSize.Height - 80)) };
+        var dialog = new PhotoMetadataWindow(media);
         metadataWindow = dialog;
-        try { await dialog.ShowDialog(this); }
-        finally { if (ReferenceEquals(metadataWindow, dialog)) metadataWindow = null; }
+        try { await dialog.ShowInWorkbenchAsync(this); }
+        finally
+        {
+            if (ReferenceEquals(metadataWindow, dialog)) metadataWindow = null;
+            if (!closed && !closing && origin is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true }
+                && origin.GetVisualRoot() == this)
+                origin.Focus();
+        }
     }
 }

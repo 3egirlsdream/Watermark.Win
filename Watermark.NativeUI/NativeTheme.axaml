@@ -83,6 +83,7 @@
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/AdminDashboard.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopTemplateUpload.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopWebViewScroll.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopPhotoExif.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopLayerTree.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopPosterAssetEditor.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSwitch.axaml" />

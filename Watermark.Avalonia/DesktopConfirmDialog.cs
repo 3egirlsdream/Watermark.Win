@@ -14,7 +14,6 @@ internal sealed class DesktopConfirmDialog : DesktopModalDialog<bool>
 {
     private static readonly FontFamily Typeface = new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
     private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#DE000000"));
-    private static readonly BoxShadows DialogShadow = BoxShadows.Parse("0 11 15 -7 #33000000, 0 24 38 3 #24000000, 0 9 46 8 #1F000000");
     private static readonly BoxShadows ButtonShadow = BoxShadows.Parse("0 3 1 -2 #33000000, 0 2 2 0 #24000000, 0 1 5 0 #1F000000");
 
     public DesktopConfirmDialog(Window owner, Control background, string title, string message, bool warning)
@@ -27,7 +26,7 @@ internal sealed class DesktopConfirmDialog : DesktopModalDialog<bool>
     {
         Frame.Background = Brushes.White;
         Frame.CornerRadius = new CornerRadius(4);
-        Frame.BoxShadow = DialogShadow;
+        Frame.BoxShadow = NativeDialogs.DesktopDialogShadow;
         form.Cancel.Click += (_, _) => Complete(false);
         form.Confirm.Click += (_, _) => Complete(true);
         CycleButtonFocus([form.Cancel, form.Confirm]);

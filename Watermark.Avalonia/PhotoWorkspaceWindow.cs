@@ -377,6 +377,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
             e.Cancel = true;
             if (closing || editingApplied || recovering) return;
             if (confirmationDialog is { IsOpen: true }) return;
+            if (metadataWindow is { IsVisible: true } activeMetadata)
+            {
+                activeMetadata.Activate();
+                return;
+            }
             if (OwnedWindows.OfType<NativeDialogs.DesktopConfirmationWindow>().FirstOrDefault(dialog => dialog.IsVisible) is { } nativeConfirmation)
             {
                 nativeConfirmation.Activate();
