@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using Watermark.Avalonia.Controls;
 
@@ -23,11 +21,6 @@ internal sealed class DesktopDesignerExitDialog : DesktopModalDialog<bool>
         Frame.CornerRadius = new CornerRadius(8);
         Frame.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 18, Blur = 48, Color = Color.Parse("#3D18202C") });
         form.Completed += Complete;
-        AddHandler(KeyDownEvent, (_, e) =>
-        {
-            if (e.Key != Key.Tab || (e.KeyModifiers & ~KeyModifiers.Shift) != 0) return;
-            form.MoveFocus(e.KeyModifiers.HasFlag(KeyModifiers.Shift));
-            e.Handled = true;
-        }, RoutingStrategies.Tunnel);
+        CycleButtonFocus(form.Commands);
     }
 }

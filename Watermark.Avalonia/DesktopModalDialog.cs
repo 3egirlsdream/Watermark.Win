@@ -31,6 +31,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     public Task<T?> Result=>result.Task;
     public bool IsOpen{get;private set;}=true;
     protected Border Frame => frame;
+    protected virtual double HorizontalViewportInset => 24;
     protected virtual Size? FrameSizeForViewport(Size viewport) => null;
     protected DesktopModalDialog(Window owner,Control backgroundContent,Control content,double width,string prefix,string name,bool persistent,Action disposeForm,Func<Task> pendingDisposal,Action? requestClose=null,Func<bool>? handleBack=null,bool fullscreen=false)
     {
@@ -41,6 +42,26 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         AutomationProperties.SetAutomationId(this,prefix+"-overlay");AutomationProperties.SetAutomationId(frame,prefix+"-frame");AutomationProperties.SetName(frame,name);
         AddHandler(PointerPressedEvent,OnPointerPressed,RoutingStrategies.Tunnel);AddHandler(PointerReleasedEvent,OnPointerReleased,RoutingStrategies.Tunnel);
         KeyDown+=(_,e)=>{if(e.Key==Key.Escape&&!e.Handled){Escape();e.Handled=true;}};
+    }
+    protected void CycleButtonFocus(IReadOnlyList<Button> commands)
+    {
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Tab || (e.KeyModifiers & ~KeyModifiers.Shift) != 0) return;
+            e.Handled = true;
+            if (!commands[0].IsEffectivelyEnabled) return;
+
+            var reverse = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            var focused = reverse ? 0 : -1;
+            for (var index = 0; index < commands.Count; index++)
+            {
+                if (!commands[index].IsFocused) continue;
+                focused = index;
+                break;
+            }
+            var next = (focused + (reverse ? -1 : 1) + commands.Count) % commands.Count;
+            commands[next].Focus(NavigationMethod.Tab);
+        }, RoutingStrategies.Tunnel);
     }
     public void RequestClose()
     {
@@ -89,7 +110,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         if(frame is null)return;
         if(FrameSizeForViewport(Bounds.Size) is { } size){frame.Width=Math.Max(0,size.Width);frame.Height=frame.MaxHeight=Math.Max(0,size.Height);}
         else if(fullscreen){frame.Width=Math.Max(0,Bounds.Width);frame.Height=frame.MaxHeight=Math.Max(0,Bounds.Height);}
-        else{frame.Width=Math.Min(width,Math.Max(0,Bounds.Width-48));frame.MaxHeight=Math.Max(0,Bounds.Height*.9);}
+        else{frame.Width=Math.Min(width,Math.Max(0,Bounds.Width-2*HorizontalViewportInset));frame.MaxHeight=Math.Max(0,Bounds.Height*.9);}
     }
     private void Unsubscribe(){if(!subscribed)return;owner.RemoveHandler(GotFocusEvent,OwnerGotFocus);owner.RemoveHandler(KeyDownEvent,OwnerKeyDown);owner.RemoveHandler(TextInputEvent,OwnerTextInput);owner.Closed-=OwnerClosed;subscribed=false;}
     public async ValueTask DisposeAsync(){Complete(default);await pendingDisposal();}

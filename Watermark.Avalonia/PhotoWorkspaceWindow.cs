@@ -1054,14 +1054,25 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if (!CanEditApplied) return;
         var origin = appliedSession.Editor!;
+        var focus = FocusManager?.GetFocusedElement() as Control;
         editingApplied = true; Refresh();
         try
         {
             await TemplateLayerCommands.DeleteAsync(origin, id,
-                (name, count) => ConfirmAsync("删除图层", $"删除“{name}”及其 {count} 个子图层？删除后仍可通过撤销恢复。"),
+                (name, count) => DesktopLayerDeleteDialog.ConfirmAsync(this, overlayRoot, applicationContent, name, count, fromInspector: true),
                 () => !closed && !closing && !appliedSession.IsCommitting && ReferenceEquals(appliedSession.Editor, origin));
         }
-        finally { editingApplied = false; if (!closed) Refresh(); }
+        finally
+        {
+            editingApplied = false;
+            if (!closed)
+            {
+                Refresh();
+                if (ReferenceEquals(appliedSession.Editor, origin) && origin.SelectedControlId == id
+                    && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focus.GetVisualRoot() is not null)
+                    focus.Focus();
+            }
+        }
     }
 
     private async Task EditAppliedTextAsync(string id)

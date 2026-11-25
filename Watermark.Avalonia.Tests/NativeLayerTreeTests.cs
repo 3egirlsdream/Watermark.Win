@@ -453,7 +453,7 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
-    public async Task InspectorCommands_UseTheSameConfirmationAndDuplicationAsTheLayerTree()
+    public async Task InspectorCommands_ShareLayerDeletionStateAndDuplication()
     {
         var document = Document(); document.Children[0].Name = null!;
         var window = new MainWindow(document); window.Show();
@@ -463,17 +463,18 @@ public sealed class NativeLayerTreeTests
             editor.Select("ROOT");
             var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
             await Until(() => inspector.GetVisualDescendants().OfType<TextBox>().Any(input => input.Text == "容器"));
-            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            tree.ConfirmDeleteAsync = (_, count) => { Assert.Equal(3, count); return pending.Task; };
             Click(Assert.Single(inspector.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "删除"));
+            window.UpdateLayout();
+            var form = Assert.Single(window.GetVisualDescendants().OfType<DesktopLayerDeleteForm>());
+            Assert.Contains(form.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("3 个子图层") == true);
             Assert.True(tree.IsBusy); Assert.False(await window.RequestCloseAsync());
-            Assert.NotNull(WMControlTree.Find(editor.Draft, "ROOT")); pending.SetResult(false);
+            Assert.NotNull(WMControlTree.Find(editor.Draft, "ROOT")); Click(form.Commands[0]);
             await Until(() => !tree.IsBusy);
             Click(Assert.Single(inspector.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "复制"));
             var copy = Assert.IsType<WMContainer>(editor.Draft.Children[1]);
             Assert.Equal(copy.ID, editor.SelectedControlId); Assert.Equal("未命名容器 副本", copy.Name);
         }
-        finally { await Close(window); }
+        finally { await window.Designer.DisposeAsync(); }
     }
 
     [AvaloniaFact]

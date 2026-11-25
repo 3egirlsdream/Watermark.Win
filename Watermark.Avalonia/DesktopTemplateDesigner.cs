@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
 using Watermark.Razor.Workspace;
@@ -33,6 +34,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private bool saving;
     private TaskCompletionSource? saveCompletion;
     private bool editingContent;
+    private Control? layerDeleteFocus;
     private bool pickingResource;
     private bool disposing;
     private readonly IWMResourceLibraryService resourceLibrary;
@@ -95,9 +97,9 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         work.ColumnDefinitions[1].MinWidth = 360;
         layers.AddRequested = AddAsync;
         layers.GetFrame = () => renderTask.IsCompleted && presentedVersion == LatestPreviewVersion ? canvas.CurrentFrame : null;
-        layers.ConfirmDeleteAsync = (name, descendants) => NativeDialogs.ConfirmAsync(HostWindow, "删除图层", $"删除“{name}”及其 {descendants} 个子图层？删除后仍可通过撤销恢复。");
+        layers.ConfirmDeleteAsync = (name, descendants) => ConfirmLayerDeleteAsync(name, descendants, fromInspector: false);
         layers.Failed += message => ShowToast(message, true);
-        layers.BusyChanged += RefreshToolbar;
+        layers.BusyChanged += OnLayerBusyChanged;
         work.Children.Add(layers);
         canvasStage = new Grid { Children = { canvas } };
         work.Children.Add(At(new Border { Child = canvasStage, BorderThickness = new Thickness(1, 0),
@@ -109,13 +111,13 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         overlay.Children.Add(toast);
         Content = overlay;
         inspector.ReportError = message => ShowToast(message, true);
-        inspector.DeleteRequested = layers.DeleteAsync;
+        inspector.DeleteRequested = id => layers.DeleteAsync(id, (name, descendants) => ConfirmLayerDeleteAsync(name, descendants, fromInspector: true));
         inspector.DuplicateRequested = layers.Duplicate;
         inspector.EditTextContentRequested = EditTextContentAsync;
         inspector.EditAssetRequested = OpenAssetEditor;
         work.SizeChanged += (_, _) => UpdateAssetColumn();
         canvas.RenameRequested += _ => inspector.FocusName();
-        canvas.DeleteRequested += id => _ = layers.DeleteAsync(id);
+        canvas.DeleteRequested += id => _ = DeleteCanvasLayerAsync(id);
         canvas.SaveRequested += async () => await RunCommandAsync(SaveAsync);
         inspector.GetFrame = () => canvas.CurrentFrame;
         inspector.PickResourceAsync = async kind =>
@@ -161,6 +163,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         {
             IsEnabled = false;
             if (exitDialog is { } prompt) await prompt.DisposeAsync();
+            foreach (var dialog in overlayRoot.Children.OfType<DesktopLayerDeleteDialog>().ToArray()) await dialog.DisposeAsync();
             CloseAssetEditor();
             await assetDisposal;
             if (saving && saveCompletion is { } pendingSave) await pendingSave.Task;
@@ -195,6 +198,25 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             editor.CanUndo && !editor.IsTransactionActive && !saving && !editingContent && !pickingResource && !layers.IsBusy,
             editor.CanRedo && !editor.IsTransactionActive && !saving && !editingContent && !pickingResource && !layers.IsBusy, canvas.Zoom, saving);
     }
+
+    private void OnLayerBusyChanged()
+    {
+        if (layers.IsBusy) layerDeleteFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        RefreshToolbar();
+        if (layers.IsBusy || layerDeleteFocus is not { } focus) return;
+        layerDeleteFocus = null;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!disposing && !layers.IsBusy && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                && focus.GetVisualRoot() is not null) focus.Focus();
+        }, DispatcherPriority.Input);
+    }
+
+    private Task<bool> ConfirmLayerDeleteAsync(string name, int descendants, bool fromInspector) =>
+        DesktopLayerDeleteDialog.ConfirmAsync(HostWindow, overlayRoot, editorRoot, name, descendants, fromInspector);
+
+    private Task DeleteCanvasLayerAsync(string id) =>
+        layers.DeleteAsync(id, (name, descendants) => NativeDialogs.ConfirmAsync(HostWindow, "删除图层", $"删除“{name}”及其 {descendants} 个子图层？此操作可以撤销。"));
 
     private static WMCanvas NewCanvas() => new()
     {
@@ -485,7 +507,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             else if (e.Key == Key.F2 && editor.SelectedControlId is { } renameId)
             { e.Handled = true; layers.BeginRename(renameId); }
             else if (e.Key is Key.Delete or Key.Back && editor.SelectedControlId is { } id)
-            { e.Handled = true; await layers.DeleteAsync(id); }
+            { e.Handled = true; await DeleteCanvasLayerAsync(id); }
         }
         catch (Exception ex) { ShowToast(ex.Message, true); }
     }

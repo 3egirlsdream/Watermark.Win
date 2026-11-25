@@ -97,11 +97,13 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         await using var context = await OpenAsync(); var editor = context.Editor;
         await context.SelectAsync("GROUP"); var history = editor.HistoryCount; var before = context.Host.Metrics.Snapshot();
-        Click(context.Inspector, "删除"); await Until(() => context.Window.OwnedWindows.Any());
-        var dialog = Assert.Single(context.Window.OwnedWindows); Assert.Equal("删除图层", dialog.Title);
+        Click(context.Inspector, "删除"); context.Window.UpdateLayout(); await Until(() => DeleteDialogs(context.Window).Any());
+        var dialog = Assert.Single(DeleteDialogs(context.Window));
+        Assert.Empty(context.Window.OwnedWindows);
+        Assert.Equal("删除“文字分组”？", Assert.Single(dialog.GetVisualDescendants().OfType<DesktopLayerDeleteForm>()).Heading);
         Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("1 个子图层") == true);
         Assert.False(context.Surface.IsEffectivelyEnabled); context.Window.Close(); Assert.True(context.Window.IsVisible);
-        Click(dialog, approve ? "确定" : "取消"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
+        Click(dialog, approve ? "删除" : "取消"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
         await context.Session.WaitForPreviewAsync();
         Assert.Equal(history + (approve ? 1 : 0), editor.HistoryCount);
         Assert.Equal(!approve, WMControlTree.Find(editor.Draft, "GROUP") is not null);
@@ -151,15 +153,15 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         await using var context = await OpenAsync(); var editor = context.Editor;
         if (change == "undo") editor.Mutate("预先编辑", () => editor.Draft.Name = "Changed", WMTemplateChangeKind.Selection);
-        await context.SelectAsync("GROUP"); Click(context.Inspector, "删除");
-        await Until(() => context.Window.OwnedWindows.Any()); var dialog = Assert.Single(context.Window.OwnedWindows);
+        await context.SelectAsync("GROUP"); Click(context.Inspector, "删除"); context.Window.UpdateLayout();
+        await Until(() => DeleteDialogs(context.Window).Any()); var dialog = Assert.Single(DeleteDialogs(context.Window));
         if (change == "undo") editor.Undo();
         else if (change == "edit") editor.Mutate("外部变化", () => editor.Draft.Name = "Latest", WMTemplateChangeKind.Selection);
         else if (change == "selection") editor.Select("LOGO");
         else if (change == "transaction") editor.BeginTransaction("外部事务");
         else await context.Host.Controller.DiscardTransientEditsAsync();
         if (change == "detach") await Until(() => context.Session.Editor is null);
-        var history = editor.HistoryCount; Click(dialog, "确定"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
+        var history = editor.HistoryCount; Click(dialog, "删除"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
         Assert.Equal(history, editor.HistoryCount); Assert.NotNull(WMControlTree.Find(editor.Draft, "GROUP"));
         Assert.NotNull(WMControlTree.Find(editor.Draft, "TEXT"));
         if (editor.IsTransactionActive) editor.CancelTransaction();
@@ -256,11 +258,14 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         }
         public async ValueTask DisposeAsync()
         {
+            foreach (var dialog in DeleteDialogs(Window).ToArray()) await dialog.DisposeAsync();
             foreach (var dialog in Window.GetVisualDescendants().OfType<DesktopTextContentDialog>().ToArray()) await dialog.DisposeAsync();
             foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(false);
             await Until(() => !Field<bool>(Window, "editingApplied")); Window.Close(); await Until(() => !Window.IsVisible);
         }
     }
+    private static IEnumerable<DesktopModalDialog<bool>> DeleteDialogs(Window window) => window.GetVisualDescendants()
+        .OfType<DesktopModalDialog<bool>>().Where(dialog => AutomationProperties.GetAutomationId(dialog) == "desktop-layer-delete-overlay");
     private static T Field<T>(object value, string name) => (T)NativeDesignerTestAccess.Field(value, name);
     private static byte[] Preview(WMNativeWorkspaceHost host)
     { using var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!); using var buffer = new MemoryStream(); stream!.CopyTo(buffer); return buffer.ToArray(); }

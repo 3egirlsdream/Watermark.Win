@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -11,7 +10,7 @@ public sealed class DesktopDesignerExitForm : StackPanel
 {
     public const string Heading = "保存模板更改？";
     private static readonly FontFamily FontFamilies = new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
-    private readonly Button[] commands;
+    public IReadOnlyList<Button> Commands { get; }
     public event Action<bool>? Completed;
 
     public DesktopDesignerExitForm(Func<Task<bool>> trySave)
@@ -26,7 +25,7 @@ public sealed class DesktopDesignerExitForm : StackPanel
         var save = Command("保存并退出", "#4318FF", "#FFFFFF");
         var discard = Command("放弃更改", "#00000000", "#000000");
         var resume = Command("继续编辑", "#00000000", "#000000");
-        commands = [save, discard, resume];
+        Commands = [save, discard, resume];
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
             Children = { save, discard, resume } };
         Children.Add(new Border { Background = Brush("#F7F8FA"), BorderBrush = Brush("#E1E5EB"),
@@ -42,15 +41,6 @@ public sealed class DesktopDesignerExitForm : StackPanel
         };
         discard.Click += (_, _) => { if (buttons.IsEnabled) Completed?.Invoke(true); };
         resume.Click += (_, _) => { if (buttons.IsEnabled) Completed?.Invoke(false); };
-    }
-
-    public void MoveFocus(bool reverse)
-    {
-        if (!commands[0].IsEffectivelyEnabled) return;
-        var focused = Array.FindIndex(commands, button => button.IsFocused);
-        if (focused < 0) focused = reverse ? 0 : -1;
-        var next = (focused + (reverse ? -1 : 1) + commands.Length) % commands.Length;
-        commands[next].Focus(NavigationMethod.Tab);
     }
 
     private static Button Command(string text, string background, string foreground)

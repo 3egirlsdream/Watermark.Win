@@ -279,7 +279,9 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         }
         catch (Exception ex) { Failed?.Invoke(ex.Message); }
     }
-    public async Task DeleteAsync(string id)
+    public Task DeleteAsync(string id) => DeleteAsync(id, ConfirmDeleteAsync);
+
+    public async Task DeleteAsync(string id, Func<string, int, Task<bool>> confirm)
     {
         if (!CanEdit || Find(id) is not { } node) return;
         var origin = editor!;
@@ -288,7 +290,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             await TemplateLayerCommands.DeleteAsync(origin, id, async (name, descendants) =>
             {
                 IsBusy = true; BusyChanged?.Invoke();
-                try { return await ConfirmDeleteAsync(name, descendants); }
+                try { return await confirm(name, descendants); }
                 finally { IsBusy = false; BusyChanged?.Invoke(); }
             }, () => ReferenceEquals(origin, editor) && CanEdit);
             Refresh();

@@ -44,6 +44,14 @@ Windows 实窗的图层行、按钮图标、重命名框和两种菜单矩形与
 
 Windows WebView2 与 Avalonia 实窗使用相同的 1103×848 DIP 客户区和 200% 系统缩放。标题、说明、按钮及文字内容共 40 个测量值，最大差值为 0.007 DIP。使用隔离模板验证了取消目录选择、键盘继续编辑、放弃草稿和保存退出。独立设计器保存只写入一次，预览解码、合成和编码次数保持一致。从模板库打开内嵌设计器后关闭工作台，也能保存模板并关闭工作台。记录见 `artifacts/test-results/windows-designer-exit/validation.json`。
 
+## 删除带子图层的容器
+
+从图层列表、设计器属性栏和工作台的已应用模板属性栏删除带子图层的容器时，使用原版 280 DIP 的客户区确认框。图层列表和属性栏沿用各自的文案、标题样式和圆角，长标题自然换行。Tab 和 Shift+Tab 在两个按钮之间切换，取消后焦点回到发起控件。画布快捷键沿用系统确认，普通图层和空容器继续直接删除。
+
+原版 Windows WebView2 的四组测量覆盖图层列表和属性栏的普通及长名称。200% 缩放的 Windows 实窗核对两组共 56 个坐标，最大差值为 0.009 DIP。取消保留容器和子图层，解码、合成及编码计数一致。确认增加一次合成和一条历史记录，撤销后两层数据一并恢复。工作台的过期确认仍由原回归覆盖，包括期间撤销、选中其他图层、编辑事务和更换草稿。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopLayerDeleteBrowserBaseline.json`，实窗数据位于 `artifacts/test-results/windows-designer-layer-delete/validation.json`。
+
+工作台实窗另用合成照片验证了应用模板、点选容器、取消、确认删除及撤销。取消保持原预览地址并恢复删除按钮的焦点。确认后解码、重放和编码各增加一次。撤销发布恢复后的预览，三个计数保持一致。
+
 25 项图层回归通过。首次全量运行时 C 盘低于高精度导出和多帧能力检查的 2 GiB 门槛，三项测试失败。通过本次测试进程的 `TEMP` 与 `TMP` 将临时会话放到 D 盘后，原断言和能力检查全部通过。最终 Windows .NET 10 Release 共 1890 项通过，零失败、零跳过。Windows x64 自包含发布位于 `D:/CodexWatermarkValidation/font-style-20261124/publish-layer-tree-geometry-win-x64/`，发布、测试、实窗的原生控件程序集哈希相同。
 
 ## Windows 画布适合窗口和滚轮

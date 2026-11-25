@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1907 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-designer-exit/final-gate/1090520dd7394661a73b7b0eefa8bf18/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1911 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-designer-layer-delete/gate/382e93554f9f4a9590f150d0d0d30339/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -39,6 +39,8 @@ Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪
 设计器全客户区容器、焦点隔离及关闭生命周期见 [桌面设计器容器核对记录](windows-designer-shell.md)。
 
 未保存确认已对齐原版的窗口内弹层和三个按钮。Windows 实窗验证保存退出、取消目录选择、继续编辑、放弃更改和焦点恢复，错误重试由桌面回归覆盖。核对记录见 [未保存退出确认](windows-designer-shell.md#未保存退出确认)。
+
+图层列表和属性栏按原版显示删除容器确认。Windows 实窗核对 280 DIP 弹层、长标题换行、按钮居中、取消焦点及撤销恢复。核对记录见 [删除带子图层的容器](windows-designer-shell.md#删除带子图层的容器)。
 
 图层列表、重命名框、新增菜单和右键菜单按原版 Windows WebView2 实测对齐。实窗核对通过菜单新增图层、回车重命名、拖拽换父及撤销恢复原配置。长列表溢出时使用原版 11 DIP 滚动槽。实窗汇总位于 `artifacts/test-results/windows-layer-tree-geometry/validation.json`。
 
