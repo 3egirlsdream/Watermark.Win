@@ -2919,7 +2919,7 @@ public sealed partial class WMWorkspaceController
         {
             DestinationDirectory = draft.DestinationDirectory
         };
-        var task = RunExportJobAsync(request, cancellationToken);
+        var task = RunExportJobAsync(request, stateSnapshot.SessionGeneration, cancellationToken);
         TrackOwned(task);
         return task;
     }
@@ -2929,6 +2929,7 @@ public sealed partial class WMWorkspaceController
 
     private async Task RunExportJobAsync(
         WMExportRequest request,
+        long expectedGeneration,
         CancellationToken cancellationToken)
     {
         var checkpoint = new WMWorkspaceJobCheckpoint(
@@ -2939,27 +2940,31 @@ public sealed partial class WMWorkspaceController
             [],
             DateTime.UtcNow,
             DateTime.UtcNow);
-        await RunDurableCommandAsync(async context =>
-        {
-            var requiredFeatures = context.Session.RequiredFeatures.ToList();
-            if (request.Format == WMExportFormat.Png16) requiredFeatures.Add(WMImagingFeature.Png16);
-            if (request.Format == WMExportFormat.Tiff16) requiredFeatures.Add(WMImagingFeature.Tiff16);
-            var updated = NextRevision(context.Session with
-            {
-                ActiveJobCheckpoint = checkpoint,
-                RequiredFeatures = requiredFeatures.Distinct().ToArray()
-            });
-            CommitPassiveSession(context.Epoch, updated, value => value with
-            {
-                ActiveJob = WMWorkspaceProjection.Job(checkpoint),
-                ExportTool = value.ExportTool with { IsBusy = true, Results = [] }
-            });
-            await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
-
+        var checkpointStarted = false;
         try
         {
-            var result = await ExportCoreAsync(request, cancellationToken).ConfigureAwait(false);
+            await RunDurableCommandAsync(async context =>
+            {
+                if (context.Epoch != expectedGeneration) throw new OperationCanceledException(context.Token);
+                context.Token.ThrowIfCancellationRequested();
+                var requiredFeatures = context.Session.RequiredFeatures.ToList();
+                if (request.Format == WMExportFormat.Png16) requiredFeatures.Add(WMImagingFeature.Png16);
+                if (request.Format == WMExportFormat.Tiff16) requiredFeatures.Add(WMImagingFeature.Tiff16);
+                var updated = NextRevision(context.Session with
+                {
+                    ActiveJobCheckpoint = checkpoint,
+                    RequiredFeatures = requiredFeatures.Distinct().ToArray()
+                });
+                CommitPassiveSession(context.Epoch, updated, value => value with
+                {
+                    ActiveJob = WMWorkspaceProjection.Job(checkpoint),
+                    ExportTool = value.ExportTool with { IsBusy = true, Results = [] }
+                });
+                checkpointStarted = true;
+                await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
+
+            var result = await ExportCoreAsync(request, cancellationToken, expectedGeneration).ConfigureAwait(false);
             await CompleteJobCheckpointAsync(
                 checkpoint,
                 WMWorkspaceJobStatus.Completed,
@@ -2970,22 +2975,24 @@ public sealed partial class WMWorkspaceController
         }
         catch (OperationCanceledException)
         {
-            await CompleteJobCheckpointAsync(
-                checkpoint,
-                WMWorkspaceJobStatus.Canceled,
-                [],
-                "用户取消导出。",
-                CancellationToken.None).ConfigureAwait(false);
+            if (checkpointStarted && IsCurrent(expectedGeneration))
+                await CompleteJobCheckpointAsync(
+                    checkpoint,
+                    WMWorkspaceJobStatus.Canceled,
+                    [],
+                    "用户取消导出。",
+                    CancellationToken.None).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex)
         {
-            await CompleteJobCheckpointAsync(
-                checkpoint,
-                WMWorkspaceJobStatus.Failed,
-                [],
-                ex.Message,
-                CancellationToken.None).ConfigureAwait(false);
+            if (checkpointStarted && IsCurrent(expectedGeneration))
+                await CompleteJobCheckpointAsync(
+                    checkpoint,
+                    WMWorkspaceJobStatus.Failed,
+                    [],
+                    ex.Message,
+                    CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }
@@ -3213,14 +3220,18 @@ public sealed partial class WMWorkspaceController
 
     private async Task<WMExportResult> ExportCoreAsync(
         WMExportRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        long? expectedGeneration = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         WMWorkspaceSession current;
         IReadOnlyList<WMWorkspaceMedia> mediaItems;
         long currentEpoch;
         CancellationToken epochToken;
         lock (gate)
         {
+            if (expectedGeneration.HasValue && epoch != expectedGeneration.Value)
+                throw new OperationCanceledException(cancellationToken);
             if (closed || session is null || epochCancellation is null)
                 throw new InvalidOperationException("工作台会话尚未打开。");
             current = session;

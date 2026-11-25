@@ -105,6 +105,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private bool showingExport;
     private bool choosingExportDirectory;
     private long exportDirectoryRequest;
+    private CancellationTokenSource? exportCancellation;
+    private TaskCompletionSource? exportCompletion;
     private readonly Button emptyPreview;
     private readonly ScrollViewer mediaScroll;
     private readonly ColorGradeControls colorControls = new();
@@ -206,7 +208,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         compare = MoreCommand("对比原图", "images", TogglePinnedComparisonAsync);
         compare.ToggleType = MenuItemToggleType.CheckBox;
         removeMedia = MoreCommand("移除选中图片", "trash", RemoveSelectedMediaAsync);
-        cancel = ToolbarCommand("stop-circle", "取消任务", () => host.Controller.CancelActiveJobAsync());
+        cancel = ToolbarCommand("stop-circle", "取消任务", CancelWorkspaceJobAsync);
         cancel.IsVisible = false;
         cancel.HorizontalAlignment = HorizontalAlignment.Right;
         cancel.Margin = new Thickness(0, 0, 12, 0);
@@ -392,6 +394,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 return;
             }
             closing = true;
+            exportCancellation?.Cancel();
             host.Controller.CancelCurrentOperation();
             try
             {
@@ -682,10 +685,15 @@ public sealed partial class PhotoWorkspaceWindow : Window
         try
         {
             var directory = await application.External.PickFolderAsync();
-            if (closing || closed || request != exportDirectoryRequest || state.SessionId != host.Controller.State.SessionId
-                || state.SessionGeneration != host.Controller.State.SessionGeneration || string.IsNullOrWhiteSpace(directory)) return false;
+            if (request != exportDirectoryRequest || !IsWorkspaceContextCurrent(state) || string.IsNullOrWhiteSpace(directory)) return false;
             await host.Controller.UpdateExportDraftAsync(host.Controller.State.ExportTool.Draft with { Destination = WMExportDestinationKind.SystemPicker, DestinationDirectory = directory });
             return true;
+        }
+        catch (Exception error)
+        {
+            if (request == exportDirectoryRequest && IsWorkspaceContextCurrent(state))
+                ShowToast($"无法选择导出目录：{error.Message}", true);
+            return false;
         }
         finally { choosingExportDirectory = false; }
     }
@@ -1036,7 +1044,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         var expected=host.Controller.State;
         await using var selection=await PickWorkspacePhotosAsync("选择调色参考图",false);
-        if(selection is null||selection.Sources.Count==0||!IsPhotoPickerContextCurrent(expected))return;
+        if(selection is null||selection.Sources.Count==0||!IsWorkspaceContextCurrent(expected))return;
         await host.Controller.ImportColorReferenceAsync(selection.Sources[0]);ThrowWorkspaceError();ShowToast("参考风格已匹配");
     }
 
@@ -1224,7 +1232,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         if (!initialized || recovering || host.Controller.State.Recovery is not null) return;
         var expected=host.Controller.State;
         await using var selection=await PickWorkspacePhotosAsync("导入图片",true);
-        if(selection is null||selection.Sources.Count==0||!IsPhotoPickerContextCurrent(expected))return;
+        if(selection is null||selection.Sources.Count==0||!IsWorkspaceContextCurrent(expected))return;
         await host.Controller.ImportMediaAsync(selection.Sources);
     }
 
@@ -1277,8 +1285,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
         try{return new(await photoPickers(title,multiple).PickMultipleAsync());}
         finally{pickingPhotoFiles=false;}
     }
-    private bool IsPhotoPickerContextCurrent(WMWorkspaceState expected)=>!closed&&!closing&&!recovering&&host.Controller.State.Recovery is null
-        &&host.Controller.State.SessionId==expected.SessionId&&host.Controller.State.SessionGeneration==expected.SessionGeneration;
+    private bool IsWorkspaceContextCurrent(WMWorkspaceState expected)
+    {
+        var current = host.Controller.State;
+        return !closed && !closing && !recovering && current.Recovery is null
+            && current.SessionId == expected.SessionId && current.SessionGeneration == expected.SessionGeneration;
+    }
 
     private async Task ApplyTemplateAsync()
     {
@@ -1309,12 +1321,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
             var slots = WMPosterAssetSlots.OrderedPhotoSlots(template).Count;
             var expected=host.Controller.State;
             await using var selection = slots>0?await PickWorkspacePhotosAsync("选择海报照片",true):new WMNativePhotoSelection([]);
-            if(selection is null||!IsPhotoPickerContextCurrent(expected)||slots>0&&selection.Sources.Count==0)return;
+            if(selection is null||!IsWorkspaceContextCurrent(expected)||slots>0&&selection.Sources.Count==0)return;
             if (slots > 1 && selection.Sources.Count > slots)
             { ShowToast($"该海报最多选择 {slots} 张照片。", true); return; }
             if (slots > 1 && selection.Sources.Count > 0
                 && !await ConfirmPosterPhotoOrderAsync(selection,slots)) return;
-            if(!IsPhotoPickerContextCurrent(expected))return;
+            if(!IsWorkspaceContextCurrent(expected))return;
             await host.Controller.ApplyPosterAsync(edit, selection.Sources, imagesFirst: false);
             showingExport = true;
         }
@@ -1330,19 +1342,73 @@ public sealed partial class PhotoWorkspaceWindow : Window
         finally{overlayRoot.Children.Remove(dialog);dialog.Form.Notice-=ShowToast;await dialog.DisposeAsync();if(ReferenceEquals(posterAssignmentDialog,dialog))posterAssignmentDialog=null;}
     }
 
+    private Task CancelWorkspaceJobAsync()
+    {
+        if (host.Controller.State.ActiveJob.Kind != WMWorkspaceJobKind.Export || exportCancellation is null)
+            return host.Controller.CancelActiveJobAsync();
+        exportCancellation.Cancel();
+        return Task.CompletedTask;
+    }
+
     private async Task ExportAsync(bool retry = false)
     {
-        if (!initialized || choosingExportDirectory) return;
-        if (host.Controller.State.ExportTool.IsBusy) { await host.Controller.CancelActiveJobAsync(); return; }
-        if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
-        var selected = retry ? host.Controller.State.ExportTool.FailedMediaIds.ToArray()
-            : host.Controller.State.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
-        if (selected.Length == 0) { ShowToast("请先选择要导出的图片"); return; }
-        var draft = host.Controller.State.ExportTool.Draft;
-        if ((draft.Destination == WMExportDestinationKind.SystemPicker || draft.Format == WMExportFormat.Tiff16)
-            && string.IsNullOrWhiteSpace(draft.DestinationDirectory) && !await SelectExportDirectoryAsync()) return;
-        await host.Controller.StartExportAsync(selected);
-        var result = host.Controller.State.ExportTool.Results;
+        var expected = host.Controller.State;
+        if (!initialized || choosingExportDirectory || !IsWorkspaceContextCurrent(expected)) return;
+        if (!retry && exportSettings.IsShowingCancel)
+        {
+            if (expected.ExportTool.IsBusy) await CancelWorkspaceJobAsync();
+            return;
+        }
+        if (expected.ExportTool.IsBusy || exportCancellation is { IsCancellationRequested: false }) return;
+
+        var previous = exportCompletion;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = new CancellationTokenSource();
+        exportCompletion = completion;
+        exportCancellation = cancellation;
+        try
+        {
+            // A retry after cancellation waits for the previous checkpoint to settle.
+            if (previous is not null) await previous.Task;
+            if (!IsWorkspaceContextCurrent(expected) || cancellation.IsCancellationRequested) return;
+            if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
+            var draft = host.Controller.State.ExportTool.Draft;
+            if ((draft.Destination == WMExportDestinationKind.SystemPicker || draft.Format == WMExportFormat.Tiff16)
+                && string.IsNullOrWhiteSpace(draft.DestinationDirectory) && !await SelectExportDirectoryAsync()) return;
+            if (!IsWorkspaceContextCurrent(expected) || cancellation.IsCancellationRequested) return;
+            var current = host.Controller.State;
+            if (current.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
+            var selected = retry ? current.ExportTool.FailedMediaIds
+                : current.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
+            if (selected.Count == 0) { ShowToast("请先选择要导出的图片"); return; }
+
+            await host.Controller.StartExportAsync(selected, cancellation.Token);
+            if (IsWorkspaceContextCurrent(expected) && !cancellation.IsCancellationRequested
+                && host.Controller.State.ErrorMessage is null)
+                ShowExportCompletion(host.Controller.State.ExportTool.Results);
+        }
+        catch (OperationCanceledException)
+        {
+            if (ReferenceEquals(exportCompletion, completion) && IsWorkspaceContextCurrent(expected))
+                ShowToast("已取消导出。");
+        }
+        catch (Exception error)
+        {
+            if (IsWorkspaceContextCurrent(expected)) ShowToast(error.Message, true);
+        }
+        finally
+        {
+            if (ReferenceEquals(exportCompletion, completion))
+            {
+                exportCancellation = null;
+                exportCompletion = null;
+            }
+            completion.SetResult();
+        }
+    }
+
+    private void ShowExportCompletion(IReadOnlyList<WMExportItemResult> result)
+    {
         var completed = result.Count(item => item.Status == WMExportItemStatus.Succeeded);
         var failed = result.Count(item => item.Status == WMExportItemStatus.Failed);
         if (completed == 0) { ShowToast(failed > 0 ? $"导出失败，共 {failed} 张未能保存。" : "没有生成可保存的图片。", true); return; }

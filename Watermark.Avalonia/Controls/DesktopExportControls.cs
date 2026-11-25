@@ -48,6 +48,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private bool canPng, canTiff;
     public InspectorNumericField Quality { get; }
     public NumericUpDown CustomSize { get; }
+    public bool IsShowingCancel => busy;
     public event Action<WMExportDraft>? DraftChanged;
     public event Action<WMExportDestinationKind>? DestinationRequested;
     public event Action? RunOrCancelRequested;

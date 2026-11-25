@@ -153,6 +153,98 @@ public sealed partial class DesktopExportPanelTests
         Click(ByName(fixture.View, "导出 1 张照片")); await fixture.ExportedAsync(2); Assert.Single(fixture.Sink.Saved);
     }
 
+    [AvaloniaFact]
+    public async Task RunButton_ReservesOneExportWhileDurableCommandsAreQueued()
+    {
+        await using var fixture = await ExportFixture.CreateAsync();
+        var controller = fixture.Host.Controller;
+        var queue = (WMDurableCommandQueue)typeof(WMWorkspaceController)
+            .GetField("durableCommands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller)!;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holding = queue.RunAsync(() => release.Task);
+        var started = new ConcurrentDictionary<string, byte>();
+        controller.Changed += Track;
+        try
+        {
+            var export = ByName(fixture.View, "导出 1 张照片");
+            Click(export);
+            Click(export);
+            Assert.False(controller.State.ExportTool.IsBusy);
+            Assert.Empty(fixture.Sink.Attempts);
+            var drain = queue.DrainAsync();
+            release.SetResult();
+            await drain.WaitAsync(TimeSpan.FromSeconds(15));
+            await fixture.ExportedAsync(1);
+            Assert.Single(started);
+            Assert.Single(fixture.Sink.Saved);
+        }
+        finally
+        {
+            controller.Changed -= Track;
+            release.TrySetResult();
+            await holding;
+        }
+
+        void Track(WMWorkspaceState state)
+        {
+            if (state.ActiveJob is { Kind: WMWorkspaceJobKind.Export, Status: WMWorkspaceJobStatus.Running, Id: { } id })
+                started.TryAdd(id, 0);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task CancelBeforeRendering_PersistsCanceledCheckpointWithoutSavingAndAllowsAnotherExport()
+    {
+        await using var fixture = await ExportFixture.CreateAsync();
+        var controller = fixture.Host.Controller;
+        var before = fixture.Host.Metrics.Snapshot().Calls;
+        var canceledBeforeRendering = false;
+        controller.Changed += CancelWhenCheckpointAppears;
+        try
+        {
+            Click(ByName(fixture.View, "导出 1 张照片"));
+            await Until(() => fixture.Window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(text => text.IsEffectivelyVisible && text.Text == "已取消导出。"));
+            Assert.True(canceledBeforeRendering);
+            Assert.False(controller.State.ExportTool.IsBusy);
+            Assert.Empty(fixture.Sink.Attempts);
+            var saved = await fixture.Host.Sessions.OpenAsync(controller.State.SessionId!);
+            Assert.Equal(WMWorkspaceJobStatus.Canceled, saved.Session?.ActiveJobCheckpoint?.Status);
+            Assert.Equal(before.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+        }
+        finally { controller.Changed -= CancelWhenCheckpointAppears; }
+        Click(ByName(fixture.View, "导出 1 张照片"));
+        await fixture.ExportedAsync(1);
+        Assert.Single(fixture.Sink.Saved);
+
+        void CancelWhenCheckpointAppears(WMWorkspaceState state)
+        {
+            if (canceledBeforeRendering || !state.ExportTool.IsBusy || state.Activity == WMWorkspaceActivity.Exporting) return;
+            canceledBeforeRendering = true;
+            fixture.View.Present(state, true, true);
+            Click(ByName(fixture.View, "取消导出"));
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task FolderPickerErrorAfterSessionReplacement_DoesNotShowAnErrorInTheNewWorkspace()
+    {
+        await using var fixture = await ExportFixture.CreateAsync();
+        var response = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.External.Pick = () => response.Task;
+        try
+        {
+            Click(ByName(fixture.View, "选择位置"));
+            await fixture.Host.CreateAsync();
+            response.SetException(new IOException("stale-folder-error"));
+            await Until(() => !fixture.Choosing);
+            Assert.DoesNotContain(fixture.Window.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text?.Contains("stale-folder-error", StringComparison.Ordinal) == true);
+            Assert.Empty(fixture.Sink.Attempts);
+        }
+        finally { response.TrySetResult(null); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
