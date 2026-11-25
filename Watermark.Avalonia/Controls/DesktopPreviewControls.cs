@@ -20,12 +20,20 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
 {
     private readonly Grid surface;
     private readonly Grid root, busyLayer;
+    private readonly Border ambientGlow, appliedProgress;
+    private readonly StackPanel appliedLoading;
     private readonly DesktopBackdropBlur backdrop = new();
     private readonly Grid emptyFrame;
     private readonly Border toolbar, originalBadge, busyFrame;
     private readonly TextBlock mode = Text("模板预览", 12, "#3B4658", 720);
     private readonly Button hold, exif;
-    private readonly DesktopLoadingSpinner spinner;
+    private readonly DesktopLoadingSpinner spinner, appliedSpinner;
+    private readonly IBrush normalBackground = new LinearGradientBrush
+    {
+        StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+        GradientStops = [new(Color.Parse("#F4F6F8"), 0), new(Color.Parse("#E8ECF1"), 1)]
+    };
+    private readonly IBrush appliedBackground = Brush("#E9EDF2");
     private IPointer? pointer;
     private Control? captureTarget;
     private Key? heldKey;
@@ -47,12 +55,27 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     {
         UseLayoutRounding = false; ClipToBounds = true;
         FontFamily = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
-        root = new Grid { Background = new LinearGradientBrush { StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative), GradientStops = [new(Color.Parse("#F4F6F8"), 0), new(Color.Parse("#E8ECF1"), 1)] } };
+        root = new Grid { Background = normalBackground };
         var glow = new RadialGradientBrush { Center = new RelativePoint(.5, .42, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.5, .42, RelativeUnit.Relative), GradientStops = [new(Color.Parse("#BDFFFFFF"), 0), new(Color.Parse("#00EDF0F4"), 1)] };
-        root.Children.Add(new Border { Background = glow, IsHitTestVisible = false });
+        ambientGlow = new Border { Background = glow, IsHitTestVisible = false };
+        root.Children.Add(ambientGlow);
         surface = new Grid { Margin = new Thickness(22), Background = Brushes.Transparent, ClipToBounds = true }; image.Margin = gpu.Margin = new Thickness(0); surface.Children.Add(image); surface.Children.Add(gpu); root.Children.Add(surface);
         AutomationProperties.SetAutomationId(surface, "desktop-preview-stage");
         root.Children.Add(appliedCanvas);
+        appliedSpinner = new DesktopLoadingSpinner(28, 3, Brush("#536174")) { HorizontalAlignment = HorizontalAlignment.Center };
+        AutomationProperties.SetAutomationId(appliedSpinner, "applied-loading-spinner");
+        var preparingLabel = DesktopColorTypography.Text("正在准备可编辑画面", 12, 18, "#536174");
+        AutomationProperties.SetAutomationId(preparingLabel, "applied-loading-label");
+        appliedLoading = new StackPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 10,
+            IsVisible = false, IsHitTestVisible = false, Children = { appliedSpinner, preparingLabel }
+        };
+        AutomationProperties.SetName(appliedLoading, preparingLabel.Text);
+        appliedProgress = new Border { Height = 2, VerticalAlignment = VerticalAlignment.Top, Background = Brush("#1769D2"), IsHitTestVisible = false };
+        AutomationProperties.SetAutomationId(appliedProgress, "applied-render-progress");
+        AutomationProperties.SetName(appliedProgress, "正在更新模板预览");
+        root.Children.Add(appliedProgress);
         var emptyContent = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var imageIcon = new PhosphorIcon("image-square") { Width = 128, Height = 128, HorizontalAlignment = HorizontalAlignment.Center }; TextElement.SetForeground(imageIcon, Brush("#E9E9E9")); emptyContent.Children.Add(imageIcon); emptyContent.Children.Add(EmptyCaption);
         EmptyImportButton = Button("导入照片开始处理", emptyContent); EmptyImportButton.Padding = new Thickness(36, 28); EmptyImportButton.BorderThickness = new Thickness(1); EmptyImportButton.BorderBrush = Brushes.Transparent; EmptyImportButton.CornerRadius = new CornerRadius(10); EmptyImportButton.MinHeight = 188;
@@ -106,20 +129,44 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         Present(null, false, "模板预览", false, false, false);
     }
 
-    public void Present(string? identity, bool hasPreview, string label, bool busy, bool original, bool enableCompare)
+    public void Present(string? identity, bool hasPreview, string label, bool busy, bool original, bool enableCompare,
+        bool applyingTemplate = false, bool appliedReady = true, bool updatingApplied = false)
     {
         if (disposed) return;
+        enableCompare &= !applyingTemplate;
         if (!string.Equals(mediaIdentity, identity, StringComparison.Ordinal) || !hasPreview || !enableCompare) EndComparison();
         mediaIdentity = identity; canCompare = hasPreview && enableCompare;
-        if (busyLayer.IsVisible != (hasPreview && busy)) StopBusyAnimation(reset: true);
-        mode.Text = label; surface.IsVisible = hasPreview; emptyFrame.IsVisible = !hasPreview; toolbar.IsVisible = hasPreview; originalBadge.IsVisible = hasPreview && original; busyLayer.IsVisible = busyFrame.IsVisible = hasPreview && busy;
+        var showBusy = hasPreview && busy && !applyingTemplate;
+        var showPreparing = applyingTemplate && !appliedReady && !original;
+        var showAppliedProgress = applyingTemplate && updatingApplied;
+        if (busyLayer.IsVisible != showBusy || appliedLoading.IsVisible != showPreparing || appliedProgress.IsVisible != showAppliedProgress)
+            StopBusyAnimation(reset: true);
+        root.Background = applyingTemplate ? appliedBackground : normalBackground;
+        ambientGlow.IsVisible = !applyingTemplate;
+        mode.Text = label;
+        surface.IsVisible = hasPreview && (!applyingTemplate || original);
+        emptyFrame.IsVisible = !hasPreview && !applyingTemplate;
+        toolbar.IsVisible = hasPreview && !applyingTemplate;
+        originalBadge.IsVisible = hasPreview && original;
+        busyLayer.IsVisible = busyFrame.IsVisible = showBusy;
+        if (appliedLoading.IsVisible != showPreparing)
+        {
+            appliedLoading.IsVisible = showPreparing;
+            if (showPreparing) root.Children.Insert(root.Children.IndexOf(appliedProgress), appliedLoading);
+            else root.Children.Remove(appliedLoading);
+        }
+        appliedProgress.IsVisible = showAppliedProgress;
         hold.IsEnabled = canCompare; exif.IsEnabled = hasPreview;
         UpdateBusyAnimation();
     }
     private void StopBusyAnimation(bool reset = false)
     {
         frameGeneration++; framePending = false; previousBusyFrame = null;
-        if (reset) { busyElapsed = TimeSpan.Zero; spinner.Elapsed = TimeSpan.Zero; }
+        if (reset)
+        {
+            busyElapsed = spinner.Elapsed = appliedSpinner.Elapsed = TimeSpan.Zero;
+            appliedProgress.Opacity = .25;
+        }
     }
     private void AncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     { if (change.Property == IsVisibleProperty) UpdateBusyAnimation(); }
@@ -130,7 +177,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     }
     private void UpdateBusyAnimation()
     {
-        if (disposed || !busyLayer.IsVisible) { StopBusyAnimation(reset: true); return; }
+        if (disposed || !HasPreviewAnimation) { StopBusyAnimation(reset: true); return; }
         if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top)
         { StopBusyAnimation(); return; }
         if (framePending) return;
@@ -139,15 +186,25 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         {
             if (generation != frameGeneration) return;
             framePending = false;
-            if (disposed || !busyLayer.IsVisible || !IsEffectivelyVisible) { StopBusyAnimation(); return; }
+            if (disposed || !HasPreviewAnimation || !IsEffectivelyVisible) { StopBusyAnimation(); return; }
             if (previousBusyFrame is { } previous && time > previous) busyElapsed += time - previous;
-            previousBusyFrame = time; spinner.Elapsed = busyElapsed;
-            // The framebuffer contains earlier card pixels after a partial repaint.
-            // Repaint the preview's existing scene before sampling it; this blits
-            // existing image/GPU surfaces and never asks the photo pipeline to render.
-            root.InvalidateVisual(); backdrop.InvalidateVisual(); UpdateBusyAnimation();
+            previousBusyFrame = time;
+            if (busyLayer.IsVisible)
+            {
+                spinner.Elapsed = busyElapsed;
+                // Repaint the existing scene before sampling its backdrop.
+                root.InvalidateVisual(); backdrop.InvalidateVisual();
+            }
+            if (appliedLoading.IsVisible) appliedSpinner.Elapsed = busyElapsed;
+            if (appliedProgress.IsVisible)
+            {
+                var phase = busyElapsed.TotalMilliseconds % 1700 / 850;
+                appliedProgress.Opacity = .25 + .65 * (.5 - .5 * Math.Cos(phase * Math.PI));
+            }
+            UpdateBusyAnimation();
         });
     }
+    private bool HasPreviewAnimation => busyLayer.IsVisible || appliedLoading.IsVisible || appliedProgress.IsVisible;
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

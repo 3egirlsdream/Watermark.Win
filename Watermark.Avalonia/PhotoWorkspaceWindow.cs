@@ -69,6 +69,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private bool recovering;
     private readonly GridSplitter mediaSplitter;
     private readonly Border mediaGrip;
+    private readonly Border appliedMediaDivider;
     private readonly TextBlock modeTitle = new() { Text = "模板预设", FontWeight = (FontWeight)760, FontSize = 13,
         LineHeight = 14.296875, Height = 14.296875, Foreground = Brush("#1F2937") };
     private WMTemplateList? selectedTemplate;
@@ -92,10 +93,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly TemplateCanvas appliedCanvas = new() { IsVisible = false, ViewportInset = 22, StageBackground = Brushes.Transparent };
     private readonly TemplateInspector appliedInspector = new();
     private readonly WMNativeAppliedTemplateSession appliedSession;
-    private readonly Grid appliedSettings;
-    private readonly CheckBox appliedScope = new() { FontSize = 11 };
-    private readonly Button appliedCommit;
-    private bool syncingAppliedScope;
+    private readonly Border appliedSettings;
+    private readonly DesktopAppliedTemplateFooter appliedFooter;
+    private bool appliedLayoutActive;
+    private bool syncingWorkspaceScope;
     private bool editingApplied;
     private readonly CropControls cropControls = new();
     private readonly Border cropSettings;
@@ -243,7 +244,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         workspaceToolbar = new Border { Child = toolbar, Background = Brush("#EBFFFFFF"), UseLayoutRounding = false };
         AutomationProperties.SetAutomationId(workspaceToolbar, "desktop-workspace-toolbar"); root.Children.Add(workspaceToolbar);
         blockedWhileCropping.AddRange(actions.Children); blockedWhileCropping.Add(leading);
-        workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,300,*,340") };
+        workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,300,*,340"), ClipToBounds = true };
         AutomationProperties.SetAutomationId(workspacePage, "desktop-workspace");
         featureRail.ModeRequested += async mode => await RunAsync(() => ChangeModeAsync(mode));
         workspacePage.Children.Add(featureRail);
@@ -269,8 +270,16 @@ public sealed partial class PhotoWorkspaceWindow : Window
         previewColumn.RowDefinitions[2].MinHeight = 96; previewColumn.RowDefinitions[2].MaxHeight = 220;
         mediaSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush("#F7F8FA"), Height = 7 };
         Grid.SetRow(mediaSplitter, 1); previewColumn.Children.Add(mediaSplitter); Grid.SetRow(mediaPane, 2); previewColumn.Children.Add(mediaPane);
-        mediaGrip = new Border { Width = 44, Height = 1, Background = Brush("#AAB2BF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        appliedMediaDivider = new Border
+        {
+            Height = 1, VerticalAlignment = VerticalAlignment.Top, Background = Brush("#141F2937"),
+            IsHitTestVisible = false, IsVisible = false
+        };
+        Grid.SetRow(appliedMediaDivider, 1); previewColumn.Children.Add(appliedMediaDivider);
+        mediaGrip = new Border { Width = 44, Height = 1, Background = Brush("#AAB2BF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, UseLayoutRounding = false };
         Grid.SetRow(mediaGrip, 1); previewColumn.Children.Add(mediaGrip);
+        mediaSplitter.PointerEntered += (_, _) => { if (appliedLayoutActive) mediaGrip.Background = Brush("#C72F81FF"); };
+        mediaSplitter.PointerExited += (_, _) => { if (appliedLayoutActive) mediaGrip.Background = Brush("#5C64748B"); };
         workspacePage.Children.Add(At(previewColumn, 2));
         var work = workspaceInspector = new Grid(); workspacePage.Children.Add(At(work, 3));
         Grid.SetRow(workspacePage, 1); root.Children.Add(workspacePage);
@@ -295,7 +304,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         settings.Children.Add(templateOptions);
         scope.ItemsSource = new[] { new Option<WMApplyScope>(WMApplyScope.Selected, "选中图片"), new Option<WMApplyScope>(WMApplyScope.Current, "当前图片") };
         scope.SelectedIndex = 0; AutomationProperties.SetName(scope, "应用范围"); templateOptions.Children.Add(scope);
-        scope.SelectionChanged += (_, _) => { if (!syncingAppliedScope) host.Controller.SetApplyScope(ApplyScope); };
+        scope.SelectionChanged += (_, _) => { if (!syncingWorkspaceScope) host.Controller.SetApplyScope(ApplyScope); };
         templateOptions.Children.Add(Command("frame-corners", getTemplate is null ? "应用所选模板" : "应用编辑器当前模板", ApplyTemplateAsync));
         templateOptions.Children.Add(Command("x", "移除模板", () => host.Controller.CommitTemplateAsync(new(null, null), ApplyScope)));
         exportSettings = new DesktopExportControls { IsVisible = false };
@@ -307,17 +316,20 @@ public sealed partial class PhotoWorkspaceWindow : Window
         normalSettings = new ScrollViewer { Content = settings, Background = Brush("#FBFBFC") };
         cropSettings = new Border { Child = cropControls, IsVisible = false };
         work.Children.Add(normalSettings); work.Children.Add(cropSettings); work.Children.Add(exportSettings);
-        appliedSettings = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Background = Brush("#FBFBFC"), IsVisible = false };
-        appliedSettings.Children.Add(appliedInspector);
-        var appliedFooter = new StackPanel { Margin = new Thickness(12), Spacing = 8 };
-        appliedFooter.Children.Add(appliedScope);
-        var appliedActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-        appliedActions.Children.Add(Command("x", "取消预览", () => appliedSession.DiscardAsync()));
-        appliedActions.Children.Add(Command("pencil", "完整编辑", OpenAppliedDesignerAsync)); appliedFooter.Children.Add(appliedActions);
-        appliedCommit = Command("check", "应用模板", async () => { await appliedSession.CommitAsync(); ShowToast("模板已应用"); });
-        appliedCommit.Classes.Add("color-action"); appliedCommit.Background = Brush("#1769D2"); appliedCommit.Foreground = Brushes.White; appliedFooter.Children.Add(appliedCommit);
-        Grid.SetRow(appliedFooter, 1); appliedSettings.Children.Add(appliedFooter); work.Children.Add(appliedSettings);
-        appliedScope.IsCheckedChanged += (_, _) => { if (!syncingAppliedScope) host.Controller.SetApplyScope(appliedScope.IsChecked == true ? WMApplyScope.Selected : WMApplyScope.Current); };
+        appliedFooter = new DesktopAppliedTemplateFooter();
+        Grid.SetRow(appliedFooter, 1);
+        appliedSettings = new Border
+        {
+            Background = Brushes.White, BorderBrush = Brush("#D7DDE6"), BorderThickness = new Thickness(1, 0, 0, 0),
+            IsVisible = false, ClipToBounds = true,
+            Child = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { appliedInspector, appliedFooter } }
+        };
+        AutomationProperties.SetAutomationId(appliedSettings, "applied-inspector");
+        work.Children.Add(appliedSettings);
+        appliedFooter.ScopeChanged += host.Controller.SetApplyScope;
+        appliedFooter.CancelRequested += async () => await RunAsync(() => appliedSession.DiscardAsync());
+        appliedFooter.FullEditorRequested += async () => await RunAsync(OpenAppliedDesignerAsync);
+        appliedFooter.ApplyRequested += async () => await RunAsync(async () => { await appliedSession.CommitAsync(); ShowToast("模板已应用"); });
         appliedInspector.PrimarySourceSize = () => host.Controller.State.CurrentMedia?.Artifact is { } source ? (source.Width, source.Height) : null;
         appliedInspector.GetFrame = () => appliedCanvas.CurrentFrame; appliedInspector.ReportError = error => ShowToast(error, true);
         appliedInspector.PickResourceAsync = PickInspectorResourceAsync;
@@ -367,7 +379,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         workspacePage.PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty && !workspacePage.IsVisible) previewPane.EndComparison(); };
         KeyDown += HandleWorkspaceShortcut;
         templateLibrary.Library.Changed += OnLibraryChanged;
-        SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 260 : 300); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 310 : 340); featureRail.SetViewportWidth(Bounds.Width); };
+        SizeChanged += (_, _) => { UpdateWorkspaceColumns(Bounds.Width); featureRail.SetViewportWidth(Bounds.Width); };
         Opened += async (_, _) => await RunAsync(() => InitializeWorkbenchAsync(workingRoot is null, resumeRecentOnStartup));
         Closing += async (_, e) =>
         {
@@ -942,9 +954,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
         exportSettings.IsVisible = showingExport;
         templateName.Text = selectedTemplate?.Canvas.Name ?? templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == state.TemplateId)?.Canvas.Name ?? (state.TemplateId is null ? "未选择模板" : "已应用模板");
         templateOptions.IsVisible = selectedTemplate is not null || getTemplate is not null || state.TemplateId is not null;
-        syncingAppliedScope = true;
+        syncingWorkspaceScope = true;
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
-        syncingAppliedScope = false;
+        syncingWorkspaceScope = false;
         exportSettings.Present(state, host.Capabilities.Probe(WMImagingFeature.Png16).IsAvailable, host.Capabilities.Probe(WMImagingFeature.Tiff16).IsAvailable);
         // Publish an imported reference together with its completed preview. An
         // intermediate import can otherwise expose the new thumbnail before the
@@ -1013,8 +1025,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
         previewPane.Present($"{state.SessionId}:{state.SessionGeneration}:{state.CurrentMediaId}", state.PreviewUrl is not null || state.PreviewPresentation.BaseUrl is not null || state.PreviewPresentation.StableUrl is not null,
             state.Mode switch { WMWorkspaceMode.Crop => "裁切", WMWorkspaceMode.ColorGrade => "调色预览", WMWorkspaceMode.MultiFrame => "星轨预览", WMWorkspaceMode.Collage => "拼图预览", _ => "模板预览" },
             state.Activity is WMWorkspaceActivity.Previewing or WMWorkspaceActivity.Exporting || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy,
-            state.IsComparingOriginal, previewPane.IsVisible && !appliedSession.IsCommitting && !editingApplied && state.CurrentMediaId is not null);
-        var signature = state.SessionId + string.Join('|', state.Media.Select(media =>
+            state.IsComparingOriginal, previewPane.IsVisible && !appliedSession.IsCommitting && !editingApplied && state.CurrentMediaId is not null,
+            appliedLayoutActive, !appliedLayoutActive || state.TemplateLayout is not null && displayed is not null,
+            state.Activity == WMWorkspaceActivity.Previewing);
+        var signature = state.SessionId + ":" + appliedLayoutActive + string.Join('|', state.Media.Select(media =>
             $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}:{state.MultiFrameTool.Draft.Roles.GetValueOrDefault(media.Id)}")) + state.CurrentMediaId;
         if (signature != mediaSignature)
         {
@@ -1022,7 +1036,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
             var activeIds = state.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var removed in thumbnails.Keys.Where(id => !activeIds.Contains(id)).ToArray())
             { thumbnails[removed].Bitmap.Dispose(); thumbnails.Remove(removed); }
-            mediaPane.Present(state.Media, state.CurrentMediaId, state.Media.Where(item => state.MultiFrameTool.Draft.Roles.GetValueOrDefault(item.Id) is not null).Select(item => item.Id).ToHashSet(StringComparer.Ordinal), MediaThumbnail);
+            var starMarkers = appliedLayoutActive ? new HashSet<string>() : state.Media
+                .Where(item => state.MultiFrameTool.Draft.Roles.GetValueOrDefault(item.Id) is not null)
+                .Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+            mediaPane.Present(state.Media, state.CurrentMediaId, starMarkers, MediaThumbnail);
         }
         if (collageControls.IsVisible)
             collageControls.Present(state, MediaThumbnail, collageCancellation is not null);
@@ -1214,6 +1231,21 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private void RefreshAppliedTemplate(WMWorkspaceState state, bool replacedPreview)
     {
         var active = appliedSession.Present(state);
+        if (appliedLayoutActive != active)
+        {
+            appliedLayoutActive = active;
+            var mediaRow = previewColumn.RowDefinitions[2];
+            if (active)
+            {
+                mediaStripHeight = Math.Clamp(mediaRow.ActualHeight, 96, 220);
+                mediaRow.Height = new GridLength(126);
+            }
+            else if (state.TransientEditMode != WMWorkspaceMode.Crop) mediaRow.Height = new GridLength(mediaStripHeight);
+            mediaGrip.Margin = active ? new Thickness(0, 1, 0, 0) : default;
+            mediaGrip.Background = Brush(active ? "#5C64748B" : "#AAB2BF");
+            appliedMediaDivider.IsVisible = active;
+            UpdateWorkspaceColumns(Bounds.Width);
+        }
         var editor = appliedSession.Editor;
         if (!ReferenceEquals(appliedCanvas.Editor, editor))
         {
@@ -1235,14 +1267,26 @@ public sealed partial class PhotoWorkspaceWindow : Window
             else if (displayed is not null && state.TemplateLayout is { } layout)
                 appliedCanvas.PresentPreview(displayed, layout, state.PreviewVersion);
             appliedCanvas.InvalidateVisual();
-            syncingAppliedScope = true;
-            appliedScope.IsChecked = state.ApplyScope == WMApplyScope.Selected;
-            appliedScope.Content = $"同时应用到已选 {state.Media.Count(media => media.IsSelected)} 张图片";
-            syncingAppliedScope = false;
-            appliedScope.IsEnabled = appliedCommit.IsEnabled = !appliedSession.IsCommitting;
-            if (appliedCommit.Content is StackPanel body && body.Children.OfType<TextBlock>().LastOrDefault() is { } text)
-                text.Text = state.ApplyScope == WMApplyScope.Selected ? $"应用模板到 {state.Media.Count(media => media.IsSelected)} 张图片" : "应用模板到当前图片";
+            appliedFooter.Present(state.ApplyScope, state.Media.Count(media => media.IsSelected), editor is not null,
+                editingApplied || appliedSession.IsCommitting);
         }
+    }
+
+    private void UpdateWorkspaceColumns(double width)
+    {
+        var compact = width <= 1120;
+        var rail = compact ? 56 : 60;
+        var sidebar = compact ? 260 : 300;
+        var previewMinimum = compact ? 320 : 360;
+        var inspectorMinimum = compact ? 290 : 310;
+        var inspectorMaximum = compact ? 310 : 340;
+        var columns = workspacePage.ColumnDefinitions;
+        columns[0].Width = new GridLength(rail);
+        columns[1].Width = new GridLength(sidebar);
+        columns[2].MinWidth = appliedLayoutActive ? previewMinimum : 0;
+        columns[3].Width = new GridLength(appliedLayoutActive
+            ? Math.Clamp(width - rail - sidebar - previewMinimum, inspectorMinimum, inspectorMaximum)
+            : inspectorMaximum);
     }
 
     private Task SaveColorPresetAsync(string name) => MutateColorPresetsAsync(async expected =>

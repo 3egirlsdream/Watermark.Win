@@ -1,0 +1,562 @@
+{
+  "source": "Windows WebView2 actual component and scoped Razor CSS",
+  "dpi": 2,
+  "sourceSha256": {
+    "Watermark.Razor/Components/Desktop/WMDesktopAppliedTemplateEditor.razor": "5E9B106ADD4F76E72A0971A98867C1DFEF9E112F2EF60EFBF104F73348F03DCB",
+    "Watermark.Razor/Components/Desktop/WMDesktopAppliedTemplateEditor.razor.css": "F4B4A754860E0DC2E7D0FF78BDDFD180E480FE222CC92578F291763A147A902D",
+    "Watermark.Razor/BlazorPages/MainViewOSX.razor.css": "00BE36A9356CCEF842A11A2770CEC9FF4E08497596932DD9B3F3F4D6692E9315"
+  },
+  "cases": {
+    "current": {
+      "client": [
+        1040,
+        665
+      ],
+      "selectedCount": 0,
+      "selectedScope": false,
+      "applyText": "应用模板到当前图片",
+      "footer": {
+        "applied-footer": [
+          731,
+          532,
+          309,
+          133
+        ],
+        "applied-scope": [
+          743,
+          545,
+          285,
+          18
+        ],
+        "applied-scope-box": [
+          743,
+          546,
+          16,
+          16
+        ],
+        "applied-scope-label": [
+          767,
+          545,
+          134.578125,
+          18
+        ],
+        "applied-actions": [
+          743,
+          573,
+          285,
+          80
+        ],
+        "applied-cancel": [
+          743,
+          573,
+          150.71875,
+          36
+        ],
+        "applied-cancel-label": [
+          759,
+          583,
+          118.71875,
+          16
+        ],
+        "applied-full-editor": [
+          901.71875,
+          573,
+          126.28125,
+          36
+        ],
+        "applied-full-editor-label": [
+          917.71875,
+          583,
+          94.28125,
+          16
+        ],
+        "applied-apply": [
+          743,
+          617,
+          150.71875,
+          36
+        ],
+        "applied-apply-label": [
+          759,
+          627,
+          118.71875,
+          16
+        ]
+      },
+      "canvas": [
+        316,
+        44,
+        414,
+        488
+      ],
+      "media": [
+        316,
+        539,
+        414,
+        126
+      ],
+      "inspector": [
+        730,
+        44,
+        310,
+        621
+      ],
+      "loading": {
+        "applied-loading-spinner": [
+          509,
+          260,
+          28,
+          28
+        ],
+        "applied-loading-label": [
+          469,
+          298,
+          108,
+          18
+        ]
+      }
+    },
+    "selected": {
+      "client": [
+        1280,
+        665
+      ],
+      "selectedCount": 2,
+      "selectedScope": true,
+      "applyText": "应用模板到 2 张图片",
+      "footer": {
+        "applied-footer": [
+          941,
+          532,
+          339,
+          133
+        ],
+        "applied-scope": [
+          953,
+          545,
+          315,
+          18
+        ],
+        "applied-scope-box": [
+          953,
+          546,
+          16,
+          16
+        ],
+        "applied-scope-label": [
+          977,
+          545,
+          133.765625,
+          18
+        ],
+        "applied-actions": [
+          953,
+          573,
+          315,
+          80
+        ],
+        "applied-cancel": [
+          953,
+          573,
+          156.5078125,
+          36
+        ],
+        "applied-cancel-label": [
+          969,
+          583,
+          124.5078125,
+          16
+        ],
+        "applied-full-editor": [
+          1117.5078125,
+          573,
+          150.4921875,
+          36
+        ],
+        "applied-full-editor-label": [
+          1133.5078125,
+          583,
+          118.4921875,
+          16
+        ],
+        "applied-apply": [
+          953,
+          617,
+          156.5078125,
+          36
+        ],
+        "applied-apply-label": [
+          969,
+          627,
+          124.5078125,
+          16
+        ]
+      },
+      "canvas": [
+        360,
+        44,
+        580,
+        488
+      ],
+      "media": [
+        360,
+        539,
+        580,
+        126
+      ],
+      "inspector": [
+        940,
+        44,
+        340,
+        621
+      ],
+      "loading": {
+        "applied-loading-spinner": [
+          636,
+          260,
+          28,
+          28
+        ],
+        "applied-loading-label": [
+          596,
+          298,
+          108,
+          18
+        ]
+      }
+    },
+    "narrow": {
+      "client": [
+        900,
+        665
+      ],
+      "selectedCount": 2,
+      "selectedScope": true,
+      "applyText": "应用模板到 2 张图片",
+      "footer": {
+        "applied-footer": [
+          637,
+          532,
+          289,
+          133
+        ],
+        "applied-scope": [
+          649,
+          545,
+          265,
+          18
+        ],
+        "applied-scope-box": [
+          649,
+          546,
+          16,
+          16
+        ],
+        "applied-scope-label": [
+          673,
+          545,
+          133.765625,
+          18
+        ],
+        "applied-actions": [
+          649,
+          573,
+          265,
+          80
+        ],
+        "applied-cancel": [
+          649,
+          573,
+          156.5078125,
+          36
+        ],
+        "applied-cancel-label": [
+          665,
+          583,
+          124.5078125,
+          16
+        ],
+        "applied-full-editor": [
+          813.5078125,
+          573,
+          100.4921875,
+          36
+        ],
+        "applied-full-editor-label": [
+          829.5078125,
+          583,
+          68.4921875,
+          16
+        ],
+        "applied-apply": [
+          649,
+          617,
+          156.5078125,
+          36
+        ],
+        "applied-apply-label": [
+          665,
+          627,
+          124.5078125,
+          16
+        ]
+      },
+      "canvas": [
+        316,
+        44,
+        320,
+        488
+      ],
+      "media": [
+        316,
+        539,
+        320,
+        126
+      ],
+      "inspector": [
+        636,
+        44,
+        290,
+        621
+      ],
+      "loading": {
+        "applied-loading-spinner": [
+          462,
+          260,
+          28,
+          28
+        ],
+        "applied-loading-label": [
+          422,
+          298,
+          108,
+          18
+        ]
+      }
+    },
+    "none-selected": {
+      "client": [
+        1040,
+        665
+      ],
+      "selectedCount": 0,
+      "selectedScope": true,
+      "applyText": "应用模板到当前图片",
+      "footer": {
+        "applied-footer": [
+          731,
+          532,
+          309,
+          133
+        ],
+        "applied-scope": [
+          743,
+          545,
+          285,
+          18
+        ],
+        "applied-scope-box": [
+          743,
+          546,
+          16,
+          16
+        ],
+        "applied-scope-label": [
+          767,
+          545,
+          134.578125,
+          18
+        ],
+        "applied-actions": [
+          743,
+          573,
+          285,
+          80
+        ],
+        "applied-cancel": [
+          743,
+          573,
+          150.71875,
+          36
+        ],
+        "applied-cancel-label": [
+          759,
+          583,
+          118.71875,
+          16
+        ],
+        "applied-full-editor": [
+          901.71875,
+          573,
+          126.28125,
+          36
+        ],
+        "applied-full-editor-label": [
+          917.71875,
+          583,
+          94.28125,
+          16
+        ],
+        "applied-apply": [
+          743,
+          617,
+          150.71875,
+          36
+        ],
+        "applied-apply-label": [
+          759,
+          627,
+          118.71875,
+          16
+        ]
+      },
+      "canvas": [
+        316,
+        44,
+        414,
+        488
+      ],
+      "media": [
+        316,
+        539,
+        414,
+        126
+      ],
+      "inspector": [
+        730,
+        44,
+        310,
+        621
+      ],
+      "loading": {
+        "applied-loading-spinner": [
+          509,
+          260,
+          28,
+          28
+        ],
+        "applied-loading-label": [
+          469,
+          298,
+          108,
+          18
+        ]
+      }
+    },
+    "loading": {
+      "client": [
+        1040,
+        665
+      ],
+      "selectedCount": 0,
+      "selectedScope": false,
+      "applyText": "应用模板到当前图片",
+      "footer": {
+        "applied-footer": [
+          731,
+          532,
+          309,
+          133
+        ],
+        "applied-scope": [
+          743,
+          545,
+          285,
+          18
+        ],
+        "applied-scope-box": [
+          743,
+          546,
+          16,
+          16
+        ],
+        "applied-scope-label": [
+          767,
+          545,
+          134.578125,
+          18
+        ],
+        "applied-actions": [
+          743,
+          573,
+          285,
+          80
+        ],
+        "applied-cancel": [
+          743,
+          573,
+          150.71875,
+          36
+        ],
+        "applied-cancel-label": [
+          759,
+          583,
+          118.71875,
+          16
+        ],
+        "applied-full-editor": [
+          901.71875,
+          573,
+          126.28125,
+          36
+        ],
+        "applied-full-editor-label": [
+          917.71875,
+          583,
+          94.28125,
+          16
+        ],
+        "applied-apply": [
+          743,
+          617,
+          150.71875,
+          36
+        ],
+        "applied-apply-label": [
+          759,
+          627,
+          118.71875,
+          16
+        ]
+      },
+      "canvas": [
+        316,
+        44,
+        414,
+        488
+      ],
+      "media": [
+        316,
+        539,
+        414,
+        126
+      ],
+      "inspector": [
+        730,
+        44,
+        310,
+        621
+      ],
+      "loading": {
+        "applied-loading-spinner": [
+          509,
+          260,
+          28,
+          28
+        ],
+        "applied-loading-label": [
+          469,
+          298,
+          108,
+          18
+        ],
+        "applied-render-progress": [
+          316,
+          44,
+          414,
+          2
+        ]
+      }
+    }
+  }
+}
