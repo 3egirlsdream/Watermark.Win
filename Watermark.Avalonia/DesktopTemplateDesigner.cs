@@ -2,7 +2,6 @@ using Color = Avalonia.Media.Color;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -30,7 +29,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private string? templateDirectory;
     private bool closing;
     private bool closeApproved;
-    private bool ownerCloseApproved;
+    private DesktopDesignerExitDialog? exitDialog;
     private bool saving;
     private TaskCompletionSource? saveCompletion;
     private bool editingContent;
@@ -137,13 +136,13 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         // its library. Direct/instance close requests retain their busy guard.
         if (waitForSave && saving && applyInstance is null && saveCompletion is { } pendingSave)
             await pendingSave.Task;
-        if (closing || disposing || saving || editingContent || pickingResource || layers.IsBusy) return false;
+        if (closing || disposing || saving || exitDialog is not null || editingContent || pickingResource || layers.IsBusy) return false;
         closing = true;
         try
         {
             CloseAssetEditor();
-            if (!ownerCloseApproved && !await ConfirmDiscardAsync()) return false;
-            ownerCloseApproved = true; await DisposeAsync(); return true;
+            if (!await ConfirmLeaveAsync()) return false;
+            await DisposeAsync(); return true;
         }
         finally { closing = false; }
     }
@@ -161,6 +160,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         try
         {
             IsEnabled = false;
+            if (exitDialog is { } prompt) await prompt.DisposeAsync();
             CloseAssetEditor();
             await assetDisposal;
             if (saving && saveCompletion is { } pendingSave) await pendingSave.Task;
@@ -304,8 +304,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private async Task NewAsync()
     {
-        if (applyInstance is not null || saving || editingContent || pickingResource || layers.IsBusy || assetEditor is not null) return;
-        if (!await ConfirmDiscardAsync() || disposing) return;
+        if (applyInstance is not null || closing || saving || exitDialog is not null || editingContent || pickingResource || layers.IsBusy || assetEditor is not null) return;
+        if (!await ConfirmLeaveAsync() || disposing) return;
         await renderTask;
         if (disposing) return;
         await renderer.DisposeAsync();
@@ -316,8 +316,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private async Task OpenAsync()
     {
-        if (applyInstance is not null || saving || editingContent || pickingResource || layers.IsBusy || assetEditor is not null) return;
-        if (!await ConfirmDiscardAsync() || disposing) return;
+        if (applyInstance is not null || closing || saving || exitDialog is not null || editingContent || pickingResource || layers.IsBusy || assetEditor is not null) return;
+        if (!await ConfirmLeaveAsync() || disposing) return;
         var files = await HostWindow.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
         var path = ReadPickedLocalPath(files);
@@ -335,32 +335,37 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private async Task SaveAsync()
     {
-        if (disposing || saving || editingContent || pickingResource || layers.IsBusy) return;
+        if (closing || exitDialog is not null) return;
+        if (await TrySaveAsync() && applyInstance is not null) await RequestCloseAsync();
+    }
+
+    private async Task<bool> TrySaveAsync()
+    {
+        if (disposing || saving || editingContent || pickingResource || layers.IsBusy) return false;
         if (assetEditor is not null)
         {
             ShowToast("请先确认或取消素材替换。");
-            return;
+            return false;
         }
         canvas.CommitKeyboardMove();
-        if (canvas.IsInteracting || !inspector.CommitPendingInputs()) return;
+        if (canvas.IsInteracting || !inspector.CommitPendingInputs()) return false;
         inspector.CloseEditors();
-        if (editor.IsTransactionActive) return;
+        if (editor.IsTransactionActive) return false;
         saving = true;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         saveCompletion = completion;
         RefreshToolbar();
-        try { await SaveCoreAsync(); }
+        try { return await SaveCoreAsync(); }
         finally { saving = false; RefreshToolbar(); completion.TrySetResult(); }
     }
 
-    private async Task SaveCoreAsync()
+    private async Task<bool> SaveCoreAsync()
     {
         if (applyInstance is not null)
         {
             if (instancePreview is not null) await renderTask;
             await applyInstance(editor.Draft); editor.MarkSaved();
-            saving = false; RefreshToolbar();
-            await RequestCloseAsync(); return;
+            return true;
         }
         while (true)
         {
@@ -374,7 +379,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         {
             var folders = await HostWindow.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "选择模板库文件夹" });
             root = ReadPickedLocalPath(folders) ?? "";
-            if (root.Length == 0) return;
+            if (root.Length == 0 || disposing) return false;
         }
         else
         {
@@ -399,6 +404,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         RebuildPanels();
         TemplateSaved?.Invoke(editor.Draft.ID);
         ShowToast("模板已保存");
+        return true;
     }
 
     private async Task ExportAsync()
@@ -430,21 +436,25 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         }
     }
 
-    private async Task<bool> ConfirmDiscardAsync()
+    private async Task<bool> ConfirmLeaveAsync()
     {
         var validInputs = inspector.CommitPendingInputs();
         inspector.CloseEditors();
         if (validInputs && !editor.IsDirty) return true;
-        var dialog = new Window { Title = "未保存的修改", Width = 360, Height = 160, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var content = new StackPanel { Margin = new Thickness(20), Spacing = 18 };
-        content.Children.Add(new TextBlock { Text = "当前模板有未保存的修改，是否放弃？" });
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = new Button { Content = "继续编辑" };
-        cancel.Click += (_, _) => dialog.Close(false);
-        var discard = new Button { Content = "放弃修改" };
-        discard.Click += (_, _) => dialog.Close(true);
-        buttons.Children.Add(cancel); buttons.Children.Add(discard); content.Children.Add(buttons); dialog.Content = content;
-        return await dialog.ShowDialog<bool>(HostWindow);
+        var dialog = new DesktopDesignerExitDialog(HostWindow, editorRoot, async () =>
+        {
+            try { return await TrySaveAsync(); }
+            catch (Exception ex) { ShowToast(ex.Message, true); return false; }
+        });
+        exitDialog = dialog;
+        overlayRoot.Children.Insert(overlayRoot.Children.IndexOf(toast), dialog);
+        try { return await dialog.Result; }
+        finally
+        {
+            overlayRoot.Children.Remove(dialog);
+            await dialog.DisposeAsync();
+            exitDialog = null;
+        }
     }
 
     internal void HandleHostShortcut(KeyEventArgs e) { if (!e.Handled) HandleShortcut(this, e); }
@@ -452,7 +462,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private async void HandleShortcut(object? sender, KeyEventArgs e)
     {
         // The modal isolates the background. Leave its keys available for the window's tab navigation.
-        if (editingContent) return;
+        if (editingContent || exitDialog is not null) return;
         if (disposing || saving || pickingResource || layers.IsBusy) { e.Handled = true; return; }
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (assetEditor is { } assets)

@@ -93,15 +93,19 @@ public sealed class DesktopEmbeddedDesignerTests
         scene.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); Pump(scene.Window);
         Assert.True(scene.Dialog.IsOpen); Assert.True(scene.Editor.IsDirty); Assert.Empty(scene.Window.OwnedWindows);
         var first = scene.Designer.RequestCloseAsync();
-        var confirm = Assert.Single(scene.Window.OwnedWindows); Assert.Same(scene.Window, confirm.Owner);
+        var confirm = Assert.Single(ExitPrompts()); Assert.Same(scene.Window, TopLevel.GetTopLevel(confirm));
+        Assert.Empty(scene.Window.OwnedWindows);
         Assert.False(await scene.Designer.RequestCloseAsync());
-        Click(confirm.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "继续编辑"));
+        Click(confirm.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "继续编辑"));
         Assert.False(await first); Assert.True(scene.Dialog.IsOpen); Assert.False(scene.Designer.IsClosed);
         Assert.Equal("未保存的工作台修改", scene.Editor.Draft.Name);
         var second = scene.Designer.RequestCloseAsync();
-        Click(Assert.Single(scene.Window.OwnedWindows).GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "放弃修改"));
+        Click(Assert.Single(ExitPrompts()).GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "放弃更改"));
         Assert.True(await second); Assert.True(await scene.Dialog.Result); await scene.Designer.PendingDisposal;
         Assert.True(scene.Designer.IsClosed); Assert.True(scene.Background.IsHitTestVisible);
+
+        IEnumerable<Control> ExitPrompts() => scene.Designer.GetVisualDescendants().OfType<Control>()
+            .Where(control => control.IsVisible && AutomationProperties.GetAutomationId(control) == "desktop-designer-exit-overlay");
     }
 
     [AvaloniaFact]

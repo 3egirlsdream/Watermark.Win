@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
@@ -34,9 +35,9 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         var snapshot = Global.CanvasSerialize(fixture.Editor.Draft);
         input.Text = value;
         fixture.Window.Close();
-        await Until(() => !fixture.Window.IsVisible || fixture.Window.OwnedWindows.Any());
+        await Until(() => !fixture.Window.IsVisible || ExitPrompts(fixture.Window).Any());
         Assert.True(fixture.Window.IsVisible, "Closing must not silently discard a focused editor.");
-        var dialog = Assert.Single(fixture.Window.OwnedWindows);
+        var dialog = Assert.Single(ExitPrompts(fixture.Window));
         Assert.Equal(valid ? 2 : 1, fixture.Editor.HistoryCount);
         if (!valid)
         {
@@ -44,14 +45,14 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
             Assert.Contains(fixture.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible
                 && (text.Text?.Contains("正数") == true || text.Text?.Contains("十六进制") == true));
         }
-        dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == "继续编辑")
+        dialog.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "继续编辑")
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Until(() => !fixture.Window.OwnedWindows.Any());
+        await Until(() => !ExitPrompts(fixture.Window).Any());
         Assert.True(fixture.Window.IsVisible); Assert.Equal(0, fixture.Calls);
         fixture.Window.Close();
-        await Until(() => fixture.Window.OwnedWindows.Any());
-        dialog = Assert.Single(fixture.Window.OwnedWindows);
-        dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == "放弃修改")
+        await Until(() => ExitPrompts(fixture.Window).Any());
+        dialog = Assert.Single(ExitPrompts(fixture.Window));
+        dialog.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "放弃更改")
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(() => !fixture.Window.IsVisible);
         Assert.Equal(0, fixture.Calls); Assert.False(File.Exists(fixture.Config));
@@ -109,13 +110,103 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         Save(fixture.Window, keyboard: false);
         var closing = fixture.Window.RequestCloseAsync(waitForSave: true);
         Assert.False(closing.IsCompleted); release.TrySetResult();
-        await Until(() => fixture.Window.OwnedWindows.Any());
-        var dialog = Assert.Single(fixture.Window.OwnedWindows);
-        dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "继续编辑")
+        await Until(() => ExitPrompts(fixture.Window).Any());
+        var dialog = Assert.Single(ExitPrompts(fixture.Window));
+        dialog.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "继续编辑")
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(await closing.WaitAsync(TimeSpan.FromSeconds(15)));
         Assert.True(fixture.Window.IsVisible); Assert.True(fixture.Editor.IsDirty);
         Assert.Equal("保存失败仍保留的修改", fixture.Editor.Draft.Name); Assert.Equal(1, fixture.Calls);
+    }
+
+    [AvaloniaFact]
+    public async Task SaveAndExit_FailedWriteKeepsTheSamePromptAndRetriesOneWriteWithoutRenderingAgain()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempt = 0;
+        await using var fixture = await CreateAsync(async () =>
+        {
+            if (++attempt != 1) return;
+            await release.Task;
+            throw new IOException("磁盘不可写");
+        });
+        fixture.Editor.Mutate("名称", () => fixture.Editor.Draft.Name = "保存并退出的新名称");
+        await fixture.Settled();
+        var version = fixture.Editor.CurrentRevision;
+        var metrics = fixture.Metrics;
+        var closing = fixture.Window.RequestCloseAsync();
+        var prompt = Assert.Single(ExitPrompts(fixture.Window));
+        var save = prompt.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "保存并退出");
+        var discard = prompt.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "放弃更改");
+        try
+        {
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, fixture.Calls); Assert.True(fixture.Saving);
+            Assert.False(save.IsEffectivelyEnabled); Assert.False(discard.IsEffectivelyEnabled);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(closing.IsCompleted); Assert.Equal(1, fixture.Calls);
+        }
+        finally { release.TrySetResult(); }
+        await Until(() => save.IsEffectivelyEnabled);
+        Assert.Same(prompt, Assert.Single(ExitPrompts(fixture.Window)));
+        Assert.True(fixture.Editor.IsDirty); Assert.False(closing.IsCompleted);
+        Assert.False(File.Exists(fixture.Config)); Assert.Equal(version, fixture.Editor.CurrentRevision);
+        Assert.Equal(metrics.CompositeCount, fixture.Metrics.CompositeCount);
+        Assert.Equal(metrics.DecodeCount, fixture.Metrics.DecodeCount);
+        Assert.Equal(metrics.EncodeCount, fixture.Metrics.EncodeCount);
+        var editor = fixture.Editor;
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(await closing.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.False(fixture.Window.IsVisible); Assert.False(editor.IsDirty); Assert.Equal(2, fixture.Calls);
+        Assert.Equal("保存并退出的新名称", Global.ReadConfig(await File.ReadAllTextAsync(fixture.Config)).Name);
+    }
+
+    [AvaloniaFact]
+    public async Task ExitPrompt_MatchesTheOriginalLayoutAndKeepsKeyboardFocusInside()
+    {
+        await using var fixture = await CreateAsync();
+        var window = fixture.Window;
+        var input = Input(window, "名称");
+        Assert.True(input.Focus());
+        input.Text = "键盘确认测试";
+        var closing = window.RequestCloseAsync();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var prompt = Assert.Single(ExitPrompts(window));
+        var frame = prompt.GetVisualDescendants().OfType<Border>().Single(x => AutomationProperties.GetAutomationId(x) == "desktop-designer-exit-frame");
+        Assert.Equal(420d, frame.Bounds.Width);
+        Assert.Equal(145.55, frame.Bounds.Height, 2);
+        Assert.Equal(window.ClientSize.Width / 2, frame.Bounds.Center.X, 3);
+        Assert.Equal(window.ClientSize.Height / 2, frame.Bounds.Center.Y, 3);
+        Assert.Empty(window.OwnedWindows);
+        var buttons = frame.GetVisualDescendants().OfType<Button>().ToArray();
+        Assert.Equal(new[] { "保存并退出", "放弃更改", "继续编辑" }, buttons.Select(AutomationProperties.GetName));
+        Assert.All(buttons, button =>
+        {
+            Assert.Equal(28, button.Bounds.Height);
+            Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
+            Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment);
+        });
+        Press(PhysicalKey.Escape);
+        Assert.False(closing.IsCompleted);
+        foreach (var button in buttons.Append(buttons[0]))
+        {
+            Press(PhysicalKey.Tab);
+            Assert.Same(button, window.FocusManager!.GetFocusedElement());
+        }
+        Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+        Assert.Same(buttons[^1], window.FocusManager!.GetFocusedElement());
+        buttons[^1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(await closing.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.True(input.IsFocused); Assert.True(fixture.Editor.IsDirty); Assert.Equal(0, fixture.Calls);
+
+        void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+            Dispatcher.UIThread.RunJobs();
+        }
     }
 
     [AvaloniaFact]
@@ -243,6 +334,9 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         return inspector.GetVisualDescendants().OfType<TextBox>().Single(input => AutomationProperties.GetName(input) == label);
     }
 
+    private static IEnumerable<Control> ExitPrompts(MainWindow window) => window.GetVisualDescendants().OfType<Control>()
+        .Where(control => AutomationProperties.GetAutomationId(control) == "desktop-designer-exit-overlay");
+
     private static void Save(MainWindow window, bool keyboard)
     {
         if (keyboard)
@@ -294,10 +388,7 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         {
             await WaitForSaveCount(Calls);
             if (!Window.IsVisible) return;
-            // Approve only fixture teardown; the cases above exercise the real dialog choices.
-            NativeDesignerTestAccess.SetField(Window, "ownerCloseApproved", true);
-            foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(true);
-            Window.Close();
+            await Window.Designer.DisposeAsync();
             await Until(() => !Window.IsVisible);
         }
     }

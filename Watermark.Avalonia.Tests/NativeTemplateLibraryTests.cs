@@ -283,10 +283,12 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             var designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
             Button Tool(string label) => Assert.Single(designer.GetVisualDescendants().OfType<Button>(), button => button.Content is StackPanel panel && panel.Children.OfType<TextBlock>().Any(text => text.Text == label));
             NativeLayerTestActions.AddLine(designer);
-            window.Close(); await WaitForAsync(() => window.OwnedWindows.Any());
-            var confirmation = Assert.Single(window.OwnedWindows);
-            var keepEditing = Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "继续编辑");
-            keepEditing.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(20);
+            IEnumerable<DesktopDesignerExitForm> Confirmations() => designer.GetVisualDescendants().OfType<DesktopDesignerExitForm>();
+            window.Close(); await WaitForAsync(() => Confirmations().Any());
+            var confirmation = Assert.Single(Confirmations());
+            Assert.Empty(window.OwnedWindows);
+            var keepEditing = Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "继续编辑");
+            keepEditing.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitForAsync(() => !Confirmations().Any());
             Assert.True(window.IsVisible); Assert.True(designer.IsVisible);
             Tool("保存").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
             var config = Directory.GetFiles(Path.Combine(data, "Templates"), "config.json", SearchOption.AllDirectories).Single();

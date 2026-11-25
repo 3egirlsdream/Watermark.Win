@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1905 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-designer-primary-history/gate/21f7210bc0d74ac5b10f800a279830b2/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1907 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-designer-exit/final-gate/1090520dd7394661a73b7b0eefa8bf18/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -37,6 +37,8 @@ Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪
 只替换默认主图也会显示未保存状态，并触发关闭确认。实窗验证了保存后移出源图、撤销并保存和重做并保存。主图与引用原图的 Logo 分别读取正确的文件，三次保存复用各自的当前帧。运行时照片路径继续参与历史，原测试对其未保存状态的断言也保持通过。记录位于 `artifacts/test-results/windows-designer-primary-history/validation.json`。
 
 设计器全客户区容器、焦点隔离及关闭生命周期见 [桌面设计器容器核对记录](windows-designer-shell.md)。
+
+未保存确认已对齐原版的窗口内弹层和三个按钮。Windows 实窗验证保存退出、取消目录选择、继续编辑、放弃更改和焦点恢复，错误重试由桌面回归覆盖。核对记录见 [未保存退出确认](windows-designer-shell.md#未保存退出确认)。
 
 图层列表、重命名框、新增菜单和右键菜单按原版 Windows WebView2 实测对齐。实窗核对通过菜单新增图层、回车重命名、拖拽换父及撤销恢复原配置。长列表溢出时使用原版 11 DIP 滚动槽。实窗汇总位于 `artifacts/test-results/windows-layer-tree-geometry/validation.json`。
 
