@@ -77,7 +77,11 @@ public sealed class NativeMultiFrameTests(ITestOutputHelper output) : IDisposabl
         var previewRoot = Path.Combine(host.Sessions.GetSessionDirectory(session), "preview", "multi-frame");
         var cacheFiles = Directory.GetFiles(previewRoot, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.GetLastWriteTimeUtc);
         Assert.NotEmpty(cacheFiles);
+        var url = host.Controller.State.PreviewUrl;
+        var published = Count(host.Metrics.Snapshot(), WMWorkspaceMetricStage.BlobCreate);
         await host.Controller.PreviewMultiFrameAsync();
+        Assert.Equal(url, host.Controller.State.PreviewUrl);
+        Assert.Equal(published, Count(host.Metrics.Snapshot(), WMWorkspaceMetricStage.BlobCreate));
         foreach (var pair in cacheFiles) Assert.Equal(pair.Value, File.GetLastWriteTimeUtc(pair.Key));
         Assert.Equal(cacheFiles.Count, Directory.GetFiles(previewRoot, "*", SearchOption.AllDirectories).Length);
         foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
@@ -152,6 +156,62 @@ public sealed class NativeMultiFrameTests(ITestOutputHelper output) : IDisposabl
         Assert.Equal(WMWorkspaceActivity.Idle, host.Controller.State.Activity); Assert.Equal("已取消", host.Controller.State.Message);
     }
 
+    [Fact]
+    public async Task CancelingPreviewToken_ReleasesTheBusyStateWithoutChangingThePublishedFrame()
+    {
+        var engine = new BlockingEngine();
+        await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "token-sessions"), imageStackEngine: engine);
+        if (!Available(host, WMImagingFeature.StarTrail)) return;
+        await host.CreateAsync();
+        await host.Controller.ImportMediaAsync([Source(Photo("one.png", SKColors.Red)), Source(Photo("two.png", SKColors.Blue))]);
+        await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
+        var before = host.Controller.State;
+        using var token = new CancellationTokenSource();
+        var preview = host.Controller.PreviewMultiFrameAsync(token.Token);
+        await engine.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(host.Controller.State.CanCancel);
+        token.Cancel();
+        await preview.WaitAsync(TimeSpan.FromSeconds(10));
+        var settled = host.Controller.State;
+        Assert.False(settled.MultiFrameTool.IsBusy);
+        Assert.False(settled.CanCancel);
+        Assert.Equal("多帧预览已取消", settled.Message);
+        Assert.Equal(before.PreviewUrl, settled.PreviewUrl);
+        Assert.Equal(before.HistoryCursor, settled.HistoryCursor);
+    }
+
+    [Fact]
+    public async Task ReplacingSession_WaitsForAnInFlightMultiFramePreviewToReleaseItsSources()
+    {
+        var engine = new BlockingEngine(holdAfterCancellation: true);
+        await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "switch-sessions"), imageStackEngine: engine);
+        if (!Available(host, WMImagingFeature.StarTrail)) return;
+        var oldId = await host.CreateAsync();
+        await host.Controller.ImportMediaAsync([Source(Photo("one.png", SKColors.Red)), Source(Photo("two.png", SKColors.Blue))]);
+        await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
+        var preview = host.Controller.PreviewMultiFrameAsync();
+        await engine.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Task<string>? replacement = null;
+        try
+        {
+            replacement = host.CreateAsync();
+            await engine.CancellationSeen.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(replacement.IsCompleted);
+            engine.Release.SetResult();
+            var currentId = await replacement.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.NotEqual(oldId, currentId);
+            Assert.Equal(currentId, host.Controller.State.SessionId);
+            Assert.Null(host.Controller.State.PreviewUrl);
+            Assert.Empty(host.Controller.State.History);
+        }
+        finally
+        {
+            engine.Release.TrySetResult();
+            await preview.WaitAsync(TimeSpan.FromSeconds(10));
+            if (replacement is not null) await replacement.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
     private bool Available(WMNativeWorkspaceHost host, WMImagingFeature feature)
     {
         var capability = host.Capabilities.Probe(feature); output.WriteLine($"{feature}: {capability.IsAvailable} {capability.UnavailableReason}");
@@ -175,15 +235,24 @@ public sealed class NativeMultiFrameTests(ITestOutputHelper output) : IDisposabl
     private static WMWorkspaceMedia Media(string id, string name) => new() { Id = id, DisplayName = name, OriginalReference = name, Artifact = new() { Id = id, FilePath = name } };
     private static int Count(WMWorkspaceMetricSnapshot snapshot, WMWorkspaceMetricStage stage) => snapshot.Calls.GetValueOrDefault(stage);
     public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
-    private sealed class BlockingEngine : IWMImageStackEngine
+    private sealed class BlockingEngine(bool holdAfterCancellation = false) : IWMImageStackEngine
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CancellationSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool Canceled { get; private set; }
         public async Task<WMOperationResult> ExecuteAsync(WMOperationRequest request, WMMultiFrameStackSettings settings, CancellationToken cancellationToken = default)
         {
             Entered.TrySetResult();
             try { await Task.Delay(Timeout.Infinite, cancellationToken); throw new InvalidOperationException("Preview was not canceled"); }
-            catch (OperationCanceledException) { Canceled = true; request.Progress?.Report(new(1, 1, "不应显示的过期进度", WMOperationStage.Completed)); throw; }
+            catch (OperationCanceledException)
+            {
+                Canceled = true;
+                CancellationSeen.TrySetResult();
+                if (holdAfterCancellation) await Release.Task;
+                request.Progress?.Report(new(1, 1, "不应显示的过期进度", WMOperationStage.Completed));
+                throw;
+            }
         }
     }
 }

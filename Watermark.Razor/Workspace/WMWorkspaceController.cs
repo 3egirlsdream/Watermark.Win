@@ -2242,7 +2242,14 @@ public sealed partial class WMWorkspaceController
             cancellationToken);
     }
 
-    public async Task PreviewMultiFrameAsync(CancellationToken cancellationToken = default)
+    public Task PreviewMultiFrameAsync(CancellationToken cancellationToken = default)
+    {
+        var task = PreviewMultiFrameCoreAsync(cancellationToken);
+        TrackOwned(task);
+        return task;
+    }
+
+    private async Task PreviewMultiFrameCoreAsync(CancellationToken cancellationToken)
     {
         if (imageStackEngine is null)
             throw new PlatformNotSupportedException("当前宿主未注册多帧影像后端。");
@@ -2263,9 +2270,10 @@ public sealed partial class WMWorkspaceController
             epochToken = epochCancellation.Token;
         }
 
-        var cancellation = transientPreviews.ReplaceDebounce(cancellationToken, epochToken);
+        var cancellation = transientPreviews.ReplaceDebounce(out var token, cancellationToken, epochToken);
         try
         {
+            token.ThrowIfCancellationRequested();
             var lights = draft.Roles.Where(pair => pair.Value == WMFrameRole.Light)
                 .Select(pair => pair.Key).Where(id => snapshot.Media.Any(item => item.Id == id)).Distinct(StringComparer.Ordinal).ToArray();
             var darks = draft.Roles.Where(pair => pair.Value == WMFrameRole.Dark)
@@ -2287,21 +2295,30 @@ public sealed partial class WMWorkspaceController
             EnsureMultiFrameCapability(settings.Mode, inputs);
             var workingDirectory = Path.Combine(ResolveSessionDirectory(inputs[0]), "preview", "multi-frame");
             var progress = new Progress<WMOperationProgress>(report =>
-                TryUpdate(currentEpoch, currentIntent, value => value with
+            {
+                WMWorkspaceState? nextProgress = null;
+                lock (gate)
                 {
-                    Stage = report.Stage,
-                    Progress = report.Percentage,
-                    Message = report.Message ?? "正在生成多帧预览…"
-                }));
-            TryUpdate(currentEpoch, currentIntent, value => value with
+                    if (!token.IsCancellationRequested && IsCurrentLocked(currentEpoch, currentIntent) && state.MultiFrameTool.IsBusy)
+                        state = nextProgress = state with
+                        {
+                            Stage = report.Stage,
+                            Progress = report.Percentage,
+                            Message = report.Message ?? "正在生成多帧预览…"
+                        };
+                }
+                if (nextProgress is not null) Changed.Invoke(nextProgress);
+            });
+            if (!TryUpdate(currentEpoch, currentIntent, value => value with
             {
                 Activity = WMWorkspaceActivity.Previewing,
                 MultiFrameTool = value.MultiFrameTool with { IsBusy = true },
                 Stage = WMOperationStage.Queued,
                 Progress = 0,
+                CanCancel = true,
                 Message = "正在生成多帧预览…",
                 ErrorMessage = null
-            });
+            })) return;
 
             var result = await imageStackEngine.ExecuteAsync(
                 new WMOperationRequest(
@@ -2312,43 +2329,62 @@ public sealed partial class WMWorkspaceController
                     progress,
                     executionProfiles?.GetInteractiveProfile() ?? WMOperationExecutionOptions.Balanced()),
                 settings,
-                cancellation.Token).ConfigureAwait(false);
+                token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             var output = result.Outputs.Single();
             if (!IsCurrent(currentEpoch, currentIntent)) return;
-            await using var stream = new FileStream(output.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            var version = Interlocked.Increment(ref nextBlobVersion);
-            var lease = await objectUrls.PublishAsync(
-                PreviewOwnerFor(version),
-                version,
-                stream,
-                MimeFromPath(output.FilePath),
-                cancellation.Token).ConfigureAwait(false);
-            if (lease is null || !IsCurrent(currentEpoch, currentIntent))
+            var identity = output.ContentHash ?? output.Id;
+            var fingerprint = $"multi-frame:{identity}";
+            WMObjectUrlLease? lease;
+            lock (gate) lease = IsCurrentLocked(currentEpoch, currentIntent) && previewLeaseFingerprint == fingerprint
+                ? previewLease : null;
+            var reusedLease = lease is not null;
+            if (lease is null)
             {
-                if (lease is not null) await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
+                await using var stream = new FileStream(output.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var version = Interlocked.Increment(ref nextBlobVersion);
+                lease = await objectUrls.PublishAsync(
+                    PreviewOwnerFor(version), version, stream, MimeFromPath(output.FilePath), token).ConfigureAwait(false);
+            }
+            if (lease is null || token.IsCancellationRequested || !IsCurrent(currentEpoch, currentIntent))
+            {
+                if (lease is not null && !reusedLease) await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
                 return;
             }
 
             WMWorkspaceState? next = null;
             WMObjectUrlLease? expiredPreview = null;
             WMObjectUrlLease? compareLease = null;
+            IDisposable? replacedArtifactLease = null;
             lock (gate)
             {
-                if (IsCurrentLocked(currentEpoch, currentIntent))
+                if (!token.IsCancellationRequested && IsCurrentLocked(currentEpoch, currentIntent))
                 {
-                    expiredPreview = retiredPreviewLease;
-                    retiredPreviewLease = previewLease;
-                    previewLease = lease;
-                    previewLeaseFingerprint = null;
+                    if (!reusedLease)
+                    {
+                        expiredPreview = retiredPreviewLease;
+                        retiredPreviewLease = previewLease;
+                        previewLease = lease;
+                        previewLeaseFingerprint = fingerprint;
+                    }
+                    // A stack proxy owns this frame. Do not resolve its URL through the previous render artifact.
+                    var presentationVersion = reusedLease ? state.PreviewVersion : Interlocked.Increment(ref nextPreviewVersion);
+                    settledPreviewArtifact = null;
+                    replacedArtifactLease = previewArtifactLease;
+                    previewArtifactLease = null;
+                    comparisonRequested = false;
                     compareLease = RetireObsoleteOriginalLocked();
                     var projected = state with
                     {
                         Activity = WMWorkspaceActivity.PreviewReady,
                         PreviewUrl = lease.Url,
+                        PreviewVersion = presentationVersion,
+                        IsComparingOriginal = false,
                         PreviewPresentation = new WMWorkspacePreviewPresentation(
-                            version,
-                            output.ContentHash ?? output.Id,
+                            presentationVersion,
+                            identity,
                             lease.Url,
                             lease.Url,
                             null,
@@ -2356,6 +2392,7 @@ public sealed partial class WMWorkspaceController
                             IsSettled: true,
                             FallbackReason: null),
                         MultiFrameTool = state.MultiFrameTool with { IsBusy = false },
+                        CanCancel = false,
                         Progress = 100,
                         Message = "多帧预览已更新"
                     };
@@ -2370,17 +2407,26 @@ public sealed partial class WMWorkspaceController
             }
             if (next is null)
             {
-                await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
+                if (!reusedLease) await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
                 return;
             }
+            replacedArtifactLease?.Dispose();
             Changed.Invoke(next);
             if (expiredPreview is not null)
                 await objectUrls.ReleaseAsync(expiredPreview).ConfigureAwait(false);
             if (compareLease is not null)
                 await objectUrls.ReleaseAsync(compareLease).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            TryUpdate(currentEpoch, currentIntent, value => value.MultiFrameTool.IsBusy ? value with
+            {
+                Activity = WMWorkspaceActivity.Idle,
+                MultiFrameTool = value.MultiFrameTool with { IsBusy = false },
+                CanCancel = false,
+                Message = "多帧预览已取消"
+            } : value);
         }
         catch (Exception ex)
         {
@@ -2388,6 +2434,7 @@ public sealed partial class WMWorkspaceController
             {
                 Activity = WMWorkspaceActivity.Failed,
                 MultiFrameTool = value.MultiFrameTool with { IsBusy = false },
+                CanCancel = false,
                 ErrorMessage = ex.Message,
                 Message = "多帧预览失败"
             });
@@ -2455,6 +2502,8 @@ public sealed partial class WMWorkspaceController
             Directory.CreateDirectory(workingDirectory);
 
             using var operation = jobs.Begin(context.Token);
+            WMWorkspaceSession? pendingCheckpoint = null;
+            var resultPublished = false;
             try
             {
                 long jobIntent;
@@ -2483,7 +2532,9 @@ public sealed partial class WMWorkspaceController
                     ActiveJob = WMWorkspaceProjection.Job(checkpoint),
                     MultiFrameTool = value.MultiFrameTool with { IsBusy = true }
                 });
+                pendingCheckpoint = checkpointSession;
                 await PersistAsync(checkpointSession, context.Epoch, context.Token).ConfigureAwait(false);
+                operation.Token.ThrowIfCancellationRequested();
                 TryUpdate(context.Epoch, null, value => value with
                 {
                     Activity = WMWorkspaceActivity.Previewing,
@@ -2580,6 +2631,7 @@ public sealed partial class WMWorkspaceController
                         ActiveJob = WMWorkspaceProjection.Job(completedCheckpoint),
                         MultiFrameTool = value.MultiFrameTool with { IsBusy = false }
                     }, operationToken, jobIntent);
+                resultPublished = true;
                 await PersistAndPreviewAsync(
                     updated, context.Epoch, intent, operation.Token).ConfigureAwait(false);
                 await RecordTraceAsync(
@@ -2590,6 +2642,28 @@ public sealed partial class WMWorkspaceController
                     cacheHit: false,
                     canceled: false,
                     errorCode: null).ConfigureAwait(false);
+            }
+            catch (Exception error) when (pendingCheckpoint is not null && !resultPublished && IsCurrent(context.Epoch))
+            {
+                var canceled = error is OperationCanceledException;
+                var ended = pendingCheckpoint.ActiveJobCheckpoint! with
+                {
+                    Status = canceled ? WMWorkspaceJobStatus.Canceled : WMWorkspaceJobStatus.Failed,
+                    UpdatedAtUtc = DateTime.UtcNow,
+                    ErrorMessage = canceled ? "用户取消多帧合成。" : error.Message
+                };
+                var updated = NextRevision(pendingCheckpoint with { ActiveJobCheckpoint = ended });
+                CommitPassiveSession(context.Epoch, updated, value => value with
+                {
+                    Activity = canceled ? WMWorkspaceActivity.Idle : WMWorkspaceActivity.Failed,
+                    Message = canceled ? "多帧合成已取消" : "多帧合成失败",
+                    ErrorMessage = canceled ? null : error.Message,
+                    CanCancel = false,
+                    ActiveJob = WMWorkspaceProjection.Job(ended),
+                    MultiFrameTool = value.MultiFrameTool with { IsBusy = false }
+                });
+                await PersistAsync(updated, context.Epoch, CancellationToken.None).ConfigureAwait(false);
+                throw;
             }
             finally
             {

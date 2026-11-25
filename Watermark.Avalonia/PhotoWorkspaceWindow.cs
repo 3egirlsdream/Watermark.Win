@@ -107,6 +107,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private long exportDirectoryRequest;
     private CancellationTokenSource? exportCancellation;
     private TaskCompletionSource? exportCompletion;
+    private CancellationTokenSource? multiFrameCancellation;
     private readonly Button emptyPreview;
     private readonly ScrollViewer mediaScroll;
     private readonly ColorGradeControls colorControls = new();
@@ -325,17 +326,14 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (host.Controller.State.CollageTool.IsBusy) { await host.Controller.CancelActiveJobAsync(); return; }
             await host.Controller.CommitCollageDraftAsync(); await host.Controller.ExecuteCollageAsync(); ThrowWorkspaceError(); ShowToast("拼图已生成");
         });
-        multiFrameControls.DraftChanged += async draft => await RunAsync(() => host.Controller.UpdateMultiFrameDraftAsync(draft));
-        multiFrameControls.PreviewRequested += async () => await RunAsync(() => host.Controller.PreviewMultiFrameAsync());
-        multiFrameControls.ApplyRequested += async () => await RunAsync(async () =>
-        {
-            await host.Controller.CommitMultiFrameDraftAsync();
-            await host.Controller.ExecuteMultiFrameAsync(); ThrowWorkspaceError(); ShowToast("多帧合成已应用");
-        });
+        multiFrameControls.DraftChanged += async draft => await RunAsync(() => CanUseModeSidebar(WMWorkspaceMode.MultiFrame)
+            ? host.Controller.UpdateMultiFrameDraftAsync(draft) : Task.CompletedTask);
+        multiFrameControls.PreviewRequested += async () => await RunAsync(() => RunMultiFrameAsync(previewOnly: true));
+        multiFrameControls.ApplyRequested += async () => await RunAsync(() => RunMultiFrameAsync(previewOnly: false));
         multiFrameControls.SaveRequested += async () => await RunAsync(async () =>
         { await host.Controller.CommitMultiFrameDraftAsync(); ThrowWorkspaceError(); ShowToast("多帧配置已保存"); });
         multiFrameControls.DiscardRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
-        multiFrameControls.CancelRequested += async () => await RunAsync(() => host.Controller.CancelActiveJobAsync());
+        multiFrameControls.CancelRequested += async () => await RunAsync(CancelWorkspaceJobAsync);
         multiFrameControls.ExportRequested += ToggleExport;
         colorControls.RecipeChanged += async recipe => await RunAsync(() => host.Controller.UpdateColorDraftAsync(recipe));
         colorControls.ScopeChanged += value => host.Controller.SetApplyScope(value);
@@ -395,6 +393,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             }
             closing = true;
             exportCancellation?.Cancel();
+            multiFrameCancellation?.Cancel();
             host.Controller.CancelCurrentOperation();
             try
             {
@@ -463,7 +462,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task ChangeModeAsync(WMWorkspaceMode mode)
     {
-        if (!initialized || recovering || host.Controller.State.Recovery is not null || appliedSession.IsCommitting || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return;
+        if (!initialized || recovering || host.Controller.State.Recovery is not null || appliedSession.IsCommitting
+            || multiFrameCancellation is not null || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return;
         if (mode == WMWorkspaceMode.Crop)
         {
             if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用、保存或取消当前调整"); return; }
@@ -1240,7 +1240,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         var state = host.Controller.State;
         return initialized && !closed && !closing && !recovering && !editingApplied
-            && !appliedSession.IsCommitting && !pickingPhotoFiles && !importingDroppedPhotos
+            && !appliedSession.IsCommitting && !pickingPhotoFiles && !importingDroppedPhotos && multiFrameCancellation is null
             && state.SessionId is not null && state.Recovery is null && state.Activity != WMWorkspaceActivity.Loading
             && state.TransientEditMode != WMWorkspaceMode.Crop
             && !state.ExportTool.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
@@ -1344,10 +1344,44 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private Task CancelWorkspaceJobAsync()
     {
-        if (host.Controller.State.ActiveJob.Kind != WMWorkspaceJobKind.Export || exportCancellation is null)
-            return host.Controller.CancelActiveJobAsync();
-        exportCancellation.Cancel();
+        var state = host.Controller.State;
+        var owned = state.MultiFrameTool.IsBusy ? multiFrameCancellation :
+            state.ActiveJob.Kind == WMWorkspaceJobKind.Export ? exportCancellation : null;
+        if (owned is null) return host.Controller.CancelActiveJobAsync();
+        owned.Cancel();
         return Task.CompletedTask;
+    }
+
+    private async Task RunMultiFrameAsync(bool previewOnly)
+    {
+        var expected = host.Controller.State;
+        if (!CanUseModeSidebar(WMWorkspaceMode.MultiFrame) || expected.ExportTool.IsBusy) return;
+        using var cancellation = new CancellationTokenSource();
+        multiFrameCancellation = cancellation;
+        try
+        {
+            if (previewOnly)
+            {
+                await host.Controller.PreviewMultiFrameAsync(cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                return;
+            }
+
+            if (expected.TransientEditMode == WMWorkspaceMode.MultiFrame)
+                await host.Controller.CommitMultiFrameDraftAsync(cancellation.Token);
+            if (!IsWorkspaceContextCurrent(expected)) return;
+            await host.Controller.ExecuteMultiFrameAsync(cancellation.Token);
+            if (!IsWorkspaceContextCurrent(expected)) return;
+            ThrowWorkspaceError();
+            ShowToast("多帧合成已应用");
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsWorkspaceContextCurrent(expected))
+                ShowToast(previewOnly ? "已取消多帧预览。" : "已取消多帧合成。");
+        }
+        catch (Exception) when (!IsWorkspaceContextCurrent(expected)) { }
+        finally { multiFrameCancellation = null; }
     }
 
     private async Task ExportAsync(bool retry = false)

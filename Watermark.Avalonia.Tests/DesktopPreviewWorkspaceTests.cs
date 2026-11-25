@@ -298,6 +298,14 @@ public sealed partial class DesktopPreviewWorkspaceTests
         foreach(var media in host.Controller.State.Media){Click(Button(tools,media.DisplayName+" Light"));await Until(()=>host.Controller.State.MultiFrameTool.Draft.Roles.GetValueOrDefault(media.Id)==WMFrameRole.Light);}
         await Until(()=>Button(tools,"预览合成").IsEnabled);scroll.ScrollToEnd();window.UpdateLayout();
         Click(Button(tools,"预览合成"));await Until(()=>!host.Controller.State.MultiFrameTool.IsBusy&&host.Controller.State.HasTransientEdits&&host.Controller.State.PreviewUrl!=preview);Assert.Equal(history,host.Controller.State.History.Count);
+        await Until(() => Field<string?>(window, "displayedUrl") == host.Controller.State.PreviewUrl);
+        using (var canvasPixels = new MemoryStream())
+        {
+            Field<global::Avalonia.Media.Imaging.Bitmap>(window, "displayed").Save(canvasPixels);
+            using var shown = SKBitmap.Decode(canvasPixels.ToArray());
+            using var expected = SKBitmap.Decode(Read(host));
+            Assert.Equal(expected.GetPixel(expected.Width / 2, expected.Height / 2), shown.GetPixel(shown.Width / 2, shown.Height / 2));
+        }
         scroll.ScrollToEnd();window.UpdateLayout();Click(Button(tools,"应用合成"));await Until(()=>!host.Controller.State.MultiFrameTool.IsBusy&&!host.Controller.State.HasTransientEdits&&host.Controller.State.Media.Any(m=>m.Artifact.HighPrecision is not null));
         Assert.Equal(history+1,host.Controller.State.History.Count);var artifact=host.Controller.State.Media.First(m=>m.Artifact.HighPrecision is not null).Artifact;Assert.True(File.Exists(artifact.HighPrecision!.FilePath));
         var manifest=JsonSerializer.Deserialize<WMMultiFrameManifest>(await File.ReadAllTextAsync(artifact.ProcessingManifestPath!))!;Assert.Equal(2,manifest.Frames.Count);Assert.True(manifest.StageDurationsMs["Decode"]>0);Assert.True(manifest.StageDurationsMs["Stack"]>0);
@@ -321,6 +329,54 @@ public sealed partial class DesktopPreviewWorkspaceTests
         WMWorkspaceSession? saved=null;for(var i=0;i<100;i++){saved=(await host.Sessions.OpenAsync(host.Controller.State.SessionId!)).Session;if(saved?.MultiFrameConfiguration?.Advanced?.Reduction==WMReductionMode.Lighten)break;await Task.Delay(10);}
         Assert.Equal(WMReductionMode.Lighten,saved!.MultiFrameConfiguration!.Advanced!.Reduction);Assert.False(saved.MultiFrameConfiguration.Advanced.AutomaticReduction);
         Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(preview,host.Controller.State.PreviewUrl);Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));Assert.Equal(decodes,Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount);
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_QueuedStackApplyCannotStartAnotherApplyOrPreview()
+    {
+        await using var fixture = await Fixture.Open();
+        var controller = fixture.Host.Controller;
+        await controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
+        var tools = Field<MultiFrameControls>(fixture.Window, "multiFrameControls");
+        var draft = controller.State.MultiFrameTool.Draft;
+        await controller.UpdateMultiFrameDraftAsync(draft with
+        {
+            Roles = controller.State.Media.ToDictionary(media => media.Id, _ => (WMFrameRole?)WMFrameRole.Light)
+        });
+        await Until(() =>
+        {
+            fixture.Window.UpdateLayout();
+            return tools.IsEffectivelyVisible
+                && tools.GetVisualDescendants().OfType<Button>().Count(button => button.IsEffectivelyEnabled
+                    && AutomationProperties.GetName(button) is "应用合成" or "预览合成") == 2;
+        });
+        var apply = Button(tools, "应用合成");
+        var preview = Button(tools, "预览合成");
+        var before = controller.State;
+        var queue = Field<WMDurableCommandQueue>(controller, "durableCommands");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holding = queue.RunAsync(() => release.Task);
+        try
+        {
+            apply.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            apply.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            preview.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            Assert.Equal(before.PreviewUrl, controller.State.PreviewUrl);
+            Assert.False(controller.State.MultiFrameTool.IsBusy);
+            Assert.Equal(before.HistoryCursor, controller.State.HistoryCursor);
+            release.SetResult();
+            await Until(() => Field<CancellationTokenSource?>(fixture.Window, "multiFrameCancellation") is null);
+            await queue.DrainAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(before.HistoryCursor + 1, controller.State.HistoryCursor);
+            Assert.Single(controller.State.Media, media => media.Artifact.HighPrecision is not null);
+            Assert.Equal(WMWorkspaceJobStatus.Completed, controller.State.ActiveJob.Status);
+            Assert.Null(controller.State.ErrorMessage);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await holding;
+        }
     }
 
     [AvaloniaFact]

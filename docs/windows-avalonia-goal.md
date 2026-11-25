@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1926 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-workspace-export/gate/423889e281764babb9022e8551a9ddd2/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1929 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-workspace-multiframe/final-gate/0c11b93f49804db896533c369a6dc30b/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -93,3 +93,5 @@ Windows 工作台预览区的拖入提示与实际接收共用状态检查。200
 Windows 200% 缩放实窗逐项对照了主工具栏七个按钮的 Tab 焦点。圆角为 7 DIP，使用 12% 的前景色底纹，鼠标悬停使用 4%。导出聚焦时在紫色上叠加白色，按钮、图标和文字坐标保持稳定。回归覆盖空工作台跳过禁用的撤销、重做和历史按钮。实窗以回车打开账号菜单，按 Esc 关闭并将键盘焦点及底纹还给「登录」。整个序列复用原预览，解码、重放和编码计数保持一致。坐标和实窗序列位于 `artifacts/test-results/windows-workspace-toolbar-focus/validation.json`。
 
 导出面板的 12 组原版浏览器坐标回归覆盖常规、窄窗、滚动、自定义尺寸、目录、待应用、进度和结果。Windows 200% 缩放实窗用真实保存服务批量写出 JPEG、PNG 16 和 TIFF 16。测试文件保持原图尺寸，两个高精度格式的位深从文件头验证。系统文件夹选择器取消时未创建任务或文件，重新选择后写入指定目录。相同设置下重复导出 JPEG 和 PNG 使用重名后缀，文件哈希一致，解码、重放和编码计数保持一致。回归覆盖排队时连击只启动一次、渲染前取消并保存已取消的任务记录，以及切换会话后忽略迟到的目录错误。实窗记录位于 `artifacts/test-results/windows-workspace-export/validation.json`。
+
+多帧面板的 12 组原版坐标回归覆盖宽窄布局、素材、进度及高级参数。Windows 200% 缩放实窗验证三个 Light 帧、一个 Dark 帧和指定参考帧。画布显示实际 1600 × 1060 合成代理图，重复预览复用原地址和位图，解码和编码计数保持一致。应用生成 3200 × 2120 的 16 位母版，新增一条历史，撤销及重做分别恢复源图和同一母版。另用四张 6200 × 4100 合成照片在处理时点「取消任务」，会话保留取消记录与原素材，未新增历史或母版。从「最近工作台」重开后正常进入编辑。回归覆盖排队时重复应用、取消后的迟到进度、原生显示像素及切换会话等待预览退出。实窗记录位于 `artifacts/test-results/windows-workspace-multiframe/validation.json`。

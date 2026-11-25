@@ -676,7 +676,8 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
         var session = new WMWorkspaceSession { Id = "late-stack", Mode = WMWorkspaceMode.MultiFrame, Media = media, CurrentMediaId = media[0].Id,
             Artifacts = media.Select(item => item.Artifact).ToArray(), CurrentArtifactIdsByMediaId = media.ToDictionary(item => item.Id, item => item.Artifact.Id), SelectedMediaIds = media.Select(item => item.Id).ToArray() };
         var engine = new LateProgressStackEngine(); var profiles = new TestExecutionProfileProvider();
-        var controller = new WMWorkspaceController(new RecordingSessionStore(session), new StrictlyIncreasingRenderCoordinator(path), new NoopObjectUrlRegistry(),
+        var store = new RecordingSessionStore(session);
+        var controller = new WMWorkspaceController(store, new StrictlyIncreasingRenderCoordinator(path), new NoopObjectUrlRegistry(),
             CreatePreviewService(profiles), null!, null!, imagingCapabilities: new AvailableImagingCapabilityProvider(), imageStackEngine: engine, executionProfiles: profiles);
         Assert.True(await controller.OpenAsync(session.Id));
         try
@@ -689,6 +690,8 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
             await Task.Delay(150); Assert.Equal(settled.Message, controller.State.Message); Assert.Equal(settled.Activity, controller.State.Activity); Assert.False(controller.State.CanCancel);
             Assert.Equal(cancel ? before.HistoryCursor : before.HistoryCursor + 1, controller.State.HistoryCursor);
             Assert.Equal(cancel ? WMWorkspaceJobStatus.Canceled : WMWorkspaceJobStatus.Completed, controller.State.ActiveJob.Status);
+            Assert.Equal(settled.ActiveJob.Status, store.Saved!.ActiveJobCheckpoint!.Status);
+            if (cancel) Assert.Empty(store.Saved.ActiveJobCheckpoint.StableArtifactIds);
             if (cancel) Assert.Equal(before.CurrentMedia!.Artifact.Id, controller.State.CurrentMedia!.Artifact.Id);
         }
         finally { engine.Release.TrySetResult(); await controller.CloseAsync(); }

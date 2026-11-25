@@ -28,9 +28,13 @@ public sealed class WMTransientPreviewCoordinator
     private readonly object gate = new();
     private CancellationTokenSource? debounce;
 
-    public CancellationTokenSource ReplaceDebounce(params CancellationToken[] tokens)
+    public CancellationTokenSource ReplaceDebounce(params CancellationToken[] tokens) =>
+        ReplaceDebounce(out _, tokens);
+
+    internal CancellationTokenSource ReplaceDebounce(out CancellationToken token, params CancellationToken[] tokens)
     {
         var next = CancellationTokenSource.CreateLinkedTokenSource(tokens);
+        token = next.Token;
         CancellationTokenSource? previous;
         lock (gate)
         {
