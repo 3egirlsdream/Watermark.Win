@@ -1,0 +1,13 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="TextBox.designer-asset-search /template/ Border#PART_BorderElement, TextBox.designer-asset-search:focus /template/ Border#PART_BorderElement, TextBox.designer-asset-search:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="TextBox.designer-asset-search /template/ TextBlock#PART_Watermark">
+    <Setter Property="Foreground" Value="#707176" />
+  </Style>
+  <Style Selector="Button.designer-asset-plain:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#efeff0" />
+  </Style>
+</Styles>

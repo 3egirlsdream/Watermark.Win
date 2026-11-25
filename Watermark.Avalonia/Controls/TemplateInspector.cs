@@ -91,6 +91,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     public Func<string, Task>? DeleteRequested { get; set; }
     public Action<string>? DuplicateRequested { get; set; }
     public Func<string, Task>? EditTextContentRequested { get; set; }
+    public Action<IWMControl>? EditAssetRequested { get; set; }
     private IWMControl? Selected => editor.SelectedControlId is { } id ? WMControlTree.Find(editor.Draft, id) : null;
     private const WMTemplateChangeKind LayoutPaint = WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint;
 

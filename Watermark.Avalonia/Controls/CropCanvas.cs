@@ -13,9 +13,11 @@ namespace Watermark.Avalonia.Controls;
 public sealed class CropCanvas : Control, IDisposable
 {
     private Bitmap? source;
+    private bool ownsSource;
     private string? sourceKey;
     private int sourceWidth = 1, sourceHeight = 1;
     private WMCropSettings settings = WMCropSettings.Identity;
+    private WMCropSettings assetFraming = WMCropSettings.Identity;
     private WMCropSettings? gesture;
     private IPointer? activePointer;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
@@ -28,6 +30,7 @@ public sealed class CropCanvas : Control, IDisposable
     private string? handle;
     private double zoom = 1;
     public int SourceDecodeCount { get; private set; }
+    public bool PosterAssetStyle { get; init; }
     public event Action<WMCropSettings>? SettingsChanged;
     public event Action? ApplyRequested;
     public event Action? CancelRequested;
@@ -40,11 +43,27 @@ public sealed class CropCanvas : Control, IDisposable
 
     public void SetSource(string? key, Stream? content, int width, int height)
     {
-        if (disposed) return;
-        if (key == sourceKey && width == sourceWidth && height == sourceHeight) return;
+        if (!NeedsSource(key, width, height)) return;
         var next = content is null ? null : new Bitmap(content);
         if (next is not null) SourceDecodeCount++;
-        source?.Dispose(); source = next; sourceKey = key;
+        ReplaceSource(key, next, true, width, height);
+    }
+
+    internal void PresentSharedSource(string key, Bitmap bitmap, int width, int height)
+    {
+        if (NeedsSource(key, width, height))
+            ReplaceSource(key, bitmap, false, width, height);
+    }
+
+    private bool NeedsSource(string? key, int width, int height) =>
+        !disposed && (key != sourceKey || width != sourceWidth || height != sourceHeight);
+
+    private void ReplaceSource(string? key, Bitmap? next, bool ownsNext, int width, int height)
+    {
+        if (ownsSource) source?.Dispose();
+        source = next;
+        ownsSource = ownsNext;
+        sourceKey = key;
         sourceWidth = Math.Max(1, width); sourceHeight = Math.Max(1, height);
         FitView();
     }
@@ -55,11 +74,22 @@ public sealed class CropCanvas : Control, IDisposable
         var normalized = WMCropPlanner.Normalize(value, sourceWidth, sourceHeight);
         if (settings == normalized) return;
         CancelPointers();
+        if (PosterAssetStyle)
+        {
+            settings = normalized;
+            FitView();
+            return;
+        }
         if (settings.QuarterTurns != normalized.QuarterTurns) FitView();
         settings = normalized; InvalidateVisual();
     }
 
-    public void FitView() { CancelPointers(); zoom = 1; pan = default; InvalidateVisual(); }
+    public void FitView()
+    {
+        CancelPointers(); zoom = 1; pan = default;
+        if (PosterAssetStyle) assetFraming = settings;
+        InvalidateVisual();
+    }
 
     private (WMCropTransformPlan Plan, Matrix Source, Matrix Plane, Rect Selection) Layout()
     {
@@ -70,10 +100,23 @@ public sealed class CropCanvas : Control, IDisposable
             * Matrix.CreateTranslation(pw / 2d, ph / 2d);
         var boundWidth = Math.Abs(Math.Cos(angle)) * pw + Math.Abs(Math.Sin(angle)) * ph;
         var boundHeight = Math.Abs(Math.Sin(angle)) * pw + Math.Abs(Math.Cos(angle)) * ph;
-        var scale = Math.Max(.001, Math.Min(Math.Max(1, Bounds.Width - 80) / boundWidth,
-            Math.Max(1, Bounds.Height - 80) / boundHeight)) * zoom;
+        var focus = new Point(pw / 2d, ph / 2d);
+        var insetX = 40d;
+        var insetY = 40d;
+        if (PosterAssetStyle)
+        {
+            // Match the original cropper's selection framing. Hold this framing
+            // during direct gestures so resizing does not move the handle under the pointer.
+            boundWidth = Math.Max(1, assetFraming.VisibleWidth * pw);
+            boundHeight = Math.Max(1, assetFraming.VisibleHeight * ph);
+            focus = new Point(assetFraming.CenterX * pw, assetFraming.CenterY * ph).Transform(rotation);
+            insetX = Math.Clamp(Bounds.Width * .08, 22, 48);
+            insetY = Math.Clamp(Bounds.Height * .08, 24, 50);
+        }
+        var scale = Math.Max(.001, Math.Min(Math.Max(1, Bounds.Width - insetX * 2) / boundWidth,
+            Math.Max(1, Bounds.Height - insetY * 2) / boundHeight)) * zoom;
         var view = Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(
-            Bounds.Width / 2 - pw * scale / 2 + pan.X, Bounds.Height / 2 - ph * scale / 2 + pan.Y);
+            Bounds.Width / 2 - focus.X * scale + pan.X, Bounds.Height / 2 - focus.Y * scale + pan.Y);
         var plane = rotation * view;
         var center = new Point(settings.CenterX * pw, settings.CenterY * ph).Transform(rotation);
         var cropWidth = settings.VisibleWidth * pw; var cropHeight = settings.VisibleHeight * ph;
@@ -92,7 +135,7 @@ public sealed class CropCanvas : Control, IDisposable
 
     public override void Render(DrawingContext context)
     {
-        context.FillRectangle(new SolidColorBrush(Color.Parse("#080D14")), new Rect(Bounds.Size));
+        context.FillRectangle(new SolidColorBrush(Color.Parse(PosterAssetStyle ? "#EEF1F5" : "#080D14")), new Rect(Bounds.Size));
         if (source is null) return;
         var layout = Layout();
         using (context.PushTransform(layout.Source)) context.DrawImage(source, new Rect(0, 0, sourceWidth, sourceHeight));
@@ -101,10 +144,10 @@ public sealed class CropCanvas : Control, IDisposable
         var all = new Rect(Bounds.Size);
         using (context.PushClip(all))
         {
-            context.FillRectangle(shade, new Rect(0, 0, all.Width, Math.Max(0, rect.Top)));
-            context.FillRectangle(shade, new Rect(0, Math.Max(0, rect.Bottom), all.Width, Math.Max(0, all.Height - rect.Bottom)));
-            context.FillRectangle(shade, new Rect(0, rect.Top, Math.Max(0, rect.Left), rect.Height));
-            context.FillRectangle(shade, new Rect(Math.Max(0, rect.Right), rect.Top, Math.Max(0, all.Width - rect.Right), rect.Height));
+            context.DrawGeometry(shade, null, new GeometryGroup
+            {
+                FillRule = FillRule.EvenOdd, Children = { new RectangleGeometry(all), new RectangleGeometry(rect) }
+            });
             context.DrawRectangle(null, new Pen(Brushes.White, 1), rect);
             var grid = new Pen(new SolidColorBrush(Color.FromArgb(209, 255, 255, 255)), 1);
             for (var i = 1; i <= 2; i++)
@@ -112,16 +155,18 @@ public sealed class CropCanvas : Control, IDisposable
                 context.DrawLine(grid, new Point(rect.X + rect.Width * i / 3, rect.Y), new Point(rect.X + rect.Width * i / 3, rect.Bottom));
                 context.DrawLine(grid, new Point(rect.X, rect.Y + rect.Height * i / 3), new Point(rect.Right, rect.Y + rect.Height * i / 3));
             }
-            var handlePen = new Pen(Brushes.White, 3);
+            var handlePen = new Pen(Brushes.White, PosterAssetStyle ? 6 : 3, lineCap: PosterAssetStyle ? PenLineCap.Round : PenLineCap.Flat);
+            var corner = PosterAssetStyle ? 26 : 22;
+            var edge = PosterAssetStyle ? 12 : 10;
             foreach (var (name, point) in Handles(rect))
             {
                 if (name.Length == 2)
                 {
-                    context.DrawLine(handlePen, point, point + new Vector(name.Contains('w') ? 22 : -22, 0));
-                    context.DrawLine(handlePen, point, point + new Vector(0, name.Contains('n') ? 22 : -22));
+                    context.DrawLine(handlePen, point, point + new Vector(name.Contains('w') ? corner : -corner, 0));
+                    context.DrawLine(handlePen, point, point + new Vector(0, name.Contains('n') ? corner : -corner));
                 }
-                else if (name is "n" or "s") context.DrawLine(handlePen, point - new Vector(10, 0), point + new Vector(10, 0));
-                else context.DrawLine(handlePen, point - new Vector(0, 10), point + new Vector(0, 10));
+                else if (name is "n" or "s") context.DrawLine(handlePen, point - new Vector(edge, 0), point + new Vector(edge, 0));
+                else context.DrawLine(handlePen, point - new Vector(0, edge), point + new Vector(0, edge));
             }
         }
     }
@@ -308,6 +353,6 @@ public sealed class CropCanvas : Control, IDisposable
     private void Publish(WMCropSettings next)
     { settings = WMCropPlanner.Normalize(next, sourceWidth, sourceHeight); InvalidateVisual(); SettingsChanged?.Invoke(settings); }
 
-    public void Dispose() { if (disposed) return; disposed = true; CancelPointers(); source?.Dispose(); source = null; sourceKey = null; }
+    public void Dispose() { if (disposed) return; disposed = true; CancelPointers(); if (ownsSource) source?.Dispose(); source = null; sourceKey = null; }
     private sealed record Pinch(WMCropSettings Settings, double Zoom, Vector Pan, Point SelectionCenter, Point Midpoint, double Distance);
 }

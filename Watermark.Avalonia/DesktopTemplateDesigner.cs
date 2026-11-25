@@ -14,7 +14,7 @@ using Watermark.Shared.Models;
 namespace Watermark.Avalonia;
 
 /// <summary>Designer content shared by the workspace dialog and standalone host.</summary>
-public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
+public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposable
 {
     private readonly TemplateCanvas canvas = new() { DesktopDesignerViewport = true };
     private readonly DesignerLayerTree layers = new();
@@ -52,12 +52,15 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
 
     public DesktopTemplateDesigner(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null,
         Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null, NativeTemplateInstancePresenter? instancePreview = null,
-        Func<WMCanvas, string, Task>? saveTemplate = null)
+        Func<WMCanvas, string, Task>? saveTemplate = null, IWMPosterAssetLibrary? posterAssets = null,
+        Func<string, Stream?>? openAssetPreview = null)
     {
         this.instancePreview = instancePreview;
         applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitAsync(draft);
         this.applyInstance = applyInstance;
         this.saveTemplate = saveTemplate;
+        this.posterAssets = posterAssets;
+        this.openAssetPreview = openAssetPreview;
         if (instancePreview is not null) inspector.PrimarySourceSize = () => instancePreview.SourceSize;
         resourceLibrary = resources ?? new WMResourceLibraryService(new APIHelper());
         this.defaultTemplatesRoot = defaultTemplatesRoot;
@@ -95,7 +98,8 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         layers.Failed += message => ShowToast(message, true);
         layers.BusyChanged += RefreshToolbar;
         work.Children.Add(layers);
-        work.Children.Add(At(new Border { Child = canvas, BorderThickness = new Thickness(1, 0),
+        canvasStage = new Grid { Children = { canvas } };
+        work.Children.Add(At(new Border { Child = canvasStage, BorderThickness = new Thickness(1, 0),
             BorderBrush = new SolidColorBrush(Color.Parse("#D7DDE6")), ClipToBounds = true }, 0, 1));
         work.Children.Add(At(inspector, 0, 2));
         root.Children.Add(At(work, 1, 0));
@@ -107,6 +111,8 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         inspector.DeleteRequested = layers.DeleteAsync;
         inspector.DuplicateRequested = layers.Duplicate;
         inspector.EditTextContentRequested = EditTextContentAsync;
+        inspector.EditAssetRequested = OpenAssetEditor;
+        work.SizeChanged += (_, _) => UpdateAssetColumn();
         canvas.RenameRequested += _ => inspector.FocusName();
         canvas.DeleteRequested += id => _ = layers.DeleteAsync(id);
         canvas.SaveRequested += async () => await RunCommandAsync(SaveAsync);
@@ -133,6 +139,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         closing = true;
         try
         {
+            CloseAssetEditor();
             if (!ownerCloseApproved && !await ConfirmDiscardAsync()) return false;
             ownerCloseApproved = true; await DisposeAsync(); return true;
         }
@@ -152,6 +159,8 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         try
         {
             IsEnabled = false;
+            CloseAssetEditor();
+            await assetDisposal;
             if (saving && saveCompletion is { } pendingSave) await pendingSave.Task;
             foreach (var dialog in overlayRoot.Children.OfType<DesktopTextContentDialog>().ToArray()) await dialog.DisposeAsync();
             inspector.Dispose(); layers.Dispose();
@@ -202,6 +211,11 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         editor.Changed += RefreshToolbar;
         editor.DetailedChanged += change =>
         {
+            if (change.IsSelectionOnly && assetEditor is { } assets && editor.SelectedControlId != assets.TargetControlId)
+            {
+                CloseAssetEditor();
+                return;
+            }
             RefreshToolbar();
             canvas.InvalidateVisual();
             if (change.Phase != WMTemplateChangePhase.Update && change.Phase != WMTemplateChangePhase.Begin)
@@ -288,7 +302,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
 
     private async Task NewAsync()
     {
-        if (applyInstance is not null || saving || editingContent || pickingResource || layers.IsBusy) return;
+        if (applyInstance is not null || saving || editingContent || pickingResource || layers.IsBusy || assetEditor is not null) return;
         if (!await ConfirmDiscardAsync() || disposing) return;
         await renderTask;
         if (disposing) return;
@@ -300,7 +314,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
 
     private async Task OpenAsync()
     {
-        if (applyInstance is not null || saving || editingContent || pickingResource || layers.IsBusy) return;
+        if (applyInstance is not null || saving || editingContent || pickingResource || layers.IsBusy || assetEditor is not null) return;
         if (!await ConfirmDiscardAsync() || disposing) return;
         var files = await HostWindow.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
@@ -320,6 +334,11 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
     private async Task SaveAsync()
     {
         if (disposing || saving || editingContent || pickingResource || layers.IsBusy) return;
+        if (assetEditor is not null)
+        {
+            ShowToast("请先确认或取消素材替换。");
+            return;
+        }
         canvas.CommitKeyboardMove();
         if (canvas.IsInteracting || !inspector.CommitPendingInputs()) return;
         inspector.CloseEditors();
@@ -373,6 +392,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
 
     private async Task ExportAsync()
     {
+        if (assetEditor is not null) return;
         var file = await HostWindow.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         { Title = "导出当前预览", SuggestedFileName = editor.Draft.Name + (instancePreview is null ? ".jpg" : ".png"), DefaultExtension = instancePreview is null ? "jpg" : "png" });
         if (file is null || disposing) return;
@@ -415,6 +435,13 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         if (editingContent) return;
         if (disposing || saving || pickingResource || layers.IsBusy) { e.Handled = true; return; }
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (assetEditor is { } assets)
+        {
+            if (e.Key == Key.Escape) { assets.Back(); e.Handled = true; }
+            else if (command && e.Key == Key.S) { ShowToast("请先确认或取消素材替换。"); e.Handled = true; }
+            else if (e.Source is not TextBox && command && e.Key != Key.Tab) e.Handled = true;
+            return;
+        }
         if ((e.Source is TextBox or NumericUpDown) && !(command && e.Key == Key.S)) return;
         try
         {

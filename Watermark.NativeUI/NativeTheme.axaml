@@ -38,6 +38,7 @@
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopTemplateUpload.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopWebViewScroll.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopLayerTree.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopPosterAssetEditor.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSwitch.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorOptionGroup.axaml" />
     <Style Selector="Window">
@@ -72,7 +73,7 @@
     <Style Selector="Border.workspace-toolbar-export:disabled">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
-    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action">
+    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action, Button.designer-asset-command">
       <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
     </Style>
     <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed, Button.color-action:pressed:not(.text-composer-token)">

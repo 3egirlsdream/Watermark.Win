@@ -16,11 +16,12 @@ public sealed class MainWindow : Window
 
     public MainWindow(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null,
         Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null,
-        NativeTemplateInstancePresenter? instancePreview = null, Func<WMCanvas, string, Task>? saveTemplate = null)
+        NativeTemplateInstancePresenter? instancePreview = null, Func<WMCanvas, string, Task>? saveTemplate = null,
+        IWMPosterAssetLibrary? posterAssets = null, Func<string, Stream?>? openAssetPreview = null)
     {
         Title = "轻影 / 模板编辑器"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
-        Designer = new(document, configPath, defaultTemplatesRoot, applyInstance, resources, instancePreview, saveTemplate);
+        Designer = new(document, configPath, defaultTemplatesRoot, applyInstance, resources, instancePreview, saveTemplate, posterAssets, openAssetPreview);
         Content = Designer;
         KeyDown += (_, args) => { if (ReferenceEquals(args.Source, this)) Designer.HandleHostShortcut(args); };
         Designer.Closed += () => { closeApproved = true; Dispatcher.UIThread.Post(Close); };

@@ -18,6 +18,7 @@ builder.Services.AddScoped<IComponentActivator,ReferenceActivator>();
 builder.Services.AddSingleton<ReferenceTemplateLibrary>();
 builder.Services.AddSingleton(services=>services.GetRequiredService<ReferenceTemplateLibrary>().Library);
 builder.Services.AddScoped<IWMResourceLibraryService,ReferenceResources>();
+builder.Services.AddSingleton<IWMPosterAssetLibrary,ReferencePosterAssets>();
 builder.Services.AddScoped<WMTemplateMarketFeedStore>();
 builder.Services.AddScoped<IWMAdminDashboardService>(services =>
 {
@@ -38,6 +39,7 @@ Static("/_content/Watermark.Razor",Path.Combine(repository,"Watermark.Razor/wwwr
 Static("/_content/Masa.Blazor",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".nuget/packages/masa.blazor/1.11.9/staticwebassets"));
 app.MapGet("/template-library-preview/{key:guid}",(Guid key,ReferenceTemplateLibrary fixture)=>
     fixture.OpenPreview(key) is { } preview ? Results.Stream(preview,"image/jpeg") : Results.NotFound());
+app.MapGet("/designer-asset-preview", () => Results.Bytes(ReferencePosterAssets.Preview, "image/png"));
 app.MapGet("/original-scoped.css",()=>Results.File(Path.Combine(repository,"Watermark.Razor/obj/Release/net10.0/scopedcss/projectbundle/Watermark.Razor.bundle.scp.css"),"text/css"));
 app.MapGet("/live-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/live-measure.js"),"text/javascript"));
 app.MapGet("/inspector-resource-measure.js",()=>Results.File(Path.Combine(repository,"scripts/Watermark.Interactive.Reference/inspector-resource-measure.js"),"text/javascript"));

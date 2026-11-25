@@ -19,7 +19,8 @@ public sealed class CropControls : UserControl
     private readonly Dictionary<string,Button> geometry=new();
     private readonly Dictionary<WMCropAspectPreset,Button> aspects=new();
     private readonly Dictionary<Button,(Control Icon,TextBlock Label)> tileParts=new();
-    private readonly ScrollViewer scroller;
+    private readonly ScrollViewer? scroller;
+    private readonly bool assetPresentation;
     private readonly NumericUpDown angle=new(){Minimum=-45,Maximum=45,Increment=.1m,Value=0,FormatString="0.#",ShowButtonSpinner=false,Height=28,MinHeight=0,MinWidth=0,Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,FontSize=12,Foreground=Brush("#253247"),HorizontalContentAlignment=HorizontalAlignment.Right,VerticalContentAlignment=VerticalAlignment.Center};
     private readonly Slider straighten=new(){Minimum=-45,Maximum=45,TickFrequency=.1,IsSnapToTickEnabled=true,Height=34,Classes={"inspector-range"}};
     private readonly NativeCssTextBlock dimensions=Text("",14,21,"#263247",700),summary=Text("",10,15,"#7B8492"),angleOutput=Text("0.0°",9,13.5,"#FFD400",700);
@@ -30,8 +31,9 @@ public sealed class CropControls : UserControl
     public event Action<WMCropSettings>? SettingsChanged;
     public event Action? ApplyRequested,CancelRequested,ViewResetRequested;
 
-    public CropControls()
+    public CropControls(bool assetPresentation = false)
     {
+        this.assetPresentation = assetPresentation;
         UseLayoutRounding=false;ClipToBounds=true;FontFamily=new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
         var root=new Grid{RowDefinitions=new("*,Auto")};var body=new StackPanel{Spacing=14,Margin=new Thickness(14,14,12,32)};
         var first=new StackPanel{Spacing=10};var heading=Heading("CROP & GEOMETRY","裁切图片");
@@ -39,15 +41,18 @@ public sealed class CropControls : UserControl
         var information=new StackPanel{Spacing=4};var output=Text("输出范围",10,15,"#7B8492");information.Children.Add(output);information.Children.Add(dimensions);information.Children.Add(summary);
         var summaryCard=new Border{Child=information,Background=Brushes.White,BorderBrush=Brush("#2964748B"),BorderThickness=new(1),CornerRadius=new(8),Padding=new(12)};first.Children.Add(summaryCard);body.Children.Add(first);
         var second=new StackPanel{Spacing=10};second.Children.Add(Heading("GEOMETRY","几何与比例"));var tools=new StackPanel{Spacing=10};
-        var geometryGrid=new Grid{ColumnDefinitions=new("*,*,*"),RowDefinitions=new("66,66"),ColumnSpacing=7,RowSpacing=7};
+        var geometryGrid=new Grid{ColumnDefinitions=new(assetPresentation?"*,*,*,*":"*,*,*"),RowDefinitions=new(assetPresentation?"57":"66,66"),ColumnSpacing=assetPresentation?4:7,RowSpacing=7};
         var items=new(string Key,string Label,string Icon,Action Action)[]{
             ("rotate","旋转","arrow-clockwise",()=>Change(WMCropPlanner.RotateClockwise(settings,sourceWidth,sourceHeight))),
             ("horizontal","水平翻转","flip-horizontal",()=>Change(settings with{FlipHorizontal=!settings.FlipHorizontal})),
             ("vertical","垂直翻转","flip-vertical",()=>Change(settings with{FlipVertical=!settings.FlipVertical})),
             ("straighten","拉直","angle",()=>{angleRow.IsVisible=!angleRow.IsVisible;Refresh();}),
             ("reset","重置","arrow-counter-clockwise",()=>{Change(WMCropSettings.Identity);ViewResetRequested?.Invoke();})};
-        for(var i=0;i<items.Length;i++){var item=items[i];var tile=Tile(item.Label,new PhosphorIcon(item.Icon){Width=24,Height=24},item.Action,false);geometry[item.Key]=tile;Grid.SetColumn(tile,i%3);Grid.SetRow(tile,i/3);geometryGrid.Children.Add(tile);Id(tile,"crop-geometry-button");Id(tileParts[tile].Icon,"crop-geometry-icon");Id(tileParts[tile].Label,"crop-geometry-label");}
-        angleOutput.FontFamily=NativeCssSystemFonts.Resolve(FontFamily,FontWeight.Bold);angleOutput.FontFeatures=new FontFeatureCollection{FontFeature.Parse("tnum")};angleOutput.HorizontalAlignment=HorizontalAlignment.Center;angleOutput.VerticalAlignment=VerticalAlignment.Top;angleOutput.Margin=new Thickness(0,-3,0,0);angleOutput.IsHitTestVisible=false;((Grid)geometry["straighten"].Content!).Children.Add(angleOutput);tools.Children.Add(geometryGrid);
+        var geometryColumns = geometryGrid.ColumnDefinitions.Count;
+        var geometryCount = assetPresentation ? items.Length - 1 : items.Length;
+        for(var i=0;i<geometryCount;i++){var item=items[i];var tile=Tile(item.Label,new PhosphorIcon(item.Icon){Width=24,Height=24},item.Action,false);geometry[item.Key]=tile;Grid.SetColumn(tile,i%geometryColumns);Grid.SetRow(tile,i/geometryColumns);geometryGrid.Children.Add(tile);Id(tile,"crop-geometry-button");Id(tileParts[tile].Icon,"crop-geometry-icon");Id(tileParts[tile].Label,"crop-geometry-label");}
+        angleOutput.FontFamily=NativeCssSystemFonts.Resolve(FontFamily,FontWeight.Bold);angleOutput.FontFeatures=new FontFeatureCollection{FontFeature.Parse("tnum")};angleOutput.HorizontalAlignment=HorizontalAlignment.Center;angleOutput.VerticalAlignment=VerticalAlignment.Top;angleOutput.Margin=new Thickness(0,assetPresentation?-5:-3,0,0);angleOutput.IsHitTestVisible=false;((Grid)geometry["straighten"].Content!).Children.Add(angleOutput);tools.Children.Add(geometryGrid);
+        if (assetPresentation) angleOutput.Foreground = Brush("#8a6800");
         var straightenLabel=Text("拉直",11,16.5,"#9FA8B5");straightenLabel.VerticalAlignment=VerticalAlignment.Center;angleRow.Children.Add(straightenLabel);
         var unit=Text("°",11,16.5,"#516074");unit.VerticalAlignment=VerticalAlignment.Center;
         var numberBody=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=2};numberBody.Children.Add(angle);Grid.SetColumn(unit,1);numberBody.Children.Add(unit);
@@ -60,10 +65,20 @@ public sealed class CropControls : UserControl
         angle.Classes.Add("crop-angle-input");angle.TextAlignment=TextAlignment.Right;TextElement.SetFontFeatures(angle,new FontFeatureCollection{FontFeature.Parse("tnum")});
         angle.TemplateApplied+=(_,e)=>{if(e.NameScope.Find<TextBox>("PART_TextBox") is{} field){field.Classes.Add("crop-angle-text");field.Margin=new(0);field.MinHeight=0;field.FocusAdorner=null;}};
         AutomationProperties.SetName(angle,"拉直角度");AutomationProperties.SetName(straighten,"拉直角度滑条");angle.ValueChanged+=(_,_)=>{if(!updating)Straighten((double)(angle.Value??0));};straighten.ValueChanged+=(_,_)=>{if(!updating)Straighten(straighten.Value);};
-        var ratios=new Grid{ColumnDefinitions=new("*,*,*"),RowDefinitions=new("58,58"),ColumnSpacing=7,RowSpacing=7};
+        var ratios=new Grid{ColumnDefinitions=new(assetPresentation?"*,*,*,*,*,*":"*,*,*"),RowDefinitions=new(assetPresentation?"58":"58,58"),ColumnSpacing=assetPresentation?3:7,RowSpacing=7};
         var presets=new(WMCropAspectPreset Value,string Label,double Width,double Height)[]{(WMCropAspectPreset.Free,"自由",25,20),(WMCropAspectPreset.Original,"原始",26,19),(WMCropAspectPreset.Square,"1:1",25,20),(WMCropAspectPreset.FourThree,"4:3",27,20),(WMCropAspectPreset.ThreeTwo,"3:2",27,19),(WMCropAspectPreset.SixteenNine,"16:9",27,16)};
-        for(var i=0;i<presets.Length;i++){var item=presets[i];var symbol=new Rectangle{Width=item.Width,Height=item.Height,StrokeThickness=2,RadiusX=3,RadiusY=3};if(item.Value==WMCropAspectPreset.Free)symbol.StrokeDashArray=new AvaloniaList<double>{3,3};var tile=Tile(item.Label,symbol,()=>Change(WMCropPlanner.SelectAspect(settings,item.Value,sourceWidth,sourceHeight)),true);aspects[item.Value]=tile;Grid.SetColumn(tile,i%3);Grid.SetRow(tile,i/3);ratios.Children.Add(tile);Id(tile,"crop-aspect-button");Id(symbol,"crop-aspect-symbol");Id(tileParts[tile].Label,"crop-aspect-label");}
-        tools.Children.Add(ratios);second.Children.Add(tools);body.Children.Add(second);
+        var aspectColumns = ratios.ColumnDefinitions.Count;
+        for(var i=0;i<presets.Length;i++){var item=presets[i];var symbol=new Rectangle{Width=item.Width,Height=item.Height,StrokeThickness=2,RadiusX=3,RadiusY=3};if(item.Value==WMCropAspectPreset.Free)symbol.StrokeDashArray=new AvaloniaList<double>{3,3};var tile=Tile(item.Label,symbol,()=>Change(WMCropPlanner.SelectAspect(settings,item.Value,sourceWidth,sourceHeight)),true);aspects[item.Value]=tile;Grid.SetColumn(tile,i%aspectColumns);Grid.SetRow(tile,i/aspectColumns);ratios.Children.Add(tile);Id(tile,"crop-aspect-button");Id(symbol,"crop-aspect-symbol");Id(tileParts[tile].Label,"crop-aspect-label");}
+        tools.Children.Add(ratios);
+        Id(geometryGrid,"crop-geometry");Id(ratios,"crop-aspects");Id(straighten,"crop-slider-range");Id(angle,"crop-number-input");
+        if (assetPresentation)
+        {
+            tools.Spacing = 7;
+            Content = tools;
+            Refresh();
+            return;
+        }
+        second.Children.Add(tools);body.Children.Add(second);
         var scroll=scroller=new ScrollViewer{Content=body,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,AllowAutoHide=false};scroll.Styles.Add(new Style(s=>s.OfType<ScrollBar>()){Setters={new Setter(WidthProperty,10d),new Setter(MinWidthProperty,0d),new Setter(MaxWidthProperty,10d)}});root.Children.Add(scroll);
         var actions=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=7,Height=36};var apply=ActionButton("应用裁切",()=>ApplyRequested?.Invoke(),true);var cancel=ActionButton("取消",()=>CancelRequested?.Invoke(),false);
         actions.Children.Add(new Border{Child=apply,CornerRadius=new(4),BoxShadow=new BoxShadows(new BoxShadow{OffsetY=3,Blur=1,Spread=-2,Color=Color.Parse("#33000000")},[new BoxShadow{OffsetY=2,Blur=2,Color=Color.Parse("#24000000")},new BoxShadow{OffsetY=1,Blur=5,Color=Color.Parse("#1F000000")}])});Grid.SetColumn(cancel,1);actions.Children.Add(cancel);
@@ -72,7 +87,7 @@ public sealed class CropControls : UserControl
         Id(this,"crop-inspector");Id(root,"crop-inspector-layout");Id(scroll,"crop-inspector-scroll");Id(first,"crop-inspector-block");Id(second,"crop-inspector-block");Id(pill,"crop-count-pill");Id(summaryCard,"crop-summary");Id(output,"crop-summary-label");Id(dimensions,"crop-summary-dimensions");Id(summary,"crop-summary-angles");Id(tools,"crop-tools");Id(geometryGrid,"crop-geometry");Id(angleOutput,"crop-angle-output");Id(angleRow,"crop-straighten");Id(straightenLabel,"crop-straighten-label");Id(sliderGroup,"crop-slider-group");Id(straighten,"crop-slider-range");Id(number,"crop-number-field");Id(angle,"crop-number-input");Id(unit,"crop-number-unit");Id(ratios,"crop-aspects");Id(footer,"crop-footer");Id(actions,"crop-actions");Id(apply,"crop-apply");Id(cancel,"crop-cancel");Refresh();
     }
     public void Present(WMCropSettings value,int width,int height){hasSource=width>0&&height>0;sourceWidth=Math.Max(1,width);sourceHeight=Math.Max(1,height);settings=WMCropPlanner.Normalize(value,sourceWidth,sourceHeight);Refresh();}
-    public void ResetPresentation(){angleRow.IsVisible=false;scroller.Offset=default;Refresh();}
+    public void ResetPresentation(){angleRow.IsVisible=false;if(scroller is not null)scroller.Offset=default;Refresh();}
     private void Refresh()
     {
         updating=true;try{angle.Value=(decimal)settings.StraightenDegrees;straighten.Value=settings.StraightenDegrees;}finally{updating=false;}
@@ -82,12 +97,18 @@ public sealed class CropControls : UserControl
     }
     private Button Tile(string label,Control icon,Action command,bool aspect)
     {
-        var copy=Text(label,10,15,"#59677A");copy.HorizontalAlignment=HorizontalAlignment.Center;icon.HorizontalAlignment=HorizontalAlignment.Center;var stack=new StackPanel{Spacing=aspect?7:6,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=aspect?VerticalAlignment.Bottom:VerticalAlignment.Center};stack.Children.Add(icon);stack.Children.Add(copy);var content=new Grid{Height=aspect?50:54};content.Children.Add(stack);
-        var button=new Button{Content=content,Height=aspect?58:66,MinHeight=0,Padding=aspect?new Thickness(1,4):new Thickness(3,6),HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Center,BorderThickness=new(0),CornerRadius=new(8),Classes={"crop-tile"}};AutomationProperties.SetName(button,label);button.Click+=(_,_)=>{if(button.IsEffectivelyVisible&&button.IsEffectivelyEnabled)command();};tileParts[button]=(icon,copy);return button;
+        var copy=Text(label,10,15,"#59677A");copy.HorizontalAlignment=HorizontalAlignment.Center;icon.HorizontalAlignment=HorizontalAlignment.Center;var stack=new StackPanel{Spacing=aspect?7:6,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=aspect?VerticalAlignment.Bottom:VerticalAlignment.Center};stack.Children.Add(icon);stack.Children.Add(copy);var content=new Grid{Height=aspect?50:assetPresentation?44:54};content.Children.Add(stack);
+        var button=new Button{Content=content,Height=aspect?58:assetPresentation?57:66,MinHeight=0,Padding=aspect?new Thickness(1,4):new Thickness(3,6),HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Center,BorderThickness=new(0),CornerRadius=new(8),Classes={"crop-tile"}};AutomationProperties.SetName(button,label);button.Click+=(_,_)=>{if(button.IsEffectivelyVisible&&button.IsEffectivelyEnabled)command();};tileParts[button]=(icon,copy);return button;
     }
     private void StyleTile(Button button,bool active,bool aspect)
     {
-        var foreground=active?aspect?Brushes.White:Brush("#8A6800"):Brush("#59677A");button.Background=active?Brush(aspect?"#2F81FF":"#FFF6CF"):Brush("#F3F5F8");button.Foreground=foreground;var parts=tileParts[button];parts.Label.Foreground=foreground;parts.Label.FontWeight=aspect&&active?FontWeight.Bold:FontWeight.Normal;parts.Icon.SetValue(TextElement.ForegroundProperty,foreground);if(parts.Icon is Rectangle symbol)symbol.Stroke=foreground;
+        var foreground = assetPresentation
+            ? Brush(active ? "#715900" : aspect ? "#747a84" : "#666c76")
+            : active ? aspect ? Brushes.White : Brush("#8A6800") : Brush("#59677A");
+        button.Background = assetPresentation
+            ? active ? Brush("#fff8d9") : Brushes.Transparent
+            : active ? Brush(aspect ? "#2F81FF" : "#FFF6CF") : Brush("#F3F5F8");
+        button.Foreground=foreground;var parts=tileParts[button];parts.Label.Foreground=foreground;parts.Label.FontWeight=aspect&&active?FontWeight.Bold:FontWeight.Normal;parts.Icon.SetValue(TextElement.ForegroundProperty,foreground);if(parts.Icon is Rectangle symbol)symbol.Stroke=foreground;
     }
     private Button ActionButton(string label,Action action,bool primary)
     {

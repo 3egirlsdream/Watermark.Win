@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1897 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/avalonia-windows-ci/9aeff1952c32458dacd67f9b41134871/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1901 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-designer-assets/gate/3dae437ae3f5431ea50b45ff9933eb88/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -29,6 +29,8 @@ Windows 测试入口：
 属性面板标题、名称框、图层路径、Phosphor 图标和文字编辑摘要按原版 Windows WebView2 实测对齐。实窗核对包含 11 DIP 固定滚动槽、画布拖拽、锁定、重命名以及撤销恢复原配置。实窗汇总位于 `artifacts/test-results/windows-inspector-header/validation.json`。
 
 固定画布的宽高并排显示，比例为下方整行。300 和 265 DIP 面板的标签、输入框及尺寸分组与原版测量坐标一致。实际键入、方向键步进、比例提交和撤销均已验证。尺寸编辑复用共享预览和撤销事务，失焦复用已经生成的预览。记录位于 `artifacts/test-results/windows-canvas-fields/validation.json`。
+
+容器和 Logo 的「资源库」支持设计器内选图、实时预览、裁剪拖拽与适配、取消与一次撤销。Windows 实窗核对 20 处控件几何，最大差值为 0.008 DIP。实测窄窗从 Windows 系统选择器读取合成照片，回填预览后按 Esc 可恢复原配置。确认替换复用最新预览和缩略图。记录位于 `artifacts/test-results/windows-designer-assets/validation.json`。
 
 设计器全客户区容器、焦点隔离及关闭生命周期见 [桌面设计器容器核对记录](windows-designer-shell.md)。
 

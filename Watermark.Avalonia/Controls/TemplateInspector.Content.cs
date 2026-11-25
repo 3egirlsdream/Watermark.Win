@@ -171,6 +171,11 @@ public sealed partial class TemplateInspector
             field.Choose.Click += async (_, _) =>
             {
                 if (!current() || pending || !field.Choose.IsEffectivelyEnabled) return;
+                if (Selected is { IsLocked: false } target && EditAssetRequested is { } editAsset)
+                {
+                    editAsset(target);
+                    return;
+                }
                 pending = true; field.Choose.IsEnabled = false;
                 try
                 {
