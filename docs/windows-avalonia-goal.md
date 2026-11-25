@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1999 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-template-idle-inspector/release-gate/914b430c426b4629933a9853eeb74c7e/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2007 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-media-strip-overflow/release-gate/77b5ec20f3744fddbfded4c3cd8271d0/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -85,6 +85,8 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 Windows 应用启动沿用旧桌面的会话选择规则，从最近五个可打开的会话中恢复第一个照片工作台。模板设计草稿仍从设计器入口打开。200% 缩放实窗关闭首个进程后自动恢复两张照片、当前选中项和两条编辑历史。恢复、撤销和重做的预览像素哈希分别与保存时的对应状态一致，三次操作的解码、重放和编码计数均为零。只有高版本会话时首次启动创建一个空工作台，第二次启动复用该会话。源照片与高版本清单的哈希保持一致。实窗记录位于 `artifacts/test-results/windows-startup-resume/validation.json`。
 
 Windows 工作台预览区的拖入提示与实际接收共用状态检查。200% 缩放实窗用同窗口的测试拖拽源和 Windows 原生拖放验证两张照片与一个文件夹。照片按拖入顺序进入素材列表，源文件和工作台副本的哈希一致，每张照片各解码和编码一次，整批新增一条历史。裁切时拖入不改变素材和历史，相关处理计数为零。回归同时覆盖文件夹句柄释放和待打开文件流在会话替换时取消。实窗记录位于 `artifacts/test-results/windows-workbench-photo-drop/native-drop.json`。
+
+素材栏溢出时按原版 Windows WebView2 预留 10 DIP 滚动槽，滚动箭头每次移动 40 DIP。12 张缩略图在 371 DIP 宽时保持两列，372 DIP 起显示三列。内容完全可见时不占用槽位。Windows 200% 缩放实窗验证滚动箭头、拖动滑块、选择第 12 张照片、单独勾选导出，以及把素材栏从 126 拉高至 220 DIP。两档高度下最后一张缩略图的坐标和滚动距离与原版一致，当前预览切换复用了缓存，解码、重放、编码和历史计数保持一致。回归基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopMediaStripOverflowBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-media-strip-overflow/validation.json`。
 
 模板市场在整窗宽度 1040 DIP 及以下使用两行工具栏，1041 DIP 起切为单行。卡片按原版网格分列，保留 4:3 缩略图和可滚动内容。搜索、清除、刷新、推荐和下载状态变化复用同一模板的卡片及已缓存缩略图。收藏入口位于分类和卡片的右键菜单，也可从主窗口的「更多 → 工作台 → 模板收藏」进入。Windows 实窗通过离线市场服务验证了搜索、清除、推荐、收藏、下载和真实本地索引更新，下载的 V2 样本可在模板设计器打开。短列表保留滚动条栏位，长列表恢复上次滚动位置，主动刷新回到顶部。记录位于 `artifacts/test-results/windows-template-market-validation.json`。
 

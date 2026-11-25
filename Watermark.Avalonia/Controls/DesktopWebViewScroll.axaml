@@ -26,4 +26,45 @@
     <Setter Property="Opacity" Value="0" />
     <Setter Property="IsHitTestVisible" Value="False" />
   </Style>
+  <Style Selector="ScrollViewer.desktop-media-scroll /template/ ScrollBar:vertical">
+    <Setter Property="Width" Value="10" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Background" Value="#FCFCFC" />
+    <Setter Property="SmallChange" Value="40" />
+    <Style Selector="^ /template/ Grid#Root">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="^ /template/ Rectangle#TrackRect">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="^ /template/ RepeatButton#PART_LineUpButton, ^ /template/ RepeatButton#PART_LineDownButton">
+      <Setter Property="Width" Value="10" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Height" Value="10" />
+      <Setter Property="Opacity" Value="1" />
+      <Style Selector="^ PathIcon">
+        <Setter Property="Width" Value="6" />
+        <Setter Property="Height" Value="4" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="#8B8B8B" />
+      </Style>
+    </Style>
+    <Style Selector="^ /template/ RepeatButton#PART_LineUpButton PathIcon">
+      <Setter Property="Data" Value="M0,4 L3,0 6,4 Z" />
+    </Style>
+    <Style Selector="^ /template/ RepeatButton#PART_LineDownButton PathIcon">
+      <Setter Property="Data" Value="M0,0 L6,0 3,4 Z" />
+    </Style>
+    <Style Selector="^ /template/ Track">
+      <Setter Property="Margin" Value="0,2" />
+    </Style>
+    <Style Selector="^ /template/ Thumb">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="MinHeight" Value="10" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="RenderTransform" Value="none" />
+      <Setter Property="Background" Value="#8B8B8B" />
+    </Style>
+  </Style>
 </Styles>

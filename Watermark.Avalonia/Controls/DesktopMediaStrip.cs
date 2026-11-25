@@ -37,8 +37,12 @@ public sealed class DesktopMediaStrip : UserControl
         header.Children.Add(Text("素材", 12, "#334155", 720)); header.Children.Add(count);
         selectedFrame = new Border { Child = selectedCount, Margin = new Thickness(2, 0, 0, 0), Padding = new Thickness(8, 0, 0, 0), BorderBrush = Brush("#3364748B"), BorderThickness = new Thickness(1, 0, 0, 0), IsVisible = false };
         header.Children.Add(selectedFrame); root.Children.Add(header);
-        Scroller = new ScrollViewer { Content = tiles, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0), AllowAutoHide = false };
-        Scroller.Styles.Add(new Style(selector => selector.OfType<ScrollBar>()) { Setters = { new Setter(WidthProperty, 6d), new Setter(MinWidthProperty, 0d) } });
+        Scroller = new ScrollViewer
+        {
+            Content = tiles, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = default, AllowAutoHide = false,
+            Classes = { "desktop-media-scroll" }
+        };
         Grid.SetRow(Scroller, 2); root.Children.Add(Scroller); Content = root;
         var emptyContent = Text("导入图片后，素材会显示在这里", 11, "#8A94A3"); emptyContent.VerticalAlignment = VerticalAlignment.Center; emptyContent.TextAlignment = TextAlignment.Center;
         var emptyGrid = new Grid(); emptyGrid.Children.Add(new global::Avalonia.Controls.Shapes.Rectangle { Stroke = Brush("#3864748B"), StrokeThickness = 1, StrokeDashArray = new global::Avalonia.Collections.AvaloniaList<double> { 3, 3 }, RadiusX = 7, RadiusY = 7 }); emptyGrid.Children.Add(emptyContent);

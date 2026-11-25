@@ -1,0 +1,114 @@
+{
+  "source": "Original WMDesktopMediaStrip in Windows WPF WebView2 at Windows 200% scaling, 12 tiles",
+  "dpi": 2,
+  "sourceSha256": {
+    "Watermark.Razor/Components/Desktop/WMDesktopMediaStrip.razor": "62BBE0A84E36777E47D618189CCD4C3FF9C2131B694D4541320B04AC6587580A",
+    "Watermark.Razor/Components/Desktop/WMDesktopMediaStrip.razor.css": "501AFFC0673F3AB8C2EAD42A5D9AB63675F18B09AAB799F50D3ECF73D2640786"
+  },
+  "cases": [
+    {
+      "width": 274,
+      "height": 126,
+      "gutter": 10,
+      "maximumOffset": 411,
+      "columns": 2,
+      "lastTile": [
+        126,
+        38,
+        108,
+        76
+      ]
+    },
+    {
+      "width": 368,
+      "height": 126,
+      "gutter": 10,
+      "maximumOffset": 411,
+      "columns": 2,
+      "lastTile": [
+        126,
+        38,
+        108,
+        76
+      ]
+    },
+    {
+      "width": 369,
+      "height": 126,
+      "gutter": 10,
+      "maximumOffset": 411,
+      "columns": 2,
+      "lastTile": [
+        126,
+        38,
+        108,
+        76
+      ]
+    },
+    {
+      "width": 371,
+      "height": 126,
+      "gutter": 10,
+      "maximumOffset": 411,
+      "columns": 2,
+      "lastTile": [
+        126,
+        38,
+        108,
+        76
+      ]
+    },
+    {
+      "width": 372,
+      "height": 126,
+      "gutter": 10,
+      "maximumOffset": 243,
+      "columns": 3,
+      "lastTile": [
+        242,
+        38,
+        108,
+        76
+      ]
+    },
+    {
+      "width": 414,
+      "height": 126,
+      "gutter": 10,
+      "maximumOffset": 243,
+      "columns": 3,
+      "lastTile": [
+        242,
+        38,
+        108,
+        76
+      ]
+    },
+    {
+      "width": 580,
+      "height": 220,
+      "gutter": 10,
+      "maximumOffset": 65,
+      "columns": 4,
+      "lastTile": [
+        358,
+        132,
+        108,
+        76
+      ]
+    },
+    {
+      "width": 369,
+      "height": 600,
+      "gutter": 0,
+      "maximumOffset": 0,
+      "columns": 3,
+      "lastTile": [
+        242,
+        281,
+        108,
+        76
+      ]
+    }
+  ]
+}
