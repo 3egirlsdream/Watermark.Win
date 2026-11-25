@@ -1,9 +1,12 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -16,6 +19,144 @@ namespace Watermark.Avalonia.Tests;
 public sealed class NativeRecoveryTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-recovery", Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task StaleRecoveryCannotDiscardAnotherBrokenSessionWithTheSameActions()
+    {
+        await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions"));
+        var first = await OpenBrokenAsync();
+        var previous = host.Controller.State.Recovery!;
+        var second = await OpenBrokenAsync();
+        var current = host.Controller.State.Recovery!;
+        Assert.Equal(previous.Status, current.Status);
+        var request = Request(host, WMWorkspaceRecoveryAction.DiscardSession);
+        Assert.Empty(request.AffectedIds);
+        Assert.Null(await host.RecoverIfCurrentAsync(request, previous));
+        Assert.Same(current, host.Controller.State.Recovery);
+        Assert.Equal(second, host.Controller.State.SessionId);
+        Assert.True(File.Exists(Manifest(first)));
+        Assert.True(File.Exists(Manifest(second)));
+
+        async Task<string> OpenBrokenAsync()
+        {
+            var id = await host.CreateAsync();
+            await File.WriteAllTextAsync(Manifest(id), "{broken");
+            var backup = Path.Combine(root, "sessions", id, "manifest.lastgood.bak");
+            if (File.Exists(backup)) File.Delete(backup);
+            Assert.False(await host.OpenAsync(id));
+            return id;
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("wide")]
+    [InlineData("narrow")]
+    [InlineData("busy")]
+    [InlineData("mixed")]
+    [InlineData("unsupported")]
+    public void RecoveryCardMatchesOriginalWebViewPlacementAndWrap(string scenario)
+    {
+        using var reference = JsonDocument.Parse(typeof(NativeRecoveryTests).Assembly
+            .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopRecoveryBrowserBaseline.json")!);
+        var baseline = reference.RootElement.GetProperty("cases").GetProperty(scenario);
+        var messages = baseline.GetProperty("messages").EnumerateArray().ToArray();
+        var buttons = baseline.GetProperty("buttons").EnumerateArray().ToArray();
+        var issues = new List<WMWorkspaceRecoveryIssue>();
+        if (scenario != "unsupported")
+            issues.Add(new(WMWorkspaceOpenStatus.MissingMedia, messages[0].GetProperty("text").GetString()!, ["PHOTO"],
+                [WMWorkspaceRecoveryAction.RemoveAffectedMedia, WMWorkspaceRecoveryAction.DiscardSession]));
+        if (scenario == "mixed")
+            issues.Add(new(WMWorkspaceOpenStatus.MissingTemplateResource, messages[1].GetProperty("text").GetString()!, ["ASSET"],
+                [WMWorkspaceRecoveryAction.RemoveTemplateOperation]));
+        var result = new WMWorkspaceOpenResult(scenario == "unsupported" ? WMWorkspaceOpenStatus.UnsupportedVersion : WMWorkspaceOpenStatus.MissingMedia, null, issues);
+        var card = new WorkspaceRecoveryControls(desktopStyle: true);
+        var stage = new Grid { UseLayoutRounding = false, Children = { card } };
+        var window = new Window { Width = baseline.GetProperty("width").GetDouble(), Height = 460, Content = stage };
+        try
+        {
+            card.Present(result, scenario == "busy");
+            window.Show();
+            window.UpdateLayout();
+            var content = Assert.IsType<Grid>(Assert.IsType<ScrollViewer>(card.Child).Content);
+            var iconFrame = Assert.IsType<Border>(content.Children[0]);
+            var icon = Assert.IsType<PhosphorIcon>(iconFrame.Child);
+            var copy = Assert.IsAssignableFrom<StackPanel>(content.Children[1]);
+            Check(card, baseline.GetProperty("card"), "card");
+            Check(iconFrame, baseline.GetProperty("iconBox"), "icon frame");
+            Check(icon, baseline.GetProperty("icon"), "Phosphor icon");
+            Assert.Equal(global::Avalonia.Media.Color.Parse("#BE123C"), Assert.IsAssignableFrom<ISolidColorBrush>(icon.DisabledForeground).Color);
+            var labels = copy.Children.OfType<TextBlock>().ToArray();
+            Check(labels[0], baseline.GetProperty("titleLine"), "title");
+            Assert.Equal(messages.Length + 1, labels.Length);
+            for (var i = 0; i < messages.Length; i++)
+            {
+                Assert.Equal(messages[i].GetProperty("text").GetString(), labels[i + 1].Text);
+                Check(labels[i + 1], messages[i].GetProperty("rect"), "message");
+            }
+            var actions = copy.Children.OfType<WrapPanel>().ToArray();
+            Assert.Equal(issues.Count, actions.Length);
+            for (var i = 0; i < actions.Length; i++) Check(actions[i], baseline.GetProperty("actions")[i], "action group");
+            var commands = actions.SelectMany(action => action.Children.OfType<Button>()).ToArray();
+            Assert.Equal(buttons.Length, commands.Length);
+            for (var i = 0; i < commands.Length; i++)
+            {
+                var button = commands[i];
+                var expected = buttons[i];
+                var text = Assert.IsAssignableFrom<TextBlock>(button.Content);
+                Assert.Equal(expected.GetProperty("label").GetString(), text.Text);
+                Assert.Equal(expected.GetProperty("disabled").GetBoolean(), !button.IsEffectivelyEnabled);
+                Assert.Equal(expected.GetProperty("opacity").GetDouble(), button.Opacity);
+                Check(button, expected.GetProperty("rect"), "button");
+                Assert.Equal(expected.GetProperty("labelWidth").GetDouble(), text.Bounds.Width, 1);
+                var center = text.TranslatePoint(new Point(text.Bounds.Width / 2, text.Bounds.Height / 2), button)!.Value;
+                Assert.Equal(button.Bounds.Height / 2, center.Y, 2);
+                Assert.Equal(button.Bounds.Width / 2, center.X, 2);
+            }
+        }
+        finally { window.Close(); }
+
+        void Check(Control control, JsonElement expected, string part)
+        {
+            var point = control.TranslatePoint(default, stage)!.Value;
+            var actual = new[] { point.X, point.Y, control.Bounds.Width, control.Bounds.Height };
+            for (var i = 0; i < actual.Length; i++)
+                Assert.True(Math.Abs(expected[i].GetDouble() - actual[i]) < .08,
+                    $"{scenario} {part}[{i}]: browser {expected[i].GetDouble()}, Avalonia {actual[i]}");
+        }
+    }
+
+    [AvaloniaFact]
+    public void RecoveryActionsIgnoreDisabledAndReplacedButtonsWithIdenticalAffectedIds()
+    {
+        var card = new WorkspaceRecoveryControls(desktopStyle: true);
+        var window = new Window { Content = card };
+        var messages = new List<WMWorkspaceRecoveryRequest>();
+        card.RecoveryRequested += messages.Add;
+        var issue = new WMWorkspaceRecoveryIssue(WMWorkspaceOpenStatus.MissingMedia, "缺少素材。", ["PHOTO"],
+            [WMWorkspaceRecoveryAction.RemoveAffectedMedia]);
+        var first = new WMWorkspaceOpenResult(issue.Status, null, [issue]);
+        var replacement = first with { Issues = [issue with { Message = "另一会话缺少同名素材。" }] };
+        try
+        {
+            card.Present(first, false);
+            window.Show();
+            window.UpdateLayout();
+            var stale = Button(card, "移除缺失素材并继续");
+            card.Present(first, true);
+            Click(stale);
+            Assert.Empty(messages);
+            card.Present(replacement, false);
+            window.UpdateLayout();
+            Click(stale);
+            Assert.Empty(messages);
+            Click(Button(card, "移除缺失素材并继续"));
+            var request = Assert.Single(messages);
+            Assert.Equal(WMWorkspaceRecoveryAction.RemoveAffectedMedia, request.Action);
+            Assert.Equal(new[] { "PHOTO" }, request.AffectedIds);
+        }
+        finally { window.Close(); }
+    }
+
     [Fact]
     public async Task MissingMedia_IsListedAndRecoveredWithoutRestoringBrokenMediaThroughUndo()
     {

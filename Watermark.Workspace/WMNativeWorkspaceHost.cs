@@ -96,12 +96,22 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         finally { lifecycle.Release(); }
     }
 
-    public async Task<bool> RecoverAsync(WMWorkspaceRecoveryRequest request, CancellationToken token = default)
+    public async Task<bool> RecoverAsync(WMWorkspaceRecoveryRequest request, CancellationToken token = default) =>
+        await RecoverCoreAsync(request, null, token) == true;
+
+    public Task<bool?> RecoverIfCurrentAsync(WMWorkspaceRecoveryRequest request, WMWorkspaceOpenResult expected, CancellationToken token = default) =>
+        RecoverCoreAsync(request, expected, token);
+
+    private async Task<bool?> RecoverCoreAsync(WMWorkspaceRecoveryRequest request, WMWorkspaceOpenResult? expected, CancellationToken token)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
         await lifecycle.WaitAsync(linked.Token).ConfigureAwait(false);
-        try { return await Controller.RecoverAsync(request.Action, request.AffectedIds, linked.Token).ConfigureAwait(false); }
+        try
+        {
+            if (expected is not null && !ReferenceEquals(expected, Controller.State.Recovery)) return null;
+            return await Controller.RecoverAsync(request.Action, request.AffectedIds, linked.Token).ConfigureAwait(false);
+        }
         finally { lifecycle.Release(); }
     }
 

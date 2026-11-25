@@ -62,7 +62,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly DesktopMediaStrip mediaPane = new();
     private double mediaStripHeight = 126;
     private readonly Grid workspaceInspector;
-    private readonly WorkspaceRecoveryControls recoveryControls = new();
+    private readonly WorkspaceRecoveryControls recoveryControls = new(desktopStyle: true);
     private readonly List<Control> blockedForRecovery = [];
     private bool recovering;
     private readonly GridSplitter mediaSplitter;
@@ -369,7 +369,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             accountButton.Close();
             if (closed) return;
             e.Cancel = true;
-            if (closing || editingApplied) return;
+            if (closing || editingApplied || recovering) return;
             if (accountDialog is { IsOpen: true } activeAccount)
             {
                 activeAccount.KeepFocus();
@@ -999,6 +999,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         if (recovering || closed || closing || host.Controller.State.Recovery is not { } recovery) return;
         if (!recovery.Issues.Any(issue => issue.AvailableActions.Contains(request.Action)
             && issue.AffectedIds.SequenceEqual(request.AffectedIds))) return;
+        var focus = FocusManager?.GetFocusedElement() as Control;
         recovering = true; Refresh();
         try
         {
@@ -1006,12 +1007,23 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 && !await ConfirmAsync("放弃这个会话", "将删除此工作台的暂存素材和编辑记录，原始照片与模板库不受影响。继续吗？")) return;
             if (!ReferenceEquals(recovery, host.Controller.State.Recovery)) return;
             await appliedSession.StopPendingPreviewAsync();
-            var opened = await host.RecoverAsync(request);
+            var opened = await host.RecoverIfCurrentAsync(request, recovery);
+            if (opened is null) return;
             if (request.Action == WMWorkspaceRecoveryAction.DiscardSession) { await host.CreateAsync(); ShowToast("已放弃该会话"); }
-            else if (opened) ShowToast("工作台已恢复");
+            else if (opened == true) ShowToast("工作台已恢复");
             else if (host.Controller.State.Recovery is null) ShowToast(host.Controller.State.ErrorMessage ?? "恢复未完成", true);
         }
-        finally { recovering = false; if (!closed && !closing) Refresh(); }
+        finally
+        {
+            recovering = false;
+            if (!closed && !closing)
+            {
+                Refresh();
+                if (ReferenceEquals(recovery, host.Controller.State.Recovery)
+                    && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focus.GetVisualRoot() is not null)
+                    focus.Focus();
+            }
+        }
     }
 
     private async Task ApplyCropAsync()
@@ -1190,11 +1202,13 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task OpenRecentAsync()
     {
-        if (!initialized) return;
+        if (!initialized || recovering) return;
         var sessions = await host.Sessions.ListRecentEntriesAsync(20);
+        if (recovering || closing || closed) return;
         var selection = await new WorkspaceSessionsWindow(sessions, host.Controller.State.SessionId).ShowDialog<string?>(this);
-        if (selection is null || closing || closed) return;
+        if (selection is null || recovering || closing || closed) return;
         await appliedSession.StopPendingPreviewAsync();
+        if (recovering || closing || closed) return;
         showingExport = false; ShowLibrary(false);
         if (!await host.OpenAsync(selection) && host.Controller.State.Recovery is null)
             ShowToast(host.Controller.State.ErrorMessage ?? "无法打开工作台", true);
@@ -1203,7 +1217,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private async Task CreateWorkspaceAsync()
     {
         if (!initialized || recovering) return;
-        await appliedSession.StopPendingPreviewAsync(); await host.CreateAsync();
+        await appliedSession.StopPendingPreviewAsync();
+        if (recovering || closing || closed) return;
+        await host.CreateAsync();
         showingExport = false; ShowLibrary(false); Refresh();
     }
 
