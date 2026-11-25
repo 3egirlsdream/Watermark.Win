@@ -9,6 +9,9 @@ public sealed partial class TemplateCanvas
     private static readonly IBrush selectionBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#1769E0"));
     private static readonly BoxShadows handleShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 1, Blur = 3 });
     private static readonly BoxShadows rotationShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 2, Blur = 5 });
+    // The 36 DIP CSS blur has sigma 18. Skia's box-shadow radius uses
+    // sigma = 0.288675 × radius + 0.5 rather than half the radius.
+    private static readonly BoxShadows desktopPaperShadow = BoxShadows.Parse("0 12 60.622 #331F2937, 0 0 0 1 #33525F70");
 
     private Point RotationPoint(WMDesignBounds bounds)
     {

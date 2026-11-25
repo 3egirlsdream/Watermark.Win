@@ -30,6 +30,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private Matrix view;
     private double zoom = 1;
     private Vector pan;
+    private bool fitPending;
     private bool panning, applyingGesture, disposed;
     private IPointer? activePointer;
     private WMTemplateEditorState? gestureEditor;
@@ -41,6 +42,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private Point rotationCenter;
     private double rotationPreviousAngle, rotationDelta;
     public bool MobileStyle { get; init; }
+    public bool DesktopDesignerViewport { get; init; }
     private long controlRevision = -1;
     private Dictionary<string, IWMControl> controls = new(StringComparer.Ordinal);
 
@@ -60,6 +62,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (editor is not null) editor.DetailedChanged -= EditorChanged;
             editor = value;
             if (editor is not null) editor.DetailedChanged += EditorChanged;
+            if (DesktopDesignerViewport && editor is not null) fitPending = true;
             controlRevision = -1; InvalidateVisual();
         }
     }
@@ -78,6 +81,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         ownsBitmap = true;
         frame = result.Frame;
         previewLayout = null;
+        FitInitialViewport();
         RefreshSnapGuides();
         InvalidateVisual();
     }
@@ -98,6 +102,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         frame = new WMDesignSceneFrame(version, layout.CanvasWidth, layout.CanvasHeight,
             layout.ContentViewport, null, "", version, [], layers, true);
         previewLayout = layout;
+        FitInitialViewport();
         RefreshSnapGuides();
         InvalidateVisual();
     }
@@ -127,7 +132,33 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         zoom = value; InvalidateVisual(); ZoomChanged?.Invoke(zoom);
     }
 
-    public void Fit() { if (disposed) return; CommitKeyboardMove(); CancelGesture(); pan = default; SetZoomCore(1); InvalidateVisual(); }
+    public void Fit()
+    {
+        if (disposed) return;
+        CommitKeyboardMove();
+        CancelGesture();
+        pan = default;
+        if (DesktopDesignerViewport)
+        {
+            fitPending = true;
+            FitInitialViewport();
+        }
+        else SetZoomCore(1);
+        InvalidateVisual();
+    }
+
+    private void FitInitialViewport()
+    {
+        if (!fitPending || frame is not { CanvasWidth: > 0, CanvasHeight: > 0 } || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        fitPending = false;
+        pan = default;
+        // WebView2's client dimensions are integral CSS pixels. The original fit
+        // leaves 64 DIP across each axis and presents the result to three decimals.
+        var width = Math.Max(1, Math.Floor(Bounds.Width + .5) - 64);
+        var height = Math.Max(1, Math.Floor(Bounds.Height + .5) - 64);
+        var scale = Math.Min(width / frame.CanvasWidth, height / frame.CanvasHeight);
+        SetZoomCore(Math.Clamp(Math.Round(scale, 3), MinimumZoom, MaximumZoom));
+    }
 
     public WMDesignSceneFrame? CurrentFrame => frame;
     public Matrix ViewTransform => ViewMatrix();
@@ -171,7 +202,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private Matrix ViewMatrix()
     {
         if (frame is null) return Matrix.Identity;
-        var scale = Math.Max(.01, Math.Min((Bounds.Width - 2 * ViewportInset) / frame.CanvasWidth,
+        var scale = DesktopDesignerViewport ? zoom : Math.Max(.01, Math.Min((Bounds.Width - 2 * ViewportInset) / frame.CanvasWidth,
             (Bounds.Height - 2 * ViewportInset) / frame.CanvasHeight)) * zoom;
         return Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(
             (Bounds.Width - frame.CanvasWidth * scale) / 2 + pan.X,
@@ -183,9 +214,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         context.FillRectangle(StageBackground, new Rect(Bounds.Size));
         if (frame is null || bitmap is null) return;
         view = ViewMatrix();
+        var surface = new Rect(0, 0, frame.CanvasWidth, frame.CanvasHeight);
+        if (DesktopDesignerViewport)
+            context.DrawRectangle(Brushes.White, null, surface.TransformToAABB(view), 0, 0, desktopPaperShadow);
         using (context.PushTransform(view))
         {
-            context.DrawImage(bitmap, new Rect(0, 0, frame.CanvasWidth, frame.CanvasHeight));
+            context.DrawImage(bitmap, surface);
         }
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId);
         DrawSnapGuides(context);
@@ -495,7 +529,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     { CancelGesture(); base.OnDetachedFromVisualTree(e); }
     protected override void OnSizeChanged(SizeChangedEventArgs e)
-    { CancelGesture(); base.OnSizeChanged(e); }
+    {
+        CancelGesture();
+        base.OnSizeChanged(e);
+        FitInitialViewport();
+    }
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -505,8 +543,21 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
-        if (disposed || !IsEffectivelyEnabled || IsInteracting || e.Delta.Y == 0) return;
-        SetZoom(zoom * (e.Delta.Y > 0 ? 1.1 : 1 / 1.1));
+        if (disposed || !IsEffectivelyEnabled || IsInteracting || e.Delta == default) return;
+        if (DesktopDesignerViewport)
+        {
+            // One Windows wheel notch is 100 CSS pixels in the original host.
+            var delta = e.Delta * 100;
+            if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+                SetZoom(Math.Round(zoom * Math.Pow(1.0018, delta.Y), 3));
+            else
+            {
+                pan += delta;
+                InvalidateVisual();
+            }
+        }
+        else if (e.Delta.Y != 0) SetZoom(zoom * (e.Delta.Y > 0 ? 1.1 : 1 / 1.1));
+        else return;
         e.Handled = true;
     }
 

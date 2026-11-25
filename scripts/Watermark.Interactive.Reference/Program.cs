@@ -26,6 +26,8 @@ builder.Services.AddScoped<IWMAdminDashboardService>(services =>
 });
 ReferenceSettings.Register(builder.Services);
 builder.Services.AddScoped<IWMMembershipService, ReferenceMembership>();
+builder.Services.AddSingleton<IWMEditorInteractionProfileProvider, ReferenceCanvasProfile>();
+builder.Services.AddSingleton<IWMHapticFeedback, ReferenceCanvasHaptics>();
 Global.DeviceType=DeviceType.Win;
 var referenceFonts=Path.Combine(repository,"artifacts/interactive-reference-fonts");Directory.CreateDirectory(referenceFonts);Global.AppPath.FontFolder=referenceFonts+Path.DirectorySeparatorChar;
 Global.AppPath.TemplatesFolder = Path.Combine(repository, "artifacts", "interactive-reference-templates");

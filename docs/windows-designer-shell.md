@@ -39,3 +39,13 @@ Windows WebView2 在 200% 缩放下使用原版 248 DIP 图层列表测量常规
 Windows 实窗的图层行、按钮图标、重命名框和两种菜单矩形与原版测量一致，计数数字的布局宽度相差约 0.023 DIP。实际点击新增分割线、从右键菜单重命名，再拖拽换父。打开菜单及重命名期间渲染计数保持一致；换父增加一次布局、一次图层光栅化和一次合成，解码和编码次数保持一致。撤销后模板 JSON 与交互前逐字节一致。回归基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopLayerTreeBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-layer-tree-geometry/validation.json`。全页文字光栅仍待核对。
 
 25 项图层回归通过。首次全量运行时 C 盘低于高精度导出和多帧能力检查的 2 GiB 门槛，三项测试失败。通过本次测试进程的 `TEMP` 与 `TMP` 将临时会话放到 D 盘后，原断言和能力检查全部通过。最终 Windows .NET 10 Release 共 1890 项通过，零失败、零跳过。Windows x64 自包含发布位于 `D:/CodexWatermarkValidation/font-style-20261124/publish-layer-tree-geometry-win-x64/`，发布、测试、实窗的原生控件程序集哈希相同。
+
+## Windows 画布适合窗口和滚轮
+
+原版参照在 WebView2 中组合现有设计器工具栏、图层列表、画布和属性面板。200% 缩放下，1100 × 850 DIP 的横向模板首次打开为 45%，982 × 625 DIP 的纵向模板为 48%，1014 × 640 DIP 的小画布为 37%。Avalonia 完整设计器使用预览像素的实际缩放比例。首次展示和明确执行「适合窗口」时，按原版扣除每轴共 64 DIP，恢复画布居中。调整窗口时保留当前比例。画布背后的白底、细边和柔和投影由视口绘制。
+
+实窗分别滚动纵轴和横轴，每次移动 100 DIP，比例保持 45%。点放大后显示 55% 并保留平移，再点「适合窗口」恢复 45% 和居中。三种初始视口的尺寸和坐标最大差约 0.0063 DIP，横向模板各交互状态的纸面坐标一致。回归另覆盖 Ctrl 加滚轮和缩放期间调整窗口。两个原用例的模板、历史及计数断言均保留，测试输入改用对应的视口、滚轮修饰键和实时坐标。
+
+平移、缩放及适配复用当前画布帧，解码、布局、合成和编码计数保持一致。实窗随后拖动分割线，仅新增一条历史和一次合成，撤销后配置 JSON 逐字节恢复。参照入口为 `/designer-canvas`，实窗记录位于 `artifacts/test-results/windows-designer-canvas/validation.json`。这次完成纸面布局和视口操作核对。固定画布尺寸字段的原版排列与字形仍需继续对照。
+
+Windows .NET 10 Release 共 1894 项通过，零失败、零跳过。Windows x64 自包含发布位于 `D:/CodexWatermarkValidation/font-style-20261124/publish-designer-canvas-win-x64/`，实窗、测试和发布的原生控件程序集哈希一致。

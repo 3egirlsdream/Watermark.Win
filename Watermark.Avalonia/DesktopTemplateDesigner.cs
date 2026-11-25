@@ -16,7 +16,7 @@ namespace Watermark.Avalonia;
 /// <summary>Designer content shared by the workspace dialog and standalone host.</summary>
 public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
 {
-    private readonly TemplateCanvas canvas = new();
+    private readonly TemplateCanvas canvas = new() { DesktopDesignerViewport = true };
     private readonly DesignerLayerTree layers = new();
     private readonly TemplateInspector inspector = new();
     private readonly DesignerToolbar toolbar;
@@ -198,7 +198,7 @@ public sealed class DesktopTemplateDesigner : UserControl, IAsyncDisposable
         presentedVersion = -1;
         renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         canvas.Editor = editor;
-        canvas.Fit();
+        canvas.ClearPreview();
         editor.Changed += RefreshToolbar;
         editor.DetailedChanged += change =>
         {

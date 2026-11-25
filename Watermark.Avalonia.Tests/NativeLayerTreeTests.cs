@@ -495,9 +495,9 @@ public sealed class NativeLayerTreeTests
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!; editor.Select("OUTSIDE");
             Click(Button(tree, "lock-OUTSIDE")); var history = editor.HistoryCount; var metrics = renderer.Metrics;
             var frame = surface.CurrentFrame!; var bounds = frame.Layers.Single(layer => layer.NodeId == "OUTSIDE").Bounds;
-            var scale = Math.Min((surface.Bounds.Width - 80) / frame.CanvasWidth, (surface.Bounds.Height - 80) / frame.CanvasHeight);
-            var local = new Point((surface.Bounds.Width - frame.CanvasWidth * scale) / 2 + (bounds.X + bounds.Width) * scale,
-                (surface.Bounds.Height - frame.CanvasHeight * scale) / 2 + (bounds.Y + bounds.Height / 2) * scale);
+            var endpoint = new Point(bounds.X + bounds.Width, bounds.Y + bounds.Height / 2).Transform(surface.ViewTransform);
+            // Stay inside the line while still targeting its resize handle.
+            var local = endpoint - new Vector(.25, 0);
             var point = surface.TranslatePoint(local, window)!.Value;
             window.MouseDown(point, MouseButton.Left); window.MouseMove(point + new Vector(40, 0)); window.MouseUp(point + new Vector(40, 0), MouseButton.Left);
             Assert.False(editor.IsTransactionActive); Assert.Equal(history, editor.HistoryCount); Assert.Equal(metrics, renderer.Metrics);
