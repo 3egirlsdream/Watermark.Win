@@ -750,9 +750,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
             if (closing || closed) return;
             OpenDesigner(new DesktopTemplateDesigner(document, path, templateLibrary.TemplatesRoot, resources: application.Resources,
-                saveTemplate: (draft, root) => Path.GetRelativePath(templateLibrary.TemplatesRoot, Path.GetFullPath(root)) == "."
-                    ? templateLibrary.SaveAsync(draft)
-                    : new WMTemplateStore().SaveAsync(draft, root)));
+                templateLibrary: templateLibrary));
         }
         finally { openingDesigner = false; }
     }

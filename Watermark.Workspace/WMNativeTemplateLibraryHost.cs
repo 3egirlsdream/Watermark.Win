@@ -35,17 +35,26 @@ public sealed class WMNativeTemplateLibraryHost : IAsyncDisposable
 
     public Task SaveAsync(WMCanvas canvas, CancellationToken token = default) => SaveCoreAsync(canvas, true, token);
 
-    private async Task SaveCoreAsync(WMCanvas canvas, bool replaceExisting, CancellationToken token)
+    public Task<IReadOnlyDictionary<string, string>> SaveForEditorAsync(WMCanvas canvas, CancellationToken token = default) =>
+        SaveCoreAsync(canvas, true, token, retainEditorResources: true);
+
+    private async Task<IReadOnlyDictionary<string, string>> SaveCoreAsync(
+        WMCanvas canvas, bool replaceExisting, CancellationToken token, bool retainEditorResources = false)
     {
+        IReadOnlyDictionary<string, string> published = new Dictionary<string, string>();
         await Library.UpdateFilesAsync(async cancellation =>
         {
             cancellation.ThrowIfCancellationRequested();
             if (!replaceExisting && File.Exists(ConfigPath(canvas.ID)))
                 throw new IOException("同 ID 模板已存在，请确认替换后再导入。");
-            await Store.SaveAsync(canvas, TemplatesRoot).ConfigureAwait(false);
+            if (retainEditorResources)
+                published = await Store.SaveForEditorAsync(canvas, TemplatesRoot).ConfigureAwait(false);
+            else
+                await Store.SaveAsync(canvas, TemplatesRoot).ConfigureAwait(false);
             // UpdateFilesAsync refreshes the content/resource fingerprint. Explicit
             // invalidation would also replace a ready lease for an identical save.
         }, token).ConfigureAwait(false);
+        return published;
     }
 
     public string ConfigPath(string id)

@@ -41,6 +41,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private readonly string? defaultTemplatesRoot;
     private readonly Func<WMCanvas, Task>? applyInstance;
     private readonly Func<WMCanvas, string, Task>? saveTemplate;
+    private readonly WMNativeTemplateLibraryHost? templateLibrary;
     private readonly NativeTemplateInstancePresenter? instancePreview;
     private long LatestPreviewVersion => instancePreview?.LatestVersion ?? renderer.LatestVersion;
     public event Action<string>? TemplateSaved;
@@ -53,12 +54,13 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     public DesktopTemplateDesigner(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null,
         Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null, NativeTemplateInstancePresenter? instancePreview = null,
         Func<WMCanvas, string, Task>? saveTemplate = null, IWMPosterAssetLibrary? posterAssets = null,
-        Func<string, Stream?>? openAssetPreview = null)
+        Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null)
     {
         this.instancePreview = instancePreview;
         applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitAsync(draft);
         this.applyInstance = applyInstance;
         this.saveTemplate = saveTemplate;
+        this.templateLibrary = templateLibrary;
         this.posterAssets = posterAssets;
         this.openAssetPreview = openAssetPreview;
         if (instancePreview is not null) inspector.PrimarySourceSize = () => instancePreview.SourceSize;
@@ -203,7 +205,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private void LoadDocument(WMCanvas document)
     {
-        editor = WMTemplateEditorState.Create(document);
+        editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null);
         presentedVersion = -1;
         renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         canvas.Editor = editor;
@@ -381,10 +383,19 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             if (!string.Equals(Path.GetFileName(templateDirectory), editor.Draft.ID, StringComparison.OrdinalIgnoreCase))
                 root = templateDirectory;
         }
-        if (saveTemplate is not null) await saveTemplate(editor.Draft, root);
-        else await new WMTemplateStore().SaveAsync(editor.Draft, root);
+        if (saveTemplate is not null)
+        {
+            await saveTemplate(editor.Draft, root);
+            editor.MarkSaved();
+        }
+        else
+        {
+            var paths = templateLibrary is not null && Path.GetRelativePath(templateLibrary.TemplatesRoot, Path.GetFullPath(root)) == "."
+                ? await templateLibrary.SaveForEditorAsync(editor.Draft)
+                : await new WMTemplateStore().SaveForEditorAsync(editor.Draft, root);
+            editor.MarkSavedWithResources(paths);
+        }
         templateDirectory = Path.Combine(root, editor.Draft.ID);
-        editor.MarkSaved();
         RebuildPanels();
         TemplateSaved?.Invoke(editor.Draft.ID);
         ShowToast("模板已保存");

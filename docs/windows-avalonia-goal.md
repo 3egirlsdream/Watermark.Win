@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1903 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-designer-persistence/gate/90483f5ff1244dbba3c1702a011d99c6/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1905 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-designer-primary-history/gate/21f7210bc0d74ac5b10f800a279830b2/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -33,6 +33,8 @@ Windows 测试入口：
 容器和 Logo 的「资源库」支持设计器内选图、实时预览、裁剪拖拽与适配、取消与一次撤销。Windows 实窗核对 20 处控件几何，最大差值为 0.008 DIP。实测窄窗从 Windows 系统选择器读取合成照片，回填预览后按 Esc 可恢复原配置。确认替换复用最新预览和缩略图。记录位于 `artifacts/test-results/windows-designer-assets/validation.json`。
 
 Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪后保存、移出外部源图、重新打开和导出预览。新资源写入模板相对路径，旧 Logo 和裁剪参数保持一致，保存时和重新打开后的 1080×810 预览像素完全相同。记录位于 `artifacts/test-results/windows-designer-persistence/validation.json`。
+
+只替换默认主图也会显示未保存状态，并触发关闭确认。实窗验证了保存后移出源图、撤销并保存和重做并保存。主图与引用原图的 Logo 分别读取正确的文件，三次保存复用各自的当前帧。运行时照片路径继续参与历史，原测试对其未保存状态的断言也保持通过。记录位于 `artifacts/test-results/windows-designer-primary-history/validation.json`。
 
 设计器全客户区容器、焦点隔离及关闭生命周期见 [桌面设计器容器核对记录](windows-designer-shell.md)。
 

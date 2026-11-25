@@ -67,6 +67,27 @@ public sealed class WMTemplateEditorStateTests
     }
 
     [Fact]
+    public void PrimaryPhotoOnlyEdit_TracksSavedStateThroughRestoreAndUndo()
+    {
+        var original = new WMCanvas { Path = "original.jpg" };
+        var state = WMTemplateEditorState.Create(original, trackDefaultPrimary: true);
+        state.Mutate("替换主图", () => state.Draft.Path = "replacement.jpg");
+        Assert.True(state.IsDirty);
+        Assert.True(state.TryExportDraftState(out var edited));
+        state = WMTemplateEditorState.Restore(original, edited!);
+        Assert.True(state.IsDirty);
+        Assert.True(state.Undo());
+        Assert.False(state.IsDirty);
+        Assert.True(state.Redo());
+        state.MarkSaved();
+        Assert.True(state.TryExportDraftState(out var saved));
+        state = WMTemplateEditorState.Restore(original, saved!);
+        Assert.False(state.IsDirty);
+        Assert.True(state.Undo());
+        Assert.True(state.IsDirty);
+    }
+
+    [Fact]
     public void History_CapsSnapshotsAndTruncatesRedoAfterNewMutation()
     {
         var state = WMTemplateEditorState.Create(new WMCanvas { Name = "0" });

@@ -76,7 +76,12 @@ public sealed partial class PhotoWorkspaceWindow
         workspace.Items.Add(MoreCommand("拼接图片", "images", () => ChangeModeAsync(WMWorkspaceMode.Collage)));
         workspace.Items.Add(MoreCommand("导入模板", "file-arrow-down", ImportTemplateAsync));
         workspace.Items.Add(MoreCommand("模板收藏", "heart", ShowMarketFavoritesAsync));
-        workspace.Items.Add(MoreCommand("空白模板编辑器", "pencil", () => { OpenDesigner(new DesktopTemplateDesigner(defaultTemplatesRoot: templateLibrary.TemplatesRoot, resources: application.Resources)); return Task.CompletedTask; }));
+        workspace.Items.Add(MoreCommand("空白模板编辑器", "pencil", () =>
+        {
+            OpenDesigner(new DesktopTemplateDesigner(defaultTemplatesRoot: templateLibrary.TemplatesRoot, resources: application.Resources,
+                templateLibrary: templateLibrary));
+            return Task.CompletedTask;
+        }));
         workspace.Items.Add(MoreCommand("会员与权益", "crown", OpenMembershipAsync));
         workspace.Items.Add(MoreCommand("诊断与日志", "pulse", ShowDiagnosticsAsync));
         workspace.Items.Add(new Separator());

@@ -275,6 +275,93 @@ public sealed class DesktopPosterAssetEditorTests
         finally { Directory.Delete(root, true); }
     }
 
+    [AvaloniaFact]
+    public async Task SavingOnlyThePrimaryPhotoPreservesPixelsAndUndoAcrossRepeatedSaves()
+    {
+        using var asset = new AssetFixture();
+        var root = Path.Combine(Path.GetTempPath(), $"wm-designer-primary-history-{Guid.NewGuid():N}");
+        var document = Document(true);
+        var directory = Path.Combine(root, document.ID);
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var defaultPath = Path.Combine(directory, "default.jpg");
+            using (var red = new SKBitmap(120, 80))
+            {
+                red.Erase(SKColors.Red);
+                using var jpeg = red.Encode(SKEncodedImageFormat.Jpeg, 100);
+                File.WriteAllBytes(defaultPath, jpeg.ToArray());
+            }
+            var originalBytes = File.ReadAllBytes(defaultPath);
+            var replacementBytes = File.ReadAllBytes(asset.Reference.ResourcePath);
+            var logo = Assert.IsType<WMLogo>(document.Children.Single());
+            logo.AutoSetLogo = false;
+            logo.Path = "default.jpg";
+            logo.PNode = new(0, "0");
+            WMPosterAssetSlots.SetPrimaryEnabled(document, true);
+            document.ImageProperties.Show = true;
+            var config = Path.Combine(directory, "config.json");
+            File.WriteAllText(config, Global.CanvasSerialize(document));
+            var loaded = await WMTemplateDocument.LoadAsync(config);
+            var window = new MainWindow(loaded, config, root);
+            window.Show();
+            try
+            {
+                var editor = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>()).Editor!;
+                var inspector = Assert.Single(window.GetVisualDescendants().OfType<TemplateInspector>());
+                inspector.PickResourceAsync = kind =>
+                {
+                    Assert.Equal(InspectorResourceKind.Photo, kind);
+                    return Task.FromResult<string?>(asset.Reference.ResourcePath);
+                };
+                var saved = 0;
+                window.TemplateSaved += _ => saved++;
+                await Settled(window);
+                var history = editor.HistoryCount;
+                var originalJson = Global.CanvasSerialize(editor.Draft);
+                Click(window, "选择默认主图");
+                await Until(() => editor.Draft.Path == asset.Reference.ResourcePath);
+                Assert.Equal(originalJson, Global.CanvasSerialize(editor.Draft));
+                Assert.True(editor.IsDirty);
+                await Settled(window);
+                var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+                var beforeSave = renderer.Metrics!;
+                Click(window, "保存");
+                await Until(() => saved == 1);
+                Assert.False(editor.IsDirty);
+                Assert.Equal(history + 1, editor.HistoryCount);
+                Assert.Equal(beforeSave, renderer.Metrics);
+                File.Delete(asset.Reference.ResourcePath);
+                Assert.Equal(replacementBytes, File.ReadAllBytes(editor.Draft.Path));
+                Assert.Equal(originalBytes, File.ReadAllBytes(Assert.IsType<WMLogo>(editor.Draft.Children.Single()).Path));
+
+                Click(window, "撤销");
+                await Settled(window);
+                Assert.True(editor.IsDirty);
+                Assert.Equal(originalBytes, File.ReadAllBytes(editor.Draft.Path));
+                var undoFrame = (await renderer.FlushAsync())!;
+                using var undoPixels = SKBitmap.Decode(undoFrame.ImageBytes);
+                Assert.True(undoPixels.GetPixel(undoPixels.Width * 3 / 4, undoPixels.Height / 2).Red > 200);
+                Click(window, "保存");
+                await Until(() => saved == 2);
+                Assert.True(editor.CanRedo);
+                Assert.Equal(originalBytes, File.ReadAllBytes(defaultPath));
+                Click(window, "重做");
+                await Settled(window);
+                Assert.True(editor.IsDirty);
+                Assert.Equal(replacementBytes, File.ReadAllBytes(editor.Draft.Path));
+                Assert.Equal(originalBytes, File.ReadAllBytes(Assert.IsType<WMLogo>(editor.Draft.Children.Single()).Path));
+                var redoFrame = (await renderer.FlushAsync())!;
+                using var redoPixels = SKBitmap.Decode(redoFrame.ImageBytes);
+                Assert.True(redoPixels.GetPixel(redoPixels.Width * 3 / 4, redoPixels.Height / 2).Blue > 200);
+                Assert.True(redoPixels.GetPixel(redoPixels.Width / 4, redoPixels.Height / 4).Red > 200);
+                Assert.Equal(history + 1, editor.HistoryCount);
+            }
+            finally { await window.Designer.DisposeAsync(); }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static WMCanvas Document(bool isLogo) => new()
     {
         LayoutSchemaVersion = 2, Name = "素材替换", ImageProperties = new() { Show = false },

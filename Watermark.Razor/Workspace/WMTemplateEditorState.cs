@@ -1,5 +1,6 @@
 #nullable enable
 
+using Watermark.Editor;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
@@ -21,7 +22,10 @@ public sealed record WMTemplateEditorDraftState(
     IReadOnlyList<WMTemplateEditorSnapshotState> History,
     int HistoryCursor,
     string SavedSnapshot,
-    string? SelectedControlId);
+    string? SelectedControlId)
+{
+    public string? SavedPrimaryPath { get; init; }
+}
 
 public sealed class WMTemplateEditorState
 {
@@ -29,6 +33,9 @@ public sealed class WMTemplateEditorState
     private readonly List<Snapshot> history;
     private int historyIndex;
     private string savedSnapshot;
+    // Workspace instances use Path as runtime photo input. Template designers
+    // can opt in when the same field is the default they intend to publish.
+    private string? savedPrimaryPath;
     private Snapshot? transactionStart;
     private string transactionLabel = string.Empty;
     private WMTemplateChangeKind transactionKind;
@@ -37,17 +44,19 @@ public sealed class WMTemplateEditorState
     private long revision;
     private long interactionPreferenceVersion;
 
-    private WMTemplateEditorState(WMCanvas draft)
+    private WMTemplateEditorState(WMCanvas draft, bool trackDefaultPrimary)
     {
         Draft = draft;
         var initial = Snapshot.From(draft);
         history = [initial];
         savedSnapshot = initial.Json;
+        savedPrimaryPath = trackDefaultPrimary ? draft.Path ?? string.Empty : null;
     }
 
     public WMCanvas Draft { get; private set; }
     public string? SelectedControlId { get; private set; }
-    public bool IsDirty => Serialize(Draft) != savedSnapshot;
+    public bool IsDirty => (savedPrimaryPath is not null && (Draft.Path ?? string.Empty) != savedPrimaryPath)
+        || Serialize(Draft) != savedSnapshot;
     public bool CanUndo => historyIndex > 0;
     public bool CanRedo => historyIndex < history.Count - 1;
     public int HistoryCount => history.Count;
@@ -73,7 +82,9 @@ public sealed class WMTemplateEditorState
         InteractionPreferencesChanged?.Invoke();
     }
 
-    public static WMTemplateEditorState Create(WMCanvas original)
+    public static WMTemplateEditorState Create(WMCanvas original) => Create(original, trackDefaultPrimary: false);
+
+    public static WMTemplateEditorState Create(WMCanvas original, bool trackDefaultPrimary)
     {
         ArgumentNullException.ThrowIfNull(original);
         var draft = Clone(original);
@@ -82,7 +93,7 @@ public sealed class WMTemplateEditorState
         // editor produces a V2 draft without marking it dirty until the user
         // actually changes it or saves it.
         WMLayoutMigration.UpgradeInMemory(draft);
-        return new WMTemplateEditorState(draft);
+        return new WMTemplateEditorState(draft, trackDefaultPrimary);
     }
 
     public static WMTemplateEditorState Restore(
@@ -92,17 +103,18 @@ public sealed class WMTemplateEditorState
         ArgumentNullException.ThrowIfNull(original);
         ArgumentNullException.ThrowIfNull(persisted);
         if (persisted.History.Count == 0)
-            return Create(original);
+            return Create(original, trackDefaultPrimary: persisted.SavedPrimaryPath is not null);
 
         var snapshots = persisted.History
             .Take(HistoryLimit)
             .Select(Snapshot.FromState)
             .ToList();
         var cursor = Math.Clamp(persisted.HistoryCursor, 0, snapshots.Count - 1);
-        var restored = new WMTemplateEditorState(snapshots[cursor].Restore())
+        var restored = new WMTemplateEditorState(snapshots[cursor].Restore(), persisted.SavedPrimaryPath is not null)
         {
             historyIndex = cursor,
             savedSnapshot = persisted.SavedSnapshot,
+            savedPrimaryPath = persisted.SavedPrimaryPath,
             SelectedControlId = persisted.SelectedControlId
         };
         restored.history.Clear();
@@ -125,7 +137,10 @@ public sealed class WMTemplateEditorState
             history.Select(snapshot => snapshot.ToState()).ToArray(),
             historyIndex,
             savedSnapshot,
-            SelectedControlId);
+            SelectedControlId)
+        {
+            SavedPrimaryPath = savedPrimaryPath
+        };
         return true;
     }
 
@@ -281,7 +296,59 @@ public sealed class WMTemplateEditorState
     public void MarkSaved()
     {
         savedSnapshot = Serialize(Draft);
+        if (savedPrimaryPath is not null) savedPrimaryPath = Draft.Path ?? string.Empty;
         Changed?.Invoke();
+    }
+
+    /// <summary>Updates the file locations of existing images and fonts after a successful publish.</summary>
+    public void MarkSavedWithResources(IReadOnlyDictionary<string, string> moved)
+    {
+        ArgumentNullException.ThrowIfNull(moved);
+        EnsureNoActiveTransaction();
+        if (moved.Count > 0)
+        {
+            for (var index = 0; index < history.Count; index++)
+            {
+                var snapshot = history[index].Restore();
+                if (RebindResources(snapshot, moved))
+                    history[index] = Snapshot.From(snapshot);
+            }
+            RebindResources(Draft, moved);
+            history[historyIndex] = Snapshot.From(Draft);
+            savedSnapshot = history[historyIndex].Json;
+            if (savedPrimaryPath is not null) savedPrimaryPath = Draft.Path ?? string.Empty;
+            // Only the filenames moved. Refresh inspector labels while the
+            // designer continues to present the same composited frame.
+            PublishChange(WMTemplateChangePhase.Commit, WMTemplateChangeKind.Selection, [], "保存素材", incrementRevision: false);
+            return;
+        }
+        MarkSaved();
+    }
+
+    private static bool RebindResources(WMCanvas canvas, IReadOnlyDictionary<string, string> moved)
+    {
+        bool changed = false;
+        string Map(string? path)
+        {
+            if (path is not null && moved.TryGetValue(path, out var destination))
+            {
+                changed = true;
+                return destination;
+            }
+            return path ?? string.Empty;
+        }
+
+        if (canvas.Path is not null) canvas.Path = Map(canvas.Path);
+        foreach (var node in Global.EnumerateControls(canvas))
+        {
+            if (node is WMContainer { Path: not null } container) container.Path = Map(container.Path);
+            if (node is WMLogo { Path: not null } logo) logo.Path = Map(logo.Path);
+        }
+        foreach (var font in WMTemplateFontReferences.Enumerate(canvas))
+        {
+            if (font.Read() is { } path) font.Write(Map(path));
+        }
+        return changed;
     }
 
     private void PublishChange(

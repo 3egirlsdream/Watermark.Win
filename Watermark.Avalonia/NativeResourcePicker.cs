@@ -17,7 +17,8 @@ public static class NativeResourcePicker
         {
             var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "导入字体",
                 FileTypeFilter = [new FilePickerFileType("TTF / OTF") { Patterns = ["*.ttf", "*.otf"] }] });
-            if (files.FirstOrDefault() is not { } file) return null;
+            using var file = files.FirstOrDefault();
+            if (file is null) return null;
             await using var stream = await file.OpenReadAsync();
             return await ImportFontAsync(resources, file.Name, stream);
         }
@@ -58,7 +59,8 @@ public static class NativeResourcePicker
     {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "选择图片", FileTypeFilter = [FilePickerFileTypes.ImageAll] });
-        return files.FirstOrDefault()?.TryGetLocalPath();
+        using var file = files.FirstOrDefault();
+        return file?.TryGetLocalPath();
     }
 
     public static Task<string> ImportFontAsync(IWMResourceLibraryService resources, string fileName, Stream content, string? fontDirectory = null)

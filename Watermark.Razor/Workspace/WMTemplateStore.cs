@@ -14,7 +14,14 @@ public sealed class WMTemplateStore
     public Task SaveAsync(WMCanvas canvas)
         => SaveAsync(canvas, Global.AppPath.TemplatesFolder);
 
-    public async Task SaveAsync(WMCanvas canvas, string templatesRoot)
+    public Task SaveAsync(WMCanvas canvas, string templatesRoot)
+        => SaveCoreAsync(canvas, templatesRoot, retainEditorResources: false);
+
+    public Task<IReadOnlyDictionary<string, string>> SaveForEditorAsync(WMCanvas canvas, string templatesRoot)
+        => SaveCoreAsync(canvas, templatesRoot, retainEditorResources: true);
+
+    private async Task<IReadOnlyDictionary<string, string>> SaveCoreAsync(
+        WMCanvas canvas, string templatesRoot, bool retainEditorResources)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentException.ThrowIfNullOrWhiteSpace(templatesRoot);
@@ -40,7 +47,9 @@ public sealed class WMTemplateStore
             if (Directory.Exists(directory))
                 CopyDirectory(directory, staging);
 
-            await PrepareResourcesAsync(persistedCanvas, directory, staging).ConfigureAwait(false);
+            var resources = new ResourceStaging(directory, staging);
+            if (retainEditorResources) await resources.PreservePreviousPrimaryAsync(persistedCanvas).ConfigureAwait(false);
+            await PrepareResourcesAsync(persistedCanvas, resources).ConfigureAwait(false);
 
             var target = Path.Combine(staging, "config.json");
             var temporary = target + ".tmp";
@@ -79,6 +88,7 @@ public sealed class WMTemplateStore
             }
 
             TryDeleteDirectory(backup);
+            return resources.PublishedPaths;
         }
         finally
         {
@@ -98,9 +108,8 @@ public sealed class WMTemplateStore
         return clone;
     }
 
-    private static async Task PrepareResourcesAsync(WMCanvas canvas, string templateDirectory, string stagingDirectory)
+    private static async Task PrepareResourcesAsync(WMCanvas canvas, ResourceStaging resources)
     {
-        var resources = new ResourceStaging(templateDirectory, stagingDirectory);
         canvas.Path = resources.StagePrimary(canvas.Path);
         foreach (var control in Global.EnumerateControls(canvas))
         {
@@ -129,20 +138,49 @@ public sealed class WMTemplateStore
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
         private readonly Dictionary<string, string> packagedSources = new(PathComparer);
+        private readonly Dictionary<string, string> publishedPaths = new(PathComparer);
+
+        public IReadOnlyDictionary<string, string> PublishedPaths => publishedPaths;
+
+        public async Task PreservePreviousPrimaryAsync(WMCanvas canvas)
+        {
+            var defaultPath = Path.Combine(templateDirectory, DefaultImageFileName);
+            if (!File.Exists(defaultPath)) return;
+            var source = FindPrimarySource(canvas.Path);
+            var willChange = string.IsNullOrWhiteSpace(canvas.Path)
+                ? canvas.CanvasSizing.Mode != WMCanvasSizingMode.FollowPrimary
+                : source is not null && !PathComparer.Equals(source, defaultPath);
+            if (!willChange) return;
+            var archived = await StageAsync(defaultPath, required: true).ConfigureAwait(false);
+            publishedPaths[DefaultImageFileName] = Path.Combine(templateDirectory, archived);
+        }
 
         public string StagePrimary(string? path)
         {
             if (string.IsNullOrWhiteSpace(path)) return string.Empty;
-            var source = Resolve(path);
+            var source = FindPrimarySource(path);
+            if (source is null) return path;
             var relative = Path.GetRelativePath(templateDirectory, source);
-            if ((!Path.IsPathRooted(path) && !IsSafeRelativePath(relative)) || !File.Exists(source))
-                return path;
 
             // The primary path is runtime-only. LoadAsync looks for the conventional
             // name even if the photo was selected from inside the template folder.
             if (!PathComparer.Equals(relative, DefaultImageFileName))
                 File.Copy(source, Path.Combine(stagingDirectory, DefaultImageFileName), overwrite: true);
+            if (!IsSafeRelativePath(relative))
+            {
+                var destination = Path.Combine(templateDirectory, DefaultImageFileName);
+                publishedPaths[source] = destination;
+                publishedPaths[path] = destination;
+            }
             return DefaultImageFileName;
+        }
+
+        private string? FindPrimarySource(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            var source = Resolve(path);
+            var relative = Path.GetRelativePath(templateDirectory, source);
+            return (Path.IsPathRooted(path) || IsSafeRelativePath(relative)) && File.Exists(source) ? source : null;
         }
 
         public async Task<string> StageAsync(string? path, bool required)
@@ -162,9 +200,14 @@ public sealed class WMTemplateStore
             }
             else if (!rooted) return path;
 
-            if (packagedSources.TryGetValue(source, out var packaged)) return packaged;
-            packaged = await StageContentAsync(source).ConfigureAwait(false);
-            packagedSources.Add(source, packaged);
+            if (!packagedSources.TryGetValue(source, out var packaged))
+            {
+                packaged = await StageContentAsync(source).ConfigureAwait(false);
+                packagedSources.Add(source, packaged);
+            }
+            var destination = Path.Combine(templateDirectory, packaged);
+            publishedPaths[source] = destination;
+            publishedPaths[path] = destination;
             return packaged;
         }
 
