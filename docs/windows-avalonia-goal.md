@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1995 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-workbench-crop-canvas/release-gate-recheck/cf0abaca813e4f4994c18734ebb1e3cd/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1999 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-template-idle-inspector/release-gate/914b430c426b4629933a9853eeb74c7e/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -65,6 +65,8 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 「图标与字体」按整窗宽度使用原版的 4、5、6 列图标网格和 2、3 列字体网格。实窗使用原生文件选择器导入合成 PNG，核对副本内容、删除取消及删除确认。字体切换和下载后的计数及按钮通过离线样本验收。原版 WebView2 测量、实际窗口和测试门禁记录位于 `artifacts/test-results/windows-resource-library-validation.json`。
 
 图片工作台预览工具栏在 Windows 实窗核对 274、369、370 DIP 的预览区。原图对比按钮文字分别为三行、两行和一行，键盘聚焦时完整显示黑色圆角边框。EXIF 按钮使用原版的悬停和聚焦底色，20 DIP Phosphor 图标保持居中。用合成 JPEG 验证原图对比、打开 EXIF 和 Esc 关闭后的焦点恢复。对比、缩放窗口及查看 EXIF 期间共用原有预览，解码和编码计数保持不变。记录位于 `artifacts/test-results/windows-preview-toolbar-validation.json`。
+
+模板模式启动时，右侧显示原版「未选择模板」卡片及操作提示。按钮和应用范围仍随可用模板更新。Windows 200% 缩放实窗在 900、1120、1280 DIP 对照卡片边距、分隔线、标题和提示折行。布局坐标最大相差 0.013 DIP，提示每行的字宽一致。打开并关闭导出面板后，卡片恢复原位，预览及历史保持一致，期间没有新增解码、重放或编码。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopTemplateOverviewBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-template-idle-inspector/validation.json`。
 
 照片裁切按旧版 WebView2 的视口宽高和选区取景，恢复原版四角形状、居中手柄与 44 DIP 边缘命中区。Windows 200% 缩放实窗对照 900、1040、1280 DIP 三档窗宽，选区坐标最大差异小于 0.008 DIP。在可见手柄之外拖动上边缘 24 DIP，两版裁切参数一致。原生实窗验证双击恢复整张照片、回车应用和撤销。拖动和复位期间不新增解码、重放或编码，提交执行一次裁切并生成 436 × 327 的预览，撤销复用缓存。原照片哈希一致。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopWorkspaceCropCanvasBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-workbench-crop-canvas/validation.json`。
 

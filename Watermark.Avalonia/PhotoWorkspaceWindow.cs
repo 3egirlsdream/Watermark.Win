@@ -104,10 +104,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private bool editingApplied;
     private readonly CropControls cropControls = new();
     private readonly Border cropSettings;
-    private readonly ScrollViewer normalSettings;
+    private readonly DesktopTemplateOverview normalSettings;
     private readonly DesktopExportControls exportSettings;
-    private readonly TextBlock templateName = new() { FontWeight = FontWeight.SemiBold, FontSize = 15 };
-    private readonly StackPanel templateOptions = new() { Spacing = 12 };
     private bool showingExport;
     private bool choosingExportDirectory;
     private long exportDirectoryRequest;
@@ -302,10 +300,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         Grid.SetRowSpan(libraryPage, 2); root.Children.Add(libraryPage);
         RefreshAccount();
         ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
-        var settings = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
-        settings.Children.Add(new TextBlock { Text = "TEMPLATE", FontSize = 9, LineHeight = 14, Foreground = Brushes.SlateGray });
-        settings.Children.Add(templateName);
-        settings.Children.Add(templateOptions);
+        var templateOptions = new StackPanel { Spacing = 12 };
         scope.ItemsSource = new[] { new Option<WMApplyScope>(WMApplyScope.Selected, "选中图片"), new Option<WMApplyScope>(WMApplyScope.Current, "当前图片") };
         scope.SelectedIndex = 0; AutomationProperties.SetName(scope, "应用范围"); templateOptions.Children.Add(scope);
         scope.SelectionChanged += (_, _) => { if (!syncingWorkspaceScope) host.Controller.SetApplyScope(ApplyScope); };
@@ -317,7 +312,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         exportSettings.DestinationRequested += async destination => await RunAsync(() => SetExportDestinationAsync(destination));
         exportSettings.RunOrCancelRequested += async () => await RunAsync(() => ExportAsync());
         exportSettings.RetryRequested += async () => await RunAsync(() => ExportAsync(retry: true));
-        normalSettings = new ScrollViewer { Content = settings, Background = Brush("#FBFBFC") };
+        normalSettings = new DesktopTemplateOverview(templateOptions);
         cropSettings = new Border { Child = cropControls, IsVisible = false };
         work.Children.Add(normalSettings); work.Children.Add(cropSettings); work.Children.Add(exportSettings);
         appliedFooter = new DesktopAppliedTemplateFooter();
@@ -964,8 +959,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         collageControls.IsVisible = !showingExport && collaging;
         cropSettings.IsVisible = !showingExport && cropping; colorControls.IsVisible = !showingExport && coloring; multiFrameControls.IsVisible = !showingExport && stacking;
         exportSettings.IsVisible = showingExport;
-        templateName.Text = selectedTemplate?.Canvas.Name ?? templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == state.TemplateId)?.Canvas.Name ?? (state.TemplateId is null ? "未选择模板" : "已应用模板");
-        templateOptions.IsVisible = selectedTemplate is not null || getTemplate is not null || state.TemplateId is not null;
+        normalSettings.Present(selectedTemplate?.Canvas.Name ?? templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == state.TemplateId)?.Canvas.Name
+            ?? (state.TemplateId is null ? null : "已应用模板"), selectedTemplate is not null || getTemplate is not null || state.TemplateId is not null);
         syncingWorkspaceScope = true;
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
         syncingWorkspaceScope = false;
