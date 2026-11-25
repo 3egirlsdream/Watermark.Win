@@ -13,6 +13,52 @@
         </ControlTemplate>
       </Setter>
     </ControlTheme>
+    <ControlTheme x:Key="WorkspaceToolbarButtonTheme" TargetType="Button">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+            <Grid>
+              <Border Name="PART_InteractionTint" Background="{TemplateBinding Foreground}"
+                      CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False">
+                <Border.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.2">
+                      <DoubleTransition.Easing><SplineEasing X1="0.4" Y1="0" X2="0.6" Y2="1" /></DoubleTransition.Easing>
+                    </DoubleTransition>
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
+              <ContentPresenter Name="PART_ContentPresenter" Foreground="{TemplateBinding Foreground}"
+                                Padding="{TemplateBinding Padding}"
+                                Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+                <ContentPresenter.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.28">
+                      <DoubleTransition.Easing><SplineEasing X1="0.4" Y1="0" X2="0.2" Y2="1" /></DoubleTransition.Easing>
+                    </DoubleTransition>
+                  </Transitions>
+                </ContentPresenter.Transitions>
+              </ContentPresenter>
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^ /template/ Border#PART_InteractionTint">
+        <Setter Property="Opacity" Value="0" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#PART_InteractionTint">
+        <Setter Property="Opacity" Value="0.12" />
+      </Style>
+      <Style Selector="^:pointerover /template/ Border#PART_InteractionTint">
+        <Setter Property="Opacity" Value="0.04" />
+      </Style>
+      <Style Selector="^:disabled /template/ Border#PART_InteractionTint">
+        <Setter Property="Opacity" Value="0" />
+      </Style>
+    </ControlTheme>
   </Styles.Resources>
   
     <Style Selector="Path.diagnostic-spinner">
@@ -59,12 +105,12 @@
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Button.workspace-toolbar-button">
-      <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+      <Setter Property="Theme" Value="{StaticResource WorkspaceToolbarButtonTheme}" />
     </Style>
     <Style Selector="Button.workspace-toolbar-plain /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Opacity" Value="0.62" />
     </Style>
-    <Style Selector="Button.workspace-toolbar-plain:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.workspace-toolbar-plain:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.workspace-toolbar-plain:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.workspace-toolbar-plain:focus /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="Button.workspace-toolbar-plain:disabled">

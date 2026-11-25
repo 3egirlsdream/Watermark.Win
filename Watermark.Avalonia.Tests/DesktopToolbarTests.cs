@@ -2,6 +2,7 @@ using Avalonia;
 using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -115,6 +116,65 @@ public sealed class DesktopToolbarTests
             Assert.InRange(Math.Abs(expected.Width - actual.Width), 0, .03);
             Assert.InRange(Math.Abs(expected.Height - actual.Height), 0, .03);
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Toolbar_TabAndHoverMatchWebView2TintWithoutMovingIconsOrText(bool hasHistory)
+    {
+        await using var fixture = await HistoryFixture.OpenAsync();
+        var window = fixture.Window;
+        window.Width = 982;
+        if (hasHistory) await fixture.Host.Controller.UndoAsync();
+        else await fixture.Host.CreateAsync();
+        await UntilAsync(() => ByName(window, "重做").IsEnabled == hasHistory && ByName(window, "历史").IsEnabled == hasHistory);
+        window.UpdateLayout();
+        window.MouseMove(new Point(530, 150));
+        string[] names = hasHistory
+            ? ["导入图片", "撤销", "重做", "历史", "导出", "更多", "登录"]
+            : ["导入图片", "导出", "更多", "登录"];
+        var buttons = names.Select(name => ByName(window, name)).ToArray();
+        var geometry = buttons.Select(Geometry).ToArray();
+        var counters = fixture.Host.Metrics.Snapshot().Calls;
+
+        Assert.True(buttons[0].Focus(NavigationMethod.Tab));
+        for (var i = 0; i < buttons.Length; i++)
+        {
+            var button = buttons[i];
+            Assert.Same(button, window.FocusManager!.GetFocusedElement());
+            Assert.Null(button.FocusAdorner);
+            var tint = Tint(button);
+            await UntilAsync(() => Math.Abs(tint.Opacity - .12) < .001
+                && Math.Abs(button.GetVisualDescendants().OfType<ContentPresenter>().Single().Opacity - 1) < .001);
+            Assert.Equal(new Rect(button.Bounds.Size), new Rect(tint.TranslatePoint(default, button)!.Value, tint.Bounds.Size));
+            Assert.Equal(7, tint.CornerRadius.TopLeft);
+            var expected = names[i] == "导出" ? Colors.White : global::Avalonia.Media.Color.Parse("#334155");
+            Assert.Equal(expected, Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
+            Assert.Equal(geometry[i], Geometry(button));
+            if (i + 1 < buttons.Length)
+                window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+        }
+
+        var more = ByName(window, "更多");
+        var moreCenter = more.TranslatePoint(new Point(more.Bounds.Width / 2, more.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(moreCenter);
+        await UntilAsync(() => Math.Abs(Tint(more).Opacity - .04) < .001);
+        Assert.Same(buttons[^1], window.FocusManager!.GetFocusedElement());
+        Assert.Equal(geometry[^2], Geometry(more));
+        window.MouseMove(new Point(530, 150));
+        await UntilAsync(() => Tint(more).Opacity < .001);
+        Assert.Equal(counters.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+
+        static Border Tint(Button button) =>
+            Assert.Single(button.GetVisualDescendants().OfType<Border>(), border => border.Name == "PART_InteractionTint");
+
+        static (Rect Button, Rect? Icon, Rect? Label) Geometry(Button button) =>
+            (button.Bounds, Inside(button.GetVisualDescendants().OfType<PhosphorIcon>().FirstOrDefault(), button),
+                Inside(button.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(), button));
+
+        static Rect? Inside(Control? child, Button button) =>
+            child?.TranslatePoint(default, button) is { } origin ? new Rect(origin, child.Bounds.Size) : null;
     }
 
     [AvaloniaFact]

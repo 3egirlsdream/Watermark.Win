@@ -52,7 +52,7 @@ public sealed class DesktopAccountMenu : UserControl, IAsyncDisposable
         triggerAvatar = Avatar(26, triggerImage, triggerInitial);
         cardAvatar = Avatar(48, cardImage, cardInitial);
         Trigger = new Button { Padding = default, CornerRadius = new(7),
-            FontSize = 12, FontWeight = FontWeight.Medium, Background = Brushes.Transparent, BorderThickness = new(0),
+            FontSize = 12, FontWeight = FontWeight.Medium, Foreground = ToolbarInk, Background = Brushes.Transparent, BorderThickness = new(0),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center, Classes = { "tool" } };
         AutomationProperties.SetAutomationId(Trigger, "desktop-account-trigger");
@@ -68,7 +68,14 @@ public sealed class DesktopAccountMenu : UserControl, IAsyncDisposable
         Content = new Grid { Children = { Trigger, popup } };
         Trigger.Click += (_, _) => { if (!disposed) { if (IsOpen) Close(); else Open(); } };
         popup.Opened += (_, _) => Card.Focus();
-        Card.KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); Trigger.Focus(); } };
+        Card.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            // Set keyboard focus before the native popup restores its owner's focus.
+            Trigger.Focus(NavigationMethod.Directional);
+            Close();
+        };
         Refresh(state);
     }
 
@@ -89,6 +96,7 @@ public sealed class DesktopAccountMenu : UserControl, IAsyncDisposable
         state = next;
         if (changed) version++;
         triggerInitial.Text = cardInitial.Text = StringInfo.GetNextTextElement(next.DisplayName ?? "");
+        Trigger.Classes.Set("workspace-toolbar-button", !next.IsAuthenticated);
         Trigger.Width = Trigger.MinWidth = next.IsAuthenticated ? 26 : 50;
         Trigger.Height = Trigger.MinHeight = next.IsAuthenticated ? 26 : 28;
         Trigger.Content = next.IsAuthenticated ? triggerAvatar

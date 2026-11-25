@@ -158,6 +158,7 @@ public sealed class DesktopAccountMenuTests
             Click(menu.Trigger); Assert.True(menu.IsOpen); Assert.True(menu.Card.IsFocused);
             window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             Assert.False(menu.IsOpen); Assert.True(menu.Trigger.IsFocused);
+            Assert.Contains(":focus-visible", menu.Trigger.Classes);
             Click(menu.Trigger); Assert.True(menu.IsOpen); menu.Refresh(User()); Assert.True(menu.Card.IsFocused);
         }
         finally { window.Close(); }
