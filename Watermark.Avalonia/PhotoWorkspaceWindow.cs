@@ -90,7 +90,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly MenuItem compare;
     private readonly MenuItem removeMedia;
     private readonly CropCanvas cropCanvas = new() { IsVisible = false };
-    private readonly TemplateCanvas appliedCanvas = new() { IsVisible = false, ViewportInset = 22, StageBackground = Brushes.Transparent };
+    private readonly TemplateCanvas appliedCanvas = new()
+    {
+        IsVisible = false, DesktopDesignerViewport = true, AllowViewportPan = false, StageBackground = Brushes.Transparent
+    };
     private readonly TemplateInspector appliedInspector = new();
     private readonly WMNativeAppliedTemplateSession appliedSession;
     private readonly Border appliedSettings;
@@ -329,13 +332,16 @@ public sealed partial class PhotoWorkspaceWindow : Window
         appliedFooter.ScopeChanged += host.Controller.SetApplyScope;
         appliedFooter.CancelRequested += async () => await RunAsync(() => appliedSession.DiscardAsync());
         appliedFooter.FullEditorRequested += async () => await RunAsync(OpenAppliedDesignerAsync);
-        appliedFooter.ApplyRequested += async () => await RunAsync(async () => { await appliedSession.CommitAsync(); ShowToast("模板已应用"); });
+        appliedFooter.ApplyRequested += async () => await RunAsync(CommitAppliedTemplateAsync);
         appliedInspector.PrimarySourceSize = () => host.Controller.State.CurrentMedia?.Artifact is { } source ? (source.Width, source.Height) : null;
         appliedInspector.GetFrame = () => appliedCanvas.CurrentFrame; appliedInspector.ReportError = error => ShowToast(error, true);
         appliedInspector.PickResourceAsync = PickInspectorResourceAsync;
         appliedInspector.DuplicateRequested = DuplicateAppliedLayer;
         appliedInspector.DeleteRequested = id => RunAsync(() => DeleteAppliedLayerAsync(id));
         appliedInspector.EditTextContentRequested = id => RunAsync(() => EditAppliedTextAsync(id));
+        appliedCanvas.RenameRequested += _ => appliedInspector.FocusName();
+        appliedCanvas.DeleteRequested += async id => await RunAsync(() => DeleteAppliedLayerAsync(id));
+        appliedCanvas.SaveRequested += async () => await RunAsync(CommitAppliedTemplateAsync);
         work.Children.Add(colorControls); colorControls.IsVisible = false;
         work.Children.Add(multiFrameControls); multiFrameControls.IsVisible = false;
         work.Children.Add(collageControls); collageControls.IsVisible = false;
@@ -1226,6 +1232,13 @@ public sealed partial class PhotoWorkspaceWindow : Window
             catch { await instance.DisposeAsync(); throw; }
         }
         finally { openingDesigner = false; }
+    }
+
+    private async Task CommitAppliedTemplateAsync()
+    {
+        if (appliedSession.Editor is null || appliedSession.IsCommitting) return;
+        await appliedSession.CommitAsync();
+        ShowToast("模板已应用");
     }
 
     private void RefreshAppliedTemplate(WMWorkspaceState state, bool replacedPreview)

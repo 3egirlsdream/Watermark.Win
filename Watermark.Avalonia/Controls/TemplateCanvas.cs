@@ -43,6 +43,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private double rotationPreviousAngle, rotationDelta;
     public bool MobileStyle { get; init; }
     public bool DesktopDesignerViewport { get; init; }
+    public bool AllowViewportPan { get; init; } = true;
     private long controlRevision = -1;
     private Dictionary<string, IWMControl> controls = new(StringComparer.Ordinal);
 
@@ -62,7 +63,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (editor is not null) editor.DetailedChanged -= EditorChanged;
             editor = value;
             if (editor is not null) editor.DetailedChanged += EditorChanged;
-            if (DesktopDesignerViewport && editor is not null) fitPending = true;
+            if (DesktopDesignerViewport && editor is not null)
+            {
+                fitPending = true;
+                InvalidateArrange();
+            }
             controlRevision = -1; InvalidateVisual();
         }
     }
@@ -81,7 +86,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         ownsBitmap = true;
         frame = result.Frame;
         previewLayout = null;
-        FitInitialViewport();
+        FitInitialViewport(Bounds.Size);
         RefreshSnapGuides();
         InvalidateVisual();
     }
@@ -102,7 +107,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         frame = new WMDesignSceneFrame(version, layout.CanvasWidth, layout.CanvasHeight,
             layout.ContentViewport, null, "", version, [], layers, true);
         previewLayout = layout;
-        FitInitialViewport();
+        if (fitPending) InvalidateArrange();
         RefreshSnapGuides();
         InvalidateVisual();
     }
@@ -141,21 +146,21 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (DesktopDesignerViewport)
         {
             fitPending = true;
-            FitInitialViewport();
+            FitInitialViewport(Bounds.Size);
         }
         else SetZoomCore(1);
         InvalidateVisual();
     }
 
-    private void FitInitialViewport()
+    private void FitInitialViewport(Size viewport)
     {
-        if (!fitPending || frame is not { CanvasWidth: > 0, CanvasHeight: > 0 } || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        if (!fitPending || frame is not { CanvasWidth: > 0, CanvasHeight: > 0 } || viewport.Width <= 0 || viewport.Height <= 0) return;
         fitPending = false;
         pan = default;
         // WebView2's client dimensions are integral CSS pixels. The original fit
         // leaves 64 DIP across each axis and presents the result to three decimals.
-        var width = Math.Max(1, Math.Floor(Bounds.Width + .5) - 64);
-        var height = Math.Max(1, Math.Floor(Bounds.Height + .5) - 64);
+        var width = Math.Max(1, Math.Floor(viewport.Width + .5) - 64);
+        var height = Math.Max(1, Math.Floor(viewport.Height + .5) - 64);
         var scale = Math.Min(width / frame.CanvasWidth, height / frame.CanvasHeight);
         SetZoomCore(Math.Clamp(Math.Round(scale, 3), MinimumZoom, MaximumZoom));
     }
@@ -316,8 +321,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         {
             if (activePointer is not null || touches.Count > 0 || Editor.IsTransactionActive) return;
             var properties = e.GetCurrentPoint(this).Properties;
-            if (!properties.IsMiddleButtonPressed && !properties.IsLeftButtonPressed) return;
-            if (properties.IsMiddleButtonPressed || spacePressed && properties.IsLeftButtonPressed)
+            if (!properties.IsLeftButtonPressed && (!AllowViewportPan || !properties.IsMiddleButtonPressed)) return;
+            if (AllowViewportPan && (properties.IsMiddleButtonPressed || spacePressed && properties.IsLeftButtonPressed))
             {
                 Focus();
                 activePointer = e.Pointer; origin = point; panning = true;
@@ -528,11 +533,16 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     { CancelGesture(); base.OnDetachedFromVisualTree(e); }
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var arranged = base.ArrangeOverride(finalSize);
+        FitInitialViewport(arranged);
+        return arranged;
+    }
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         CancelGesture();
         base.OnSizeChanged(e);
-        FitInitialViewport();
     }
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -550,7 +560,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             var delta = e.Delta * 100;
             if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
                 SetZoom(Math.Round(zoom * Math.Pow(1.0018, delta.Y), 3));
-            else
+            else if (AllowViewportPan)
             {
                 pan += delta;
                 InvalidateVisual();

@@ -64,7 +64,7 @@ public sealed partial class TemplateCanvas
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
         { MoveSelected(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1); e.Handled = true; return; }
         CommitKeyboardMove();
-        if (e.Key == Key.Space) { spacePressed = true; e.Handled = true; return; }
+        if (e.Key == Key.Space) { spacePressed = AllowViewportPan; e.Handled = true; return; }
         if (e.Key == Key.Enter && Editor?.SelectedControlId is { } rename && RenameRequested is not null)
         { RenameRequested(rename); e.Handled = true; return; }
         if (e.Key is Key.Delete or Key.Back && Editor?.SelectedControlId is { } delete && DeleteRequested is not null)

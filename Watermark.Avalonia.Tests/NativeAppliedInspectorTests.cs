@@ -220,6 +220,33 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         finally { if(designer.IsVisible){Field<WMTemplateEditorState>(designer,"editor").MarkSaved();await designer.RequestCloseAsync();} }
     }
 
+    [AvaloniaFact]
+    public async Task AppliedCanvas_EnterFocusesTheSelectedNameAndCtrlSReusesThePreview()
+    {
+        await using var context = await OpenAsync();
+        await context.SelectAsync("LOGO");
+        context.Window.UpdateLayout();
+        var editor = context.Editor;
+        var history = context.Host.Controller.State.History.Count;
+
+        Assert.True(context.Surface.Focus());
+        context.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await Until(() => ByName<TextBox>(context.Inspector, "名称").IsFocused);
+        Assert.True(context.Surface.Focus());
+        context.Window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+        await Until(() => WMControlTree.Find(editor.Draft, "LOGO") is null);
+        await context.Session.WaitForPreviewAsync();
+        var preview = context.Host.Controller.State.PreviewUrl;
+        var ready = context.Host.Metrics.Snapshot();
+
+        Assert.True(context.Surface.Focus());
+        context.Window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+        await Until(() => !context.Host.Controller.State.HasTransientEdits && context.Host.Controller.State.History.Count == history + 1);
+        Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
+        AssertStages(ready, context.Host.Metrics.Snapshot(), 0);
+        Assert.NotNull(WMControlTree.Find(context.Original, "LOGO"));
+    }
+
     private async Task<Context> OpenAsync()
     {
         Directory.CreateDirectory(root);
