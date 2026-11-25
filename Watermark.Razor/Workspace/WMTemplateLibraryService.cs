@@ -462,7 +462,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
         if (lease is not null) await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
     }
 
-    private static async Task<string> CreateFingerprintAsync(string folder, CancellationToken cancellationToken)
+    internal static async Task<string> CreateFingerprintAsync(string folder, CancellationToken cancellationToken)
     {
         var builder = new StringBuilder($"template-preview-v{PreviewPipelineVersion}|1600");
         foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)

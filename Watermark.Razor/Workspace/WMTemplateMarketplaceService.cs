@@ -12,13 +12,13 @@ using Watermark.Shared.Models;
 namespace Watermark.Razor.Workspace;
 
 /// <summary>
-/// Centralizes the market rules used by V2. Existing templates are backed up
-/// until download completes so a network failure cannot destroy the local copy.
+/// Centralizes market access and publishes validated downloads through the template library.
 /// </summary>
 public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
 {
     private const long PublicationPreviewCacheBudget = 32 * 1024 * 1024;
     private static readonly ConcurrentDictionary<string, byte> ActivePublications = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> ActiveDownloads = new(StringComparer.OrdinalIgnoreCase);
     private readonly APIHelper api;
     private readonly IWMAccountService accounts;
     private readonly Func<string, string, Task<bool>> confirm;
@@ -29,6 +29,7 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
     private readonly WMTemplateLibraryService templateLibrary;
     private readonly IWMMarketTemplatePublicationApi publicationApi;
     private readonly IWMTemplateRenderer publicationRenderer;
+    private readonly IWMMarketTemplateDownloadApi downloadApi;
     private readonly WMArtifactCache publicationPreviews = new();
 
     public WMTemplateMarketplaceService(APIHelper api, IPopupService popupService, IClientInstance client,
@@ -47,12 +48,20 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
         WMTemplateLibraryService templateLibrary, IWMAccountService accounts,
         Func<string, string, Task<bool>> confirm, Func<Task> refreshAccount,
         IWMMarketTemplatePublicationApi publicationApi, IWMTemplateRenderer publicationRenderer)
+        : this(api, templateStore, templateLibrary, accounts, confirm, refreshAccount, publicationApi, publicationRenderer, api) { }
+
+    public WMTemplateMarketplaceService(APIHelper api, WMTemplateStore templateStore,
+        WMTemplateLibraryService templateLibrary, IWMAccountService accounts,
+        Func<string, string, Task<bool>> confirm, Func<Task> refreshAccount,
+        IWMMarketTemplatePublicationApi publicationApi, IWMTemplateRenderer publicationRenderer,
+        IWMMarketTemplateDownloadApi downloadApi)
     {
         this.api = api; this.accounts = accounts; this.confirm = confirm; this.refreshAccount = refreshAccount;
         this.templateStore = templateStore;
         this.templateLibrary = templateLibrary;
         this.publicationApi = publicationApi;
         this.publicationRenderer = publicationRenderer;
+        this.downloadApi = downloadApi;
         localTemplates = new(templateStore, templateLibrary, templateLibrary.TemplatesRoot);
         marketPager = new(new WMTemplateMarketApiPageSource(api));
     }
@@ -192,8 +201,9 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
     {
         ArgumentNullException.ThrowIfNull(template);
         cancellationToken.ThrowIfCancellationRequested();
-        var user = Global.CurrentUser;
-        if (user is null || string.IsNullOrWhiteSpace(user.ID))
+        var account = accounts.State;
+        var userId = account.UserId;
+        if (!account.IsAuthenticated || string.IsNullOrWhiteSpace(userId))
             return new WMTemplateMarketplaceResult(
                 WMTemplateMarketplaceStatus.LoginRequired,
                 "登录后才能下载市场模板。");
@@ -204,60 +214,142 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
                 WMTemplateMarketplaceStatus.Failed,
                 "模板标识无效。");
 
-        var target = Path.Combine(Global.AppPath.TemplatesFolder, templateId);
-        if (Directory.Exists(target))
-        {
-            var confirmed = await confirm(
-                "确认覆盖",
-                "本地已存在这个模板，是否用市场版本覆盖？").ConfigureAwait(false);
-            if (confirmed != true)
-                return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Cancelled);
-        }
+        if (!ActiveDownloads.TryAdd(templateId, 0))
+            return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Failed, "这个模板正在下载。");
 
-        if (!user.IsVIP)
-        {
-            var authorization = await api.DownloadTemplate(user.ID, templateId).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!authorization.success)
-            {
-                await refreshAccount().ConfigureAwait(false);
-                return new WMTemplateMarketplaceResult(
-                    WMTemplateMarketplaceStatus.Denied,
-                    authorization.message?.content ?? "当前账号无法下载这个模板。");
-            }
-        }
-
-        string? backup = null;
+        string? staging = null;
+        var installed = false;
         try
         {
-            if (Directory.Exists(target))
+            WMTemplateStore.EnsureSafeTemplateId(templateId);
+            var root = Path.GetFullPath(templateLibrary.TemplatesRoot);
+            var target = ResolveDownloadTarget(root, templateId);
+            var existingFingerprint = await ReadDownloadTargetAsync(target, cancellationToken).ConfigureAwait(false);
+            if (existingFingerprint is not null && !await confirm(
+                    "确认覆盖", "本地已存在这个模板，是否用市场版本覆盖？").ConfigureAwait(false))
+                return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Cancelled);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsCurrentAccount(userId)) return ChangedDownloadAccount();
+            if (!account.IsVip)
             {
-                var backupRoot = Path.Combine(Global.AppPath.BasePath, "Cache", "market-download-backups");
-                Directory.CreateDirectory(backupRoot);
-                backup = Path.Combine(backupRoot, $"{templateId}-{Guid.NewGuid():N}");
-                Directory.Move(target, backup);
+                var authorization = await downloadApi.AuthorizeMarketDownloadAsync(templateId, userId, cancellationToken).ConfigureAwait(false);
+                if (!authorization.success)
+                {
+                    await refreshAccount().ConfigureAwait(false);
+                    return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Denied,
+                        authorization.message?.content ?? "当前账号无法下载这个模板。");
+                }
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            var downloaded = await api.Download(templateId, template.UserId ?? string.Empty).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!downloaded || !Directory.Exists(target))
-                throw new IOException("模板下载失败，请检查网络后重试。");
+            staging = Path.Combine(root, $".{templateId}.{Guid.NewGuid():N}.tmp");
+            Directory.CreateDirectory(staging);
+            var archive = Path.Combine(staging, "template.zip");
+            var contents = Path.Combine(staging, "contents");
+            await using (var output = new FileStream(archive, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                await downloadApi.CopyMarketArchiveAsync(templateId, output, cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => ZipFile.ExtractToDirectory(archive, contents), cancellationToken).ConfigureAwait(false);
+            var config = Path.Combine(contents, "config.json");
+            if (!File.Exists(config))
+                throw new InvalidDataException("下载的模板缺少配置文件。");
+            var document = await WMTemplateDocument.LoadAsync(config, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(document.ID, templateId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("下载的模板标识与市场记录不一致。");
+            ValidateDownloadedResourcePaths(document, contents);
+            var errors = WMTemplateValidator.Validate(document, contents)
+                .Where(error => error.Severity == WMValidationSeverity.Error).ToArray();
+            if (errors.Length > 0) throw new WMTemplateValidationException(errors);
 
-            TryDeleteDirectory(backup);
-            return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded);
+            if (!IsCurrentAccount(userId)) return ChangedDownloadAccount();
+            if (!string.Equals(userId, template.UserId, StringComparison.Ordinal))
+            {
+                var registration = await downloadApi.RegisterMarketDownloadAsync(templateId, userId, cancellationToken).ConfigureAwait(false);
+                if (!registration.success)
+                    throw new IOException(registration.message?.content ?? "无法更新市场下载记录。");
+            }
+
+            // Once the directory is committed, finish indexing it even if the host is closing.
+            await templateLibrary.UpdateFilesAsync(async _ =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var currentFingerprint = await ReadDownloadTargetAsync(target, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(existingFingerprint, currentFingerprint, StringComparison.Ordinal))
+                    throw new IOException("下载期间本地模板已更改，请重新确认覆盖。");
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsCurrentAccount(userId)) return;
+                WMTemplateStore.PublishStagedDirectory(contents, target);
+                installed = true;
+            }).ConfigureAwait(false);
+            return installed
+                ? new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded)
+                : ChangedDownloadAccount();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!installed && cancellationToken.IsCancellationRequested)
         {
-            RestoreBackup(target, backup);
             throw;
         }
         catch (Exception ex)
         {
-            RestoreBackup(target, backup);
+            if (installed)
+                return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded,
+                    "模板已保存，刷新本地列表时遇到问题。");
             return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Failed, ex.Message);
         }
+        finally
+        {
+            TryDeleteDirectory(staging);
+            ActiveDownloads.TryRemove(templateId, out _);
+        }
     }
+
+    private static async Task<string?> ReadDownloadTargetAsync(string target, CancellationToken token)
+    {
+        if (File.Exists(target)) throw new IOException("模板保存位置被同名文件占用。");
+        return Directory.Exists(target)
+            ? await WMTemplateLibraryService.CreateFingerprintAsync(target, token).ConfigureAwait(false)
+            : null;
+    }
+
+    private string ResolveDownloadTarget(string root, string templateId)
+    {
+        var standard = Path.Combine(root, templateId);
+        if (Directory.Exists(standard) || File.Exists(standard)) return standard;
+        var indexed = templateLibrary.Templates
+            .Where(item => string.Equals(item.ID, templateId, StringComparison.OrdinalIgnoreCase))
+            .Select(item => Path.GetDirectoryName(item.Path))
+            .Where(Directory.Exists).ToArray();
+        return indexed.Length switch
+        {
+            0 => standard,
+            1 => indexed[0]!,
+            _ => throw new InvalidDataException("本地存在多个相同标识的模板，无法确认覆盖位置。")
+        };
+    }
+
+    private static void ValidateDownloadedResourcePaths(WMCanvas document, string contents)
+    {
+        var images = Global.EnumerateControls(document).Select(control => control switch
+        {
+            WMLogo logo => logo.Path,
+            WMContainer container => container.Path,
+            _ => null
+        });
+        var fonts = WMTemplateFontReferences.Enumerate(document).Select(reference => reference.Read());
+        foreach (var path in images.Concat(fonts))
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path)) continue;
+            var relative = Path.GetRelativePath(contents, path);
+            if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                throw new InvalidDataException("下载的模板包含模板包之外的资源路径。");
+        }
+    }
+
+    private bool IsCurrentAccount(string userId) =>
+        accounts.State is { IsAuthenticated: true } current && string.Equals(current.UserId, userId, StringComparison.Ordinal);
+
+    private static WMTemplateMarketplaceResult ChangedDownloadAccount() =>
+        new(WMTemplateMarketplaceStatus.LoginRequired, "登录账号已变更，请重新下载。");
 
     public Task<WMLocalTemplateResult> CreateLocalAsync(IWMPhotoImportSource source, string name, CancellationToken cancellationToken = default)
         => localTemplates.CreateLocalAsync(source, name, cancellationToken);
@@ -477,20 +569,6 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
 
     public Task<WMLocalTemplateResult> UndoDeleteLocalAsync(string undoToken, CancellationToken cancellationToken = default)
         => localTemplates.UndoDeleteLocalAsync(undoToken, cancellationToken);
-
-    private static void RestoreBackup(string target, string? backup)
-    {
-        try
-        {
-            if (Directory.Exists(target)) Directory.Delete(target, true);
-            if (!string.IsNullOrWhiteSpace(backup) && Directory.Exists(backup))
-                Directory.Move(backup, target);
-        }
-        catch
-        {
-            // Preserve the backup for manual recovery if the atomic rename fails.
-        }
-    }
 
     private static void TryDeleteDirectory(string? path)
     {

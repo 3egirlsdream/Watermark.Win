@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1944 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-market-publication/final-gate/cb8ffc1117a44da69972e1012799befc/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1957 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-market-download/final-gate/7cbf9b67ac904f43b0c49dcb0d5516bf/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -69,6 +69,8 @@ Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪
 Windows 工作台预览区的拖入提示与实际接收共用状态检查。200% 缩放实窗用同窗口的测试拖拽源和 Windows 原生拖放验证两张照片与一个文件夹。照片按拖入顺序进入素材列表，源文件和工作台副本的哈希一致，每张照片各解码和编码一次，整批新增一条历史。裁切时拖入不改变素材和历史，相关处理计数为零。回归同时覆盖文件夹句柄释放和待打开文件流在会话替换时取消。实窗记录位于 `artifacts/test-results/windows-workbench-photo-drop/native-drop.json`。
 
 模板市场在整窗宽度 1040 DIP 及以下使用两行工具栏，1041 DIP 起切为单行。卡片按原版网格分列，保留 4:3 缩略图和可滚动内容。搜索、清除、刷新、推荐和下载状态变化复用同一模板的卡片及已缓存缩略图。收藏入口位于分类和卡片的右键菜单，也可从主窗口的「更多 → 工作台 → 模板收藏」进入。Windows 实窗通过离线市场服务验证了搜索、清除、推荐、收藏、下载和真实本地索引更新，下载的 V2 样本可在模板设计器打开。短列表保留滚动条栏位，长列表恢复上次滚动位置，主动刷新回到顶部。记录位于 `artifacts/test-results/windows-template-market-validation.json`。
+
+市场下载在模板库同卷暂存 ZIP，复用模板文档和资源校验后再替换本地目录。Windows 200% 缩放实窗使用隔离服务验证了取消覆盖、网络中断后重试、市场卡片下载状态、本地列表刷新和设计器打开。取消及失败时，原配置 SHA-256 一致。重试成功后可见新模板及包内 Logo，临时目录已清理。回归同时覆盖旧版模板配置逐字节保留、配置缺失或损坏、模板 ID 不一致和下载期间发生的本地修改。实窗记录位于 `artifacts/test-results/windows-market-download/validation.json`。生产下载授权和记录写入仍待集成验收。
 
 市场卡片悬停和下载淡入淡出使用原版 140ms 曲线。推荐和下载按钮按原版的 8 DIP 模糊采样，采样边界镜像延拓。Windows 200% 缩放实窗验证鼠标进入、退出和键盘焦点，始终使用同一缩略图位图。原版五个时间点、两档缩放的像素回归及实窗采样计数见 `artifacts/test-results/windows-template-market-motion-validation.json`。[CSS 背景滤镜边界](https://drafts.fxtf.org/filter-effects-2/#BackdropFilterProperty)
 

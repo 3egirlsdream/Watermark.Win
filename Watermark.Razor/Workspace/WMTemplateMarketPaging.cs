@@ -135,6 +135,9 @@ public sealed class WMTemplateMarketFeedStore
         if (!string.IsNullOrWhiteSpace(templateId)) downloadedIds.Add(templateId);
     }
 
+    public void ReconcileDownloads(Func<string, bool> isInstalled) =>
+        downloadedIds.RemoveWhere(id => !isInstalled(id));
+
     public bool IsDownloaded(string templateId) =>
         !string.IsNullOrWhiteSpace(templateId) && downloadedIds.Contains(templateId);
 

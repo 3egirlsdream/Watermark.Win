@@ -119,7 +119,11 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
         if (favoritesOnly) _ = ShowFavoritesAsync();
         else Refresh();
     }
-    public void RefreshDownloads() => Refresh();
+    public void RefreshDownloads()
+    {
+        feeds.ReconcileDownloads(isDownloaded);
+        Refresh();
+    }
     public void ResetPreviewCache()
     {
         if (disposed) return;
@@ -139,7 +143,7 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
         try
         {
             var result = await market.DownloadAsync(item, lifetime.Token);
-            if (disposed) return;
+            if (disposed || result.Status == WMTemplateMarketplaceStatus.Cancelled) return;
             Report(result.Status, result.Message ?? (result.IsSuccess ? "模板已下载到我的模板。" : "模板下载失败。"));
             if (result.IsSuccess) { feeds.MarkDownloaded(item.WatermarkId); if (Downloaded is not null) await Downloaded(); }
         }

@@ -250,6 +250,48 @@ public sealed partial class NativeAccountMarketTests
     }
 
     [AvaloniaFact]
+    public async Task Market_CancelledDownloadKeepsTheCardAndRemovingItsLocalCopyAllowsAnotherDownload()
+    {
+        var installed = false;
+        var answer = WMTemplateMarketplaceStatus.Cancelled;
+        var service = new Market
+        {
+            Download = (_, _) =>
+            {
+                installed = answer == WMTemplateMarketplaceStatus.Succeeded;
+                return Task.FromResult(new WMTemplateMarketplaceResult(answer));
+            }
+        };
+        await using var view = new TemplateMarketControls(service, _ => installed, () => false,
+            (_, _) => Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null));
+        var notices = new List<string>();
+        view.Notice += (message, _) => notices.Add(message);
+        var window = new Window { Content = view };
+        window.Show();
+        try
+        {
+            await view.ActivateAsync(WMTemplateMarketCategory.Recommended, "");
+            var download = Assert.Single(DownloadButtons(view));
+            Click(view, "下载模板 ONE");
+            Assert.Empty(notices);
+            Assert.True(download.IsEnabled);
+
+            answer = WMTemplateMarketplaceStatus.Succeeded;
+            Click(view, "下载模板 ONE");
+            await WaitAsync(() => installed && !download.IsEnabled);
+            Assert.Equal("模板已下载到我的模板。", Assert.Single(notices));
+
+            installed = false;
+            view.RefreshDownloads();
+            Assert.Same(download, Assert.Single(DownloadButtons(view)));
+            Assert.True(download.IsEnabled);
+            Click(view, "下载模板 ONE");
+            Assert.Equal(3, service.DownloadCalls);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Market_FavoritesAndAdminRecommendation_UpdateUsingTheOriginalItem()
     {
         var service = new Market(); await using var view = new TemplateMarketControls(service, _ => false, () => true, (_, _) => Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null)); var window = new Window { Content = view }; window.Show();

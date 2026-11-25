@@ -310,8 +310,9 @@
         try
         {
             var result = await Marketplace.DownloadAsync(item);
+            if (result.Status == WMTemplateMarketplaceStatus.Cancelled) return;
             ShowToast(
-                result.IsSuccess ? "模板已下载到我的模板。" : result.Message ?? "模板下载失败。",
+                result.Message ?? (result.IsSuccess ? "模板已下载到我的模板。" : "模板下载失败。"),
                 isError: !result.IsSuccess);
             if (result.IsSuccess)
             {

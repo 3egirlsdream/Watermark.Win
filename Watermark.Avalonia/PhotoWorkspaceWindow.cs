@@ -185,7 +185,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
         marketPage = new TemplateMarketControls(this.marketplace, id => templateLibrary.Library.Templates.Any(item => string.Equals(item.ID, id, StringComparison.OrdinalIgnoreCase)),
             () => adminService.IsAuthorized);
         marketPage.Notice += ShowToast; marketPage.LoginRequested += async () => await RunAsync(() => OpenAccountAsync(NativeAccountMode.Login));
-        marketPage.Downloaded += async () => { await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); };
+        marketPage.Downloaded += async () =>
+        {
+            if (marketplace is not null)
+                await templateLibrary.Library.RefreshChangedAsync();
+            RefreshLibrary();
+        };
         preferencesPage.CacheCleared += async area =>
         {
             if (area == WMCacheArea.MarketPreviews) marketPage.ResetPreviewCache();

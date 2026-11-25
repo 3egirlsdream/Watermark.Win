@@ -40,7 +40,6 @@ public sealed class WMTemplateStore
         var persistedCanvas = CloneForPersistence(canvas);
         Directory.CreateDirectory(root);
         var staging = Path.Combine(root, $".{canvas.ID}.{Guid.NewGuid():N}.tmp");
-        var backup = Path.Combine(root, $".{canvas.ID}.{Guid.NewGuid():N}.backup");
         try
         {
             Directory.CreateDirectory(staging);
@@ -75,27 +74,32 @@ public sealed class WMTemplateStore
                 if (File.Exists(defaultImage)) File.Delete(defaultImage);
             }
 
-            if (Directory.Exists(directory)) Directory.Move(directory, backup);
-            try
-            {
-                Directory.Move(staging, directory);
-            }
-            catch
-            {
-                if (Directory.Exists(backup) && !Directory.Exists(directory))
-                    Directory.Move(backup, directory);
-                throw;
-            }
-
-            TryDeleteDirectory(backup);
+            PublishStagedDirectory(staging, directory);
             return resources.PublishedPaths;
         }
         finally
         {
             TryDeleteDirectory(staging);
-            if (Directory.Exists(backup) && !Directory.Exists(directory))
-                Directory.Move(backup, directory);
         }
+    }
+
+    /// <summary>Publish a complete template on the same volume, retaining the old directory until the rename succeeds.</summary>
+    public static void PublishStagedDirectory(string staging, string directory)
+    {
+        var backup = Path.Combine(Path.GetDirectoryName(directory)!, $".{Path.GetFileName(directory)}.{Guid.NewGuid():N}.backup");
+        var hadExisting = Directory.Exists(directory);
+        if (hadExisting) Directory.Move(directory, backup);
+        try
+        {
+            Directory.Move(staging, directory);
+        }
+        catch
+        {
+            if (hadExisting && !Directory.Exists(directory) && !File.Exists(directory))
+                Directory.Move(backup, directory);
+            throw;
+        }
+        if (hadExisting) TryDeleteDirectory(backup);
     }
 
     private static WMCanvas CloneForPersistence(WMCanvas canvas)
