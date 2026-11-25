@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -255,6 +256,52 @@ public sealed class NativeRecoveryTests : IDisposable
         }
         finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
     }
+    [AvaloniaFact]
+    public async Task Workbench_RemembersCloseRequestedWhileConfirmedRecoveryFinishes()
+    {
+        var sessions = Path.Combine(root, "sessions");
+        var window = new PhotoWorkspaceWindow(workingRoot: sessions);
+        window.Show();
+        var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        string? discardedSession = null;
+        var queued = 0;
+        try
+        {
+            await WaitAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true);
+            await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red)]);
+            var id = host.Controller.State.SessionId!;
+            discardedSession = id;
+            await File.WriteAllTextAsync(Manifest(id), "{broken");
+            var backup = Path.Combine(sessions, id, "manifest.lastgood.bak");
+            if (File.Exists(backup)) File.Delete(backup);
+            Assert.False(await host.OpenAsync(id));
+            var recovery = window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Single();
+            await WaitAsync(() => recovery.IsVisible);
+            Click(Button(recovery, "放弃这个会话"));
+            await WaitAsync(() => window.OwnedWindows.Any());
+            host.Controller.Changed += CloseAsSessionIsCleared;
+            var confirmation = Assert.Single(window.OwnedWindows);
+            Click(Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(), item => item.Content as string == "确定"));
+            await WaitAsync(() => !window.IsVisible);
+            Assert.Equal(1, queued);
+            Assert.False(Directory.Exists(Path.Combine(sessions, id)));
+            Assert.True(File.Exists(Path.Combine(root, "red.png")));
+            Assert.Single(Directory.EnumerateFiles(sessions, "manifest.json", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            host.Controller.Changed -= CloseAsSessionIsCleared;
+            if (window.IsVisible) { window.Close(); await WaitAsync(() => !window.IsVisible); }
+        }
+
+        void CloseAsSessionIsCleared(WMWorkspaceState state)
+        {
+            if (state.SessionId is { } current && current != discardedSession && state.Recovery is null
+                && Interlocked.Exchange(ref queued, 1) == 0)
+                Dispatcher.UIThread.Post(window.Close, DispatcherPriority.Send);
+        }
+    }
+
     [AvaloniaFact]
     public async Task OpeningBrokenRecentSessionFromLibrary_RevealsTheWorkbenchRecoveryCard()
     {

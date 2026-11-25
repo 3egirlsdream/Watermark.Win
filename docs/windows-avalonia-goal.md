@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 1989 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-applied-template-viewport/release-gate/d50d329ee5714f019ef33187ed62dcd7/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 1995 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-workbench-crop-canvas/release-gate-recheck/cf0abaca813e4f4994c18734ebb1e3cd/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -64,6 +64,8 @@ Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪
 
 图片工作台预览工具栏在 Windows 实窗核对 274、369、370 DIP 的预览区。原图对比按钮文字分别为三行、两行和一行，键盘聚焦时完整显示黑色圆角边框。EXIF 按钮使用原版的悬停和聚焦底色，20 DIP Phosphor 图标保持居中。用合成 JPEG 验证原图对比、打开 EXIF 和 Esc 关闭后的焦点恢复。对比、缩放窗口及查看 EXIF 期间共用原有预览，解码和编码计数保持不变。记录位于 `artifacts/test-results/windows-preview-toolbar-validation.json`。
 
+照片裁切按旧版 WebView2 的视口宽高和选区取景，恢复原版四角形状、居中手柄与 44 DIP 边缘命中区。Windows 200% 缩放实窗对照 900、1040、1280 DIP 三档窗宽，选区坐标最大差异小于 0.008 DIP。在可见手柄之外拖动上边缘 24 DIP，两版裁切参数一致。原生实窗验证双击恢复整张照片、回车应用和撤销。拖动和复位期间不新增解码、重放或编码，提交执行一次裁切并生成 436 × 327 的预览，撤销复用缓存。原照片哈希一致。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopWorkspaceCropCanvasBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-workbench-crop-canvas/validation.json`。
+
 套用模板时的操作区按旧版 WebView2 对齐画布外框、素材栏、分隔线、属性栏和两行页脚。Windows 200% 缩放实窗覆盖 900、1040、1280 DIP 三种宽度，以及当前图片、两张选中和选中范围为空三种状态。已比较的控件和文字框坐标最大差异为 0.014 DIP。原版 28 DIP 等待指示器和 2 DIP 进度线由浏览器坐标回归覆盖。实窗拖动 V2 图层写入一条草稿历史，解码、重放和编码各增加一次。切换作用范围、把素材栏从 126 拖到 180 DIP、提交到两张照片均复用同一预览，提交新增一条工作台历史。完整编辑返回后仍可取消预览。位置与交互记录位于 `artifacts/test-results/windows-applied-template-panel/validation.json`。
 
 套用画布复用完整设计器的居中、阴影和适合窗口计算，横纵轴各预留 64 DIP。Windows 200% 缩放实窗对照 900、1040、1280 DIP 三档宽度，画纸矩形各项的最大差异为 0.010 DIP。普通滚轮保持画布位置，Ctrl 或 Meta 加滚轮缩放。调整窗宽保留倍率，Ctrl+0 按当前尺寸重新适配。回归覆盖 Enter 聚焦选中图层名称、Backspace 删除和 Ctrl+S 提交。实窗放大、复位均复用原预览。放大后拖动图层 50 × 25 DIP 新增一条草稿历史，解码、重放、编码分别新增一次。Ctrl+S 将同一份 V2 位移配置套用到两张照片，复用当前预览并写入一条工作台历史。浏览器坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopAppliedViewportBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-applied-template-viewport/validation.json`。
@@ -71,6 +73,8 @@ Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪
 「查看 EXIF」的信息窗按 Windows 原版 WebView2 显示两列密集表格，宽度上限 450 DIP，高度为客户区的 90%。五组实测涵盖常规、长值、窄窗、多字段和空元数据，所测坐标最大差值约 0.011 DIP。长值可换行或横向滚动，选择复制时保留 EXIF 原始空白。Windows 200% 实窗导入合成 JPEG，核对相机型号、横纵滚动、Esc、遮罩关闭和键盘重开。全程复用同一预览地址及元数据，解码、重放和编码计数保持不变。参照坐标位于 `Watermark.Avalonia.Tests/Fixtures/DesktopPhotoExifBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-photo-exif/validation.json`。
 
 会话恢复卡片按原版位于预览区左上角，最大宽度 520 DIP，使用 24 DIP Phosphor 图标和居中的操作文字。五组 WebView2 回归覆盖宽窄布局、忙碌状态、多个问题和不支持的会话版本。旧按钮和等待中的恢复请求都核对会话，取消放弃后焦点回到原按钮。Windows 200% 缩放实窗将合成会话中的两张素材恢复为一张，并从最近工作台重开同一会话。两张原图的文件哈希保持一致，恢复及重开期间的解码、重放和编码计数保持一致。记录位于 `artifacts/test-results/windows-workspace-recovery/validation.json`。
+
+全量门禁捕获了会话恢复收尾时关闭窗口的竞态。确认后若新的工作台仍在打开，窗口记录关闭请求，等恢复结束再执行。回归在新会话发布时触发关闭，验证原会话按确认删除、新会话成功保存及原始照片保留。
 
 「最近工作台」沿用桌面客户区弹层、Phosphor 图标和居中的页脚按钮。旧 Windows 工作台没有对应的独立弹窗。Windows 200% 缩放实窗显示 18 个会话，长列表使用 11 DIP 滚动条。滚动后按 Esc 保持当前会话并将焦点还给「更多」。方向键和回车能打开正常会话，点击和双击分别验证了版本不兼容和素材缺失的恢复提示。浏览及打开这些样本期间，解码、重放和编码计数保持一致，源图和高版本清单的哈希保持一致。回归覆盖连续触发命令只打开一个弹层、空列表、取消及恢复。实窗记录位于 `artifacts/test-results/windows-recent-sessions/validation.json`。
 
@@ -117,6 +121,8 @@ Windows 启动更新沿用旧版按本地年内日序检查的规则，仅在日
 Windows 200% 缩放实窗逐项对照了主工具栏七个按钮的 Tab 焦点。圆角为 7 DIP，使用 12% 的前景色底纹，鼠标悬停使用 4%。导出聚焦时在紫色上叠加白色，按钮、图标和文字坐标保持稳定。回归覆盖空工作台跳过禁用的撤销、重做和历史按钮。实窗以回车打开账号菜单，按 Esc 关闭并将键盘焦点及底纹还给「登录」。整个序列复用原预览，解码、重放和编码计数保持一致。坐标和实窗序列位于 `artifacts/test-results/windows-workspace-toolbar-focus/validation.json`。
 
 导出面板的 12 组原版浏览器坐标回归覆盖常规、窄窗、滚动、自定义尺寸、目录、待应用、进度和结果。Windows 200% 缩放实窗用真实保存服务批量写出 JPEG、PNG 16 和 TIFF 16。测试文件保持原图尺寸，两个高精度格式的位深从文件头验证。系统文件夹选择器取消时未创建任务或文件，重新选择后写入指定目录。相同设置下重复导出 JPEG 和 PNG 使用重名后缀，文件哈希一致，解码、重放和编码计数保持一致。回归覆盖排队时连击只启动一次、渲染前取消并保存已取消的任务记录，以及切换会话后忽略迟到的目录错误。实窗记录位于 `artifacts/test-results/windows-workspace-export/validation.json`。
+
+导出取消后，工作台先恢复导出按钮，再显示取消 Toast。原回归继续验证取消记录落盘、无文件写入和无新增渲染，以及从同一面板立即再次导出。
 
 多帧面板的 12 组原版坐标回归覆盖宽窄布局、素材、进度及高级参数。Windows 200% 缩放实窗验证三个 Light 帧、一个 Dark 帧和指定参考帧。画布显示实际 1600 × 1060 合成代理图，重复预览复用原地址和位图，解码和编码计数保持一致。应用生成 3200 × 2120 的 16 位母版，新增一条历史，撤销及重做分别恢复源图和同一母版。另用四张 6200 × 4100 合成照片在处理时点「取消任务」，会话保留取消记录与原素材，未新增历史或母版。从「最近工作台」重开后正常进入编辑。回归覆盖排队时重复应用、取消后的迟到进度、原生显示像素及切换会话等待预览退出。实窗记录位于 `artifacts/test-results/windows-workspace-multiframe/validation.json`。
 

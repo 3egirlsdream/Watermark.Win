@@ -67,6 +67,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly WorkspaceRecoveryControls recoveryControls = new(desktopStyle: true);
     private readonly List<Control> blockedForRecovery = [];
     private bool recovering;
+    private bool closeAfterRecovery;
     private readonly GridSplitter mediaSplitter;
     private readonly Border mediaGrip;
     private readonly Border appliedMediaDivider;
@@ -89,7 +90,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly Button cancel;
     private readonly MenuItem compare;
     private readonly MenuItem removeMedia;
-    private readonly CropCanvas cropCanvas = new() { IsVisible = false };
+    private readonly CropCanvas cropCanvas = new() { IsVisible = false, DesktopWorkspaceStyle = true };
     private readonly TemplateCanvas appliedCanvas = new()
     {
         IsVisible = false, DesktopDesignerViewport = true, AllowViewportPan = false, StageBackground = Brushes.Transparent
@@ -394,7 +395,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             accountButton.Close();
             if (closed) return;
             e.Cancel = true;
-            if (closing || editingApplied || recovering) return;
+            if (closing || editingApplied) return;
             if (confirmationDialog is { IsOpen: true }) return;
             if (metadataWindow is { IsVisible: true } activeMetadata)
             {
@@ -405,6 +406,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 dialog is NativeDialogs.DesktopConfirmationWindow or WorkspaceSessionsWindow or DesktopStartupUpdateWindow) is { } nativeModal)
             {
                 nativeModal.Activate();
+                return;
+            }
+            if (recovering)
+            {
+                closeAfterRecovery = true;
                 return;
             }
             if (accountDialog is { IsOpen: true } activeAccount)
@@ -963,7 +969,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         syncingWorkspaceScope = true;
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
         syncingWorkspaceScope = false;
-        exportSettings.Present(state, host.Capabilities.Probe(WMImagingFeature.Png16).IsAvailable, host.Capabilities.Probe(WMImagingFeature.Tiff16).IsAvailable);
+        PresentExportSettings(state);
         // Publish an imported reference together with its completed preview. An
         // intermediate import can otherwise expose the new thumbnail before the
         // final preview bitmap is acquired, and decode a superseded reference.
@@ -1105,6 +1111,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 if (ReferenceEquals(recovery, host.Controller.State.Recovery)
                     && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focus.GetVisualRoot() is not null)
                     focus.Focus();
+            }
+            if (closeAfterRecovery)
+            {
+                closeAfterRecovery = false;
+                Dispatcher.UIThread.Post(Close);
             }
         }
     }
@@ -1618,7 +1629,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
         catch (OperationCanceledException)
         {
             if (ReferenceEquals(exportCompletion, completion) && IsWorkspaceContextCurrent(expected))
+            {
+                PresentExportSettings(host.Controller.State);
                 ShowToast("已取消导出。");
+            }
         }
         catch (Exception error)
         {
@@ -1634,6 +1648,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
             completion.SetResult();
         }
     }
+
+    private void PresentExportSettings(WMWorkspaceState state) => exportSettings.Present(state,
+        host.Capabilities.Probe(WMImagingFeature.Png16).IsAvailable,
+        host.Capabilities.Probe(WMImagingFeature.Tiff16).IsAvailable);
 
     private void ShowExportCompletion(IReadOnlyList<WMExportItemResult> result)
     {

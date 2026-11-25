@@ -17,7 +17,7 @@ public sealed class CropCanvas : Control, IDisposable
     private string? sourceKey;
     private int sourceWidth = 1, sourceHeight = 1;
     private WMCropSettings settings = WMCropSettings.Identity;
-    private WMCropSettings assetFraming = WMCropSettings.Identity;
+    private WMCropSettings selectionFraming = WMCropSettings.Identity;
     private WMCropSettings? gesture;
     private IPointer? activePointer;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
@@ -31,6 +31,8 @@ public sealed class CropCanvas : Control, IDisposable
     private double zoom = 1;
     public int SourceDecodeCount { get; private set; }
     public bool PosterAssetStyle { get; init; }
+    public bool DesktopWorkspaceStyle { get; init; }
+    private bool FitToSelection => PosterAssetStyle || DesktopWorkspaceStyle;
     public event Action<WMCropSettings>? SettingsChanged;
     public event Action? ApplyRequested;
     public event Action? CancelRequested;
@@ -74,7 +76,7 @@ public sealed class CropCanvas : Control, IDisposable
         var normalized = WMCropPlanner.Normalize(value, sourceWidth, sourceHeight);
         if (settings == normalized) return;
         CancelPointers();
-        if (PosterAssetStyle)
+        if (FitToSelection)
         {
             settings = normalized;
             FitView();
@@ -87,7 +89,7 @@ public sealed class CropCanvas : Control, IDisposable
     public void FitView()
     {
         CancelPointers(); zoom = 1; pan = default;
-        if (PosterAssetStyle) assetFraming = settings;
+        if (FitToSelection) selectionFraming = settings;
         InvalidateVisual();
     }
 
@@ -103,13 +105,13 @@ public sealed class CropCanvas : Control, IDisposable
         var focus = new Point(pw / 2d, ph / 2d);
         var insetX = 40d;
         var insetY = 40d;
-        if (PosterAssetStyle)
+        if (FitToSelection)
         {
             // Match the original cropper's selection framing. Hold this framing
             // during direct gestures so resizing does not move the handle under the pointer.
-            boundWidth = Math.Max(1, assetFraming.VisibleWidth * pw);
-            boundHeight = Math.Max(1, assetFraming.VisibleHeight * ph);
-            focus = new Point(assetFraming.CenterX * pw, assetFraming.CenterY * ph).Transform(rotation);
+            boundWidth = Math.Max(1, selectionFraming.VisibleWidth * pw);
+            boundHeight = Math.Max(1, selectionFraming.VisibleHeight * ph);
+            focus = new Point(selectionFraming.CenterX * pw, selectionFraming.CenterY * ph).Transform(rotation);
             insetX = Math.Clamp(Bounds.Width * .08, 22, 48);
             insetY = Math.Clamp(Bounds.Height * .08, 24, 50);
         }
@@ -148,12 +150,17 @@ public sealed class CropCanvas : Control, IDisposable
             {
                 FillRule = FillRule.EvenOdd, Children = { new RectangleGeometry(all), new RectangleGeometry(rect) }
             });
-            context.DrawRectangle(null, new Pen(Brushes.White, 1), rect);
+            context.DrawRectangle(null, new Pen(Brushes.White, 1), DesktopWorkspaceStyle ? rect.Inflate(.5) : rect);
             var grid = new Pen(new SolidColorBrush(Color.FromArgb(209, 255, 255, 255)), 1);
             for (var i = 1; i <= 2; i++)
             {
                 context.DrawLine(grid, new Point(rect.X + rect.Width * i / 3, rect.Y), new Point(rect.X + rect.Width * i / 3, rect.Bottom));
                 context.DrawLine(grid, new Point(rect.X, rect.Y + rect.Height * i / 3), new Point(rect.Right, rect.Y + rect.Height * i / 3));
+            }
+            if (DesktopWorkspaceStyle)
+            {
+                DrawDesktopHandles(context, rect);
+                return;
             }
             var handlePen = new Pen(Brushes.White, PosterAssetStyle ? 6 : 3, lineCap: PosterAssetStyle ? PenLineCap.Round : PenLineCap.Flat);
             var corner = PosterAssetStyle ? 26 : 22;
@@ -176,6 +183,45 @@ public sealed class CropCanvas : Control, IDisposable
       ("w", new Point(rect.Left, rect.Center.Y)), ("e", new Point(rect.Right, rect.Center.Y)),
       ("n", new Point(rect.Center.X, rect.Top)), ("s", new Point(rect.Center.X, rect.Bottom)) ];
 
+    private static void DrawDesktopHandles(DrawingContext context, Rect rect)
+    {
+        foreach (var (name, point) in Handles(rect))
+        {
+            if (name.Length == 2)
+            {
+                var x = name.Contains('w') ? point.X - 4 : point.X - 28;
+                var y = name.Contains('n') ? point.Y - 4 : point.Y - 28;
+                var horizontalY = name.Contains('n') ? point.Y - 4 : point.Y;
+                var verticalX = name.Contains('w') ? point.X - 4 : point.X;
+                context.DrawRectangle(Brushes.White, null, new Rect(x, horizontalY, 32, 4), 2, 2);
+                context.DrawRectangle(Brushes.White, null, new Rect(verticalX, y, 4, 32), 2, 2);
+            }
+            else
+            {
+                var grip = name is "n" or "s" ? new Rect(point.X - 15, point.Y - 3, 30, 6)
+                    : new Rect(point.X - 3, point.Y - 15, 6, 30);
+                context.DrawRectangle(Brushes.White, null, grip, 3, 3);
+            }
+        }
+    }
+
+    private string HitHandle(Rect selection, Point position, PointerType pointerType)
+    {
+        foreach (var (name, anchor) in Handles(selection).OrderBy(item => ((Vector)(item.Point - position)).SquaredLength))
+        {
+            var delta = (Vector)(position - anchor);
+            if (!DesktopWorkspaceStyle)
+            {
+                if (delta.Length <= (pointerType == PointerType.Touch ? 22 : 13)) return name;
+                break;
+            }
+            if (name.Length == 2 && Math.Abs(delta.X) <= 22 && Math.Abs(delta.Y) <= 22) return name;
+            if (name is "n" or "s" && Math.Abs(delta.Y) <= 22 && position.X >= selection.Left && position.X <= selection.Right) return name;
+            if (name is "w" or "e" && Math.Abs(delta.X) <= 22 && position.Y >= selection.Top && position.Y <= selection.Bottom) return name;
+        }
+        return selection.Contains(position) ? "move" : "pan";
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -195,6 +241,14 @@ public sealed class CropCanvas : Control, IDisposable
             }
         }
         else if (activePointer is not null || touches.Count > 0) return;
+        if (DesktopWorkspaceStyle && e.ClickCount == 2 && e.Pointer.Type != PointerType.Touch)
+        {
+            Focus();
+            Publish(settings with { CenterX = .5, CenterY = .5, VisibleWidth = 1, VisibleHeight = 1 });
+            FitView();
+            e.Handled = true;
+            return;
+        }
         Focus(); StartGesture(e.Pointer, e.GetPosition(this));
         e.Pointer.Capture(this); e.PreventGestureRecognition(); e.Handled = true;
     }
@@ -202,9 +256,7 @@ public sealed class CropCanvas : Control, IDisposable
     private void StartGesture(IPointer pointer, Point position, bool forcePan = false)
     {
         var layout = Layout(); start = position; startRect = layout.Selection;
-        var nearest = Handles(startRect).OrderBy(item => ((Vector)(item.Point - start)).Length).First();
-        var radius = pointer.Type == PointerType.Touch ? 22 : 13;
-        handle = forcePan ? "pan" : ((Vector)(nearest.Point - start)).Length <= radius ? nearest.Name : startRect.Contains(start) ? "move" : "pan";
+        handle = forcePan ? "pan" : HitHandle(startRect, start, pointer.Type);
         gesture = settings; gesturePlane = layout.Plane; initialPan = pan;
         activePointer = pointer;
     }
@@ -222,9 +274,7 @@ public sealed class CropCanvas : Control, IDisposable
         if (gesture is null)
         {
             if (e.Pointer.Type == PointerType.Touch) return;
-            var rect = Layout().Selection;
-            var nearest = Handles(rect).OrderBy(item => ((Vector)(item.Point - position)).Length).First();
-            var hit = ((Vector)(nearest.Point - position)).Length <= 13 ? nearest.Name : rect.Contains(position) ? "move" : "pan";
+            var hit = HitHandle(Layout().Selection, position, e.Pointer.Type);
             Cursor = new Cursor(hit switch { "nw" or "se" => StandardCursorType.TopLeftCorner,
                 "ne" or "sw" => StandardCursorType.TopRightCorner, "w" or "e" => StandardCursorType.SizeWestEast,
                 "n" or "s" => StandardCursorType.SizeNorthSouth, "move" => StandardCursorType.SizeAll, _ => StandardCursorType.Hand });
@@ -315,7 +365,10 @@ public sealed class CropCanvas : Control, IDisposable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     { CancelPointers(); base.OnDetachedFromVisualTree(e); }
     protected override void OnSizeChanged(SizeChangedEventArgs e)
-    { CancelPointers(); base.OnSizeChanged(e); }
+    {
+        if (DesktopWorkspaceStyle) FitView(); else CancelPointers();
+        base.OnSizeChanged(e);
+    }
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
