@@ -1195,6 +1195,46 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateDerivedMedia_CancelPersistsCheckpointAndRejectsLateProcessorOutput()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var store = new RecordingSessionStore(SessionWithTwoMedia("cancel-derived"));
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var processor = new RecordingDerivedProcessor(previewPath, async token =>
+        {
+            entered.TrySetResult(token);
+            // Image backends can finish native work after the caller cancels.
+            await finish.Task;
+        });
+        var controller = new WMWorkspaceController(store, new StrictlyIncreasingRenderCoordinator(previewPath),
+            new NoopObjectUrlRegistry(), CreatePreviewService(), null!, null!, derivedMediaProcessor: processor);
+        Assert.True(await controller.OpenAsync("cancel-derived"));
+        var before = controller.State;
+
+        var generating = controller.ExecuteCollageAsync();
+        var token = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            Assert.True(controller.State.CollageTool.IsBusy);
+            Assert.Equal(WMWorkspaceJobStatus.Running, store.Saved!.ActiveJobCheckpoint!.Status);
+            await controller.CancelActiveJobAsync();
+            Assert.True(token.IsCancellationRequested);
+        }
+        finally { finish.TrySetResult(); }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => generating);
+
+        Assert.Equal(WMWorkspaceJobStatus.Canceled, store.Saved!.ActiveJobCheckpoint!.Status);
+        Assert.Empty(store.Saved.ActiveJobCheckpoint.StableArtifactIds);
+        Assert.DoesNotContain(store.Saved.Artifacts, artifact => artifact.Id == processor.ArtifactId);
+        Assert.Equal(before.History, controller.State.History);
+        Assert.Equal(before.CurrentMediaId, controller.State.CurrentMediaId);
+        Assert.Equal(before.PreviewUrl, controller.State.PreviewUrl);
+        Assert.False(controller.State.CollageTool.IsBusy);
+        Assert.False(controller.State.CanCancel);
+    }
+
+    [Fact]
     public async Task DiscardTransientColor_RestoresCommittedRecipeWithoutSaving()
     {
         await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
@@ -2311,16 +2351,17 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
         public void CancelPreview() { }
     }
 
-    private sealed class RecordingDerivedProcessor(string outputPath) : IWMDerivedMediaProcessor
+    private sealed class RecordingDerivedProcessor(string outputPath, Func<CancellationToken, Task>? beforeReturn = null) : IWMDerivedMediaProcessor
     {
         public string ArtifactId { get; } = "derived-artifact";
 
-        public Task<WMDerivedMediaOutput> ExecuteAsync(
+        public async Task<WMDerivedMediaOutput> ExecuteAsync(
             WMDerivedMediaRequest request,
             IReadOnlyList<WMImageArtifact> inputs,
             string sessionDirectory,
             CancellationToken cancellationToken = default)
         {
+            if (beforeReturn is not null) await beforeReturn(cancellationToken);
             var operation = WMImageOperation.Create(
                 WMImageOperationKind.Collage,
                 inputs.Select(item => item.Id),
@@ -2335,7 +2376,7 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
                 SourceOperation = WMImageOperationKind.Collage,
                 OperationId = operation.Id
             };
-            return Task.FromResult(new WMDerivedMediaOutput(artifact, operation, "拼图.png"));
+            return new WMDerivedMediaOutput(artifact, operation, "拼图.png");
         }
     }
 

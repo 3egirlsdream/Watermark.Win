@@ -40,11 +40,38 @@ public sealed class NativeCollageTests : IDisposable
         Assert.Equal(1, rendered.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode) - before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
         await host.Controller.UndoAsync(); Assert.Equal(2, host.Controller.State.Media.Count);
         await host.Controller.RedoAsync(); Assert.Contains(host.Controller.State.Media, media => media.Id == derived.Id && media.Artifact.Id == derived.Artifact.Id);
+        Assert.Equal(derived.Id, host.Controller.State.CurrentMediaId);
+        Assert.True(host.Controller.State.CurrentMedia!.IsSelected);
         Assert.True(await host.OpenAsync(id)); Assert.Equal(ids, host.Controller.State.CollageTool.Draft.OrderedMediaIds);
         await host.Controller.ExecuteCollageAsync();
         Assert.Equal(derived.Artifact.FilePath, host.Controller.State.CurrentMedia!.Artifact.FilePath);
         Assert.Equal(rendered.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode), host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
         Assert.Equal(rendered.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode), host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+    }
+
+    [Fact]
+    public async Task CancelAfterPublication_KeepsGeneratedCollageDurable()
+    {
+        await using var host = await HostAsync();
+        using var cancellation = new CancellationTokenSource();
+        var sessionId = host.Controller.State.SessionId!;
+        await host.Controller.UpdateCollageDraftAsync(new(
+            host.Controller.State.Media.Select(media => media.Id).ToArray(), WMCollageDirection.Horizontal));
+        void CancelWhenPublished(WMWorkspaceState state)
+        {
+            if (state.ActiveJob is { Kind: WMWorkspaceJobKind.DerivedMedia, Status: WMWorkspaceJobStatus.Completed })
+                cancellation.Cancel();
+        }
+        host.Controller.Changed += CancelWhenPublished;
+        string result;
+        try { result = await host.Controller.ExecuteCollageAsync(cancellation.Token); }
+        finally { host.Controller.Changed -= CancelWhenPublished; }
+
+        Assert.True(cancellation.IsCancellationRequested);
+        Assert.True(await host.OpenAsync(sessionId));
+        Assert.Equal(WMWorkspaceJobStatus.Completed, host.Controller.State.ActiveJob.Status);
+        Assert.Equal(result, host.Controller.State.CurrentMediaId);
+        Assert.True(File.Exists(host.Controller.State.CurrentMedia!.Artifact.FilePath));
     }
 
     [AvaloniaFact]

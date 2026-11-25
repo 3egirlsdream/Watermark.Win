@@ -11,9 +11,15 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Edits the shared collage draft; the controller alone generates and persists images.</summary>
 public sealed class CollageControls : UserControl
 {
+    private static readonly IBrush Outline = Brush("#DFE4EA");
+    private static readonly IBrush SelectedOutline = Brush("#2878E5");
+    private static readonly IBrush SelectedBackground = Brush("#EEF4FF");
+    private static readonly IBrush SelectedText = Brush("#155FCF");
+    private static readonly IBrush CommandText = Brush("#263247");
     private readonly StackPanel rows = new() { Spacing = 4 };
     private readonly TextBlock count = new() { Foreground = Brushes.SlateGray, FontSize = 11 };
     private readonly Button horizontal, vertical, run, save, discard, export;
+    private readonly PhosphorIcon generateIcon = new("squares-four"), cancelIcon = new("stop-circle");
     private WMCollageDraft draft = new([], WMCollageDirection.Horizontal);
     public event Action<WMCollageDraft>? DraftChanged;
     public event Action? RunRequested, SaveRequested, DiscardRequested, ExportRequested;
@@ -33,22 +39,29 @@ public sealed class CollageControls : UserControl
         AutomationProperties.SetName(list, "拼图素材顺序"); Grid.SetRow(list, 1); root.Children.Add(list);
         var footer = new StackPanel { Spacing = 8 };
         footer.Children.Add(new TextBlock { Text = "照片间距为 0，透明区域使用白色背景。生成后可继续套用模板、调色和导出。", FontSize = 11, Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap });
-        run = Command("squares-four", "生成拼图", () => RunRequested?.Invoke()); run.Background = Brush("#155FCF"); run.Foreground = Brushes.White; footer.Children.Add(run);
+        run = Command("squares-four", "生成拼图", () => RunRequested?.Invoke());
+        run.Background = SelectedText;
+        run.Foreground = Brushes.White;
+        run.BorderThickness = new Thickness(0);
+        footer.Children.Add(run);
         save = Command("floppy-disk", "保存拼图配置", () => SaveRequested?.Invoke()); footer.Children.Add(save);
         discard = Command("x", "取消未保存配置", () => DiscardRequested?.Invoke()); footer.Children.Add(discard);
         export = Command("export", "导出成片", () => ExportRequested?.Invoke()); footer.Children.Add(export);
         Grid.SetRow(footer, 2); root.Children.Add(footer); Content = root;
     }
-    public void Present(WMWorkspaceState state, Func<WMWorkspaceMedia, Bitmap?> thumbnail)
+    public void Present(WMWorkspaceState state, Func<WMWorkspaceMedia, Bitmap?> thumbnail, bool launching = false)
     {
         draft = state.CollageTool.Draft;
-        var busy = state.CollageTool.IsBusy;
+        var busy = launching || state.CollageTool.IsBusy;
         count.Text = $"已加入 {draft.OrderedMediaIds.Count} 张";
         horizontal.IsEnabled = vertical.IsEnabled = save.IsEnabled = discard.IsEnabled = export.IsEnabled = !busy;
-        horizontal.BorderBrush = draft.Direction == WMCollageDirection.Horizontal ? Brushes.DodgerBlue : Brush("#DFE4EA");
-        vertical.BorderBrush = draft.Direction == WMCollageDirection.Vertical ? Brushes.DodgerBlue : Brush("#DFE4EA");
+        PresentDirection(horizontal, draft.Direction == WMCollageDirection.Horizontal);
+        PresentDirection(vertical, draft.Direction == WMCollageDirection.Vertical);
         run.IsEnabled = busy || draft.OrderedMediaIds.Count >= 2;
-        ((TextBlock)((StackPanel)run.Content!).Children[1]).Text = busy ? "取消生成" : "生成拼图";
+        var runContent = (StackPanel)run.Content!;
+        var icon = busy ? cancelIcon : generateIcon;
+        if (runContent.Children[0] != icon) runContent.Children[0] = icon;
+        ((TextBlock)runContent.Children[1]).Text = busy ? "取消生成" : "生成拼图";
         rows.Children.Clear();
         var byId = state.Media.ToDictionary(item => item.Id, StringComparer.Ordinal);
         var ordered = draft.OrderedMediaIds.Where(byId.ContainsKey).Select(id => byId[id]).ToArray();
@@ -70,7 +83,7 @@ public sealed class CollageControls : UserControl
             }
             actions.Children.Add(Icon(index >= 0 ? "x" : "plus", (index >= 0 ? "移除 " : "加入 ") + media.DisplayName, () => Toggle(media.Id), !busy));
             Grid.SetColumn(actions, 2); row.Children.Add(actions);
-            rows.Children.Add(new Border { Child = row, Background = Brushes.White, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) });
+            rows.Children.Add(new Border { Child = row, Background = Brushes.White, BorderBrush = Outline, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) });
         }
     }
     private void Toggle(string id)
@@ -82,17 +95,35 @@ public sealed class CollageControls : UserControl
         (ids[from], ids[to]) = (ids[to], ids[from]); DraftChanged?.Invoke(draft with { OrderedMediaIds = ids });
     }
     private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));
+    private static void PresentDirection(Button button, bool selected)
+    {
+        button.Background = selected ? SelectedBackground : Brushes.White;
+        button.BorderBrush = selected ? SelectedOutline : Outline;
+        button.Foreground = selected ? SelectedText : CommandText;
+    }
     private static Button Icon(string icon, string label, Action action, bool enabled)
     {
-        var button = new Button { Content = new PhosphorIcon(icon) { Width = 14, Height = 14 }, MinWidth = 24, MinHeight = 30,
-            Padding = new Thickness(4), IsEnabled = enabled, Background = Brushes.Transparent };
+        var button = new Button
+        {
+            Content = new PhosphorIcon(icon) { Width = 14, Height = 14 },
+            Width = 24, Height = 30, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
+            IsEnabled = enabled, Background = Brushes.Transparent, Foreground = CommandText, CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" }
+        };
         AutomationProperties.SetName(button, label); ToolTip.SetTip(button, label); button.Click += (_, _) => action(); return button;
     }
     private static Button Command(string icon, string label, Action action)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         content.Children.Add(new PhosphorIcon(icon)); content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-        var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, MinHeight = 34 };
+        var button = new Button
+        {
+            Content = content, MinHeight = 34, Padding = new Thickness(6, 3), CornerRadius = new CornerRadius(6),
+            Background = Brushes.White, Foreground = CommandText, BorderBrush = Outline, BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" }
+        };
         AutomationProperties.SetName(button, label); button.Click += (_, _) => action(); return button;
     }
 }

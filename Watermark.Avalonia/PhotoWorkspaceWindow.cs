@@ -108,6 +108,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private CancellationTokenSource? exportCancellation;
     private TaskCompletionSource? exportCompletion;
     private CancellationTokenSource? multiFrameCancellation;
+    private CancellationTokenSource? collageCancellation;
+    private Task? collageRun;
     private readonly Button emptyPreview;
     private readonly ScrollViewer mediaScroll;
     private readonly ColorGradeControls colorControls = new();
@@ -317,15 +319,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
         work.Children.Add(colorControls); colorControls.IsVisible = false;
         work.Children.Add(multiFrameControls); multiFrameControls.IsVisible = false;
         work.Children.Add(collageControls); collageControls.IsVisible = false;
-        collageControls.DraftChanged += async draft => await RunAsync(() => host.Controller.UpdateCollageDraftAsync(draft));
+        collageControls.DraftChanged += async draft => await RunAsync(() => CanUseModeSidebar(WMWorkspaceMode.Collage)
+            ? host.Controller.UpdateCollageDraftAsync(draft) : Task.CompletedTask);
         collageControls.SaveRequested += async () => await RunAsync(async () => { await host.Controller.CommitCollageDraftAsync(); ThrowWorkspaceError(); ShowToast("拼图配置已保存"); });
         collageControls.DiscardRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
         collageControls.ExportRequested += ToggleExport;
-        collageControls.RunRequested += async () => await RunAsync(async () =>
-        {
-            if (host.Controller.State.CollageTool.IsBusy) { await host.Controller.CancelActiveJobAsync(); return; }
-            await host.Controller.CommitCollageDraftAsync(); await host.Controller.ExecuteCollageAsync(); ThrowWorkspaceError(); ShowToast("拼图已生成");
-        });
+        collageControls.RunRequested += async () => await RunAsync(RunOrCancelCollageAsync);
         multiFrameControls.DraftChanged += async draft => await RunAsync(() => CanUseModeSidebar(WMWorkspaceMode.MultiFrame)
             ? host.Controller.UpdateMultiFrameDraftAsync(draft) : Task.CompletedTask);
         multiFrameControls.PreviewRequested += async () => await RunAsync(() => RunMultiFrameAsync(previewOnly: true));
@@ -394,9 +393,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
             closing = true;
             exportCancellation?.Cancel();
             multiFrameCancellation?.Cancel();
+            collageCancellation?.Cancel();
             host.Controller.CancelCurrentOperation();
             try
             {
+                if (collageCancellation is not null && collageRun is { } endingCollage) await endingCollage;
                 if(newTemplateDialog is{} creating)await creating.DisposeAsync();
                 if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
                 if (membershipDialog is { } membershipEnding) await membershipEnding.DisposeAsync();
@@ -463,7 +464,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private async Task ChangeModeAsync(WMWorkspaceMode mode)
     {
         if (!initialized || recovering || host.Controller.State.Recovery is not null || appliedSession.IsCommitting
-            || multiFrameCancellation is not null || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return;
+            || multiFrameCancellation is not null || collageCancellation is not null
+            || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return;
         if (mode == WMWorkspaceMode.Crop)
         {
             if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用、保存或取消当前调整"); return; }
@@ -958,18 +960,21 @@ public sealed partial class PhotoWorkspaceWindow : Window
         RefreshRecovery(state);
         previewPane.IsVisible = !cropping && state.Recovery is null && !recovering;
         previewPane.Present($"{state.SessionId}:{state.SessionGeneration}:{state.CurrentMediaId}", state.PreviewUrl is not null || state.PreviewPresentation.BaseUrl is not null || state.PreviewPresentation.StableUrl is not null,
-            state.Mode switch { WMWorkspaceMode.Crop => "裁切", WMWorkspaceMode.ColorGrade => "调色预览", WMWorkspaceMode.MultiFrame => "星轨预览", _ => "模板预览" },
-            state.Activity is WMWorkspaceActivity.Previewing or WMWorkspaceActivity.Exporting || state.MultiFrameTool.IsBusy,
+            state.Mode switch { WMWorkspaceMode.Crop => "裁切", WMWorkspaceMode.ColorGrade => "调色预览", WMWorkspaceMode.MultiFrame => "星轨预览", WMWorkspaceMode.Collage => "拼图预览", _ => "模板预览" },
+            state.Activity is WMWorkspaceActivity.Previewing or WMWorkspaceActivity.Exporting || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy,
             state.IsComparingOriginal, previewPane.IsVisible && !appliedSession.IsCommitting && !editingApplied && state.CurrentMediaId is not null);
         var signature = state.SessionId + string.Join('|', state.Media.Select(media =>
             $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}:{state.MultiFrameTool.Draft.Roles.GetValueOrDefault(media.Id)}")) + state.CurrentMediaId;
-        if (signature == mediaSignature) { collageControls.Present(state, MediaThumbnail); return; }
-        mediaSignature = signature;
-        var activeIds = state.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var removed in thumbnails.Keys.Where(id => !activeIds.Contains(id)).ToArray())
-        { thumbnails[removed].Bitmap.Dispose(); thumbnails.Remove(removed); }
-        mediaPane.Present(state.Media, state.CurrentMediaId, state.Media.Where(item => state.MultiFrameTool.Draft.Roles.GetValueOrDefault(item.Id) is not null).Select(item => item.Id).ToHashSet(StringComparer.Ordinal), MediaThumbnail);
-        collageControls.Present(state, MediaThumbnail);
+        if (signature != mediaSignature)
+        {
+            mediaSignature = signature;
+            var activeIds = state.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var removed in thumbnails.Keys.Where(id => !activeIds.Contains(id)).ToArray())
+            { thumbnails[removed].Bitmap.Dispose(); thumbnails.Remove(removed); }
+            mediaPane.Present(state.Media, state.CurrentMediaId, state.Media.Where(item => state.MultiFrameTool.Draft.Roles.GetValueOrDefault(item.Id) is not null).Select(item => item.Id).ToHashSet(StringComparer.Ordinal), MediaThumbnail);
+        }
+        if (collageControls.IsVisible)
+            collageControls.Present(state, MediaThumbnail, collageCancellation is not null);
     }
 
     private Bitmap? MediaThumbnail(WMWorkspaceMedia media)
@@ -1240,7 +1245,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         var state = host.Controller.State;
         return initialized && !closed && !closing && !recovering && !editingApplied
-            && !appliedSession.IsCommitting && !pickingPhotoFiles && !importingDroppedPhotos && multiFrameCancellation is null
+            && !appliedSession.IsCommitting && !pickingPhotoFiles && !importingDroppedPhotos && multiFrameCancellation is null && collageCancellation is null
             && state.SessionId is not null && state.Recovery is null && state.Activity != WMWorkspaceActivity.Loading
             && state.TransientEditMode != WMWorkspaceMode.Crop
             && !state.ExportTool.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
@@ -1345,11 +1350,52 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private Task CancelWorkspaceJobAsync()
     {
         var state = host.Controller.State;
-        var owned = state.MultiFrameTool.IsBusy ? multiFrameCancellation :
+        var owned = state.CollageTool.IsBusy ? collageCancellation :
+            state.MultiFrameTool.IsBusy ? multiFrameCancellation :
             state.ActiveJob.Kind == WMWorkspaceJobKind.Export ? exportCancellation : null;
         if (owned is null) return host.Controller.CancelActiveJobAsync();
         owned.Cancel();
         return Task.CompletedTask;
+    }
+
+    private Task RunOrCancelCollageAsync()
+    {
+        if (collageCancellation is { } active)
+        {
+            active.Cancel();
+            return Task.CompletedTask;
+        }
+        var expected = host.Controller.State;
+        if (!CanUseModeSidebar(WMWorkspaceMode.Collage) || expected.ExportTool.IsBusy
+            || expected.CollageTool.Draft.OrderedMediaIds.Count < 2) return Task.CompletedTask;
+        return collageRun = GenerateCollageAsync(expected);
+    }
+
+    private async Task GenerateCollageAsync(WMWorkspaceState expected)
+    {
+        using var cancellation = new CancellationTokenSource();
+        collageCancellation = cancellation;
+        try
+        {
+            Refresh();
+            if (expected.TransientEditMode == WMWorkspaceMode.Collage)
+                await host.Controller.CommitCollageDraftAsync(cancellation.Token);
+            if (!IsWorkspaceContextCurrent(expected)) return;
+            await host.Controller.ExecuteCollageAsync(cancellation.Token);
+            if (!IsWorkspaceContextCurrent(expected)) return;
+            ThrowWorkspaceError();
+            ShowToast("拼图已生成");
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsWorkspaceContextCurrent(expected)) ShowToast("已取消拼图生成");
+        }
+        catch (Exception) when (!IsWorkspaceContextCurrent(expected)) { }
+        finally
+        {
+            collageCancellation = null;
+            if (!closed && !closing) Refresh();
+        }
     }
 
     private async Task RunMultiFrameAsync(bool previewOnly)
@@ -1387,7 +1433,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private async Task ExportAsync(bool retry = false)
     {
         var expected = host.Controller.State;
-        if (!initialized || choosingExportDirectory || !IsWorkspaceContextCurrent(expected)) return;
+        if (!initialized || choosingExportDirectory || collageCancellation is not null || !IsWorkspaceContextCurrent(expected)) return;
         if (!retry && exportSettings.IsShowingCancel)
         {
             if (expected.ExportTool.IsBusy) await CancelWorkspaceJobAsync();

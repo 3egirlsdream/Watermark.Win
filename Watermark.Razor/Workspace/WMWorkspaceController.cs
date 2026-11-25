@@ -700,10 +700,12 @@ public sealed partial class WMWorkspaceController
         CancellationToken cancellationToken)
     {
         var derivedMediaId = Guid.NewGuid().ToString("N");
-        using var operation = jobs.Begin(cancellationToken);
-        try
+        await RunDurableCommandAsync(async context =>
         {
-            await RunDurableCommandAsync(async context =>
+            using var operation = jobs.Begin(context.Token);
+            WMWorkspaceSession? working = null;
+            var published = false;
+            try
             {
                 if (derivedMediaProcessor is null)
                     throw new PlatformNotSupportedException("当前宿主未注册派生素材处理器。");
@@ -724,46 +726,24 @@ public sealed partial class WMWorkspaceController
                     [],
                     now,
                     now);
-                var working = NextRevision(context.Session with { ActiveJobCheckpoint = checkpoint });
+                operation.Token.ThrowIfCancellationRequested();
+                working = NextRevision(context.Session with { ActiveJobCheckpoint = checkpoint });
                 CommitPassiveSession(context.Epoch, working, value => value with
                 {
                     ActiveJob = WMWorkspaceProjection.Job(checkpoint),
                     CollageTool = value.CollageTool with { IsBusy = true },
                     Message = "正在生成拼图…",
+                    ErrorMessage = null,
                     CanCancel = true
                 });
                 await PersistAsync(working, context.Epoch, context.Token).ConfigureAwait(false);
-
-                WMDerivedMediaOutput generated;
-                try
-                {
-                    generated = await derivedMediaProcessor.ExecuteAsync(
-                        request,
-                        inputs,
-                        sessionStore.GetSessionDirectory(context.Session.Id),
-                        context.Token).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    var status = ex is OperationCanceledException
-                        ? WMWorkspaceJobStatus.Canceled
-                        : WMWorkspaceJobStatus.Failed;
-                    var failedCheckpoint = checkpoint with
-                    {
-                        Status = status,
-                        UpdatedAtUtc = DateTime.UtcNow,
-                        ErrorMessage = ex.Message
-                    };
-                    var failed = NextRevision(working with { ActiveJobCheckpoint = failedCheckpoint });
-                    CommitPassiveSession(context.Epoch, failed, value => value with
-                    {
-                        ActiveJob = WMWorkspaceProjection.Job(failedCheckpoint),
-                        CollageTool = value.CollageTool with { IsBusy = false },
-                        CanCancel = false
-                    });
-                    await PersistAsync(failed, context.Epoch, CancellationToken.None).ConfigureAwait(false);
-                    throw;
-                }
+                operation.Token.ThrowIfCancellationRequested();
+                var generated = await derivedMediaProcessor.ExecuteAsync(
+                    request,
+                    inputs,
+                    sessionStore.GetSessionDirectory(context.Session.Id),
+                    operation.Token).ConfigureAwait(false);
+                operation.Token.ThrowIfCancellationRequested();
 
                 var artifact = generated.Artifact;
                 if (!File.Exists(artifact.FilePath))
@@ -819,6 +799,15 @@ public sealed partial class WMWorkspaceController
                 {
                     Media = WMWorkspaceProjection.Media(updated),
                     CurrentMediaId = updated.CurrentMediaId,
+                    TemplateId = GetEffectiveTemplateId(updated, updated.CurrentMediaId),
+                    TemplateEdit = GetEffectiveTemplateEdit(updated, updated.CurrentMediaId),
+                    ColorRecipe = CloneRecipe(GetEffectiveColorRecipe(updated, updated.CurrentMediaId)),
+                    ColorGradeTool = request.SelectResult
+                        ? value.ColorGradeTool with { Draft = new WMColorRecipe { Name = "工作台调整" } }
+                        : value.ColorGradeTool,
+                    CropTool = CreateCropToolState(updated, updated.CurrentMediaId),
+                    TemplateLayout = request.SelectResult ? null : value.TemplateLayout,
+                    IsComparingOriginal = request.SelectResult ? false : value.IsComparingOriginal,
                     HasTransientEdits = value.TransientEditMode == WMWorkspaceMode.Collage,
                     TransientEditMode = value.TransientEditMode == WMWorkspaceMode.Collage
                         ? WMWorkspaceMode.Collage
@@ -827,8 +816,10 @@ public sealed partial class WMWorkspaceController
                     CollageTool = value.CollageTool with { IsBusy = false },
                     CanCancel = false,
                     Message = "拼图已生成"
-                });
-                await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
+                }, operation.Token);
+                published = true;
+                // A cancellation received after publication cannot undo the committed transaction.
+                await PersistAndPreviewAsync(updated, context.Epoch, intent, CancellationToken.None).ConfigureAwait(false);
                 await RecordTraceAsync(
                     updated.Id,
                     artifact.ContentHash,
@@ -837,14 +828,32 @@ public sealed partial class WMWorkspaceController
                     cacheHit: false,
                     canceled: false,
                     errorCode: null).ConfigureAwait(false);
-            }, operation.Token).ConfigureAwait(false);
-            return derivedMediaId;
-        }
-        finally
-        {
-            jobs.Complete(operation);
-            UpdateCurrent(value => value with { CollageTool = value.CollageTool with { IsBusy = false } });
-        }
+            }
+            catch (Exception error) when (working is not null && !published && IsCurrent(context.Epoch))
+            {
+                var canceled = operation.IsCancellationRequested || error is OperationCanceledException;
+                var ended = working.ActiveJobCheckpoint! with
+                {
+                    Status = canceled ? WMWorkspaceJobStatus.Canceled : WMWorkspaceJobStatus.Failed,
+                    UpdatedAtUtc = DateTime.UtcNow,
+                    ErrorMessage = canceled ? null : error.Message
+                };
+                var updated = NextRevision(working with { ActiveJobCheckpoint = ended });
+                CommitPassiveSession(context.Epoch, updated, value => value with
+                {
+                    ActiveJob = WMWorkspaceProjection.Job(ended),
+                    CollageTool = value.CollageTool with { IsBusy = false },
+                    Message = canceled ? "拼图生成已取消" : "拼图生成失败",
+                    ErrorMessage = ended.ErrorMessage,
+                    CanCancel = false
+                });
+                await PersistAsync(updated, context.Epoch, CancellationToken.None).ConfigureAwait(false);
+                operation.Token.ThrowIfCancellationRequested();
+                throw;
+            }
+            finally { jobs.Complete(operation); }
+        }, cancellationToken).ConfigureAwait(false);
+        return derivedMediaId;
     }
 
     public Task BeginCropEditAsync(CancellationToken cancellationToken = default)
@@ -2726,7 +2735,23 @@ public sealed partial class WMWorkspaceController
             if (target == context.Session.HistoryCursor && !State.HasTransientEdits) return;
             draftColorRecipe = null;
             draftTemplateEdit = null;
-            var updated = NextRevision(MaterializeAtCursor(context.Session, target));
+            var updated = MaterializeAtCursor(context.Session, target);
+            var previousCursor = context.Session.HistoryCursor;
+            if (target > previousCursor)
+            {
+                var restoredIds = context.Session.Transactions.Skip(previousCursor).Take(target - previousCursor)
+                    .SelectMany(transaction => transaction.AddedMediaIds)
+                    .ToHashSet(StringComparer.Ordinal);
+                var collages = updated.Media.Where(media => restoredIds.Contains(media.Id) && media.IsSelected
+                    && media.Artifact.SourceOperation == WMImageOperationKind.Collage).Select(media => media.Id).ToArray();
+                if (collages.Length > 0)
+                    updated = updated with
+                    {
+                        CurrentMediaId = collages[^1],
+                        SelectedMediaIds = updated.SelectedMediaIds.Concat(collages).Distinct(StringComparer.Ordinal).ToArray()
+                    };
+            }
+            updated = NextRevision(updated);
             var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
             {
                 Media = WMWorkspaceProjection.Media(updated),

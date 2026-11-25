@@ -43,12 +43,13 @@ public sealed class WMCollageDerivedMediaProcessor(
         var cached = await cache.TryGetAsync(sessionDirectory, fingerprint, cancellationToken)
             .ConfigureAwait(false);
         var outputPath = cached?.FilePath;
-        var dimensions = ReadDimensions(inputs);
+        var dimensions = ReadDimensions(inputs, cancellationToken);
         var (width, height) = CalculateCanvas(dimensions, settings.Direction, settings.GapPixels);
         ValidateBudget(width, height, executionProfiles.GetInteractiveProfile().MemoryBudgetBytes);
 
         if (outputPath is null)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var outputDirectory = Path.Combine(sessionDirectory, "artifacts", "derived");
             Directory.CreateDirectory(outputDirectory);
             outputPath = Path.Combine(outputDirectory, $"collage-{fingerprint[..24].ToLowerInvariant()}.png");
@@ -74,6 +75,7 @@ public sealed class WMCollageDerivedMediaProcessor(
                               + settings.GapPixels;
                 }
                 canvas.Flush();
+                cancellationToken.ThrowIfCancellationRequested();
                 using (metrics.Measure(WMWorkspaceMetricStage.Encode))
                 using (var image = SKImage.FromBitmap(canvasBitmap))
                 using (var data = image.Encode(SKEncodedImageFormat.Png, 100)
@@ -82,9 +84,11 @@ public sealed class WMCollageDerivedMediaProcessor(
                                  temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                                  128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     data.SaveTo(stream);
                     await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 }
+                cancellationToken.ThrowIfCancellationRequested();
                 File.Move(temporary, outputPath, true);
                 await cache.CommitAsync(
                     sessionDirectory,
@@ -99,6 +103,7 @@ public sealed class WMCollageDerivedMediaProcessor(
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var artifactId = Guid.NewGuid().ToString("N");
         var operation = WMImageOperation.Create(
             WMImageOperationKind.Collage,
@@ -124,11 +129,13 @@ public sealed class WMCollageDerivedMediaProcessor(
             request.SuggestedFileName ?? $"拼图-{DateTime.Now:yyyyMMdd-HHmmss}.png");
     }
 
-    private IReadOnlyList<(int Width, int Height)> ReadDimensions(IReadOnlyList<WMImageArtifact> inputs)
+    private static IReadOnlyList<(int Width, int Height)> ReadDimensions(
+        IReadOnlyList<WMImageArtifact> inputs, CancellationToken cancellationToken)
     {
         var result = new List<(int Width, int Height)>(inputs.Count);
         foreach (var input in inputs)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var path = InputPath(input);
             if (IsLinear(path))
             {
