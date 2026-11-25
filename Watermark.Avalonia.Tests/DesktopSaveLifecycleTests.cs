@@ -240,9 +240,6 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
     private static TextBox Input(MainWindow window, string label)
     {
         var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
-        if (label == "宽度（像素）")
-            return inspector.GetVisualDescendants().OfType<InspectorNumericField>().Single(field => AutomationProperties.GetName(field.Number) == label)
-                .Number.GetVisualDescendants().OfType<TextBox>().Single();
         return inspector.GetVisualDescendants().OfType<TextBox>().Single(input => AutomationProperties.GetName(input) == label);
     }
 

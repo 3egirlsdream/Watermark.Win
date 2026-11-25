@@ -114,3 +114,13 @@ Windows 实窗使用实际 `MainWindow`、隔离合成模板，在 1100×850、�
 实窗拖拽产生一条历史记录和一次新增画面合成，复用原有图片解码及布局结果。通过回车提交名称更新了输入框、图层路径和图层列表，处理计数保持一致。撤销后配置 JSON 与交互前逐字节一致。原版测量入口为 `/inspector-header`。实窗、坐标和渲染计数汇总见 `artifacts/test-results/windows-inspector-header/validation.json`。完整字形和其余属性字段仍须继续对照。
 
 Windows .NET 10 Release 门禁通过 1886 项，零失败、零跳过。工作台作用范围用例等待第一张位图显示后才记录计数，保留原预览、历史和处理计数断言。门禁报告为 `artifacts/test-results/avalonia-windows-ci/7a1a65ff98b04f2a96fa9f596830f7fd/summary.json`。Windows x64 自包含发布目录为 `D:/CodexWatermarkValidation/font-style-20261124/publish-inspector-header-webview-win-x64/`。
+
+## 固定画布宽高输入
+
+Windows WebView2 在 200% 缩放下测量了 300 和 265 DIP 宽的属性面板。尺寸区恢复为并排的宽度和高度，以及下一行全宽的画布比例。宽高之间为 8 DIP，标签行高 15 DIP，标签与输入框间隔 5 DIP。输入框高 30 DIP，文字左对齐、垂直居中，聚焦显示 1 DIP 蓝色边框和 2 DIP 浅蓝描边。300 DIP 面板的两个宽高框各为 128.5 DIP，265 DIP 面板中各为 111 DIP。两个面板的输入框、标签盒及整个尺寸分组与原版测量坐标一致。
+
+宽高键入和上下方向键即时更新草稿与比例。失焦或回车完成同一笔事务，Esc 恢复进入编辑前的值。回车、失焦或保存前会提交比例，继续使用共享 `WMCanvasSizing.SetRatio`，有效值同步更新宽高。比例校验继续显示内联错误。原滑轨回归改用「外框留白」滑轨，宽度的修改、撤销、保存/关闭断言通过实际文字输入继续执行。
+
+Windows 实窗通过方向键将宽度改为 1601，再输入 1800，并按 Tab 完成同一笔历史。失焦命中一次渲染缓存，解码、布局、光栅化、合成和编码计数保持一致。比例输入 3:2 回车后同步得到 6000 × 4000 和第二笔历史，连续两次撤销逐字节恢复原配置。证据位于 `artifacts/test-results/windows-canvas-fields/validation.json`。全页字形像素仍需继续核对。
+
+42 项相关测试和 1897 项完整 Windows .NET 10 Release 测试通过，零失败、零跳过。Windows x64 自包含发布位于 `D:/CodexWatermarkValidation/font-style-20261124/publish-canvas-fields-win-x64/`，实窗、测试与发布的原生控件程序集哈希一致。

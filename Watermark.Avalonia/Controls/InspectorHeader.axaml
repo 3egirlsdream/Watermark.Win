@@ -1,4 +1,20 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Border.desktop-canvas-size-field">
+    <Setter Property="BorderBrush" Value="#CFD6DF" />
+    <Setter Property="Background" Value="White" />
+  </Style>
+  <Style Selector="Border.desktop-canvas-size-field:focus-within">
+    <Setter Property="BorderBrush" Value="#4D80C8" />
+    <Setter Property="BoxShadow" Value="0 0 0 2 #262D6CDF" />
+  </Style>
+  <Style Selector="TextBox.desktop-canvas-size-input /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="TextBox.desktop-canvas-size-input:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
   <Style Selector="TextBox.inspector-name">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />

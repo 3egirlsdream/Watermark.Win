@@ -111,7 +111,7 @@ public sealed class TemplateInspectorTests
         var editor = WMTemplateEditorState.Create(Canvas());
         using var inspector = new TemplateInspector();
         var window = Show(inspector, editor);
-        var field = Number(inspector, "宽度（像素）");
+        var field = Number(inspector, "外框留白");
         var thumb = Assert.Single(field.Track.GetVisualDescendants().OfType<Thumb>());
         var center = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
         var numberCenter = field.Number.TranslatePoint(new Point(0, field.Number.Bounds.Height / 2), window)!.Value;
@@ -122,11 +122,11 @@ public sealed class TemplateInspectorTests
         window.MouseMove(center + new Vector(15, 0));
         window.MouseMove(center + new Vector(30, 0));
         window.MouseUp(center + new Vector(30, 0), MouseButton.Left);
-        Assert.True(editor.Draft.CanvasSizing.ReferenceWidth > 1600);
+        Assert.True(editor.Draft.FrameProperties.BorderPadding > 0);
         Assert.Equal(before + 1, editor.HistoryCount);
         Assert.False(editor.IsTransactionActive);
         Assert.True(editor.Undo()); Pump();
-        Assert.Equal(1600, editor.Draft.CanvasSizing.ReferenceWidth);
+        Assert.Equal(0, editor.Draft.FrameProperties.BorderPadding);
         window.Close();
     }
 
@@ -228,15 +228,99 @@ public sealed class TemplateInspectorTests
         using var inspector = new TemplateInspector();
         var window = Show(inspector, editor);
         var before = Global.CanvasSerialize(editor.Draft);
-        var field = Number(inspector, "宽度（像素）");
-        field.Number.Value = 1800;
-        field.Number.Value = 2100;
-        field.Number.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        var input = Input(inspector, "宽度（像素）");
+        input.Text = "1800";
+        input.Text = "2100";
+        input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         Pump();
         Assert.Equal(before, Global.CanvasSerialize(editor.Draft));
         Assert.False(editor.CanUndo);
         Assert.False(editor.IsTransactionActive);
         window.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(265, 111, 131, 230)]
+    [InlineData(300, 128.5, 148.5, 265)]
+    public void DesktopCanvasDimensions_MatchTheMeasuredFieldGeometry(double panelWidth, double columnWidth, double right, double ratioWidth)
+    {
+        var editor = WMTemplateEditorState.Create(Canvas());
+        // The reference was captured at 2×, which preserves half-DIP positions.
+        using var inspector = new TemplateInspector { UseLayoutRounding = false };
+        var window = new Window { Width = panelWidth, Height = 850, Content = inspector };
+        inspector.Display(editor);
+        window.Show();
+        try
+        {
+            Pump();
+            window.UpdateLayout();
+            MatchField("宽度（像素）", 12, 339, columnWidth);
+            MatchField("高度（像素）", right, 339, columnWidth);
+            MatchField("画布比例", 12, 398, ratioWidth);
+            var width = Input(inspector, "宽度（像素）");
+            var border = Assert.IsType<Border>(width.Parent);
+            Assert.True(width.Focus());
+            Pump();
+            Assert.Equal("#ff4d80c8", border.BorderBrush?.ToString());
+            Assert.Equal(2, border.BoxShadow[0].Spread);
+            Assert.Equal("例如 3:2", Input(inspector, "画布比例").Watermark);
+        }
+        finally { window.Close(); }
+
+        void MatchField(string name, double x, double y, double width)
+        {
+            var input = Input(inspector, name);
+            var surface = Assert.IsType<Border>(input.Parent);
+            var label = Assert.IsType<StackPanel>(surface.Parent).Children.OfType<TextBlock>().First();
+            Assert.Equal(new Point(x, y), surface.TranslatePoint(default, inspector));
+            Assert.Equal(new Size(width, 30), surface.Bounds.Size);
+            Assert.Equal(new Point(x, y - 20), label.TranslatePoint(default, inspector));
+            Assert.Equal(15, label.Bounds.Height);
+            Assert.Equal(new Thickness(7, 0), input.Padding);
+            Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, input.VerticalContentAlignment);
+        }
+    }
+
+    [AvaloniaFact]
+    public void DesktopCanvasDimensions_KeepTypingInOneEditAndUpdateTheRatioInPlace()
+    {
+        var editor = WMTemplateEditorState.Create(Canvas());
+        using var inspector = new TemplateInspector();
+        var window = Show(inspector, editor);
+        try
+        {
+            var width = Input(inspector, "宽度（像素）"); var height = Input(inspector, "高度（像素）");
+            var ratio = Input(inspector, "画布比例");
+            var original = Global.CanvasSerialize(editor.Draft); var history = editor.HistoryCount;
+            Assert.True(width.Focus());
+            width.Text = "";
+            Assert.Equal(1600, editor.Draft.CanvasSizing.ReferenceWidth);
+            Assert.False(editor.IsTransactionActive);
+            width.Text = "1800";
+            width.Text = "2100";
+            window.KeyPressQwerty(PhysicalKey.ArrowUp, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.ArrowUp, RawInputModifiers.None);
+            Assert.Equal(2101, editor.Draft.CanvasSizing.ReferenceWidth);
+            Assert.Equal("2101:1200", ratio.Text);
+            Assert.True(editor.IsTransactionActive);
+            Assert.True(height.Focus());
+            Assert.Equal(history + 1, editor.HistoryCount);
+            Assert.False(editor.IsTransactionActive);
+            ratio.Text = "3:2";
+            Assert.True(inspector.CommitPendingInputs());
+            Pump();
+            Assert.Same(width, Input(inspector, "宽度（像素）"));
+            Assert.Equal("6000", width.Text);
+            Assert.Equal("4000", height.Text);
+            Assert.Equal("6000:4000", ratio.Text);
+            Assert.Equal(history + 2, editor.HistoryCount);
+            Assert.True(editor.Undo());
+            Assert.Equal(2101, editor.Draft.CanvasSizing.ReferenceWidth);
+            Assert.True(editor.Undo());
+            Pump();
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaFact]
@@ -329,6 +413,9 @@ public sealed class TemplateInspectorTests
 
     private static InspectorNumericField Number(TemplateInspector inspector, string label) =>
         Assert.Single(inspector.GetVisualDescendants().OfType<InspectorNumericField>(), field => AutomationProperties.GetName(field.Number) == label);
+
+    private static TextBox Input(TemplateInspector inspector, string label) =>
+        Assert.Single(inspector.GetVisualDescendants().OfType<TextBox>(), input => AutomationProperties.GetName(input) == label);
 
     private static void SetNumber(TemplateInspector inspector, string label, decimal value)
     {

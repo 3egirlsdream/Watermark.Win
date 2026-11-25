@@ -46,6 +46,6 @@ Windows 实窗的图层行、按钮图标、重命名框和两种菜单矩形与
 
 实窗分别滚动纵轴和横轴，每次移动 100 DIP，比例保持 45%。点放大后显示 55% 并保留平移，再点「适合窗口」恢复 45% 和居中。三种初始视口的尺寸和坐标最大差约 0.0063 DIP，横向模板各交互状态的纸面坐标一致。回归另覆盖 Ctrl 加滚轮和缩放期间调整窗口。两个原用例的模板、历史及计数断言均保留，测试输入改用对应的视口、滚轮修饰键和实时坐标。
 
-平移、缩放及适配复用当前画布帧，解码、布局、合成和编码计数保持一致。实窗随后拖动分割线，仅新增一条历史和一次合成，撤销后配置 JSON 逐字节恢复。参照入口为 `/designer-canvas`，实窗记录位于 `artifacts/test-results/windows-designer-canvas/validation.json`。这次完成纸面布局和视口操作核对。固定画布尺寸字段的原版排列与字形仍需继续对照。
+平移、缩放及适配复用当前画布帧，解码、布局、合成和编码计数保持一致。实窗随后拖动分割线，仅新增一条历史和一次合成，撤销后配置 JSON 逐字节恢复。参照入口为 `/designer-canvas`，实窗记录位于 `artifacts/test-results/windows-designer-canvas/validation.json`。固定画布尺寸字段的后续测量见 [属性面板对照](windows-designer-inspector.md#固定画布宽高输入)。
 
 Windows .NET 10 Release 共 1894 项通过，零失败、零跳过。Windows x64 自包含发布位于 `D:/CodexWatermarkValidation/font-style-20261124/publish-designer-canvas-win-x64/`，实窗、测试和发布的原生控件程序集哈希一致。

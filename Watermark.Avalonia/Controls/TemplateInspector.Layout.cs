@@ -31,7 +31,9 @@ public sealed partial class TemplateInspector
             if (WMPosterAssetSlots.FindPrimary(canvas) is { } primary) BuildAssetFit(primary, primary: true);
         }
         Section("尺寸");
-        if (canvas.CanvasSizing.Mode == WMCanvasSizingMode.Fixed)
+        if (canvas.CanvasSizing.Mode == WMCanvasSizingMode.Fixed && !MobileStyle)
+            AddDesktopCanvasSizing(canvas);
+        else if (canvas.CanvasSizing.Mode == WMCanvasSizingMode.Fixed)
         {
             Number("宽度（像素）", canvas.CanvasSizing.ReferenceWidth, 1, 30000, 1, value => canvas.CanvasSizing.ReferenceWidth = (int)value, WMTemplateChangeKind.Canvas);
             Number("高度（像素）", canvas.CanvasSizing.ReferenceHeight, 1, 30000, 1, value => canvas.CanvasSizing.ReferenceHeight = (int)value, WMTemplateChangeKind.Canvas);
