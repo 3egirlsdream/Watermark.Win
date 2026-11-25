@@ -384,7 +384,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 return;
             }
             if (OwnedWindows.FirstOrDefault(dialog => dialog.IsVisible &&
-                dialog is NativeDialogs.DesktopConfirmationWindow or WorkspaceSessionsWindow) is { } nativeModal)
+                dialog is NativeDialogs.DesktopConfirmationWindow or WorkspaceSessionsWindow or DesktopStartupUpdateWindow) is { } nativeModal)
             {
                 nativeModal.Activate();
                 return;
