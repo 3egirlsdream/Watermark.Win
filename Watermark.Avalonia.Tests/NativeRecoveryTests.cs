@@ -370,6 +370,99 @@ public sealed class NativeRecoveryTests : IDisposable
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task StartupResume_ReopensTheLastUsablePhotoSessionWithItsCommittedPreviewAndHistory()
+    {
+        var sessionsRoot = Path.Combine(root, "sessions");
+        string savedId;
+        string? currentMedia;
+        int savedCursor;
+        int savedHistory;
+        await using (var previous = await HostAsync())
+        {
+            await previous.Controller.BeginCropEditAsync();
+            await previous.Controller.UpdateCropDraftAsync(WMCropSettings.Identity with { VisibleWidth = .6 });
+            await previous.Controller.CommitCropDraftAsync();
+            var state = previous.Controller.State;
+            savedId = state.SessionId!;
+            currentMedia = state.CurrentMediaId;
+            savedCursor = state.HistoryCursor;
+            savedHistory = state.History.Count;
+            Assert.True(state.CanUndo);
+
+            var draft = await previous.Sessions.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.TemplateDesign, [], "startup-draft"));
+            var future = await previous.Sessions.CreateEmptyAsync();
+            var manifest = JsonNode.Parse(await File.ReadAllTextAsync(Manifest(future)))!;
+            manifest["schemaVersion"] = WMWorkspaceSession.CurrentSchemaVersion + 1;
+            await File.WriteAllTextAsync(Manifest(future), manifest.ToJsonString());
+            var now = DateTime.UtcNow;
+            Directory.SetLastWriteTimeUtc(previous.Sessions.GetSessionDirectory(savedId), now.AddMinutes(-2));
+            Directory.SetLastWriteTimeUtc(previous.Sessions.GetSessionDirectory(draft), now.AddMinutes(-1));
+            Directory.SetLastWriteTimeUtc(previous.Sessions.GetSessionDirectory(future), now);
+        }
+
+        var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot, resumeRecentOnStartup: true);
+        var host = WorkbenchHost(window);
+        window.Show();
+        try
+        {
+            var displayed = typeof(PhotoWorkspaceWindow).GetField("displayed", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await WaitAsync(() => WorkbenchInitialized(window) && displayed.GetValue(window) is not null);
+            var state = host.Controller.State;
+            Assert.Equal(savedId, state.SessionId);
+            Assert.Equal(currentMedia, state.CurrentMediaId);
+            Assert.Equal(savedCursor, state.HistoryCursor);
+            Assert.Equal(savedHistory, state.History.Count);
+            Assert.True(state.CanUndo);
+            Assert.False(state.HasTransientEdits);
+            Assert.Null(state.Recovery);
+            Assert.Equal(3, Directory.EnumerateFiles(sessionsRoot, "manifest.json", SearchOption.AllDirectories).Count());
+            var counts = host.Metrics.Snapshot().Calls;
+            Assert.InRange(counts.GetValueOrDefault(WMWorkspaceMetricStage.Decode), 0, 1);
+            Assert.InRange(counts.GetValueOrDefault(WMWorkspaceMetricStage.Replay), 0, 1);
+            Assert.InRange(counts.GetValueOrDefault(WMWorkspaceMetricStage.Encode), 0, 1);
+        }
+        finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
+    }
+
+    [AvaloniaFact]
+    public async Task StartupResume_CreatesOneEmptyWorkbenchWhenOnlyAnUnreadableSessionExists()
+    {
+        var sessionsRoot = Path.Combine(root, "sessions");
+        string future;
+        string contents;
+        await using (var previous = new WMNativeWorkspaceHost(sessionsRoot))
+        {
+            future = await previous.Sessions.CreateEmptyAsync();
+            var manifest = JsonNode.Parse(await File.ReadAllTextAsync(Manifest(future)))!;
+            manifest["schemaVersion"] = WMWorkspaceSession.CurrentSchemaVersion + 1;
+            contents = manifest.ToJsonString();
+            await File.WriteAllTextAsync(Manifest(future), contents);
+        }
+
+        var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot, resumeRecentOnStartup: true);
+        window.Show();
+        try
+        {
+            await WaitAsync(() => WorkbenchInitialized(window));
+            var state = WorkbenchHost(window).Controller.State;
+            Assert.NotNull(state.SessionId);
+            Assert.NotEqual(future, state.SessionId);
+            Assert.Empty(state.Media);
+            Assert.Empty(state.History);
+            Assert.Null(state.Recovery);
+            Assert.Equal(contents, await File.ReadAllTextAsync(Manifest(future)));
+            Assert.Equal(2, Directory.EnumerateFiles(sessionsRoot, "manifest.json", SearchOption.AllDirectories).Count());
+        }
+        finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
+    }
+
+    private static WMNativeWorkspaceHost WorkbenchHost(PhotoWorkspaceWindow window) =>
+        (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+
+    private static bool WorkbenchInitialized(PhotoWorkspaceWindow window) =>
+        typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true;
+
     private async Task<WMNativeWorkspaceHost> HostAsync()
     {
         var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions")); await host.CreateAsync();

@@ -144,7 +144,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null,
         IWMAdminDashboardService? adminDashboard = null, Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader = null,
         IWMExportSink? exportSink = null, IWMColorPresetLibrary? colorPresetLibrary = null,
-        Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null)
+        Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null, bool resumeRecentOnStartup = false)
     {
         photoPickers=photoPickerFactory??((title,multiple)=>NativePhotoPicker.ForWindow(this,title,multiple));
         this.commonImageLoader = commonImageLoader;
@@ -368,7 +368,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         KeyDown += HandleWorkspaceShortcut;
         templateLibrary.Library.Changed += OnLibraryChanged;
         SizeChanged += (_, _) => { workspacePage.ColumnDefinitions[0].Width = new GridLength(Bounds.Width <= 1120 ? 56 : 60); workspacePage.ColumnDefinitions[1].Width = new GridLength(Bounds.Width <= 1120 ? 260 : 300); workspacePage.ColumnDefinitions[3].Width = new GridLength(Bounds.Width <= 1120 ? 310 : 340); featureRail.SetViewportWidth(Bounds.Width); };
-        Opened += async (_, _) => await RunAsync(async () => { if (workingRoot is null) await application.Settings.LoadAsync(); await host.CreateAsync(); initialized = true; Refresh(); await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary(); if (workingRoot is null) _ = RefreshStoredAccountAsync(); });
+        Opened += async (_, _) => await RunAsync(() => InitializeWorkbenchAsync(workingRoot is null, resumeRecentOnStartup));
         Closing += async (_, e) =>
         {
             moreMenu.Close();
@@ -424,6 +424,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 foreach (var commonImage in commonImageDialogs.ToArray()) await commonImage.DisposeAsync();
                 if (designerDialog is { } activeDesigner
                     && !await activeDesigner.Designer.RequestCloseAsync(waitForSave: true)) return;
+                startupWorkspaceLoad?.Cancel();
                 await accountButton.DisposeAsync();
                 // Cancel navigation targets before draining settings commands which
                 // can be awaiting those targets. Keep the workspace alive meanwhile.

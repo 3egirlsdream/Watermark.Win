@@ -13,8 +13,9 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             NativeApplicationPaths.Initialize();
-            var workbench = new PhotoWorkspaceWindow();
-            if (OperatingSystem.IsWindows())
+            var windows = OperatingSystem.IsWindows();
+            var workbench = new PhotoWorkspaceWindow(resumeRecentOnStartup: windows);
+            if (windows)
                 workbench.Opened += async (_, _) => await workbench.CheckStartupUpdateAsync(DateTime.Today);
             desktop.MainWindow = workbench;
         }
