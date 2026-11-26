@@ -217,7 +217,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
         WMImageArtifact artifact,
         IReadOnlyList<WMRenderPlanStep> steps, CancellationToken token)
     {
-        var builder = new StringBuilder("wm-render-graph-v3|")
+        var builder = new StringBuilder("wm-render-graph-v4|")
             .Append(artifact.SourceFingerprint?.StableId ?? artifact.ContentHash ?? artifact.Id)
             .Append('|').Append(WMColorPipelineVersion.Current);
         var colorInput = new StringBuilder(builder.ToString());
@@ -227,7 +227,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
             if (step.Operation.Kind == WMImageOperationKind.Template)
             {
                 var settings = (WMTemplateOperationSettings)WMFullResolutionRenderPipeline.DeserializeSettings(
-                    step.Operation, null);
+                    step.Operation, artifact);
                 parameters = await WMTemplateSnapshotService.ResourceFingerprintJsonAsync(settings.Canvas, token).ConfigureAwait(false);
             }
             builder.Append('|').Append((int)step.Operation.Kind).Append(':').Append(parameters);

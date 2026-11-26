@@ -32,7 +32,7 @@ public sealed partial class ResourceLibraryControls : Grid, IDisposable, IAsyncD
     private readonly bool selectionMode;
     public event Action<WMResourceItem>? Selected;
     public event Action<string, bool>? Notice;
-    public event Func<Task>? AssetsChanged;
+    public event Func<WMResourceKind, Task>? AssetsChanged;
 
     public ResourceLibraryControls(IWMResourceLibraryService resources, Func<string, string, Task<bool>> confirm, bool selectionMode = false)
     {
@@ -75,7 +75,7 @@ public sealed partial class ResourceLibraryControls : Grid, IDisposable, IAsyncD
     private Task ImportAsync() => session.ImportAsync((kind, token) => TopLevel.GetTopLevel(this) is { } top ? NativeResourceImport.PickAsync(top, kind, token) : Task.FromResult<NativeResourceImportFile?>(null));
     private Task DeleteAsync(WMResourceItem item) => session.DeleteAsync(item, (title, message, _) => confirm(title, message));
     private Task DownloadAsync(WMResourceItem item) => session.DownloadAsync(item);
-    private Task NotifyAssetsChanged() => !disposed && AssetsChanged is { } changed ? changed() : Task.CompletedTask;
+    private Task NotifyAssetsChanged() => !disposed && AssetsChanged is { } changed ? changed(kind) : Task.CompletedTask;
     private void SessionChanged()
     {
         if (disposed) return;

@@ -70,7 +70,49 @@ public sealed class WMRenderPlanCompilerTests
         Assert.Equal("source-content", cpu.BaseArtifact.ContentHash); // Metadata/source identity stays attached to the original artifact.
     }
 
-    private static WMWorkspaceSession CreateSession(WMWorkspaceMode mode)
+    [Fact]
+    public async Task PhotoBrandContentChangesTheSharedPreviewAndExportFingerprint()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-render-plan-brand", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var previous = Global.AppPath.LogoesFolder;
+        Global.AppPath.LogoesFolder = root + Path.DirectorySeparatorChar;
+        try
+        {
+            var canvas = new WMCanvas { Name = "品牌模板", LayoutSchemaVersion = 2 };
+            canvas.Children.Add(new WMLogo { AutoSetLogo = true, Path = "", Percent = 10,
+                Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(10), Height = WMStyleLength.Percent(10) } });
+            var session = CreateSession(WMWorkspaceMode.Template, canvas, new Dictionary<string, string> { ["Make"] = "Test Camera" });
+            var brand = Path.Combine(root, "test camera.png");
+            await File.WriteAllBytesAsync(brand, [1, 2, 3]);
+            var stamp = File.GetLastWriteTimeUtc(brand);
+            var compiler = new WMRenderPlanCompiler();
+            var first = await CompileAsync(WMRenderTarget.SettledPreview());
+            await File.WriteAllBytesAsync(Path.Combine(root, "fujifilm.png"), [9, 9, 9]);
+            Assert.Equal(first.GraphFingerprint, (await CompileAsync(WMRenderTarget.SettledPreview())).GraphFingerprint);
+
+            await File.WriteAllBytesAsync(brand, [4, 5, 6]);
+            File.SetLastWriteTimeUtc(brand, stamp);
+            var preview = await CompileAsync(WMRenderTarget.SettledPreview());
+            var export = await CompileAsync(new(WMRenderPurpose.Export, null, WMExportFormat.Jpeg8, 92, true));
+            Assert.NotEqual(first.GraphFingerprint, preview.GraphFingerprint);
+            Assert.NotEqual(first.ColorInputFingerprint, preview.ColorInputFingerprint);
+            Assert.Equal(preview.GraphFingerprint, export.GraphFingerprint);
+            Assert.Equal(preview.ColorInputFingerprint, export.ColorInputFingerprint);
+            Assert.Equal(first.BaseArtifact.Id, preview.BaseArtifact.Id);
+
+            Task<WMCompiledRenderPlan> CompileAsync(WMRenderTarget target) =>
+                compiler.CompileAsync(session, "media", target, CancellationToken.None);
+        }
+        finally
+        {
+            Global.AppPath.LogoesFolder = previous;
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static WMWorkspaceSession CreateSession(WMWorkspaceMode mode, WMCanvas? canvas = null,
+        IReadOnlyDictionary<string, string>? exif = null)
     {
         var artifact = new WMImageArtifact
         {
@@ -79,7 +121,8 @@ public sealed class WMRenderPlanCompilerTests
             PreviewPath = "/tmp/source-preview.jpg",
             ContentHash = "source-content",
             Width = 1200,
-            Height = 800
+            Height = 800,
+            Exif = exif ?? new Dictionary<string, string>()
         };
         var media = new WMWorkspaceMedia
         {
@@ -88,7 +131,7 @@ public sealed class WMRenderPlanCompilerTests
             OriginalReference = artifact.FilePath,
             Artifact = artifact
         };
-        var canvas = new WMCanvas { ID = "template", Name = "template" };
+        canvas ??= new WMCanvas { ID = "template", Name = "template" };
         var template = WMImageOperation.Create(
             WMImageOperationKind.Template,
             [artifact.Id],

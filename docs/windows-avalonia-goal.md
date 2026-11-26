@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2110 项（原生 1357、Razor 558、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台及共享渲染程序集哈希一致，四份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-toolbar-captions/release-gate/6e2ca91012874cc4837901503e08f380/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2114 项（原生 1360、Razor 559、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台及共享渲染程序集哈希一致，四份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-shared-logo-refresh/release-gate-final/deee4c5e7d8c4401b5ba8e45d8ba8d24/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -143,6 +143,8 @@ Windows 工作台预览区的拖入提示与实际接收共用状态检查。200
 海报成片缓存按生效布局、素材内容和照片 EXIF 判断版本。重复选择内容和 EXIF 一致的照片时复用成片，原路径的固定装饰或默认主图换图时生成新版本。显式清除默认主图的固定画布保留背景，旧版默认照片继续支持从模板目录读取。Windows 200% 缩放实窗从侧栏应用同一模板，在文件路径和时间戳保持一致的条件下生成红、蓝两个 240 × 80 成片。重复应用、撤销，以及新进程重开和重做复用相应像素。记录位于 `artifacts/test-results/windows-poster-resource-identity/validation.json`。
 
 模板库按配置及包内文件内容刷新缩略图。Windows 200% 缩放实窗用同路径、同大小、同修改时间的蓝色素材替换红色素材。再次点击侧栏卡片后，海报和该卡片一起变蓝，相邻卡片继续使用同一份缩略图。受影响的缩略图只重放、编码和发布各一次，重复点击复用成片和缩略图。恢复红色文件后，「我的模板」手动刷新从缓存加载红色缩略图，重开会话也复用已有缩略图和已生成的蓝色成片。记录位于 `artifacts/test-results/windows-template-resource-refresh/validation.json`。
+
+固定共享图标和按 EXIF 品牌自动选择的图标，统一以渲染器实际读取的文件内容计算缩略图、成片、预览和导出的缓存键。Windows 200% 缩放实窗验证同路径、同大小、同修改时间替换品牌图标后，缩略图和成片一起更新。移走品牌文件后，两处都显示模板自带的回退图，相邻卡片继续复用已有缩略图。每种成片只重放和编码各一次。重复应用、撤销、重做和重开会话均复用已有成片。旧缓存随版本刷新，历史成片文件保留原始字节。记录位于 `artifacts/test-results/windows-shared-logo-refresh/validation.json`。
 
 设置页按原版 WebView2 五组视口对齐页头、卡片、复选框、滑条、16 DIP 图标和按钮。980 DIP 使用单栏，981 DIP 起使用双栏。Windows 实窗核对了短窗滚动、点击解释文字切换增强 EXIF、点击滑条并用方向键调节线程、保存落盘和重新进入读回。线程数保留直接键入。键盘聚焦使用 1 DIP 深色外描边，保存按钮的图标和文字位置保持一致。诊断与日志通过「更多 → 工作台 → 诊断与日志」打开。布局坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopSettingsBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-settings-workbench/save-reload-session.json`。
 

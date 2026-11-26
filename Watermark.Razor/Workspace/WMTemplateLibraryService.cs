@@ -44,7 +44,7 @@ public sealed class WMTemplateLibraryEntry
 /// </summary>
 public class WMTemplateLibraryService : IAsyncDisposable
 {
-    private const int PreviewPipelineVersion = 6;
+    private const int PreviewPipelineVersion = 7;
     private const string PreviewMimeType = "image/jpeg";
     private readonly IWMWatermarkHelper helper;
     private readonly IWMObjectUrlRegistry objectUrls;
@@ -282,25 +282,26 @@ public class WMTemplateLibraryService : IAsyncDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         var configPath = Path.Combine(folder, "config.json");
-        var fingerprint = await CreateFingerprintAsync(folder, cancellationToken).ConfigureAwait(false);
         WMTemplateLibraryEntry? existing;
         lock (entries) entries.TryGetValue(key, out existing);
-        if (existing is not null
-            && existing.Fingerprint == fingerprint
-            && !invalidated.Contains(key)
-            && !invalidated.Contains(existing.TemplateId))
-        {
-            // Preserve the ready lease for byte-identical saves. Give preview errors another attempt.
-            if (existing.LoadState == WMTemplateLoadState.Error && !Global.IsMobile) QueuePreview(key);
-            return existing;
-        }
-
         WMTemplateLibraryEntry entry;
         try
         {
-            var canvas = await WMTemplateDocument.LoadAsync(configPath, cancellationToken).ConfigureAwait(false);
-            canvas.Exif[canvas.ID] = ExifHelper.DefaultMeta;
-            await Global.InitFonts([canvas]).ConfigureAwait(false);
+            var fingerprint = await CreateFingerprintAsync(folder, cancellationToken).ConfigureAwait(false);
+            var reuseDocument = existing is not null && existing.Fingerprint == fingerprint
+                && !invalidated.Contains(key) && !invalidated.Contains(existing.TemplateId);
+            var canvas = reuseDocument ? existing!.Canvas
+                : await WMTemplateDocument.LoadAsync(configPath, cancellationToken).ConfigureAwait(false);
+            if (!reuseDocument) canvas.Exif[canvas.ID] = ExifHelper.DefaultMeta;
+            var previewPath = await CreatePreviewPathAsync(folder, fingerprint, canvas, cancellationToken).ConfigureAwait(false);
+            if (reuseDocument && existing!.PreviewPath == previewPath)
+            {
+                // Preserve ready leases and let the worker retry a failed preview.
+                if (existing.LoadState == WMTemplateLoadState.Error && !Global.IsMobile) QueuePreview(key);
+                return existing;
+            }
+
+            if (!reuseDocument) await Global.InitFonts([canvas]).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             entry = new WMTemplateLibraryEntry
             {
@@ -310,7 +311,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
                 ConfigPath = configPath,
                 Fingerprint = fingerprint,
                 Canvas = canvas,
-                PreviewPath = Path.Combine(previewRoot, $"{fingerprint}.jpg"),
+                PreviewPath = previewPath,
                 PreviewVersion = Interlocked.Increment(ref nextPreviewVersion)
             };
         }
@@ -408,6 +409,10 @@ public class WMTemplateLibraryService : IAsyncDisposable
 #pragma warning restore CS8625
                 }
                 if (bytes.Length == 0) throw new InvalidOperationException("模板预览结果为空。");
+                // A resource-library operation can replace a shared icon while the preview is rendering.
+                var currentPath = await CreatePreviewPathAsync(entry.FolderPath, entry.Fingerprint,
+                    entry.Canvas, cancellationToken).ConfigureAwait(false);
+                if (currentPath != entry.PreviewPath) return;
                 lock (entries)
                     if (!entries.TryGetValue(key, out var current) || !ReferenceEquals(current, entry)) return;
                 metrics.Increment(WMWorkspaceMetricStage.Encode);
@@ -511,6 +516,25 @@ public class WMTemplateLibraryService : IAsyncDisposable
                 .Append(await WMTemplateSnapshotService.HashResourceAsync(file, cancellationToken).ConfigureAwait(false));
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+    }
+
+    private async Task<string> CreatePreviewPathAsync(string folder, string packageFingerprint, WMCanvas canvas, CancellationToken token)
+    {
+        var paths = WatermarkHelper.EnumerateLogoResources(canvas).Select(item => Path.GetFullPath(item.Path))
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        StringBuilder? external = null;
+        foreach (var path in paths)
+        {
+            var relative = Path.GetRelativePath(folder, path);
+            if (!Path.IsPathRooted(relative) && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                continue;
+
+            external ??= new StringBuilder(packageFingerprint).Append("|external-logos");
+            external.Append('|').Append(await WMTemplateSnapshotService.HashResourceAsync(path, token).ConfigureAwait(false));
+        }
+        var fingerprint = external is null ? packageFingerprint
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(external.ToString())));
+        return Path.Combine(previewRoot, $"{fingerprint}.jpg");
     }
 
     private static string Owner(string templateId) => $"template-preview:{templateId}";

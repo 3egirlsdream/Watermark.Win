@@ -187,7 +187,13 @@ public sealed partial class PhotoWorkspaceWindow : Window
         preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmWarningOnUiAsync);
         preferencesPage.Notice += ShowToast; preferencesPage.OpenAccount += OpenAccountAsync; preferencesPage.OpenMembership += OpenMembershipAsync; preferencesPage.OpenResources += ShowResourcesAsync;
         resourcesPage = new ResourceLibraryControls(application.Resources, ConfirmWarningOnUiAsync);
-        resourcesPage.Notice += ShowToast; resourcesPage.AssetsChanged += async () => { await templateLibrary.Library.ForceReloadAsync(); RefreshLibrary(); };
+        resourcesPage.Notice += ShowToast;
+        resourcesPage.AssetsChanged += async kind =>
+        {
+            if (kind == WMResourceKind.Logo) await templateLibrary.Library.RefreshChangedAsync();
+            else await templateLibrary.Library.ForceReloadAsync();
+            RefreshLibrary();
+        };
         this.marketplace = marketplace ?? new WMTemplateMarketplaceService(new APIHelper(), templateLibrary.Store, templateLibrary.Library,
             this.accounts, ConfirmOnUiAsync, () => this.accounts.RefreshAsync());
         marketPage = new TemplateMarketControls(this.marketplace, id => templateLibrary.Library.Templates.Any(item => string.Equals(item.ID, id, StringComparison.OrdinalIgnoreCase)),
@@ -201,8 +207,18 @@ public sealed partial class PhotoWorkspaceWindow : Window
         };
         preferencesPage.CacheCleared += async area =>
         {
-            if (area == WMCacheArea.MarketPreviews) marketPage.ResetPreviewCache();
-            else { if (area == WMCacheArea.LogoLibrary) resourcesPage.ResetPreviewCache(); await templateLibrary.Library.ForceReloadAsync(); RefreshLibrary(); }
+            if (area == WMCacheArea.MarketPreviews)
+            {
+                marketPage.ResetPreviewCache();
+                return;
+            }
+            if (area == WMCacheArea.LogoLibrary)
+            {
+                resourcesPage.ResetPreviewCache();
+                await templateLibrary.Library.RefreshChangedAsync();
+            }
+            else await templateLibrary.Library.ForceReloadAsync();
+            RefreshLibrary();
         };
         Title = "轻影 / Watermark"; Width = 1280; Height = 850; MinWidth = 900; MinHeight = 600;
         var root = applicationContent = new Grid { RowDefinitions = new RowDefinitions("44,*") };

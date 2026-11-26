@@ -185,7 +185,7 @@ public sealed class WMPosterApplicationProcessor(
     IWMExecutionProfileProvider executionProfiles,
     IWMWorkspacePerformanceCounters metrics) : IWMPosterApplicationProcessor
 {
-    private const int PipelineVersion = 3;
+    private const int PipelineVersion = 4;
 
     public async Task<IReadOnlyList<WMDerivedMediaOutput>> ExecuteAsync(
         WMPosterApplicationPlan plan,
@@ -227,6 +227,11 @@ public sealed class WMPosterApplicationProcessor(
         var canvas = WMPosterRuntimeCanvasResolver.Resolve(output, artifacts);
         if (canvas.HasPrimaryImage && string.IsNullOrWhiteSpace(canvas.Path))
             canvas.Path = plan.DefaultPrimaryPath ?? Path.Combine(Global.AppPath.TemplatesFolder, plan.TemplateId, "default.jpg");
+        // A default photo can supply the camera Make when there is no bound primary.
+        // Read it before keying a poster that resolves an automatic brand logo.
+        if (!canvas.Exif.ContainsKey(canvas.ID) && File.Exists(canvas.Path)
+            && Global.EnumerateControls(canvas).OfType<WMLogo>().Any(logo => logo.AutoSetLogo))
+            canvas.Exif[canvas.ID] = ExifHelper.ReadImage(canvas.Path);
         var fingerprint = await CreateFingerprintAsync(plan.TemplateId, canvas, cancellationToken)
             .ConfigureAwait(false);
         var cached = await cache.TryGetAsync(sessionDirectory, fingerprint, cancellationToken)

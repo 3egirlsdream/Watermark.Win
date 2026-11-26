@@ -79,6 +79,139 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         Assert.False(host.Surfaces.TryGet(first.Src, out _)); Assert.Equal(1, host.Surfaces.Count);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedLogoChangesRefreshOnlyItsCardAndRestoreTheCachedVariant(bool automatic)
+    {
+        var previousLogos = Global.AppPath.LogoesFolder;
+        var logos = Path.Combine(root, "shared-icons");
+        Directory.CreateDirectory(logos);
+        Global.AppPath.LogoesFolder = logos + Path.DirectorySeparatorChar;
+        try
+        {
+            await using var host = new WMNativeTemplateLibraryHost(root);
+            var template = Template("公共图标");
+            var sibling = Template("独立模板");
+            var config = host.ConfigPath(template.ID);
+            var folder = Path.GetDirectoryName(config)!;
+            Directory.CreateDirectory(folder);
+            var asset = Path.Combine(logos, automatic ? "fujifilm.png" : "badge.png");
+            var red = await File.ReadAllBytesAsync(Photo("red.png", SKColors.Red));
+            var blue = await File.ReadAllBytesAsync(Photo("blue.png", SKColors.Blue));
+            var size = Math.Max(red.Length, blue.Length);
+            Array.Resize(ref red, size);
+            Array.Resize(ref blue, size);
+            await File.WriteAllBytesAsync(asset, red);
+            if (automatic) File.Copy(Photo("green.png", SKColors.Lime), Path.Combine(folder, "fallback.png"));
+            template.Children.Add(new WMLogo
+            {
+                AutoSetLogo = automatic, Path = automatic ? "fallback.png" : "badge.png", Percent = 100,
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(0), Top = WMStyleLength.Percent(0),
+                    Width = WMStyleLength.Percent(100), Height = WMStyleLength.Percent(100) }
+            });
+            await File.WriteAllTextAsync(config, Global.CanvasSerialize(template));
+            await host.Store.SaveAsync(sibling, host.TemplatesRoot);
+            await host.Library.RefreshChangedAsync();
+            await WaitForAsync(() => host.Library.Templates.Count == 2 && host.Library.Templates.All(item => item.Src.Length > 0));
+            var original = Find(template.ID).Src;
+            var unaffected = Find(sibling.ID).Src;
+            AssertRgb(original, SKColors.Red);
+
+            var before = host.Metrics.Snapshot();
+            var timestamp = File.GetLastWriteTimeUtc(asset);
+            await File.WriteAllBytesAsync(asset, blue);
+            File.SetLastWriteTimeUtc(asset, timestamp);
+            await host.Library.RefreshTemplateAsync(config);
+            Assert.NotEqual(original, Find(template.ID).Src);
+            await WaitForAsync(() => Find(template.ID).Src.Length > 0);
+            var updated = Find(template.ID).Src;
+            AssertRgb(updated, SKColors.Blue);
+            Assert.Equal(unaffected, Find(sibling.ID).Src);
+            Assert.False(host.Surfaces.TryGet(original, out _));
+            Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay) + 1,
+                host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));
+
+            File.Delete(asset);
+            await host.Library.RefreshChangedAsync();
+            await WaitForAsync(() => Find(template.ID).Src is { Length: > 0 } src && src != updated);
+            var fallback = Find(template.ID).Src;
+            AssertRgb(fallback, automatic ? SKColors.Lime : SKColors.White);
+            var afterRemoval = host.Metrics.Snapshot();
+            await File.WriteAllBytesAsync(asset, blue);
+            await host.Library.RefreshChangedAsync();
+            await WaitForAsync(() => Find(template.ID).Src is { Length: > 0 } src && src != fallback);
+            AssertRgb(Find(template.ID).Src, SKColors.Blue);
+            Assert.Equal(unaffected, Find(sibling.ID).Src);
+            foreach (var stage in new[] { WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+                Assert.Equal(afterRemoval.Calls.GetValueOrDefault(stage), host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+            Assert.Equal(2, host.Surfaces.Count);
+
+            WMTemplateList Find(string id) => host.Library.Templates.Single(item => item.ID == id);
+            void AssertRgb(string url, SKColor expected)
+            {
+                using var stream = host.Surfaces.OpenRead(url);
+                using var image = SKBitmap.Decode(stream);
+                var actual = image.GetPixel(image.Width / 2, image.Height / 2);
+                Assert.InRange(Math.Abs(actual.Red - expected.Red), 0, 3);
+                Assert.InRange(Math.Abs(actual.Green - expected.Green), 0, 3);
+                Assert.InRange(Math.Abs(actual.Blue - expected.Blue), 0, 3);
+            }
+        }
+        finally { Global.AppPath.LogoesFolder = previousLogos; }
+    }
+
+    [AvaloniaFact]
+    public async Task AutomaticBrandChangeCreatesANewPosterAndKeepsPreviousOutputs()
+    {
+        var previousLogos = Global.AppPath.LogoesFolder;
+        var logos = Path.Combine(root, "shared-icons");
+        Directory.CreateDirectory(logos);
+        Global.AppPath.LogoesFolder = logos + Path.DirectorySeparatorChar;
+        try
+        {
+            var canvas = Template("自动品牌海报");
+            canvas.Children.Add(new WMLogo
+            {
+                AutoSetLogo = true, Path = Photo("fallback.png", SKColors.Lime), Percent = 100,
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(0), Top = WMStyleLength.Percent(0),
+                    Width = WMStyleLength.Percent(100), Height = WMStyleLength.Percent(100) }
+            });
+            var brand = Path.Combine(logos, "fujifilm.png");
+            File.Copy(Photo("red.png", SKColors.Red), brand);
+            await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions"));
+            await host.CreateAsync();
+            var edit = WMWorkspaceTemplateEdit.FromCanvas(canvas, null);
+            var red = await ApplyAsync();
+            Assert.Equal(SKColors.Red, Center(red));
+            File.Copy(Photo("blue.png", SKColors.Blue), brand, overwrite: true);
+            var blue = await ApplyAsync();
+            Assert.NotEqual(red, blue);
+            Assert.Equal(SKColors.Blue, Center(blue));
+            Assert.Equal(blue, await ApplyAsync());
+            File.Delete(brand);
+            var fallback = await ApplyAsync();
+            Assert.Equal(SKColors.Lime, Center(fallback));
+            Assert.Equal(SKColors.Red, Center(red));
+            Assert.Equal(SKColors.Blue, Center(blue));
+            Assert.Equal(3, host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));
+            Assert.Equal(3, host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+
+            async Task<string> ApplyAsync()
+            {
+                var mediaId = Assert.Single(await host.Controller.ApplyPosterAsync(edit, [], imagesFirst: false));
+                return host.Controller.State.Media.Single(item => item.Id == mediaId).Artifact.FilePath;
+            }
+
+            static SKColor Center(string path)
+            {
+                using var bitmap = SKBitmap.Decode(path);
+                return bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
+            }
+        }
+        finally { Global.AppPath.LogoesFolder = previousLogos; }
+    }
+
     [AvaloniaFact]
     public async Task WorkbenchAppliesUpdatedResourceAndReplacesOnlyThatCardPreview()
     {
@@ -133,6 +266,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             var after = library.Metrics.Snapshot();
             foreach (var stage in new[] { WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode, WMWorkspaceMetricStage.BlobCreate })
                 Assert.Equal(before.Calls.GetValueOrDefault(stage) + 1, after.Calls.GetValueOrDefault(stage));
+            await WaitForAsync(() => NativeDesignerTestAccess.Field(window, "posterRun") is Task { IsCompleted: true });
             Apply();
             await WaitForAsync(() => workspace.Controller.State.Media.Count == 2);
             Assert.Equal(current.Src, Find(document.ID).Src);

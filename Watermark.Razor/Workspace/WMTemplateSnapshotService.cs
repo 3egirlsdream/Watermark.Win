@@ -109,20 +109,30 @@ public sealed class WMTemplateSnapshotService
     internal static async Task<string> ResourceFingerprintJsonAsync(WMCanvas source, CancellationToken token)
     {
         var canvas = Global.ReadConfig(Global.CanvasSerialize(source));
+        canvas.Exif = source.Exif;
         var templateDirectory = Path.Combine(Global.AppPath.TemplatesFolder, canvas.ID);
         var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var reference in EnumerateReferences(canvas, templateDirectory))
+        // Logo nodes may select a different file from their configured fallback.
+        // Use the same EXIF and path resolution as the ordinary render.
+        foreach (var (logo, path) in WatermarkHelper.EnumerateLogoResources(canvas))
+            logo.Path = await FingerprintAsync(Path.GetFullPath(path)).ConfigureAwait(false);
+
+        foreach (var reference in EnumerateReferences(canvas, templateDirectory).Where(item => !item.AllowLogoLibrary))
         {
             token.ThrowIfCancellationRequested();
             var path = ResolveReference(reference, templateDirectory);
             if (path is null) continue;
-            if (!hashes.TryGetValue(path, out var hash))
-            {
-                hashes[path] = hash = await HashResourceAsync(path, token).ConfigureAwait(false);
-            }
-            reference.Rewrite(hash);
+            reference.Rewrite(await FingerprintAsync(path).ConfigureAwait(false));
         }
         return Global.CanvasSerialize(canvas);
+
+        async Task<string> FingerprintAsync(string path)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!hashes.TryGetValue(path, out var hash))
+                hashes[path] = hash = await HashResourceAsync(path, token).ConfigureAwait(false);
+            return hash;
+        }
     }
 
     internal static async Task<string> HashResourceAsync(string path, CancellationToken token)
