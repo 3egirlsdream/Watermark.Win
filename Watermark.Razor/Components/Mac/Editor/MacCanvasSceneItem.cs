@@ -768,7 +768,8 @@ public static class MacCanvasResize
             control is WMText && changesWidth && changesHeight ? textCornerInset : null,
             normalizeParentLimit,
             stationaryWidth,
-            stationaryHeight);
+            stationaryHeight,
+            preservePerpendicularSize: normalizeParentLimit && changesWidth != changesHeight && control is (WMContainer or WMLogo));
         var normalizeAnchor = normalizeParentLimit && (appliedInteraction.Width != requestedWidth || appliedInteraction.Height != requestedHeight);
         requestedWidth = appliedInteraction.Width;
         requestedHeight = appliedInteraction.Height;
@@ -886,7 +887,8 @@ public static class MacCanvasResize
         double? textCornerInset,
         bool normalizeParentLimit,
         bool stationaryWidth,
-        bool stationaryHeight)
+        bool stationaryHeight,
+        bool preservePerpendicularSize)
     {
         if (bounds.ParentId is null
             || bounds.ParentWidth <= 0
@@ -948,17 +950,31 @@ public static class MacCanvasResize
             var radians = transform.Rotation * Math.PI / 180d;
             var cosine = Math.Abs(Math.Cos(radians));
             var sine = Math.Abs(Math.Sin(radians));
-            var rotatedWidth = cosine * nextWidth * Math.Abs(transform.ScaleX)
-                + sine * nextHeight * Math.Abs(transform.ScaleY);
-            var rotatedHeight = sine * nextWidth * Math.Abs(transform.ScaleX)
-                + cosine * nextHeight * Math.Abs(transform.ScaleY);
+            var scaleX = Math.Abs(transform.ScaleX);
+            var scaleY = Math.Abs(transform.ScaleY);
+            var rotatedWidth = cosine * nextWidth * scaleX + sine * nextHeight * scaleY;
+            var rotatedHeight = sine * nextWidth * scaleX + cosine * nextHeight * scaleY;
             var fit = Math.Min(
                 1d,
                 Math.Min(
                     bounds.ParentWidth / Math.Max(rotatedWidth, MinimumLayoutPixels),
                     bounds.ParentHeight / Math.Max(rotatedHeight, MinimumLayoutPixels)));
-            nextWidth = Math.Max(MinimumLayoutPixels, nextWidth * fit);
-            nextHeight = Math.Max(MinimumLayoutPixels, nextHeight * fit);
+            if (preservePerpendicularSize)
+            {
+                // The saved perpendicular dimension still occupies this space.
+                // Compute the active axis's limit and position using that size.
+                if (directionX != 0)
+                    nextWidth = FitActiveAxis(nextWidth, fit, bounds.ParentWidth - sine * nextHeight * scaleY,
+                        bounds.ParentHeight - cosine * nextHeight * scaleY, cosine * scaleX, sine * scaleX);
+                else
+                    nextHeight = FitActiveAxis(nextHeight, fit, bounds.ParentWidth - cosine * nextWidth * scaleX,
+                        bounds.ParentHeight - sine * nextWidth * scaleX, sine * scaleY, cosine * scaleY);
+            }
+            else
+            {
+                nextWidth = Math.Max(MinimumLayoutPixels, nextWidth * fit);
+                nextHeight = Math.Max(MinimumLayoutPixels, nextHeight * fit);
+            }
         }
 
         if (normalizeParentLimit)
@@ -991,6 +1007,21 @@ public static class MacCanvasResize
             CenterDeltaY = centerDeltaY,
             ResizeRatio = resizeRatio
         };
+    }
+
+    private static double FitActiveAxis(double requested, double uniformFit, double remainingWidth, double remainingHeight,
+        double widthPerUnit, double heightPerUnit)
+    {
+        const double epsilon = 1e-12;
+        var widthLimit = widthPerUnit > epsilon ? remainingWidth / widthPerUnit : double.PositiveInfinity;
+        var heightLimit = heightPerUnit > epsilon ? remainingHeight / heightPerUnit : double.PositiveInfinity;
+        var limit = Math.Min(widthLimit, heightLimit);
+        // If the fixed dimension alone exceeds its parent, a side handle
+        // cannot fully repair the box. Keep the existing best-effort scale.
+        var fitted = remainingWidth >= 0 && remainingHeight >= 0 && limit >= MinimumLayoutPixels
+            ? Math.Min(requested, limit)
+            : requested * uniformFit;
+        return Math.Max(MinimumLayoutPixels, fitted);
     }
 
     private static MacCanvasInteraction ConstrainNestedPosition(

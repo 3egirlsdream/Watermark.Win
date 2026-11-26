@@ -221,6 +221,92 @@ public sealed class DesktopDesignerNestedResizeTests
     }
 
     [AvaloniaTheory]
+    [InlineData("container", true)]
+    [InlineData("container", false)]
+    [InlineData("logo", true)]
+    [InlineData("logo", false)]
+    public async Task DesktopSideResize_FitsAnOversizedRotatedChildUsingItsUnchangedPerpendicularSize(string kind, bool horizontal)
+    {
+        var imagePath = kind == "logo" ? CreateLogo() : null;
+        var node = CreateNode(kind, imagePath);
+        var (x, y, width, height) = horizontal ? (5d, 32.5, 330d, 145d) : (60d, 2.5, 220d, 205d);
+        node.Style.Left = WMStyleLength.Percent(x / 340 * 100);
+        node.Style.Top = WMStyleLength.Percent(y / 210 * 100);
+        node.Style.Width = WMStyleLength.Percent(width / 340 * 100);
+        node.Style.Height = WMStyleLength.Percent(height / 210 * 100);
+        node.Style.Transform = new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 };
+        var document = CreateDesign(node);
+        document.Children[0].Style.Transform = new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 };
+
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("NODE");
+            canvas.SetZoom(.319);
+            canvas.SnappingEnabled = false;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var before = FindBounds(canvas, "NODE");
+            Assert.True(ParentBox(before).Height > before.ParentHeight);
+            var parent = FindBounds(canvas, "PARENT");
+            var grip = horizontal ? new Point(before.Width, before.Height / 2) : new Point(before.Width / 2, 0);
+            var start = canvas.TranslatePoint(grip.Transform(Local(before) * Local(parent) * canvas.ViewTransform), window)!.Value;
+            var delta = horizontal ? new Vector(15, 4) : new Vector(-3, -15);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var initialMetrics = renderer.Metrics!;
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(start + delta);
+            await Settled(window);
+
+            var resized = FindBounds(canvas, "NODE");
+            var box = ParentBox(resized);
+            Assert.Equal(horizontal ? before.Height : before.Width, horizontal ? resized.Height : resized.Width, 7);
+            Assert.Equal(before.ParentHeight, box.Height, 6);
+            Assert.InRange(box.Top, -.000001, .000001);
+            Assert.InRange(box.Left, -.000001, before.ParentWidth - box.Width + .000001);
+            Assert.Equal((.88, 1.12, -18d), (resized.Transform.ScaleX, resized.Transform.ScaleY, resized.Transform.Rotation));
+
+            var draft = Global.CanvasSerialize(editor.Draft);
+            var frame = canvas.CurrentFrame;
+            var end = start + delta * 2;
+            window.MouseMove(end);
+            await Settled(window);
+            Assert.Same(frame, canvas.CurrentFrame);
+            Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
+            var liveMetrics = renderer.Metrics!;
+            Assert.Equal(initialMetrics.DecodeCount, liveMetrics.DecodeCount);
+            Assert.Equal(initialMetrics.LayoutCount + 1, liveMetrics.LayoutCount);
+            Assert.Equal(initialMetrics.LayerRasterCount + 1, liveMetrics.LayerRasterCount);
+            Assert.Equal(initialMetrics.CompositeCount + 1, liveMetrics.CompositeCount);
+            Assert.Equal(initialMetrics.EncodeCount, liveMetrics.EncodeCount);
+
+            window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+            Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(2, editor.HistoryCount);
+            var released = renderer.Metrics!;
+            Assert.Equal(liveMetrics with { CacheHitCount = released.CacheHitCount }, released);
+            Assert.True(editor.Undo());
+            await Settled(window);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+            if (imagePath is not null) File.Delete(imagePath);
+        }
+
+        static Rect ParentBox(WMDesignBounds bounds) =>
+            new Rect(new Size(bounds.Width, bounds.Height)).TransformToAABB(Local(bounds));
+    }
+
+    [AvaloniaTheory]
     [InlineData("container")]
     [InlineData("logo")]
     [InlineData("horizontal-line")]

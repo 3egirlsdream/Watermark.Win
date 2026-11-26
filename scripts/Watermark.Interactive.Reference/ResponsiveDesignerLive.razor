@@ -90,9 +90,16 @@
                 });
             }
         }
-        else if (Shape is "container-resize-nested" or "container-resize-nested-transformed")
+        else if (Shape is "container-resize-nested" or "container-resize-nested-transformed"
+                 or "container-resize-overflow-width" or "container-resize-overflow-height")
         {
-            var transformed = Shape == "container-resize-nested-transformed";
+            var transformed = Shape != "container-resize-nested";
+            var (childX, childY, childWidth, childHeight) = Shape switch
+            {
+                "container-resize-overflow-width" => (5d, 32.5, 330d, 145d),
+                "container-resize-overflow-height" => (60d, 2.5, 220d, 205d),
+                _ => (45d, 55d, 152.432, 52.432)
+            };
             document.Children.Add(new WMContainer
             {
                 ID = "PARENT", Name = "父容器", PNode = new(0, "0"),
@@ -107,9 +114,9 @@
                     ID = "NODE", Name = "子容器", PNode = new(0, "PARENT"), BackgroundColor = "#FFABCDEF",
                     Style = new()
                     {
-                        Position = WMPosition.Absolute, Left = WMStyleLength.Percent(45d / 340 * 100),
-                        Top = WMStyleLength.Percent(55d / 210 * 100), Width = WMStyleLength.Percent(152.432 / 340 * 100),
-                        Height = WMStyleLength.Percent(52.432 / 210 * 100),
+                        Position = WMPosition.Absolute, Left = WMStyleLength.Percent(childX / 340 * 100),
+                        Top = WMStyleLength.Percent(childY / 210 * 100), Width = WMStyleLength.Percent(childWidth / 340 * 100),
+                        Height = WMStyleLength.Percent(childHeight / 210 * 100),
                         Transform = transformed ? new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 } : new()
                     }
                 }]

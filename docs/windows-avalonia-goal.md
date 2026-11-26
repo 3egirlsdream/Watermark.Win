@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2230 项（原生 1471、Razor 564、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集哈希一致，六份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-layer-stacking/release-gate/d035b73df5504d4589b7dfd2405b94a4/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2234 项（原生 1475、Razor 564、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集哈希一致，六份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-oversized-side/release-gate/5bffec38aa6f4ff992702e40a22884ec/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -77,6 +77,8 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 桌面画布只收到按下和松手时，也会提交松手位置。原版 WebView2 与原生实窗对照均移动 34 × 23 DIP；点击同一点维持原模板。实窗实际执行撤销、重做和保存，重开的 V2 配置保留位移与原锚点。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
 
 桌面尺寸手柄恢复原版 8 DIP 布局下限。Windows 实窗在 31.9% 和 22% 缩放拖动分割线两端，固定端、粗细和垂直位置保持。保存重开后 V2 配置哈希一致，缩放及保存沿用当前预览。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
+
+已越界的旋转子容器和 Logo 按单轴保存后的真实尺寸约束边界。Windows 实窗验证右侧和上侧手柄对应的两个样本收回父容器，固定轴尺寸及父子关系保持，保存重开后 V2 配置哈希一致。回归另检查超限期间的预览复用。详见 [画布指针](windows-designer-shell.md#画布指针)。
 
 Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原版 WebView2 一致。撤销、重做后拖动端点，长度由 8 增至 20 DIP，另一端与粗细保持。保存、关闭和重开后 V2 配置、位置及尺寸一致。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
 
