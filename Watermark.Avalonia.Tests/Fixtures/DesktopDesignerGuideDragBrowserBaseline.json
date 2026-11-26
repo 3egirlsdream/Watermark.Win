@@ -1,0 +1,44 @@
+{
+  "source": "Original Windows WebView2 full WMTemplateDesigner; 200% display scaling; real selected line drags",
+  "sourceCaptureSha256": "697e654416b03348571215342c878ee61507e7c9855224312339e5be99fa9dbf",
+  "sourceSha256": {
+    "Watermark.Razor/wwwroot/js/mac-template-canvas.js": "a800ce66f61dbd961391781905e7ed5ad6f3d915da4196b631c73f88b85b74e6",
+    "Watermark.Razor/wwwroot/vendor/moveable/moveable.min.js": "55f2bca700a9c56bb6aacc379d69651b84f70ef6105b876a2fe7d9698b00762d",
+    "Watermark.Razor/Components/Mac/MacCanvasEditor.razor.css": "0a668f5542e5f225e862fe0dd574e84e896320bc19b88b3c14a37d4c3505c2d0"
+  },
+  "clientSize": [
+    900,
+    640
+  ],
+  "zoom": 0.319,
+  "scenarios": [
+    {
+      "pointerDelta": [
+        34,
+        23
+      ],
+      "layerDelta": [
+        34.0,
+        23.0
+      ],
+      "guides": []
+    },
+    {
+      "pointerDelta": [
+        35,
+        26
+      ],
+      "layerDelta": [
+        35.0,
+        26.0
+      ],
+      "guides": [
+        {
+          "axis": "y",
+          "offset": 129.20001220703125,
+          "color": "rgb(255, 77, 103)"
+        }
+      ]
+    }
+  ]
+}

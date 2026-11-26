@@ -82,6 +82,12 @@ Windows .NET 10 Release 共 1894 项通过，零失败、零跳过。Windows x64
 
 Windows WebView2 的 `/responsive-designer` 在原版全屏弹层中加载 `WMTemplateDesigner`，实际测量 887 至 1280 DIP 的九档宽度。客户区到 1040 DIP 时，图层栏与属性栏从 248 和 300 DIP 收窄到 220 和 270 DIP，画布可用宽度增加 58 DIP。1014 × 640 DIP 的小画布首次打开显示 42%。Avalonia 在测量阶段确定两侧宽度，素材抽屉关闭时恢复当前窗宽对应的列宽。
 
-200% 缩放的 Windows 工作台实窗从模板侧栏进入 900 DIP 的内嵌设计器，工具栏、两侧面板、视口和画纸的坐标最大相差 0.008 DIP。最大化至 1920 DIP 再还原，保留预览帧、32% 缩放读数和渲染计数。远离参考线拖动分割线 46 × 13 DIP，两版位移一致，原生新增一次合成和一条历史，解码与编码次数保持一致。撤销恢复位移。靠近参考线拖动 34 × 23 DIP 时，两版结果还有差异，原生吸附到约 34.452 × 25.201 DIP。
+200% 缩放的 Windows 工作台实窗从模板侧栏进入 900 DIP 的内嵌设计器，工具栏、两侧面板、视口和画纸的坐标最大相差 0.008 DIP。最大化至 1920 DIP 再还原，保留预览帧、32% 缩放读数和渲染计数。远离参考线拖动分割线 46 × 13 DIP，两版位移一致，原生新增一次合成和一条历史，解码与编码次数保持一致。撤销恢复位移。
 
-九档坐标基准、实窗操作与吸附差异记录位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerResponsiveBrowserBaseline.json` 和 `artifacts/test-results/windows-designer-responsive-layout/validation.json`。
+九档坐标基准和实窗操作记录位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerResponsiveBrowserBaseline.json` 和 `artifacts/test-results/windows-designer-responsive-layout/validation.json`。
+
+## 拖拽参考线
+
+在同一档窗宽、同一份 V2 分割线模板上，Windows 原版 WebView2 与 Avalonia 实窗均将 34 × 23 DIP 和 35 × 26 DIP 的指针位移写入模板。第一组没有参考线，第二组在画纸中心显示一条水平参考线，两版坐标相差约 0.005 DIP，松手后参考线消失。原生每次拖动生成一次合成和一条撤销记录，并复用已解码的图层及其栅格，不执行编码。撤销恢复初始位移。
+
+原生回归还覆盖 Alt 临时隐藏参考线、末次移动与释放坐标不一致时的 64 DIP 限制，以及完整设计器和套用工作台的画布交互。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerGuideDragBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-designer-guide-drag/validation.json`。

@@ -35,7 +35,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private IPointer? activePointer;
     private WMTemplateEditorState? gestureEditor;
     private string? pendingNestedHit;
-    private Point? lastNestedDragPoint;
+    private Point? lastDragPoint;
     private const double NestedTapDistance = 6, MaximumReleaseTravel = 64;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
     private ViewportGesture? pinch;
@@ -189,7 +189,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var rotated = handle == "rotate";
         EndSnapping();
         gestureEditor = null; gestureBounds = null; handle = null;
-        pendingNestedHit = null; lastNestedDragPoint = null;
+        pendingNestedHit = null; lastDragPoint = null;
         if (owner?.IsTransactionActive == true)
         {
             if (commit) owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None); else owner.CancelTransaction();
@@ -461,9 +461,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     || !IsLayerVisible(target)) return;
                 BeginLayerGesture(target);
             }
-            lastNestedDragPoint = point;
         }
         if (gestureBounds is null) return;
+        if (DesktopDesignerViewport && handle is null) lastDragPoint = point;
         UpdateLayerGesture(point, e.KeyModifiers);
         e.Handled = true;
     }
@@ -580,7 +580,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             else
             {
-                if (lastNestedDragPoint is { } last && last != point && ((Vector)(point - last)).Length <= MaximumReleaseTravel)
+                if (lastDragPoint is { } last && last != point && ((Vector)(point - last)).Length <= MaximumReleaseTravel)
                     UpdateLayerGesture(point, e.KeyModifiers);
                 FinishLayerGesture(true);
             }

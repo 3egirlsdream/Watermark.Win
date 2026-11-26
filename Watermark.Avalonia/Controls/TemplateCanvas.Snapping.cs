@@ -26,6 +26,7 @@ public sealed partial class TemplateCanvas
     private sealed record SnapStep(IReadOnlyList<SnapCandidate> Candidates, bool[] X, bool[] Y);
     private sealed record SnapGuide(SnapCandidate Candidate, Rect Moving);
     private static readonly bool[] allSnapAnchors = [true, true, true];
+    private static readonly bool[] edgeSnapAnchors = [true, false, true];
 
     private static Rect Rectangle(WMDesignBounds bounds, Matrix matrix)
     {
@@ -62,7 +63,7 @@ public sealed partial class TemplateCanvas
         snapContext = new(new Rect(start, end), targets);
     }
 
-    private List<SnapCandidate> SnapCandidates(Rect moving)
+    private List<SnapCandidate> SnapCandidates(Rect moving, bool edgeTargetsOnly = false)
     {
         var context = snapContext!;
         var visible = frame!.Layers.ToDictionary(layer => layer.NodeId, StringComparer.Ordinal);
@@ -71,7 +72,11 @@ public sealed partial class TemplateCanvas
         var result = new List<SnapCandidate>(targets.Length * 6 + 6);
         foreach (var target in targets)
             for (var anchor = 0; anchor < 3; anchor++)
-            { result.Add(new(true, Anchor(target.Rectangle, true, anchor), target)); result.Add(new(false, Anchor(target.Rectangle, false, anchor), target)); }
+            {
+                if (edgeTargetsOnly && !edgeSnapAnchors[anchor]) continue;
+                result.Add(new(true, Anchor(target.Rectangle, true, anchor), target));
+                result.Add(new(false, Anchor(target.Rectangle, false, anchor), target));
+            }
         AddGapCandidates(true); AddGapCandidates(false);
         for (var anchor = 0; anchor < 3; anchor++)
         { result.Add(new(true, Anchor(context.Canvas, true, anchor))); result.Add(new(false, Anchor(context.Canvas, false, anchor))); }
@@ -126,9 +131,13 @@ public sealed partial class TemplateCanvas
         var offset = gestureParentView.Transform(delta) - gestureParentView.Transform(new Point());
         var initial = Rectangle(bounds, gestureWorldView);
         var rect = new Rect(initial.Position + (Vector)offset, initial.Size);
-        var candidates = SnapCandidates(rect);
+        var candidates = SnapCandidates(rect, edgeTargetsOnly: DesktopDesignerViewport);
+        var anchors = DesktopDesignerViewport ? edgeSnapAnchors : allSnapAnchors;
+        snapStep = new(candidates, anchors, anchors);
+        // The desktop WebView draws guides at the current edges and computes
+        // both preview and committed translation from the pointer.
+        if (DesktopDesignerViewport) return delta;
         var x = Nearest(rect, candidates, true, allSnapAnchors); var y = Nearest(rect, candidates, false, allSnapAnchors);
-        snapStep = new(candidates, allSnapAnchors, allSnapAnchors);
         if (x is null && y is null) return delta;
         var inverse = gestureParentView.Invert();
         // Resolve an attracted axis from the frozen origin and target, rather
