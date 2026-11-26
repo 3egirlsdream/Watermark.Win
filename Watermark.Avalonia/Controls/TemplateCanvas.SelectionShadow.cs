@@ -14,7 +14,7 @@ public sealed partial class TemplateCanvas
     {
         var viewport = new Rect(Bounds.Size);
         var bounds = LineOverlayBounds(selected.Bounds);
-        var matrix = World(bounds) * view;
+        var matrix = SelectionMatrix(bounds);
         // Leave room for the handle shadows and the filter to reach the viewport at its edge.
         const double outset = 24;
         var clip = viewport.Inflate(outset);

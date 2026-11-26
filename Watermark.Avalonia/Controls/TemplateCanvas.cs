@@ -293,9 +293,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private Matrix World(WMDesignBounds b, bool roundOrigins = false)
     {
         var t = b.Transform;
-        // Moveable measures the rotation pivot from integer CSS layout offsets.
-        var x = roundOrigins ? Math.Floor(b.X * zoom + .5) / zoom : b.X;
-        var y = roundOrigins ? Math.Floor(b.Y * zoom + .5) / zoom : b.Y;
+        // Moveable measures from integer CSS offsets. Tolerate the float error
+        // from converting a layout percentage that lands exactly on a half pixel.
+        const double midpointTolerance = 1e-9;
+        var x = roundOrigins ? Math.Floor(b.X * zoom + .5 + midpointTolerance) / zoom : b.X;
+        var y = roundOrigins ? Math.Floor(b.Y * zoom + .5 + midpointTolerance) / zoom : b.Y;
         var local = Matrix.CreateTranslation(-b.Width / 2, -b.Height / 2)
             * Matrix.CreateScale(t.ScaleX, t.ScaleY)
             * Matrix.CreateRotation(t.Rotation * Math.PI / 180)

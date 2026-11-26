@@ -155,16 +155,22 @@
                 ]
             });
         }
-        else if (Shape == "line-resize-nested")
+        else if (Shape is "line-resize-nested" or "line-resize-nested-vertical")
+        {
+            var vertical = Shape == "line-resize-nested-vertical";
             document.Children.Add(new WMContainer
             {
                 ID = "PARENT", Name = "分割线父容器", PNode = new(0, "0"),
                 Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24), Top = WMStyleLength.Percent(31),
                     Width = WMStyleLength.Percent(340d / 1080 * 100), Height = WMStyleLength.Percent(210d / 810 * 100) },
                 Controls = [new WMLine { ID = "LINE", Name = "测试分割线", PNode = new(0, "PARENT"), Thickness = 3,
-                    Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(15d / 340 * 100),
-                        Top = WMStyleLength.Percent(25d / 210 * 100), Width = WMStyleLength.Percent(288d / 340 * 100) } }]
+                    Orientation = vertical ? Watermark.Shared.Enums.Orientation.Vertical : Watermark.Shared.Enums.Orientation.Horizontal,
+                    Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent((vertical ? 25d : 15d) / 340 * 100),
+                        Top = WMStyleLength.Percent((vertical ? 15d : 25d) / 210 * 100),
+                        Width = vertical ? WMStyleLength.Auto() : WMStyleLength.Percent(288d / 340 * 100),
+                        Height = vertical ? WMStyleLength.Percent(172d / 210 * 100) : WMStyleLength.Auto() } }]
             });
+        }
         else
             document.Children.Add(new WMLine
             {

@@ -30,7 +30,7 @@ public sealed partial class TemplateCanvas
     private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
     {
         bounds = LineOverlayBounds(bounds);
-        var matrix = World(bounds) * view;
+        var matrix = SelectionMatrix(bounds);
         var useVisibleGrip = DesktopDesignerViewport && !MobileStyle && !touch;
         var inverseRotation = useVisibleGrip ? Matrix.CreateRotation(-Math.Atan2(matrix.M12, matrix.M11)) : Matrix.Identity;
         var radius = touch || MobileStyle ? 22 : 9;
@@ -64,6 +64,16 @@ public sealed partial class TemplateCanvas
         return bounds.Width < minimum || bounds.Height < minimum
             ? bounds with { Width = Math.Max(bounds.Width, minimum), Height = Math.Max(bounds.Height, minimum) }
             : bounds;
+    }
+
+    private Matrix SelectionMatrix(WMDesignBounds bounds)
+    {
+        var world = World(bounds);
+        // Match Moveable's integer ancestor offsets for axis-aligned desktop lines.
+        if (DesktopDesignerViewport && !MobileStyle && LiveControl(bounds.ControlId) is WMLine
+            && Math.Abs(world.M12) < 1e-12 && Math.Abs(world.M21) < 1e-12)
+            world = World(bounds, roundOrigins: true);
+        return world * view;
     }
 
     private Point RotationPoint(WMDesignBounds bounds)
@@ -116,7 +126,7 @@ public sealed partial class TemplateCanvas
     // the visible grips, their outlines, or the forty-pixel rotation stem.
     private void DrawSelection(DrawingContext context, WMDesignSceneLayer selected)
     {
-        var bounds = LineOverlayBounds(selected.Bounds); var matrix = World(bounds) * view;
+        var bounds = LineOverlayBounds(selected.Bounds); var matrix = SelectionMatrix(bounds);
         var corners = new[] { new Point(), new Point(bounds.Width, 0), new Point(bounds.Width, bounds.Height), new Point(0, bounds.Height) }
             .Select(point => point.Transform(matrix)).ToArray();
         var pen = new Pen(selectionBrush, 1);

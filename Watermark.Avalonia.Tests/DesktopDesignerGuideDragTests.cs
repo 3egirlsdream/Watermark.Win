@@ -277,6 +277,77 @@ public sealed class DesktopDesignerGuideDragTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, .319, 179.872009, 88.5)]
+    [InlineData(false, .22, 123.359985, 61.5)]
+    [InlineData(false, .12, 67.559998, 33.5)]
+    [InlineData(true, .319, 91.5, 139.867981)]
+    [InlineData(true, .22, 63.5, 95.839996)]
+    [InlineData(true, .12, 34.5, 52.640015)]
+    public async Task DesktopNestedLineGrips_MatchTheOriginalHandleCenter(
+        bool vertical, double zoom, double referenceX, double referenceY)
+    {
+        await using var scene = await Scene.OpenAsync(vertical, configure: document =>
+        {
+            var line = (WMLine)document.Children.Single();
+            line.PNode = new(0, "PARENT");
+            line.Thickness = 3;
+            line.Style = new()
+            {
+                Position = WMPosition.Absolute,
+                Left = WMStyleLength.Percent((vertical ? 25d : 15d) / 340 * 100),
+                Top = WMStyleLength.Percent((vertical ? 15d : 25d) / 210 * 100),
+                Width = vertical ? WMStyleLength.Auto() : WMStyleLength.Percent(288d / 340 * 100),
+                Height = vertical ? WMStyleLength.Percent(172d / 210 * 100) : WMStyleLength.Auto()
+            };
+            document.Children =
+            [
+                new WMContainer
+                {
+                    ID = "PARENT", PNode = new(0, "0"), Controls = [line],
+                    Style = new()
+                    {
+                        Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24), Top = WMStyleLength.Percent(31),
+                        Width = WMStyleLength.Percent(340d / 1080 * 100), Height = WMStyleLength.Percent(210d / 810 * 100)
+                    }
+                }
+            ];
+        });
+        var canvas = scene.Canvas;
+        canvas.SetZoom(zoom);
+        var paper = canvas.ViewTransform.Transform(default(Point));
+        var center = canvas.TranslatePoint(paper + new Vector(referenceX, referenceY), scene.Window)!.Value;
+        var along = vertical ? new Vector(0, 1) : new Vector(1, 0);
+        var across = vertical ? new Vector(1, 0) : new Vector(0, 1);
+        var handle = vertical ? "s" : "e";
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var metrics = scene.Renderer.Metrics;
+        var frame = canvas.CurrentFrame;
+
+        foreach (var sign in new[] { -1, 1 })
+        {
+            CheckHit(along * (2.9 * sign), handle);
+            CheckHit(across * (5.9 * sign), handle);
+            CheckHit(along * (3.1 * sign), null);
+            CheckHit(across * (6.1 * sign), null);
+        }
+
+        scene.Window.MouseDown(center + across * 5.9, MouseButton.Left);
+        Assert.Equal(handle, NativeDesignerTestAccess.Field(canvas, "handle"));
+        scene.Window.MouseUp(center + across * 5.9, MouseButton.Left);
+        await scene.SettleAsync();
+        Assert.Same(frame, canvas.CurrentFrame);
+        Assert.Equal(metrics, scene.Renderer.Metrics);
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(1, scene.Editor.HistoryCount);
+
+        void CheckHit(Vector offset, string? expected)
+        {
+            scene.Window.MouseMove(center + offset);
+            Assert.Equal(expected, NativeDesignerTestAccess.Field(canvas, "hoveredDesktopGrip"));
+        }
+    }
+
     [AvaloniaFact]
     public async Task DesktopCanvasCursor_FollowsLineHandlesAndViewportPanWithoutRendering()
     {
