@@ -623,7 +623,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (resizePresentation is { DeferLayout: true } borrowed && handle is { } resizeHandle)
         {
             var resize = ResolveResize(resizeHandle);
-            var resized = UpdateContainerResizeSelection(borrowed, resize, inverse, resizeViewportScale, constrainPosition: false);
+            var resized = PreviewContainerResize(b, resize, inverse, resizeViewportScale, constrainPosition: false, out _);
+            UpdateLayerResizePresentation(borrowed, resized);
             borrowed.DeferredResize = resize with { Width = resized.Width, Height = resized.Height,
                 CenterDeltaX = resized.X - b.X + (resized.Width - b.Width) / 2,
                 CenterDeltaY = resized.Y - b.Y + (resized.Height - b.Height) / 2 };
@@ -652,8 +653,18 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
                 double? textCornerInset = DesktopDesignerViewport && control is WMText && handle.Length == 2
                     ? gestureTextInset : null;
+                var absolute = control.Style.Position == WMPosition.Absolute;
+                WMDesignBounds? containerPreview = null;
+                (double X, double Y)? projectedSideOrigin = null;
+                var commitsSideOrigin = absolute && b.ParentId is not null && handle.Length == 1;
+                if (resizeViewportScale > 0 && control is WMContainer && (resizePresentation is not null || commitsSideOrigin))
+                {
+                    containerPreview = PreviewContainerResize(b, resize, inverse, resizeViewportScale, absolute, out var projected);
+                    if (commitsSideOrigin && projected)
+                        projectedSideOrigin = (containerPreview.X, containerPreview.Y);
+                }
                 var applied = MacCanvasResize.Apply(control, b, resize,
-                    textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale);
+                    textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale, projectedSideOrigin);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
                 if (resizePresentation is { } leaf && control is WMText or WMLogo or WMLine)
@@ -663,15 +674,17 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                         // The viewport proxy follows the handle step while the persisted dimensions
                         // use the control's canonical resize rules.
                         resized = MacCanvasResize.PreviewSteppedResize(b, resize, resizeViewportScale,
-                            DesktopMinimumResizeDip, constrainPosition: control.Style.Position == WMPosition.Absolute,
+                            DesktopMinimumResizeDip, constrainPosition: absolute,
                             stepBothAxes: control is WMLogo);
                     }
                     UpdateLayerResizePresentation(leaf, resized);
                     resized = leaf.Selection.Bounds;
                 }
-                else if (resizePresentation is { } held)
-                    resized = UpdateContainerResizeSelection(held, resize, inverse, resizeViewportScale,
-                        constrainPosition: control.Style.Position == WMPosition.Absolute);
+                else if (resizePresentation is { } held && containerPreview is { } preview)
+                {
+                    UpdateLayerResizePresentation(held, preview);
+                    resized = preview;
+                }
                 ShowSnapGuides(Rectangle(resized, World(resized, useOverlayBounds: resizePresentation is not null) * view), feedback: false);
             }
         }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }

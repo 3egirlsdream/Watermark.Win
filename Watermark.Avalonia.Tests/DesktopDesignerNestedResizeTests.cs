@@ -1242,6 +1242,13 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.InRange(Math.Abs((selection.Y - before.Y) * zoom - expectedOffsetY), 0, .001);
 
             var canonical = FindBounds(canvas, "NODE");
+            if (handle.Length == 1)
+            {
+                Assert.Equal(selection.X, canonical.X, 7);
+                Assert.Equal(selection.Y, canonical.Y, 7);
+                Assert.Equal(handle == "e" ? before.Height : before.Width,
+                    handle == "e" ? canonical.Height : canonical.Width, 7);
+            }
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var prepared = renderer.Metrics!;
             window.MouseUp(end, MouseButton.Left);

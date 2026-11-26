@@ -703,8 +703,16 @@ public static class MacCanvasResize
     public static WMDesignBounds PreviewSteppedResize(
         WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength,
         bool constrainPosition = false, bool stepBothAxes = true,
+        (double M11, double M12, double M21, double M22)? parentInverse = null) =>
+        PreviewSteppedResize(bounds, interaction, viewportScale, minimumViewportLength,
+            out _, constrainPosition, stepBothAxes, parentInverse);
+
+    public static WMDesignBounds PreviewSteppedResize(
+        WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength,
+        out bool projectedOrigin, bool constrainPosition = false, bool stepBothAxes = true,
         (double M11, double M12, double M21, double M22)? parentInverse = null)
     {
+        projectedOrigin = false;
         var handle = interaction.Handle ?? string.Empty;
         var directionX = handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0;
         var directionY = handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0;
@@ -734,6 +742,7 @@ public static class MacCanvasResize
             var originY = centerY - halfHeightChange;
             centerX = originX * projection.M11 + originY * projection.M21 + halfWidthChange;
             centerY = originX * projection.M12 + originY * projection.M22 + halfHeightChange;
+            projectedOrigin = true;
         }
         if (constrainPosition)
         {
@@ -761,7 +770,8 @@ public static class MacCanvasResize
         MacCanvasInteraction interaction,
         double? textCornerInset,
         bool normalizeParentLimit,
-        double resizeViewportScale = 0)
+        double resizeViewportScale = 0,
+        (double X, double Y)? projectedSideOrigin = null)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(bounds);
@@ -889,6 +899,16 @@ public static class MacCanvasResize
             : appliedInteraction;
         if (control.Style.Position == WMPosition.Absolute)
         {
+            if (control is WMContainer && bounds.ParentId is not null && changesWidth != changesHeight
+                && !normalizeAnchor && projectedSideOrigin is { } origin)
+            {
+                // Keep the held box's projected origin and the original perpendicular size.
+                appliedInteraction = appliedInteraction with
+                {
+                    CenterDeltaX = origin.X - bounds.X + (requestedWidth - bounds.Width) / 2,
+                    CenterDeltaY = origin.Y - bounds.Y + (requestedHeight - bounds.Height) / 2
+                };
+            }
             appliedInteraction = ConstrainNestedPosition(
                 bounds,
                 appliedInteraction,

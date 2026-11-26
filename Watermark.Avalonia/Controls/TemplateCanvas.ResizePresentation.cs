@@ -104,18 +104,22 @@ public sealed partial class TemplateCanvas
         };
     }
 
-    private static WMDesignBounds UpdateContainerResizeSelection(ResizePresentation held, MacCanvasInteraction resize,
-        Matrix inverseParentView, double viewportScale, bool constrainPosition)
+    private static WMDesignBounds PreviewContainerResize(WMDesignBounds bounds, MacCanvasInteraction resize,
+        Matrix inverseParentView, double viewportScale, bool constrainPosition, out bool projectedOrigin)
     {
         (double M11, double M12, double M21, double M22)? parentInverse = null;
-        if (held.OriginalLayer.ParentId is not null)
-            parentInverse = (inverseParentView.M11 * viewportScale, inverseParentView.M12 * viewportScale,
-                inverseParentView.M21 * viewportScale, inverseParentView.M22 * viewportScale);
-        var resized = MacCanvasResize.PreviewSteppedResize(
-            held.OriginalLayer.Bounds, resize, viewportScale, DesktopMinimumResizeDip, constrainPosition,
+        if (bounds.ParentId is not null)
+        {
+            var inverse = (M11: inverseParentView.M11 * viewportScale, M12: inverseParentView.M12 * viewportScale,
+                M21: inverseParentView.M21 * viewportScale, M22: inverseParentView.M22 * viewportScale);
+            const double transformTolerance = 1e-12;
+            if (Math.Abs(inverse.M11 - 1) > transformTolerance || Math.Abs(inverse.M12) > transformTolerance
+                || Math.Abs(inverse.M21) > transformTolerance || Math.Abs(inverse.M22 - 1) > transformTolerance)
+                parentInverse = inverse;
+        }
+        return MacCanvasResize.PreviewSteppedResize(
+            bounds, resize, viewportScale, DesktopMinimumResizeDip, out projectedOrigin, constrainPosition,
             parentInverse: parentInverse);
-        UpdateLayerResizePresentation(held, resized);
-        return resized;
     }
 
     private void ApplyDeferredFlowResize(WMTemplateEditorState owner)
