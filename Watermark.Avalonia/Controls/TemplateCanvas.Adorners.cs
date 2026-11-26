@@ -70,7 +70,14 @@ public sealed partial class TemplateCanvas
     {
         var matrix = World(bounds) * ViewMatrix();
         var top = new Point(bounds.Width / 2, 0).Transform(matrix);
-        var direction = (Vector)(new Point(0, -1).Transform(matrix) - new Point().Transform(matrix));
+        var direction = new Vector(-matrix.M21, -matrix.M22);
+        if (DesktopDesignerViewport && !MobileStyle)
+        {
+            // Nonuniform ancestor transforms can skew the box. Keep the stem
+            // perpendicular to the top edge in the viewport.
+            var normal = new Vector(matrix.M12, -matrix.M11);
+            direction = Vector.Dot(normal, direction) < 0 ? -normal : normal;
+        }
         var handlePoint = top + direction / Math.Max(.000001, direction.Length) * 40;
         return handlePoint.Transform(matrix.Invert());
     }

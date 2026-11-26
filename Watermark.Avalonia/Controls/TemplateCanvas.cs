@@ -263,16 +263,19 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
     }
 
-    private Matrix World(WMDesignBounds b)
+    private Matrix World(WMDesignBounds b, bool roundOrigins = false)
     {
         var t = b.Transform;
+        // Moveable measures the rotation pivot from integer CSS layout offsets.
+        var x = roundOrigins ? Math.Floor(b.X * zoom + .5) / zoom : b.X;
+        var y = roundOrigins ? Math.Floor(b.Y * zoom + .5) / zoom : b.Y;
         var local = Matrix.CreateTranslation(-b.Width / 2, -b.Height / 2)
             * Matrix.CreateScale(t.ScaleX, t.ScaleY)
             * Matrix.CreateRotation(t.Rotation * Math.PI / 180)
-            * Matrix.CreateTranslation(b.X + b.Width / 2 + t.OffsetXPercent * b.ParentWidth / 100,
-                b.Y + b.Height / 2 + t.OffsetYPercent * b.ParentHeight / 100);
+            * Matrix.CreateTranslation(x + b.Width / 2 + t.OffsetXPercent * b.ParentWidth / 100,
+                y + b.Height / 2 + t.OffsetYPercent * b.ParentHeight / 100);
         var parent = frame?.Layers.FirstOrDefault(layer => layer.NodeId == b.ParentId);
-        return parent is null ? local : local * World(parent.Bounds);
+        return parent is null ? local : local * World(parent.Bounds, roundOrigins);
     }
 
     private IEnumerable<(string Name, Point Point)> Handles(WMDesignBounds b, bool includeRotation = true)
@@ -425,11 +428,20 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             BeginSnapping(hit.Bounds);
             if (handle == "rotate")
             {
-                var bounds = hit.Bounds; var transform = bounds.Transform;
-                var inverse = gestureParentView.Invert();
-                rotationCenter = new Point(bounds.X + bounds.Width / 2 + transform.OffsetXPercent * bounds.ParentWidth / 100,
-                    bounds.Y + bounds.Height / 2 + transform.OffsetYPercent * bounds.ParentHeight / 100);
-                var radial = origin.Transform(inverse) - rotationCenter;
+                var bounds = LineOverlayBounds(hit.Bounds);
+                var center = new Point(bounds.Width / 2, bounds.Height / 2);
+                var desktopRotation = DesktopDesignerViewport && !MobileStyle;
+                var pointer = origin;
+                if (desktopRotation)
+                    rotationCenter = center.Transform(World(bounds, roundOrigins: true) * ViewMatrix());
+                else
+                {
+                    var transform = bounds.Transform;
+                    rotationCenter = new Point(bounds.X + center.X + transform.OffsetXPercent * bounds.ParentWidth / 100,
+                        bounds.Y + center.Y + transform.OffsetYPercent * bounds.ParentHeight / 100);
+                    pointer = pointer.Transform(gestureParentView.Invert());
+                }
+                var radial = pointer - rotationCenter;
                 rotationPreviousAngle = Math.Atan2(radial.Y, radial.X); rotationDelta = 0;
             }
             owner.BeginTransaction(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸",
@@ -529,7 +541,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var rotation = t.Rotation;
         if (handle == "rotate")
         {
-            var radial = point.Transform(inverse) - rotationCenter;
+            var pointer = DesktopDesignerViewport && !MobileStyle ? point : point.Transform(inverse);
+            var radial = pointer - rotationCenter;
             if (((Vector)radial).Length < .000001) return;
             var angle = Math.Atan2(radial.Y, radial.X); var difference = angle - rotationPreviousAngle;
             if (difference > Math.PI) difference -= Math.Tau;
