@@ -399,10 +399,6 @@ public sealed partial class WMWorkspaceController
             var currentCrop = GetEffectiveCropSettings(opened, currentMediaId);
             var multiFrameDraft = NormalizeMultiFrameDraft(opened.MultiFrameConfiguration, opened.Media);
             var collageDraft = NormalizeCollageDraft(opened.CollageConfiguration, opened.Media);
-            var stackCapability = imagingCapabilities?.Probe(
-                multiFrameDraft.Mode == WMStackMode.StarTrail
-                    ? WMImagingFeature.StarTrail
-                    : WMImagingFeature.MultiFrame);
             state = new WMWorkspaceState
             {
                 SessionId = opened.Id,
@@ -422,7 +418,7 @@ public sealed partial class WMWorkspaceController
                     false),
                 MultiFrameTool = new WMMultiFrameToolState(
                     multiFrameDraft,
-                    stackCapability,
+                    GetMultiFrameCapability(multiFrameDraft),
                     false),
                 CollageTool = new WMCollageToolState(
                     collageDraft,
@@ -990,7 +986,13 @@ public sealed partial class WMWorkspaceController
             await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
         }, cancellationToken);
 
-    public Task SetModeAsync(WMWorkspaceMode mode, CancellationToken cancellationToken = default)
+    public Task SetModeAsync(WMWorkspaceMode mode, CancellationToken cancellationToken = default) =>
+        SetModeAsync(mode, emptyMultiFrameDefault: null, cancellationToken);
+
+    public Task SetDesktopModeAsync(WMWorkspaceMode mode, CancellationToken cancellationToken = default) =>
+        SetModeAsync(mode, WMStackMode.StaticSky, cancellationToken);
+
+    private Task SetModeAsync(WMWorkspaceMode mode, WMStackMode? emptyMultiFrameDefault, CancellationToken cancellationToken)
     {
         if (mode == WMWorkspaceMode.ColorGrade && TryGetColorEngineUnavailable(out var reason))
         {
@@ -1010,18 +1012,25 @@ public sealed partial class WMWorkspaceController
             ? BeginCropEditAsync(cancellationToken)
             : RunDurableCommandAsync(async context =>
         {
-            lock (gate)
-                if (state.TransientEditMode == WMWorkspaceMode.Crop) return;
-            if (context.Session.Mode == mode) return;
             WMColorRecipe? pendingColor;
             WMApplyScope pendingScope;
+            bool initializeMultiFrame;
             lock (gate)
             {
+                if (state.TransientEditMode == WMWorkspaceMode.Crop) return;
+                initializeMultiFrame = emptyMultiFrameDefault.HasValue && mode == WMWorkspaceMode.MultiFrame
+                    && context.Session.Media.Count == 0 && context.Session.MultiFrameConfiguration is null
+                    && state.TransientEditMode != WMWorkspaceMode.MultiFrame;
+                if (context.Session.Mode == mode && !initializeMultiFrame) return;
                 pendingColor = state.HasTransientEdits && draftColorRecipe is not null
                     ? NormalizeRecipe(draftColorRecipe)
                     : null;
                 pendingScope = state.ApplyScope;
             }
+            var initialMultiFrame = initializeMultiFrame
+                ? NormalizeMultiFrameDraft(null, context.Session.Media, emptyMultiFrameDefault.GetValueOrDefault())
+                : null;
+            var initialCapability = initialMultiFrame is null ? null : GetMultiFrameCapability(initialMultiFrame);
             var updated = context.Session;
             if (pendingColor is not null)
             {
@@ -1045,7 +1054,11 @@ public sealed partial class WMWorkspaceController
                         pendingColor);
                 }
             }
-            updated = NextRevision(updated with { Mode = mode });
+            updated = NextRevision(updated with
+            {
+                Mode = mode,
+                MultiFrameConfiguration = initialMultiFrame ?? updated.MultiFrameConfiguration
+            });
             var intent = CommitSession(context.Epoch, updated, clearColorDraft: pendingColor is not null, value => value with
             {
                 Mode = mode,
@@ -1058,6 +1071,8 @@ public sealed partial class WMWorkspaceController
                     {
                         IsBusy = false
                     },
+                MultiFrameTool = initialMultiFrame is null ? value.MultiFrameTool
+                    : value.MultiFrameTool with { Draft = initialMultiFrame, Capability = initialCapability },
                 HasTransientEdits = pendingColor is null && value.HasTransientEdits,
                 TransientEditMode = pendingColor is null ? value.TransientEditMode : null,
                 ErrorMessage = null,
@@ -1267,10 +1282,7 @@ public sealed partial class WMWorkspaceController
                 {
                     IsBusy = false, ReferenceImportPending = false
                 },
-                MultiFrameTool = state.MultiFrameTool with
-                {
-                    Draft = NormalizeMultiFrameDraft(current.MultiFrameConfiguration, current.Media)
-                },
+                MultiFrameTool = RestoreMultiFrameTool(state.MultiFrameTool, current),
                 CollageTool = state.CollageTool with
                 {
                     Draft = NormalizeCollageDraft(current.CollageConfiguration, current.Media)
@@ -1966,10 +1978,7 @@ public sealed partial class WMWorkspaceController
         cancellationToken.ThrowIfCancellationRequested();
         transientPreviews.Cancel();
         gpuPreviews.Cancel();
-        var capability = imagingCapabilities?.Probe(
-            draft.Mode == WMStackMode.StarTrail
-                ? WMImagingFeature.StarTrail
-                : WMImagingFeature.MultiFrame);
+        var capability = GetMultiFrameCapability(draft);
         UpdateCurrent(value => value with
         {
             MultiFrameTool = value.MultiFrameTool with
@@ -4255,9 +4264,10 @@ public sealed partial class WMWorkspaceController
 
     private static WMMultiFrameDraft NormalizeMultiFrameDraft(
         WMMultiFrameDraft? draft,
-        IReadOnlyList<WMWorkspaceMedia> media)
+        IReadOnlyList<WMWorkspaceMedia> media,
+        WMStackMode defaultMode = WMStackMode.StarTrail)
     {
-        var mode = draft?.Mode ?? WMStackMode.StarTrail;
+        var mode = draft?.Mode ?? defaultMode;
         var defaults = WMMultiFrameStackSettings.CreateDefault(mode);
         var available = media.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         var roles = (draft?.Roles ?? new Dictionary<string, WMFrameRole?>())
@@ -4275,6 +4285,19 @@ public sealed partial class WMWorkspaceController
             draft?.AutoCrop ?? defaults.AutoCrop)
         {
             Advanced = advanced
+        };
+    }
+
+    private WMImagingCapabilityStatus? GetMultiFrameCapability(WMMultiFrameDraft draft) =>
+        imagingCapabilities?.Probe(draft.Mode == WMStackMode.StarTrail ? WMImagingFeature.StarTrail : WMImagingFeature.MultiFrame);
+
+    private WMMultiFrameToolState RestoreMultiFrameTool(WMMultiFrameToolState tool, WMWorkspaceSession current)
+    {
+        var draft = NormalizeMultiFrameDraft(current.MultiFrameConfiguration, current.Media);
+        return tool with
+        {
+            Draft = draft,
+            Capability = draft.Mode == tool.Draft.Mode ? tool.Capability : GetMultiFrameCapability(draft)
         };
     }
 
@@ -4336,10 +4359,7 @@ public sealed partial class WMWorkspaceController
             TemplateEdit = GetEffectiveTemplateEdit(session, currentMediaId),
             ColorRecipe = CloneRecipe(GetEffectiveColorRecipe(session, currentMediaId)),
             ColorGradeTool = UseColorDraft(state.ColorGradeTool, GetEffectiveColorRecipe(session, currentMediaId)),
-            MultiFrameTool = state.MultiFrameTool with
-            {
-                Draft = NormalizeMultiFrameDraft(session.MultiFrameConfiguration, session.Media)
-            },
+            MultiFrameTool = RestoreMultiFrameTool(state.MultiFrameTool, session),
             CollageTool = state.CollageTool with
             {
                 Draft = NormalizeCollageDraft(session.CollageConfiguration, session.Media)

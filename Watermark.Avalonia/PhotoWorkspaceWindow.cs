@@ -524,7 +524,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         { ShowToast("请先应用或取消模板预览"); return; }
         if (host.Controller.State.TransientEditMode == WMWorkspaceMode.MultiFrame) await host.Controller.CommitMultiFrameDraftAsync();
         if (host.Controller.State.TransientEditMode == WMWorkspaceMode.Collage) await host.Controller.CommitCollageDraftAsync();
-        await host.Controller.SetModeAsync(mode);
+        await host.Controller.SetDesktopModeAsync(mode);
         if (mode == WMWorkspaceMode.ColorGrade) host.Controller.SetApplyScope(WMApplyScope.Current);
         ShowLibrary(false);
     }

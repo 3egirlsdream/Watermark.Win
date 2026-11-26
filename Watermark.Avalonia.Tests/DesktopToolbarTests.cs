@@ -77,6 +77,7 @@ public sealed class DesktopToolbarTests
         window.MouseDown(p, MouseButton.Left);
         window.MouseUp(p, MouseButton.Left);
         await ModeReady(WMWorkspaceMode.MultiFrame);
+        Assert.Equal(original.MultiFrameTool.Draft.Mode, host.Controller.State.MultiFrameTool.Draft.Mode);
         WindowKey(PhysicalKey.Tab, RawInputModifiers.Shift);
         Assert.Same(rail.ModeButtons[WMWorkspaceMode.ColorGrade], window.FocusManager!.GetFocusedElement());
         WindowKey(PhysicalKey.Space);

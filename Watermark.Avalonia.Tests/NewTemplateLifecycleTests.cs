@@ -54,8 +54,8 @@ public sealed class NewTemplateLifecycleTests
         var response=new TaskCompletionSource<WMLocalTemplateResult>(TaskCreationOptions.RunContinuationsAsynchronously);var picker=new Picker();using var form=new NewTemplateForm((_,_)=>response.Task,picker);var owner=new Border{Child=form};var window=Show(owner);
         try
         {
-            Select(form,"画布策略").SelectedIndex=1;var task=form.CreateAsync();var spinner=form.GetVisualDescendants().OfType<DesktopLoadingSpinner>().Single();await Tick();await Tick();Assert.True(spinner.Elapsed>TimeSpan.Zero);Assert.Equal(14,spinner.Width);Assert.Equal(14,spinner.Height);
-            owner.IsVisible=false;var paused=spinner.Elapsed;await Tick();await Tick();Assert.Equal(paused,spinner.Elapsed);owner.IsVisible=true;await Tick();Assert.True(spinner.Elapsed>paused);
+            Select(form,"画布策略").SelectedIndex=1;var task=form.CreateAsync();var spinner=form.GetVisualDescendants().OfType<DesktopLoadingSpinner>().Single();await TickUntilAsync(()=>spinner.Elapsed>TimeSpan.Zero);Assert.True(spinner.Elapsed>TimeSpan.Zero);Assert.Equal(14,spinner.Width);Assert.Equal(14,spinner.Height);
+            owner.IsVisible=false;var paused=spinner.Elapsed;await Tick();await Tick();Assert.Equal(paused,spinner.Elapsed);owner.IsVisible=true;await TickUntilAsync(()=>spinner.Elapsed>paused);Assert.True(spinner.Elapsed>paused);
             form.Dispose();Assert.Equal(TimeSpan.Zero,spinner.Elapsed);await Tick();Assert.Equal(TimeSpan.Zero,spinner.Elapsed);Assert.Equal(0,picker.Calls);response.SetResult(new(WMTemplateMarketplaceStatus.Failed));await task;await form.PendingDisposal;
         }
         finally{form.Dispose();response.TrySetResult(new(WMTemplateMarketplaceStatus.Failed));await form.PendingDisposal;window.Close();}
@@ -89,6 +89,11 @@ public sealed class NewTemplateLifecycleTests
     private static NativeSelect Select(Control form,string name)=>form.GetVisualDescendants().OfType<NativeSelect>().Single(c=>AutomationProperties.GetName(c)==name);
     private static Window Show(Control form){var window=new Window{Content=form,Width=400,Height=760};window.Show();window.UpdateLayout();return window;}
     private static async Task Tick(){await Task.Delay(30);global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();AvaloniaHeadlessPlatform.ForceRenderTimerTick();global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();}
+    private static async Task TickUntilAsync(Func<bool> ready)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (!ready() && DateTime.UtcNow < deadline) await Tick();
+    }
     private sealed class Picker:IWMPhotoPicker
     {
         public int Calls;public Func<CancellationToken,Task<IReadOnlyList<IWMPhotoImportSource>>> Run=_=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([]);
