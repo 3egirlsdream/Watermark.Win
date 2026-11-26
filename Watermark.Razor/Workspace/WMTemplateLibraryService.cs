@@ -44,7 +44,7 @@ public sealed class WMTemplateLibraryEntry
 /// </summary>
 public class WMTemplateLibraryService : IAsyncDisposable
 {
-    private const int PreviewPipelineVersion = 5;
+    private const int PreviewPipelineVersion = 6;
     private const string PreviewMimeType = "image/jpeg";
     private readonly IWMWatermarkHelper helper;
     private readonly IWMObjectUrlRegistry objectUrls;
@@ -194,6 +194,27 @@ public class WMTemplateLibraryService : IAsyncDisposable
         StartWorker();
     }
 
+    public async Task<WMTemplateList?> RefreshTemplateAsync(string configPath, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var key = FolderNameForConfig(configPath) ?? throw new ArgumentException("配置文件不在模板库中。", nameof(configPath));
+        await refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (File.Exists(configPath))
+                return (await RefreshEntryAsync(key, Path.GetDirectoryName(configPath)!, cancellationToken).ConfigureAwait(false))?.ToTemplateList();
+            await RemoveEntryAsync(key).ConfigureAwait(false);
+            Changed.Invoke();
+            return null;
+        }
+        finally
+        {
+            refreshLock.Release();
+            StartWorker();
+        }
+    }
+
     public void Invalidate(string templateId)
     {
         if (!string.IsNullOrWhiteSpace(templateId)) invalidated.Add(templateId);
@@ -243,71 +264,76 @@ public class WMTemplateLibraryService : IAsyncDisposable
         string[] removed;
         lock (entries) removed = entries.Keys.Except(folders.Keys, StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var key in removed)
-        {
-            WMTemplateLibraryEntry? entry;
-            lock (entries)
-            {
-                entries.Remove(key, out entry);
-            }
-            if (entry is not null) await ReleaseEntryLeaseAsync(entry).ConfigureAwait(false);
-        }
+            await RemoveEntryAsync(key).ConfigureAwait(false);
 
         foreach (var pair in folders.OrderBy(item => item.Key))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var configPath = Path.Combine(pair.Value.FullName, "config.json");
-            var fingerprint = await CreateFingerprintAsync(pair.Value.FullName, cancellationToken).ConfigureAwait(false);
-            WMTemplateLibraryEntry? existing;
-            lock (entries) entries.TryGetValue(pair.Key, out existing);
-            if (existing is not null
-                && existing.Fingerprint == fingerprint
-                && !invalidated.Contains(pair.Key)
-                && !invalidated.Contains(existing.TemplateId))
-            {
-                // Retain ready leases across byte-identical saves, while still allowing
-                // a failed preview to recover on the next desktop refresh.
-                if (existing.LoadState == WMTemplateLoadState.Error && !Global.IsMobile) QueuePreview(pair.Key);
-                continue;
-            }
+            await RefreshEntryAsync(pair.Key, pair.Value.FullName, cancellationToken).ConfigureAwait(false);
+        Changed.Invoke();
+    }
 
-            if (existing is not null)
-                await ReleaseEntryLeaseAsync(existing).ConfigureAwait(false);
-            try
+    private async Task RemoveEntryAsync(string key)
+    {
+        WMTemplateLibraryEntry? entry;
+        lock (entries) entries.Remove(key, out entry);
+        if (entry is not null) await ReleaseEntryLeaseAsync(entry).ConfigureAwait(false);
+    }
+
+    private async Task<WMTemplateLibraryEntry?> RefreshEntryAsync(string key, string folder, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var configPath = Path.Combine(folder, "config.json");
+        var fingerprint = await CreateFingerprintAsync(folder, cancellationToken).ConfigureAwait(false);
+        WMTemplateLibraryEntry? existing;
+        lock (entries) entries.TryGetValue(key, out existing);
+        if (existing is not null
+            && existing.Fingerprint == fingerprint
+            && !invalidated.Contains(key)
+            && !invalidated.Contains(existing.TemplateId))
+        {
+            // Preserve the ready lease for byte-identical saves. Give preview errors another attempt.
+            if (existing.LoadState == WMTemplateLoadState.Error && !Global.IsMobile) QueuePreview(key);
+            return existing;
+        }
+
+        WMTemplateLibraryEntry entry;
+        try
+        {
+            var canvas = await WMTemplateDocument.LoadAsync(configPath, cancellationToken).ConfigureAwait(false);
+            canvas.Exif[canvas.ID] = ExifHelper.DefaultMeta;
+            await Global.InitFonts([canvas]).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            entry = new WMTemplateLibraryEntry
             {
-                var canvas = await WMTemplateDocument.LoadAsync(configPath, cancellationToken)
-                    .ConfigureAwait(false);
-                canvas.Exif[canvas.ID] = ExifHelper.DefaultMeta;
-                await Global.InitFonts([canvas]).ConfigureAwait(false);
-                var cachePath = Path.Combine(previewRoot, $"{fingerprint}.jpg");
-                var entry = new WMTemplateLibraryEntry
-                {
-                    Key = pair.Key,
-                    TemplateId = canvas.ID,
-                    FolderPath = pair.Value.FullName,
-                    ConfigPath = configPath,
-                    Fingerprint = fingerprint,
-                    Canvas = canvas,
-                    PreviewPath = cachePath,
-                    PreviewVersion = Interlocked.Increment(ref nextPreviewVersion)
-                };
-                lock (entries) entries[pair.Key] = entry;
-                invalidated.Remove(pair.Key);
-                invalidated.Remove(canvas.ID);
-                // Mobile creates previews only when a card becomes visible. Desktop
-                // keeps eager background generation for its persistent side panel.
-                if (!Global.IsMobile) QueuePreview(pair.Key);
+                Key = key,
+                TemplateId = canvas.ID,
+                FolderPath = folder,
+                ConfigPath = configPath,
+                Fingerprint = fingerprint,
+                Canvas = canvas,
+                PreviewPath = Path.Combine(previewRoot, $"{fingerprint}.jpg"),
+                PreviewVersion = Interlocked.Increment(ref nextPreviewVersion)
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (existing is not null)
+            {
+                await ReleaseEntryLeaseAsync(existing).ConfigureAwait(false);
+                existing.LoadState = WMTemplateLoadState.Error;
+                existing.ErrorMessage = ex.Message;
                 Changed.Invoke();
             }
-            catch (Exception ex)
-            {
-                if (existing is not null)
-                {
-                    existing.LoadState = WMTemplateLoadState.Error;
-                    existing.ErrorMessage = ex.Message;
-                }
-            }
+            return null;
         }
+
+        lock (entries) entries[key] = entry;
+        if (existing is not null) await ReleaseEntryLeaseAsync(existing).ConfigureAwait(false);
+        invalidated.Remove(key);
+        invalidated.Remove(entry.TemplateId);
+        // Mobile previews are requested by visible cards. Desktop fills the persistent sidebar eagerly.
+        if (!Global.IsMobile) QueuePreview(key);
         Changed.Invoke();
+        return entry;
     }
 
     private void QueuePreview(string key)
@@ -382,6 +408,8 @@ public class WMTemplateLibraryService : IAsyncDisposable
 #pragma warning restore CS8625
                 }
                 if (bytes.Length == 0) throw new InvalidOperationException("模板预览结果为空。");
+                lock (entries)
+                    if (!entries.TryGetValue(key, out var current) || !ReferenceEquals(current, entry)) return;
                 metrics.Increment(WMWorkspaceMetricStage.Encode);
                 var temporary = entry.PreviewPath + $".{Guid.NewGuid():N}.tmp";
                 try
@@ -475,21 +503,12 @@ public class WMTemplateLibraryService : IAsyncDisposable
     {
         var builder = new StringBuilder($"template-preview-v{PreviewPipelineVersion}|1600");
         foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-                     .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+                     .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var info = new FileInfo(file);
-            builder.Append('|').Append(Path.GetRelativePath(folder, file))
-                .Append(':').Append(info.Length);
-            if (string.Equals(info.Name, "config.json", StringComparison.OrdinalIgnoreCase))
-            {
-                // The atomic store rewrites this file even when its bytes are unchanged.
-                // Its content hash already detects changes, including same-size edits.
-                await using var stream = File.OpenRead(file);
-                builder.Append(':').Append(Convert.ToHexString(
-                    await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false)));
-            }
-            else builder.Append(':').Append(info.LastWriteTimeUtc.Ticks);
+            var relative = Path.GetRelativePath(folder, file);
+            builder.Append('|').Append(relative.Length).Append(':').Append(relative).Append(':')
+                .Append(await WMTemplateSnapshotService.HashResourceAsync(file, cancellationToken).ConfigureAwait(false));
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }

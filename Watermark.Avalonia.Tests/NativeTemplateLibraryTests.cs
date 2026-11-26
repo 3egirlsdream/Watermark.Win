@@ -80,6 +80,73 @@ public sealed class NativeTemplateLibraryTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task WorkbenchAppliesUpdatedResourceAndReplacesOnlyThatCardPreview()
+    {
+        var document = Template("同路径素材");
+        var unaffected = Template("独立模板");
+        var data = Path.Combine(root, "resources");
+        var templates = Path.Combine(data, "Templates");
+        var folder = Path.Combine(templates, "archived-poster");
+        Directory.CreateDirectory(folder);
+        var asset = Path.Combine(folder, "badge.png");
+        var red = await File.ReadAllBytesAsync(Photo("red.png", SKColors.Red));
+        var blue = await File.ReadAllBytesAsync(Photo("blue.png", SKColors.Blue));
+        var byteCount = Math.Max(red.Length, blue.Length);
+        Array.Resize(ref red, byteCount);
+        Array.Resize(ref blue, byteCount);
+        await File.WriteAllBytesAsync(asset, red);
+        document.Children.Add(new WMLogo { Path = "badge.png", Style = new() { Position = WMPosition.Absolute,
+            Left = WMStyleLength.Percent(0), Top = WMStyleLength.Percent(0), Width = WMStyleLength.Percent(100),
+            Height = WMStyleLength.Percent(100) } });
+        var config = Path.Combine(folder, "config.json");
+        await File.WriteAllTextAsync(config, Global.CanvasSerialize(document));
+        await new WMTemplateStore().SaveAsync(unaffected, templates);
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: data);
+        window.Show();
+        try
+        {
+            var library = (WMNativeTemplateLibraryHost)NativeDesignerTestAccess.Field(window, "templateLibrary");
+            var workspace = (WMNativeWorkspaceHost)NativeDesignerTestAccess.Field(window, "host");
+            await WaitForAsync(() => NativeDesignerTestAccess.Field(window, "initialized") is true && library.Library.Templates.Count == 2
+                && library.Library.Templates.All(item => item.Src.Length > 0));
+            var original = Find(document.ID);
+            var other = Find(unaffected.ID);
+            var before = library.Metrics.Snapshot();
+            var stamp = File.GetLastWriteTimeUtc(asset);
+            await File.WriteAllBytesAsync(asset, blue);
+            File.SetLastWriteTimeUtc(asset, stamp);
+
+            Apply();
+            await WaitForAsync(() => workspace.Controller.State.PreviewUrl is not null);
+            using (var result = SKBitmap.Decode(Assert.Single(workspace.Controller.State.Media).Artifact.FilePath))
+                Assert.Equal(SKColors.Blue, result.GetPixel(result.Width / 2, result.Height / 2));
+            Assert.NotSame(original.Canvas, Find(document.ID).Canvas);
+            await WaitForAsync(() => Find(document.ID).Src is { Length: > 0 } src && src != original.Src);
+            var current = Find(document.ID);
+            Assert.Equal(config, current.Path);
+            Assert.Equal(other.Src, Find(unaffected.ID).Src);
+            Assert.False(library.Surfaces.TryGet(original.Src, out _));
+            Assert.Equal(2, library.Surfaces.Count);
+            using (var content = library.Surfaces.OpenRead(current.Src))
+            using (var thumbnail = SKBitmap.Decode(content))
+                Assert.True(thumbnail.GetPixel(thumbnail.Width / 2, thumbnail.Height / 2).Blue > 240);
+            var after = library.Metrics.Snapshot();
+            foreach (var stage in new[] { WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode, WMWorkspaceMetricStage.BlobCreate })
+                Assert.Equal(before.Calls.GetValueOrDefault(stage) + 1, after.Calls.GetValueOrDefault(stage));
+            Apply();
+            await WaitForAsync(() => workspace.Controller.State.Media.Count == 2);
+            Assert.Equal(current.Src, Find(document.ID).Src);
+            Assert.Equal(after.Calls, library.Metrics.Snapshot().Calls);
+
+            WMTemplateList Find(string id) => library.Library.Templates.Single(item => item.ID == id);
+            void Apply() => window.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == "应用模板 同路径素材")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }
+    }
+
+    [AvaloniaFact]
     public async Task WorkbenchDesignerSave_GeneratesAndPublishesOneLibraryPreviewAndReleasesThePreviousSurface()
     {
         Assert.False(Global.IsMobile);

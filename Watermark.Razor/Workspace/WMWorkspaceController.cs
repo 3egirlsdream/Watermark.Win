@@ -2097,11 +2097,11 @@ public sealed partial class WMWorkspaceController
 
                 var importedIds = imported.Select(item => item.Id).ToArray();
                 var template = Global.ReadConfig(edit.CanvasJson);
-                template.Path = edit.DefaultPrimaryPath;
                 var selectedArtifactIds = imported.Select(item => item.Artifact.Id).ToArray();
-                var plan = imagesFirst
+                var plan = (imagesFirst
                     ? WMPosterApplicationPlanner.FromImagesFirst(template, selectedArtifactIds)
-                    : WMPosterApplicationPlanner.FromTemplateFirst(template, selectedArtifactIds);
+                    : WMPosterApplicationPlanner.FromTemplateFirst(template, selectedArtifactIds))
+                    with { DefaultPrimaryPath = edit.DefaultPrimaryPath };
                 var currentArtifacts = new Dictionary<string, string>(
                     context.Session.CurrentArtifactIdsByMediaId, StringComparer.Ordinal);
                 foreach (var source in imported) currentArtifacts[source.Id] = source.Artifact.Id;

@@ -75,6 +75,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly TextBlock modeTitle = new() { Text = "模板预设", FontWeight = (FontWeight)760, FontSize = 13,
         LineHeight = 14.296875, Height = 14.296875, Foreground = Brush("#1F2937") };
     private WMTemplateList? selectedTemplate;
+    private long templateApplicationVersion;
     private CancellationTokenSource? posterCancellation;
     private Task<bool>? posterRun;
     private string? undoDeleteToken;
@@ -1478,6 +1479,20 @@ public sealed partial class PhotoWorkspaceWindow : Window
         selectedTemplate = null;
         var initial = host.Controller.State;
         if (!initialized || recovering || initial.Recovery is not null || posterRun is { IsCompleted: false }) return;
+        var version = ++templateApplicationVersion;
+        bool IsCurrentApplication() => version == templateApplicationVersion && IsWorkspaceContextCurrent(initial)
+            && host.Controller.State.CurrentMediaId == initial.CurrentMediaId;
+        if (requested is not null)
+        {
+            var refreshed = await templateLibrary.Library.RefreshTemplateAsync(requested.Path);
+            if (!IsCurrentApplication()) return;
+            if (refreshed is null || !string.Equals(refreshed.ID, requested.ID, StringComparison.Ordinal))
+            {
+                ShowToast("模板已更换或无法读取，请重新选择。", true);
+                return;
+            }
+            requested = refreshed;
+        }
         var template = requested?.Canvas ?? getTemplate?.Invoke();
         if (template is null && initial.TemplateEdit is { CanvasJson.Length: > 0 } current)
         {
@@ -1487,10 +1502,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
         template ??= templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == initial.TemplateId)?.Canvas;
         if (template is null) { ShowToast("请先选择模板"); return; }
         await appliedSession.StopPendingPreviewAsync();
-        if (!IsWorkspaceContextCurrent(initial) || host.Controller.State.CurrentMediaId != initial.CurrentMediaId) return;
+        if (!IsCurrentApplication()) return;
         var edit = WMWorkspaceTemplateEdit.FromCanvas(template, template.Path);
         await host.Controller.SetModeAsync(WMWorkspaceMode.Template);
-        if (!IsWorkspaceContextCurrent(initial) || host.Controller.State.CurrentMediaId != initial.CurrentMediaId) return;
+        if (!IsCurrentApplication()) return;
         if (host.Controller.State.Media.Count > 0)
         {
             if (template.HasPrimaryImage)

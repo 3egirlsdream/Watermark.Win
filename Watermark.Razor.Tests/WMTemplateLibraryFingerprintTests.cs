@@ -58,6 +58,32 @@ public sealed class WMTemplateLibraryFingerprintTests
     }
 
     [Fact]
+    public async Task ResourceWithPreservedFileLengthAndTimestampReplacesItsPreview()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var first = Assert.Single(fixture.Library.Templates);
+        var asset = Path.Combine(Path.GetDirectoryName(fixture.Config)!, "asset.bin");
+        var timestamp = File.GetLastWriteTimeUtc(asset);
+        var before = fixture.Metrics.Snapshot();
+
+        await File.WriteAllBytesAsync(asset, [4, 5, 6]);
+        File.SetLastWriteTimeUtc(asset, timestamp);
+        await fixture.Library.RefreshChangedAsync();
+        Assert.NotSame(first.Canvas, Assert.Single(fixture.Library.Templates).Canvas);
+        await UntilAsync(() => Assert.Single(fixture.Library.Templates).Src is { Length: > 0 } src && src != first.Src);
+
+        var ready = Assert.Single(fixture.Library.Templates);
+        var after = fixture.Metrics.Snapshot();
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode, WMWorkspaceMetricStage.BlobCreate })
+            Assert.Equal(before.Calls.GetValueOrDefault(stage) + 1, after.Calls.GetValueOrDefault(stage));
+        File.SetLastWriteTimeUtc(asset, timestamp.AddDays(-1));
+        await fixture.Library.RefreshChangedAsync();
+        Assert.Equal(ready.Src, Assert.Single(fixture.Library.Templates).Src);
+        Assert.Equal(after.Calls, fixture.Metrics.Snapshot().Calls);
+        Assert.Equal(first.Src, Assert.Single(fixture.Backend.Revoked));
+    }
+
+    [Fact]
     public async Task UnchangedRefresh_RetriesFailedPreviewWithoutAnExplicitInvalidation()
     {
         await using var fixture = await Fixture.CreateAsync(failFirst: true);
