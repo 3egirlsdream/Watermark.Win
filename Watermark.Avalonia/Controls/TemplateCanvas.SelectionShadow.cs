@@ -13,7 +13,7 @@ public sealed partial class TemplateCanvas
     private void DrawDesktopSelection(DrawingContext context, WMDesignSceneLayer selected)
     {
         var viewport = new Rect(Bounds.Size);
-        var bounds = LineOverlayBounds(selected.Bounds);
+        var bounds = DesktopOverlayBounds(selected.Bounds);
         var matrix = SelectionMatrix(bounds);
         // Leave room for the handle shadows and the filter to reach the viewport at its edge.
         const double outset = 24;

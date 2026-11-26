@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using System.Reflection;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
 using Watermark.Razor.Workspace;
@@ -19,6 +20,92 @@ public sealed class DesktopDesignerLayerHitTests
     private static readonly Point Overlap = new(418, 323);
     private static readonly Point NegativeChild = new(487, 360);
     private static readonly Point EscapedChild = new(311, 385);
+
+    [AvaloniaTheory]
+    [InlineData(.319, .5, 1.3, 137, 133)]
+    [InlineData(.22, .88, 1.12, 95, 92)]
+    [InlineData(.12, .88, 1.28, 52, 50)]
+    [InlineData(.6, 1.1, 1.35, 258, 250.2)]
+    public async Task CanvasSelection_UsesTheWebViewOverlayForTinyDesktopLayers(
+        double zoom, double inside, double outside, double selectionLeft, double selectionTop)
+    {
+        var document = Design();
+        document.Children = [Node("TINY", "0", 0, 0, "#F2933FFF",
+            430d / 1080 * 100, 417d / 810 * 100, 2d / 1080 * 100, 2d / 810 * 100)];
+        var window = Open(document);
+        var canvas = Canvas(window);
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            canvas.SetZoom(zoom);
+            var frame = canvas.CurrentFrame!;
+            var layer = Assert.Single(frame.Layers);
+            Assert.Equal(2, layer.Bounds.Width, 8);
+            Assert.Equal(2, layer.Bounds.Height, 8);
+            var topLeft = canvas.ViewTransform.Transform(new Point(layer.Bounds.X, layer.Bounds.Y));
+            var metrics = Renderer(window).Metrics;
+            var config = Global.CanvasSerialize(editor.Draft);
+
+            var missed = canvas.TranslatePoint(topLeft + new Vector(outside, .5), window)!.Value;
+            window.MouseMove(missed);
+            Assert.Null(NativeDesignerTestAccess.Field(canvas, "hoveredDesktopLayer"));
+            Tap(window, missed);
+            Assert.Null(editor.SelectedControlId);
+
+            var hit = canvas.TranslatePoint(topLeft + new Vector(inside, .5), window)!.Value;
+            window.MouseMove(hit);
+            Assert.Equal("TINY", NativeDesignerTestAccess.Field(canvas, "hoveredDesktopLayer"));
+            Tap(window, hit);
+            await Settled(window);
+            Assert.Equal("TINY", editor.SelectedControlId);
+            const BindingFlags methods = BindingFlags.Instance | BindingFlags.NonPublic;
+            var overlay = Assert.IsType<WMDesignBounds>(
+                typeof(TemplateCanvas).GetMethod("DesktopOverlayBounds", methods)!.Invoke(canvas, [layer.Bounds]));
+            var selection = Assert.IsType<Matrix>(
+                typeof(TemplateCanvas).GetMethod("SelectionMatrix", methods)!.Invoke(canvas, [overlay]));
+            var relative = selection.Transform(default(Point)) - canvas.ViewTransform.Transform(default(Point));
+            Assert.Equal(selectionLeft, relative.X, 7);
+            Assert.Equal(selectionTop, relative.Y, 7);
+            Assert.Same(frame, canvas.CurrentFrame);
+            Assert.Equal(metrics, Renderer(window).Metrics);
+            Assert.Equal(config, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(1, editor.HistoryCount);
+        }
+        finally { await Close(window, canvas); }
+    }
+
+    [AvaloniaFact]
+    public async Task CanvasSelection_UsesTheTinyParentOverlayAsTheChildTransformOrigin()
+    {
+        var parent = Node("PARENT", "0", 0, 0, "#F8D083FF",
+            430d / 1080 * 100, 417d / 810 * 100, 2d / 1080 * 100, 2d / 810 * 100);
+        parent.Style.Transform = new WMTransform { Rotation = 90, ScaleX = .5, ScaleY = 2 };
+        parent.Controls = [Node("TINY", parent.ID, 0, 0, "#F2933FFF", 0, 0, 100, 100)];
+        var document = Design();
+        document.Children = [parent];
+        var window = Open(document);
+        var canvas = Canvas(window);
+        try
+        {
+            await Settled(window);
+            canvas.SetZoom(.12);
+            var frame = canvas.CurrentFrame!;
+            var bounds = Assert.Single(frame.Layers, layer => layer.NodeId == parent.ID).Bounds;
+            var topLeft = canvas.ViewTransform.Transform(new Point(bounds.X, bounds.Y));
+            // The 1 DIP parent overlay rotates and scales around its center.
+            var missed = canvas.TranslatePoint(topLeft + new Vector(.5, .85), window)!.Value;
+            window.MouseMove(missed);
+            Assert.Null(NativeDesignerTestAccess.Field(canvas, "hoveredDesktopLayer"));
+            var hit = canvas.TranslatePoint(topLeft + new Vector(.5, .5), window)!.Value;
+            window.MouseMove(hit);
+            Assert.Equal("TINY", NativeDesignerTestAccess.Field(canvas, "hoveredDesktopLayer"));
+            Tap(window, hit);
+            Assert.Equal("TINY", canvas.Editor!.SelectedControlId);
+            Assert.Same(frame, canvas.CurrentFrame);
+        }
+        finally { await Close(window, canvas); }
+    }
 
     [AvaloniaTheory]
     [InlineData(false)]

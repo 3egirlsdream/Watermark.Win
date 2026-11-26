@@ -29,7 +29,7 @@ public sealed partial class TemplateCanvas
 
     private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
     {
-        bounds = LineOverlayBounds(bounds);
+        bounds = DesktopOverlayBounds(bounds);
         var matrix = SelectionMatrix(bounds);
         var useVisibleGrip = DesktopDesignerViewport && !MobileStyle && !touch;
         var inverseRotation = useVisibleGrip ? Matrix.CreateRotation(-Math.Atan2(matrix.M12, matrix.M11)) : Matrix.Identity;
@@ -53,9 +53,9 @@ public sealed partial class TemplateCanvas
         }
     }
 
-    private WMDesignBounds LineOverlayBounds(WMDesignBounds bounds)
+    private WMDesignBounds DesktopOverlayBounds(WMDesignBounds bounds)
     {
-        if (!DesktopDesignerViewport || MobileStyle || LiveControl(bounds.ControlId) is not WMLine)
+        if (!DesktopDesignerViewport || MobileStyle)
             return bounds;
 
         // The WebView overlay has a 1 DIP CSS minimum before layer transforms.
@@ -68,17 +68,19 @@ public sealed partial class TemplateCanvas
 
     private Matrix SelectionMatrix(WMDesignBounds bounds)
     {
-        var world = World(bounds);
-        // Match Moveable's integer ancestor offsets for axis-aligned desktop lines.
-        if (DesktopDesignerViewport && !MobileStyle && LiveControl(bounds.ControlId) is WMLine
+        var world = World(bounds, useOverlayBounds: true);
+        // Match Moveable's integer ancestor offsets for axis-aligned lines and
+        // selection boxes that use the overlay's minimum size.
+        if (DesktopDesignerViewport && !MobileStyle
+            && (LiveControl(bounds.ControlId) is WMLine || Math.Min(bounds.Width, bounds.Height) <= 1 / zoom)
             && Math.Abs(world.M12) < 1e-12 && Math.Abs(world.M21) < 1e-12)
-            world = World(bounds, roundOrigins: true);
+            world = World(bounds, roundOrigins: true, useOverlayBounds: true);
         return world * view;
     }
 
     private Point RotationPoint(WMDesignBounds bounds)
     {
-        var matrix = World(bounds) * ViewMatrix();
+        var matrix = World(bounds, useOverlayBounds: true) * ViewMatrix();
         var top = new Point(bounds.Width / 2, 0).Transform(matrix);
         var direction = new Vector(-matrix.M21, -matrix.M22);
         if (DesktopDesignerViewport && !MobileStyle)
@@ -100,9 +102,9 @@ public sealed partial class TemplateCanvas
         {
             if (layer.NodeId != selectedId)
             {
-                var bounds = LineOverlayBounds(layer.Bounds);
-                var rect = new Rect(0, 0, Math.Max(1, bounds.Width * zoom), Math.Max(1, bounds.Height * zoom));
-                var matrix = Matrix.CreateScale(1 / zoom, 1 / zoom) * World(bounds) * view;
+                var bounds = DesktopOverlayBounds(layer.Bounds);
+                var rect = new Rect(0, 0, bounds.Width * zoom, bounds.Height * zoom);
+                var matrix = Matrix.CreateScale(1 / zoom, 1 / zoom) * World(bounds, useOverlayBounds: true) * view;
                 using (context.PushTransform(matrix))
                     context.DrawRectangle(null, layerHoverOutline, rect.Inflate(1.5));
             }
@@ -126,7 +128,7 @@ public sealed partial class TemplateCanvas
     // the visible grips, their outlines, or the forty-pixel rotation stem.
     private void DrawSelection(DrawingContext context, WMDesignSceneLayer selected)
     {
-        var bounds = LineOverlayBounds(selected.Bounds); var matrix = SelectionMatrix(bounds);
+        var bounds = DesktopOverlayBounds(selected.Bounds); var matrix = SelectionMatrix(bounds);
         var corners = new[] { new Point(), new Point(bounds.Width, 0), new Point(bounds.Width, bounds.Height), new Point(0, bounds.Height) }
             .Select(point => point.Transform(matrix)).ToArray();
         var pen = new Pen(selectionBrush, 1);

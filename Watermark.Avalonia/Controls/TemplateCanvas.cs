@@ -290,8 +290,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
     }
 
-    private Matrix World(WMDesignBounds b, bool roundOrigins = false)
+    private Matrix World(WMDesignBounds b, bool roundOrigins = false, bool useOverlayBounds = false)
     {
+        if (useOverlayBounds) b = DesktopOverlayBounds(b);
         var t = b.Transform;
         // Moveable measures from integer CSS offsets. Tolerate the float error
         // from converting a layout percentage that lands exactly on a half pixel.
@@ -304,7 +305,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             * Matrix.CreateTranslation(x + b.Width / 2 + t.OffsetXPercent * b.ParentWidth / 100,
                 y + b.Height / 2 + t.OffsetYPercent * b.ParentHeight / 100);
         var parent = frame?.Layers.FirstOrDefault(layer => layer.NodeId == b.ParentId);
-        return parent is null ? local : local * World(parent.Bounds, roundOrigins);
+        return parent is null ? local : local * World(parent.Bounds, roundOrigins, useOverlayBounds);
     }
 
     private IEnumerable<(string Name, Point Point)> Handles(WMDesignBounds b, bool includeRotation = true)
@@ -457,12 +458,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             BeginSnapping(hit.Bounds);
             if (handle == "rotate")
             {
-                var bounds = LineOverlayBounds(hit.Bounds);
+                var bounds = DesktopOverlayBounds(hit.Bounds);
                 var center = new Point(bounds.Width / 2, bounds.Height / 2);
                 var desktopRotation = DesktopDesignerViewport && !MobileStyle;
                 var pointer = origin;
                 if (desktopRotation)
-                    rotationCenter = center.Transform(World(bounds, roundOrigins: true) * ViewMatrix());
+                    rotationCenter = center.Transform(World(bounds, roundOrigins: true, useOverlayBounds: true) * ViewMatrix());
                 else
                 {
                     var transform = bounds.Transform;
@@ -485,12 +486,17 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     private bool Hit(WMDesignBounds bounds, Point point, bool touch)
     {
-        bounds = LineOverlayBounds(bounds);
-        var matrix = World(bounds) * view;
+        bounds = DesktopOverlayBounds(bounds);
+        var matrix = World(bounds, useOverlayBounds: true) * view;
         if (!matrix.TryInvert(out var inverse)) return false;
         var line = LiveControl(bounds.ControlId) as WMLine;
         var minimum = touch ? 44 : line is not null ? 20 : 0;
-        if (minimum == 0) return new Rect(0, 0, Math.Max(6, bounds.Width), Math.Max(6, bounds.Height)).Contains(point.Transform(inverse));
+        if (minimum == 0)
+        {
+            var minimumLength = DesktopDesignerViewport && !MobileStyle ? 0 : 6;
+            return new Rect(0, 0, Math.Max(minimumLength, bounds.Width), Math.Max(minimumLength, bounds.Height))
+                .Contains(point.Transform(inverse));
+        }
         var width = Math.Max(bounds.Width, minimum / Math.Max(.001, new Vector(matrix.M11, matrix.M12).Length));
         var height = Math.Max(bounds.Height, minimum / Math.Max(.001, new Vector(matrix.M21, matrix.M22).Length));
         if (DesktopDesignerViewport && !MobileStyle && !touch && line is not null)

@@ -50,6 +50,8 @@ Windows 200% 缩放下使用同一份隔离 V2 模板对照 WebView2 和 Avaloni
 
 从重叠区域拖动 15 × 9 DIP 时，只提交前方容器的位移，其子图层随父级移动。两版五个图层的框位置与尺寸最大相差 0.010 DIP。拖拽新增一条撤销历史和一次合成，松手和保存复用预览。撤销、重做和保存重开验证了 V2 层级、位置和配置哈希。记录位于 `artifacts/test-results/windows-designer-layer-stacking/validation.json`。
 
+小图层的悬停、选择和尺寸手柄沿用原版的 1 DIP 最小编辑框。Windows 200% 缩放下，用 2 × 2 布局像素的容器对照 31.9%、22% 和 12% 画布缩放。原版点击样本覆盖框内和框外，Avalonia 实窗验证了框外点击，选中态由同一个原生控件预置后测量。两版命中框的原点最大差为 0.0074 DIP，三个选框相对画纸的位置相同，画布像素继续使用原始布局尺寸。回归覆盖四档缩放和带旋转、非等比缩放的父容器，悬停和选择复用同一帧、配置和处理计数。记录位于 `artifacts/test-results/windows-designer-tiny-layer/validation.json`。
+
 ## Windows 图层列表与操作菜单
 
 Windows WebView2 在 200% 缩放下使用原版 248 DIP 图层列表测量常规、空列表、长列表、新增菜单、容器右键菜单和重命名。图层页头高 48 DIP，行高 32 DIP，四个行操作按钮为 24 × 24 DIP，Phosphor 图标为 14 DIP。空列表按原版居中，长列表溢出时占用 11 DIP 滚动槽。重命名框高 24 DIP，水平内边距为 5 DIP。
@@ -147,6 +149,8 @@ Windows 200% 实窗在 31.9% 和 22% 画布缩放下，对照非等比父容器�
 绝对定位 Logo 的边手柄和解锁角点沿用 1 DIP 步进，边手柄只改变操作轴。Windows 200% 实窗中，右侧手柄、自由角点和 8 × 8 DIP 下限与原版的布局坐标一致。两版 132 × 49 DIP 的宽幅结果在四角内侧都显示素材颜色。完整属性中的比例锁定沿用当前 Logo 框比例，同一段 20 DIP 水平角点拖动在 Avalonia 保持 5∶3，原版桌面实测自由调整宽高。比例开关保留当前帧、模板字节和历史。两档缩放下验证撤销和保存。移走合成源图后，重开仍可从模板内的相对资源路径加载同一图像，并恢复 88 × 46.2 DIP 尺寸。拖拽、松手和保存期间复用已解码的素材。记录位于 `artifacts/test-results/windows-designer-logo-resize/validation.json`。
 
 连续布局中的容器也按 1 DIP 步长换算尺寸，父容器的内边距、间距和同级顺序继续参与布局。Windows 200% 实窗在 31.9% 和 22% 画布缩放下对照横向及纵向的六次拖拽。选中容器和前后同级的最终布局坐标差小于 0.0001 DIP。前方图层保持位置，后方图层沿排列方向移动。Avalonia 在拖动中更新同级图层，原版在松手后更新。拖拽新增一次布局和合成，同一步内的后续指针移动、松手及保存复用当前结果。两个 V2 样本重开后保留连续定位方式、图层顺序、尺寸和配置哈希。记录位于 `artifacts/test-results/windows-designer-flow-resize/validation.json`。
+
+补录了八组原版 Windows WebView2 松手前后的选框、同级图层坐标和截图。31.9% 横向样本的活动选框宽 61 DIP，松手后布局宽 59.2212 DIP，后方图层的横坐标从 78.3097 移至 88.9083 DIP。纵向样本的活动选框高 41 DIP，松手后布局高 39.1319 DIP，后方图层的纵坐标从 52.4462 移至 62.1546 DIP。距离均相对父容器内容区。带背景的横向样本在三个阶段都只发布父容器的独立场景图像，子容器通过覆盖框显示活动尺寸。拖动中的同级图层呈现仍需对齐。原版记录位于 `artifacts/test-results/windows-designer-flow-during-resize/measurements.json` 和 `artifacts/test-results/windows-designer-flow-isolation/webview-row.json`。
 
 ## 文字角点缩放
 

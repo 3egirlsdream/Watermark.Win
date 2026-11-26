@@ -122,6 +122,11 @@
                 }]
             });
         }
+        else if (Shape == "tiny-layer")
+        {
+            document.Children.Add(OverlapNode("TINY", "0", 0, 0, "#F2933FFF",
+                430d / 1080 * 100, 417d / 810 * 100, 2d / 1080 * 100, 2d / 810 * 100));
+        }
         else if (Shape == "overlapping-layers")
         {
             var back = OverlapNode("BACK", "0", 0, -2, "#F8D083FF", 20, 24, 44, 53);
