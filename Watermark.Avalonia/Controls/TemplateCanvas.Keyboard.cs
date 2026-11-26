@@ -74,7 +74,17 @@ public sealed partial class TemplateCanvas
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
         { MoveSelected(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1); e.Handled = true; return; }
         CommitKeyboardMove();
-        if (e.Key == Key.Space) { spacePressed = AllowViewportPan; RefreshDesktopCursor(); e.Handled = true; return; }
+        if (e.Key == Key.Space)
+        {
+            if (AllowViewportPan && !spacePressed)
+            {
+                spacePressed = true;
+                RefreshDesktopCursor();
+                if (HidesDesktopSelection) InvalidateVisual();
+            }
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Enter && Editor?.SelectedControlId is { } rename && RenameRequested is not null)
         { RenameRequested(rename); e.Handled = true; return; }
         if (e.Key is Key.Delete or Key.Back && Editor?.SelectedControlId is { } delete && DeleteRequested is not null)
@@ -101,6 +111,7 @@ public sealed partial class TemplateCanvas
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down) { CommitKeyboardMove(); e.Handled = true; }
         else if (e.Key == Key.Space)
         {
+            if (HidesDesktopSelection) InvalidateVisual();
             spacePressed = false;
             if (spacePanning) CancelGesture(); else RefreshDesktopCursor();
             e.Handled = true;

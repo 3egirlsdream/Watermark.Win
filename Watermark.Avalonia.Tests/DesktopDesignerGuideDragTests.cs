@@ -323,6 +323,148 @@ public sealed class DesktopDesignerGuideDragTests
     }
 
     [AvaloniaFact]
+    public async Task DesktopCanvasFeedback_DrawsOnlyTheHoveredGripOrLayerAndHidesSelectionWhilePanning()
+    {
+        await using var scene = await Scene.OpenAsync(configure: document => document.Children.Add(new WMContainer
+        {
+            ID = "BOX", PNode = new(1, "0"), Style = new()
+            {
+                Position = WMPosition.Absolute, Left = WMStyleLength.Percent(60), Top = WMStyleLength.Percent(52),
+                Width = WMStyleLength.Percent(20), Height = WMStyleLength.Percent(19)
+            }
+        }));
+        var canvas = scene.Canvas;
+        var line = canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "LINE").Bounds;
+        var container = canvas.CurrentFrame.Layers.Single(layer => layer.NodeId == "BOX").Bounds;
+        var center = canvas.ViewTransform.Transform(new Point(line.X + line.Width / 2, line.Y + Math.Max(line.Height * canvas.Zoom, 1) / (2 * canvas.Zoom)));
+        var east = center + new Vector(line.Width * canvas.Zoom / 2, 0);
+        var rotation = center - new Vector(0, Math.Max(line.Height * canvas.Zoom, 1) / 2 + 40);
+        var region = new Rect(container.X, container.Y, container.Width, container.Height).TransformToAABB(canvas.ViewTransform);
+        var outline = new Point(region.Center.X, region.Bottom + 1.5);
+        var eastHalo = east - new Vector(0, 8);
+        var rotationHalo = rotation + new Vector(8, 0);
+        var config = Global.CanvasSerialize(scene.Editor.Draft);
+        var metrics = scene.Renderer.Metrics;
+        var preview = canvas.CurrentFrame;
+        var history = scene.Editor.HistoryCount;
+        var blank = new Point(16, 24);
+
+        Move(blank);
+        using var idle = RenderCanvas();
+        Assert.Equal(SKColors.White, Pixel(idle, eastHalo));
+        Assert.Equal(SKColors.White, Pixel(idle, outline));
+        Assert.Equal(new SKColor(23, 105, 224), Pixel(idle, rotation));
+
+        Move(east);
+        using var hoveredEast = RenderCanvas();
+        AssertColor(hoveredEast, eastHalo, new SKColor(217, 230, 249), 7);
+        Assert.Equal(Pixel(idle, rotationHalo), Pixel(hoveredEast, rotationHalo));
+        Assert.Equal(SKColors.White, Pixel(hoveredEast, east));
+        Assert.Equal(SKColors.White, Pixel(hoveredEast, east - new Vector(0, 11)));
+
+        Move(rotation);
+        using var hoveredRotate = RenderCanvas();
+        AssertColor(hoveredRotate, rotationHalo, new SKColor(215, 229, 248), 8);
+        Assert.Equal(Pixel(idle, eastHalo), Pixel(hoveredRotate, eastHalo));
+
+        Move(region.Center);
+        using var hoveredBox = RenderCanvas();
+        AssertColor(hoveredBox, outline, new SKColor(98, 153, 234), 6);
+        Assert.Equal(Pixel(idle, outline - new Vector(0, 1)), Pixel(hoveredBox, outline - new Vector(0, 1)));
+        Assert.Equal("LINE", scene.Editor.SelectedControlId);
+
+        canvas.Focus();
+        Move(blank);
+        scene.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        using var readyToPan = RenderCanvas();
+        Assert.Equal(SKColors.White, Pixel(readyToPan, rotation));
+        scene.Window.MouseDown(WindowPoint(blank), MouseButton.Left);
+        var travel = new Vector(18, 13);
+        Move(blank + travel);
+        using var panning = RenderCanvas();
+        Assert.Equal(SKColors.White, Pixel(panning, rotation + travel));
+        scene.Window.MouseUp(WindowPoint(blank + travel), MouseButton.Left);
+        scene.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        using var released = RenderCanvas();
+        Assert.Equal(Pixel(idle, rotation), Pixel(released, rotation + travel));
+        Assert.Equal(config, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(history, scene.Editor.HistoryCount);
+        Assert.Same(preview, canvas.CurrentFrame);
+        Assert.Equal(metrics, scene.Renderer.Metrics);
+
+        Point WindowPoint(Point point) => canvas.TranslatePoint(point, scene.Window)!.Value;
+        void Move(Point point) => scene.Window.MouseMove(WindowPoint(point));
+        SKBitmap RenderCanvas()
+        {
+            using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));
+            using (var context = target.CreateDrawingContext())
+            using (context.PushTransform(Matrix.CreateScale(2, 2)))
+                canvas.Render(context);
+            using var buffer = new MemoryStream();
+            target.Save(buffer);
+            return SKBitmap.Decode(buffer.ToArray());
+        }
+        static SKColor Pixel(SKBitmap bitmap, Point point) => bitmap.GetPixel((int)(point.X * 2), (int)(point.Y * 2));
+        static void AssertColor(SKBitmap bitmap, Point point, SKColor expected, int tolerance)
+        {
+            var actual = Pixel(bitmap, point);
+            Assert.True(Math.Abs(actual.Red - expected.Red) <= tolerance && Math.Abs(actual.Green - expected.Green) <= tolerance
+                && Math.Abs(actual.Blue - expected.Blue) <= tolerance, $"Expected {expected} at {point}, actual {actual}");
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopClickOnResizeGrip_DoesNotSnapWithAStationaryPointerMove()
+    {
+        await using var scene = await Scene.OpenAsync(configure: document =>
+        {
+            var line = Assert.IsType<WMLine>(document.Children.Single());
+            line.PNode = new(0, "PARENT");
+            line.Style.Left = WMStyleLength.Percent(15d / 340 * 100);
+            line.Style.Top = WMStyleLength.Percent(25d / 210 * 100);
+            line.LengthPercent = 288d / 340 * 100;
+            document.Children = [new WMContainer
+            {
+                ID = "PARENT", PNode = new(0, "0"), Controls = [line], Style = new()
+                {
+                    Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24), Top = WMStyleLength.Percent(31),
+                    Width = WMStyleLength.Percent(340d / 1080 * 100), Height = WMStyleLength.Percent(210d / 810 * 100)
+                }
+            }];
+        });
+        var canvas = scene.Canvas;
+        var line = canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "LINE").Bounds;
+        var parent = canvas.CurrentFrame.Layers.Single(layer => layer.NodeId == "PARENT").Bounds;
+        var end = canvas.ViewTransform.Transform(new Point(parent.X + line.X + line.Width, parent.Y + line.Y + line.Height / 2));
+        var east = canvas.TranslatePoint(end, scene.Window)!.Value;
+        var config = Global.CanvasSerialize(scene.Editor.Draft);
+        var metrics = scene.Renderer.Metrics;
+        var history = scene.Editor.HistoryCount;
+
+        scene.Window.MouseMove(east);
+        scene.Window.MouseDown(east, MouseButton.Left);
+        scene.Window.MouseMove(east);
+        scene.Window.MouseUp(east, MouseButton.Left);
+        await scene.SettleAsync();
+
+        Assert.Equal(config, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(history, scene.Editor.HistoryCount);
+        Assert.Equal(metrics, scene.Renderer.Metrics);
+
+        var moved = east + new Vector(14, 0);
+        scene.Window.MouseDown(east, MouseButton.Left);
+        scene.Window.MouseMove(moved);
+        scene.Window.MouseUp(moved, MouseButton.Left);
+        await scene.SettleAsync();
+        Assert.Equal(history + 1, scene.Editor.HistoryCount);
+        Assert.True(canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "LINE").Bounds.Width > line.Width);
+        Assert.True(scene.Editor.Undo());
+        await scene.SettleAsync();
+        Assert.Equal(config, Global.CanvasSerialize(scene.Editor.Draft));
+
+    }
+
+    [AvaloniaFact]
     public async Task DesktopShortLineHitArea_DoesNotExtendPastItsEnds()
     {
         await using var scene = await Scene.OpenAsync(configure: document => ((WMLine)document.Children.Single()).LengthPercent = 8 / (.319 * 1080) * 100);

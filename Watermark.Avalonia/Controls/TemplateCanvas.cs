@@ -163,6 +163,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             FitInitialViewport(Bounds.Size);
         }
         else SetZoomCore(1);
+        RefreshDesktopCursor();
         InvalidateVisual();
     }
 
@@ -248,7 +249,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId);
         DrawSnapGuides(context);
-        if (selected is not null && IsLayerVisible(selected)) DrawSelection(context, selected);
+        DrawDesktopHoveredLayers(context, selected?.NodeId);
+        if (!HidesDesktopSelection && selected is not null && IsLayerVisible(selected)) DrawSelection(context, selected);
     }
 
     private Matrix World(WMDesignBounds b)
@@ -325,6 +327,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (touches.ContainsKey(e.Pointer.Id) || touches.Count >= 2 || activePointer is { Type: not PointerType.Touch }
                 || Editor.IsTransactionActive && gestureEditor is null) return;
             touches[e.Pointer.Id] = (e.Pointer, point);
+            cursorPosition = null;
+            RefreshDesktopCursor();
             e.Pointer.Capture(this);
             if (touches.Count == 2)
             {
@@ -488,7 +492,13 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
         }
         if (gestureBounds is null) return;
-        if (DesktopDesignerViewport && handle is null) lastDragPoint = point;
+        if (DesktopDesignerViewport)
+        {
+            // Windows can send a move at the press position while the button
+            // is down. A tap must leave snapping and boundary constraints idle.
+            if (lastDragPoint is null && point == origin) return;
+            lastDragPoint = point;
+        }
         UpdateLayerGesture(point, e.KeyModifiers);
         e.Handled = true;
     }

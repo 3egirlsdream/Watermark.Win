@@ -13,6 +13,9 @@ public sealed partial class TemplateCanvas
     private readonly Dictionary<PointerCursor, Cursor> desktopCursors = [];
     private Point? cursorPosition;
     private bool UsesDesktopCursor => DesktopDesignerViewport && !MobileStyle;
+    private string? hoveredDesktopGrip;
+    private string? hoveredDesktopLayer;
+    private bool HidesDesktopSelection => UsesDesktopCursor && spacePressed;
 
     protected override void OnPointerEntered(PointerEventArgs e)
     {
@@ -39,7 +42,13 @@ public sealed partial class TemplateCanvas
     private void RefreshDesktopCursor()
     {
         if (!UsesDesktopCursor) return;
-        var kind = GetDesktopCursor();
+        var kind = GetDesktopCursor(out var grip, out var layer);
+        if (hoveredDesktopGrip != grip || hoveredDesktopLayer != layer)
+        {
+            hoveredDesktopGrip = grip;
+            hoveredDesktopLayer = layer;
+            InvalidateVisual();
+        }
         if (kind == PointerCursor.Default)
         {
             if (Cursor is not null) ClearValue(CursorProperty);
@@ -53,10 +62,29 @@ public sealed partial class TemplateCanvas
         if (!ReferenceEquals(Cursor, cursor)) SetCurrentValue(CursorProperty, cursor);
     }
 
-    private PointerCursor GetDesktopCursor()
+    private PointerCursor GetDesktopCursor(out string? hoveredGrip, out string? hoveredLayer)
     {
+        hoveredGrip = null;
+        hoveredLayer = null;
         if (disposed || !IsEffectivelyEnabled || Editor is null || frame is null || touches.Count > 0)
             return PointerCursor.Default;
+        var pointerIsInside = cursorPosition is { } position && new Rect(Bounds.Size).Contains(position);
+        var point = cursorPosition.GetValueOrDefault();
+        WMDesignSceneLayer? selected = null;
+        WMDesignSceneLayer? hit = null;
+        if (pointerIsInside && !panning)
+        {
+            view = ViewMatrix();
+            if (!spacePressed) selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
+            if (selected is not null && IsLayerVisible(selected) && !IsLocked(selected))
+                hoveredGrip = HitHandle(selected.Bounds, point, touch: false, visibleGripOnly: true);
+            else selected = null;
+            if (hoveredGrip is null)
+            {
+                hit = HitLayer(point, touch: false);
+                hoveredLayer = hit?.NodeId;
+            }
+        }
         if (activePointer is { Type: not PointerType.Touch })
         {
             if (panning) return PointerCursor.Grabbing;
@@ -67,14 +95,11 @@ public sealed partial class TemplateCanvas
                 return LiveControl(active.ControlId) is WMLine ? PointerCursor.Move : PointerCursor.Default;
             }
         }
-        if (cursorPosition is not { } point) return PointerCursor.Default;
+        if (!pointerIsInside) return PointerCursor.Default;
         if (spacePressed) return PointerCursor.Grab;
 
-        view = ViewMatrix();
-        var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
-        if (selected is not null && IsLayerVisible(selected) && !IsLocked(selected) && HitHandle(selected.Bounds, point, touch: false) is { } grip)
-            return CursorForHandle(grip);
-        var hit = HitLayer(point, touch: false);
+        if (hoveredGrip is not null) return CursorForHandle(hoveredGrip);
+        if (selected is not null && HitHandle(selected.Bounds, point, touch: false) is { } grip) return CursorForHandle(grip);
         return hit is not null && LiveControl(hit.NodeId) is WMLine ? PointerCursor.Move : PointerCursor.Default;
     }
 

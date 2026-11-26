@@ -9,6 +9,10 @@ public sealed partial class TemplateCanvas
     private static readonly IBrush selectionBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#1769E0"));
     private static readonly BoxShadows handleShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 1, Blur = 3 });
     private static readonly BoxShadows rotationShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 2, Blur = 5 });
+    private static readonly IBrush handleHoverBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#291769E0"));
+    private static readonly Pen layerHoverOutline = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#AD1769E0")), 1);
+    // CSS blur 5 has sigma 2.5. Avalonia's Skia shadow converts blur to sigma.
+    private static readonly BoxShadows handleHoverShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 2, Blur = 6.928 });
     // The 36 DIP CSS blur has sigma 18. Skia's box-shadow radius uses
     // sigma = 0.288675 × radius + 0.5 rather than half the radius.
     private static readonly BoxShadows desktopPaperShadow = BoxShadows.Parse("0 12 60.622 #331F2937, 0 0 0 1 #33525F70");
@@ -20,20 +24,37 @@ public sealed partial class TemplateCanvas
         _ => new Size(9, 9)
     };
 
-    private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
+    private double ResizeHandleRadius(string name) => MobileStyle || name.Length == 1 ? 3 : 2;
+
+    private string? HitHandle(WMDesignBounds bounds, Point point, bool touch, bool visibleGripOnly = false)
     {
         bounds = LineOverlayBounds(bounds);
         var matrix = World(bounds) * view;
         var useLineHandleBounds = DesktopDesignerViewport && !MobileStyle && !touch && LiveControl(bounds.ControlId) is WMLine;
-        var inverseRotation = useLineHandleBounds ? Matrix.CreateRotation(-Math.Atan2(matrix.M12, matrix.M11)) : Matrix.Identity;
+        var inverseRotation = useLineHandleBounds || visibleGripOnly ? Matrix.CreateRotation(-Math.Atan2(matrix.M12, matrix.M11)) : Matrix.Identity;
         var radius = touch || MobileStyle ? 22 : 9;
         return Handles(bounds)
             .Select(candidate => (candidate.Name, Offset: (Vector)(point - candidate.Point.Transform(matrix))))
-            .Where(candidate => useLineHandleBounds && candidate.Name != "rotate"
-                ? IsInsideResizeHandle(candidate.Name, ((Point)candidate.Offset).Transform(inverseRotation))
-                : candidate.Offset.Length < radius)
+            .Where(candidate => IsInsideHandle(candidate.Name, candidate.Offset))
             .OrderBy(candidate => candidate.Offset.Length)
             .FirstOrDefault().Name;
+
+        bool IsInsideHandle(string name, Vector offset)
+        {
+            if (visibleGripOnly)
+            {
+                if (name == "rotate") return offset.SquaredLength <= 5.5 * 5.5;
+                var local = ((Point)offset).Transform(inverseRotation);
+                var size = ResizeHandleSize(name);
+                var corner = ResizeHandleRadius(name);
+                var x = Math.Max(0, Math.Abs(local.X) - size.Width / 2 + corner);
+                var y = Math.Max(0, Math.Abs(local.Y) - size.Height / 2 + corner);
+                return x * x + y * y <= corner * corner;
+            }
+            return useLineHandleBounds && name != "rotate"
+                ? IsInsideResizeHandle(name, ((Point)offset).Transform(inverseRotation))
+                : offset.Length < radius;
+        }
     }
 
     private bool IsInsideResizeHandle(string name, Point offset)
@@ -64,6 +85,36 @@ public sealed partial class TemplateCanvas
         return handlePoint.Transform(matrix.Invert());
     }
 
+    private void DrawDesktopHoveredLayers(DrawingContext context, string? selectedId)
+    {
+        if (hoveredDesktopLayer is not { } hoveredId || frame is null) return;
+        var layer = frame.Layers.FirstOrDefault(candidate => candidate.NodeId == hoveredId);
+        while (layer is not null)
+        {
+            if (layer.NodeId != selectedId)
+            {
+                var bounds = LineOverlayBounds(layer.Bounds);
+                var rect = new Rect(0, 0, Math.Max(1, bounds.Width * zoom), Math.Max(1, bounds.Height * zoom));
+                var matrix = Matrix.CreateScale(1 / zoom, 1 / zoom) * World(bounds) * view;
+                using (context.PushTransform(matrix))
+                    context.DrawRectangle(null, layerHoverOutline, rect.Inflate(1.5));
+            }
+            // A hovered nested overlay also matches :hover on its ancestors in WebView2.
+            layer = layer.ParentId is { } parentId
+                ? frame.Layers.FirstOrDefault(candidate => candidate.NodeId == parentId)
+                : null;
+        }
+    }
+
+    private static void DrawDesktopGripHover(DrawingContext context, Rect grip, double radius)
+    {
+        const double spread = 4;
+        // CSS keeps the shadow corner tighter when its spread exceeds the grip radius.
+        var shadowRadius = radius + spread * (1 + Math.Pow(Math.Min(0, radius / spread - 1), 3));
+        context.DrawRectangle(Brushes.Transparent, null, grip, radius, radius, handleHoverShadow);
+        context.DrawRectangle(handleHoverBrush, null, grip.Inflate(spread), shadowRadius, shadowRadius);
+    }
+
     // Adorners use viewport pixels. Scaling or rotating a parent must not scale
     // the visible grips, their outlines, or the forty-pixel rotation stem.
     private void DrawSelection(DrawingContext context, WMDesignSceneLayer selected)
@@ -87,19 +138,26 @@ public sealed partial class TemplateCanvas
         {
             var center = point.Transform(matrix);
             var size = ResizeHandleSize(name);
-            var radius = MobileStyle || name.Length == 1 ? 3 : 2;
+            var radius = ResizeHandleRadius(name);
             var border = MobileStyle ? 2 : 1.5;
+            var grip = new Rect(-size.Width / 2, -size.Height / 2, size.Width, size.Height);
+            var hovered = hoveredDesktopGrip == name;
             using (context.PushTransform(handleRotation * Matrix.CreateTranslation(center.X, center.Y)))
+            {
+                if (hovered) DrawDesktopGripHover(context, grip, radius);
                 context.DrawRectangle(Brushes.White, new Pen(selectionBrush, border),
-                    new Rect(-(size.Width - border) / 2, -(size.Height - border) / 2, size.Width - border, size.Height - border), radius - border / 2, radius - border / 2, handleShadow);
+                    grip.Deflate(border / 2), radius - border / 2, radius - border / 2, hovered ? default : handleShadow);
+            }
         }
         if (rotationCenter is { } rotation)
         {
             if (!desktopGuides) DrawRotationStem(rotation);
             var radius = MobileStyle ? 6 : 5.5;
-            var rect = new Rect(rotation.X - radius + 1, rotation.Y - radius + 1, (radius - 1) * 2, (radius - 1) * 2);
-            context.DrawRectangle(selectionBrush, new Pen(Brushes.White, 2), rect, radius - 1, radius - 1, rotationShadow);
-            context.DrawEllipse(null, pen, rotation, radius + .5, radius + .5);
+            var grip = new Rect(rotation.X - radius, rotation.Y - radius, radius * 2, radius * 2);
+            var hovered = hoveredDesktopGrip == "rotate";
+            if (hovered) DrawDesktopGripHover(context, grip, radius);
+            context.DrawRectangle(selectionBrush, new Pen(Brushes.White, 2), grip.Deflate(1), radius - 1, radius - 1, hovered ? default : rotationShadow);
+            if (!hovered) context.DrawEllipse(null, pen, rotation, radius + .5, radius + .5);
         }
 
         void DrawRotationStem(Point rotation) => context.DrawLine(pen, new Point(bounds.Width / 2, 0).Transform(matrix), rotation);
