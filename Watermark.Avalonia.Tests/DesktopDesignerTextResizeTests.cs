@@ -90,6 +90,55 @@ public sealed class DesktopDesignerTextResizeTests
     }
 
     [AvaloniaTheory]
+    [InlineData(288, 1)]
+    [InlineData(320, 1.5)]
+    public async Task CornerResize_PointerTravelBeyondTheParentReusesTheLastFrame(double childWidth, double scaleX)
+    {
+        var window = new MainWindow(Design(childWidth, scaleX)) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("TEXT");
+            var before = Bounds(canvas);
+            var start = canvas.TranslatePoint(new Point(before.Width, before.Height).Transform(LayerView(before, canvas)), window)!.Value;
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(start + new Vector(34, 0));
+            await Settled(window);
+
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var metrics = renderer.Metrics!;
+            var clamped = Global.CanvasSerialize(editor.Draft);
+            var frame = canvas.CurrentFrame;
+            foreach (var distance in new[] { 48, 60, 72, 48 })
+            {
+                window.MouseMove(start + new Vector(distance, 0));
+                await Settled(window);
+                Assert.Same(frame, canvas.CurrentFrame);
+                Assert.Equal(clamped, Global.CanvasSerialize(editor.Draft));
+            }
+            window.MouseUp(start + new Vector(48, 0), MouseButton.Left);
+            await Settled(window);
+
+            Assert.Equal(clamped, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(metrics.DecodeCount, renderer.Metrics!.DecodeCount);
+            Assert.Equal(metrics.LayoutCount, renderer.Metrics.LayoutCount);
+            Assert.Equal(metrics.LayerRasterCount, renderer.Metrics.LayerRasterCount);
+            Assert.Equal(metrics.CompositeCount, renderer.Metrics.CompositeCount);
+            Assert.Equal(metrics.EncodeCount, renderer.Metrics.EncodeCount);
+            Assert.Equal(2, editor.HistoryCount);
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(24, 25, .25, .45)]
     [InlineData(.15, .1, -.5, -.7)]
     public async Task RotatedCornerResize_ClampsTheBoxWithTheFontAndStopsRenderingAtTheLimit(

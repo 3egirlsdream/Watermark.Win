@@ -697,6 +697,7 @@ public static class MacCanvasResize
     private const double MinimumLayoutPixels = 0.01;
     private const double MinimumFontSize = 0.1;
     private const double MaximumFontSize = 25;
+    private const int ConstrainedLayoutDigits = 9;
 
     public static MacCanvasInteraction Apply(
         IWMControl control,
@@ -734,10 +735,12 @@ public static class MacCanvasResize
         else if (control is WMLine)
             requestedWidth = bounds.Width;
 
+        var desktopTextCorner = control is WMText && changesWidth && changesHeight && textCornerInset.HasValue;
         var appliedInteraction = ConstrainNestedSize(
             bounds,
             interaction with { Width = requestedWidth, Height = requestedHeight },
-            control is WMText && changesWidth && changesHeight ? textCornerInset : null);
+            desktopTextCorner ? textCornerInset : null);
+        var textConstrained = desktopTextCorner && (appliedInteraction.Width != requestedWidth || appliedInteraction.Height != requestedHeight);
         requestedWidth = appliedInteraction.Width;
         requestedHeight = appliedInteraction.Height;
 
@@ -808,7 +811,8 @@ public static class MacCanvasResize
                 bounds,
                 appliedInteraction,
                 requestedWidth,
-                requestedHeight);
+                requestedHeight,
+                textConstrained);
         }
 
         var appliedWidth = ResolvePixels(control.Style.Width, bounds.ParentWidth, requestedWidth);
@@ -921,22 +925,25 @@ public static class MacCanvasResize
             nextHeight = Math.Max(MinimumLayoutPixels, nextHeight * fit);
         }
 
+        var resizeRatio = interaction.ResizeRatio;
+        if (textCornerInset is { } inset)
+        {
+            const double epsilon = .000001;
+            inset = Math.Max(0, inset);
+            // Equal parent limits must produce the same draft as the pointer continues past the edge.
+            nextWidth = Math.Round(nextWidth, ConstrainedLayoutDigits);
+            nextHeight = Math.Round(nextHeight, ConstrainedLayoutDigits);
+            // Refit the text content to the width that the parent actually allows.
+            resizeRatio = Math.Max(epsilon, (nextWidth - inset) / Math.Max(epsilon, bounds.Width - inset));
+        }
+        else if (double.IsFinite(resizeRatio) && resizeRatio > 0)
+            resizeRatio = 1d + (resizeRatio - 1d) * progress;
         var (centerDeltaX, centerDeltaY) = ResizeCenterDelta(
             bounds,
             directionX,
             directionY,
             nextWidth,
             nextHeight);
-        var resizeRatio = interaction.ResizeRatio;
-        if (textCornerInset is { } inset)
-        {
-            const double epsilon = .000001;
-            inset = Math.Max(0, inset);
-            // Refit the text content to the width that the parent actually allows.
-            resizeRatio = Math.Max(epsilon, (nextWidth - inset) / Math.Max(epsilon, bounds.Width - inset));
-        }
-        else if (double.IsFinite(resizeRatio) && resizeRatio > 0)
-            resizeRatio = 1d + (resizeRatio - 1d) * progress;
         return interaction with
         {
             Width = nextWidth,
@@ -1049,12 +1056,18 @@ public static class MacCanvasResize
         WMDesignBounds bounds,
         MacCanvasInteraction interaction,
         double requestedWidth,
-        double requestedHeight)
+        double requestedHeight,
+        bool textConstrained)
     {
         var centerDeltaX = double.IsFinite(interaction.CenterDeltaX) ? interaction.CenterDeltaX : 0;
         var centerDeltaY = double.IsFinite(interaction.CenterDeltaY) ? interaction.CenterDeltaY : 0;
         var x = bounds.X + centerDeltaX - (requestedWidth - bounds.Width) / 2d;
         var y = bounds.Y + centerDeltaY - (requestedHeight - bounds.Height) / 2d;
+        if (textConstrained)
+        {
+            x = Math.Round(x, ConstrainedLayoutDigits);
+            y = Math.Round(y, ConstrainedLayoutDigits);
+        }
         control.Style.Left = WMStyleLength.Percent(x / bounds.ParentWidth * 100d);
         control.Style.Top = WMStyleLength.Percent(y / bounds.ParentHeight * 100d);
         control.Style.Right = null;
