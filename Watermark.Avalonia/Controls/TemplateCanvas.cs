@@ -527,36 +527,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             else
             {
-                var localDelta = Matrix.CreateRotation(-t.Rotation * Math.PI / 180).Transform(delta);
-                var dx = localDelta.X / Math.Max(.1, t.ScaleX);
-                var dy = localDelta.Y / Math.Max(.1, t.ScaleY);
                 var directionX = handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0;
                 var directionY = handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0;
-                var textCorner = handle.Length == 2 && control is WMText;
-                var lockedLogoCorner = handle.Length == 2 && control is WMLogo && Editor.IsLogoAspectRatioLocked(b.ControlId);
-                var ratioLocked = textCorner || lockedLogoCorner;
-                var minimum = DesktopDesignerViewport && !textCorner ? DesktopMinimumResizeDip / zoom : 1;
-                var minimumSize = new Size(minimum, minimum);
-                if (DesktopDesignerViewport && lockedLogoCorner)
-                {
-                    // A locked corner must keep both layout axes above the viewport minimum.
-                    var scale = minimum / Math.Max(.01, Math.Min(b.Width, b.Height));
-                    minimumSize = new Size(b.Width * scale, b.Height * scale);
-                }
-                var width = directionX == 0 ? b.Width : Math.Max(minimumSize.Width, b.Width + directionX * dx);
-                var height = directionY == 0 ? b.Height : Math.Max(minimumSize.Height, b.Height + directionY * dy);
-                var inset = control is WMText ? gestureTextInset : 0;
-                var ratioX = Math.Max(.01, width - inset) / Math.Max(.01, b.Width - inset);
-                var ratioY = Math.Max(.01, height - inset) / Math.Max(.01, b.Height - inset);
-                var ratio = Math.Abs(ratioX - 1) > Math.Abs(ratioY - 1) ? ratioX : ratioY;
-                if (ratioLocked)
-                {
-                    width = (b.Width - inset) * ratio + inset;
-                    height = (b.Height - inset) * ratio + inset;
-                }
-                (width, height) = SnapResize(b, width, height, minimumSize, ratioLocked, inset, modifiers.HasFlag(KeyModifiers.Alt));
-                ratio = Math.Abs((width - inset) / Math.Max(.01, b.Width - inset) - 1) > Math.Abs((height - inset) / Math.Max(.01, b.Height - inset) - 1)
-                    ? (width - inset) / Math.Max(.01, b.Width - inset) : (height - inset) / Math.Max(.01, b.Height - inset);
+                var (width, height, ratio) = ResizeDimensions(b, control, delta, directionX, directionY, modifiers.HasFlag(KeyModifiers.Alt));
                 // Every pointer update is relative to pointer-down, not the previous update.
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
                 var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
@@ -579,6 +552,66 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             ShowSnapGuides(Rectangle(b with { Transform = control.Style.Transform }, World(b with { Transform = control.Style.Transform }) * view), feedback: true);
         else if (handle != "rotate" && snapGuides.Count > 0) ShowSnapGuides(snapGuides[0].Moving, feedback: true);
     }
+
+    private (double Width, double Height, double Ratio) ResizeDimensions(
+        WMDesignBounds bounds, IWMControl control, Point delta, int directionX, int directionY, bool alt)
+    {
+        var corner = directionX != 0 && directionY != 0;
+        var textCorner = corner && control is WMText;
+        if (DesktopDesignerViewport && textCorner)
+        {
+            var result = DesktopTextCornerDimensions(bounds, delta, directionX, directionY);
+            // Guide proximity can be displayed, but the text ratio follows pointer travel.
+            SnapResize(bounds, result.Width, result.Height, default, true, gestureTextInset, alt, attract: false);
+            return result;
+        }
+
+        var transform = bounds.Transform;
+        var localDelta = Matrix.CreateRotation(-transform.Rotation * Math.PI / 180).Transform(delta);
+        var dx = localDelta.X / Math.Max(.1, transform.ScaleX);
+        var dy = localDelta.Y / Math.Max(.1, transform.ScaleY);
+        var lockedLogoCorner = corner && control is WMLogo && Editor!.IsLogoAspectRatioLocked(bounds.ControlId);
+        var ratioLocked = textCorner || lockedLogoCorner;
+        var minimum = DesktopDesignerViewport ? DesktopMinimumResizeDip / zoom : 1;
+        var minimumSize = new Size(minimum, minimum);
+        if (DesktopDesignerViewport && lockedLogoCorner)
+        {
+            // A locked corner must keep both layout axes above the viewport minimum.
+            var scale = minimum / Math.Max(.01, Math.Min(bounds.Width, bounds.Height));
+            minimumSize = new Size(bounds.Width * scale, bounds.Height * scale);
+        }
+        var width = directionX == 0 ? bounds.Width : Math.Max(minimumSize.Width, bounds.Width + directionX * dx);
+        var height = directionY == 0 ? bounds.Height : Math.Max(minimumSize.Height, bounds.Height + directionY * dy);
+        var inset = control is WMText ? gestureTextInset : 0;
+        var contentWidth = Math.Max(.01, bounds.Width - inset);
+        var contentHeight = Math.Max(.01, bounds.Height - inset);
+        if (ratioLocked)
+        {
+            var ratio = GreaterResizeRatio(Math.Max(.01, width - inset) / contentWidth, Math.Max(.01, height - inset) / contentHeight);
+            width = (bounds.Width - inset) * ratio + inset;
+            height = (bounds.Height - inset) * ratio + inset;
+        }
+        (width, height) = SnapResize(bounds, width, height, minimumSize, ratioLocked, inset, alt);
+        return (width, height, GreaterResizeRatio((width - inset) / contentWidth, (height - inset) / contentHeight));
+    }
+
+    private (double Width, double Height, double Ratio) DesktopTextCornerDimensions(WMDesignBounds bounds, Point delta, int directionX, int directionY)
+    {
+        const double epsilon = .000001;
+        var inset = Math.Min(Math.Max(0, gestureTextInset), Math.Max(0, Math.Min(bounds.Width, bounds.Height) - epsilon));
+        var contentWidth = Math.Max(epsilon, bounds.Width - inset);
+        var contentHeight = Math.Max(epsilon, bounds.Height - inset);
+        var transform = bounds.Transform;
+        var diagonal = Matrix.CreateRotation(transform.Rotation * Math.PI / 180).Transform(new Point(
+            directionX * contentWidth * transform.ScaleX, directionY * contentHeight * transform.ScaleY));
+        var direction = Math.Sign(delta.X * diagonal.X + delta.Y * diagonal.Y);
+        var ratio = 1 + direction * ((Vector)delta).Length / Math.Max(epsilon, ((Vector)diagonal).Length);
+        if (gestureFontSize > 0) ratio = Math.Clamp(ratio, .1 / gestureFontSize, 25 / gestureFontSize);
+        ratio = Math.Max(epsilon, ratio);
+        return (contentWidth * ratio + inset, contentHeight * ratio + inset, ratio);
+    }
+
+    private static double GreaterResizeRatio(double x, double y) => Math.Abs(x - 1) > Math.Abs(y - 1) ? x : y;
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {

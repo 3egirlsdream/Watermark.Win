@@ -156,7 +156,7 @@ public sealed partial class TemplateCanvas
         return Rectangle(resized, Matrix.CreateTranslation(x, y) * gestureWorldView);
     }
 
-    private (double Width, double Height) SnapResize(WMDesignBounds bounds, double width, double height, Size minimumSize, bool ratioLocked, double inset, bool alt)
+    private (double Width, double Height) SnapResize(WMDesignBounds bounds, double width, double height, Size minimumSize, bool ratioLocked, double inset, bool alt, bool attract = true)
     {
         snapStep = null;
         if (!CanSnap || alt) { ClearSnapGuides(); return (width, height); }
@@ -170,6 +170,8 @@ public sealed partial class TemplateCanvas
         var xAllowed = Enumerable.Range(0, 3).Select(anchor => CanChange(Coefficients(true, anchor))).ToArray();
         var yAllowed = Enumerable.Range(0, 3).Select(anchor => CanChange(Coefficients(false, anchor))).ToArray();
         var candidates = SnapCandidates(rect);
+        snapStep = new(candidates, xAllowed, yAllowed);
+        if (!attract) return (width, height);
         var x = Nearest(rect, candidates, true, xAllowed); var y = Nearest(rect, candidates, false, yAllowed);
         var correction = new Vector(); var attracted = false;
         if (!ratioLocked && changesWidth && changesHeight && x is not null && y is not null)
@@ -187,7 +189,6 @@ public sealed partial class TemplateCanvas
             else CorrectOne();
         }
         else CorrectOne();
-        snapStep = new(candidates, xAllowed, yAllowed);
         if (attracted)
         {
             // Normalize far below a physical pixel before persistence. Screen

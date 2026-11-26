@@ -105,3 +105,11 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 原生回归还覆盖 Alt 临时隐藏参考线、末次移动与释放坐标不一致时的 64 DIP 限制，以及完整设计器和套用工作台的画布交互。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerGuideDragBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-designer-guide-drag/validation.json`。
 
 200% 缩放实窗对照了横线和竖线靠近纸面中心时的绘制层次与几何。原版 1 DIP 红色参考线沿纸面延伸，相邻的选框边显示 2 DIP 红色标记，四周带 0.5 DIP 半透明白边。Avalonia 将红色标记绘制在蓝色选框和旋转杆之上、白色手柄之下。原生拖拽期间的画布像素采样确认红色主体为 `#FF4D67`，覆盖处手柄中心仍为白色。两个方向都在松手后清除参考线并可撤销。回归还覆盖图层之间的等距提示，实际位移随指针提交。对照数据和渲染帧见 `artifacts/test-results/windows-designer-guide-style/validation.json`。
+
+## 文字角点缩放
+
+桌面文字角点按从按下位置算起的指针行程等比缩放文字内容，字号限制为画布短边的 0.1% 至 25%。描边和内边距固定，文本框高度由文字排版计算。参考线可以显示，字号按指针行程计算。
+
+Windows 200% 缩放实窗与原版 WebView2 使用同一 900 × 640 DIP 客户区。向下拖右下角 34 DIP 时，字号由 4% 变为 4.83567%。向下拖左上角 27 DIP 时，字号变为 3.33638%。两组保存字号、宽度和锚点与原版一致，最终选框各项坐标差均小于 0.008 DIP。两份 V2 模板分别保存、关闭和重开，配置哈希和选框一致。放大样本实测撤销、重做及保存复用，回归覆盖旋转和非等比缩放后的字号上下限，在达到上限或下限后继续拖动不会再次渲染。记录位于 `artifacts/test-results/windows-designer-text-corner/validation.json`。
+
+隔离计算发现，文字框初始已超出父容器时，原版在将边框压回容器后按新宽度回算字号，原生目前仍使用裁切前的字号。一个 480 × 110 的文字框受 340 宽父容器限制后，两版框宽均为 340，字号分别为 2.80851% 和 5.24865%。该差异的计算记录位于 `artifacts/test-results/windows-designer-text-corner/webview-oversized-parent-policy.json` 和 `artifacts/test-results/windows-designer-text-corner/native-oversized-parent-policy.json`。

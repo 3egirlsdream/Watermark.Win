@@ -30,11 +30,20 @@
             BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false },
             CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = width, ReferenceHeight = height }
         };
-        document.Children.Add(new WMLine
-        {
-            ID = "LINE", Name = "测试分割线", PNode = new(0, "0"), Thickness = 2,
-            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(40) }
-        });
+        if (Shape == "text-resize")
+            document.Children.Add(new WMText
+            {
+                ID = "TEXT", Name = "文字缩放测试", PNode = new(0, "0"), FontSize = 4,
+                EnableBorder = true, BorderWidth = 2, BorderPadding = 3,
+                Exifs = [new() { Prefix = "Watermark V2" }],
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(48) }
+            });
+        else
+            document.Children.Add(new WMLine
+            {
+                ID = "LINE", Name = "测试分割线", PNode = new(0, "0"), Thickness = 2,
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(40) }
+            });
         await TemplateLibrary.SaveDesignerAsync(document);
         templateId = document.ID;
     }

@@ -1,0 +1,30 @@
+{
+  "clientSize": [900, 640],
+  "devicePixelRatio": 2,
+  "zoom": 0.319,
+  "before": [68.8984375, 103.3515625, 165.3671875, 16.71875],
+  "samples": {
+    "grow": {
+      "sourceCaptureSha256": "4032998c11b08973f508c96a173823d156ef6f4bf40467760feb23fdab2b0246",
+      "sourceConfigSha256": "07202533c02ce9192bb04c4df50ce2db494ece864d0c9cdaf96328b2b347f0af",
+      "corner": "se",
+      "pointerDelta": [0, 34],
+      "after": [68.8984375, 103.3515625, 199.25, 19.6796875],
+      "fontSize": 4.83567095164802,
+      "widthPercent": 57.8346090698577,
+      "leftPercent": 20,
+      "topPercent": 40
+    },
+    "shrink": {
+      "sourceCaptureSha256": "75f2e722d302be8040dea33289bad11af038b2d742a4b4009477cd635b189e03",
+      "sourceConfigSha256": "c9ad459d4a55a3171630d9464f4d8808a0b59e5bf0625b017b64abd6b65fe0ac",
+      "corner": "nw",
+      "pointerDelta": [0, 27],
+      "after": [95.8046875, 105.6015625, 138.4609375, 14.609375],
+      "fontSize": 3.33637895016187,
+      "widthPercent": 40.1901633857012,
+      "leftPercent": 27.8098366142988,
+      "topPercent": 40.8690977734623
+    }
+  }
+}
