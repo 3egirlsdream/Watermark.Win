@@ -258,6 +258,15 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         editor!.Select(id); editingId = id; Refresh();
         if (renameBox is { } input) Dispatcher.UIThread.Post(() => { if (ReferenceEquals(renameBox, input)) { input.Focus(); input.SelectAll(); } });
     }
+
+    public void CommitPendingRename()
+    {
+        if (!CanEdit || editingId is not { } id || renameBox is not { } input) return;
+        var restoreFocus = input.IsFocused;
+        CommitRename(id, input.Text);
+        if (restoreFocus && rows.TryGetValue(id, out var row)) row.View.Focus();
+    }
+
     private void CommitRename(string id, string? text)
     {
         if (editingId != id) return; editingId = null;

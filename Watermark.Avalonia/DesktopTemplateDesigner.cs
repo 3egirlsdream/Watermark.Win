@@ -384,7 +384,9 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             return false;
         }
         canvas.CommitKeyboardMove();
-        if (canvas.IsInteracting || !inspector.CommitPendingInputs()) return false;
+        if (canvas.IsInteracting) return false;
+        layers.CommitPendingRename();
+        if (!inspector.CommitPendingInputs()) return false;
         inspector.CloseEditors();
         if (editor.IsTransactionActive) return false;
         saving = true;
@@ -479,6 +481,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private async Task<bool> ConfirmLeaveAsync()
     {
+        layers.CommitPendingRename();
         var validInputs = inspector.CommitPendingInputs();
         inspector.CloseEditors();
         if (validInputs && !editor.IsDirty) return true;

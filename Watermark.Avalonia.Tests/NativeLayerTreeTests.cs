@@ -555,6 +555,43 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    public async Task DragAfterAnInlineRenameCommitsBothEditsInOrderWithoutASecondDrag()
+    {
+        var window = new MainWindow(Document());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var initial = Global.CanvasSerialize(editor.Draft);
+            var metrics = renderer.Metrics!;
+            var history = editor.HistoryCount;
+            tree.BeginRename("ROOT");
+            var input = tree.GetVisualDescendants().OfType<TextBox>().Single();
+            await Until(() => input.IsFocused);
+            input.Text = "拖动前的容器名";
+            var target = Row(tree, "ROOT").TranslatePoint(new Point(90, 16), window)!.Value;
+
+            StartDrag(tree, window, "OUTSIDE", target);
+            window.MouseUp(target, MouseButton.Left);
+            await Settled(window, renderer);
+
+            Assert.Equal("ROOT", WMControlTree.FindParent(editor.Draft, "OUTSIDE")?.ID);
+            Assert.Equal("拖动前的容器名", WMControlTree.Find(editor.Draft, "ROOT")?.Name);
+            Assert.Equal(history + 2, editor.HistoryCount);
+            Assert.Equal(metrics.CompositeCount + 1, renderer.Metrics!.CompositeCount);
+            Assert.Equal(metrics.DecodeCount, renderer.Metrics!.DecodeCount);
+            Assert.Equal(metrics.EncodeCount, renderer.Metrics!.EncodeCount);
+            Assert.True(editor.Undo());
+            Assert.Null(WMControlTree.FindParent(editor.Draft, "OUTSIDE"));
+            Assert.Equal("拖动前的容器名", WMControlTree.Find(editor.Draft, "ROOT")?.Name);
+            Assert.True(editor.Undo());
+            Assert.Equal(initial, Global.CanvasSerialize(editor.Draft));
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
     public async Task PointerAtTheScrollEdge_ScrollsTheTreeAndEscapeCancelsTheDrop()
     {
         var document = Document(); for (var index = 0; index < 40; index++) document.Children.Add(new WMLine { ID = "SCROLL-" + index, Thickness = 2,

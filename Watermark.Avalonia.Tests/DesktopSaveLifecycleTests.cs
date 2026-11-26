@@ -64,6 +64,88 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         while (!condition()) await Task.Delay(10, timeout.Token);
     }
 
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Save_CommitsTheFocusedLayerRenameBeforeDisablingTheEditor(bool keyboard)
+    {
+        await using var fixture = await CreateAsync(configure: AddRenameLayer);
+        var input = await FocusLayerRenameAsync(fixture, "  保存前的图层名  ");
+        Assert.True(input.IsFocused);
+        Assert.False(fixture.Editor.IsDirty);
+        var metrics = fixture.Metrics;
+
+        Save(fixture.Window, keyboard);
+        await fixture.Saved.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await fixture.Settled();
+
+        var loaded = await WMTemplateDocument.LoadAsync(fixture.Config);
+        Assert.Equal("保存前的图层名", Assert.Single(loaded.Children).Name);
+        Assert.Equal("保存前的图层名", Assert.Single(fixture.Editor.Draft.Children).Name);
+        Assert.Equal(2, fixture.Editor.HistoryCount);
+        Assert.False(fixture.Editor.IsDirty);
+        Assert.Equal(1, fixture.Calls);
+        Assert.Equal(metrics, fixture.Metrics);
+        Assert.True(fixture.Editor.Undo());
+        Assert.Equal("原图层名", Assert.Single(fixture.Editor.Draft.Children).Name);
+        Assert.True(fixture.Editor.Redo());
+        Assert.Equal("保存前的图层名", Assert.Single(fixture.Editor.Draft.Children).Name);
+    }
+
+    [AvaloniaFact]
+    public async Task Close_PromptsForTheFocusedLayerRenameAndSavesItAfterContinuing()
+    {
+        await using var fixture = await CreateAsync(configure: AddRenameLayer);
+        var input = await FocusLayerRenameAsync(fixture, "关闭前的图层名");
+        Assert.True(input.IsFocused);
+        Assert.False(fixture.Editor.IsDirty);
+        var metrics = fixture.Metrics;
+
+        var closing = fixture.Window.RequestCloseAsync();
+        await Until(() => closing.IsCompleted || ExitPrompts(fixture.Window).Any());
+        Assert.False(closing.IsCompleted);
+        Assert.Equal(0, fixture.Calls);
+        Assert.False(File.Exists(fixture.Config));
+        var prompt = Assert.Single(ExitPrompts(fixture.Window));
+        prompt.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "继续编辑")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(await closing.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Equal("关闭前的图层名", Assert.Single(fixture.Editor.Draft.Children).Name);
+        Assert.Equal(2, fixture.Editor.HistoryCount);
+        var row = fixture.Window.GetVisualDescendants().OfType<Border>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "layer-row-RENAME");
+        await Until(() => row.IsFocused);
+        Assert.Equal(metrics, fixture.Metrics);
+
+        closing = fixture.Window.RequestCloseAsync();
+        prompt = Assert.Single(ExitPrompts(fixture.Window));
+        prompt.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "保存并退出")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(await closing.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.False(fixture.Window.IsVisible);
+        Assert.Equal(1, fixture.Calls);
+        var final = fixture.Metrics;
+        Assert.Equal((metrics.DecodeCount, metrics.LayoutCount, metrics.CompositeCount, metrics.EncodeCount),
+            (final.DecodeCount, final.LayoutCount, final.CompositeCount, final.EncodeCount));
+        Assert.Equal("关闭前的图层名", Assert.Single((await WMTemplateDocument.LoadAsync(fixture.Config)).Children).Name);
+    }
+
+    private static void AddRenameLayer(WMCanvas canvas) => canvas.Children.Add(new WMLine
+    {
+        ID = "RENAME", Name = "原图层名", Thickness = 2, Color = "#123456FF",
+        Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(30), Width = WMStyleLength.Percent(40) }
+    });
+
+    private static async Task<TextBox> FocusLayerRenameAsync(Fixture fixture, string value)
+    {
+        var tree = fixture.Window.GetVisualDescendants().OfType<DesignerLayerTree>().Single();
+        tree.BeginRename("RENAME");
+        var input = tree.GetVisualDescendants().OfType<TextBox>().Single();
+        await Until(() => input.IsFocused);
+        input.Text = value;
+        return input;
+    }
+
     [AvaloniaFact]
     public async Task SavingWhilePersistenceIsPending_CannotStartAnotherWrite()
     {
@@ -314,7 +396,7 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         Assert.False(fixture.Editor.IsDirty);
     }
 
-    private async Task<Fixture> CreateAsync(Func<Task>? beforePersist = null)
+    private async Task<Fixture> CreateAsync(Func<Task>? beforePersist = null, Action<WMCanvas>? configure = null)
     {
         var document = new WMCanvas
         {
@@ -322,6 +404,7 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
             ImageProperties = new() { Show = false },
             CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }
         };
+        configure?.Invoke(document);
         var fixture = new Fixture(root, document, beforePersist);
         fixture.Window.Show();
         await fixture.Settled();
