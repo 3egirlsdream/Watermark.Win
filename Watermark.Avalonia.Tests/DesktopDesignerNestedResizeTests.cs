@@ -17,6 +17,119 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopDesignerNestedResizeTests
 {
     [AvaloniaTheory]
+    [InlineData(false, false, false, 27, 165)]
+    [InlineData(true, false, false, 23, 126)]
+    [InlineData(false, true, true, 27, 165)]
+    public async Task LineResize_StepsTheLiveLengthAndKeepsTheOriginalRasterUntilRelease(
+        bool vertical, bool isolated, bool cancel, int travel, double expectedLength)
+    {
+        var line = new WMLine
+        {
+            ID = "LINE", PNode = new(0, isolated ? "PARENT" : "0"), Thickness = 2,
+            Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal,
+            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(40),
+                Width = vertical ? WMStyleLength.Auto() : WMStyleLength.Percent(40),
+                Height = vertical ? WMStyleLength.Percent(40) : WMStyleLength.Auto() }
+        };
+        var document = new WMCanvas
+        {
+            Name = "分割线实时拖动", LayoutSchemaVersion = 2, ImageProperties = new() { Show = false },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
+            Children = isolated ? [new WMContainer
+            {
+                ID = "PARENT", PNode = new(0, "0"), BackgroundColor = "#DFF0FFFF", Controls = [line],
+                Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(100),
+                    Height = WMStyleLength.Percent(100), Overflow = WMOverflow.Hidden }
+            }] : [line]
+        };
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("LINE");
+            const double zoom = .319;
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var originalFrame = canvas.CurrentFrame!;
+            var layer = Assert.Single(originalFrame.Layers, item => item.NodeId == "LINE");
+            Assert.Equal(!isolated, layer.HasSurface);
+            var bounds = layer.Bounds;
+            var grip = vertical ? new Point(bounds.Width / 2, bounds.Height) : new Point(bounds.Width, bounds.Height / 2);
+            var parent = isolated ? Local(FindBounds(canvas, "PARENT")) : Matrix.Identity;
+            var start = canvas.TranslatePoint(grip.Transform(Local(bounds) * parent * canvas.ViewTransform), window)!.Value;
+            var end = start + (vertical ? new Vector(3, travel) : new Vector(travel, 4));
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var initialMetrics = renderer.Metrics!;
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+            var preparedFrame = canvas.CurrentFrame;
+            var exact = FindBounds(canvas, "LINE");
+            var startingLength = (vertical ? bounds.Height : bounds.Width) * zoom;
+            Assert.Equal(startingLength + travel, (vertical ? exact.Height : exact.Width) * zoom, 5);
+            Assert.Equal(bounds.X, exact.X, 6);
+            Assert.Equal(bounds.Y, exact.Y, 6);
+            var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
+            Assert.NotNull(held);
+            Assert.Same(originalFrame, held.GetType().GetProperty("Frame")!.GetValue(held));
+            Assert.Same(layer, held.GetType().GetProperty("OriginalLayer")!.GetValue(held));
+            var shown = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("Selection")!.GetValue(held)).Bounds;
+            Assert.Equal(expectedLength, (vertical ? shown.Height : shown.Width) * zoom, 5);
+            Assert.Equal(bounds.X, shown.X, 6);
+            Assert.Equal(bounds.Y, shown.Y, 6);
+            Assert.Equal(vertical ? bounds.Width : bounds.Height, vertical ? shown.Width : shown.Height, 6);
+            Assert.Equal(!isolated, held.GetType().GetProperty("Artwork")!.GetValue(held) is not null);
+            var matrix = Assert.IsType<Matrix>(held.GetType().GetProperty("ArtworkTransform")!.GetValue(held));
+            Assert.Equal(isolated || vertical ? 1 : shown.Width / bounds.Width, matrix.M11, 6);
+            Assert.Equal(isolated || !vertical ? 1 : shown.Height / bounds.Height, matrix.M22, 6);
+
+            var prepared = renderer.Metrics!;
+            Assert.Equal(initialMetrics.DecodeCount, prepared.DecodeCount);
+            Assert.Equal(initialMetrics.LayoutCount + 1, prepared.LayoutCount);
+            Assert.Equal(initialMetrics.LayerRasterCount + 1, prepared.LayerRasterCount);
+            Assert.Equal(initialMetrics.CompositeCount + 1, prepared.CompositeCount);
+            Assert.Equal(initialMetrics.EncodeCount, prepared.EncodeCount);
+            var liveDraft = Global.CanvasSerialize(editor.Draft);
+            end += vertical ? new Vector(2, 0) : new Vector(0, 2);
+            window.MouseMove(end);
+            await Settled(window);
+            Assert.Equal(liveDraft, Global.CanvasSerialize(editor.Draft));
+            Assert.Same(preparedFrame, canvas.CurrentFrame);
+            Assert.Equal(prepared, renderer.Metrics);
+            Assert.Equal(1, editor.HistoryCount);
+
+            if (cancel) canvas.CancelGesture();
+            else window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+            Assert.False(editor.IsTransactionActive);
+            Assert.Equal(cancel ? 1 : 2, editor.HistoryCount);
+            var released = Assert.IsType<WMLine>(WMControlTree.Find(editor.Draft, "LINE"));
+            Assert.Equal(2, released.Thickness);
+            Assert.True((vertical ? released.Style.Width : released.Style.Height).IsAuto);
+            if (!cancel)
+            {
+                Assert.Equal(liveDraft, Global.CanvasSerialize(editor.Draft));
+                Assert.Equal(prepared.CompositeCount, renderer.Metrics!.CompositeCount);
+                Assert.Equal(prepared.LayerRasterCount, renderer.Metrics.LayerRasterCount);
+                Assert.True(editor.Undo());
+                await Settled(window);
+            }
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("se", 20, -18, false, false, false)]
     [InlineData("e", 17, 3, false, false, true)]
     [InlineData("n", 3, -9, false, false, false)]

@@ -116,6 +116,8 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 选框取整对照覆盖 Windows 200% 实窗下的 31.9%、22% 和 12% 画布缩放。水平、垂直嵌套分割线的选框沿用原版逐层取整的偏移，初始手柄中心最大误差小于 0.00002 DIP。回归验证手柄可见边缘内外的命中及原地点击，包含半 DIP 取整样本。初始手柄及边界拖动的测量位于 `artifacts/test-results/windows-designer-thin-grips/validation.json`。
 
+横竖分割线拖动时，选框按 1 DIP 步进，原位图只沿长度方向变换。Windows 200% 实窗对照右端和下端的拖动，选框分别为 165 和 126 DIP，图层位图在松手前保持原尺寸。单次有效调整新增一次布局、栅格化和合成，松手与保存复用结果。撤销、重做和重开恢复相应长度、2 像素粗细和原锚点。为保留原有精确长度断言，提交继续保留小数精度，两个样本与原版的提交长度仍分别相差 0.192 和 0.356 DIP。12% 画布缩放中，原版横线变为 64 DIP，原有回归要求 63.84 DIP。记录位于 `artifacts/test-results/windows-designer-line-live-raster/validation.json`。
+
 嵌套分割线拖到父容器边界时按原版重新测量受限长度，保留固定端和粗细。Windows 200% 实窗在 22% 画布缩放拖动横线右端，长度为 71 DIP。在 12% 缩放拖动竖线下端，长度为 23 DIP，修复了原先 0.4 DIP 的差异。两组 V2 分割线配置字段逐项与原版相同，Avalonia 保存、关闭和重开后各自保留同一 SHA-256。每次拖动新增一条历史、一次布局、一次光栅化和一次合成，松手及保存复用已有预览。实际撤销、重做覆盖竖线，回归另覆盖三档缩放和拖过边界时复用草稿与预览。记录位于 `artifacts/test-results/windows-designer-line-limit-steps/validation.json`。
 
 原生回归还覆盖 Alt 临时隐藏参考线、末次移动与释放坐标不一致时的 64 DIP 限制，以及完整设计器和套用工作台的画布交互。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerGuideDragBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-designer-guide-drag/validation.json`。
@@ -164,7 +166,7 @@ Windows 200% 缩放实窗与原版 WebView2 使用同一 900 × 640 DIP 客户�
 
 两个角点在拖动中按选框的横纵比例变换同一份字形缓存。带描边的右下角样本横向放大约 1.20489 倍，纵向放大约 1.16907 倍，松手后才显示最终排版。Windows 200% 实窗实测两个方向，拖动中选框和图像中心相对原版的差异均小于 0.00021 DIP，取样的字形边界差小于 0.5 DIP。每次手势新增一次布局、栅格化和合成，松手与保存复用已有结果。两组均验证撤销、重做和保存重开。若文字是合成容器里的子节点，拖动期间保留原合成图像，仅更新选框。四项回归覆盖独立字形、容器合成、提交和取消。记录位于 `artifacts/test-results/windows-designer-text-corner-live/validation.json`。
 
-文字位于圆角背景模糊层下方时，拖动中的模糊取样随已绘制的字形更新。Windows 200% 实窗以八条纹理和半透明模糊层对照原版。右下角拖动 34 DIP 时，选框误差小于 0.00021 DIP，避开选择线的 2660 个内部采样点平均色道差为 3.41/255。松手及保存复用准备好的布局和渲染，实窗核对了撤销、重做和重开后的 V2 配置哈希。高层模糊遮盖选框的叠放顺序仍需对齐。记录位于 `artifacts/test-results/windows-designer-text-backdrop/validation.json`。
+文字位于圆角背景模糊层下方时，拖动中的模糊取样随已绘制的字形更新。Windows 200% 实窗以八条纹理和半透明模糊层对照原版。右下角拖动 34 DIP 时，选框误差小于 0.00021 DIP，避开选择线的 2660 个内部采样点平均色道差为 3.41/255。松手及保存复用准备好的布局和渲染，实窗核对了撤销、重做和重开后的 V2 配置哈希。原版选框层级为 2，同层的模糊层位于选框下方，层级 3 的模糊层覆盖选框重叠段。这个叠放规则在静止、拖动和松手后三个状态均已测量，Avalonia 的高层遮盖仍需对齐。渲染记录位于 `artifacts/test-results/windows-designer-text-backdrop/validation.json`，分层基线位于同目录的 `stacking/baseline.json`。
 
 嵌套文字碰到父容器边界时，原生按容器实际允许的内容宽度回算字号。Windows 200% 缩放实窗和原版 WebView2 均向右拖右下角 48 DIP。初始越界样本的字号由 4% 调整为 2.79570%，选框收回父容器内。另一份初始位于容器内的样本放大后贴住容器右边界，字号为 4.53238%。两个样本的最终选框最大误差小于 0.011 DIP，保存重开后 V2 配置哈希和画布几何一致。越界样本验证了撤销和重做。实窗每次拖动各执行一次布局、栅格化与合成，保存复用预览。记录位于 `artifacts/test-results/windows-designer-nested-text/validation.json`。
 

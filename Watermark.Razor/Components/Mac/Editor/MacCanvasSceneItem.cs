@@ -702,18 +702,26 @@ public static class MacCanvasResize
 
     public static WMDesignBounds PreviewSteppedResize(
         WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength,
-        bool constrainPosition = false)
+        bool constrainPosition = false, bool stepBothAxes = true)
     {
-        // The live Moveable box steps on both axes, including the centered
-        // perpendicular axis of a side handle.
-        var width = Math.Max(minimumViewportLength, Math.Floor(interaction.Width * viewportScale + .5)) / viewportScale;
-        var height = Math.Max(minimumViewportLength, Math.Floor(interaction.Height * viewportScale + .5)) / viewportScale;
-        var constrained = ConstrainNestedSize(bounds, interaction with { Width = width, Height = height },
-            textCornerInset: null, normalizeParentLimit: true, stationaryWidth: false, stationaryHeight: false,
-            preservePerpendicularSize: false);
         var handle = interaction.Handle ?? string.Empty;
         var directionX = handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0;
         var directionY = handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0;
+        // Moveable steps both box axes for containers and logos. Resizing a line preserves its thickness.
+        var width = !stepBothAxes && directionX == 0 ? bounds.Width
+            : Math.Max(minimumViewportLength / viewportScale, RoundViewportLength(interaction.Width, viewportScale));
+        var height = !stepBothAxes && directionY == 0 ? bounds.Height
+            : Math.Max(minimumViewportLength / viewportScale, RoundViewportLength(interaction.Height, viewportScale));
+        var constrained = ConstrainNestedSize(bounds, interaction with { Width = width, Height = height },
+            textCornerInset: null, normalizeParentLimit: true, stationaryWidth: false, stationaryHeight: false,
+            preservePerpendicularSize: !stepBothAxes);
+        if (!stepBothAxes)
+        {
+            if (directionX != 0 && constrained.Width != width)
+                constrained = constrained with { Width = FitLineViewportLength(constrained.Width, viewportScale) };
+            else if (directionY != 0 && constrained.Height != height)
+                constrained = constrained with { Height = FitLineViewportLength(constrained.Height, viewportScale) };
+        }
         var (centerX, centerY) = ResizeCenterDelta(bounds, directionX, directionY, constrained.Width, constrained.Height);
         if (constrainPosition)
         {
@@ -776,8 +784,8 @@ public static class MacCanvasResize
         {
             stationaryWidth = Math.Abs((requestedWidth - bounds.Width) * resizeViewportScale) < .000001;
             stationaryHeight = Math.Abs((requestedHeight - bounds.Height) * resizeViewportScale) < .000001;
-            var pixelWidth = Math.Floor(requestedWidth * resizeViewportScale + .5) / resizeViewportScale;
-            var pixelHeight = Math.Floor(requestedHeight * resizeViewportScale + .5) / resizeViewportScale;
+            var pixelWidth = RoundViewportLength(requestedWidth, resizeViewportScale);
+            var pixelHeight = RoundViewportLength(requestedHeight, resizeViewportScale);
             if (changesWidth) requestedWidth = pixelWidth;
             if (changesHeight) requestedHeight = pixelHeight;
 
@@ -896,6 +904,8 @@ public static class MacCanvasResize
             OffsetYPercent = control.Style.Transform.OffsetYPercent
         };
     }
+
+    private static double RoundViewportLength(double length, double scale) => Math.Floor(length * scale + .5) / scale;
 
     private static double FitLineViewportLength(double length, double scale)
     {

@@ -45,7 +45,7 @@ public sealed partial class TemplateCanvas
             || handle is null or "rotate" || bitmap is not { } image || frame is not { } scene) return;
 
         var control = LiveControl(layer.NodeId);
-        var leafResize = control is WMText or WMLogo;
+        var leafResize = control is WMText or WMLogo or WMLine;
         if (ownsBitmap && layer.HasSurface && leafResize
             && nativePresentation is { } native && ReferenceEquals(native.Frame, scene)
             && ResizeSceneArtwork.Supports(native))
