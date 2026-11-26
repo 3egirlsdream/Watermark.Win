@@ -45,7 +45,15 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private Point rotationCenter;
     private double rotationPreviousAngle, rotationDelta;
     public bool MobileStyle { get; init; }
-    public bool DesktopDesignerViewport { get; init; }
+    public bool DesktopDesignerViewport
+    {
+        get;
+        init
+        {
+            field = value;
+            if (value) FocusAdorner = null;
+        }
+    }
     public bool AllowViewportPan { get; init; } = true;
     private long controlRevision = -1;
     private Dictionary<string, IWMControl> controls = new(StringComparer.Ordinal);
@@ -220,7 +228,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     public override void Render(DrawingContext context)
     {
-        context.FillRectangle(StageBackground, new Rect(Bounds.Size));
+        var viewport = new Rect(Bounds.Size);
+        context.FillRectangle(StageBackground, viewport);
+        if (desktopFocusVisible && IsFocused && IsEffectivelyEnabled && viewport.Width > 2 && viewport.Height > 2)
+            context.DrawRectangle(null, desktopFocusOutline, viewport.Deflate(1));
         if (frame is null || bitmap is null) return;
         view = ViewMatrix();
         var surface = new Rect(0, 0, frame.CanvasWidth, frame.CanvasHeight);
@@ -297,6 +308,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        var inheritFocusOutline = inheritDesktopOutlineOnPress;
+        inheritDesktopOutlineOnPress = false;
         base.OnPointerPressed(e);
         if (disposed || !IsEffectivelyEnabled || frame is null || Editor is null) return;
         CommitKeyboardMove();
@@ -336,10 +349,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         Focus();
         if (disposed || Editor is null || frame is null) return;
-        e.Pointer.Capture(this); StartLayerGesture(e.Pointer, point); e.Handled = true;
+        e.Pointer.Capture(this); StartLayerGesture(e.Pointer, point, inheritFocusOutline); e.Handled = true;
     }
 
-    private void StartLayerGesture(IPointer pointer, Point point)
+    private void StartLayerGesture(IPointer pointer, Point point, bool inheritFocusOutline)
     {
         if (Editor is null || frame is null) return;
         var expectedEditor = Editor; var expectedFrame = frame;
@@ -356,6 +369,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         var hit = handle is not null ? selected : frame.Layers.Reverse().FirstOrDefault(layer =>
             IsLayerVisible(layer) && Hit(layer.Bounds, point, pointer.Type == PointerType.Touch));
+        // The original layer overlay requests focus before the click's default
+        // action. A keyboard-visible focus or the opening dialog's focus carries over.
+        if (inheritFocusOutline && handle is null && hit is not null) SetDesktopFocusVisible(true);
         if (DesktopDesignerViewport && handle is null && selected is not null && hit is not null
             && IsLayerVisible(selected) && IsSceneDescendant(hit, selected.NodeId))
         {
@@ -595,8 +611,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (ReferenceEquals(activePointer, e.Pointer) || touches.ContainsKey(e.Pointer.Id)) CancelGesture();
     }
 
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    { CancelGesture(); base.OnDetachedFromVisualTree(e); }
     protected override Size ArrangeOverride(Size finalSize)
     {
         var arranged = base.ArrangeOverride(finalSize);

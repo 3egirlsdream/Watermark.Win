@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2063 项（原生 1327、Razor 543、共享 193），零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包的编辑器、控件和工作台共享程序集哈希一致。结果见 `artifacts/test-results/windows-designer-line-selection/release-gate/acb0d449dadd4a01bba0cd2c37169780/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2066 项（原生 1330、Razor 543、共享 193），零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包的编辑器、控件和工作台共享程序集哈希一致。结果见 `artifacts/test-results/windows-designer-canvas-focus-states/release-gate/25c4ed8c886b4d95b8f9aba33d026530/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。原有的关闭、文件、预览及处理计数断言均保留。
 
@@ -66,7 +66,9 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 
 完整设计器在 900 DIP 客户区从画布或图层列表选中分割线时，默认显示原版的方向、粗细、长度和颜色。原生使用现有「分割线」类型标记切换完整属性，位置、间距和变换仍可编辑。套用模板继续直接展示完整属性面板。Windows 200% 实窗对照了类型标记、属性分组、方向按钮及颜色输入框，验证展开、收回、键入坐标和撤销。实窗记录位于 `artifacts/test-results/windows-designer-line-selection/validation.json`。
 
-原版画布被点击选中或通过 Shift+Tab 回到画布时，显示 2 DIP 蓝色内描边，Tab 进入名称输入框后清除。Avalonia 实窗从画布选中分割线时的内描边仍待对齐。原版状态及 CSS 值位于 `artifacts/test-results/windows-designer-canvas-focus/original-900.jsonl`。
+原版实窗新增容器、文字和图标时，分别默认打开「容器」「字体」「图标」分组。这三类图层的默认属性及完整配置入口仍待对齐。实窗分组记录位于 `artifacts/test-results/windows-designer-node-properties/original-900.jsonl`。
+
+Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗口焦点点中图层、Shift+Tab 返回画布或在画布上使用方向键会显示描边，Tab 前往名称输入框时清除。画布已有焦点时，点击空白或拖动图层会保留当前描边状态。200% 缩放实窗核对了描边、拖拽和撤销，单纯切换焦点复用现有预览帧。套用画布的回归也覆盖 Enter 前往名称框，保留当前预览和历史。记录位于 `artifacts/test-results/windows-designer-canvas-focus-states/validation.json`。
 
 工具栏稳态尺寸、图标和保存反馈见 [工具栏核对记录](windows-designer-toolbar.md)。
 

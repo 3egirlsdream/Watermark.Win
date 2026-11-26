@@ -310,6 +310,30 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task AppliedCanvas_FocusOutlineDoesNotChangeThePreviewOrHistory()
+    {
+        await using var context = await OpenAsync();
+        await context.SelectAsync("LOGO");
+        await context.Session.WaitForPreviewAsync();
+        await Until(() => context.Surface.CurrentFrame?.Revision == context.Host.Controller.State.PreviewVersion);
+        context.Window.UpdateLayout();
+        var preview = context.Host.Controller.State.PreviewUrl;
+        var frame = context.Surface.CurrentFrame;
+        var ready = context.Host.Metrics.Snapshot();
+        var original = Global.CanvasSerialize(context.Editor.Draft);
+        Assert.True(context.Surface.Focus(NavigationMethod.Tab));
+        DesktopDesignerCanvasFocusTests.CheckBorderPixels(context.Surface, visible: true);
+        context.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await Until(() => ByName<TextBox>(context.Inspector, "名称").IsFocused);
+        DesktopDesignerCanvasFocusTests.CheckBorderPixels(context.Surface, visible: false);
+        Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
+        Assert.Same(frame, context.Surface.CurrentFrame);
+        Assert.Equal(original, Global.CanvasSerialize(context.Editor.Draft));
+        Assert.Equal(1, context.Editor.HistoryCount);
+        AssertStages(ready, context.Host.Metrics.Snapshot(), 0);
+    }
+
+    [AvaloniaFact]
     public async Task AppliedTemplate_LineKeepsFullPropertiesOnSelection()
     {
         await using var context = await OpenAsync(document => document.Children.Add(new WMLine

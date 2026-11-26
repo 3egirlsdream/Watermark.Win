@@ -1,5 +1,9 @@
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using Watermark.Razor.Components.Mac.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -11,6 +15,9 @@ public sealed partial class TemplateCanvas
     private WMTemplateEditorState? keyboardEditor;
     private string? keyboardControlId;
     private bool spacePressed, spacePanning;
+    private bool desktopFocusVisible, inheritDesktopOutlineOnPress;
+    private Interactive? desktopPointerHost;
+    private static readonly Pen desktopFocusOutline = new(new SolidColorBrush(global::Avalonia.Media.Color.FromArgb(140, 39, 110, 199)), 2);
     public event Action<string>? RenameRequested;
     public event Action<string>? DeleteRequested;
     public event Action? SaveRequested;
@@ -59,6 +66,9 @@ public sealed partial class TemplateCanvas
     {
         base.OnKeyDown(e);
         if (disposed || !IsEffectivelyEnabled || e.Handled) return;
+        if (IsFocused && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0
+            && e.Key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin))
+            SetDesktopFocusVisible(true);
         if (e.Key is Key.LeftAlt or Key.RightAlt) { snapAltPressed = true; ClearSnapGuides(); e.Handled = true; return; }
         if (e.Key == Key.Escape && IsInteracting) { CancelGesture(); e.Handled = true; return; }
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
@@ -94,6 +104,52 @@ public sealed partial class TemplateCanvas
 
     protected override void OnLostFocus(RoutedEventArgs e)
     {
+        SetDesktopFocusVisible(false);
         spacePressed = false; CommitKeyboardMove(); CancelGesture(); base.OnLostFocus(e);
+    }
+
+    protected override void OnGotFocus(GotFocusEventArgs e)
+    {
+        base.OnGotFocus(e);
+        SetDesktopFocusVisible(e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (DesktopDesignerViewport && this.GetVisualParent() is Interactive parent)
+        {
+            desktopPointerHost = parent;
+            parent.AddHandler(PointerPressedEvent, RememberDesktopPointerFocus, RoutingStrategies.Tunnel);
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        desktopPointerHost?.RemoveHandler(PointerPressedEvent, RememberDesktopPointerFocus);
+        desktopPointerHost = null;
+        inheritDesktopOutlineOnPress = false;
+        SetDesktopFocusVisible(false);
+        CancelGesture();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void RememberDesktopPointerFocus(object? sender, PointerPressedEventArgs e)
+    {
+        if (!ReferenceEquals(e.Source, this)) return;
+        inheritDesktopOutlineOnPress = false;
+        if (IsFocused || e.Pointer.Type == PointerType.Touch) return;
+        // The source's tunnel handler moves focus before OnPointerPressed runs.
+        var previous = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        inheritDesktopOutlineOnPress = previous is null
+            || previous is InputElement origin && origin.Classes.Contains(":focus-visible")
+            || previous is Visual scope && scope.IsVisualAncestorOf(this);
+    }
+
+    private void SetDesktopFocusVisible(bool visible)
+    {
+        if (!DesktopDesignerViewport || desktopFocusVisible == visible) return;
+        desktopFocusVisible = visible;
+        InvalidateVisual();
     }
 }
