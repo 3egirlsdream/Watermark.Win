@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
+using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -9,7 +10,7 @@ public sealed partial class TemplateCanvas
 {
     private static readonly IBrush snapBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#FF4D67"));
     private static readonly BoxShadows desktopGuideHalo = BoxShadows.Parse("0 0 0 0.5 #B8FFFFFF");
-    private bool HasDesktopDragGuides => DesktopDesignerViewport && handle is null && snapGuides.Count != 0 && CanSnap;
+    private bool HasDesktopAlignmentGuides => DesktopDesignerViewport && !MobileStyle && snapGuides.Count != 0 && CanSnap;
 
     private void DrawSnapGuides(DrawingContext context)
     {
@@ -27,7 +28,7 @@ public sealed partial class TemplateCanvas
                 continue;
             }
             var other = candidate.Target?.Rectangle ?? snapContext!.Canvas;
-            if (!HasDesktopDragGuides)
+            if (!HasDesktopAlignmentGuides)
             {
                 var start = Math.Min(Anchor(rect, !candidate.Vertical, 0), Anchor(other, !candidate.Vertical, 0));
                 var end = Math.Max(Anchor(rect, !candidate.Vertical, 2), Anchor(other, !candidate.Vertical, 2));
@@ -58,14 +59,15 @@ public sealed partial class TemplateCanvas
         }
     }
 
-    private void DrawDesktopDragGuides(DrawingContext context)
+    private void DrawDesktopAlignmentGuides(DrawingContext context, WMDesignBounds bounds)
     {
         var paper = snapContext!.Canvas;
-        var markedEdges = new HashSet<(bool Vertical, int Edge)>();
-        foreach (var guide in snapGuides)
+        // Match the control box paint order where horizontal and vertical guides cross.
+        var alignmentGuides = snapGuides.Where(guide => guide.Candidate.Gap is null)
+            .OrderBy(guide => guide.Candidate.Vertical).ToArray();
+        foreach (var guide in alignmentGuides)
         {
             var candidate = guide.Candidate;
-            if (candidate.Gap is not null) continue;
             var vertical = candidate.Vertical;
             var span = candidate.Target?.Rectangle ?? paper;
             var start = Anchor(span, !vertical, 0);
@@ -73,13 +75,20 @@ public sealed partial class TemplateCanvas
             if (candidate.Target is null) length = Math.Round(length, MidpointRounding.AwayFromZero);
             var origin = Anchor(paper, vertical, 0);
             var center = origin + Math.Floor((candidate.Position - origin) * 10 + .5) / 10;
-            DrawGuide(vertical, center, start, length, 1);
+            var thickness = handle is not null && candidate.Target is not null ? 2 : 1;
+            DrawGuide(vertical, center, start, length, thickness);
         }
 
-        foreach (var guide in snapGuides)
+        if (handle is { } resizeHandle)
+        {
+            DrawResizeMarks(resizeHandle);
+            return;
+        }
+
+        var markedEdges = new HashSet<(bool Vertical, int Edge)>();
+        foreach (var guide in alignmentGuides)
         {
             var candidate = guide.Candidate;
-            if (candidate.Gap is not null) continue;
             var vertical = candidate.Vertical;
             var moving = guide.Moving;
             var start = Anchor(moving, !vertical, 0);
@@ -98,6 +107,43 @@ public sealed partial class TemplateCanvas
             }
         }
 
+        void DrawResizeMarks(string resizeHandle)
+        {
+            // Measure the stepped preview through Moveable's integer ancestor
+            // offsets before applying its transforms.
+            var corners = ProjectCorners(bounds, World(bounds, roundOrigins: true, useOverlayBounds: true) * view);
+            // Moveable checks the active corner and its two neighbours, or
+            // three points for an edge handle. Coincident marks layer their halos.
+            // Its south and west cases sample from the north-west corner as well.
+            var points = resizeHandle switch
+            {
+                "nw" => new[] { corners[0], corners[1], corners[3] },
+                "ne" => [corners[1], corners[0], corners[2]],
+                "se" => [corners[2], corners[3], corners[1]],
+                "sw" => [corners[3], corners[2], corners[0]],
+                "n" => [corners[1], corners[0], Midpoint(corners[1], corners[0])],
+                "e" => [corners[2], corners[1], Midpoint(corners[2], corners[1])],
+                "s" => [corners[2], corners[0], Midpoint(corners[2], corners[0])],
+                "w" => [corners[0], corners[0], corners[0]],
+                _ => []
+            };
+            var left = corners.Min(point => point.X);
+            var top = corners.Min(point => point.Y);
+            var width = corners.Max(point => point.X) - left;
+            var height = corners.Max(point => point.Y) - top;
+            foreach (var guide in alignmentGuides)
+            {
+                var candidate = guide.Candidate;
+                var vertical = candidate.Vertical;
+                foreach (var point in points)
+                {
+                    var center = vertical ? point.X : point.Y;
+                    if (Math.Abs(center - candidate.Position) <= GuideDistance)
+                        DrawGuide(vertical, center, vertical ? top : left, vertical ? height : width, 2);
+                }
+            }
+        }
+
         void DrawGuide(bool vertical, double center, double start, double length, double thickness)
         {
             var cross = center - thickness / 2;
@@ -105,6 +151,7 @@ public sealed partial class TemplateCanvas
             context.DrawRectangle(snapBrush, null, bounds, boxShadows: desktopGuideHalo);
         }
 
+        static Point Midpoint(Point first, Point second) => first + (second - first) / 2;
         static double RoundToPaper(double position, double origin) => origin + Math.Floor(position - origin + .5);
     }
 }

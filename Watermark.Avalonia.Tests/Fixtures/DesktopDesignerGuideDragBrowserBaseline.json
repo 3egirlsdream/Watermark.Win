@@ -67,6 +67,52 @@
       ]
     }
   ],
+  "resizeGuideStyle": {
+    "displayScale": 2,
+    "scenarios": [
+      {
+        "verticalLine": false,
+        "pointerDelta": [-35, 0],
+        "sourceImageSha256": "dde5f4ee7c1d486976eb98b99da15f130086608cc86ad9a96c7c48e840be6f15",
+        "edgeSamples": [
+          { "point": [171.8, 40], "rgb": [255, 92, 116] },
+          { "point": [172.8, 40], "rgb": [252, 238, 240] }
+        ]
+      },
+      {
+        "verticalLine": true,
+        "pointerDelta": [0, -77],
+        "sourceImageSha256": "5b879f8f20fbe97ed543f6ceabca9217525e2790ca3e2a9df199db69ff80600b",
+        "edgeSamples": [
+          { "point": [40, 128.7], "rgb": [255, 80, 105] },
+          { "point": [40, 129.7], "rgb": [252, 250, 251] }
+        ]
+      }
+    ],
+    "containerCorners": [
+      {
+        "pointerDelta": [18, 13],
+        "axes": ["y"],
+        "sourceImageSha256": "baf2f3e549f2d29d0c69b3a422ef7302cd82e42613c0ca55730e42d19b21dad4",
+        "edgeSamples": [
+          { "point": [118, 127.7], "rgb": [255, 175, 187] },
+          { "point": [118, 128.2], "rgb": [255, 77, 103] },
+          { "point": [148, 129.2], "rgb": [255, 77, 103] },
+          { "point": [148, 129.7], "rgb": [255, 133, 151], "tolerance": 30 }
+        ]
+      },
+      {
+        "pointerDelta": [75, 50],
+        "axes": ["x", "y"],
+        "sourceImageSha256": "07dd2156b147d8a813c4532b88348b2358e9cf9fbfab7eab54a365d61d34f773",
+        "edgeSamples": [
+          { "point": [90, 147.4], "rgb": [252, 76, 103] },
+          { "point": [191.6, 88], "rgb": [255, 77, 103] },
+          { "point": [120, 146.25], "rgb": [255, 77, 103] }
+        ]
+      }
+    ]
+  },
   "guideStyle": {
     "sourceCaptureSha256": "7fd80cad3e6c37798d863c9e059566ec0c4b0dba2efba3129212313c32a9ab7b",
     "color": "#FF4D67",

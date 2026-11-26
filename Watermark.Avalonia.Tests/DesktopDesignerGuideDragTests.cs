@@ -528,11 +528,11 @@ public sealed class DesktopDesignerGuideDragTests
         static SKColor ShadowPixel(SKBitmap bitmap, Point position) => bitmap.GetPixel((int)(position.X * 2), (int)(position.Y * 2));
     }
 
-    private static SKBitmap RenderCanvasPixels(TemplateCanvas canvas)
+    private static SKBitmap RenderCanvasPixels(TemplateCanvas canvas, int scale = 2)
     {
-        using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));
+        using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, scale));
         using (var context = target.CreateDrawingContext())
-        using (context.PushTransform(Matrix.CreateScale(2, 2)))
+        using (context.PushTransform(Matrix.CreateScale(scale, scale)))
             canvas.Render(context);
         using var buffer = new MemoryStream();
         target.Save(buffer);
@@ -734,7 +734,7 @@ public sealed class DesktopDesignerGuideDragTests
         var markLength = vertical ? first.Height : first.Width;
         var firstCross = vertical ? first.Left : first.Top;
         var lastCross = vertical ? last.Right : last.Bottom;
-        using var held = RenderCanvas();
+        using var held = RenderCanvasPixels(scene.Canvas, scale);
         Assert.Single(scene.Guides());
         AssertRed(held, 15, mainCross);
         AssertRed(held, mainSpan - 12, mainCross);
@@ -752,22 +752,12 @@ public sealed class DesktopDesignerGuideDragTests
 
         scene.Window.MouseUp(start + move, MouseButton.Left);
         await scene.SettleAsync();
-        using var released = RenderCanvas();
+        using var released = RenderCanvasPixels(scene.Canvas, scale);
         AssertOther(released, 15, mainCross);
         AssertOther(released, markStart + markLength / 4, firstCross + .25);
         AssertOther(released, markStart + markLength / 4, lastCross - .65);
 
         static Rect RectFrom(JsonElement value) => new(value[0].GetDouble(), value[1].GetDouble(), value[2].GetDouble(), value[3].GetDouble());
-        SKBitmap RenderCanvas()
-        {
-            using var target = new RenderTargetBitmap(PixelSize.FromSize(scene.Canvas.Bounds.Size, scale));
-            using (var context = target.CreateDrawingContext())
-            using (context.PushTransform(Matrix.CreateScale(scale, scale)))
-                scene.Canvas.Render(context);
-            using var buffer = new MemoryStream();
-            target.Save(buffer);
-            return SKBitmap.Decode(buffer.ToArray());
-        }
         SKColor Pixel(SKBitmap pixels, double along, double cross)
         {
             var point = vertical ? new Point(cross, along) : new Point(along, cross);
@@ -796,6 +786,129 @@ public sealed class DesktopDesignerGuideDragTests
         {
             var actual = Pixel(pixels, along, cross);
             Assert.True(actual.Green > 130 || actual.Red < 220, $"Unexpected guide color at ({along}, {cross}): {actual}");
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task DesktopLineResize_DrawsThePaperGuideWithTheOriginalAntialiasedEdges(int index)
+    {
+        using var baseline = Baseline();
+        var style = baseline.RootElement.GetProperty("resizeGuideStyle");
+        var sample = style.GetProperty("scenarios")[index];
+        var vertical = sample.GetProperty("verticalLine").GetBoolean();
+        var scale = style.GetProperty("displayScale").GetInt32();
+        await using var scene = await Scene.OpenAsync(vertical);
+        var initial = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+        var halfLength = (vertical ? initial.Height : initial.Width) * scene.Canvas.Zoom / 2;
+        var start = scene.LineCenter() + (vertical ? new Vector(0, halfLength) : new Vector(halfLength, 0));
+        var delta = sample.GetProperty("pointerDelta");
+        var end = start + new Vector(delta[0].GetDouble(), delta[1].GetDouble());
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var before = scene.Renderer.Metrics!;
+
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseMove(end);
+        await scene.SettleAsync();
+        var guide = Assert.Single(scene.Guides());
+        Assert.Equal(vertical ? "y" : "x", guide.Axis);
+        var samples = sample.GetProperty("edgeSamples");
+        var visible = ReadGuideColors(scene.Canvas, scale, samples);
+        var rendered = scene.Renderer.Metrics!;
+        Assert.Equal(before.CompositeCount + 1, rendered.CompositeCount);
+        Assert.Equal(before.DecodeCount, rendered.DecodeCount);
+        Assert.Equal(before.EncodeCount, rendered.EncodeCount);
+        Assert.Equal(1, scene.Editor.HistoryCount);
+
+        scene.Window.MouseUp(end, MouseButton.Left);
+        await scene.SettleAsync();
+        Assert.Empty(scene.Guides());
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        var after = scene.Renderer.Metrics!;
+        Assert.Equal(rendered.CompositeCount, after.CompositeCount);
+        Assert.Equal(rendered.LayoutCount, after.LayoutCount);
+        Assert.Equal(rendered.LayerRasterCount, after.LayerRasterCount);
+        Assert.Equal(rendered.DecodeCount, after.DecodeCount);
+        Assert.Equal(rendered.EncodeCount, after.EncodeCount);
+        AssertGuideColors(visible, samples, tolerance: 3);
+        Assert.Equal(SKColors.White, ReadGuideColors(scene.Canvas, scale, samples)[0]);
+        Assert.True(scene.Editor.Undo());
+        await scene.SettleAsync();
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task DesktopContainerCornerResize_DrawsTheBoldMarkOverTheSelectionEdge(int index)
+    {
+        using var baseline = Baseline();
+        var style = baseline.RootElement.GetProperty("resizeGuideStyle");
+        var sample = style.GetProperty("containerCorners")[index];
+        var scale = style.GetProperty("displayScale").GetInt32();
+        await using var scene = await Scene.OpenAsync(configure: document => document.Children = [new WMContainer
+        {
+            ID = "PARENT", PNode = new(0, "0"), Style = new()
+            {
+                Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24), Top = WMStyleLength.Percent(31),
+                Width = WMStyleLength.Percent(340d / 1080 * 100), Height = WMStyleLength.Percent(210d / 810 * 100)
+            },
+            Controls = [new WMContainer
+            {
+                ID = "NODE", PNode = new(0, "PARENT"), BackgroundColor = "#FFABCDEF", Style = new()
+                {
+                    Position = WMPosition.Absolute, Left = WMStyleLength.Percent(45d / 340 * 100), Top = WMStyleLength.Percent(55d / 210 * 100),
+                    Width = WMStyleLength.Percent(152.432 / 340 * 100), Height = WMStyleLength.Percent(52.432 / 210 * 100)
+                }
+            }]
+        }]);
+        scene.Editor.Select("NODE");
+        var parent = scene.Canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "PARENT").Bounds;
+        var node = scene.Canvas.CurrentFrame.Layers.Single(layer => layer.NodeId == "NODE").Bounds;
+        var corner = new Point(parent.X + node.X + node.Width, parent.Y + node.Y + node.Height).Transform(scene.Canvas.ViewTransform);
+        var start = scene.Canvas.TranslatePoint(corner, scene.Window)!.Value;
+        var delta = sample.GetProperty("pointerDelta");
+        var end = start + new Vector(delta[0].GetDouble(), delta[1].GetDouble());
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseMove(end);
+        await scene.SettleAsync();
+        Assert.Equal(sample.GetProperty("axes").EnumerateArray().Select(axis => axis.GetString()),
+            scene.Guides().Select(guide => guide.Axis).Order());
+        var samples = sample.GetProperty("edgeSamples");
+        AssertGuideColors(ReadGuideColors(scene.Canvas, scale, samples), samples, tolerance: 4);
+
+        scene.Window.MouseUp(end, MouseButton.Left);
+        await scene.SettleAsync();
+        Assert.Empty(scene.Guides());
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        Assert.All(ReadGuideColors(scene.Canvas, scale, samples), color => Assert.NotEqual(new SKColor(255, 77, 103), color));
+    }
+
+    private static SKColor[] ReadGuideColors(TemplateCanvas canvas, int scale, JsonElement samples)
+    {
+        var paper = canvas.ViewTransform.Transform(default(Point));
+        using var pixels = RenderCanvasPixels(canvas, scale);
+        return samples.EnumerateArray().Select(entry =>
+        {
+            var point = entry.GetProperty("point");
+            return pixels.GetPixel((int)((paper.X + point[0].GetDouble()) * scale), (int)((paper.Y + point[1].GetDouble()) * scale));
+        }).ToArray();
+    }
+
+    private static void AssertGuideColors(SKColor[] visible, JsonElement samples, int tolerance)
+    {
+        for (var i = 0; i < visible.Length; i++)
+        {
+            var sample = samples[i];
+            var expected = sample.GetProperty("rgb");
+            var allowed = sample.TryGetProperty("tolerance", out var measuredTolerance) ? measuredTolerance.GetInt32() : tolerance;
+            var actual = visible[i];
+            Assert.Equal((byte)255, actual.Alpha);
+            Assert.True(Math.Abs(actual.Red - expected[0].GetInt32()) <= allowed
+                && Math.Abs(actual.Green - expected[1].GetInt32()) <= allowed
+                && Math.Abs(actual.Blue - expected[2].GetInt32()) <= allowed,
+                $"Reference guide sample {i} expected {expected}, actual {actual}");
         }
     }
 

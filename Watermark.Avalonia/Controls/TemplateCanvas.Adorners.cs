@@ -129,20 +129,19 @@ public sealed partial class TemplateCanvas
     private void DrawSelection(DrawingContext context, WMDesignSceneLayer selected)
     {
         var bounds = DesktopOverlayBounds(selected.Bounds); var matrix = SelectionMatrix(bounds);
-        var corners = new[] { new Point(), new Point(bounds.Width, 0), new Point(bounds.Width, bounds.Height), new Point(0, bounds.Height) }
-            .Select(point => point.Transform(matrix)).ToArray();
+        var corners = ProjectCorners(bounds, matrix);
         var pen = new Pen(selectionBrush, 1);
         for (var index = 0; index < corners.Length; index++) context.DrawLine(pen, corners[index], corners[(index + 1) % corners.Length]);
         if (IsLocked(selected)) return;
         Point? rotationCenter = null;
-        var desktopGuides = HasDesktopDragGuides;
+        var desktopGuides = HasDesktopAlignmentGuides;
         if (LiveControl(bounds.ControlId)?.Style.Position == WMPosition.Absolute)
         {
             rotationCenter = RotationPoint(bounds).Transform(matrix);
             // The rotation group is behind the guides; resize handles remain above them.
             if (desktopGuides) DrawRotationHandle(rotationCenter.Value);
         }
-        if (desktopGuides) DrawDesktopDragGuides(context);
+        if (desktopGuides) DrawDesktopAlignmentGuides(context, bounds);
         var handleRotation = Matrix.CreateRotation(Math.Atan2(matrix.M12, matrix.M11));
         foreach (var (name, point) in Handles(bounds, includeRotation: false))
         {
@@ -174,4 +173,10 @@ public sealed partial class TemplateCanvas
         }
 
     }
+
+    private static Point[] ProjectCorners(WMDesignBounds bounds, Matrix matrix) =>
+    [
+        default(Point).Transform(matrix), new Point(bounds.Width, 0).Transform(matrix),
+        new Point(bounds.Width, bounds.Height).Transform(matrix), new Point(0, bounds.Height).Transform(matrix)
+    ];
 }
