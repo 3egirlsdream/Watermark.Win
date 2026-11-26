@@ -757,7 +757,11 @@ public sealed class NativeLayerTreeTests
             Assert.True(Row(tree, "TARGET").Focus(NavigationMethod.Tab));
             var edge = viewport.TranslatePoint(new Point(105, viewport.Bounds.Height - 2), window)!.Value;
             StartDrag(tree, window, "SOURCE", edge);
-            await Until(() => lastRow.TranslatePoint(new Point(0, lastRow.Bounds.Height), viewport)!.Value.Y < viewport.Viewport.Height);
+            // The row becomes visible before the last autoscroll tick. Wait
+            // for its final position before translating the release point.
+            await Until(() => viewport.Offset.Y >= viewport.Extent.Height - viewport.Viewport.Height
+                && lastRow.TranslatePoint(new Point(0, lastRow.Bounds.Height), viewport)!.Value.Y < viewport.Viewport.Height);
+            DrainLayout(window);
             var drop = lastRow.TranslatePoint(new Point(105, 16), window)!.Value;
             window.MouseMove(drop);
             window.MouseUp(drop, MouseButton.Left);
