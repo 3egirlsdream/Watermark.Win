@@ -173,6 +173,121 @@ public sealed class WMCollageDerivedMediaProcessorTests : IDisposable
     private WMCollageDerivedMediaProcessor CreateProcessor(IWMWorkspacePerformanceCounters metrics) =>
         new(new WMArtifactCache(), new TestProfiles(), metrics);
 
+    [Fact]
+    public async Task PosterApplication_SamePathReplacementRefreshesFixedDecorationAndKeepsPriorPixels()
+    {
+        var decoration = CreateImage("decoration.png", 24, 24, SKColors.Red);
+        var timestamp = File.GetLastWriteTimeUtc(decoration);
+        var canvas = FixedPoster();
+        canvas.Children.Add(new WMLogo
+        {
+            ID = "decoration", Path = decoration,
+            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(0), Top = WMStyleLength.Percent(0),
+                Width = WMStyleLength.Percent(100), Height = WMStyleLength.Percent(100) }
+        });
+        var metrics = new WMWorkspacePerformanceCounters();
+        var processor = new WMPosterApplicationProcessor(new WMTemplateRenderer(new WatermarkHelper()),
+            new WMArtifactCache(), new TestProfiles(), metrics);
+        var plan = WMPosterApplicationPlanner.FromTemplateFirst(canvas, []);
+
+        var original = Assert.Single(await processor.ExecuteAsync(plan, new Dictionary<string, WMImageArtifact>(), root));
+        Assert.Equal(SKColors.Red, Center(original.Artifact));
+        CreateImage("decoration.png", 24, 24, SKColors.Blue);
+        File.SetLastWriteTimeUtc(decoration, timestamp);
+
+        var updated = Assert.Single(await processor.ExecuteAsync(plan, new Dictionary<string, WMImageArtifact>(), root));
+        var repeated = Assert.Single(await processor.ExecuteAsync(plan, new Dictionary<string, WMImageArtifact>(), root));
+        Assert.NotEqual(original.Artifact.FilePath, updated.Artifact.FilePath);
+        Assert.Equal(SKColors.Blue, Center(updated.Artifact));
+        Assert.Equal(SKColors.Red, Center(original.Artifact));
+        Assert.Equal(updated.Artifact.FilePath, repeated.Artifact.FilePath);
+        Assert.Equal(2, metrics.Snapshot().Calls[WMWorkspaceMetricStage.Replay]);
+        Assert.Equal(2, metrics.Snapshot().Calls[WMWorkspaceMetricStage.Encode]);
+    }
+
+    [Fact]
+    public async Task PosterApplication_EquivalentStagedPhotosReusePixelsButChangedMetadataDoesNot()
+    {
+        var canvas = FixedPoster();
+        var owner = new WMContainer { ID = "photo", Style = new() { Position = WMPosition.Absolute,
+            Width = WMStyleLength.Percent(100), Height = WMStyleLength.Percent(100) } };
+        canvas.Children.Add(owner);
+        WMPosterAssetSlots.Ensure(canvas, owner).Purpose = WMPosterAssetPurpose.Photo;
+        var path = CreateImage("picked.png", 24, 24, SKColors.Red);
+        var restaged = Path.Combine(root, "restaged.png");
+        File.Copy(path, restaged);
+        File.SetLastWriteTimeUtc(restaged, File.GetLastWriteTimeUtc(path).AddSeconds(10));
+        var first = Artifact("first", path) with { Exif = new Dictionary<string, string> { ["Model"] = "Example", ["Make"] = "Sample" } };
+        var second = Artifact("second", restaged) with { Exif = new Dictionary<string, string> { ["Make"] = "Sample", ["Model"] = "Example" } };
+        var renderer = new RecordingTemplateRenderer(CreatePngBytes(24, 24));
+        var processor = new WMPosterApplicationProcessor(renderer, new WMArtifactCache(), new TestProfiles(), new WMWorkspacePerformanceCounters());
+
+        var initial = await Render(first);
+        Assert.Equal(initial, await Render(second));
+        Assert.Equal(1, renderer.RenderCalls);
+        var updated = second with { Exif = new Dictionary<string, string>(second.Exif) { ["Model"] = "Example 2" } };
+        Assert.NotEqual(initial, await Render(updated));
+        Assert.Equal(2, renderer.RenderCalls);
+
+        async Task<string> Render(WMImageArtifact source)
+        {
+            var plan = WMPosterApplicationPlanner.FromTemplateFirst(canvas, [source.Id]);
+            var rendered = Assert.Single(await processor.ExecuteAsync(plan, new Dictionary<string, WMImageArtifact> { [source.Id] = source }, root));
+            return rendered.Artifact.FilePath;
+        }
+    }
+
+    [Fact]
+    public async Task PosterApplication_UsesExplicitDefaultPrimaryAndCanClearTheLegacyFallback()
+    {
+        var canvas = FixedPoster();
+        canvas.ImageProperties.Show = true;
+        WMPosterAssetSlots.EnsurePrimary(canvas);
+        // An older or differently located library may still own this legacy path.
+        var templateDirectory = Path.Combine(Global.AppPath.TemplatesFolder, canvas.ID);
+        Directory.CreateDirectory(templateDirectory);
+        try
+        {
+            File.Copy(CreateImage("legacy.png", 24, 24, SKColors.Lime), Path.Combine(templateDirectory, "default.jpg"));
+            var primary = CreateImage("picked.png", 24, 24, SKColors.Red);
+            var timestamp = File.GetLastWriteTimeUtc(primary);
+            await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "workspaces"));
+            await host.CreateAsync();
+            var edit = WMWorkspaceTemplateEdit.FromCanvas(canvas, primary);
+
+            var red = await Apply(edit);
+            Assert.Equal(SKColors.Red, Center(red));
+            CreateImage("picked.png", 24, 24, SKColors.Blue);
+            File.SetLastWriteTimeUtc(primary, timestamp);
+            var blue = await Apply(edit);
+            Assert.Equal(SKColors.Blue, Center(blue));
+            Assert.Equal(SKColors.Red, Center(red));
+            Assert.Equal(SKColors.White, Center(await Apply(edit with { DefaultPrimaryPath = "" })));
+            Assert.Equal(SKColors.Lime, Center(await Apply(edit with { DefaultPrimaryPath = null })));
+            Assert.Equal(4, host.Metrics.Snapshot().Calls[WMWorkspaceMetricStage.Replay]);
+
+            async Task<WMImageArtifact> Apply(WMWorkspaceTemplateEdit request)
+            {
+                var id = Assert.Single(await host.Controller.ApplyPosterAsync(request, [], imagesFirst: false));
+                return host.Controller.State.Media.Single(item => item.Id == id).Artifact;
+            }
+        }
+        finally { Directory.Delete(templateDirectory, recursive: true); }
+    }
+
+    private static WMCanvas FixedPoster() => new()
+    {
+        ID = Guid.NewGuid().ToString("N").ToUpperInvariant(), Name = "固定海报", LayoutSchemaVersion = 2,
+        CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 24, ReferenceHeight = 24 },
+        ImageProperties = new() { Show = false }, BackgroundColor = "#FFFFFFFF"
+    };
+
+    private static SKColor Center(WMImageArtifact artifact)
+    {
+        using var bitmap = SKBitmap.Decode(artifact.FilePath);
+        return bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
+    }
+
     private static WMDerivedMediaRequest Request(WMCollageDirection direction) => new(
         WMDerivedMediaKind.Collage,
         ["media-first", "media-second"],

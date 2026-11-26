@@ -308,9 +308,7 @@
                 if (!template.Canvas.HasPrimaryImage)
                 {
                     await Controller.ApplyPosterAsync(
-                        new WMWorkspaceTemplateEdit(
-                            template.ID,
-                            Global.CanvasSerialize(template.Canvas)),
+                        WMWorkspaceTemplateEdit.FromCanvas(template.Canvas),
                         [],
                         imagesFirst: true);
                     showExportPanel = true;
@@ -355,9 +353,7 @@
         IReadOnlyList<IWMPhotoImportSource> sources)
     {
         await Controller.ApplyPosterAsync(
-            new WMWorkspaceTemplateEdit(
-                template.ID,
-                Global.CanvasSerialize(template.Canvas)),
+            WMWorkspaceTemplateEdit.FromCanvas(template.Canvas),
             sources,
             imagesFirst: false);
         await Controller.SetModeAsync(WMWorkspaceMode.Template);

@@ -118,13 +118,18 @@ public sealed class WMTemplateSnapshotService
             if (path is null) continue;
             if (!hashes.TryGetValue(path, out var hash))
             {
-                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                    64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                hashes[path] = hash = "sha256:" + Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
+                hashes[path] = hash = await HashResourceAsync(path, token).ConfigureAwait(false);
             }
             reference.Rewrite(hash);
         }
         return Global.CanvasSerialize(canvas);
+    }
+
+    internal static async Task<string> HashResourceAsync(string path, CancellationToken token)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return "sha256:" + Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
     }
 
     private static string? ResolveReference(ResourceReference reference, string templateDirectory) =>

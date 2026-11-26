@@ -2097,6 +2097,7 @@ public sealed partial class WMWorkspaceController
 
                 var importedIds = imported.Select(item => item.Id).ToArray();
                 var template = Global.ReadConfig(edit.CanvasJson);
+                template.Path = edit.DefaultPrimaryPath;
                 var selectedArtifactIds = imported.Select(item => item.Artifact.Id).ToArray();
                 var plan = imagesFirst
                     ? WMPosterApplicationPlanner.FromImagesFirst(template, selectedArtifactIds)

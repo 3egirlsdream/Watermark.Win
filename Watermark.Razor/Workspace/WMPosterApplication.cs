@@ -29,8 +29,7 @@ public static class WMPosterApplicationPlanner
         {
             if (selectedArtifactIds.Count == 0)
                 return Single(template, canvasJson, []);
-            return new WMPosterApplicationPlan(
-                template.ID,
+            return Plan(template,
                 selectedArtifactIds.Select((artifactId, index) =>
                     Output(
                         template,
@@ -58,8 +57,7 @@ public static class WMPosterApplicationPlanner
         var primary = WMPosterAssetSlots.FindPrimary(template);
         if (primary is null || selectedArtifactIds.Count == 0)
             return Single(template, canvasJson, []);
-        return new WMPosterApplicationPlan(
-            template.ID,
+        return Plan(template,
             selectedArtifactIds.Select((artifactId, index) =>
                 Output(
                     template,
@@ -72,7 +70,10 @@ public static class WMPosterApplicationPlanner
         WMCanvas template,
         string canvasJson,
         IReadOnlyList<WMPosterAssetBinding> bindings) =>
-        new(template.ID, [Output(template, canvasJson, bindings, 0)]);
+        Plan(template, [Output(template, canvasJson, bindings, 0)]);
+
+    private static WMPosterApplicationPlan Plan(WMCanvas template, IReadOnlyList<WMPosterOutputPlan> outputs) =>
+        new(template.ID, outputs) { DefaultPrimaryPath = template.Path };
 
     private static WMPosterOutputPlan Output(
         WMCanvas template,
@@ -176,8 +177,7 @@ public static class WMPosterRuntimeCanvasResolver
 
 /// <summary>
 /// Renders transient poster outputs through the existing template renderer.
-/// The cache key owns the instance snapshot, ordered slot bindings, crop/fit
-/// overrides, source content identities and target canvas dimensions.
+/// The cache key follows the resolved canvas, resource contents, and source metadata.
 /// </summary>
 public sealed class WMPosterApplicationProcessor(
     IWMTemplateRenderer renderer,
@@ -185,7 +185,7 @@ public sealed class WMPosterApplicationProcessor(
     IWMExecutionProfileProvider executionProfiles,
     IWMWorkspacePerformanceCounters metrics) : IWMPosterApplicationProcessor
 {
-    private const int PipelineVersion = 2;
+    private const int PipelineVersion = 3;
 
     public async Task<IReadOnlyList<WMDerivedMediaOutput>> ExecuteAsync(
         WMPosterApplicationPlan plan,
@@ -205,7 +205,7 @@ public sealed class WMPosterApplicationProcessor(
         {
             cancellationToken.ThrowIfCancellationRequested();
             results.Add(await RenderOutputAsync(
-                    plan.TemplateId,
+                    plan,
                     output,
                     artifacts,
                     sessionDirectory,
@@ -217,7 +217,7 @@ public sealed class WMPosterApplicationProcessor(
     }
 
     private async Task<WMDerivedMediaOutput> RenderOutputAsync(
-        string templateId,
+        WMPosterApplicationPlan plan,
         WMPosterOutputPlan output,
         IReadOnlyDictionary<string, WMImageArtifact> artifacts,
         string sessionDirectory,
@@ -226,15 +226,9 @@ public sealed class WMPosterApplicationProcessor(
     {
         var canvas = WMPosterRuntimeCanvasResolver.Resolve(output, artifacts);
         if (canvas.HasPrimaryImage && string.IsNullOrWhiteSpace(canvas.Path))
-        {
-            var defaultPath = Path.Combine(
-                Global.AppPath.TemplatesFolder,
-                templateId,
-                "default.jpg");
-            if (File.Exists(defaultPath))
-                canvas.Path = defaultPath;
-        }
-        var fingerprint = CreateFingerprint(templateId, output, artifacts, canvas);
+            canvas.Path = plan.DefaultPrimaryPath ?? Path.Combine(Global.AppPath.TemplatesFolder, plan.TemplateId, "default.jpg");
+        var fingerprint = await CreateFingerprintAsync(plan.TemplateId, canvas, cancellationToken)
+            .ConfigureAwait(false);
         var cached = await cache.TryGetAsync(sessionDirectory, fingerprint, cancellationToken)
             .ConfigureAwait(false);
         var outputDirectory = Path.Combine(sessionDirectory, "artifacts", "poster");
@@ -248,6 +242,9 @@ public sealed class WMPosterApplicationProcessor(
         int height;
         if (cached is null)
         {
+            // An additional photo slot can already own EXIF while the primary is still the default.
+            if (File.Exists(canvas.Path) && !canvas.Exif.ContainsKey(canvas.ID))
+                canvas.Exif[canvas.ID] = ExifHelper.ReadImage(canvas.Path);
             byte[] bytes;
             using (metrics.Measure(WMWorkspaceMetricStage.Replay))
             using (metrics.Measure(WMWorkspaceMetricStage.Encode))
@@ -256,7 +253,7 @@ public sealed class WMPosterApplicationProcessor(
                             canvas,
                             IsPreview: false,
                             Format: SKEncodedImageFormat.Png,
-                            Quality: 100),
+                            Quality: 100) { UseTemplateDefaultPrimary = false },
                         cancellationToken)
                     .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -323,33 +320,22 @@ public sealed class WMPosterApplicationProcessor(
         return new WMDerivedMediaOutput(artifact, operation, output.SuggestedFileName);
     }
 
-    internal static string CreateFingerprint(
+    private static async Task<string> CreateFingerprintAsync(
         string templateId,
-        WMPosterOutputPlan output,
-        IReadOnlyDictionary<string, WMImageArtifact> artifacts,
-        WMCanvas canvas)
+        WMCanvas canvas,
+        CancellationToken token)
     {
         var builder = new StringBuilder()
             .Append("wm-poster-v").Append(PipelineVersion)
             .Append('|').Append(templateId)
-            .Append('|').Append(output.CanvasJson)
-            .Append("|target:")
-            .Append(canvas.CanvasSizing.Mode).Append(':')
-            .Append(canvas.CanvasSizing.ReferenceWidth).Append('x')
-            .Append(canvas.CanvasSizing.ReferenceHeight);
-        foreach (var binding in output.Bindings)
-        {
-            if (!artifacts.TryGetValue(binding.ArtifactId, out var artifact))
-                throw new InvalidOperationException($"海报素材 {binding.ArtifactId} 已不存在。");
-            var info = new FileInfo(artifact.FilePath);
-            builder.Append("|slot:").Append(binding.SlotId)
-                .Append("|fit:").Append(binding.FitOverride?.ToString() ?? "default")
-                .Append("|crop:").Append(JsonSerializer.Serialize(binding.CropOverride))
-                .Append("|asset:")
-                .Append(artifact.ContentHash ?? artifact.SourceFingerprint?.StableId ?? artifact.Id)
-                .Append(':').Append(info.Exists ? info.Length : 0)
-                .Append(':').Append(info.Exists ? info.LastWriteTimeUtc.Ticks : 0);
-        }
+            .Append('|').Append(await WMTemplateSnapshotService.ResourceFingerprintJsonAsync(canvas, token).ConfigureAwait(false));
+        if (canvas.HasPrimaryImage && File.Exists(canvas.Path))
+            builder.Append("|primary:").Append(await WMTemplateSnapshotService.HashResourceAsync(canvas.Path, token).ConfigureAwait(false));
+        // Bindings have already been applied to the canvas. Hash the effective layout and
+        // metadata so an identical staged photo can reuse the same output after another pick.
+        builder.Append("|exif:").Append(JsonSerializer.Serialize(canvas.Exif
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => new { entry.Key, Fields = entry.Value.OrderBy(field => field.Key, StringComparer.Ordinal) })));
         return Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }

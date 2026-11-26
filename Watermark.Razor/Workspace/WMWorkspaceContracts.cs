@@ -324,7 +324,12 @@ public sealed record WMPosterOutputPlan(
 
 public sealed record WMPosterApplicationPlan(
     string TemplateId,
-    IReadOnlyList<WMPosterOutputPlan> Outputs);
+    IReadOnlyList<WMPosterOutputPlan> Outputs)
+{
+    // A generated poster is stored as pixels. The selected default path is only a render input.
+    [JsonIgnore]
+    public string? DefaultPrimaryPath { get; init; }
+}
 
 public enum WMDerivedMediaKind
 {
