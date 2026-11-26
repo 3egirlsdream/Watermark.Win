@@ -702,13 +702,14 @@ public static class MacCanvasResize
     public static MacCanvasInteraction Apply(
         IWMControl control,
         WMDesignBounds bounds,
-        MacCanvasInteraction interaction) => Apply(control, bounds, interaction, textCornerInset: null);
+        MacCanvasInteraction interaction) => Apply(control, bounds, interaction, textCornerInset: null, normalizeParentLimit: false);
 
     public static MacCanvasInteraction Apply(
         IWMControl control,
         WMDesignBounds bounds,
         MacCanvasInteraction interaction,
-        double? textCornerInset)
+        double? textCornerInset,
+        bool normalizeParentLimit)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(bounds);
@@ -735,12 +736,12 @@ public static class MacCanvasResize
         else if (control is WMLine)
             requestedWidth = bounds.Width;
 
-        var desktopTextCorner = control is WMText && changesWidth && changesHeight && textCornerInset.HasValue;
         var appliedInteraction = ConstrainNestedSize(
             bounds,
             interaction with { Width = requestedWidth, Height = requestedHeight },
-            desktopTextCorner ? textCornerInset : null);
-        var textConstrained = desktopTextCorner && (appliedInteraction.Width != requestedWidth || appliedInteraction.Height != requestedHeight);
+            control is WMText && changesWidth && changesHeight ? textCornerInset : null,
+            normalizeParentLimit);
+        var normalizeAnchor = normalizeParentLimit && (appliedInteraction.Width != requestedWidth || appliedInteraction.Height != requestedHeight);
         requestedWidth = appliedInteraction.Width;
         requestedHeight = appliedInteraction.Height;
 
@@ -812,7 +813,7 @@ public static class MacCanvasResize
                 appliedInteraction,
                 requestedWidth,
                 requestedHeight,
-                textConstrained);
+                normalizeAnchor);
         }
 
         var appliedWidth = ResolvePixels(control.Style.Width, bounds.ParentWidth, requestedWidth);
@@ -854,7 +855,8 @@ public static class MacCanvasResize
     private static MacCanvasInteraction ConstrainNestedSize(
         WMDesignBounds bounds,
         MacCanvasInteraction interaction,
-        double? textCornerInset)
+        double? textCornerInset,
+        bool normalizeParentLimit)
     {
         if (bounds.ParentId is null
             || bounds.ParentWidth <= 0
@@ -925,14 +927,17 @@ public static class MacCanvasResize
             nextHeight = Math.Max(MinimumLayoutPixels, nextHeight * fit);
         }
 
+        if (normalizeParentLimit)
+        {
+            // Equal parent limits must produce the same draft as the pointer continues past the edge.
+            nextWidth = Math.Round(nextWidth, ConstrainedLayoutDigits);
+            nextHeight = Math.Round(nextHeight, ConstrainedLayoutDigits);
+        }
         var resizeRatio = interaction.ResizeRatio;
         if (textCornerInset is { } inset)
         {
             const double epsilon = .000001;
             inset = Math.Max(0, inset);
-            // Equal parent limits must produce the same draft as the pointer continues past the edge.
-            nextWidth = Math.Round(nextWidth, ConstrainedLayoutDigits);
-            nextHeight = Math.Round(nextHeight, ConstrainedLayoutDigits);
             // Refit the text content to the width that the parent actually allows.
             resizeRatio = Math.Max(epsilon, (nextWidth - inset) / Math.Max(epsilon, bounds.Width - inset));
         }
@@ -1057,13 +1062,13 @@ public static class MacCanvasResize
         MacCanvasInteraction interaction,
         double requestedWidth,
         double requestedHeight,
-        bool textConstrained)
+        bool normalizeAnchor)
     {
         var centerDeltaX = double.IsFinite(interaction.CenterDeltaX) ? interaction.CenterDeltaX : 0;
         var centerDeltaY = double.IsFinite(interaction.CenterDeltaY) ? interaction.CenterDeltaY : 0;
         var x = bounds.X + centerDeltaX - (requestedWidth - bounds.Width) / 2d;
         var y = bounds.Y + centerDeltaY - (requestedHeight - bounds.Height) / 2d;
-        if (textConstrained)
+        if (normalizeAnchor)
         {
             x = Math.Round(x, ConstrainedLayoutDigits);
             y = Math.Round(y, ConstrainedLayoutDigits);

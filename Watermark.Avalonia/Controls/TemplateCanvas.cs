@@ -543,7 +543,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     CenterDeltaX = centerDelta.X, CenterDeltaY = centerDelta.Y,
                     KeepAspectRatio = Editor.IsLogoAspectRatioLocked(b.ControlId),
                     ResizeRatio = ratio
-                }, textCornerInset);
+                }, textCornerInset, normalizeParentLimit: DesktopDesignerViewport);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
                 ShowSnapGuides(Rectangle(resized, World(resized) * view), feedback: false);
