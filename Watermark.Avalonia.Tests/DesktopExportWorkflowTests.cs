@@ -340,6 +340,82 @@ public sealed partial class DesktopExportPanelTests
         finally { release.TrySetResult(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwitchingDuringExport_PersistsCancellationAndKeepsTheFirstOutput(bool openRecent)
+    {
+        await using var fixture = await ExportFixture.CreateAsync(2);
+        var controller = fixture.Host.Controller;
+        var previous = controller.State;
+        var targetId = openRecent ? await fixture.Host.Sessions.CreateEmptyAsync() : null;
+        var savingSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Sink.BeforeSave = async token =>
+        {
+            if (fixture.Sink.Attempts.Count != 2) return;
+            using var registration = token.Register(() => canceled.TrySetResult());
+            savingSecond.SetResult();
+            await release.Task;
+            token.ThrowIfCancellationRequested();
+        };
+
+        Click(ByName(fixture.View, "导出 2 张照片"));
+        try
+        {
+            await savingSecond.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var saved = Assert.Single(fixture.Sink.Saved);
+            var bytes = await File.ReadAllBytesAsync(saved.Path);
+            if (openRecent)
+            {
+                var choosing = await OpenRecentsAsync();
+                Click(Assert.Single(choosing.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "取消"));
+                await Until(() => !fixture.Switching && !fixture.Window.OwnedWindows.Any() && ByName(fixture.Window, "更多").IsFocused);
+                Assert.Equal(previous.SessionGeneration, controller.State.SessionGeneration);
+                Assert.True(controller.State.ExportTool.IsBusy);
+                Assert.False(canceled.Task.IsCompleted);
+
+                choosing = await OpenRecentsAsync();
+                var list = Assert.Single(choosing.GetVisualDescendants().OfType<ListBox>());
+                list.SelectedItem = Assert.Single(list.Items.OfType<ListBoxItem>(), item => item.Tag as string == targetId);
+                Click(Assert.Single(choosing.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开"));
+            }
+            else InvokeWorkspaceMenu(fixture.Window, "新建工作台");
+
+            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(previous.SessionId, controller.State.SessionId);
+            release.SetResult();
+            await Until(() => controller.State.SessionId is { } current && current != previous.SessionId
+                && controller.State.Activity != WMWorkspaceActivity.Loading && !fixture.Switching);
+            if (openRecent) Assert.Equal(targetId, controller.State.SessionId);
+            Assert.Empty(controller.State.ExportTool.Results);
+            Assert.Empty(controller.State.Media);
+            Assert.Single(fixture.Sink.Saved);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(saved.Path));
+
+            var reopened = await fixture.Host.Sessions.OpenAsync(previous.SessionId!);
+            Assert.Equal(WMWorkspaceOpenStatus.Opened, reopened.Status);
+            var checkpoint = Assert.IsType<WMWorkspaceJobCheckpoint>(reopened.Session!.ActiveJobCheckpoint);
+            Assert.Equal(WMWorkspaceJobStatus.Canceled, checkpoint.Status);
+            Assert.Equal(new[] { previous.Media[0].Id }, checkpoint.StableArtifactIds);
+        }
+        finally
+        {
+            release.TrySetResult();
+            foreach (var dialog in fixture.Window.OwnedWindows.ToArray()) dialog.Close();
+        }
+
+        async Task<WorkspaceSessionsWindow> OpenRecentsAsync()
+        {
+            InvokeWorkspaceMenu(fixture.Window, "最近工作台");
+            await Until(() => fixture.Window.OwnedWindows.Any(window => window.IsVisible));
+            var dialog = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(fixture.Window.OwnedWindows));
+            dialog.UpdateLayout();
+            return dialog;
+        }
+    }
+
     [AvaloniaFact]
     public async Task RemovedFailedPhoto_RetryIsUnavailableUntilThePhotoIsRestored()
     {
@@ -540,6 +616,38 @@ public sealed partial class DesktopExportPanelTests
         finally { pick.TrySetResult(null); }
     }
 
+    [AvaloniaFact]
+    public async Task NewWorkspace_DoesNotWaitForAnExportFolderPickerOrUseItsLateResult()
+    {
+        await using var fixture = await ExportFixture.CreateAsync();
+        var controller = fixture.Host.Controller;
+        var original = controller.State.SessionId;
+        var pick = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.External.Pick = () => pick.Task;
+        try
+        {
+            await controller.UpdateExportDraftAsync(controller.State.ExportTool.Draft with { Destination = WMExportDestinationKind.SystemPicker });
+            Click(ByName(fixture.View, "导出 1 张照片"));
+            await Until(() => fixture.Choosing);
+            InvokeWorkspaceMenu(fixture.Window, "新建工作台");
+            await Until(() => controller.State.SessionId is { } id && id != original && !fixture.Switching);
+            Assert.True(fixture.Choosing);
+
+            pick.SetResult(Path.Combine(fixture.Root, "late"));
+            await Until(() => !fixture.Choosing);
+            Assert.Null(controller.State.ExportTool.Draft.DestinationDirectory);
+            Assert.Empty(fixture.Sink.Attempts);
+        }
+        finally { pick.TrySetResult(null); }
+    }
+
+    private static void InvokeWorkspaceMenu(PhotoWorkspaceWindow window, string label)
+    {
+        var menu = ByName(window, "更多").ContextMenu!;
+        Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Header as string == label)
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
     private static WMWorkspaceState State() => new() { Media = [new WMWorkspaceMedia { Id = "photo", DisplayName = "photo.jpg", OriginalReference = "photo.jpg", Artifact = new WMImageArtifact { Id = "source", FilePath = "photo.jpg" } }] };
     private static Rect Bounds(Visual control, Visual root) => new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
     private static bool Matches(Button button, string label) => AutomationProperties.GetName(button) == label
@@ -557,6 +665,7 @@ public sealed partial class DesktopExportPanelTests
         public External External { get; } = new();
         public Sink Sink { get; private set; } = null!;
         public bool Choosing => (bool)typeof(PhotoWorkspaceWindow).GetField("choosingExportDirectory", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Window)!;
+        public bool Switching => (bool)typeof(PhotoWorkspaceWindow).GetField("switchingWorkspace", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Window)!;
         public static async Task<ExportFixture> CreateAsync(int count = 1)
         {
             var fixture = new ExportFixture(); fixture.Sink = new Sink(Path.Combine(fixture.Root, "outputs"));

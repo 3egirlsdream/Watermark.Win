@@ -2647,7 +2647,7 @@ public sealed partial class WMWorkspaceController
                     }, operationToken, jobIntent);
                 resultPublished = true;
                 await PersistAndPreviewAsync(
-                    updated, context.Epoch, intent, operation.Token).ConfigureAwait(false);
+                    updated, context.Epoch, intent, CancellationToken.None).ConfigureAwait(false);
                 await RecordTraceAsync(
                     updated.Id,
                     output.ContentHash,

@@ -305,12 +305,19 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
             await ((Task)NativeDesignerTestAccess.Field(designer, "renderTask"))
                 .WaitAsync(TimeSpan.FromSeconds(15));
+            await WaitForAsync(() =>
+            {
+                window.UpdateLayout();
+                return designer.GetVisualDescendants().OfType<TemplateCanvas>().Any(canvas => canvas.CurrentFrame is not null)
+                    && designer.GetVisualDescendants().OfType<TextBox>().Any(input => input.IsEffectivelyVisible
+                        && input.Bounds.Width > 0 && AutomationProperties.GetName(input) == "背景颜色");
+            });
             var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             designer.TemplateSaved += _ => saved.TrySetResult();
             var color = designer.GetVisualDescendants().OfType<TextBox>().Single(input => AutomationProperties.GetName(input) == "背景颜色");
             color.BringIntoView(); Assert.True(color.Focus()); color.Text = "#102030FF";
-            designer.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "保存")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var save = designer.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "保存");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await saved.Task.WaitAsync(TimeSpan.FromSeconds(15));
             // Queue behind the workbench's save notification refresh, then await the current
             // entry rather than accepting an older preview that finished during that refresh.
@@ -328,8 +335,8 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             var json = await File.ReadAllBytesAsync(library.ConfigPath(document.ID));
             var savedAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             designer.TemplateSaved += _ => savedAgain.TrySetResult();
-            designer.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "保存")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForAsync(() => save.IsEffectivelyEnabled);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await savedAgain.Task.WaitAsync(TimeSpan.FromSeconds(15));
             await library.Library.RefreshChangedAsync();
             await library.Library.EnsurePreviewAsync(document.ID);
@@ -340,9 +347,9 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         }
         finally
         {
-            if (designer?.IsVisible == true)
+            if (designer is { IsClosed: false })
             {
-                designer.GetVisualDescendants().OfType<TemplateCanvas>().Single().Editor!.MarkSaved();
+                ((WMTemplateEditorState)NativeDesignerTestAccess.Field(designer, "editor")).MarkSaved();
                 Assert.True(await designer.RequestCloseAsync());
             }
             window.Close(); await WaitForAsync(() => !window.IsVisible);

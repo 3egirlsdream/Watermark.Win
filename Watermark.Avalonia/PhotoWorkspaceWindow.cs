@@ -115,6 +115,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private TaskCompletionSource? exportCompletion;
     private Task? exportRun;
     private CancellationTokenSource? multiFrameCancellation;
+    private Task? multiFrameRun;
     private CancellationTokenSource? collageCancellation;
     private Task? collageRun;
     private readonly Button emptyPreview;
@@ -140,6 +141,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private int refreshQueued;
     private bool initialized;
     private bool switchingWorkspace;
+    private bool leavingWorkspace;
     private bool closing;
     private bool closed;
 
@@ -165,7 +167,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         gpuPreview = new NativeColorPreview(host.ColorEngine) { Margin = new Thickness(32), IsVisible = false };
         gpuPreview.CapabilityChanged += async capability =>
         {
-            if (closed || closing || host.Controller.State.Activity == WMWorkspaceActivity.Loading) return;
+            if (closed || closing || leavingWorkspace || host.Controller.State.Activity == WMWorkspaceActivity.Loading) return;
             gpuCapabilityGeneration = host.Controller.State.SessionGeneration;
             await RunAsync(() => host.Controller.SetColorPreviewCapabilityAsync(capability), allowWhileEditing: true);
         };
@@ -375,8 +377,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         collageControls.RunRequested += async () => await RunAsync(RunOrCancelCollageAsync);
         multiFrameControls.DraftChanged += async draft => await RunAsync(() => CanUseModeSidebar(WMWorkspaceMode.MultiFrame)
             ? host.Controller.UpdateMultiFrameDraftAsync(draft) : Task.CompletedTask);
-        multiFrameControls.PreviewRequested += async () => await RunAsync(() => RunMultiFrameAsync(previewOnly: true));
-        multiFrameControls.ApplyRequested += async () => await RunAsync(() => RunMultiFrameAsync(previewOnly: false));
+        multiFrameControls.PreviewRequested += async () => await RunAsync(() => StartMultiFrameAsync(previewOnly: true));
+        multiFrameControls.ApplyRequested += async () => await RunAsync(() => StartMultiFrameAsync(previewOnly: false));
         multiFrameControls.SaveRequested += async () => await RunAsync(async () =>
         { await host.Controller.CommitMultiFrameDraftAsync(); ThrowWorkspaceError(); ShowToast("多帧配置已保存"); });
         multiFrameControls.DiscardRequested += async () => await RunAsync(() => host.Controller.DiscardTransientEditsAsync());
@@ -455,17 +457,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 return;
             }
             closing = true;
-            exportCancellation?.Cancel();
-            var settlingExport = exportRun;
-            multiFrameCancellation?.Cancel();
-            collageCancellation?.Cancel();
-            posterCancellation?.Cancel();
-            host.Controller.CancelCurrentOperation();
             try
             {
-                if (settlingExport is not null) await settlingExport;
-                if (collageCancellation is not null && collageRun is { } endingCollage) await endingCollage;
-                if (posterCancellation is not null && posterRun is { } endingPoster) await endingPoster;
+                await CancelAndSettleWorkspaceJobsAsync();
                 if(newTemplateDialog is{} creating)await creating.DisposeAsync();
                 if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
                 if (membershipDialog is { } membershipEnding) await membershipEnding.DisposeAsync();
@@ -966,16 +960,19 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private void Refresh()
     {
-        applicationContent.IsEnabled = !editingApplied;
+        applicationContent.IsEnabled = !editingApplied && !leavingWorkspace;
         var state = host.Controller.State;
-        if (state.Activity != WMWorkspaceActivity.Loading && state.SessionId is not null
+        if (!leavingWorkspace && state.Activity != WMWorkspaceActivity.Loading && state.SessionId is not null
             && gpuCapabilityGeneration != state.SessionGeneration && gpuPreview.Capability is { } capability)
         {
             gpuCapabilityGeneration = state.SessionGeneration;
             _ = RunAsync(() => host.Controller.SetColorPreviewCapabilityAsync(capability), allowWhileEditing: true);
         }
-        if (state.Recovery is null && state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
-        lastError = state.ErrorMessage;
+        if (!leavingWorkspace)
+        {
+            if (state.Recovery is null && state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
+            lastError = state.ErrorMessage;
+        }
         var cropping = state.TransientEditMode == WMWorkspaceMode.Crop;
         RefreshModeSidebar(state);
         mediaPane.IsVisible = mediaSplitter.IsVisible = mediaGrip.IsVisible = mediaDivider.IsVisible = !cropping;
@@ -1388,42 +1385,60 @@ public sealed partial class PhotoWorkspaceWindow : Window
             moreMenu.Close();
             moreButton.Focus();
             var sessions = await host.Sessions.ListRecentEntriesAsync(20);
-            if (!IsRecentContextCurrent()) return;
+            if (!IsWorkspaceSwitchCurrent(initial.SessionGeneration)) return;
             var selection = await new WorkspaceSessionsWindow(sessions, initial.SessionId).ShowInWorkbenchAsync(this);
-            if (!IsRecentContextCurrent()) return;
+            if (!IsWorkspaceSwitchCurrent(initial.SessionGeneration)) return;
             if (selection is null)
             {
                 moreButton.Focus();
                 return;
             }
-            await appliedSession.StopPendingPreviewAsync();
-            if (!IsRecentContextCurrent()) return;
+            await SettleWorkspaceBeforeSwitchAsync();
+            if (!IsWorkspaceSwitchCurrent(initial.SessionGeneration)) return;
             showingExport = false;
             ShowLibrary(false);
             if (!await host.OpenAsync(selection) && !closing && !closed && host.Controller.State.Recovery is null)
                 ShowToast(host.Controller.State.ErrorMessage ?? "无法打开工作台", true);
         }
-        finally { switchingWorkspace = false; }
-
-        bool IsRecentContextCurrent() => !recovering && !closing && !closed && !editingApplied &&
-            host.Controller.State.SessionGeneration == initial.SessionGeneration;
+        finally { FinishWorkspaceSwitch(); }
     }
 
     private async Task CreateWorkspaceAsync()
     {
         if (!CanSwitchWorkspace()) return;
         switchingWorkspace = true;
+        var generation = host.Controller.State.SessionGeneration;
         try
         {
-            await appliedSession.StopPendingPreviewAsync();
-            if (recovering || closing || closed) return;
+            moreMenu.Close();
+            await SettleWorkspaceBeforeSwitchAsync();
+            if (!IsWorkspaceSwitchCurrent(generation)) return;
             await host.CreateAsync();
-            showingExport = false; ShowLibrary(false); Refresh();
+            if (!closing && !closed) { showingExport = false; ShowLibrary(false); }
         }
-        finally { switchingWorkspace = false; }
+        finally { FinishWorkspaceSwitch(); }
     }
 
-    private bool CanSwitchWorkspace() => initialized && !switchingWorkspace && !recovering && !closing && !closed;
+    private bool CanSwitchWorkspace() => initialized && !switchingWorkspace && !recovering && !closing && !closed && !editingApplied;
+
+    private bool IsWorkspaceSwitchCurrent(long generation) => !recovering && !closing && !closed && !editingApplied
+        && host.Controller.State.SessionGeneration == generation;
+
+    private Task SettleWorkspaceBeforeSwitchAsync()
+    {
+        leavingWorkspace = true;
+        applicationContent.IsEnabled = false;
+        exportDirectoryRequest++;
+        return Task.WhenAll(appliedSession.StopPendingPreviewAsync(), CancelAndSettleWorkspaceJobsAsync());
+    }
+
+    private void FinishWorkspaceSwitch()
+    {
+        switchingWorkspace = false;
+        if (!leavingWorkspace) return;
+        leavingWorkspace = false;
+        if (!closing && !closed) Refresh();
+    }
 
     private async Task ImportAsync()
     {
@@ -1437,7 +1452,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private bool CanAcceptPhotoDrop()
     {
         var state = host.Controller.State;
-        return initialized && !closed && !closing && !recovering && !editingApplied
+        return initialized && !closed && !closing && !leavingWorkspace && !recovering && !editingApplied
             && !appliedSession.IsCommitting && !pickingPhotoFiles && !importingDroppedPhotos && multiFrameCancellation is null && collageCancellation is null
             && state.SessionId is not null && state.Recovery is null && state.Activity != WMWorkspaceActivity.Loading
             && state.TransientEditMode != WMWorkspaceMode.Crop
@@ -1486,7 +1501,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private bool IsWorkspaceContextCurrent(WMWorkspaceState expected)
     {
         var current = host.Controller.State;
-        return !closed && !closing && !recovering && current.Recovery is null
+        return !closed && !closing && !leavingWorkspace && !recovering && current.Recovery is null
             && current.SessionId == expected.SessionId && current.SessionGeneration == expected.SessionGeneration;
     }
 
@@ -1595,6 +1610,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private Task CancelWorkspaceJobAsync()
     {
         var state = host.Controller.State;
+        if (!state.CanCancel && !state.ActiveJob.CanCancel && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy)
+            return Task.CompletedTask;
         if (state.ActiveJob.Kind == WMWorkspaceJobKind.DerivedMedia && posterCancellation is { } poster)
         {
             if (state.ActiveJob.CanCancel) poster.Cancel();
@@ -1606,6 +1623,20 @@ public sealed partial class PhotoWorkspaceWindow : Window
         if (owned is null) return host.Controller.CancelActiveJobAsync();
         owned.Cancel();
         return Task.CompletedTask;
+    }
+
+    private async Task CancelAndSettleWorkspaceJobsAsync()
+    {
+        // The export reservation may still be in a system picker. Only wait for work
+        // that reached the controller, so its terminal checkpoint can use this session.
+        var pending = new Task?[] { exportRun, multiFrameRun, collageRun, posterRun };
+        exportCancellation?.Cancel();
+        multiFrameCancellation?.Cancel();
+        collageCancellation?.Cancel();
+        posterCancellation?.Cancel();
+        host.Controller.CancelCurrentOperation();
+        // Each command's event handler owns error reporting.
+        await Task.WhenAll(pending.OfType<Task>()).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private Task RunOrCancelCollageAsync()
@@ -1648,10 +1679,15 @@ public sealed partial class PhotoWorkspaceWindow : Window
         }
     }
 
-    private async Task RunMultiFrameAsync(bool previewOnly)
+    private Task StartMultiFrameAsync(bool previewOnly)
     {
         var expected = host.Controller.State;
-        if (!CanUseModeSidebar(WMWorkspaceMode.MultiFrame) || expected.ExportTool.IsBusy) return;
+        if (!CanUseModeSidebar(WMWorkspaceMode.MultiFrame) || expected.ExportTool.IsBusy) return Task.CompletedTask;
+        return multiFrameRun = RunMultiFrameAsync(previewOnly, expected);
+    }
+
+    private async Task RunMultiFrameAsync(bool previewOnly, WMWorkspaceState expected)
+    {
         using var cancellation = new CancellationTokenSource();
         multiFrameCancellation = cancellation;
         try
@@ -1717,7 +1753,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 if (!retry) ShowToast("请先选择要导出的图片");
                 return;
             }
-            // Only controller operations must settle before the workspace closes.
+            // Only controller operations must settle before leaving the workspace.
             exportRun = completion.Task;
             if (retry) await host.Controller.RetryFailedExportAsync(cancellation.Token);
             else await host.Controller.StartExportAsync(targets, cancellation.Token);

@@ -212,6 +212,83 @@ public sealed class NativeMultiFrameTests(ITestOutputHelper output) : IDisposabl
         }
     }
 
+    [Fact]
+    public async Task CancelAfterStackPublication_StillPersistsTheCompletedMasterAndHistory()
+    {
+        await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "published-stack"));
+        if (!Available(host, WMImagingFeature.StarTrail)) return;
+        var sessionId = await host.CreateAsync();
+        var controller = host.Controller;
+        await controller.ImportMediaAsync([Source(Photo("published-red.png", SKColors.Red)), Source(Photo("published-blue.png", SKColors.Blue))]);
+        await controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
+        var initial = controller.State;
+        using var cancellation = new CancellationTokenSource();
+        void CancelWhenPublished(WMWorkspaceState state)
+        {
+            if (state.ActiveJob.Kind == WMWorkspaceJobKind.MultiFrame && state.ActiveJob.Status == WMWorkspaceJobStatus.Completed)
+                cancellation.Cancel();
+        }
+        controller.Changed += CancelWhenPublished;
+        try { await controller.ExecuteMultiFrameAsync(cancellation.Token); }
+        finally { controller.Changed -= CancelWhenPublished; }
+
+        Assert.True(cancellation.IsCancellationRequested);
+        var master = controller.State.CurrentMedia!.Artifact;
+        Assert.NotEqual(initial.CurrentMedia!.Artifact.Id, master.Id);
+        Assert.NotNull(master.HighPrecision);
+        Assert.True(File.Exists(master.HighPrecision!.FilePath));
+        await host.CreateAsync();
+        Assert.True(await host.OpenAsync(sessionId));
+        Assert.Equal(initial.HistoryCursor + 1, controller.State.HistoryCursor);
+        Assert.Equal(master.Id, controller.State.CurrentMedia!.Artifact.Id);
+        Assert.Equal(master.HighPrecision.FilePath, controller.State.CurrentMedia.Artifact.HighPrecision!.FilePath);
+        var reopened = await host.Sessions.OpenAsync(sessionId);
+        var checkpoint = Assert.IsType<WMWorkspaceJobCheckpoint>(reopened.Session!.ActiveJobCheckpoint);
+        Assert.Equal(WMWorkspaceJobStatus.Completed, checkpoint.Status);
+        Assert.Equal(new[] { master.Id }, checkpoint.StableArtifactIds);
+    }
+
+    [AvaloniaFact]
+    public async Task LateToolbarCancel_LeavesTheCompletedStackAndItsPreviewDisplayed()
+    {
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "late-toolbar-cancel"));
+        window.Show();
+        var field = typeof(PhotoWorkspaceWindow).GetField("host", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var host = (WMNativeWorkspaceHost)field.GetValue(window)!;
+        try
+        {
+            if (!Available(host, WMImagingFeature.StarTrail)) return;
+            var controller = host.Controller;
+            await Until(() => controller.State.SessionId is not null && controller.State.Activity != WMWorkspaceActivity.Loading);
+            await controller.ImportMediaAsync([Source(Photo("toolbar-red.png", SKColors.Red)), Source(Photo("toolbar-blue.png", SKColors.Blue))]);
+            await controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
+            await controller.ExecuteMultiFrameAsync();
+            var completed = controller.State;
+            Assert.Equal(WMWorkspaceJobStatus.Completed, completed.ActiveJob.Status);
+            Assert.False(completed.CanCancel);
+            Assert.NotNull(completed.PreviewUrl);
+
+            var cancel = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "取消任务");
+            cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(completed.ActiveJob, controller.State.ActiveJob);
+            Assert.Equal(completed.PreviewUrl, controller.State.PreviewUrl);
+            Assert.Equal(completed.CurrentMedia!.Artifact.Id, controller.State.CurrentMedia!.Artifact.Id);
+            Assert.Equal(completed.HistoryCursor, controller.State.HistoryCursor);
+        }
+        finally
+        {
+            window.Close();
+            await Until(() => !window.IsVisible);
+        }
+
+        static async Task Until(Func<bool> condition)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10);
+            Assert.True(condition());
+        }
+    }
+
     private bool Available(WMNativeWorkspaceHost host, WMImagingFeature feature)
     {
         var capability = host.Capabilities.Probe(feature); output.WriteLine($"{feature}: {capability.IsAvailable} {capability.UnavailableReason}");
