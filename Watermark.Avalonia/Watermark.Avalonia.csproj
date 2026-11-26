@@ -10,6 +10,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <AvaloniaResource Include="../Watermark.Win/app.ico" Link="Assets/app.ico" />
     <EmbeddedResource Include="../Watermark.Razor/Parts/IconVip.razor" LogicalName="Account.Vip.svg" />
     <EmbeddedResource Include="../Watermark.Razor/Parts/IconVipExpired.razor" LogicalName="Account.Expired.svg" />
     <EmbeddedResource Include="../Watermark.Razor/Parts/IconCoin.razor" LogicalName="Account.Coin.svg" />

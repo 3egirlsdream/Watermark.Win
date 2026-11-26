@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2008 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-preview-photo-parity/release-gate/80189d14c38c4691b16d30d74f1b45cb/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2008 项，零失败、零跳过。Windows x64 自包含发布成功。结果见 `artifacts/test-results/windows-startup-shell/release-gate/8d966579d08948398fc309565c902aff/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -85,6 +85,8 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 「最近工作台」沿用桌面客户区弹层、Phosphor 图标和居中的页脚按钮。旧 Windows 工作台没有对应的独立弹窗。Windows 200% 缩放实窗显示 18 个会话，长列表使用 11 DIP 滚动条。滚动后按 Esc 保持当前会话并将焦点还给「更多」。方向键和回车能打开正常会话，点击和双击分别验证了版本不兼容和素材缺失的恢复提示。浏览及打开这些样本期间，解码、重放和编码计数保持一致，源图和高版本清单的哈希保持一致。回归覆盖连续触发命令只打开一个弹层、空列表、取消及恢复。实窗记录位于 `artifacts/test-results/windows-recent-sessions/validation.json`。
 
 Windows 应用启动沿用旧桌面的会话选择规则，从最近五个可打开的会话中恢复第一个照片工作台。模板设计草稿仍从设计器入口打开。200% 缩放实窗关闭首个进程后自动恢复两张照片、当前选中项和两条编辑历史。恢复、撤销和重做的预览像素哈希分别与保存时的对应状态一致，三次操作的解码、重放和编码计数均为零。只有高版本会话时首次启动创建一个空工作台，第二次启动复用该会话。源照片与高版本清单的哈希保持一致。实窗记录位于 `artifacts/test-results/windows-startup-resume/validation.json`。
+
+Windows 启动窗口恢复旧版的「轻影 Litograph」标题、应用图标及工作区居中位置。原版 1280 × 850 DIP 初始尺寸和 900 × 600 DIP 最小尺寸按窗口外框计算，客户区尺寸由当前 DPI 下的系统边框换算得出。200% 缩放下，原版 WPF 与 Avalonia 的外框、客户区坐标逐像素一致。关闭并重新启动后，仍打开同一个含两张照片和裁切历史的会话，加载已缓存的预览时未新增解码、重放或编码。实窗记录位于 `artifacts/test-results/windows-startup-shell/validation.json`。[Windows DPI 窗口尺寸接口](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-adjustwindowrectexfordpi)
 
 Windows 工作台预览区的拖入提示与实际接收共用状态检查。200% 缩放实窗用同窗口的测试拖拽源和 Windows 原生拖放验证两张照片与一个文件夹。照片按拖入顺序进入素材列表，源文件和工作台副本的哈希一致，每张照片各解码和编码一次，整批新增一条历史。裁切时拖入不改变素材和历史，相关处理计数为零。回归同时覆盖文件夹句柄释放和待打开文件流在会话替换时取消。实窗记录位于 `artifacts/test-results/windows-workbench-photo-drop/native-drop.json`。
 

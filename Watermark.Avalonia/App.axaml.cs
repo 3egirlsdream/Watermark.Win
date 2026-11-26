@@ -16,7 +16,10 @@ public sealed partial class App : Application
             var windows = OperatingSystem.IsWindows();
             var workbench = new PhotoWorkspaceWindow(resumeRecentOnStartup: windows);
             if (windows)
+            {
+                ConfigureWindowsWorkbench(workbench);
                 workbench.Opened += async (_, _) => await workbench.CheckStartupUpdateAsync(DateTime.Today);
+            }
             desktop.MainWindow = workbench;
         }
         base.OnFrameworkInitializationCompleted();
