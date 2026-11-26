@@ -98,7 +98,9 @@ public sealed class DesktopDesignerNodePropertiesTests
             Assert.Contains(inspector.GetVisualDescendants().OfType<InspectorNumericField>(), field =>
                 AutomationProperties.GetName(field.Number) == "水平坐标");
             Select(window, tree, kind == "container" ? "text" : "container");
+            Assert.Equal(kind == "container" ? "text" : "container", editor.SelectedControlId);
             Select(window, tree, kind);
+            Assert.Equal(kind, editor.SelectedControlId);
             Assert.Equal($"{type}，显示完整属性", AutomationProperties.GetName(Badge(inspector, kind)));
 
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
@@ -182,6 +184,7 @@ public sealed class DesktopDesignerNodePropertiesTests
     {
         var row = Find<Border>(tree, child => AutomationProperties.GetAutomationId(child) == $"layer-row-{kind}");
         var point = row.TranslatePoint(new Point(72, row.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(point);
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
         Pump(window);

@@ -177,7 +177,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
         diagnosticsPage.Notice += ShowToast; diagnosticsPage.ReturnRequested += ShowPreferencesAsync;
         appliedSession = new WMNativeAppliedTemplateSession(host.Controller);
         appliedSession.Changed += () => OnStateChanged(host.Controller.State);
-        appliedSession.Failed += error => Dispatcher.UIThread.Post(() => ShowToast(error, true));
+        appliedSession.Failed += error => Dispatcher.UIThread.Post(() =>
+        {
+            appliedCanvas.EndFailedPresentation();
+            ShowToast(error, true);
+        });
         templateLibrary = new WMNativeTemplateLibraryHost(libraryRoot ?? (workingRoot is null ? NativeApplicationPaths.DataRoot : Path.Combine(workingRoot, "native-resources")));
         this.accounts = accounts ?? new WMAccountService(new APIHelper(), NativeDesktopIdentity.Key);
         var adminService = adminDashboard ?? new WMAdminDashboardService(new APIHelper(), this.accounts);
@@ -1327,6 +1331,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (state.IsComparingOriginal || replacedPreview && state.TemplateLayout is null) appliedCanvas.ClearPreview();
             else if (displayed is not null && state.TemplateLayout is { } layout)
                 appliedCanvas.PresentPreview(displayed, layout, state.PreviewVersion);
+            else if (state.Activity is WMWorkspaceActivity.Idle or WMWorkspaceActivity.Failed && !state.CanCancel)
+                appliedCanvas.EndFailedPresentation();
             appliedCanvas.InvalidateVisual();
             appliedFooter.Present(state.ApplyScope, state.Media.Count(media => media.IsSelected), editor is not null,
                 editingApplied || appliedSession.IsCommitting);

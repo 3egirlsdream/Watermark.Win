@@ -114,6 +114,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (disposed) return;
         if (frame is not null && (frame.CanvasWidth != layout.CanvasWidth || frame.CanvasHeight != layout.CanvasHeight)) CancelGesture();
         if (!ownsBitmap && ReferenceEquals(bitmap, preview) && ReferenceEquals(previewLayout, layout) && frame?.Revision == version) return;
+        if (flowResize is { DeferLayout: true, AwaitingFrame: false }) CancelGesture();
         ReleaseFlowResizePresentation();
         if (ownsBitmap) bitmap?.Dispose();
         bitmap = preview; ownsBitmap = false;
@@ -240,7 +241,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (UsesDesktopSelectionShadow && owner is not null) InvalidateVisual();
         if (owner?.IsTransactionActive == true)
         {
-            if (commit) owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None); else owner.CancelTransaction();
+            if (commit)
+            {
+                ApplyDeferredFlowResize(owner);
+                owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None);
+            }
+            else owner.CancelTransaction();
         }
         if (owner is not null) CompleteFlowResizePresentation(commit);
     }
@@ -600,6 +606,19 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var interaction = new MacCanvasInteraction(b.ControlId, handle is null ? "drag" : handle == "rotate" ? "rotate" : "resize",
             t.OffsetXPercent + delta.X / b.ParentWidth * 100,
             t.OffsetYPercent + delta.Y / b.ParentHeight * 100, t.ScaleX, t.ScaleY, rotation);
+        var resizeViewportScale = DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
+            ? zoom : 0;
+        if (flowResize is { DeferLayout: true } borrowed && handle is { } resizeHandle)
+        {
+            var resize = ResolveResize(resizeHandle);
+            var resized = UpdateFlowResizeSelection(borrowed, resize, resizeViewportScale);
+            borrowed.DeferredResize = resize with { Width = resized.Width, Height = resized.Height,
+                CenterDeltaX = resized.X - b.X + (resized.Width - b.Width) / 2,
+                CenterDeltaY = resized.Y - b.Y + (resized.Height - b.Height) / 2 };
+            ShowSnapGuides(Rectangle(resized, World(resized, useOverlayBounds: true) * view), feedback: true);
+            InvalidateVisual();
+            return;
+        }
         var beforeRevision = owner.CurrentRevision;
         applyingGesture = true;
         try { owner.Mutate(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸", () =>
@@ -616,34 +635,17 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             else
             {
-                var directionX = handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0;
-                var directionY = handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0;
-                var (width, height, ratio) = ResizeDimensions(b, control, delta, directionX, directionY, modifiers.HasFlag(KeyModifiers.Alt));
+                var resize = ResolveResize(handle);
                 // Every pointer update is relative to pointer-down, not the previous update.
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
-                var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
-                    directionX * (width - b.Width) * t.ScaleX / 2,
-                    directionY * (height - b.Height) * t.ScaleY / 2));
-                var resizeViewportScale = DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
-                    ? zoom : 0;
-                double? textCornerInset = DesktopDesignerViewport && control is WMText && directionX != 0 && directionY != 0
+                double? textCornerInset = DesktopDesignerViewport && control is WMText && handle.Length == 2
                     ? gestureTextInset : null;
-                var resize = interaction with
-                {
-                    Width = width, Height = height, Handle = handle,
-                    CenterDeltaX = centerDelta.X, CenterDeltaY = centerDelta.Y,
-                    KeepAspectRatio = owner.IsLogoAspectRatioLocked(b.ControlId),
-                    ResizeRatio = ratio
-                };
                 var applied = MacCanvasResize.Apply(control, b, resize,
                     textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
                 if (flowResize is { } held)
-                {
-                    resized = MacCanvasResize.PreviewFlowContainerResize(b, resize, resizeViewportScale, DesktopMinimumResizeDip);
-                    held.Selection = held.OriginalLayer with { Bounds = resized };
-                }
+                    resized = UpdateFlowResizeSelection(held, resize, resizeViewportScale);
                 ShowSnapGuides(Rectangle(resized, World(resized, useOverlayBounds: flowResize is not null) * view), feedback: false);
             }
         }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
@@ -653,6 +655,22 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (handle is null && pendingNestedHit is null)
             ShowSnapGuides(Rectangle(b with { Transform = control.Style.Transform }, World(b with { Transform = control.Style.Transform }) * view), feedback: true);
         else if (handle != "rotate" && snapGuides.Count > 0) ShowSnapGuides(snapGuides[0].Moving, feedback: true);
+
+        MacCanvasInteraction ResolveResize(string direction)
+        {
+            var directionX = direction.Contains('w') ? -1 : direction.Contains('e') ? 1 : 0;
+            var directionY = direction.Contains('n') ? -1 : direction.Contains('s') ? 1 : 0;
+            var (width, height, ratio) = ResizeDimensions(b, control, delta, directionX, directionY, modifiers.HasFlag(KeyModifiers.Alt));
+            var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
+                directionX * (width - b.Width) * t.ScaleX / 2,
+                directionY * (height - b.Height) * t.ScaleY / 2));
+            return interaction with
+            {
+                Width = width, Height = height, Handle = direction,
+                CenterDeltaX = centerDelta.X, CenterDeltaY = centerDelta.Y,
+                KeepAspectRatio = owner.IsLogoAspectRatioLocked(b.ControlId), ResizeRatio = ratio
+            };
+        }
     }
 
     private (double Width, double Height, double Ratio) ResizeDimensions(

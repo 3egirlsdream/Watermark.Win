@@ -39,7 +39,8 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         var edit = state.TemplateEdit!;
         if (Editor is null || owner != nextOwner || templateId != edit.TemplateId
             || loadedJson != edit.CanvasJson && requestedJson != edit.CanvasJson && submittedJson != edit.CanvasJson
-            || loadedPrimaryPath != edit.DefaultPrimaryPath && requestedPrimaryPath != edit.DefaultPrimaryPath && submittedPrimaryPath != edit.DefaultPrimaryPath)
+            || !SamePrimaryPath(loadedPrimaryPath, edit.DefaultPrimaryPath) && !SamePrimaryPath(requestedPrimaryPath, edit.DefaultPrimaryPath)
+                && !(submittedJson is not null && SamePrimaryPath(submittedPrimaryPath, edit.DefaultPrimaryPath)))
         {
             Detach(); owner = nextOwner; templateId = edit.TemplateId; loadedJson = requestedJson = edit.CanvasJson;
             loadedPrimaryPath = requestedPrimaryPath = edit.DefaultPrimaryPath;
@@ -49,7 +50,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
             Editor.DetailedChanged += OnEditorChanged;
             Changed?.Invoke();
         }
-        else if (requestedJson == edit.CanvasJson && requestedPrimaryPath == edit.DefaultPrimaryPath)
+        else if (requestedJson == edit.CanvasJson && SamePrimaryPath(requestedPrimaryPath, edit.DefaultPrimaryPath))
         { loadedJson = edit.CanvasJson; loadedPrimaryPath = edit.DefaultPrimaryPath; }
         return true;
     }
@@ -59,13 +60,17 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         if (disposed || IsCommitting || Editor is null || templateId is null || !Matches(owner)) return;
         Changed?.Invoke();
         var json = Global.CanvasSerialize(Editor.Draft);
-        if (requestedJson == json && requestedPrimaryPath == Editor.Draft.Path && !change.Kind.HasFlag(WMTemplateChangeKind.Resource)) return;
+        if (requestedJson == json && SamePrimaryPath(requestedPrimaryPath, Editor.Draft.Path) && !change.Kind.HasFlag(WMTemplateChangeKind.Resource)) return;
         requestedJson = json; requestedPrimaryPath = Editor.Draft.Path;
         latest?.Cancel(); latest?.Dispose(); latest = new CancellationTokenSource();
         var task = PreviewAsync(new(templateId, json, Editor.Draft.Path), owner!, latest.Token);
         lock (gate) pending.Add(task);
         _ = ObserveAsync(task);
     }
+
+    private static bool SamePrimaryPath(string? left, string? right) =>
+        string.Equals(left ?? string.Empty, right ?? string.Empty, StringComparison.Ordinal);
+
     private async Task ObserveAsync(Task task)
     {
         try { await task.ConfigureAwait(false); }

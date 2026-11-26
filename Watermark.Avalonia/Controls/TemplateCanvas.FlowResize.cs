@@ -1,5 +1,7 @@
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
+using Watermark.Razor.Components.Mac.Editor;
+using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -10,13 +12,15 @@ public sealed partial class TemplateCanvas
     private long? presentedEditorRevision;
 
     private sealed class FlowResizePresentation(Bitmap bitmap, WMDesignSceneFrame frame,
-        IReadOnlyList<WMDesignSceneLayer> hitOrder, WMDesignSceneLayer layer)
+        IReadOnlyList<WMDesignSceneLayer> hitOrder, WMDesignSceneLayer layer, bool deferLayout = false)
     {
         public Bitmap Bitmap { get; } = bitmap;
         public WMDesignSceneFrame Frame { get; } = frame;
         public IReadOnlyList<WMDesignSceneLayer> HitOrder { get; } = hitOrder;
         public WMDesignSceneLayer OriginalLayer { get; } = layer;
         public WMDesignSceneLayer Selection { get; set; } = layer;
+        public bool DeferLayout { get; } = deferLayout;
+        public MacCanvasInteraction? DeferredResize { get; set; }
         public long? DraftRevision { get; set; }
         public bool AwaitingFrame { get; set; }
     }
@@ -33,8 +37,17 @@ public sealed partial class TemplateCanvas
     private void BeginFlowResizePresentation(WMDesignSceneLayer layer)
     {
         if (!UsesDesktopSelectionShadow || activePointer is not { Type: not PointerType.Touch }
-            || handle is null or "rotate" || !ownsBitmap || bitmap is not { } image || frame is not { } scene
+            || handle is null or "rotate" || bitmap is not { } image || frame is not { } scene
             || layer.HasSurface || LiveControl(layer.NodeId) is not WMContainer { Style.Position: WMPosition.Static }) return;
+
+        if (previewLayout is not null)
+        {
+            // The workspace already supplies a flat preview. Keep borrowing it
+            // while the pointer drives the box, then request one new preview.
+            flowResize = new FlowResizePresentation(image, scene, desktopHitOrder, layer, deferLayout: true);
+            return;
+        }
+        if (!ownsBitmap) return;
 
         // An ancestor owns this composite. The original shows the live box over
         // that composite until release. Keep its existing bitmap for the gesture.
@@ -48,6 +61,24 @@ public sealed partial class TemplateCanvas
             }
             parentId = parent.ParentId;
         }
+    }
+
+    private WMDesignBounds UpdateFlowResizeSelection(FlowResizePresentation held, MacCanvasInteraction resize, double viewportScale)
+    {
+        var resized = MacCanvasResize.PreviewFlowContainerResize(
+            held.OriginalLayer.Bounds, resize, viewportScale, DesktopMinimumResizeDip);
+        held.Selection = held.OriginalLayer with { Bounds = resized };
+        return resized;
+    }
+
+    private void ApplyDeferredFlowResize(WMTemplateEditorState owner)
+    {
+        if (flowResize is not { DeferredResize: { } resize } held
+            || WMControlTree.Find(owner.Draft, resize.ControlId) is not WMContainer control) return;
+        var revision = owner.CurrentRevision;
+        owner.Mutate("调整尺寸", () => MacCanvasResize.Apply(control, held.OriginalLayer.Bounds, resize),
+            WMTemplateChangeKind.Layout, [resize.ControlId]);
+        if (owner.CurrentRevision != revision) held.DraftRevision = owner.CurrentRevision;
     }
 
     private void CompleteFlowResizePresentation(bool commit)
@@ -66,7 +97,7 @@ public sealed partial class TemplateCanvas
     {
         var held = flowResize;
         flowResize = null;
-        if (held is not null && !ReferenceEquals(bitmap, held.Bitmap)) held.Bitmap.Dispose();
+        if (held is { DeferLayout: false } && !ReferenceEquals(bitmap, held.Bitmap)) held.Bitmap.Dispose();
     }
 
     public void EndFailedPresentation()

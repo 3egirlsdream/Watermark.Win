@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -347,6 +348,87 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Contains(inspector.GetVisualDescendants().OfType<NumericUpDown>(), field => AutomationProperties.GetName(field) == "上外边距");
         Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == "desktop-line-properties-toggle");
         Assert.Equal(1, context.Editor.HistoryCount);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AppliedCanvas_FlowResizePreviewsSelectionWithoutReplayingImageUntilRelease(bool vertical, bool cancel)
+    {
+        await using var context = await OpenAsync(document =>
+        {
+            document.Children.Clear();
+            document.Children.Add(new WMContainer
+            {
+                ID = "PARENT", Name = "排列容器", PNode = new(0, "0"), BackgroundColor = "#DFF0FFFF",
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(10), Top = WMStyleLength.Percent(10),
+                    Width = WMStyleLength.Percent(75), Height = WMStyleLength.Percent(75), FlexDirection = vertical
+                        ? Watermark.Shared.Enums.Orientation.Vertical : Watermark.Shared.Enums.Orientation.Horizontal,
+                    AlignItems = WMAlignItems.Start, Gap = 1, Padding = new WMThickness(.75) },
+                Controls = [Child("NODE", 0, "#5C8FFFFF"), Child("AFTER", 1, "#F08A5DFF")]
+            });
+        });
+        await context.SelectAsync("NODE");
+        var canvas = context.Surface;
+        var editor = context.Editor;
+        context.Window.UpdateLayout();
+        canvas.SnappingEnabled = false;
+        canvas.SetZoom(.46);
+        var frame = canvas.CurrentFrame!;
+        var selected = Assert.Single(frame.Layers, layer => layer.NodeId == "NODE").Bounds;
+        var parent = Assert.Single(frame.Layers, layer => layer.NodeId == "PARENT").Bounds;
+        var sibling = Assert.Single(frame.Layers, layer => layer.NodeId == "AFTER").Bounds;
+        var grip = new Point(parent.X + selected.X + (vertical ? selected.Width / 2 : selected.Width),
+            parent.Y + selected.Y + (vertical ? selected.Height : selected.Height / 2));
+        var from = canvas.TranslatePoint(grip.Transform(canvas.ViewTransform), context.Window)!.Value;
+        var to = from + (vertical ? new Vector(0, 16) : new Vector(16, 0));
+        var original = Global.CanvasSerialize(editor.Draft);
+        var initial = context.Host.Metrics.Snapshot();
+        var preview = context.Host.Controller.State.PreviewUrl;
+
+        context.Window.MouseDown(from, MouseButton.Left);
+        context.Window.MouseMove(to);
+        await context.Session.WaitForPreviewAsync();
+        Assert.True(editor.IsTransactionActive);
+        Assert.Equal("NODE", editor.SelectedControlId);
+        Assert.Equal(vertical ? "s" : "e", Field<string>(canvas, "handle"));
+        Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        Assert.Same(frame, canvas.CurrentFrame);
+        Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
+        AssertStages(initial, context.Host.Metrics.Snapshot(), 0);
+        var liveSelection = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
+            .GetMethod("SelectionLayer", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(canvas, null));
+        Assert.Equal(Math.Floor((vertical ? selected.Height : selected.Width) * canvas.Zoom + 16.5),
+            (vertical ? liveSelection.Bounds.Height : liveSelection.Bounds.Width) * canvas.Zoom, 5);
+
+        if (cancel) canvas.CancelGesture();
+        else context.Window.MouseUp(to, MouseButton.Left);
+        await context.Session.WaitForPreviewAsync();
+        Assert.False(editor.IsTransactionActive);
+        Assert.Equal(cancel ? 1 : 2, editor.HistoryCount);
+        AssertStages(initial, context.Host.Metrics.Snapshot(), cancel ? 0 : 1);
+        if (cancel)
+        {
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Same(frame, canvas.CurrentFrame);
+            return;
+        }
+
+        await Until(() => !ReferenceEquals(frame, canvas.CurrentFrame));
+        var reflowed = Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "AFTER").Bounds;
+        Assert.True(vertical ? reflowed.Y > sibling.Y : reflowed.X > sibling.X);
+        var settled = context.Host.Metrics.Snapshot();
+        await context.Session.CommitAsync();
+        AssertStages(settled, context.Host.Metrics.Snapshot(), 0);
+        Assert.False(context.Host.Controller.State.HasTransientEdits);
+
+        static WMContainer Child(string id, int order, string color) => new()
+        {
+            ID = id, Name = id, PNode = new(order, "PARENT"), BackgroundColor = color,
+            Style = new() { Position = WMPosition.Static, Flex = WMFlex.None,
+                Width = WMStyleLength.Percent(28), Height = WMStyleLength.Percent(28) }
+        };
     }
 
     private async Task<Context> OpenAsync(Action<WMCanvas>? configure = null)
