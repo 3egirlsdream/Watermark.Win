@@ -70,15 +70,13 @@ public sealed partial class TemplateCanvas
             return PointerCursor.Default;
         var pointerIsInside = cursorPosition is { } position && new Rect(Bounds.Size).Contains(position);
         var point = cursorPosition.GetValueOrDefault();
-        WMDesignSceneLayer? selected = null;
         WMDesignSceneLayer? hit = null;
         if (pointerIsInside && !panning)
         {
             view = ViewMatrix();
-            if (!spacePressed) selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
-            if (selected is not null && IsLayerVisible(selected) && !IsLocked(selected))
-                hoveredGrip = HitHandle(selected.Bounds, point, touch: false, visibleGripOnly: true);
-            else selected = null;
+            if (!spacePressed && frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId) is { } selected
+                && IsLayerVisible(selected) && !IsLocked(selected))
+                hoveredGrip = HitHandle(selected.Bounds, point, touch: false);
             if (hoveredGrip is null)
             {
                 hit = HitLayer(point, touch: false);
@@ -99,7 +97,6 @@ public sealed partial class TemplateCanvas
         if (spacePressed) return PointerCursor.Grab;
 
         if (hoveredGrip is not null) return CursorForHandle(hoveredGrip);
-        if (selected is not null && HitHandle(selected.Bounds, point, touch: false) is { } grip) return CursorForHandle(grip);
         return hit is not null && LiveControl(hit.NodeId) is WMLine ? PointerCursor.Move : PointerCursor.Default;
     }
 

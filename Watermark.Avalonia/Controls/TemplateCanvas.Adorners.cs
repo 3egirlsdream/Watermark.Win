@@ -16,6 +16,7 @@ public sealed partial class TemplateCanvas
     // The 36 DIP CSS blur has sigma 18. Skia's box-shadow radius uses
     // sigma = 0.288675 × radius + 0.5 rather than half the radius.
     private static readonly BoxShadows desktopPaperShadow = BoxShadows.Parse("0 12 60.622 #331F2937, 0 0 0 1 #33525F70");
+    private const double DesktopRotationRadius = 5.5;
 
     private Size ResizeHandleSize(string name) => MobileStyle ? new Size(12, 12) : name switch
     {
@@ -26,41 +27,30 @@ public sealed partial class TemplateCanvas
 
     private double ResizeHandleRadius(string name) => MobileStyle || name.Length == 1 ? 3 : 2;
 
-    private string? HitHandle(WMDesignBounds bounds, Point point, bool touch, bool visibleGripOnly = false)
+    private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
     {
         bounds = LineOverlayBounds(bounds);
         var matrix = World(bounds) * view;
-        var useLineHandleBounds = DesktopDesignerViewport && !MobileStyle && !touch && LiveControl(bounds.ControlId) is WMLine;
-        var inverseRotation = useLineHandleBounds || visibleGripOnly ? Matrix.CreateRotation(-Math.Atan2(matrix.M12, matrix.M11)) : Matrix.Identity;
+        var useVisibleGrip = DesktopDesignerViewport && !MobileStyle && !touch;
+        var inverseRotation = useVisibleGrip ? Matrix.CreateRotation(-Math.Atan2(matrix.M12, matrix.M11)) : Matrix.Identity;
         var radius = touch || MobileStyle ? 22 : 9;
         return Handles(bounds)
             .Select(candidate => (candidate.Name, Offset: (Vector)(point - candidate.Point.Transform(matrix))))
             .Where(candidate => IsInsideHandle(candidate.Name, candidate.Offset))
-            .OrderBy(candidate => candidate.Offset.Length)
+            .OrderBy(candidate => candidate.Offset.SquaredLength)
             .FirstOrDefault().Name;
 
         bool IsInsideHandle(string name, Vector offset)
         {
-            if (visibleGripOnly)
-            {
-                if (name == "rotate") return offset.SquaredLength <= 5.5 * 5.5;
-                var local = ((Point)offset).Transform(inverseRotation);
-                var size = ResizeHandleSize(name);
-                var corner = ResizeHandleRadius(name);
-                var x = Math.Max(0, Math.Abs(local.X) - size.Width / 2 + corner);
-                var y = Math.Max(0, Math.Abs(local.Y) - size.Height / 2 + corner);
-                return x * x + y * y <= corner * corner;
-            }
-            return useLineHandleBounds && name != "rotate"
-                ? IsInsideResizeHandle(name, ((Point)offset).Transform(inverseRotation))
-                : offset.Length < radius;
+            if (!useVisibleGrip) return offset.SquaredLength < radius * radius;
+            if (name == "rotate") return offset.SquaredLength <= DesktopRotationRadius * DesktopRotationRadius;
+            var local = ((Point)offset).Transform(inverseRotation);
+            var size = ResizeHandleSize(name);
+            var corner = ResizeHandleRadius(name);
+            var x = Math.Max(0, Math.Abs(local.X) - size.Width / 2 + corner);
+            var y = Math.Max(0, Math.Abs(local.Y) - size.Height / 2 + corner);
+            return x * x + y * y <= corner * corner;
         }
-    }
-
-    private bool IsInsideResizeHandle(string name, Point offset)
-    {
-        var size = ResizeHandleSize(name);
-        return Math.Abs(offset.X) <= size.Width / 2 && Math.Abs(offset.Y) <= size.Height / 2;
     }
 
     private WMDesignBounds LineOverlayBounds(WMDesignBounds bounds)
@@ -152,7 +142,7 @@ public sealed partial class TemplateCanvas
         if (rotationCenter is { } rotation)
         {
             if (!desktopGuides) DrawRotationStem(rotation);
-            var radius = MobileStyle ? 6 : 5.5;
+            var radius = MobileStyle ? 6 : DesktopRotationRadius;
             var grip = new Rect(rotation.X - radius, rotation.Y - radius, radius * 2, radius * 2);
             var hovered = hoveredDesktopGrip == "rotate";
             if (hovered) DrawDesktopGripHover(context, grip, radius);

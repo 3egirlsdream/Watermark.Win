@@ -11,6 +11,81 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed partial class NativeCanvasSnappingTests
 {
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DesktopCornerHit_UsesTheVisibleMouseGripAndRetainsTheLargerTouchTarget(bool touch)
+    {
+        await using var f = await CreateAsync(desktop: true);
+        using var pointer = NewPointer(touch);
+        f.Canvas.SnappingEnabled = false;
+        var original = Global.CanvasSerialize(f.Editor.Draft);
+        var bounds = Bounds(f);
+        var width = Node(f).Style.Width;
+        var height = Node(f).Style.Height;
+        var corner = new Point(bounds.X + bounds.Width, bounds.Y).Transform(f.Canvas.ViewTransform);
+        var besideGrip = corner + new Vector(-6, 5);
+        var travel = new Vector(20, 9);
+
+        if (!touch)
+        {
+            Send(f, pointer, corner + new Vector(4.35, -4.35), InputElement.PointerMovedEvent);
+            Assert.Null(f.Canvas.Cursor);
+        }
+        Send(f, pointer, besideGrip, InputElement.PointerMovedEvent);
+        if (!touch) Assert.Null(f.Canvas.Cursor);
+        Send(f, pointer, besideGrip, InputElement.PointerPressedEvent);
+        Send(f, pointer, besideGrip + travel, InputElement.PointerMovedEvent);
+        Send(f, pointer, besideGrip + travel, InputElement.PointerReleasedEvent);
+
+        Assert.Equal(2, f.Editor.HistoryCount);
+        if (touch)
+        {
+            Assert.NotEqual(width, Node(f).Style.Width);
+            Assert.NotEqual(height, Node(f).Style.Height);
+        }
+        else
+        {
+            Assert.Equal(width, Node(f).Style.Width);
+            Assert.Equal(height, Node(f).Style.Height);
+            Assert.Equal(travel.X, (CurrentRect(f).X - bounds.X) * f.Canvas.Zoom, 4);
+            Assert.Equal(travel.Y, (CurrentRect(f).Y - bounds.Y) * f.Canvas.Zoom, 4);
+        }
+        Assert.True(f.Editor.Undo());
+        Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
+
+        Send(f, pointer, corner, InputElement.PointerMovedEvent);
+        if (!touch) Assert.Equal(nameof(StandardCursorType.TopRightCorner), f.Canvas.Cursor?.ToString());
+        Send(f, pointer, corner, InputElement.PointerPressedEvent);
+        var outward = corner + new Vector(20, -13);
+        Send(f, pointer, outward, InputElement.PointerMovedEvent);
+        Send(f, pointer, outward, InputElement.PointerReleasedEvent);
+        Assert.NotEqual(width, Node(f).Style.Width);
+        Assert.NotEqual(height, Node(f).Style.Height);
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopRotationShadow_DoesNotCaptureClicksBesideTheHandle()
+    {
+        await using var f = await CreateAsync(desktop: true);
+        using var pointer = NewPointer(false);
+        var bounds = Bounds(f);
+        var rotation = new Point(bounds.X + bounds.Width / 2, bounds.Y).Transform(f.Canvas.ViewTransform) - new Vector(0, 40);
+        var outside = rotation + new Vector(7, 0);
+        var original = Global.CanvasSerialize(f.Editor.Draft);
+        var history = f.Editor.HistoryCount;
+
+        Send(f, pointer, rotation, InputElement.PointerMovedEvent);
+        Assert.NotNull(f.Canvas.Cursor);
+        Send(f, pointer, outside, InputElement.PointerMovedEvent);
+        Assert.Null(f.Canvas.Cursor);
+        Send(f, pointer, outside, InputElement.PointerPressedEvent);
+        Send(f, pointer, outside, InputElement.PointerReleasedEvent);
+        Assert.Null(f.Editor.SelectedControlId);
+        Assert.Equal(history, f.Editor.HistoryCount);
+        Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
+    }
+
     [AvaloniaFact]
     public async Task DesktopResizeCursor_TracksEightGripsAndResetsAfterCaptureLoss()
     {
