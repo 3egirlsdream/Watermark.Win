@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2086 项（原生 1348、Razor 543、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁与发布包的共享程序集哈希一致，Windows x64 桌面宿主的托管代码和资源也与门禁一致。结果见 `artifacts/test-results/windows-export-cancel-retry/final-release-gate/902b6e65fac246c9a683cca20e265957/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2089 项（原生 1349、Razor 545、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁与发布包的共享程序集哈希一致，Windows x64 桌面宿主的托管代码和资源也与门禁一致。结果见 `artifacts/test-results/windows-empty-photo-selection/release-gate/515e87af534c4f9bb676baaa0598ab46/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -109,6 +109,8 @@ Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗�
 「最近工作台」沿用桌面客户区弹层、Phosphor 图标和居中的页脚按钮。旧 Windows 工作台没有对应的独立弹窗。Windows 200% 缩放实窗显示 18 个会话，长列表使用 11 DIP 滚动条。滚动后按 Esc 保持当前会话并将焦点还给「更多」。方向键和回车能打开正常会话，点击和双击分别验证了版本不兼容和素材缺失的恢复提示。浏览及打开这些样本期间，解码、重放和编码计数保持一致，源图和高版本清单的哈希保持一致。回归覆盖连续触发命令只打开一个弹层、空列表、取消及恢复。实窗记录位于 `artifacts/test-results/windows-recent-sessions/validation.json`。
 
 Windows 应用启动沿用旧桌面的会话选择规则，从最近五个可打开的会话中恢复第一个照片工作台。模板设计草稿仍从设计器入口打开。200% 缩放实窗关闭首个进程后自动恢复两张照片、当前选中项和两条编辑历史。恢复、撤销和重做的预览像素哈希分别与保存时的对应状态一致，三次操作的解码、重放和编码计数均为零。只有高版本会话时首次启动创建一个空工作台，第二次启动复用该会话。源照片与高版本清单的哈希保持一致。实窗记录位于 `artifacts/test-results/windows-startup-resume/validation.json`。
+
+照片勾选状态以会话清单的 `selectedMediaIds` 为准，明确保存的空列表在重新打开后保持为空。缺少该字段时读取兼容素材记录中的勾选状态。Windows 200% 缩放实窗验证了取消两张照片的勾选、关闭进程、重新启动、重做和撤销裁切。当前照片和历史均保留，重新运行的工作台在用户实际导出前没有新增解码、重放或编码。随后只勾选蓝色样本，真实保存服务仅生成一张 600 × 340 JPEG，中心像素与蓝色源图一致。记录位于 `artifacts/test-results/windows-empty-photo-selection/validation.json`。
 
 Windows 启动窗口恢复旧版的「轻影 Litograph」标题、应用图标及工作区居中位置。原版 1280 × 850 DIP 初始尺寸和 900 × 600 DIP 最小尺寸按窗口外框计算，客户区尺寸由当前 DPI 下的系统边框换算得出。200% 缩放下，原版 WPF 与 Avalonia 的外框、客户区坐标逐像素一致。关闭并重新启动后，仍打开同一个含两张照片和裁切历史的会话，加载已缓存的预览时未新增解码、重放或编码。实窗记录位于 `artifacts/test-results/windows-startup-shell/validation.json`。[Windows DPI 窗口尺寸接口](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-adjustwindowrectexfordpi)
 

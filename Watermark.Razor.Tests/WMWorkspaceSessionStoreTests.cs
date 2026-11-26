@@ -442,6 +442,47 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ExplicitEmptySelection_StaysEmptyDespiteSelectedFlagsInTheMediaCatalog()
+    {
+        var store = CreateStore(new WMWorkspacePerformanceCounters());
+        var source = CreateImage("unselected.png", 320, 240);
+        var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
+        var opened = Opened(await store.OpenAsync(id));
+        var media = Assert.Single(opened.Media);
+        Assert.True(media.IsSelected);
+
+        await store.SaveAsync(opened with { Revision = opened.Revision + 1, SelectedMediaIds = [] });
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, id, "manifest.json")))!;
+        Assert.Empty(json["selectedMediaIds"]!.AsArray());
+        var reopened = Opened(await store.OpenAsync(id));
+        Assert.Empty(reopened.SelectedMediaIds);
+        Assert.False(Assert.Single(reopened.Media).IsSelected);
+        Assert.True(Assert.Single(reopened.MediaCatalog).IsSelected);
+        Assert.Equal(media.Id, reopened.CurrentMediaId);
+    }
+
+    [Fact]
+    public async Task MissingSelectionProperty_UsesCompatibilityMediaFlagsBeforeCatalogFlags()
+    {
+        var store = CreateStore(new WMWorkspacePerformanceCounters());
+        var first = CreateImage("compat-first.png", 320, 240);
+        var second = CreateImage("compat-second.png", 320, 240);
+        var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [first, second]));
+        var opened = Opened(await store.OpenAsync(id));
+        var path = Path.Combine(root, id, "manifest.json");
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        json.Remove("selectedMediaIds");
+        json["media"]![0]!["isSelected"] = false;
+        await File.WriteAllTextAsync(path, json.ToJsonString());
+
+        var reopened = Opened(await store.OpenAsync(id));
+        Assert.Equal(opened.Media[1].Id, Assert.Single(reopened.SelectedMediaIds));
+        Assert.False(reopened.Media[0].IsSelected);
+        Assert.True(reopened.Media[1].IsSelected);
+        Assert.All(reopened.MediaCatalog, item => Assert.True(item.IsSelected));
+    }
+
+    [Fact]
     public async Task AtomicSave_LeavesNoTemporaryManifestFiles()
     {
         var store = CreateStore(new WMWorkspacePerformanceCounters());

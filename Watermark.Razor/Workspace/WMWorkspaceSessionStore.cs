@@ -417,12 +417,7 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                 && session.Revision <= persisted.Revision)
                 throw new WMStaleSessionRevisionException(session.Id, session.Revision, persisted.Revision);
 
-            var normalized = NormalizeSessionGraph(session);
-            await SaveCoreAsync(normalized with
-            {
-                SchemaVersion = WMWorkspaceSession.CurrentSchemaVersion,
-                SelectedMediaIds = NormalizeSelectedMediaIds(normalized)
-            }, token).ConfigureAwait(false);
+            await SaveCoreAsync(NormalizeSessionGraph(session), token).ConfigureAwait(false);
         }
         finally
         {
@@ -824,17 +819,6 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         || transaction.AddedMediaIds.Count > 0
         || transaction.RemovedMediaIds.Count > 0;
 
-    private static IReadOnlyList<string> NormalizeSelectedMediaIds(WMWorkspaceSession session)
-    {
-        var available = session.Media.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-        var selected = session.SelectedMediaIds
-            .Where(available.Contains)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (selected.Length > 0) return selected;
-        return session.Media.Where(item => item.IsSelected).Select(item => item.Id).ToArray();
-    }
-
     private static IReadOnlyList<WMWorkspaceTransaction> NormalizeTransactions(
         IReadOnlyList<WMWorkspaceTransaction> transactions,
         IReadOnlyList<string> fallbackMediaIds) =>
@@ -860,10 +844,16 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
             ? session.ActiveMediaIds.Where(catalogIds.Contains).Distinct(StringComparer.Ordinal).ToArray()
             : session.Media.Select(item => item.Id).Where(catalogIds.Contains).Distinct(StringComparer.Ordinal).ToArray();
         var activeSet = activeIds.ToHashSet(StringComparer.Ordinal);
-        var activeMedia = catalog.Where(item => activeSet.Contains(item.Id)).ToArray();
-        var selected = session.SelectedMediaIds.Where(activeSet.Contains).Distinct(StringComparer.Ordinal).ToArray();
-        if (selected.Length == 0)
-            selected = activeMedia.Where(item => item.IsSelected).Select(item => item.Id).ToArray();
+        // The catalog records the original media flags. Read compatibility flags
+        // only when the saved selection property is absent.
+        var selection = session.HasExplicitMediaSelection
+            ? session.SelectedMediaIds
+            : (session.Media.Count > 0 ? session.Media : catalog).Where(item => item.IsSelected).Select(item => item.Id);
+        var selected = selection.Where(activeSet.Contains).Distinct(StringComparer.Ordinal).ToArray();
+        var selectedSet = selected.ToHashSet(StringComparer.Ordinal);
+        var activeMedia = catalog.Where(item => activeSet.Contains(item.Id))
+            .Select(item => item with { IsSelected = selectedSet.Contains(item.Id) })
+            .ToArray();
         var currentMediaId = activeSet.Contains(session.CurrentMediaId ?? string.Empty)
             ? session.CurrentMediaId
             : activeMedia.FirstOrDefault()?.Id;

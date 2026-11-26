@@ -203,6 +203,7 @@ public sealed record WMWorkspaceMedia
 public sealed record WMWorkspaceSession
 {
     public const int CurrentSchemaVersion = 5;
+    private IReadOnlyList<string>? selectedMediaIds;
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     public required string Id { get; init; }
@@ -231,7 +232,13 @@ public sealed record WMWorkspaceSession
     public IReadOnlyList<WMImageArtifact> Artifacts { get; init; } = [];
     public IReadOnlyDictionary<string, string> CurrentArtifactIdsByMediaId { get; init; } =
         new Dictionary<string, string>();
-    public IReadOnlyList<string> SelectedMediaIds { get; init; } = [];
+    public IReadOnlyList<string> SelectedMediaIds
+    {
+        get => selectedMediaIds ?? [];
+        init => selectedMediaIds = value;
+    }
+
+    internal bool HasExplicitMediaSelection => selectedMediaIds is not null;
     public string? CurrentMediaId { get; init; }
     public IReadOnlyList<WMImageOperation> Operations { get; init; } = [];
     public IReadOnlyList<WMWorkspaceTransaction> Transactions { get; init; } = [];

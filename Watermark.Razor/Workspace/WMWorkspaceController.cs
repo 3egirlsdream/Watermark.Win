@@ -554,22 +554,11 @@ public sealed partial class WMWorkspaceController
         {
             lock (gate)
                 if (state.TransientEditMode == WMWorkspaceMode.Crop) return;
-            var target = context.Session.Media.FirstOrDefault(item => item.Id == mediaId);
-            if (target is null) return;
-            var wasSelected = context.Session.SelectedMediaIds.Contains(mediaId, StringComparer.Ordinal)
-                              || context.Session.SelectedMediaIds.Count == 0 && target.IsSelected;
-            var selectedBefore = context.Session.SelectedMediaIds.ToHashSet(StringComparer.Ordinal);
-            if (selectedBefore.Count == 0)
-                selectedBefore.UnionWith(context.Session.Media
-                    .Where(item => item.IsSelected)
-                    .Select(item => item.Id));
+            if (!context.Session.Media.Any(item => item.Id == mediaId)) return;
+            var selection = context.Session.SelectedMediaIds.ToHashSet(StringComparer.Ordinal);
+            if (!selection.Remove(mediaId)) selection.Add(mediaId);
             var media = context.Session.Media
-                .Select(item => item with
-                {
-                    IsSelected = item.Id == mediaId
-                        ? !wasSelected
-                        : selectedBefore.Contains(item.Id)
-                })
+                .Select(item => item with { IsSelected = selection.Contains(item.Id) })
                 .ToArray();
             var selected = media.Where(item => item.IsSelected).Select(item => item.Id).ToArray();
             var updated = NextRevision(context.Session with
@@ -4505,8 +4494,11 @@ public sealed partial class WMWorkspaceController
         var available = value.Media.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         var selected = value.SelectedMediaIds.Where(available.Contains).Distinct(StringComparer.Ordinal).ToArray();
         if (selected.Length > 0) return selected;
-        selected = value.Media.Where(item => item.IsSelected).Select(item => item.Id).ToArray();
-        if (selected.Length > 0) return selected;
+        if (!value.HasExplicitMediaSelection)
+        {
+            selected = value.Media.Where(item => item.IsSelected).Select(item => item.Id).ToArray();
+            if (selected.Length > 0) return selected;
+        }
         return string.IsNullOrWhiteSpace(value.CurrentMediaId) ? [] : [value.CurrentMediaId];
     }
 
@@ -4703,7 +4695,10 @@ public sealed partial class WMWorkspaceController
         }
         var activeSet = activeMediaIds.ToHashSet(StringComparer.Ordinal);
         var activeMedia = catalog.Where(item => activeSet.Contains(item.Id)).ToArray();
-        var selected = value.SelectedMediaIds.Where(activeSet.Contains).Distinct(StringComparer.Ordinal).ToArray();
+        var selectedMediaIds = value.HasExplicitMediaSelection
+            ? value.SelectedMediaIds
+            : value.Media.Where(item => item.IsSelected).Select(item => item.Id);
+        var selected = selectedMediaIds.Where(activeSet.Contains).Distinct(StringComparer.Ordinal).ToArray();
         var currentMediaId = activeSet.Contains(value.CurrentMediaId ?? string.Empty)
             ? value.CurrentMediaId
             : activeMedia.FirstOrDefault()?.Id;
