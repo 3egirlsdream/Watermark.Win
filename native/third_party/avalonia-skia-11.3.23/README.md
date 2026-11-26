@@ -24,6 +24,10 @@ public key, Skia 88.1 ABI and rendering sources are retained. Native entry point
 import `native/Avalonia.Skia.Source.props` to exclude the unpatched NuGet assembly.
 The original upstream project file is retained for provenance and is not built.
 
+`build/WatermarkDrawingContext.cs` records the designer's selection and guide
+drawing as a single Skia picture for the group drop shadow. The application
+helper sits alongside the project build files.
+
 Run `scripts/Test-AvaloniaSkiaSource.ps1` to verify all 59 blobs after reversing
 the single approved line change. The full `scripts/test-avalonia.ps1` gate runs
 this verification automatically. On a future Avalonia update, review the upstream

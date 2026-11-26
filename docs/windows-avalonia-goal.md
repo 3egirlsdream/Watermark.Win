@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2181 项（原生 1422、Razor 564、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器及共享程序集哈希一致，五份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-pointer-feedback/final-release-gate/8f78eec719c34d408b038d29cc68466a/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2182 项（原生 1423、Razor 564、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集哈希一致，六份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-selection-shadow/release-gate/8e3764080e6d486a8e8fddd09f0b9422/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -91,6 +91,8 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 桌面画布的指针跟随分割线、八个尺寸手柄、旋转及平移。Windows 200% 实窗验证分割线移动、水平与斜向手柄、旋转手形、空白处按空格及松手后的指针恢复。旋转拖动生成一条历史，撤销恢复原配置。回归另覆盖八个方向、捕获丢失和完整的空格平移。记录位于 `artifacts/test-results/windows-designer-cursor/validation.json`。
 
 设计器按原版显示尺寸及旋转手柄悬停外晕、未选中图层描边和空格平移时的选框状态。实窗和回归确认原地单击分割线手柄保留长度、预览及历史，拖拽仍可一次撤销。详见 [画布指针](windows-designer-shell.md#画布指针)。
+
+选框、手柄和参考线的整组投影随指针按下和释放切换。Windows 200% 实窗验证分割线手柄原地单击和竖线中心参考线拖拽。原地单击复用当前预览，拖拽新增一条历史，撤销恢复原配置。红色参考线边缘的抗锯齿仍与原版存在差异。详见 [画布指针](windows-designer-shell.md#画布指针)。
 
 完整设计器在 900 DIP 客户区从画布或图层列表选中分割线时，默认显示原版的方向、粗细、长度和颜色。原生使用现有「分割线」类型标记切换完整属性，位置、间距和变换仍可编辑。套用模板继续直接展示完整属性面板。Windows 200% 实窗对照了类型标记、属性分组、方向按钮及颜色输入框，验证展开、收回、键入坐标和撤销。实窗记录位于 `artifacts/test-results/windows-designer-line-selection/validation.json`。
 

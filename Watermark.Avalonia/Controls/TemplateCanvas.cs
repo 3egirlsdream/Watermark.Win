@@ -203,6 +203,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         EndSnapping();
         gestureEditor = null; gestureBounds = null; handle = null;
         pendingNestedHit = null; lastDragPoint = null;
+        if (UsesDesktopSelectionShadow && owner is not null) InvalidateVisual();
         if (owner?.IsTransactionActive == true)
         {
             if (commit) owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None); else owner.CancelTransaction();
@@ -248,9 +249,18 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             context.DrawImage(bitmap, surface);
         }
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId);
-        DrawSnapGuides(context);
-        DrawDesktopHoveredLayers(context, selected?.NodeId);
-        if (!HidesDesktopSelection && selected is not null && IsLayerVisible(selected)) DrawSelection(context, selected);
+        var showSelection = !HidesDesktopSelection && selected is not null && IsLayerVisible(selected);
+        if (UsesDesktopSelectionShadow && showSelection)
+        {
+            DrawDesktopHoveredLayers(context, selected!.NodeId);
+            DrawDesktopSelection(context, selected);
+        }
+        else
+        {
+            DrawSnapGuides(context);
+            DrawDesktopHoveredLayers(context, selected?.NodeId);
+            if (showSelection) DrawSelection(context, selected!);
+        }
     }
 
     private Matrix World(WMDesignBounds b)
@@ -404,6 +414,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         if (Editor is not { IsTransactionActive: false } owner || frame is null || IsLocked(hit)) return;
         gestureBounds = hit.Bounds;
+        if (UsesDesktopSelectionShadow) InvalidateVisual();
         var text = LiveControl(hit.NodeId) as WMText;
         gestureFontSize = text?.FontSize ?? 0;
         gestureTextInset = text is { EnableBorder: true }

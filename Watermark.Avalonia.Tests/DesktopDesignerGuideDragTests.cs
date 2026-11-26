@@ -394,16 +394,7 @@ public sealed class DesktopDesignerGuideDragTests
 
         Point WindowPoint(Point point) => canvas.TranslatePoint(point, scene.Window)!.Value;
         void Move(Point point) => scene.Window.MouseMove(WindowPoint(point));
-        SKBitmap RenderCanvas()
-        {
-            using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));
-            using (var context = target.CreateDrawingContext())
-            using (context.PushTransform(Matrix.CreateScale(2, 2)))
-                canvas.Render(context);
-            using var buffer = new MemoryStream();
-            target.Save(buffer);
-            return SKBitmap.Decode(buffer.ToArray());
-        }
+        SKBitmap RenderCanvas() => RenderCanvasPixels(canvas);
         static SKColor Pixel(SKBitmap bitmap, Point point) => bitmap.GetPixel((int)(point.X * 2), (int)(point.Y * 2));
         static void AssertColor(SKBitmap bitmap, Point point, SKColor expected, int tolerance)
         {
@@ -411,6 +402,70 @@ public sealed class DesktopDesignerGuideDragTests
             Assert.True(Math.Abs(actual.Red - expected.Red) <= tolerance && Math.Abs(actual.Green - expected.Green) <= tolerance
                 && Math.Abs(actual.Blue - expected.Blue) <= tolerance, $"Expected {expected} at {point}, actual {actual}");
         }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopCanvasSelectionShadow_FollowsPressAndCaptureLossWithoutRenderingTheTemplate()
+    {
+        await using var scene = await Scene.OpenAsync();
+        var canvas = scene.Canvas;
+        var line = canvas.CurrentFrame!.Layers.Single().Bounds;
+        var center = canvas.ViewTransform.Transform(new Point(line.X + line.Width / 2, line.Y))
+            + new Vector(0, Math.Max(line.Height * canvas.Zoom, 1) / 2);
+        var west = center - new Vector(line.Width * canvas.Zoom / 2, 0);
+        var east = center + new Vector(line.Width * canvas.Zoom / 2, 0);
+        var press = canvas.TranslatePoint(east, scene.Window)!.Value;
+        var shadow = west + new Vector(0, 9);
+        var outside = west + new Vector(-14, 11);
+        var frame = canvas.CurrentFrame;
+        var config = Global.CanvasSerialize(scene.Editor.Draft);
+        var metrics = scene.Renderer.Metrics;
+        var history = scene.Editor.HistoryCount;
+
+        scene.Window.MouseMove(press);
+        using var idle = RenderCanvasPixels(canvas);
+        var idleShadow = ShadowPixel(idle, shadow);
+        scene.Window.MouseDown(press, MouseButton.Left);
+        using var held = RenderCanvasPixels(canvas);
+        var heldShadow = ShadowPixel(held, shadow);
+        Assert.True(idleShadow.Red - heldShadow.Red >= 5 && heldShadow.Blue > heldShadow.Red,
+            $"Expected a dark blue shadow at the opposite handle while pressed, idle {idleShadow}, pressed {heldShadow}");
+        Assert.Equal(ShadowPixel(idle, west), ShadowPixel(held, west));
+        Assert.Equal(ShadowPixel(idle, outside), ShadowPixel(held, outside));
+        scene.Window.MouseUp(press, MouseButton.Left);
+        using var released = RenderCanvasPixels(canvas);
+        Assert.Equal(idleShadow, ShadowPixel(released, shadow));
+        Assert.Same(frame, canvas.CurrentFrame);
+        Assert.Equal(metrics, scene.Renderer.Metrics);
+
+        scene.Window.MouseDown(press, MouseButton.Left);
+        var pointer = Assert.IsAssignableFrom<IPointer>(NativeDesignerTestAccess.Field(canvas, "activePointer"));
+        pointer.Capture(null);
+        Assert.False(scene.Editor.IsTransactionActive);
+        using var cancelled = RenderCanvasPixels(canvas);
+        Assert.Equal(idleShadow, ShadowPixel(cancelled, shadow));
+        scene.Window.MouseUp(press, MouseButton.Left);
+        Assert.Equal(config, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(history, scene.Editor.HistoryCount);
+        var afterCancellation = scene.Renderer.Metrics!;
+        Assert.Equal(metrics!.DecodeCount, afterCancellation.DecodeCount);
+        Assert.Equal(metrics.LayoutCount, afterCancellation.LayoutCount);
+        Assert.Equal(metrics.LayerRasterCount, afterCancellation.LayerRasterCount);
+        Assert.Equal(metrics.CompositeCount, afterCancellation.CompositeCount);
+        Assert.Equal(metrics.EncodeCount, afterCancellation.EncodeCount);
+
+        static SKColor ShadowPixel(SKBitmap bitmap, Point position) => bitmap.GetPixel((int)(position.X * 2), (int)(position.Y * 2));
+    }
+
+    private static SKBitmap RenderCanvasPixels(TemplateCanvas canvas)
+    {
+        using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));
+        using (var context = target.CreateDrawingContext())
+        using (context.PushTransform(Matrix.CreateScale(2, 2)))
+            canvas.Render(context);
+        using var buffer = new MemoryStream();
+        target.Save(buffer);
+        return SKBitmap.Decode(buffer.ToArray());
     }
 
     [AvaloniaFact]
