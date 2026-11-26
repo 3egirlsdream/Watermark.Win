@@ -74,7 +74,7 @@ public sealed partial class TemplateCanvas
         if (pointerIsInside && !panning)
         {
             view = ViewMatrix();
-            if (!spacePressed && frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId) is { } selected
+            if (!spacePressed && SelectionLayer() is { } selected
                 && IsLayerVisible(selected) && !IsLocked(selected))
                 hoveredGrip = HitHandle(selected.Bounds, point, touch: false);
             if (hoveredGrip is null)

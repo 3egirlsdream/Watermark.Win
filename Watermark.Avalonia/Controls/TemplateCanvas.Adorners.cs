@@ -96,8 +96,8 @@ public sealed partial class TemplateCanvas
 
     private void DrawDesktopHoveredLayers(DrawingContext context, string? selectedId)
     {
-        if (hoveredDesktopLayer is not { } hoveredId || frame is null) return;
-        var layer = frame.Layers.FirstOrDefault(candidate => candidate.NodeId == hoveredId);
+        if (hoveredDesktopLayer is not { } hoveredId || PresentationFrame is not { } scene) return;
+        var layer = scene.Layers.FirstOrDefault(candidate => candidate.NodeId == hoveredId);
         while (layer is not null)
         {
             if (layer.NodeId != selectedId)
@@ -110,7 +110,7 @@ public sealed partial class TemplateCanvas
             }
             // A hovered nested overlay also matches :hover on its ancestors in WebView2.
             layer = layer.ParentId is { } parentId
-                ? frame.Layers.FirstOrDefault(candidate => candidate.NodeId == parentId)
+                ? scene.Layers.FirstOrDefault(candidate => candidate.NodeId == parentId)
                 : null;
         }
     }

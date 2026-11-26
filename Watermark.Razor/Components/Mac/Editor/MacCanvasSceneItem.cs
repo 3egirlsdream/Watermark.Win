@@ -700,6 +700,29 @@ public static class MacCanvasResize
     private const int ConstrainedLayoutDigits = 9;
     private const double NestedFitTolerance = 0.0001;
 
+    public static WMDesignBounds PreviewFlowContainerResize(
+        WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength)
+    {
+        // The live Moveable box steps on both axes, including the centered
+        // perpendicular axis of a side handle. Flow reflows only on commit.
+        var width = Math.Max(minimumViewportLength, Math.Floor(interaction.Width * viewportScale + .5)) / viewportScale;
+        var height = Math.Max(minimumViewportLength, Math.Floor(interaction.Height * viewportScale + .5)) / viewportScale;
+        var constrained = ConstrainNestedSize(bounds, interaction with { Width = width, Height = height },
+            textCornerInset: null, normalizeParentLimit: true, stationaryWidth: false, stationaryHeight: false,
+            preservePerpendicularSize: false);
+        var handle = interaction.Handle ?? string.Empty;
+        var directionX = handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0;
+        var directionY = handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0;
+        var (centerX, centerY) = ResizeCenterDelta(bounds, directionX, directionY, constrained.Width, constrained.Height);
+        return bounds with
+        {
+            X = bounds.X + centerX - (constrained.Width - bounds.Width) / 2,
+            Y = bounds.Y + centerY - (constrained.Height - bounds.Height) / 2,
+            Width = constrained.Width,
+            Height = constrained.Height
+        };
+    }
+
     public static MacCanvasInteraction Apply(
         IWMControl control,
         WMDesignBounds bounds,

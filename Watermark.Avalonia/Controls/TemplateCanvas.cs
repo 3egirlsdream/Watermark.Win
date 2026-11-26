@@ -73,6 +73,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         {
             if (ReferenceEquals(editor, value) || disposed && value is not null) return;
             CancelGesture();
+            ReleaseFlowResizePresentation();
             if (editor is not null) editor.DetailedChanged -= EditorChanged;
             editor = value;
             if (editor is not null) editor.DetailedChanged += EditorChanged;
@@ -85,7 +86,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
     }
 
-    public void Present(WMNativeDesignFrame result)
+    public void Present(WMNativeDesignFrame result, long? editorRevision = null)
     {
         if (disposed) return;
         if (frame is not null && (frame.CanvasWidth != result.Frame.CanvasWidth || frame.CanvasHeight != result.Frame.CanvasHeight)) CancelGesture();
@@ -94,9 +95,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 ? PixelFormat.Bgra8888 : PixelFormat.Rgba8888,
             surface.AlphaType == SkiaSharp.SKAlphaType.Premul ? AlphaFormat.Premul : AlphaFormat.Unpremul,
             surface.GetPixels(), new PixelSize(surface.Width, surface.Height), new Vector(96, 96), surface.RowBytes);
-        if (ownsBitmap) bitmap?.Dispose();
+        if (flowResize is { AwaitingFrame: true }) ReleaseFlowResizePresentation();
+        if (ownsBitmap && !ReferenceEquals(bitmap, flowResize?.Bitmap)) bitmap?.Dispose();
         bitmap = next;
         ownsBitmap = true;
+        presentedEditorRevision = editorRevision;
         SetFrame(result.Frame);
         previewLayout = null;
         FitInitialViewport(Bounds.Size);
@@ -111,8 +114,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (disposed) return;
         if (frame is not null && (frame.CanvasWidth != layout.CanvasWidth || frame.CanvasHeight != layout.CanvasHeight)) CancelGesture();
         if (!ownsBitmap && ReferenceEquals(bitmap, preview) && ReferenceEquals(previewLayout, layout) && frame?.Revision == version) return;
+        ReleaseFlowResizePresentation();
         if (ownsBitmap) bitmap?.Dispose();
         bitmap = preview; ownsBitmap = false;
+        presentedEditorRevision = null;
         var layers = layout.Bounds.Select((bounds, index) => new WMDesignSceneLayer(
             bounds.ControlId, bounds.ParentId, bounds.ControlId, bounds.ControlType, index, bounds,
             new WMDesignSceneRect(bounds.X, bounds.Y, bounds.Width, bounds.Height), null,
@@ -129,7 +134,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     public void ClearPreview()
     {
-        CancelGesture(); if (ownsBitmap) bitmap?.Dispose(); bitmap = null; ownsBitmap = false;
+        CancelGesture(); ReleaseFlowResizePresentation();
+        if (ownsBitmap) bitmap?.Dispose();
+        bitmap = null; ownsBitmap = false; presentedEditorRevision = null;
         SetFrame(null); previewLayout = null; RefreshDesktopCursor(); InvalidateVisual();
     }
 
@@ -235,6 +242,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         {
             if (commit) owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None); else owner.CancelTransaction();
         }
+        if (owner is not null) CompleteFlowResizePresentation(commit);
     }
 
     private void EditorChanged(WMTemplateChangeSet change)
@@ -273,9 +281,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             context.DrawRectangle(Brushes.White, null, surface.TransformToAABB(view), 0, 0, desktopPaperShadow);
         using (context.PushTransform(view))
         {
-            context.DrawImage(bitmap, surface);
+            context.DrawImage(flowResize?.Bitmap ?? bitmap, surface);
         }
-        var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId);
+        var selected = SelectionLayer();
         var showSelection = !HidesDesktopSelection && selected is not null && IsLayerVisible(selected);
         if (UsesDesktopSelectionShadow && showSelection)
         {
@@ -304,7 +312,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             * Matrix.CreateRotation(t.Rotation * Math.PI / 180)
             * Matrix.CreateTranslation(x + b.Width / 2 + t.OffsetXPercent * b.ParentWidth / 100,
                 y + b.Height / 2 + t.OffsetYPercent * b.ParentHeight / 100);
-        var parent = frame?.Layers.FirstOrDefault(layer => layer.NodeId == b.ParentId);
+        var scene = useOverlayBounds ? PresentationFrame : frame;
+        var parent = scene?.Layers.FirstOrDefault(layer => layer.NodeId == b.ParentId);
         return parent is null ? local : local * World(parent.Bounds, roundOrigins, useOverlayBounds);
     }
 
@@ -361,7 +370,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var inheritFocusOutline = inheritDesktopOutlineOnPress;
         inheritDesktopOutlineOnPress = false;
         base.OnPointerPressed(e);
-        if (disposed || !IsEffectivelyEnabled || frame is null || Editor is null) return;
+        if (disposed || !IsEffectivelyEnabled || frame is null || Editor is null || flowResize is { AwaitingFrame: true }) return;
         CommitKeyboardMove();
         var point = e.GetPosition(this);
         if (e.Pointer.Type == PointerType.Touch)
@@ -456,6 +465,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         try
         {
             BeginSnapping(hit.Bounds);
+            BeginFlowResizePresentation(hit);
             if (handle == "rotate")
             {
                 var bounds = DesktopOverlayBounds(hit.Bounds);
@@ -481,7 +491,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     }
 
     private WMDesignSceneLayer? HitLayer(Point point, bool touch) =>
-        (DesktopDesignerViewport && !MobileStyle ? desktopHitOrder : frame?.Layers.Reverse())
+        (DesktopDesignerViewport && !MobileStyle ? flowResize?.HitOrder ?? desktopHitOrder : frame?.Layers.Reverse())
         ?.FirstOrDefault(layer => IsLayerVisible(layer) && Hit(layer.Bounds, point, touch));
 
     private bool Hit(WMDesignBounds bounds, Point point, bool touch)
@@ -564,8 +574,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     private void UpdateLayerGesture(Point point, KeyModifiers modifiers)
     {
-        if (gestureBounds is not { } b || Editor is null) return;
-        var control = WMControlTree.Find(Editor.Draft, b.ControlId);
+        if (gestureBounds is not { } b || Editor is not { } owner) return;
+        var control = WMControlTree.Find(owner.Draft, b.ControlId);
         if (control is null) return;
         var inverse = gestureParentView.Invert();
         var delta = point.Transform(inverse) - origin.Transform(inverse);
@@ -590,8 +600,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var interaction = new MacCanvasInteraction(b.ControlId, handle is null ? "drag" : handle == "rotate" ? "rotate" : "resize",
             t.OffsetXPercent + delta.X / b.ParentWidth * 100,
             t.OffsetYPercent + delta.Y / b.ParentHeight * 100, t.ScaleX, t.ScaleY, rotation);
+        var beforeRevision = owner.CurrentRevision;
         applyingGesture = true;
-        try { Editor.Mutate(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸", () =>
+        try { owner.Mutate(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸", () =>
         {
             if (handle == "rotate")
                 MacCanvasTransform.Apply(control, MacCanvasBoundary.ConstrainTransform(b, interaction with
@@ -617,19 +628,28 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     ? zoom : 0;
                 double? textCornerInset = DesktopDesignerViewport && control is WMText && directionX != 0 && directionY != 0
                     ? gestureTextInset : null;
-                var applied = MacCanvasResize.Apply(control, b, interaction with
+                var resize = interaction with
                 {
                     Width = width, Height = height, Handle = handle,
                     CenterDeltaX = centerDelta.X, CenterDeltaY = centerDelta.Y,
-                    KeepAspectRatio = Editor.IsLogoAspectRatioLocked(b.ControlId),
+                    KeepAspectRatio = owner.IsLogoAspectRatioLocked(b.ControlId),
                     ResizeRatio = ratio
-                }, textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale);
+                };
+                var applied = MacCanvasResize.Apply(control, b, resize,
+                    textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
-                ShowSnapGuides(Rectangle(resized, World(resized) * view), feedback: false);
+                if (flowResize is { } held)
+                {
+                    resized = MacCanvasResize.PreviewFlowContainerResize(b, resize, resizeViewportScale, DesktopMinimumResizeDip);
+                    held.Selection = held.OriginalLayer with { Bounds = resized };
+                }
+                ShowSnapGuides(Rectangle(resized, World(resized, useOverlayBounds: flowResize is not null) * view), feedback: false);
             }
         }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
         finally { applyingGesture = false; }
+        if (flowResize is { } presentation && owner.CurrentRevision != beforeRevision)
+            presentation.DraftRevision = owner.CurrentRevision;
         if (handle is null && pendingNestedHit is null)
             ShowSnapGuides(Rectangle(b with { Transform = control.Style.Transform }, World(b with { Transform = control.Style.Transform }) * view), feedback: true);
         else if (handle != "rotate" && snapGuides.Count > 0) ShowSnapGuides(snapGuides[0].Moving, feedback: true);

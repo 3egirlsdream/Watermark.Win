@@ -277,10 +277,17 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             using var result = await requestedRenderer.RenderAsync(editor.Draft, change);
             if (result is null || disposing || !ReferenceEquals(renderer, requestedRenderer)
                 || result.Version != requestedRenderer.LatestVersion) return;
-            canvas.Present(result);
+            canvas.Present(result, change.Revision);
             presentedVersion = result.Version;
         }
-        catch (Exception ex) { if (!disposing) ShowToast($"预览失败：{ex.Message}", true); }
+        catch (Exception ex)
+        {
+            if (!disposing)
+            {
+                if (change.Revision == editor.CurrentRevision) canvas.EndFailedPresentation();
+                ShowToast($"预览失败：{ex.Message}", true);
+            }
+        }
     }
 
     private void RebuildPanels()

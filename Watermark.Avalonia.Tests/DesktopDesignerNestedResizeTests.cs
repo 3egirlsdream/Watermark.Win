@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -15,6 +16,111 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopDesignerNestedResizeTests
 {
+    [AvaloniaTheory]
+    [InlineData(false, "e", 12, 0, 61, 29, false)]
+    [InlineData(false, "w", -9, 0, 58, 29, false)]
+    [InlineData(true, "s", 0, 12, 49, 41, false)]
+    [InlineData(true, "n", 0, -9, 49, 38, true)]
+    public async Task IsolatedFlowResize_HoldsSiblingPixelsUntilRelease(
+        bool vertical, string handle, int dx, int dy, double liveWidth, double liveHeight, bool cancel)
+    {
+        var node = FlowNode("NODE", 1, 31.4, 30.2);
+        var document = CreateFlowDesign(node, vertical);
+        var parent = Assert.IsType<WMContainer>(document.Children[0]);
+        parent.BackgroundColor = "#DFF0FFFF";
+        Assert.IsType<WMContainer>(parent.Controls[2]).BackgroundColor = "#F08A5DFF";
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("NODE");
+            const double zoom = .319;
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var startFrame = canvas.CurrentFrame!;
+            Assert.True(Assert.Single(startFrame.Layers, layer => layer.NodeId == "PARENT").HasSurface);
+            Assert.False(Assert.Single(startFrame.Layers, layer => layer.NodeId == "NODE").HasSurface);
+            var bounds = FindBounds(canvas, "NODE");
+            var parentView = Local(FindBounds(canvas, "PARENT")) * canvas.ViewTransform;
+            var grip = new Point(handle == "w" ? 0 : handle == "e" ? bounds.Width : bounds.Width / 2,
+                handle == "n" ? 0 : handle == "s" ? bounds.Height : bounds.Height / 2);
+            var start = canvas.TranslatePoint(grip.Transform(Local(bounds) * parentView), window)!.Value;
+            var end = start + new Vector(dx, dy);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var initial = renderer.Metrics!;
+            using var before = Capture();
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+            Assert.True(editor.IsTransactionActive);
+            Assert.Equal(1, editor.HistoryCount);
+            var afterSibling = FindBounds(canvas, "POST");
+            var sample = new Point(afterSibling.X + afterSibling.Width * (vertical ? .5 : .85),
+                afterSibling.Y + afterSibling.Height * (vertical ? .85 : .5)).Transform(parentView);
+            using var moving = Capture();
+            Assert.Equal(new SKColor(223, 240, 255), Read(before, sample));
+            Assert.Equal(Read(before, sample), Read(moving, sample));
+            var overlay = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
+                .GetMethod("SelectionLayer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(canvas, null));
+            Assert.Equal(liveWidth, overlay.Bounds.Width * zoom, 5);
+            Assert.Equal(liveHeight, overlay.Bounds.Height * zoom, 5);
+            Assert.Equal(0, overlay.Bounds.X - bounds.X
+                + (handle == "w" ? overlay.Bounds.Width - bounds.Width : handle is "n" or "s" ? (overlay.Bounds.Width - bounds.Width) / 2 : 0), 6);
+            Assert.Equal(0, overlay.Bounds.Y - bounds.Y
+                + (handle == "n" ? overlay.Bounds.Height - bounds.Height : handle is "e" or "w" ? (overlay.Bounds.Height - bounds.Height) / 2 : 0), 6);
+
+            var prepared = renderer.Metrics!;
+            Assert.Equal(initial.DecodeCount, prepared.DecodeCount);
+            Assert.Equal(initial.LayoutCount + 1, prepared.LayoutCount);
+            Assert.Equal(initial.LayerRasterCount + 1, prepared.LayerRasterCount);
+            Assert.Equal(initial.CompositeCount + 1, prepared.CompositeCount);
+            Assert.Equal(initial.EncodeCount, prepared.EncodeCount);
+
+            if (cancel) canvas.CancelGesture();
+            else window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+            Assert.False(editor.IsTransactionActive);
+            using var released = Capture();
+            Assert.Equal(cancel ? Read(before, sample) : new SKColor(240, 138, 93), Read(released, sample));
+            Assert.Equal(cancel ? 1 : 2, editor.HistoryCount);
+            if (!cancel)
+            {
+                Assert.Equal(prepared.CompositeCount, renderer.Metrics!.CompositeCount);
+                Assert.Equal(prepared.LayerRasterCount, renderer.Metrics.LayerRasterCount);
+                Assert.Equal(prepared.LayoutCount, renderer.Metrics.LayoutCount);
+                Assert.True(editor.Undo());
+                await Settled(window);
+            }
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+
+            SKBitmap Capture()
+            {
+                using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));
+                using (var drawing = target.CreateDrawingContext())
+                using (drawing.PushTransform(Matrix.CreateScale(2, 2)))
+                    canvas.Render(drawing);
+                using var bytes = new MemoryStream();
+                target.Save(bytes);
+                bytes.Position = 0;
+                return SKBitmap.Decode(bytes);
+            }
+
+            static SKColor Read(SKBitmap image, Point point) => image.GetPixel((int)(point.X * 2), (int)(point.Y * 2));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(false, .12, 39)]
     [InlineData(false, .22, 71)]
@@ -109,15 +215,7 @@ public sealed class DesktopDesignerNestedResizeTests
         bool vertical, double zoom, string handle, int dx, int dy, double expectedWidth, double expectedHeight)
     {
         var node = FlowNode("NODE", 1, 31.4, 30.2);
-        var doc = CreateDesign(node);
-        var parent = (WMContainer)doc.Children[0];
-        parent.Style.Width = WMStyleLength.Percent(500d / 1080 * 100);
-        parent.Style.Height = WMStyleLength.Percent(320d / 810 * 100);
-        parent.Style.FlexDirection = vertical ? Orientation.Vertical : Orientation.Horizontal;
-        parent.Style.AlignItems = WMAlignItems.Start;
-        parent.Style.Gap = .8;
-        parent.Style.Padding = new WMThickness(.9);
-        parent.Controls = [FlowNode("PRE", 0, 15, 17), node, FlowNode("POST", 2, 16, 17)];
+        var doc = CreateFlowDesign(node, vertical);
 
         var window = new MainWindow(doc) { Width = 900, Height = 640, MinWidth = 900 };
         window.Show();
@@ -204,6 +302,20 @@ public sealed class DesktopDesignerNestedResizeTests
             Width = WMStyleLength.Percent(width), Height = WMStyleLength.Percent(height)
         }
     };
+
+    private static WMCanvas CreateFlowDesign(WMContainer node, bool vertical)
+    {
+        var document = CreateDesign(node);
+        var parent = (WMContainer)document.Children[0];
+        parent.Style.Width = WMStyleLength.Percent(500d / 1080 * 100);
+        parent.Style.Height = WMStyleLength.Percent(320d / 810 * 100);
+        parent.Style.FlexDirection = vertical ? Orientation.Vertical : Orientation.Horizontal;
+        parent.Style.AlignItems = WMAlignItems.Start;
+        parent.Style.Gap = .8;
+        parent.Style.Padding = new WMThickness(.9);
+        parent.Controls = [FlowNode("PRE", 0, 15, 17), node, FlowNode("POST", 2, 16, 17)];
+        return document;
+    }
 
     [AvaloniaTheory]
     [InlineData(false, .319, "e", 12, 0, 61, 16.725808)]
