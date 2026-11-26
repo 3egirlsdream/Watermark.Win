@@ -980,14 +980,19 @@ public sealed class DesktopDesignerGuideDragTests
     }
 
     [AvaloniaTheory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public async Task DesktopNestedLineResize_MatchesOriginalFreeEndpoints(int index)
+    [InlineData(false, 0)]
+    [InlineData(false, 1)]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(true, 0)]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    [InlineData(true, 4)]
+    public async Task DesktopNestedLineResize_MatchesOriginalEndpoints(bool atParentEdge, int index)
     {
         using var baseline = Baseline();
-        var sample = baseline.RootElement.GetProperty("nestedLineResize")[index];
+        var sample = baseline.RootElement.GetProperty(atParentEdge ? "nestedLineParentEdgeResize" : "nestedLineResize")[index];
         var direction = sample.GetProperty("handle").GetString();
         var vertical = direction is "n" or "s";
         var leading = direction is "n" or "w";
@@ -1022,7 +1027,8 @@ public sealed class DesktopDesignerGuideDragTests
         scene.Window.MouseDown(start, MouseButton.Left);
         scene.Window.MouseMove(end);
         await scene.SettleAsync();
-        Assert.Empty(scene.Guides());
+        if (atParentEdge) Assert.Contains(scene.Guides(), guide => guide.Axis == (vertical ? "y" : "x"));
+        else Assert.Empty(scene.Guides());
         var current = Bounds();
         var line = Assert.IsType<WMLine>(WMControlTree.Find(scene.Editor.Draft, "LINE"));
         Assert.Equal(sample.GetProperty("lengthDip").GetDouble(), (vertical ? current.Height : current.Width) * scene.Canvas.Zoom, 6);
@@ -1032,7 +1038,9 @@ public sealed class DesktopDesignerGuideDragTests
         Assert.Equal("PARENT", current.ParentId);
         Assert.Equal(3, line.Thickness);
         Assert.Equal(vertical ? first.Width : first.Height, vertical ? current.Width : current.Height, 8);
-        Assert.Equal(FixedEnd(first), FixedEnd(current), 8);
+        Assert.Equal(FixedEnd(first), FixedEnd(current), atParentEdge ? 3 : 8);
+        if (sample.TryGetProperty("edgeSamples", out var samples))
+            AssertGuideColors(ReadGuideColors(scene.Canvas, scale: 2, samples), samples, tolerance: 3);
 
         var live = Global.CanvasSerialize(scene.Editor.Draft);
         var prepared = scene.Renderer.Metrics!;

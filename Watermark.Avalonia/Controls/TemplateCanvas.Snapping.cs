@@ -25,7 +25,7 @@ public sealed partial class TemplateCanvas
     private sealed record SnapGap(Rect First, Rect Second);
     private sealed record SnapCandidate(bool Vertical, double Position, SnapTarget? Target = null, SnapGap? Gap = null, int Anchor = -1);
     private sealed record SnapMatch(SnapCandidate Candidate, int Anchor, double Offset);
-    private sealed record SnapStep(IReadOnlyList<SnapCandidate> Candidates, bool[] X, bool[] Y);
+    private sealed record SnapStep(IReadOnlyList<SnapCandidate> Candidates, bool[] X, bool[] Y, Point? ElementLayoutOffset = null);
     private sealed record SnapGuide(SnapCandidate Candidate, Rect Moving);
     private static readonly bool[] allSnapAnchors = [true, true, true];
     private static readonly bool[] edgeSnapAnchors = [true, false, true];
@@ -114,13 +114,18 @@ public sealed partial class TemplateCanvas
         }
     }
 
-    private SnapMatch? Nearest(Rect rect, IReadOnlyList<SnapCandidate> candidates, bool vertical, bool[] allowed, bool usePaperSteps = false)
+    private SnapMatch? Nearest(Rect rect, IReadOnlyList<SnapCandidate> candidates, bool vertical, bool[] allowed,
+        bool usePaperSteps = false, double? elementLayoutOffset = null)
     {
         SnapMatch? nearest = null;
         foreach (var candidate in candidates)
         {
             if (candidate.Vertical != vertical) continue;
-            var position = usePaperSteps && candidate.Target is null ? DesktopGuidePosition(candidate) : candidate.Position;
+            var position = candidate.Position;
+            if (usePaperSteps && candidate.Target is null)
+                position = DesktopGuidePosition(candidate);
+            else if (elementLayoutOffset is { } layoutOffset && candidate.Gap is null)
+                position = DesktopGuidePosition(candidate, layoutOffset);
             for (var anchor = 0; anchor < 3; anchor++)
             {
                 if (!allowed[anchor] || candidate.Anchor >= 0 && candidate.Anchor != anchor) continue;
@@ -186,12 +191,17 @@ public sealed partial class TemplateCanvas
         var xAllowed = Enumerable.Range(0, 3).Select(anchor => anchors[anchor] && CanChange(Coefficients(true, anchor))).ToArray();
         var yAllowed = Enumerable.Range(0, 3).Select(anchor => anchors[anchor] && CanChange(Coefficients(false, anchor))).ToArray();
         var candidates = SnapCandidates(rect, edgeTargetsOnly: desktopContainerCornerView.HasValue || desktopLine);
-        snapStep = new(candidates, xAllowed, yAllowed);
+        // Element guides are measured from the selected proxy's client box.
+        // Align that measurement to the integer layout origin before stepping.
+        Point? elementLayoutOffset = desktopLine && bounds.ParentId is not null
+            ? resizeView.Transform(default(Point)) - gestureWorldView.Transform(default(Point))
+            : null;
+        snapStep = new(candidates, xAllowed, yAllowed, elementLayoutOffset);
         if (!attract) return (width, height);
         if (desktopContainerCornerView is { } cornerView)
             return SnapDesktopContainerCorner(bounds, width, height, minimumSize, cornerView, candidates);
-        var x = Nearest(rect, candidates, true, xAllowed, usePaperSteps: desktopLine);
-        var y = Nearest(rect, candidates, false, yAllowed, usePaperSteps: desktopLine);
+        var x = Nearest(rect, candidates, true, xAllowed, usePaperSteps: desktopLine, elementLayoutOffset: elementLayoutOffset?.X);
+        var y = Nearest(rect, candidates, false, yAllowed, usePaperSteps: desktopLine, elementLayoutOffset: elementLayoutOffset?.Y);
         var correction = new Vector(); var attracted = false;
         if (!ratioLocked && changesWidth && changesHeight && x is not null && y is not null)
         {

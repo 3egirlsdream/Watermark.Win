@@ -134,6 +134,15 @@
     { "handle": "w", "pointerDelta": [21, 0], "lengthDip": 71, "lengthPercent": 65.46192144569426, "leftPercent": 23.655725613129263, "topPercent": 11.904761904761903 },
     { "handle": "n", "pointerDelta": [0, 17], "lengthDip": 38, "lengthPercent": 56.72488431109121, "leftPercent": 7.352941176470589, "topPercent": 32.322734736527835 }
   ],
+  "nestedLineParentEdgeResize": [
+    { "handle": "e", "pointerDelta": [8, 0], "lengthDip": 103.67503189999357, "lengthPercent": 95.58826470587643, "leftPercent": 4.411735294123573, "topPercent": 11.904761904761903 },
+    { "handle": "e", "pointerDelta": [11, 0], "lengthDip": 103.67503189999357, "lengthPercent": 95.58826470587643, "leftPercent": 4.411735294123573, "topPercent": 11.904761904761903,
+      "edgeSamples": [ { "point": [190.5, 110], "rgb": [251, 231, 235], "tolerance": 12 }, { "point": [192, 110], "rgb": [255, 77, 103] } ] },
+    { "handle": "w", "pointerDelta": [-5, 0], "lengthDip": 96.65703189999627, "lengthPercent": 89.11767647058481, "leftPercent": 0, "topPercent": 11.904761904761903 },
+    { "handle": "n", "pointerDelta": [0, -3], "lengthDip": 59.65303189999612, "lengthPercent": 89.04766666666089, "leftPercent": 7.352941176470589, "topPercent": 0 },
+    { "handle": "s", "pointerDelta": [0, 7], "lengthDip": 62, "lengthPercent": 92.55112703388565, "leftPercent": 7.352941176470589, "topPercent": 7.142857142857142,
+      "edgeSamples": [ { "point": [140, 148], "rgb": [255, 77, 103] } ] }
+  ],
   "guideStyle": {
     "sourceCaptureSha256": "7fd80cad3e6c37798d863c9e059566ec0c4b0dba2efba3129212313c32a9ab7b",
     "color": "#FF4D67",
