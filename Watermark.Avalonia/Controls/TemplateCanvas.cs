@@ -596,8 +596,15 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             else
             {
-                if (lastDragPoint is { } last && last != point && ((Vector)(point - last)).Length <= MaximumReleaseTravel)
-                    UpdateLayerGesture(point, e.KeyModifiers);
+                if (DesktopDesignerViewport && gestureBounds is not null && handle is null)
+                {
+                    // The terminal event may be the first position after pointer-down.
+                    // Only reject a release jump when there is a previously observed move.
+                    var useRelease = lastDragPoint is { } last
+                        ? last != point && ((Vector)(point - last)).Length <= MaximumReleaseTravel
+                        : e.Pointer.Type != PointerType.Touch && point != origin;
+                    if (useRelease) UpdateLayerGesture(point, e.KeyModifiers);
+                }
                 FinishLayerGesture(true);
             }
         }

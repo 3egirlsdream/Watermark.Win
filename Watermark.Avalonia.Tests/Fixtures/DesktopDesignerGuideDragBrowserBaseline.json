@@ -11,6 +11,13 @@
     640
   ],
   "zoom": 0.319,
+  "releaseOnly": {
+    "sourceCaptureSha256": "1d9a88e490ec09ff11644ba3b0973dbfa2893468ac9380ed66db5d7d14f2e5c2",
+    "displayScale": 2,
+    "pointerEvents": ["pointerdown", "pointerup"],
+    "pointerDelta": [34, 23],
+    "layerDelta": [34, 23]
+  },
   "scenarios": [
     {
       "pointerDelta": [

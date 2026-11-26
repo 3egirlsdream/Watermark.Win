@@ -96,6 +96,8 @@ Windows WebView2 的 `/responsive-designer` 在原版全屏弹层中加载 `WMTe
 
 在同一档窗宽、同一份 V2 分割线模板上，Windows 原版 WebView2 与 Avalonia 实窗均将 34 × 23 DIP 和 35 × 26 DIP 的指针位移写入模板。第一组没有参考线，第二组在画纸中心显示一条水平参考线，两版坐标相差约 0.005 DIP，松手后参考线消失。原生每次拖动生成一次合成和一条撤销记录，并复用已解码的图层及其栅格，不执行编码。撤销恢复初始位移。
 
+Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选中的分割线发送按下和松手两个事件。两版均提交 34 × 23 DIP 的位移。原生只增加一条历史和一次合成，沿用已解码的资源及布局。原位点击不产生历史或合成，已有移动事件后的 64 DIP 跳变限制仍由回归验证。实际工具栏撤销、重做及保存后，新进程读回相同的位移、V2 父级、锚点、长度和粗细。保存复用当前预览帧，配置哈希与重开时一致。记录位于 `artifacts/test-results/windows-designer-release-position/validation.json`。
+
 原生回归还覆盖 Alt 临时隐藏参考线、末次移动与释放坐标不一致时的 64 DIP 限制，以及完整设计器和套用工作台的画布交互。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerGuideDragBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-designer-guide-drag/validation.json`。
 
 200% 缩放实窗对照了横线和竖线靠近纸面中心时的绘制层次与几何。原版 1 DIP 红色参考线沿纸面延伸，相邻的选框边显示 2 DIP 红色标记，四周带 0.5 DIP 半透明白边。Avalonia 将红色标记绘制在蓝色选框和旋转杆之上、白色手柄之下。原生拖拽期间的画布像素采样确认红色主体为 `#FF4D67`，覆盖处手柄中心仍为白色。两个方向都在松手后清除参考线并可撤销。回归还覆盖图层之间的等距提示，实际位移随指针提交。对照数据和渲染帧见 `artifacts/test-results/windows-designer-guide-style/validation.json`。

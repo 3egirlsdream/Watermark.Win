@@ -103,6 +103,46 @@ public sealed class DesktopDesignerGuideDragTests
     }
 
     [AvaloniaFact]
+    public async Task DesktopDrag_UsesTheReleaseWhenThereIsNoIntermediateMove()
+    {
+        await using var scene = await Scene.OpenAsync();
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var metrics = scene.Renderer.Metrics!;
+        var start = scene.LineCenter();
+
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseUp(start, MouseButton.Left);
+        await scene.SettleAsync();
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(1, scene.Editor.HistoryCount);
+        Assert.Equal(metrics.CompositeCount, scene.Renderer.Metrics!.CompositeCount);
+
+        using var baseline = Baseline();
+        var release = baseline.RootElement.GetProperty("releaseOnly");
+        var pointerDelta = release.GetProperty("pointerDelta");
+        var layerDelta = release.GetProperty("layerDelta");
+        var movement = new Vector(pointerDelta[0].GetDouble(), pointerDelta[1].GetDouble());
+        var expected = new Vector(layerDelta[0].GetDouble(), layerDelta[1].GetDouble());
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseUp(start + movement, MouseButton.Left);
+        await scene.SettleAsync();
+
+        scene.AssertMovement(expected);
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        Assert.False(scene.Editor.IsTransactionActive);
+        Assert.False(scene.Canvas.IsInteracting);
+        Assert.Empty(scene.Guides());
+        var after = scene.Renderer.Metrics!;
+        Assert.Equal(metrics.CompositeCount + 1, after.CompositeCount);
+        Assert.Equal(metrics.DecodeCount, after.DecodeCount);
+        Assert.Equal(metrics.LayerRasterCount, after.LayerRasterCount);
+        Assert.Equal(metrics.EncodeCount, after.EncodeCount);
+        Assert.True(scene.Editor.Undo());
+        await scene.SettleAsync();
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+    }
+
+    [AvaloniaFact]
     public async Task DesktopDrag_PreservesTheBetweenLayersSpacingGuideWithoutAttractingTheLayer()
     {
         await using var scene = await Scene.OpenAsync(configure: document =>
