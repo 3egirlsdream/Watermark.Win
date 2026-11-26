@@ -3016,6 +3016,24 @@ public sealed partial class WMWorkspaceController
         var targets = mediaIds is { Count: > 0 }
             ? mediaIds
             : stateSnapshot.Media.Where(item => item.IsSelected).Select(item => item.Id).ToArray();
+        return StartExportJobAsync(stateSnapshot, targets, cancellationToken);
+    }
+
+    public Task RetryFailedExportAsync(CancellationToken cancellationToken = default)
+    {
+        var stateSnapshot = State;
+        var targets = stateSnapshot.GetRetryableExportMediaIds();
+        return targets.Count == 0
+            ? Task.CompletedTask
+            : StartExportJobAsync(stateSnapshot, targets, cancellationToken, stateSnapshot.ExportTool.Results);
+    }
+
+    private Task StartExportJobAsync(
+        WMWorkspaceState stateSnapshot,
+        IReadOnlyList<string> targets,
+        CancellationToken cancellationToken,
+        IReadOnlyList<WMExportItemResult>? previousResults = null)
+    {
         var draft = stateSnapshot.ExportTool.Draft;
         if (ExportRequiresColorEngine(targets) && TryGetColorEngineUnavailable(out var reason))
         {
@@ -3045,17 +3063,15 @@ public sealed partial class WMWorkspaceController
         {
             DestinationDirectory = draft.DestinationDirectory
         };
-        var task = RunExportJobAsync(request, stateSnapshot.SessionGeneration, cancellationToken);
+        var task = RunExportJobAsync(request, stateSnapshot.SessionGeneration, previousResults, cancellationToken);
         TrackOwned(task);
         return task;
     }
 
-    public Task RetryFailedExportAsync(CancellationToken cancellationToken = default) =>
-        StartExportAsync(State.ExportTool.FailedMediaIds, cancellationToken);
-
     private async Task RunExportJobAsync(
         WMExportRequest request,
         long expectedGeneration,
+        IReadOnlyList<WMExportItemResult>? previousResults,
         CancellationToken cancellationToken)
     {
         var checkpoint = new WMWorkspaceJobCheckpoint(
@@ -3066,6 +3082,7 @@ public sealed partial class WMWorkspaceController
             [],
             DateTime.UtcNow,
             DateTime.UtcNow);
+        var results = new List<WMExportItemResult>();
         var checkpointStarted = false;
         try
         {
@@ -3090,52 +3107,58 @@ public sealed partial class WMWorkspaceController
                 await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
             }, cancellationToken).ConfigureAwait(false);
 
-            var result = await ExportCoreAsync(request, cancellationToken, expectedGeneration).ConfigureAwait(false);
-            await CompleteJobCheckpointAsync(
+            await ExportCoreAsync(request, results, cancellationToken, expectedGeneration).ConfigureAwait(false);
+            await CompleteExportCheckpointAsync(
                 checkpoint,
                 WMWorkspaceJobStatus.Completed,
-                result.Items.Where(item => item.Status == WMExportItemStatus.Succeeded)
-                    .Select(item => item.MediaId).ToArray(),
-                null,
-                cancellationToken).ConfigureAwait(false);
+                results,
+                errorMessage: null).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             if (checkpointStarted && IsCurrent(expectedGeneration))
-                await CompleteJobCheckpointAsync(
+                await CompleteExportCheckpointAsync(
                     checkpoint,
                     WMWorkspaceJobStatus.Canceled,
-                    [],
+                    results,
                     "用户取消导出。",
-                    CancellationToken.None).ConfigureAwait(false);
+                    previousResults).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex)
         {
             if (checkpointStarted && IsCurrent(expectedGeneration))
-                await CompleteJobCheckpointAsync(
+                await CompleteExportCheckpointAsync(
                     checkpoint,
                     WMWorkspaceJobStatus.Failed,
-                    [],
+                    results,
                     ex.Message,
-                    CancellationToken.None).ConfigureAwait(false);
+                    previousResults).ConfigureAwait(false);
             throw;
         }
     }
 
-    private Task CompleteJobCheckpointAsync(
+    private Task CompleteExportCheckpointAsync(
         WMWorkspaceJobCheckpoint checkpoint,
         WMWorkspaceJobStatus status,
-        IReadOnlyList<string> stableArtifactIds,
+        IReadOnlyList<WMExportItemResult> results,
         string? errorMessage,
-        CancellationToken cancellationToken) =>
+        IReadOnlyList<WMExportItemResult>? previousResults = null) =>
         RunDurableCommandAsync(async context =>
         {
             if (context.Session.ActiveJobCheckpoint?.Id != checkpoint.Id) return;
+            IReadOnlyList<WMExportItemResult>? visibleResults = status == WMWorkspaceJobStatus.Completed ? null : results.ToArray();
+            if (previousResults is not null)
+            {
+                // Interrupted retries replace the rows they reached and keep earlier results for the rest.
+                var attempted = results.ToDictionary(item => item.MediaId, StringComparer.Ordinal);
+                visibleResults = previousResults.Select(item => attempted.GetValueOrDefault(item.MediaId, item)).ToArray();
+            }
             var completed = checkpoint with
             {
                 Status = status,
-                StableArtifactIds = stableArtifactIds,
+                StableArtifactIds = results.Where(item => item.Status == WMExportItemStatus.Succeeded)
+                    .Select(item => item.MediaId).ToArray(),
                 UpdatedAtUtc = DateTime.UtcNow,
                 ErrorMessage = errorMessage
             };
@@ -3143,7 +3166,7 @@ public sealed partial class WMWorkspaceController
             CommitPassiveSession(context.Epoch, updated, value => value with
             {
                 ActiveJob = WMWorkspaceProjection.Job(completed),
-                ExportTool = value.ExportTool with { IsBusy = false },
+                ExportTool = value.ExportTool with { IsBusy = false, Results = visibleResults ?? value.ExportTool.Results },
                 MultiFrameTool = value.MultiFrameTool with { IsBusy = false },
                 CollageTool = value.CollageTool with { IsBusy = false }
             });
@@ -3157,7 +3180,7 @@ public sealed partial class WMWorkspaceController
                 canceled: status == WMWorkspaceJobStatus.Canceled,
                 errorCode: string.IsNullOrWhiteSpace(errorMessage) ? null : status.ToString())
                 .ConfigureAwait(false);
-        }, cancellationToken);
+        }, CancellationToken.None);
 
     public Task<WMExportResult> ExportJpegAsync(
         int quality = 92,
@@ -3183,7 +3206,7 @@ public sealed partial class WMWorkspaceController
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var task = ExportCoreAsync(request, cancellationToken);
+        var task = ExportCoreAsync(request, [], cancellationToken);
         TrackOwned(task);
         return task;
     }
@@ -3343,6 +3366,7 @@ public sealed partial class WMWorkspaceController
 
     private async Task<WMExportResult> ExportCoreAsync(
         WMExportRequest request,
+        List<WMExportItemResult> results,
         CancellationToken cancellationToken,
         long? expectedGeneration = null)
     {
@@ -3389,7 +3413,6 @@ public sealed partial class WMWorkspaceController
         using var operation = jobs.Begin(cancellationToken, epochToken);
         try
         {
-            var results = new List<WMExportItemResult>(mediaItems.Count);
             for (var index = 0; index < mediaItems.Count; index++)
             {
                 operation.Token.ThrowIfCancellationRequested();

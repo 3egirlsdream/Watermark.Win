@@ -1623,6 +1623,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             return;
         }
         if (expected.ExportTool.IsBusy || exportCancellation is { IsCancellationRequested: false }) return;
+        if (retry && expected.GetRetryableExportMediaIds().Count == 0) return;
 
         var previous = exportCompletion;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1641,11 +1642,17 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (!IsWorkspaceContextCurrent(expected) || cancellation.IsCancellationRequested) return;
             var current = host.Controller.State;
             if (current.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
-            var selected = retry ? current.ExportTool.FailedMediaIds
-                : current.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
-            if (selected.Count == 0) { ShowToast("请先选择要导出的图片"); return; }
-
-            await host.Controller.StartExportAsync(selected, cancellation.Token);
+            if (retry)
+            {
+                if (current.GetRetryableExportMediaIds().Count == 0) return;
+                await host.Controller.RetryFailedExportAsync(cancellation.Token);
+            }
+            else
+            {
+                var selected = current.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
+                if (selected.Length == 0) { ShowToast("请先选择要导出的图片"); return; }
+                await host.Controller.StartExportAsync(selected, cancellation.Token);
+            }
             if (IsWorkspaceContextCurrent(expected) && !cancellation.IsCancellationRequested
                 && host.Controller.State.ErrorMessage is null)
                 ShowExportCompletion(host.Controller.State.ExportTool.Results);

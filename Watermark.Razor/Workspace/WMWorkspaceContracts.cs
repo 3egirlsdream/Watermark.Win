@@ -752,6 +752,11 @@ public sealed record WMWorkspaceState
 
     public WMWorkspaceMedia? CurrentMedia =>
         Media.FirstOrDefault(item => string.Equals(item.Id, CurrentMediaId, StringComparison.Ordinal));
+
+    public IReadOnlyList<string> GetRetryableExportMediaIds() => ExportTool.Results
+        .Where(result => result.Status == WMExportItemStatus.Failed)
+        .Join(Media, result => result.MediaId, media => media.Id, (result, _) => result.MediaId, StringComparer.Ordinal)
+        .ToArray();
 }
 
 public interface IWMWorkspaceSessionStore

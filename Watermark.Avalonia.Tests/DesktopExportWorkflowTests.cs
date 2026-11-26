@@ -79,6 +79,7 @@ public sealed partial class DesktopExportPanelTests
         using var view = new DesktopExportControls(); var state = State(); var run = 0; var retries = 0; var closed = 0;
         view.RunOrCancelRequested += () => run++; view.RetryRequested += () => retries++; view.CloseRequested += () => closed++;
         var results = new[] { new WMExportItemResult("one", WMExportItemStatus.Succeeded, null, "one.jpg", "saved", null), new WMExportItemResult("two", WMExportItemStatus.Failed, null, "two.jpg", null, "磁盘已满") };
+        state = state with { Media = [state.Media[0] with { Id = "one" }, state.Media[0] with { Id = "two", IsSelected = false }] };
         view.Present(state with { ExportTool = state.ExportTool with { Results = results, IsBusy = true } }, true, true);
         var window = new Window { Width = 320, Height = 750, Content = view }; window.Show(); window.UpdateLayout();
         try
@@ -133,6 +134,133 @@ public sealed partial class DesktopExportPanelTests
         Assert.Equal(0, fixture.External.Picks); Assert.Contains("source-1", fixture.Sink.Attempts.Last().Name); Assert.Equal(2, fixture.Sink.Saved.Count);
         foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(before.Calls.GetValueOrDefault(stage), fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
     }
+
+    [AvaloniaFact]
+    public async Task BatchProgress_TracksSavedShareAndCancelKeepsTheSuccessfulFileAndRow()
+    {
+        await using var fixture = await ExportFixture.CreateAsync(2);
+        var controller = fixture.Host.Controller;
+        var secondSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var media = controller.State.Media.ToArray();
+        fixture.Sink.BeforeSave = async token =>
+        {
+            if (fixture.Sink.Attempts.Count != 2) return;
+            secondSave.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+        };
+
+        Click(ByName(fixture.View, "导出 2 张照片"));
+        await secondSave.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        var progressArea = fixture.View.GetVisualDescendants().OfType<Border>()
+            .Single(border => AutomationProperties.GetAutomationId(border) == "desktop-export-progress");
+        var progress = progressArea.GetVisualDescendants().OfType<ProgressBar>().Single();
+        await Until(() => progressArea.IsEffectivelyVisible && progress.Value == .5);
+        Assert.Equal(50, controller.State.ActiveJob.Progress);
+        Assert.Contains(progressArea.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == .5.ToString("P0"));
+        var output = Assert.Single(fixture.Sink.Saved);
+        Assert.Contains("source-0", output.Name);
+        var savedBytes = await File.ReadAllBytesAsync(output.Path);
+        var beforeCancel = fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
+
+        Click(ByName(fixture.View, "取消导出"));
+        await WaitForCancellationToastAsync(fixture);
+        var result = Assert.Single(controller.State.ExportTool.Results);
+        Assert.Equal(media[0].Id, result.MediaId);
+        Assert.Equal(WMExportItemStatus.Succeeded, result.Status);
+        Assert.Equal(output.Path, result.DestinationHandle);
+        Assert.Equal(savedBytes, await File.ReadAllBytesAsync(output.Path));
+        Assert.Single(fixture.Sink.Saved);
+        Assert.Equal(beforeCancel, fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+        var checkpoint = (await fixture.Host.Sessions.OpenAsync(controller.State.SessionId!)).Session!.ActiveJobCheckpoint;
+        Assert.NotNull(checkpoint);
+        Assert.Equal(WMWorkspaceJobStatus.Canceled, checkpoint.Status);
+        Assert.Equal(new[] { media[0].Id }, checkpoint.StableArtifactIds);
+        Assert.Empty(controller.State.GetRetryableExportMediaIds());
+        Assert.True(ByName(fixture.View, "导出 2 张照片").IsEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task CanceledRetry_KeepsUnattemptedFailuresAndDoesNotWriteSuccessfulPhotosAgain()
+    {
+        await using var fixture = await ExportFixture.CreateAsync(3);
+        var controller = fixture.Host.Controller;
+        var media = controller.State.Media.ToArray();
+        fixture.Sink.BeforeSave = _ => fixture.Sink.Attempts.Count == 1
+            ? Task.CompletedTask : Task.FromException(new IOException("Synthetic save failure"));
+        Click(ByName(fixture.View, "导出 3 张照片"));
+        await fixture.ExportedAsync(3);
+        var previous = controller.State.ExportTool.Results.ToArray();
+        Assert.Equal(new[] { media[1].Id, media[2].Id }, controller.State.GetRetryableExportMediaIds());
+        await controller.ToggleMediaSelectionAsync(media[1].Id);
+        await controller.ToggleMediaSelectionAsync(media[2].Id);
+        Assert.Equal(media[0].Id, Assert.Single(controller.State.Media, item => item.IsSelected).Id);
+        var beforeRetry = fixture.Host.Metrics.Snapshot();
+        var secondRetrySave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Sink.BeforeSave = async token =>
+        {
+            if (fixture.Sink.Attempts.Count != 5) return;
+            secondRetrySave.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+        };
+        Click(ByName(fixture.View, "仅重试失败的 2 张"));
+        await secondRetrySave.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await Until(() => fixture.View.IsShowingCancel);
+        Click(ByName(fixture.View, "取消导出"));
+        await WaitForCancellationToastAsync(fixture);
+
+        var interrupted = controller.State.ExportTool.Results;
+        Assert.Equal(new[] { media[0].Id, media[1].Id, media[2].Id }, interrupted.Select(result => result.MediaId));
+        Assert.Equal(previous[0], interrupted[0]);
+        Assert.Equal(WMExportItemStatus.Succeeded, interrupted[1].Status);
+        Assert.Equal(previous[2], interrupted[2]);
+        var checkpoint = (await fixture.Host.Sessions.OpenAsync(controller.State.SessionId!)).Session!.ActiveJobCheckpoint;
+        Assert.Equal(new[] { media[1].Id }, checkpoint!.StableArtifactIds);
+        Assert.Equal(WMWorkspaceJobStatus.Canceled, checkpoint.Status);
+        Assert.Equal(new[] { media[2].Id }, controller.State.GetRetryableExportMediaIds());
+
+        fixture.Sink.BeforeSave = null;
+        Click(ByName(fixture.View, "仅重试失败的 1 张"));
+        await fixture.ExportedAsync(6);
+        Assert.Equal(new[] { "source-0.jpg", "source-1.jpg", "source-2.jpg", "source-1.jpg", "source-2.jpg", "source-2.jpg" },
+            fixture.Sink.Attempts.Select(attempt => attempt.Name));
+        Assert.Equal(new[] { "source-0.jpg", "source-1.jpg", "source-2.jpg" }, fixture.Sink.Saved.Select(saved => saved.Name));
+        Assert.Empty(controller.State.GetRetryableExportMediaIds());
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(beforeRetry.Calls.GetValueOrDefault(stage), fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+    }
+
+    [AvaloniaFact]
+    public async Task RemovedFailedPhoto_RetryIsUnavailableUntilThePhotoIsRestored()
+    {
+        await using var fixture = await ExportFixture.CreateAsync(2);
+        var controller = fixture.Host.Controller;
+        fixture.Sink.FailOnce = "source-1";
+        Click(ByName(fixture.View, "导出 2 张照片"));
+        await fixture.ExportedAsync(2);
+        var retry = ByName(fixture.View, "仅重试失败的 1 张");
+        var failed = Assert.Single(controller.State.GetRetryableExportMediaIds());
+        await controller.RemoveMediaAsync([failed]);
+        await Until(() => !retry.IsEffectivelyVisible);
+        Assert.Empty(controller.State.GetRetryableExportMediaIds());
+        var oldJobId = controller.State.ActiveJob.Id;
+        Click(retry);
+        await controller.RetryFailedExportAsync();
+        Assert.Equal(oldJobId, controller.State.ActiveJob.Id);
+        Assert.Equal(2, fixture.Sink.Attempts.Count);
+        Assert.Single(fixture.Sink.Saved);
+
+        await controller.UndoAsync();
+        await Until(() => retry.IsEffectivelyVisible);
+        Assert.Equal(failed, Assert.Single(controller.State.GetRetryableExportMediaIds()));
+        Click(retry);
+        await fixture.ExportedAsync(3);
+        Assert.Contains("source-1", fixture.Sink.Attempts.Last().Name);
+        Assert.Equal(2, fixture.Sink.Saved.Count);
+    }
+
+    private static Task WaitForCancellationToastAsync(ExportFixture fixture) => Until(() =>
+        fixture.Window.GetVisualDescendants().OfType<TextBlock>()
+            .Any(text => text.IsEffectivelyVisible && text.Text == "已取消导出。"));
 
     [AvaloniaTheory]
     [InlineData(false)]

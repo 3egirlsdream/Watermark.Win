@@ -119,11 +119,12 @@ public sealed class DesktopExportBrowserGeometryTests
     internal static WMWorkspaceState State(string scenario)
     {
         var results = scenario == "results" ? new[] { new WMExportItemResult("one", WMExportItemStatus.Succeeded, null, "one.jpg", "saved", null), new WMExportItemResult("two", WMExportItemStatus.Failed, null, "two.jpg", null, "磁盘已满") } : [];
+        var media = new WMWorkspaceMedia { Id = "fixture", DisplayName = "fixture.jpg", OriginalReference = "fixture.jpg", Artifact = new WMImageArtifact { Id = "fixture", FilePath = "fixture.jpg" } };
         return new WMWorkspaceState
         {
             HasTransientEdits = scenario == "pending",
-            ActiveJob = WMWorkspaceJobState.Idle with { Progress = scenario == "busy" ? .4 : 0 },
-            Media = [new WMWorkspaceMedia { Id = "fixture", DisplayName = "fixture.jpg", OriginalReference = "fixture.jpg", Artifact = new WMImageArtifact { Id = "fixture", FilePath = "fixture.jpg" } }],
+            ActiveJob = WMWorkspaceJobState.Idle with { Progress = scenario == "busy" ? 40 : 0 },
+            Media = scenario == "results" ? [media with { Id = "one" }, media with { Id = "two", IsSelected = false }] : [media],
             ExportTool = new WMExportToolState(WMExportDraft.Default with { Format = scenario == "png" ? WMExportFormat.Png16 : WMExportFormat.Jpeg8, MaximumLongEdge = scenario == "custom" ? -1 : null,
                 Destination = scenario == "directory" ? WMExportDestinationKind.SystemPicker : WMExportDestinationKind.PlatformDefault, DestinationDirectory = scenario == "directory" ? "C:/Synthetic/Export" : null }, results, scenario == "busy")
         };

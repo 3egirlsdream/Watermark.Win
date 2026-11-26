@@ -575,6 +575,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var replacement = new WMColorRecipe { Name = "桌面调整" };
             await host.Controller.UpdateColorDraftAsync(replacement);
             await Until(() => host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+            await Until(() => field.Text == replacement.Name);
             var url = host.Controller.State.PreviewUrl;
             var calls = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
             library.SaveRelease.SetResult();

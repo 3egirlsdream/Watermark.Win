@@ -191,7 +191,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         try
         {
             draft = state.ExportTool.Draft; canPng = canExportPng16; canTiff = canExportTiff16; busy = state.ExportTool.IsBusy; transient = state.HasTransientEdits;
-            selected = state.Media.Count(item => item.IsSelected); failed = state.ExportTool.FailedMediaIds.Count;
+            selected = state.Media.Count(item => item.IsSelected); failed = state.GetRetryableExportMediaIds().Count;
             var label = draft.Format switch { WMExportFormat.Png16 => "PNG 16", WMExportFormat.Tiff16 => "TIFF 16", _ => "JPEG" };
             var size = draft.MaximumLongEdge is null or 0 ? "原尺寸" : $"{(draft.MaximumLongEdge == -1 ? draft.CustomMaximumLongEdge : draft.MaximumLongEdge)}px";
             overview.Text = $"{selected} 张照片"; badge.Text = label; overviewDetails.Text = $"{size} · {label}" + (draft.Format == WMExportFormat.Jpeg8 ? $" · 质量 {draft.Quality}" : " · 16 位");
@@ -218,7 +218,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             destinations[WMExportDestinationKind.SystemPicker].Subtitle.Text = string.IsNullOrWhiteSpace(draft.DestinationDirectory) ? "点击选择文件夹" : "已选择文件夹";
             directoryRow.IsVisible = draft.Destination == WMExportDestinationKind.SystemPicker && !string.IsNullOrWhiteSpace(draft.DestinationDirectory); directory.Text = draft.DestinationDirectory; ToolTip.SetTip(directoryRow, draft.DestinationDirectory);
             retry.IsVisible = failed > 0; retry.IsEnabled = !busy; retry.Opacity = busy ? .5 : 1; ((StackPanel)retry.Content!).Children.OfType<TextBlock>().Single().Text = $"仅重试失败的 {failed} 张"; AutomationProperties.SetName(retry, $"仅重试失败的 {failed} 张");
-            progressBox.IsVisible = busy; progress.Value = Math.Clamp(state.ActiveJob.Progress, 0, 1); progressValue.Text = progress.Value.ToString("P0");
+            progressBox.IsVisible = busy; progress.Value = Math.Clamp(state.ActiveJob.Progress / 100, 0, 1); progressValue.Text = progress.Value.ToString("P0");
             resultScroll.IsVisible = state.ExportTool.Results.Count > 0;
             results.Children.Clear(); foreach (var item in state.ExportTool.Results)
             {
