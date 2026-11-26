@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2308 项（原生 1547、Razor 564、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-designer-container-corner-snap/release-gate/f2c47706e0244fe69a52e2677e2b0240/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2309 项（原生 1548、Razor 564、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-designer-backdrop-fidelity/shader-release-gate/7defa9a962f64f33b899361900d0ba47/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -124,7 +124,9 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 
 绝对定位容器缩放时，独立位图和透明分组复用并变换手势开始时的像素，父容器统一合成时保留原画面。嵌套容器拖动时按原版将未触及边界的选框位移投影到父容器坐标系，松手时保存该原点。Windows 200% 实窗对照 31.9% 和 22% 两档画布缩放，拖动中的局部选框坐标差小于 0.001 DIP，画布中的可见包围盒坐标差小于 0.013 DIP。边手柄保留垂直于拖动轴的原有尺寸。顶部和两组右侧样本的最终坐标与原版相差小于 0.00051 DIP，左侧和底部也验证了松手原点及未操作轴尺寸。实窗验证了撤销、重做、松手复用画布帧及 V2 配置保存重开。详见 [画布指针](windows-designer-shell.md#画布指针)。
 
-透明分组内的背景模糊层在静止、拖动和导出时都能采样已绘制的根级纹理。Windows 200% 实窗同一内部取样区中，松手后的亮度标准差从 84.1 降为 17.0，原版为 15.5，重开后导出的 JPEG 为 16.6。回归验证下层变色只重绘变化的图层，模糊层的独立缓存继续复用。以合成主图核对 sRGB 和线性半精度导出，两个路径只在模糊区域内柔化边缘。记录位于 `artifacts/test-results/windows-designer-nested-backdrop/validation.json`。
+透明分组内的背景模糊层在静止、拖动和导出时都能采样已绘制的根级纹理。首次修复把 Windows 200% 实窗松手后的亮度标准差从 84.1 降为 17.0，原版为 15.5，重开后导出的 JPEG 为 16.6。回归验证下层变色只重绘变化的图层，模糊层的独立缓存继续复用。以合成主图核对 sRGB 和线性半精度导出，两个路径只在模糊区域内柔化边缘。记录位于 `artifacts/test-results/windows-designer-nested-backdrop/validation.json`。
+
+Windows 设计器在静止、拖动及松手后统一从当前视口的层叠画面采样背景模糊。镜像取样保留原有不透明度，与视口平行的裁切直边跳过混有裁切外颜色的分数像素。200% 实窗在 31.9% 和 22% 缩放下对照原版，裁切外的红色及裁切内的白色完全一致，模糊纹理代表点的色道差至多为 1。旋转容器松手后的内部取样平均色道差从 4.05 降至 2.67。从「我的模板 → 编辑」进入内嵌设计器时，实窗核对了相同取样点和返回工作台。缩放复用现有场景，松手与保存复用已准备的画布帧。V2 保存重开后的 1080 × 810 JPEG 与修改前逐字节一致，导出只新增一次编码。记录位于 `artifacts/test-results/windows-designer-backdrop-fidelity/verified/validation.json`。
 
 设计器按原版将根级负层级图层绘制在画布底图下。Windows 200% 实窗核对不透明和半透明底图，拖动前、拖动中和松手后的七处采样 RGB 均与原版 WebView2 一致。被底图覆盖的图层仍可选中，JPEG 导出仍保留纹理，松手复用拖动期间已准备的画布帧。原版与 Windows 版共享导出渲染器的 1600 × 1200 PNG 对照中，纹理区域的 2538 个 RGBA 像素一致。实窗记录位于 `artifacts/test-results/windows-designer-negative-root/validation.json`，PNG 对照位于 `artifacts/test-results/windows-designer-rotated-resize-origin/negative-z-export-comparison.json`。
 

@@ -296,7 +296,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var splitOverlay = UsesDesktopSelectionShadow && source is { HasLayersAboveSelection: true }
             && (showSelection || hoveredDesktopLayer is not null || snapGuides.Count > 0);
         var motion = held?.ArtworkTransform ?? Matrix.Identity;
-        var needsLayeredArtwork = splitOverlay || UsesDesktopSelectionShadow && source is { HasLayersBelowBase: true };
+        // Both steady and held backdrops sample the visible layers at viewport scale.
+        var needsLayeredArtwork = splitOverlay || UsesDesktopSelectionShadow
+            && source is ({ HasLayersBelowBase: true } or { HasBackdrop: true });
         var artwork = needsLayeredArtwork ? source?.PrepareArtwork() : motion != Matrix.Identity ? held?.Artwork : null;
         if (artwork is not null)
         {

@@ -57,16 +57,31 @@ internal sealed class DesktopBackdropBlur : Control
             var available = canvas.DeviceClipBounds;
             var area = new SKRectI(Math.Max(available.Left, (int)Math.Floor(source.Left)), Math.Max(available.Top, (int)Math.Floor(source.Top)),
                 Math.Min(available.Right, (int)Math.Ceiling(source.Right)), Math.Min(available.Bottom, (int)Math.Ceiling(source.Bottom)));
+            if (mirrorEdges && matrix.SkewX == 0 && matrix.SkewY == 0)
+            {
+                // A fractional border pixel can contain color from outside the box.
+                // Reflect the pixels entirely within the visible border.
+                var interior = new SKRectI(
+                    Math.Max(available.Left, (int)Math.Ceiling(source.Left)), Math.Max(available.Top, (int)Math.Ceiling(source.Top)),
+                    Math.Min(available.Right, (int)Math.Floor(source.Right)), Math.Min(available.Bottom, (int)Math.Floor(source.Bottom)));
+                if (interior.Width > 0 && interior.Height > 0) area = interior;
+            }
             if (area.Width <= 0 || area.Height <= 0) return;
             var started = owner is null ? 0 : Stopwatch.GetTimestamp();
             using var pixels = surface.Snapshot(area);
             if (pixels is null) return;
-            var tileMode = mirrorEdges ? SKShaderTileMode.Mirror : SKShaderTileMode.Clamp;
-            using var filter = SKImageFilter.CreateBlur((float)(sigma * scaleX), (float)(sigma * scaleY), tileMode);
+            var sigmaX = (float)(sigma * scaleX);
+            var sigmaY = (float)(sigma * scaleY);
+            // SkiaSharp 2.88's blur filter doesn't implement Mirror. Tile its
+            // source in the shader before evaluating the Gaussian kernel.
+            using var reflected = mirrorEdges ? pixels.ToShader(SKShaderTileMode.Mirror, SKShaderTileMode.Mirror,
+                SKMatrix.CreateTranslation(area.Left, area.Top)) : null;
+            using var filter = SKImageFilter.CreateBlur(sigmaX, sigmaY, mirrorEdges ? SKShaderTileMode.Decal : SKShaderTileMode.Clamp);
             using var paint = new SKPaint
             {
                 Color = SKColors.White.WithAlpha((byte)Math.Round(lease.CurrentOpacity * 255)),
                 ImageFilter = filter,
+                Shader = reflected,
                 BlendMode = lease.CurrentOpacity >= 1 ? SKBlendMode.Src : SKBlendMode.SrcOver
             };
             using var clip = new SKRoundRect(new SKRect(0, 0, (float)bounds.Width, (float)bounds.Height), (float)radius);
@@ -75,7 +90,14 @@ internal sealed class DesktopBackdropBlur : Control
             {
                 canvas.ClipRoundRect(clip, antialias: true);
                 canvas.ResetMatrix();
-                canvas.DrawImage(pixels, area.Left, area.Top, paint);
+                if (reflected is null)
+                    canvas.DrawImage(pixels, area.Left, area.Top, paint);
+                else
+                {
+                    var backdrop = new SKRect(area.Left, area.Top, area.Right, area.Bottom);
+                    backdrop.Inflate(sigmaX * 3, sigmaY * 3);
+                    canvas.DrawRect(backdrop, paint);
+                }
             }
             finally { canvas.RestoreToCount(count); }
             if (owner is not null)

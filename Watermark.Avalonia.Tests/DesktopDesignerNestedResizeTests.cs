@@ -1703,6 +1703,72 @@ public sealed class DesktopDesignerNestedResizeTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task DesktopBackdrop_UsesTheViewportClipAndReusesTheSceneWhenZooming()
+    {
+        var document = new WMCanvas
+        {
+            Name = "背景模糊裁切", LayoutSchemaVersion = 2, ImageProperties = new() { Show = false },
+            BackgroundColor = "#FFFFFFFF",
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1080, ReferenceHeight = 810 },
+            Children =
+            [
+                new WMContainer { ID = "RED", PNode = new(0, "0"), BackgroundColor = "#FF0000FF", Style = Box(0, 30) },
+                new WMContainer { ID = "BLACK", PNode = new(1, "0"), BackgroundColor = "#000000FF", Style = Box(50, 2) },
+                new WMContainer
+                {
+                    ID = "PARENT", PNode = new(2, "0"), Style = Box(0, 100),
+                    Controls = [new WMContainer
+                    {
+                        ID = "GLASS", PNode = new(0, "PARENT"), Style = Box(30, 40),
+                        ContainerProperties = new() { EnableGaussianBlur = true, GaussianDeep = 32 }
+                    }]
+                }
+            ]
+        };
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select(null);
+            var frame = canvas.CurrentFrame!;
+            Assert.Equal(WMDesignSceneCompositeMode.Backdrop, frame.Layers.Single(layer => layer.NodeId == "GLASS").CompositeMode);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var original = renderer.Metrics;
+            foreach (var zoom in new[] { .319, .22 })
+            {
+                canvas.SetZoom(zoom);
+                using var image = CaptureArtwork(canvas);
+                Assert.Equal(SKColors.Red, Sample(frame.CanvasWidth * .30, -5));
+                Assert.Equal(SKColors.White, Sample(frame.CanvasWidth * .30, 4));
+                Assert.InRange(Sample(frame.CanvasWidth * .51, 0).Green, 150, 245);
+
+                SKColor Sample(double layoutX, double offsetDip)
+                {
+                    var point = new Point(layoutX, frame.CanvasHeight / 2d).Transform(canvas.ViewTransform);
+                    return image.GetPixel((int)((point.X + offsetDip) * 2), (int)(point.Y * 2));
+                }
+            }
+            Assert.Same(frame, canvas.CurrentFrame);
+            Assert.Equal(original, renderer.Metrics);
+            Assert.Equal(1, editor.HistoryCount);
+        }
+        finally
+        {
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+
+        static WMStyle Box(double left, double width) => new()
+        {
+            Position = WMPosition.Absolute, Left = WMStyleLength.Percent(left), Top = WMStyleLength.Percent(0),
+            Width = WMStyleLength.Percent(width), Height = WMStyleLength.Percent(100), Overflow = WMOverflow.Visible
+        };
+    }
+
     private static SKBitmap CaptureArtwork(TemplateCanvas canvas)
     {
         using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));

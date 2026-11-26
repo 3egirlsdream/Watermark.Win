@@ -21,6 +21,8 @@ public sealed partial class TemplateCanvas
         public WMDesignSceneFrame Frame { get; } = source.Frame;
         public bool HasLayersAboveSelection { get; } = source.Frame.Layers.Any(WMNativeDesignerSession.IsAboveDesktopSelection);
         public bool HasLayersBelowBase { get; } = source.Frame.Layers.Any(WMNativeDesignerSession.IsBelowDesktopCanvasBase);
+        public bool HasBackdrop { get; } = source.Frame.Layers.Any(layer =>
+            layer.IsVisible && layer.HasSurface && layer.CompositeMode == WMDesignSceneCompositeMode.Backdrop);
         public ResizeSceneArtwork? Artwork => artwork.IsValueCreated ? artwork.Value : null;
         public ResizeSceneArtwork? PrepareArtwork() => artwork.Value;
 
