@@ -112,4 +112,4 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 Windows 200% 缩放实窗与原版 WebView2 使用同一 900 × 640 DIP 客户区。向下拖右下角 34 DIP 时，字号由 4% 变为 4.83567%。向下拖左上角 27 DIP 时，字号变为 3.33638%。两组保存字号、宽度和锚点与原版一致，最终选框各项坐标差均小于 0.008 DIP。两份 V2 模板分别保存、关闭和重开，配置哈希和选框一致。放大样本实测撤销、重做及保存复用，回归覆盖旋转和非等比缩放后的字号上下限，在达到上限或下限后继续拖动不会再次渲染。记录位于 `artifacts/test-results/windows-designer-text-corner/validation.json`。
 
-隔离计算发现，文字框初始已超出父容器时，原版在将边框压回容器后按新宽度回算字号，原生目前仍使用裁切前的字号。一个 480 × 110 的文字框受 340 宽父容器限制后，两版框宽均为 340，字号分别为 2.80851% 和 5.24865%。该差异的计算记录位于 `artifacts/test-results/windows-designer-text-corner/webview-oversized-parent-policy.json` 和 `artifacts/test-results/windows-designer-text-corner/native-oversized-parent-policy.json`。
+嵌套文字碰到父容器边界时，原生按容器实际允许的内容宽度回算字号。Windows 200% 缩放实窗和原版 WebView2 均向右拖右下角 48 DIP。初始越界样本的字号由 4% 调整为 2.79570%，选框收回父容器内。另一份初始位于容器内的样本放大后贴住容器右边界，字号为 4.53238%。两个样本的最终选框最大误差小于 0.011 DIP，保存重开后 V2 配置哈希和画布几何一致。越界样本验证了撤销和重做。实窗每次拖动各执行一次布局、栅格化与合成，保存复用预览。记录位于 `artifacts/test-results/windows-designer-nested-text/validation.json`。

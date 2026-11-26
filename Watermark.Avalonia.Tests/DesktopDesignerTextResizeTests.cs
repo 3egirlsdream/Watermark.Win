@@ -16,6 +16,8 @@ public sealed class DesktopDesignerTextResizeTests
     [AvaloniaTheory]
     [InlineData("grow")]
     [InlineData("shrink")]
+    [InlineData("nested")]
+    [InlineData("overflow")]
     public async Task CornerResize_MatchesOriginalPointerTravelAndSavedLayout(string variant)
     {
         using var resource = typeof(DesktopDesignerTextResizeTests).Assembly.GetManifestResourceStream(
@@ -24,7 +26,10 @@ public sealed class DesktopDesignerTextResizeTests
         var reference = baseline.RootElement;
         var sample = reference.GetProperty("samples").GetProperty(variant);
         var size = reference.GetProperty("clientSize");
-        var window = new MainWindow(Design()) { Width = size[0].GetDouble(), Height = size[1].GetDouble(), MinWidth = 900 };
+        var nested = sample.TryGetProperty("parentChildWidth", out var childWidth);
+        var scaleX = nested ? sample.GetProperty("scaleX").GetDouble() : 1;
+        var design = Design(nested ? childWidth.GetDouble() : null, scaleX);
+        var window = new MainWindow(design) { Width = size[0].GetDouble(), Height = size[1].GetDouble(), MinWidth = 900 };
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -35,9 +40,9 @@ public sealed class DesktopDesignerTextResizeTests
             canvas.SetZoom(reference.GetProperty("zoom").GetDouble());
             var original = Global.CanvasSerialize(editor.Draft);
             var before = Bounds(canvas);
-            CompareRectangle(before, canvas, reference.GetProperty("before"));
+            CompareRectangle(before, canvas, nested ? sample.GetProperty("before") : reference.GetProperty("before"));
             var corner = sample.GetProperty("corner").GetString() == "se" ? new Point(before.Width, before.Height) : default;
-            var start = canvas.TranslatePoint(corner.Transform(Local(before) * canvas.ViewTransform), window)!.Value;
+            var start = canvas.TranslatePoint(corner.Transform(LayerView(before, canvas)), window)!.Value;
             var motion = sample.GetProperty("pointerDelta");
             var delta = new Vector(motion[0].GetDouble(), motion[1].GetDouble());
             window.MouseDown(start, MouseButton.Left);
@@ -49,7 +54,8 @@ public sealed class DesktopDesignerTextResizeTests
             window.MouseUp(start + delta, MouseButton.Left);
             await Settled(window);
 
-            var text = Assert.IsType<WMText>(Assert.Single(editor.Draft.Children!));
+            var root = Assert.Single(editor.Draft.Children!);
+            var text = Assert.IsType<WMText>(nested ? Assert.Single(Assert.IsType<WMContainer>(root).Controls!) : root);
             Near(sample.GetProperty("fontSize").GetDouble(), text.FontSize, .0001);
             Near(sample.GetProperty("widthPercent").GetDouble(), text.Style.Width.Value, .0001);
             Near(sample.GetProperty("leftPercent").GetDouble(), text.Style.Left!.Value, .0001);
@@ -57,8 +63,9 @@ public sealed class DesktopDesignerTextResizeTests
             Assert.True(text.Style.Height.IsAuto);
             Assert.Equal(2, text.BorderWidth);
             Assert.Equal(3, text.BorderPadding);
-            Assert.Equal(1, text.Style.Transform.ScaleX);
+            Assert.Equal(scaleX, text.Style.Transform.ScaleX);
             Assert.Equal(1, text.Style.Transform.ScaleY);
+            Assert.Equal(nested ? "PARENT" : "0", text.PNode!.PID);
             CompareRectangle(Bounds(canvas), canvas, sample.GetProperty("after"));
             Assert.Equal(2, editor.HistoryCount);
             Assert.Equal(liveMetrics.DecodeCount, renderer.Metrics!.DecodeCount);
@@ -141,18 +148,37 @@ public sealed class DesktopDesignerTextResizeTests
         }
     }
 
-    private static WMCanvas Design() => new()
+    private static WMCanvas Design(double? parentChildWidth = null, double scaleX = 1)
     {
-        Name = "文字角点缩放", LayoutSchemaVersion = 2, ImageProperties = new() { Show = false }, BackgroundColor = "#FFFFFFFF",
-        CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
-        Children = [new WMText
+        var text = new WMText
         {
             ID = "TEXT", Name = "文字缩放测试", PNode = new(0, "0"), FontSize = 4,
             EnableBorder = true, BorderWidth = 2, BorderPadding = 3,
             Exifs = [new() { Prefix = "Watermark V2" }],
             Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(48) }
-        }]
-    };
+        };
+        IWMControl root = text;
+        if (parentChildWidth is { } width)
+        {
+            text.PNode = new(0, "PARENT");
+            text.Style.Left = WMStyleLength.Percent(15d / 340 * 100);
+            text.Style.Top = WMStyleLength.Percent(25d / 210 * 100);
+            text.Style.Width = WMStyleLength.Percent(width / 340 * 100);
+            text.Style.Transform.ScaleX = scaleX;
+            root = new WMContainer
+            {
+                ID = "PARENT", Name = "文字父容器", PNode = new(0, "0"), Controls = [text],
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24), Top = WMStyleLength.Percent(40),
+                    Width = WMStyleLength.Percent(340d / 1080 * 100), Height = WMStyleLength.Percent(210d / 810 * 100),
+                    Overflow = WMOverflow.Visible }
+            };
+        }
+        return new WMCanvas
+        {
+            Name = "文字角点缩放", LayoutSchemaVersion = 2, ImageProperties = new() { Show = false }, BackgroundColor = "#FFFFFFFF",
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 }, Children = [root]
+        };
+    }
 
     private static Task Settled(MainWindow window) => ((Task)NativeDesignerTestAccess.Field(window, "renderTask")).WaitAsync(TimeSpan.FromSeconds(15));
     private static WMDesignBounds Bounds(TemplateCanvas canvas) => canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "TEXT").Bounds;
@@ -167,10 +193,16 @@ public sealed class DesktopDesignerTextResizeTests
                 bounds.Y + bounds.Height / 2 + transform.OffsetYPercent * bounds.ParentHeight / 100);
     }
 
+    private static Matrix LayerView(WMDesignBounds bounds, TemplateCanvas canvas)
+    {
+        var parent = canvas.CurrentFrame!.Layers.FirstOrDefault(layer => layer.NodeId == bounds.ParentId);
+        return Local(bounds) * (parent is null ? canvas.ViewTransform : LayerView(parent.Bounds, canvas));
+    }
+
     private static void CompareRectangle(WMDesignBounds bounds, TemplateCanvas canvas, JsonElement expected)
     {
         var paper = canvas.ViewTransform.Transform(default);
-        var rect = new Rect(new Size(bounds.Width, bounds.Height)).TransformToAABB(Local(bounds) * canvas.ViewTransform);
+        var rect = new Rect(new Size(bounds.Width, bounds.Height)).TransformToAABB(LayerView(bounds, canvas));
         var actual = new[] { rect.X - paper.X, rect.Y - paper.Y, rect.Width, rect.Height };
         for (var axis = 0; axis < actual.Length; axis++) Near(expected[axis].GetDouble(), actual[axis], .016);
     }

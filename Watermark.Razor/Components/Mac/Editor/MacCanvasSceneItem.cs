@@ -701,7 +701,13 @@ public static class MacCanvasResize
     public static MacCanvasInteraction Apply(
         IWMControl control,
         WMDesignBounds bounds,
-        MacCanvasInteraction interaction)
+        MacCanvasInteraction interaction) => Apply(control, bounds, interaction, textCornerInset: null);
+
+    public static MacCanvasInteraction Apply(
+        IWMControl control,
+        WMDesignBounds bounds,
+        MacCanvasInteraction interaction,
+        double? textCornerInset)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(bounds);
@@ -730,7 +736,8 @@ public static class MacCanvasResize
 
         var appliedInteraction = ConstrainNestedSize(
             bounds,
-            interaction with { Width = requestedWidth, Height = requestedHeight });
+            interaction with { Width = requestedWidth, Height = requestedHeight },
+            control is WMText && changesWidth && changesHeight ? textCornerInset : null);
         requestedWidth = appliedInteraction.Width;
         requestedHeight = appliedInteraction.Height;
 
@@ -842,7 +849,8 @@ public static class MacCanvasResize
 
     private static MacCanvasInteraction ConstrainNestedSize(
         WMDesignBounds bounds,
-        MacCanvasInteraction interaction)
+        MacCanvasInteraction interaction,
+        double? textCornerInset)
     {
         if (bounds.ParentId is null
             || bounds.ParentWidth <= 0
@@ -919,9 +927,16 @@ public static class MacCanvasResize
             directionY,
             nextWidth,
             nextHeight);
-        var resizeRatio = double.IsFinite(interaction.ResizeRatio) && interaction.ResizeRatio > 0
-            ? 1d + (interaction.ResizeRatio - 1d) * progress
-            : interaction.ResizeRatio;
+        var resizeRatio = interaction.ResizeRatio;
+        if (textCornerInset is { } inset)
+        {
+            const double epsilon = .000001;
+            inset = Math.Max(0, inset);
+            // Refit the text content to the width that the parent actually allows.
+            resizeRatio = Math.Max(epsilon, (nextWidth - inset) / Math.Max(epsilon, bounds.Width - inset));
+        }
+        else if (double.IsFinite(resizeRatio) && resizeRatio > 0)
+            resizeRatio = 1d + (resizeRatio - 1d) * progress;
         return interaction with
         {
             Width = nextWidth,
