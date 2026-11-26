@@ -102,10 +102,7 @@ public sealed partial class TemplateCanvas
         {
             var cross = center - thickness / 2;
             var bounds = vertical ? new Rect(cross, start, thickness, length) : new Rect(start, cross, length, thickness);
-            // Keep the axis-aligned fill distinct from the translucent halo
-            // where the group's shadow falls under its edge.
-            using (context.PushRenderOptions(new RenderOptions { EdgeMode = EdgeMode.Aliased }))
-                context.DrawRectangle(snapBrush, null, bounds, boxShadows: desktopGuideHalo);
+            context.DrawRectangle(snapBrush, null, bounds, boxShadows: desktopGuideHalo);
         }
 
         static double RoundToPaper(double position, double origin) => origin + Math.Floor(position - origin + .5);

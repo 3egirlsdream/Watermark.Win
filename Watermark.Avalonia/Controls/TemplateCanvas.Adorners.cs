@@ -139,7 +139,8 @@ public sealed partial class TemplateCanvas
         if (LiveControl(bounds.ControlId)?.Style.Position == WMPosition.Absolute)
         {
             rotationCenter = RotationPoint(bounds).Transform(matrix);
-            if (desktopGuides) DrawRotationStem(rotationCenter.Value);
+            // The rotation group is behind the guides; resize handles remain above them.
+            if (desktopGuides) DrawRotationHandle(rotationCenter.Value);
         }
         if (desktopGuides) DrawDesktopDragGuides(context);
         var handleRotation = Matrix.CreateRotation(Math.Atan2(matrix.M12, matrix.M11));
@@ -158,9 +159,12 @@ public sealed partial class TemplateCanvas
                     grip.Deflate(border / 2), radius - border / 2, radius - border / 2, hovered ? default : handleShadow);
             }
         }
-        if (rotationCenter is { } rotation)
+        if (!desktopGuides && rotationCenter is { } rotation)
+            DrawRotationHandle(rotation);
+
+        void DrawRotationHandle(Point rotation)
         {
-            if (!desktopGuides) DrawRotationStem(rotation);
+            context.DrawLine(pen, new Point(bounds.Width / 2, 0).Transform(matrix), rotation);
             var radius = MobileStyle ? 6 : DesktopRotationRadius;
             var grip = new Rect(rotation.X - radius, rotation.Y - radius, radius * 2, radius * 2);
             var hovered = hoveredDesktopGrip == "rotate";
@@ -169,6 +173,5 @@ public sealed partial class TemplateCanvas
             if (!hovered) context.DrawEllipse(null, pen, rotation, radius + .5, radius + .5);
         }
 
-        void DrawRotationStem(Point rotation) => context.DrawLine(pen, new Point(bounds.Width / 2, 0).Transform(matrix), rotation);
     }
 }

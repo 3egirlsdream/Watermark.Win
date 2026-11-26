@@ -126,6 +126,10 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 200% 缩放实窗对照了横线和竖线靠近纸面中心时的绘制层次与几何。原版 1 DIP 红色参考线沿纸面延伸，相邻的选框边显示 2 DIP 红色标记，四周带 0.5 DIP 半透明白边。Avalonia 将红色标记绘制在蓝色选框和旋转杆之上、白色手柄之下。原生拖拽期间的画布像素采样确认红色主体为 `#FF4D67`，覆盖处手柄中心仍为白色。两个方向都在松手后清除参考线并可撤销。回归还覆盖图层之间的等距提示，实际位移随指针提交。对照数据和渲染帧见 `artifacts/test-results/windows-designer-guide-style/validation.json`。
 
+横竖分割线移动时，参考线保留亚像素抗锯齿，并覆盖旋转杆和圆形旋转手柄，白色尺寸手柄绘制在参考线上方。Windows 200% 实窗复测中，参考线与旋转手柄交叉处 9 个像素的 RGB 平均绝对误差从 48.59 降至 1.15（通道范围为 0–255）。新增的抗锯齿取样使用原版 WebView2 截图，覆盖画纸上的细线边缘、选框旁的加粗标记和旋转手柄交叉处。横竖两组实窗均完成撤销、重做及 V2 保存重开，松手和保存沿用已有画布帧。记录位于 `artifacts/test-results/windows-designer-guide-paint/verified/validation.json`。
+
+尺寸手柄的吸附标记仍需对齐。拖横线右端和竖线下端到画纸中心时，原版在 1 DIP 参考线之上分别绘制三个同位置和一个 2 DIP 加粗标记。原生两组均显示中心线、更新分割线长度，并在松手时复用当前帧。原版标记与原生画布取样见 `artifacts/test-results/windows-designer-guide-paint/resize-native/comparison.json`。
+
 ## 画布指针
 
 分割线线身显示移动指针，八个缩放手柄按水平、垂直或对应的斜向显示。旋转手柄和空白处按空格时显示张开的手形，旋转及平移期间显示握住的手形。Windows 200% 实窗确认了移动、水平与斜向指针、旋转时手形变化、空白处按空格及释放后的默认指针。实际旋转可一次撤销，配置恢复原有字节。回归覆盖全部八个手柄、捕获丢失和禁用，以及空格平移期间复用当前帧、模板与历史保持一致。记录位于 `artifacts/test-results/windows-designer-cursor/validation.json`。
@@ -138,7 +142,7 @@ Windows 200% 实窗在 31.9% 和 22% 画布缩放下，对照非等比父容器�
 
 实窗鼠标按下、原地移动和松手使用同一坐标时，分割线长度、模板、历史和处理计数一致。随后实际向右拖动手柄 14 DIP，原生长度增加 11.803 DIP，与原版差约 0.002 DIP，新增一条撤销历史。撤销恢复原配置和选框。像素与输入记录位于 `artifacts/test-results/windows-designer-pointer-feedback/validation.json`。
 
-选框、手柄及参考线作为一组绘制，静止时显示 1 DIP 白色柔影，按住拖动时切换为 2 DIP 深蓝投影。Windows 200% 实窗中，按住右手柄时左手柄下方一处的 RGB 变化与 WebView2 一致，松手恢复。原地点击复用同一模板帧和历史。竖线拖拽时，参考线主体保持 `#FF4D67`，取样处白边及外侧投影的 RGB 通道最大差为 1，红线最外侧的抗锯齿仍有差异。记录位于 `artifacts/test-results/windows-designer-selection-shadow/validation.json`。
+选框、手柄及参考线作为一组绘制，静止时显示 1 DIP 白色柔影，按住拖动时切换为 2 DIP 深蓝投影。Windows 200% 实窗中，按住右手柄时左手柄下方一处的 RGB 变化与 WebView2 一致，松手恢复。原地点击复用同一模板帧和历史。竖线拖拽时，参考线主体保持 `#FF4D67`，取样处白边及外侧投影的 RGB 通道最大差为 1。投影记录位于 `artifacts/test-results/windows-designer-selection-shadow/validation.json`，抗锯齿边缘见 [拖拽参考线](#拖拽参考线)。
 
 鼠标悬停和按下共用尺寸手柄的可见圆角及旋转手柄的 11 DIP 圆形边界，触摸继续使用较大的命中区。Windows 200% 实窗与 WebView2 对照，从容器右上角旁拖动 20 × 9 DIP 时只平移，容器宽高保持。直接从角点向右上拖动时调整宽高。两次操作各可一次撤销，撤销后 V2 配置哈希与起点一致。点击旋转手柄外圈取消选中，复用同一预览帧，模板与历史保持一致。记录位于 `artifacts/test-results/windows-designer-grip-hit/validation.json`。
 

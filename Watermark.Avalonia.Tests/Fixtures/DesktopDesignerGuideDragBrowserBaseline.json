@@ -76,13 +76,24 @@
         "vertical": false,
         "pointerDelta": [35, 26],
         "paperLine": [0, 128.70001220703125, 345, 1],
-        "selectionEdges": [[104, 128, 137.8046875, 2], [104, 129, 137.8046875, 2]]
+        "selectionEdges": [[104, 128, 137.8046875, 2], [104, 129, 137.8046875, 2]],
+        "rasterSamples": {
+          "sourceImageSha256": "a902cad492654dec245feced3bf917d1c09591d2e7ec00ce73d270e512ae1b46",
+          "paperEdge": { "along": 40, "cross": 129.7, "rgb": [252, 250, 251] },
+          "firstBoldEdgeRgb": [255, 126, 145]
+        }
       },
       {
         "vertical": true,
         "pointerDelta": [103, 7],
         "paperLine": [171.79998779296875, 0, 1, 258],
-        "selectionEdges": [[171, 110, 2, 103.3515625], [172, 110, 2, 103.3515625]]
+        "selectionEdges": [[171, 110, 2, 103.3515625], [172, 110, 2, 103.3515625]],
+        "rasterSamples": {
+          "sourceImageSha256": "73336bb0c6fbacb901cf70819a6277b809461e52fd6e9f7c913f35d40d06ae0f",
+          "paperEdge": { "along": 40, "cross": 172.8, "rgb": [252, 238, 240] },
+          "firstBoldEdgeRgb": [253, 161, 175],
+          "rotationCrossing": { "along": 70, "cross": 172.3, "rgb": [255, 77, 103] }
+        }
       }
     ]
   }

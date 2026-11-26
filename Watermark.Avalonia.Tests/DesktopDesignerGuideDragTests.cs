@@ -740,7 +740,10 @@ public sealed class DesktopDesignerGuideDragTests
         AssertRed(held, mainSpan - 12, mainCross);
         AssertOther(held, 15, mainCross + 1.2);
         // The first stripe is partially covered by the next stripe's white halo.
-        AssertRed(held, markStart + markLength / 4, firstCross + .25, tolerance: 95);
+        var raster = sample.GetProperty("rasterSamples");
+        AssertColor(markStart + markLength / 4, firstCross + .25, raster.GetProperty("firstBoldEdgeRgb"), tolerance: 8);
+        AssertColorAt(raster.GetProperty("paperEdge"));
+        if (raster.TryGetProperty("rotationCrossing", out var rotationCrossing)) AssertColorAt(rotationCrossing);
         AssertRed(held, markStart + markLength / 4, lastCross - .65);
         AssertOther(held, markStart + markLength / 4, lastCross + 1.2);
         // The grip remains white where it covers the red selection edges.
@@ -770,6 +773,19 @@ public sealed class DesktopDesignerGuideDragTests
             var point = vertical ? new Point(cross, along) : new Point(along, cross);
             return pixels.GetPixel((int)((paper.X + point.X) * scale), (int)((paper.Y + point.Y) * scale));
         }
+        void AssertColorAt(JsonElement measured) => AssertColor(measured.GetProperty("along").GetDouble(),
+            measured.GetProperty("cross").GetDouble(), measured.GetProperty("rgb"), tolerance: 3);
+
+        void AssertColor(double along, double cross, JsonElement expected, int tolerance)
+        {
+            var actual = Pixel(held, along, cross);
+            Assert.Equal((byte)255, actual.Alpha);
+            Assert.True(Math.Abs(actual.Red - expected[0].GetInt32()) <= tolerance
+                && Math.Abs(actual.Green - expected[1].GetInt32()) <= tolerance
+                && Math.Abs(actual.Blue - expected[2].GetInt32()) <= tolerance,
+                $"Guide sample ({along}, {cross}) expected RGB {expected}, actual {actual}");
+        }
+
         void AssertRed(SKBitmap pixels, double along, double cross, int tolerance = 22)
         {
             var actual = Pixel(pixels, along, cross);
