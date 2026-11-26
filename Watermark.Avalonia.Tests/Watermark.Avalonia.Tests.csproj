@@ -31,6 +31,7 @@
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopChromeBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopMediaStripOverflowBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopSidebarBrowserBaseline.json" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Fixtures/DesktopSidebarInteractionBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopTemplateSidebarBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopCropInspectorBrowserBaseline.json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Fixtures/DesktopWorkspaceCropCanvasBrowserBaseline.json" /></ItemGroup>

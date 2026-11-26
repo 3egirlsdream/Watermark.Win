@@ -15,9 +15,12 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Crop, color and multi-frame sidebar chrome. Images and operations remain owned by the workbench.</summary>
 public sealed class DesktopModeSidebar : UserControl
 {
+    private static readonly AttachedProperty<bool> ShowFocusOutlineProperty =
+        AvaloniaProperty.RegisterAttached<DesktopModeSidebar, Button, bool>("ShowFocusOutline");
     private readonly NativeCssTextBlock kicker = Text("", 11, 16.5, "#7B8492", 760), title = Text("", 16, 19.2, "#182131", 760);
     private readonly NativeCssTextBlock hintTitle = Text("", 12, 18, "#1F2937", 760), hintText = Text("", 11, 15.95, "#6B7280");
     private readonly Border hint, actions, shortcuts;
+    private readonly Grid referenceCard;
     private readonly Button choose, reset, reference;
     private readonly Grid referencePicture = new() { Width = 62, Height = 48 };
     private readonly NativeCssTextBlock referenceName = Text("", 11, 15.95, "#6B7280");
@@ -63,8 +66,14 @@ public sealed class DesktopModeSidebar : UserControl
         var referenceCopy = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center }; referenceCopy.Children.Add(Text("参考图", 12, 18, "#1F2937", 760)); referenceCopy.Children.Add(referenceName); referenceName.TextTrimming = TextTrimming.CharacterEllipsis;
         var change = Text("重新选择", 10, 15, "#657184"); change.VerticalAlignment = VerticalAlignment.Center;
         var referenceBody = new Grid { ColumnDefinitions = new ColumnDefinitions("62,*,Auto"), ColumnSpacing = 10 }; referenceBody.Children.Add(referencePicture); Grid.SetColumn(referenceCopy, 1); referenceBody.Children.Add(referenceCopy); Grid.SetColumn(change, 2); referenceBody.Children.Add(change);
-        reference = Button("重新选择调色参考图", referenceBody); reference.Padding = new Thickness(8); reference.BorderThickness = new Thickness(1); reference.BorderBrush = Brush("#2964748B"); reference.CornerRadius = new CornerRadius(9); reference.Margin = new Thickness(12, 0, 12, 12); reference.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        Hover(reference, "#FFFFFF", "#F1F3F6"); reference.Click += (_, _) => { if (CanColor(reference)) ChooseReferenceRequested?.Invoke(); }; Grid.SetRow(reference, 2); root.Children.Add(reference);
+        reference = Button("重新选择调色参考图", referenceBody, "desktop-sidebar-card");
+        reference.Padding = new Thickness(8); reference.BorderThickness = new Thickness(1); reference.CornerRadius = new CornerRadius(9); reference.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        Hover(reference, "#FFFFFF", "#F1F3F6");
+        reference.Styles.Add(new Style(selector => selector.OfType<Button>()) { Setters = { new Setter(BorderBrushProperty, Brush("#2964748B")) } });
+        reference.Styles.Add(new Style(selector => selector.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(BorderBrushProperty, Brush("#3D475569")) } });
+        reference.Click += (_, _) => { if (CanColor(reference)) ChooseReferenceRequested?.Invoke(); };
+        referenceCard = new Grid { Margin = new Thickness(12, 0, 12, 12), Children = { reference, FocusOutline(reference, "#101010", 1, 0) } };
+        Grid.SetRow(referenceCard, 2); root.Children.Add(referenceCard);
         asset = new Grid { RowDefinitions = new RowDefinitions("18,8,Auto"), Margin = new Thickness(12, 0, 12, 34), VerticalAlignment = VerticalAlignment.Top };
         var section = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var sectionTitle = Text("调色风格", 12, 18, "#3B4658", 760); sectionTitle.HorizontalAlignment = HorizontalAlignment.Left; section.Children.Add(sectionTitle); presetCount.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(presetCount, 1); section.Children.Add(presetCount); asset.Children.Add(section); Grid.SetRow(presetRows, 2); asset.Children.Add(presetRows);
         frameRows.Margin = new Thickness(12, 0, 12, 16);
@@ -85,7 +94,7 @@ public sealed class DesktopModeSidebar : UserControl
         kicker.Text = mode switch { WMWorkspaceMode.Crop => "CROP & GEOMETRY", WMWorkspaceMode.ColorGrade => "COLOR STUDIO", WMWorkspaceMode.Collage => "PHOTO COLLAGE", _ => "MULTI-FRAME STACK" };
         title.Text = mode switch { WMWorkspaceMode.Crop => "裁切", WMWorkspaceMode.ColorGrade => "调色", WMWorkspaceMode.Collage => "拼接图片", _ => "多帧合成" };
         var color = mode == WMWorkspaceMode.ColorGrade; var multi = mode == WMWorkspaceMode.MultiFrame; var crop = mode == WMWorkspaceMode.Crop;
-        actions.IsVisible = color; reference.IsVisible = color && !string.IsNullOrWhiteSpace(state.ColorGradeTool.Reference.PreviewUrl); hint.IsVisible = crop || multi; shortcuts.IsVisible = crop; scroll.IsVisible = color || multi;
+        actions.IsVisible = color; referenceCard.IsVisible = color && !string.IsNullOrWhiteSpace(state.ColorGradeTool.Reference.PreviewUrl); hint.IsVisible = crop || multi; shortcuts.IsVisible = crop; scroll.IsVisible = color || multi;
         choose.IsEnabled = reset.IsEnabled = reference.IsEnabled = enabled;
         hintTitle.Text = crop ? "当前照片" : "多帧影像";
         hintText.Text = crop ? "在中央画布拖动图片或裁切框。右侧可精确选择比例、旋转、翻转和拉直角度。" : "勾选连续拍摄照片，用于星轨、降噪或静态星空合成。";
@@ -127,7 +136,7 @@ public sealed class DesktopModeSidebar : UserControl
         var name = Text("", 16, double.NaN, "#263247"); name.Padding = new Thickness(10d / 7, 0, 0, 0); name.TextTrimming = TextTrimming.CharacterEllipsis; name.VerticalAlignment = VerticalAlignment.Center;
         var detail = Text("", 11, double.NaN, "#7B8492"); detail.Padding = new Thickness(10d / 7, 0, 0, 0); detail.VerticalAlignment = VerticalAlignment.Center;
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("14,*,Auto"), ColumnSpacing = 9 }; body.Children.Add(dot); Grid.SetColumn(name, 1); body.Children.Add(name); Grid.SetColumn(detail, 2); body.Children.Add(detail);
-        var button = Button("应用调色风格", body); button.Height = 40; button.Padding = new Thickness(16, 0); button.BorderThickness = new Thickness(1); button.CornerRadius = new CornerRadius(8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; Hover(button, "#FFFFFF", "#F0F5FF");
+        var button = Button("应用调色风格", body, "desktop-sidebar-masa"); button.Height = 40; button.Padding = new Thickness(16, 0); button.BorderThickness = new Thickness(1); button.CornerRadius = new CornerRadius(8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; Hover(button, "#FFFFFF", "#F0F5FF");
         var ring = new Border { BorderBrush = Brush("#2E5090FF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Margin = new Thickness(1), IsHitTestVisible = false }; var root = new Grid(); root.Children.Add(button); root.Children.Add(ring);
         button.Click += (_, _) => { if (CanColor(button) && presets.TryGetValue(id, out var current) && ReferenceEquals(current.Button, button)) PresetRequested?.Invoke(id); };
         Id(button, "sidebar-preset"); Id(dot, "sidebar-preset-dot"); Id(detail, "sidebar-preset-detail");
@@ -141,12 +150,12 @@ public sealed class DesktopModeSidebar : UserControl
         var mark = new PhosphorIcon("check") { Width = 12, Height = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; TextElement.SetForeground(mark, Brushes.White);
         var check = new Grid { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false }; check.Children.Add(square); check.Children.Add(mark);
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("46,*,24"), ColumnSpacing = 9 }; body.Children.Add(picture); Grid.SetColumn(name, 1); body.Children.Add(name); Grid.SetColumn(check, 2); body.Children.Add(check);
-        var button = Button("合成帧", new StackTrack { Child = body }); button.Height = 50; button.Padding = new Thickness(8, 6); button.BorderThickness = new Thickness(1); button.CornerRadius = new CornerRadius(8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; Hover(button, "#FFFFFF", "#F0F5FF"); button.Styles.Add(new Style(s => s.OfType<Button>().Class("selected")) { Setters = { new Setter(BackgroundProperty, Brush("#EEF5FF")) } });
+        var button = Button("合成帧", new StackTrack { Child = body }, "desktop-sidebar-card"); button.Height = 50; button.Padding = new Thickness(8, 6); button.BorderThickness = new Thickness(1); button.CornerRadius = new CornerRadius(8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; Hover(button, "#FFFFFF", "#F0F5FF"); button.Styles.Add(new Style(s => s.OfType<Button>().Class("selected")) { Setters = { new Setter(BackgroundProperty, Brush("#EEF5FF")) } });
         button.Click += (_, _) => { if (mode == WMWorkspaceMode.MultiFrame && button.IsEffectivelyVisible && button.IsEffectivelyEnabled && frames.TryGetValue(id, out var current) && ReferenceEquals(current.Button, button)) FrameToggled?.Invoke(id); };
         var number = Text("", 10, 15, "#FFFFFF", 700); number.TextAlignment = TextAlignment.Center;
         var order = new Border { Child = number, Background = Brush("#1769D2"), BorderBrush = Brushes.White, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(999), MinWidth = 20, MaxWidth = 28, Height = 20, Padding = new Thickness(4, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(44, 4, 0, 0), IsHitTestVisible = false };
         var ring = new Border { BorderBrush = Brush("#2E5090FF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Margin = new Thickness(1), IsHitTestVisible = false };
-        var root = new Grid(); root.Children.Add(button); root.Children.Add(ring); root.Children.Add(order);
+        var root = new Grid { Children = { button, ring, order, FocusOutline(button, "#52475569", 2, 1) } };
         Id(button, "sidebar-frame"); Id(picture, "sidebar-frame-picture"); Id(name, "sidebar-frame-name"); Id(check, "sidebar-frame-check"); Id(square, "sidebar-frame-square"); Id(order, "sidebar-frame-order");
         return new FrameRow(root, button, picture, name, order, number, ring, square, mark);
     }
@@ -162,10 +171,39 @@ public sealed class DesktopModeSidebar : UserControl
         var copy = Text(text, 12, 18, "#263247", 680); copy.Padding = new Thickness(15d / 14, 0, 0, 0); copy.TextAlignment = TextAlignment.Center;
         // The original clips the outer button; a centered label can extend into its padding.
         copy.ClipToBounds = false;
-        var result = Button(text, copy); result.Height = 32; result.Padding = new Thickness(10, 0); result.CornerRadius = new CornerRadius(7); result.ClipToBounds = true;
+        var result = Button(text, copy, "desktop-sidebar-masa"); result.Height = 32; result.Padding = new Thickness(10, 0); result.CornerRadius = new CornerRadius(7); result.ClipToBounds = true;
         Hover(result, "#EEF1F5", "#F0F5FF"); Id(result, "sidebar-action"); return result;
     }
-    private static Button Button(string name, Control content) { var button = new Button { Content = content, Foreground = Brush("#263247"), MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } }; AutomationProperties.SetName(button, name); return button; }
+    private static Button Button(string name, Control content, string style)
+    {
+        var button = style == "desktop-sidebar-masa" ? new DesktopRippleButton() : new Button();
+        button.Content = content;
+        button.Foreground = Brush("#263247");
+        button.MinWidth = button.MinHeight = 0;
+        button.Padding = button.BorderThickness = default;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
+        button.Classes.Add(style);
+        AutomationProperties.SetName(button, name);
+        return button;
+    }
+    private static Border FocusOutline(Button button, string color, double thickness, double offset)
+    {
+        var outset = thickness + offset;
+        var outline = new Border
+        {
+            Name = "SidebarFocusOutline", IsHitTestVisible = false,
+            BorderBrush = Brush(color), BorderThickness = new Thickness(thickness),
+            CornerRadius = new CornerRadius(button.CornerRadius.TopLeft + outset), Margin = new Thickness(-outset)
+        };
+        // Render beside the button so the stroke can extend beyond it and is still clipped by the sidebar viewport.
+        button.Styles.Add(new Style(selector => selector.OfType<Button>().Class(":focus-visible").Not(s => s.Class(":disabled")))
+        {
+            Setters = { new Setter(ShowFocusOutlineProperty, true) }
+        });
+        outline.Bind(IsVisibleProperty, button.GetObservable(ShowFocusOutlineProperty));
+        return outline;
+    }
     private static void Hover(Button button, string normal, string hover) { button.Styles.Add(new Style(s => s.OfType<Button>()) { Setters = { new Setter(BackgroundProperty, Brush(normal)) } }); button.Styles.Add(new Style(s => s.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(BackgroundProperty, Brush(hover)) } }); }
     private static NativeCssTextBlock Text(string value, double size, double line, string color, int weight = 400) => new() { Text = value, FontSize = size, LineHeight = line, FontWeight = (FontWeight)weight, Foreground = Brush(color) };
     private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));

@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2077 项（原生 1339、Razor 543、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁与发布包的共享程序集哈希一致，Windows x64 桌面宿主的托管代码和资源也与门禁一致。结果见 `artifacts/test-results/windows-multiframe-defaults/final-release-gate/dfbda4f875fc470981b7ea3e450f12f0/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2083 项（原生 1345、Razor 543、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁与发布包的共享程序集哈希一致，Windows x64 桌面宿主的托管代码和资源也与门禁一致。结果见 `artifacts/test-results/windows-workspace-sidebar-interaction/final-release-gate/b05bc418bc7f407dba126ef5b62a43ed/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，保留隐藏时暂停和释放后归零的原断言。关闭、文件、预览及处理计数断言也均保留。
 
@@ -157,6 +157,8 @@ Windows 启动更新沿用旧版按本地年内日序检查的规则，仅在日
 Windows 200% 缩放实窗逐项对照了主工具栏七个按钮的 Tab 焦点。圆角为 7 DIP，使用 12% 的前景色底纹，鼠标悬停使用 4%。导出聚焦时在紫色上叠加白色，按钮、图标和文字坐标保持稳定。回归覆盖空工作台跳过禁用的撤销、重做和历史按钮。实窗以回车打开账号菜单，按 Esc 关闭并将键盘焦点及底纹还给「登录」。整个序列复用原预览，解码、重放和编码计数保持一致。坐标和实窗序列位于 `artifacts/test-results/windows-workspace-toolbar-focus/validation.json`。
 
 工作台左侧四个模式按钮使用原版 8 DIP 圆角、12% 键盘焦点底纹、4% 悬停底纹和鼠标、键盘波纹。900 × 640 DIP 客户区的 Windows 200% 缩放实窗对照了按钮、底纹、Phosphor 图标和居中文字，16 组矩形坐标一致。实测鼠标进入多帧、空格进入调色、回车恢复预设，再用空格进入裁切并按 Esc 取消。整个序列复用当前照片和原预览地址，历史、解码、重放和编码计数一致。坐标和实窗序列位于 `artifacts/test-results/windows-workspace-mode-rail/validation.json`。
+
+调色侧栏的操作按钮和风格按钮使用原版 12% 键盘焦点底纹、4% 悬停底纹与鼠标、键盘波纹。参考图卡片保留 1 DIP 深色外描边，多帧素材行使用向外偏移 1 DIP 的 2 DIP 外描边。Windows 200% 缩放实窗验证了描边两侧的实际像素、鼠标导入一次参考图、空格选中调色风格，以及取消一个合成帧后重新进入多帧仍能恢复已保存角色。多帧聚焦和勾选复用当前预览，历史和处理计数保持一致。四处实测焦点按钮的最大坐标差为 0.009375 DIP。基准和实窗记录位于 `Watermark.Avalonia.Tests/Fixtures/DesktopSidebarInteractionBrowserBaseline.json` 和 `artifacts/test-results/windows-workspace-sidebar-interaction/validation.json`。
 
 导出面板的 12 组原版浏览器坐标回归覆盖常规、窄窗、滚动、自定义尺寸、目录、待应用、进度和结果。Windows 200% 缩放实窗用真实保存服务批量写出 JPEG、PNG 16 和 TIFF 16。测试文件保持原图尺寸，两个高精度格式的位深从文件头验证。系统文件夹选择器取消时未创建任务或文件，重新选择后写入指定目录。相同设置下重复导出 JPEG 和 PNG 使用重名后缀，文件哈希一致，解码、重放和编码计数保持一致。回归覆盖排队时连击只启动一次、渲染前取消并保存已取消的任务记录，以及切换会话后忽略迟到的目录错误。实窗记录位于 `artifacts/test-results/windows-workspace-export/validation.json`。
 
