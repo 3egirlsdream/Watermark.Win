@@ -115,7 +115,6 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         inspector.DuplicateRequested = layers.Duplicate;
         inspector.EditTextContentRequested = EditTextContentAsync;
         inspector.EditAssetRequested = OpenAssetEditor;
-        work.SizeChanged += (_, _) => UpdateAssetColumn();
         canvas.RenameRequested += _ => inspector.FocusName();
         canvas.DeleteRequested += id => _ = DeleteCanvasLayerAsync(id);
         canvas.SaveRequested += async () => await RunCommandAsync(SaveAsync);
@@ -129,6 +128,19 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         };
         KeyDown += HandleShortcut;
         LoadDocument(document ?? NewCanvas());
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // Resolve the columns before the canvas sees its first viewport.
+        // Resizing an existing viewport preserves its current zoom and frame.
+        var assetsOpen = assetEditor is not null;
+        var compact = availableSize.Width <= 1040;
+        var columns = editorWorkspace.ColumnDefinitions;
+        columns[0].Width = new GridLength(assetsOpen || compact ? 220 : 248);
+        columns[1].MinWidth = assetsOpen || !compact ? 360 : 320;
+        columns[2].Width = new GridLength(assetsOpen ? Math.Clamp(availableSize.Width - 580, 420, 520) : compact ? 270 : 300);
+        return base.MeasureOverride(availableSize);
     }
 
     public async Task<bool> RequestCloseAsync(bool waitForSave = false)

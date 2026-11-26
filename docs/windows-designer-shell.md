@@ -70,10 +70,18 @@ Windows WebView2 与 Avalonia 实窗使用相同的 1103×848 DIP 客户区和 2
 
 ## Windows 画布适合窗口和滚轮
 
-原版参照在 WebView2 中组合现有设计器工具栏、图层列表、画布和属性面板。200% 缩放下，1100 × 850 DIP 的横向模板首次打开为 45%，982 × 625 DIP 的纵向模板为 48%，1014 × 640 DIP 的小画布为 37%。Avalonia 完整设计器使用预览像素的实际缩放比例。首次展示和明确执行「适合窗口」时，按原版扣除每轴共 64 DIP，恢复画布居中。调整窗口时保留当前比例。画布背后的白底、细边和柔和投影由视口绘制。
+早期 WebView2 参照使用固定列宽组合设计器组件。200% 缩放下，当时测得 1100 × 850 DIP 横向模板为 45%，982 × 625 DIP 纵向模板为 48%，1014 × 640 DIP 小画布为 37%。完整原版的响应式结果见下节。首次展示和明确执行「适合窗口」时，视口按原版扣除每轴共 64 DIP，使用预览像素计算比例并恢复画布居中。调整窗口时保留当前比例。画布背后的白底、细边和柔和投影由视口绘制。
 
 实窗分别滚动纵轴和横轴，每次移动 100 DIP，比例保持 45%。点放大后显示 55% 并保留平移，再点「适合窗口」恢复 45% 和居中。三种初始视口的尺寸和坐标最大差约 0.0063 DIP，横向模板各交互状态的纸面坐标一致。回归另覆盖 Ctrl 加滚轮和缩放期间调整窗口。两个原用例的模板、历史及计数断言均保留，测试输入改用对应的视口、滚轮修饰键和实时坐标。
 
 平移、缩放及适配复用当前画布帧，解码、布局、合成和编码计数保持一致。实窗随后拖动分割线，仅新增一条历史和一次合成，撤销后配置 JSON 逐字节恢复。参照入口为 `/designer-canvas`，实窗记录位于 `artifacts/test-results/windows-designer-canvas/validation.json`。固定画布尺寸字段的后续测量见 [属性面板对照](windows-designer-inspector.md#固定画布宽高输入)。
 
 Windows .NET 10 Release 共 1894 项通过，零失败、零跳过。Windows x64 自包含发布位于 `D:/CodexWatermarkValidation/font-style-20261124/publish-designer-canvas-win-x64/`，实窗、测试和发布的原生控件程序集哈希一致。
+
+## 完整设计器宽窄布局
+
+Windows WebView2 的 `/responsive-designer` 在原版全屏弹层中加载 `WMTemplateDesigner`，实际测量 887 至 1280 DIP 的九档宽度。客户区到 1040 DIP 时，图层栏与属性栏从 248 和 300 DIP 收窄到 220 和 270 DIP，画布可用宽度增加 58 DIP。1014 × 640 DIP 的小画布首次打开显示 42%。Avalonia 在测量阶段确定两侧宽度，素材抽屉关闭时恢复当前窗宽对应的列宽。
+
+200% 缩放的 Windows 工作台实窗从模板侧栏进入 900 DIP 的内嵌设计器，工具栏、两侧面板、视口和画纸的坐标最大相差 0.008 DIP。最大化至 1920 DIP 再还原，保留预览帧、32% 缩放读数和渲染计数。远离参考线拖动分割线 46 × 13 DIP，两版位移一致，原生新增一次合成和一条历史，解码与编码次数保持一致。撤销恢复位移。靠近参考线拖动 34 × 23 DIP 时，两版结果还有差异，原生吸附到约 34.452 × 25.201 DIP。
+
+九档坐标基准、实窗操作与吸附差异记录位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerResponsiveBrowserBaseline.json` 和 `artifacts/test-results/windows-designer-responsive-layout/validation.json`。

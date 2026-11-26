@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -16,34 +18,58 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class NativeDesignerToolbarTests
 {
-    [AvaloniaTheory]
-    // Windows WebView2 at 200% on /designer-canvas, measured after the first fit.
-    [InlineData(1100, 850, 1600, 1200, .450, 32, 218.75, 486, 364.5)]
-    [InlineData(982, 625, 1200, 1800, .475, 45, 32, 342, 513)]
-    [InlineData(1014, 640, 400, 300, .370, 32.203125, 146.15234375, 399.59375, 299.6953125)]
-    public async Task DesktopCanvas_FitsAtTheMeasuredWebViewScale(int windowWidth, int windowHeight, int width, int height,
-        double zoom, double x, double y, double paperWidth, double paperHeight)
+    [Fact]
+    public void ResponsiveBrowserBaseline_UsesOriginalDesignerAndCanvasSources()
     {
+        using var baseline = ResponsiveBaseline();
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Watermark.sln"))) root = root.Parent;
+        Assert.NotNull(root);
+        foreach (var source in baseline.RootElement.GetProperty("sourceSha256").EnumerateObject())
+            Assert.Equal(source.Value.GetString(), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root.FullName, source.Name)))).ToLowerInvariant());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1280)] [InlineData(1100)] [InlineData(1041)] [InlineData(1040)] [InlineData(1014)]
+    [InlineData(1000)] [InlineData(982)] [InlineData(900)] [InlineData(887)]
+    public async Task DesktopCanvas_FitsAtTheMeasuredWebViewScale(int windowWidth)
+    {
+        using var baseline = ResponsiveBaseline();
+        var sample = baseline.RootElement.GetProperty("cases").GetProperty(windowWidth.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var document = Document();
-        document.CanvasSizing.ReferenceWidth = width;
-        document.CanvasSizing.ReferenceHeight = height;
-        var window = new MainWindow(document) { MinWidth = 0, MinHeight = 0, Width = windowWidth, Height = windowHeight };
+        document.CanvasSizing.ReferenceWidth = sample.GetProperty("document")[0].GetInt32();
+        document.CanvasSizing.ReferenceHeight = sample.GetProperty("document")[1].GetInt32();
+        var window = new MainWindow(document) { MinWidth = 0, MinHeight = 0, Width = windowWidth, Height = sample.GetProperty("client")[1].GetInt32() };
         window.Show();
         try
         {
             var canvas = window.GetVisualDescendants().OfType<TemplateCanvas>().Single();
             await Until(() => canvas.CurrentFrame is not null);
             window.UpdateLayout();
-            Assert.Equal(zoom, canvas.Zoom);
-            Assert.Contains(window.GetVisualDescendants().OfType<DesignerToolbar>().Single().GetVisualDescendants().OfType<TextBlock>(),
-                label => label.Text == $"{Math.Round(zoom * 100):0}%");
+            Assert.Equal(sample.GetProperty("zoom").GetDouble(), canvas.Zoom);
+            Assert.Equal(sample.GetProperty("preview")[0].GetInt32(), canvas.CurrentFrame!.CanvasWidth);
+            Assert.Equal(sample.GetProperty("preview")[1].GetInt32(), canvas.CurrentFrame.CanvasHeight);
+            var toolbar = window.GetVisualDescendants().OfType<DesignerToolbar>().Single();
+            Assert.Contains(toolbar.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == $"{Math.Round(canvas.Zoom * 100):0}%");
+            CheckBounds(toolbar, sample.GetProperty("toolbar"));
+            CheckBounds(window.GetVisualDescendants().OfType<DesignerLayerTree>().Single(), sample.GetProperty("layer"));
+            CheckBounds(window.GetVisualDescendants().OfType<TemplateInspector>().Single(), sample.GetProperty("inspector"));
+            CheckBounds(canvas, sample.GetProperty("canvas"));
             var box = Paper(canvas);
-            Assert.InRange(box.X, x - .01, x + .01);
-            Assert.InRange(box.Y, y - .01, y + .01);
-            Assert.InRange(box.Width, paperWidth - .01, paperWidth + .01);
-            Assert.InRange(box.Height, paperHeight - .01, paperHeight + .01);
+            Near(box, sample.GetProperty("paper"));
+
+            void CheckBounds(Control control, JsonElement bounds) => Near(new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size), bounds);
         }
         finally { window.Close(); await Until(() => !window.IsVisible); }
+    }
+
+    private static JsonDocument ResponsiveBaseline() => JsonDocument.Parse(typeof(NativeDesignerToolbarTests).Assembly.GetManifestResourceStream(
+        "Watermark.Avalonia.Tests.Fixtures.DesktopDesignerResponsiveBrowserBaseline.json")!);
+
+    private static void Near(Rect rect, JsonElement expected)
+    {
+        foreach (var (index, actual) in new[] { rect.X, rect.Y, rect.Width, rect.Height }.Index())
+            Assert.InRange(actual, expected[index].GetDouble() - .01, expected[index].GetDouble() + .01);
     }
 
     [AvaloniaFact]

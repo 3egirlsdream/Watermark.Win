@@ -123,9 +123,9 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         try
         {
             await Controller.CloseAsync().ConfigureAwait(false);
+            await coordinator.DisposeAsync().ConfigureAwait(false);
             colorCompiler.Dispose();
             await resources.DisposeAsync().ConfigureAwait(false);
-            coordinator.Dispose();
             scheduler.Dispose();
         }
         finally { lifecycle.Release(); lifetime.Dispose(); }

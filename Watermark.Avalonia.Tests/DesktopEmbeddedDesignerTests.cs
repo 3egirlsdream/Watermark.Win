@@ -18,8 +18,7 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopEmbeddedDesignerTests
 {
-    // MainViewOSX uses MDialog Persistent Fullscreen; WMTemplateDesigner CSS specifies
-    // 48px header, 248px/360px-min/300px workspace, 1px canvas borders and no footer.
+    // The original fullscreen Windows designer changes both side panels at 1040 DIP.
     [AvaloniaTheory]
     [InlineData(1280, 800)]
     [InlineData(1100, 850)]
@@ -31,8 +30,12 @@ public sealed class DesktopEmbeddedDesignerTests
         AssertGeometry();
         var renderer = scene.Renderer; var metrics = renderer.Metrics;
         var json = Global.CanvasSerialize(scene.Editor.Draft); var history = scene.Editor.HistoryCount;
+        var frame = scene.Canvas.CurrentFrame; var zoom = scene.Canvas.Zoom;
         scene.Window.Width += 160; scene.Window.Height += 70; Pump(scene.Window);
         AssertGeometry();
+        scene.Window.Width = 1040; Pump(scene.Window);
+        AssertGeometry();
+        Assert.Same(frame, scene.Canvas.CurrentFrame); Assert.Equal(zoom, scene.Canvas.Zoom);
         Assert.Equal(metrics, renderer.Metrics);
         Assert.Equal(json, Global.CanvasSerialize(scene.Editor.Draft)); Assert.Equal(history, scene.Editor.HistoryCount);
         Assert.Empty(scene.Window.OwnedWindows);
@@ -46,9 +49,11 @@ public sealed class DesktopEmbeddedDesignerTests
             var tree = scene.Designer.GetVisualDescendants().OfType<DesignerLayerTree>().Single();
             var inspector = scene.Designer.GetVisualDescendants().OfType<TemplateInspector>().Single();
             Assert.Equal(48, toolbar.Bounds.Height); Assert.Equal(size.Width, toolbar.Bounds.Width);
-            Assert.Equal(248, tree.Bounds.Width); Assert.Equal(300, inspector.Bounds.Width);
-            Assert.Equal(new Point(249, 48), scene.Canvas.TranslatePoint(default, scene.Window));
-            Assert.Equal(size.Width - 550, scene.Canvas.Bounds.Width);
+            var compact = size.Width <= 1040;
+            var left = compact ? 220 : 248; var right = compact ? 270 : 300;
+            Assert.Equal(left, tree.Bounds.Width); Assert.Equal(right, inspector.Bounds.Width);
+            Assert.Equal(new Point(left + 1, 48), scene.Canvas.TranslatePoint(default, scene.Window));
+            Assert.Equal(size.Width - left - right - 2, scene.Canvas.Bounds.Width);
             Assert.Equal(size.Height - 48, scene.Canvas.Bounds.Height);
             Assert.Equal(size.Height - 48, inspector.Bounds.Height);
         }
@@ -108,10 +113,12 @@ public sealed class DesktopEmbeddedDesignerTests
             .Where(control => control.IsVisible && AutomationProperties.GetAutomationId(control) == "desktop-designer-exit-overlay");
     }
 
-    [AvaloniaFact]
-    public async Task DragInEmbeddedCanvasUsesOneHistoryEntryAndSharedCanonicalPixels()
+    [AvaloniaTheory]
+    [InlineData(1100)]
+    [InlineData(900)]
+    public async Task DragInEmbeddedCanvasUsesOneHistoryEntryAndSharedCanonicalPixels(int width)
     {
-        await using var scene = new Scene(); await scene.Settled();
+        await using var scene = new Scene(width); await scene.Settled();
         var canvas = scene.Canvas; scene.Editor.Select("NODE"); Pump(scene.Window);
         var original = Global.CanvasSerialize(scene.Editor.Draft); var history = scene.Editor.HistoryCount;
         var metrics = scene.Renderer.Metrics!; var bounds = canvas.CurrentFrame!.Layers.Single().Bounds;

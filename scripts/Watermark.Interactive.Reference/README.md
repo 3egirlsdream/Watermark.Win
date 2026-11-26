@@ -42,6 +42,8 @@
 
 `/designer-canvas` 将原版工具栏、图层列表、画布和属性面板放入 1100 × 850 DIP 桌面网格。使用 `?shape=portrait&clientWidth=982&clientHeight=625` 查看纵向模板，`?shape=small&clientWidth=1014&clientHeight=640` 查看小画布。等首次自动适配完成后读取画布矩形、缩放读数和投影，再操作滚轮、放大及适合窗口。
 
+`/responsive-designer` 在原版 Windows 全屏弹层中加载完整 `WMTemplateDesigner`，模板写入隔离的参照库。`?shape=portrait` 和 `?shape=small` 可切换纵向和小画布样本。以 WebView2 实际客户区宽度切换 1041 和 1040 DIP，查看图层栏、画布与属性栏的响应式列宽，等预览首次适配后读取画纸矩形。回归基准使用 200% 缩放下 887 至 1280 DIP 的九组实测。
+
 `/auxiliary-shell?measure=wide` 使用原版功能中心外壳和「我的模板」组件。可点左栏切换标题和选中项、点返回核对退出回调。`/auxiliary-shell-compact` 在 900px 视口展示有管理员权限时的运营入口。其余页面仅切换外壳状态，各页内容由独立参照验收。
 
 `/resource-library?measure=standard` 使用原版「图标与字体」页面和功能中心外壳，资源由离线服务提供合成图标和字体记录。点「字体库」保存切换后的卡片和按钮坐标。`/resource-library-compare` 提供 900px 和 1280px 的浏览器视口，`/resource-library?measure=empty&empty=true` 采集空图标列表。坐标以资源管理区为原点。

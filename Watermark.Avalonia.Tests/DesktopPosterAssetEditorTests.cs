@@ -18,6 +18,61 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopPosterAssetEditorTests
 {
+    [AvaloniaFact]
+    public async Task ClosingAssetLibraryRestoresTheCurrentResponsiveColumnsWithoutRendering()
+    {
+        using var asset = new AssetFixture();
+        var window = new MainWindow(Document(true), posterAssets: asset, openAssetPreview: asset.OpenPreview) { Width = 1040, Height = 700 };
+        window.Show();
+        try
+        {
+            await Settled(window);
+            var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+            var inspector = Assert.Single(window.GetVisualDescendants().OfType<TemplateInspector>());
+            var layers = Assert.Single(window.GetVisualDescendants().OfType<DesignerLayerTree>());
+            var editor = canvas.Editor!;
+            editor.Select("TARGET");
+            await Settled(window);
+            var frame = canvas.CurrentFrame;
+            var zoom = canvas.Zoom;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var history = editor.HistoryCount;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var metrics = renderer.Metrics!;
+            Assert.Equal(220, layers.Bounds.Width);
+            Assert.Equal(270, inspector.Bounds.Width);
+
+            Click(window, "选择图片素材");
+            var panel = Assert.Single(window.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
+            Assert.False(inspector.IsVisible);
+            Assert.Equal(460, panel.Bounds.Width);
+            window.Width = 1180;
+            await Until(() => window.ClientSize.Width == 1180 && panel.Bounds.Width == 520);
+            window.Width = 1040;
+            await Until(() => window.ClientSize.Width == 1040 && panel.Bounds.Width == 460);
+            Assert.Same(frame, canvas.CurrentFrame);
+            Click(panel, "取消替换素材");
+            await Settled(window);
+
+            Assert.True(inspector.IsVisible);
+            Assert.Equal(220, layers.Bounds.Width);
+            Assert.Equal(270, inspector.Bounds.Width);
+            Assert.Equal(new Point(221, 48), canvas.TranslatePoint(default, window));
+            Assert.Equal(548, canvas.Bounds.Width);
+            Assert.Equal(frame!.BaseSurfaceVersion, canvas.CurrentFrame!.BaseSurfaceVersion);
+            Assert.Equal(zoom, canvas.Zoom);
+            Assert.Equal(history, editor.HistoryCount);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            var after = renderer.Metrics!;
+            Assert.Equal(metrics.DecodeCount, after.DecodeCount);
+            Assert.Equal(metrics.LayoutCount, after.LayoutCount);
+            Assert.Equal(metrics.LayerRasterCount, after.LayerRasterCount);
+            Assert.Equal(metrics.CompositeCount, after.CompositeCount);
+            Assert.Equal(metrics.EncodeCount, after.EncodeCount);
+        }
+        finally { await window.Designer.DisposeAsync(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false, "选择背景图片")]
     [InlineData(true, "选择图片素材")]

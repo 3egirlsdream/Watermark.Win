@@ -6,12 +6,13 @@ namespace Watermark.Razor.Workspace;
 /// Coordinates a single latest-wins preview stream. Flush only waits for the
 /// currently queued version and never starts another render.
 /// </summary>
-public sealed class WMWorkspaceRenderCoordinator : IWMWorkspaceRenderCoordinator, IDisposable
+public sealed class WMWorkspaceRenderCoordinator : IWMWorkspaceRenderCoordinator, IDisposable, IAsyncDisposable
 {
     private const int CacheEntryLimit = 32;
     private readonly object gate = new();
     private readonly Dictionary<string, WMWorkspacePreview> cache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> cacheAccess = new(StringComparer.Ordinal);
+    private readonly HashSet<Task<WMWorkspacePreview>> runningRenders = [];
     private long cacheSequence;
     private CancellationTokenSource? currentCancellation;
     private Task<WMWorkspacePreview>? currentRawTask;
@@ -69,21 +70,7 @@ public sealed class WMWorkspaceRenderCoordinator : IWMWorkspaceRenderCoordinator
                 publishTask = PublishWhenCurrentAsync(request.Version, cacheKey, request.Fingerprint, currentRawTask, token);
                 currentPublishedTask = publishTask;
             }
-            else
-            {
-                currentCancellation?.Cancel();
-                currentCancellation?.Dispose();
-                currentCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-                currentCacheKey = cacheKey;
-                currentRawTask = request.RenderAsync(currentCancellation.Token);
-                publishTask = PublishWhenCurrentAsync(
-                    request.Version,
-                    cacheKey,
-                    request.Fingerprint,
-                    currentRawTask,
-                    currentCancellation.Token);
-                currentPublishedTask = publishTask;
-            }
+            else publishTask = StartRenderLocked(request, cacheKey, token);
         }
 
         if (cachedPreview is not null) PreviewPublished?.Invoke(cachedPreview);
@@ -114,9 +101,23 @@ public sealed class WMWorkspaceRenderCoordinator : IWMWorkspaceRenderCoordinator
 
     public void Dispose()
     {
-        if (disposed) return;
-        CancelPreview();
-        disposed = true;
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true;
+            CancelPreview();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Dispose();
+        Task[] pending;
+        lock (gate) pending = runningRenders.ToArray();
+        // Publication can cancel before a renderer has closed its temporary files.
+        // Draining is limited to shutdown, so superseded previews never block a new one.
+        try { await Task.WhenAll(pending).ConfigureAwait(false); }
+        catch { }
     }
 
     private async Task<WMWorkspacePreview> PublishWhenCurrentAsync(
@@ -166,6 +167,7 @@ public sealed class WMWorkspaceRenderCoordinator : IWMWorkspaceRenderCoordinator
         currentCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
         currentCacheKey = cacheKey;
         currentRawTask = request.RenderAsync(currentCancellation.Token);
+        if (runningRenders.Add(currentRawTask)) _ = ObserveRenderAsync(currentRawTask);
         currentPublishedTask = PublishWhenCurrentAsync(
             request.Version,
             cacheKey,
@@ -173,6 +175,13 @@ public sealed class WMWorkspaceRenderCoordinator : IWMWorkspaceRenderCoordinator
             currentRawTask,
             currentCancellation.Token);
         return currentPublishedTask;
+    }
+
+    private async Task ObserveRenderAsync(Task<WMWorkspacePreview> render)
+    {
+        try { await render.ConfigureAwait(false); }
+        catch { /* Publication owns the result, including cancellation or a render error. */ }
+        finally { lock (gate) runningRenders.Remove(render); }
     }
 
     private void TrimCacheLocked()

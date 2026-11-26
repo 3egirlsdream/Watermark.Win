@@ -58,6 +58,10 @@ internal sealed class ReferenceSettings : IWMAccountService, IWMAppSettingsServi
 
 public class SettingsClient : DispatchProxy
 {
-    protected override object? Invoke(MethodInfo? method, object?[]? args) =>
-        method?.Name == "get_IsMacAppStore" ? false : throw new NotSupportedException(method?.Name);
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+    {
+        "get_IsMacAppStore" => false,
+        "GetWMDesignFunc" => Task.FromResult(new WMDesignFunc()),
+        _ => throw new NotSupportedException(method?.Name)
+    };
 }

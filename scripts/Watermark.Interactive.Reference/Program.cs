@@ -29,6 +29,14 @@ ReferenceSettings.Register(builder.Services);
 builder.Services.AddScoped<IWMMembershipService, ReferenceMembership>();
 builder.Services.AddSingleton<IWMEditorInteractionProfileProvider, ReferenceCanvasProfile>();
 builder.Services.AddSingleton<IWMHapticFeedback, ReferenceCanvasHaptics>();
+builder.Services.AddScoped(_ => new WMNativeWorkspaceHost(Path.Combine(Path.GetTempPath(), "watermark-designer-reference", Guid.NewGuid().ToString("N"))));
+builder.Services.AddScoped(services => services.GetRequiredService<WMNativeWorkspaceHost>().Controller);
+builder.Services.AddSingleton(services => services.GetRequiredService<ReferenceTemplateLibrary>().PreviewTransport);
+builder.Services.AddScoped<IWMWorkspacePerformanceCounters, WMWorkspacePerformanceCounters>();
+builder.Services.AddScoped<IWMObjectUrlRegistry>(services => new WMObjectUrlRegistry(
+    services.GetRequiredService<IWMObjectUrlBackend>(), services.GetRequiredService<IWMWorkspacePerformanceCounters>()));
+builder.Services.AddScoped<WMTemplateStore>();
+builder.Services.AddScoped(services => new WMTemplateDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()), services.GetRequiredService<IWMObjectUrlRegistry>()));
 Global.DeviceType=DeviceType.Win;
 var referenceFonts=Path.Combine(repository,"artifacts/interactive-reference-fonts");Directory.CreateDirectory(referenceFonts);Global.AppPath.FontFolder=referenceFonts+Path.DirectorySeparatorChar;
 Global.AppPath.TemplatesFolder = Path.Combine(repository, "artifacts", "interactive-reference-templates");

@@ -38,12 +38,11 @@ public sealed partial class DesktopTemplateDesigner
                 canvas.IsVisible = !show;
                 panel.CropView.IsVisible = show;
             };
-            editorWorkspace.ColumnDefinitions[0].Width = new GridLength(220);
-            UpdateAssetColumn();
             canvas.IsEnabled = false;
             inspector.IsVisible = false;
             canvasStage.Children.Add(panel.CropView);
             editorWorkspace.Children.Add(At(panel, 0, 2));
+            InvalidateMeasure();
             panel.Start();
             panel.FocusEntry();
             RefreshToolbar();
@@ -56,12 +55,6 @@ public sealed partial class DesktopTemplateDesigner
         }
     }
 
-    private void UpdateAssetColumn()
-    {
-        if (assetEditor is null) return;
-        editorWorkspace.ColumnDefinitions[2].Width = new GridLength(Math.Clamp(editorWorkspace.Bounds.Width - 580, 420, 520));
-    }
-
     private void CloseAssetEditor()
     {
         if (assetEditor is not { } panel) return;
@@ -72,8 +65,7 @@ public sealed partial class DesktopTemplateDesigner
         canvas.IsVisible = true;
         canvas.IsEnabled = true;
         inspector.IsVisible = true;
-        editorWorkspace.ColumnDefinitions[0].Width = new GridLength(248);
-        editorWorkspace.ColumnDefinitions[2].Width = new GridLength(300);
+        InvalidateMeasure();
         assetDisposal = Task.WhenAll(assetDisposal, panel.DisposeAsync().AsTask());
         RefreshToolbar();
         var returnFocus = assetReturnFocus;

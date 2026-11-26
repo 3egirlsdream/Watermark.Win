@@ -41,6 +41,42 @@ public sealed class WMWorkspaceRenderCoordinatorTests
     }
 
     [Fact]
+    public async Task Shutdown_DrainsEveryRawRenderEvenAfterItsPublicationWasCanceled()
+    {
+        using var coordinator = new WMWorkspaceRenderCoordinator();
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var published = new List<long>();
+        coordinator.PreviewPublished += preview => published.Add(preview.Version);
+        var earlier = Queue(1, releaseFirst.Task);
+        var latest = Queue(2, releaseSecond.Task);
+        var shutdown = coordinator.DisposeAsync().AsTask();
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => earlier);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => latest);
+            Assert.False(shutdown.IsCompleted);
+            releaseSecond.SetResult();
+            Assert.False(shutdown.IsCompleted);
+            Assert.Empty(published);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseSecond.TrySetResult();
+            await shutdown.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        Task<WMWorkspacePreview> Queue(long version, Task release) => coordinator.QueuePreview(new WMWorkspaceRenderRequest(
+            "session", 1, version, $"render-{version}", async token =>
+            {
+                await release;
+                token.ThrowIfCancellationRequested();
+                return Preview(version, $"render-{version}");
+            })).Completion;
+    }
+
+    [Fact]
     public async Task Flush_WaitsForCurrentRenderWithoutStartingAnotherOne()
     {
         using var coordinator = new WMWorkspaceRenderCoordinator();

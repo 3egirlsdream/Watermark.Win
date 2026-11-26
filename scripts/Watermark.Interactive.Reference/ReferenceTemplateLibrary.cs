@@ -11,11 +11,13 @@ public sealed class ReferenceTemplateLibrary : IAsyncDisposable
     private readonly WMObjectUrlRegistry urls;
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-template-library-reference", Guid.NewGuid().ToString("N"));
     public WMTemplateLibraryService Library { get; }
+    public IWMObjectUrlBackend PreviewTransport { get; }
 
     public ReferenceTemplateLibrary()
     {
         var metrics = new WMWorkspacePerformanceCounters();
-        urls = new WMObjectUrlRegistry(new WebViewPreviewTransport(surfaces), metrics);
+        PreviewTransport = new WebViewPreviewTransport(surfaces);
+        urls = new WMObjectUrlRegistry(PreviewTransport, metrics);
         Library = new WMTemplateLibraryService(new WatermarkHelper(), urls, metrics,
             Path.Combine(root, "templates"), Path.Combine(root, "previews"));
     }
@@ -33,6 +35,8 @@ public sealed class ReferenceTemplateLibrary : IAsyncDisposable
     }
 
     public Stream? OpenPreview(Guid key) => surfaces.OpenRead($"wm-native:{key:N}");
+
+    public Task SaveDesignerAsync(WMCanvas document) => Library.UpdateFilesAsync(_ => new WMTemplateStore().SaveAsync(document, Path.Combine(root, "templates")));
 
     public async ValueTask DisposeAsync()
     {

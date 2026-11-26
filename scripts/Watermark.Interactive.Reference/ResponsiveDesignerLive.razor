@@ -1,0 +1,41 @@
+@namespace InteractiveReference
+@page "/responsive-designer"
+@using Masa.Blazor
+@using Microsoft.AspNetCore.Components.Web
+@using Watermark.Razor.Workspace.Components
+@using Watermark.Shared.Models
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject ReferenceTemplateLibrary TemplateLibrary
+
+<MAppThemeStylesheet />
+<MApp>
+    @if (templateId is not null)
+    {
+        <MDialog Value="true" Persistent Fullscreen ContentStyle="padding:0;overflow:hidden;">
+            <WMTemplateDesigner CanvasId="@templateId" />
+        </MDialog>
+    }
+</MApp>
+
+@code {
+    [SupplyParameterFromQuery] public string? Shape { get; set; }
+    private string? templateId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (width, height) = Shape switch { "portrait" => (1200, 1800), "small" => (400, 300), _ => (1600, 1200) };
+        var document = new WMCanvas
+        {
+            ID = Guid.NewGuid().ToString("N"), Name = "完整设计器窄窗参照", LayoutSchemaVersion = 2,
+            BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = width, ReferenceHeight = height }
+        };
+        document.Children.Add(new WMLine
+        {
+            ID = "LINE", Name = "测试分割线", PNode = new(0, "0"), Thickness = 2,
+            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(40) }
+        });
+        await TemplateLibrary.SaveDesignerAsync(document);
+        templateId = document.ID;
+    }
+}
