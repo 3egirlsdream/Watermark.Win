@@ -226,8 +226,8 @@ public sealed partial class DesktopMembershipForm
         idleIcon.IsVisible = !creating && !HasOrder;
         readyIcon.IsVisible = !creating && HasOrder;
         checkoutLabel.IsVisible = !creating;
-        checkoutLabel.Text = HasOrder ? "支付宝收银台已打开" : "网页安全支付";
-        checkoutHint.Text = creating ? "正在创建支付宝收银台" : HasOrder ? "请在浏览器中扫码或登录付款" : "点击后将在系统浏览器打开";
+        checkoutLabel.Text = checkoutOpened ? "支付宝收银台已打开" : HasOrder ? "支付宝订单已创建" : "网页安全支付";
+        checkoutHint.Text = creating ? "正在创建支付宝收银台" : checkoutOpened ? "请在浏览器中扫码或登录付款" : "点击后将在系统浏览器打开";
         UpdateAnimation();
     }
 

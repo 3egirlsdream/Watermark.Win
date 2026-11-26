@@ -151,6 +151,84 @@ public sealed partial class NativePreferencesTests
         static PhosphorIcon Icon(Control control) => control.GetVisualDescendants().OfType<PhosphorIcon>().Single();
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Membership_ReopeningAnExistingCheckoutRestoresPollingOnlyForAnUnsettledOrder(bool terminalOrder)
+    {
+        const string order = "RECOVERED-ORDER";
+        const string url = "https://pay.example.test/recovered";
+        var membership = new Membership
+        {
+            Purchase = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Failed, "浏览器打开失败", order, url)),
+            Query = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Failed, "订单已关闭", order))
+        };
+        var failedOpen = Task.FromException(new InvalidOperationException("仍无法打开浏览器"));
+        var successfulOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opens = 0;
+        var external = new External { Open = _ => ++opens == 1 ? failedOpen : successfulOpen.Task };
+        var clock = new Clock();
+        var window = new MembershipWindow(membership, new Accounts(), external, clock);
+        var paid = 0;
+        window.Paid += () => paid++;
+        window.Show();
+        try
+        {
+            Click(window, "会员套餐 季度会员");
+            Click(window, "前往支付宝付款");
+            Assert.Equal("支付页打开失败", Text("membership-status"));
+            Assert.Equal("支付宝订单已创建", Text("membership-checkout-label"));
+            Assert.Equal(order, Text("membership-order-id"));
+            Assert.Empty(clock.Waiting);
+            Click(window, "重新打开支付页");
+            Assert.Equal("支付页打开失败", Text("membership-status"));
+            Assert.Empty(clock.Waiting);
+
+            if (terminalOrder)
+            {
+                Click(window, "刷新状态");
+                Assert.Equal("支付未完成", Text("membership-status"));
+            }
+            else membership.Query = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Paid, "完成"));
+
+            Click(window, "重新打开支付页");
+            Assert.False(Button(window, "重新打开支付页").IsEnabled);
+            Assert.Empty(clock.Waiting);
+            successfulOpen.SetResult();
+            await WaitAsync(() => Button(window, "重新打开支付页").IsEnabled);
+            Assert.Equal(new[] { url, url }, external.Opened);
+            Assert.Equal("quarter", Assert.Single(membership.Purchased));
+            Assert.Equal(order, Text("membership-order-id"));
+            if (terminalOrder)
+            {
+                Assert.Equal("支付未完成", Text("membership-status"));
+                Assert.Empty(clock.Waiting);
+                Assert.Equal(order, Assert.Single(membership.Queried));
+                Assert.Equal(0, paid);
+            }
+            else
+            {
+                Assert.Equal("等待网页支付", Text("membership-status"));
+                Assert.Equal("支付宝收银台已打开", Text("membership-checkout-label"));
+                Assert.False(Button(window, "等待支付").IsEnabled);
+                Assert.Single(clock.Waiting);
+                clock.Tick();
+                await WaitAsync(() => !window.IsVisible);
+                Assert.Equal(order, Assert.Single(membership.Queried));
+                Assert.Equal(1, paid);
+                Assert.True(clock.LastToken.IsCancellationRequested);
+            }
+        }
+        finally
+        {
+            successfulOpen.TrySetResult();
+            window.Close();
+        }
+
+        string? Text(string id) => window.GetVisualDescendants().OfType<TextBlock>()
+            .Single(text => AutomationProperties.GetAutomationId(text) == id).Text;
+    }
+
     [AvaloniaFact]
     public async Task Membership_SwitchingAccountsDiscardsTheOldOrderAndKeepsTheNewPlansUsable()
     {

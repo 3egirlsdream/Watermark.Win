@@ -17,6 +17,7 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
     private WMMembershipPlan? selected;
     private string? orderId, paymentUrl;
     private (bool Authenticated, string? UserId) identity;
+    private bool checkoutOpened, resumePollingAfterOpen;
     private bool creating, querying, opening, disposed;
 
     public DesktopMembershipForm(IWMMembershipService membership, IWMAccountService accounts,
@@ -103,6 +104,13 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
     {
         if (!string.IsNullOrWhiteSpace(result.OrderId)) orderId = result.OrderId;
         if (!string.IsNullOrWhiteSpace(result.PaymentUrl)) paymentUrl = result.PaymentUrl;
+        if (fromPurchase)
+        {
+            checkoutOpened = HasOrder && result.State == WMMembershipPaymentState.Pending;
+            resumePollingAfterOpen = HasOrder && result.State == WMMembershipPaymentState.Failed && !string.IsNullOrWhiteSpace(paymentUrl);
+        }
+        else if (result.State != WMMembershipPaymentState.Pending)
+            resumePollingAfterOpen = false;
         statusMessage.Text = result.Message;
         switch (result.State)
         {
@@ -123,7 +131,9 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
                 break;
             default:
                 StopPolling();
-                statusTitle.Text = fromPurchase ? "创建订单失败" : "支付未完成";
+                statusTitle.Text = fromPurchase
+                    ? resumePollingAfterOpen ? "支付页打开失败" : "创建订单失败"
+                    : "支付未完成";
                 if (fromPurchase) statusMessage.Text = CreateFailureMessage(result.Message);
                 break;
         }
@@ -214,7 +224,19 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
         if (!IsCurrent(token)) return;
         opening = true;
         Refresh();
-        try { await external.OpenUrlAsync(paymentUrl); }
+        try
+        {
+            await external.OpenUrlAsync(paymentUrl);
+            if (!IsCurrent(token)) return;
+            checkoutOpened = true;
+            if (resumePollingAfterOpen)
+            {
+                resumePollingAfterOpen = false;
+                statusTitle.Text = "等待网页支付";
+                statusMessage.Text = "支付页面已打开。";
+                StartPolling();
+            }
+        }
         catch (Exception)
         {
             if (IsCurrent(token))
@@ -276,6 +298,7 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
         context?.Cancel();
         context?.Dispose();
         orderId = paymentUrl = null;
+        checkoutOpened = resumePollingAfterOpen = false;
     }
 
     private void Track(Task operation)
