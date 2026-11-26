@@ -5,7 +5,7 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Grid Background="Transparent">
-            <Border Height="4" Background="#DBE3EE" CornerRadius="2" VerticalAlignment="Center" BoxShadow="0 1 2 0 #1F2878E5" />
+            <Border Name="PART_TrackSegment" Height="4" Background="#DBE3EE" CornerRadius="2" VerticalAlignment="Center" BoxShadow="0 1 2 0 #1F2878E5" />
           </Grid>
         </ControlTemplate>
       </Setter>
@@ -14,7 +14,7 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Grid Background="Transparent">
-            <Border Height="4" CornerRadius="2" VerticalAlignment="Center" BoxShadow="0 1 2 0 #1F2878E5">
+            <Border Name="PART_TrackSegment" Height="4" CornerRadius="2" VerticalAlignment="Center" BoxShadow="0 1 2 0 #1F2878E5">
               <Border.Background><LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%"><GradientStop Offset="0" Color="#2878E5" /><GradientStop Offset="1" Color="#216FD3" /></LinearGradientBrush></Border.Background>
             </Border>
           </Grid>
@@ -27,7 +27,7 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Template">
         <ControlTemplate>
-          <Border Background="White" BorderBrush="#2878E5" BorderThickness="2" CornerRadius="7.5" BoxShadow="0 1 4 0 #2E0F172A, 0 0 0 1 #B8FFFFFF" />
+          <Border Name="PART_ThumbSurface" Background="White" BorderBrush="#2878E5" BorderThickness="2" CornerRadius="7.5" BoxShadow="0 1 4 0 #2E0F172A, 0 0 0 1 #B8FFFFFF" />
         </ControlTemplate>
       </Setter>
     </ControlTheme>
@@ -35,6 +35,8 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Grid Background="Transparent">
+            <Border Name="PART_ContinuousRail" IsVisible="False" IsHitTestVisible="False" Height="4" VerticalAlignment="Center"
+                    Background="{TemplateBinding Background}" CornerRadius="2" BoxShadow="0 1 2 0 #1F2878E5" />
             <Track Name="PART_Track" Orientation="Horizontal"
                    Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                    Value="{TemplateBinding Value, Mode=TwoWay}"
@@ -56,5 +58,24 @@
   </Styles.Resources>
   <Style Selector="Slider.inspector-range">
     <Setter Property="Theme" Value="{StaticResource InspectorSliderTheme}" />
+  </Style>
+  <Style Selector="Slider.template-inspector-range /template/ Thumb /template/ Border#PART_ThumbSurface">
+    <Setter Property="Margin" Value="0,-1,0,1" />
+  </Style>
+  <Style Selector="Slider.template-inspector-range /template/ Border#PART_ContinuousRail">
+    <Setter Property="IsVisible" Value="True" />
+    <Setter Property="Margin" Value="0,-1,0,1" />
+  </Style>
+  <Style Selector="Slider.template-inspector-range /template/ RepeatButton /template/ Border#PART_TrackSegment">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Slider.template-inspector-range:pointerover /template/ Thumb /template/ Border#PART_ThumbSurface">
+    <Setter Property="BoxShadow" Value="0 2 6 0 #3D2878E5, 0 0 0 3 #142878E5" />
+  </Style>
+  <Style Selector="Slider.template-inspector-range:pressed /template/ Thumb /template/ Border#PART_ThumbSurface">
+    <Setter Property="BoxShadow" Value="0 2 6 0 #3D2878E5, 0 0 0 4 #1F2878E5" />
+  </Style>
+  <Style Selector="Slider.template-inspector-range:focus-visible /template/ Thumb /template/ Border#PART_ThumbSurface">
+    <Setter Property="BoxShadow" Value="0 1 4 0 #2E0F172A, 0 0 0 3 #2E2878E5" />
   </Style>
 </Styles>

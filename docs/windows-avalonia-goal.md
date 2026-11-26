@@ -20,11 +20,13 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2012 项，零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包使用同一份控件程序集。结果见 `artifacts/test-results/windows-toast/final-gate/a61b33514a6b45848eb76ea78b5f6009/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2014 项，零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包使用同一份控件程序集。结果见 `artifacts/test-results/windows-inspector-range/release-gate/7fbdadf9f4994e8baf227855c53bd5ee/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
 当前桌面设计器的已验证范围与待修差异见 [属性面板核对记录](windows-designer-inspector.md)；局部组件通过不改变上述整版完成标准。
+
+V2 数值滑轨、数字框、单位与标题按 Windows WebView2 实测对齐。Windows 200% 实窗验证拖动及 0.01 步长键盘调整各新增一条历史，比例锁定同步另一轴，撤销和 Esc 可恢复原模板。四组测量和测试范围见 [数值滑轨与撤销](windows-designer-inspector.md#数值滑轨输入框和撤销)。
 
 属性面板标题、名称框、图层路径、Phosphor 图标和文字编辑摘要按原版 Windows WebView2 实测对齐。实窗核对包含 11 DIP 固定滚动槽、画布拖拽、锁定、重命名以及撤销恢复原配置。实窗汇总位于 `artifacts/test-results/windows-inspector-header/validation.json`。
 

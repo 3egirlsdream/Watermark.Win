@@ -101,6 +101,92 @@ public sealed class NativeInspectorParametersTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public void DesktopRange_UsesBrowserStepsAndOneUndoPerKeyOrPointerGesture()
+    {
+        var editor = Editor("container");
+        using var inspector = new TemplateInspector();
+        inspector.Display(editor);
+        var window = new Window { Width = 300, Height = 900, Content = inspector };
+        window.Show();
+        try
+        {
+            var original = Global.CanvasSerialize(editor.Draft);
+            var field = Number(inspector, "水平缩放");
+            field.Track.BringIntoView();
+            Pump();
+            Assert.True(field.Track.Focus(NavigationMethod.Tab));
+
+            Press(PhysicalKey.ArrowRight);
+            Assert.Equal(1.01, Scale());
+            Assert.Equal(2, editor.HistoryCount);
+            Press(PhysicalKey.PageUp);
+            Assert.Equal(1.40, Scale());
+            Assert.Equal(3, editor.HistoryCount);
+            Press(PhysicalKey.PageDown);
+            Assert.Equal(1.01, Scale());
+            Assert.Equal(4, editor.HistoryCount);
+            Assert.True(editor.Undo());
+            Assert.True(editor.Undo());
+            Assert.True(editor.Undo());
+            Pump();
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+
+            field = Number(inspector, "水平缩放");
+            field.Track.BringIntoView();
+            Pump();
+            var thumb = field.Track.GetVisualDescendants().OfType<Thumb>().Single();
+            var start = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(start + new Vector(24, 0));
+            window.MouseMove(start + new Vector(48, 0));
+            Assert.True(editor.IsTransactionActive);
+            Assert.True(Scale() > 1.01);
+            Assert.Equal(4, editor.HistoryCount);
+            window.MouseUp(start + new Vector(48, 0), MouseButton.Left);
+            Pump();
+            Assert.False(editor.IsTransactionActive);
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.True(editor.Undo());
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally { window.Close(); }
+
+        double Scale() => editor.Draft.Children[0].Style.Transform.ScaleX;
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Pump();
+        }
+    }
+
+    [AvaloniaFact]
+    public void DesktopReadout_RoundsToTheAdvertisedStepAndEscapeRestoresTheDraft()
+    {
+        var editor = Editor("container");
+        using var inspector = new TemplateInspector();
+        inspector.Display(editor);
+        var window = new Window { Width = 300, Height = 900, Content = inspector };
+        window.Show();
+        try
+        {
+            var original = Global.CanvasSerialize(editor.Draft);
+            var field = Number(inspector, "水平缩放");
+            var input = field.Number.GetVisualDescendants().OfType<TextBox>().Single();
+            Assert.Equal(28, input.Bounds.Height);
+            Assert.Equal(18, input.LineHeight);
+            field.Number.Value = 1.237m;
+            Assert.Equal(1.24, editor.Draft.Children[0].Style.Transform.ScaleX);
+            Assert.Equal(1.24, field.Track.Value);
+            input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Pump();
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(1, editor.HistoryCount);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)] [InlineData(true)]
     public void TextFormatting_UsesOriginalIndependentIconButtonsAndOneUndo(bool mobile)

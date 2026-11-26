@@ -20,7 +20,7 @@ dotnet run --project scripts/Watermark.Interactive.Reference/Watermark.Interacti
 
 工作台内嵌设计器和返回流程已在 Windows 实窗核对。文字弹层和片段卡片的后续浏览器实测记录分别见 [设计器容器](windows-designer-shell.md)、[文字内容弹层](windows-text-content-dialog.md) 和 [字段库](windows-text-field-library.md)。
 
-设计器仍需继续核对数值滑轨边界和完整字形像素。整版 Windows 验收范围以 [当前目标](windows-avalonia-goal.md) 为准。
+V2 数值滑轨的坐标、输入框和键盘实测见下文。设计器其余属性控件及完整字形像素仍在核对。整版 Windows 验收范围以 [当前目标](windows-avalonia-goal.md) 为准。
 
 ## 桌面颜色组件
 
@@ -113,6 +113,14 @@ Windows 实窗使用实际 `MainWindow`、隔离合成模板，在 1100×850、�
 本轮新增 26 项布局检查及两项保存回归，相关布局/拖拽 198 项、保存/关闭 26 项分别通过；完整 Windows/.NET 10 门禁 1706 项通过（原生 1003、Razor 516、共享 187），零失败、零跳过，九项结果校验通过。最终门禁：`artifacts/test-results/avalonia-windows-ci/e60e9ec2c502448e9c43e4d4056eb21b/summary.json`。Windows x64 自包含发布通过，发布目录为 `D:/CodexWatermarkValidation/font-style-20261124/publish-inspector-layout-win-x64/`；未运行 .NET 8、移动宿主或 Mac 验证。
 
 本轮仍不宣称完整逐像素一致：原版 range 输入元素与数值框的上边距存在 1px 差别，原生继续保留二者中心对齐的既有断言；完整字形、其他属性字段及设计器外层仍需继续核对。证据汇总为 `artifacts/test-results/windows-inspector-layout-validation.json`。本任务实窗、参照标签及本地参照服务已关闭，用户已有页面未被修改。
+
+### 数值滑轨、输入框和撤销
+
+滑轨沿用原版 4 DIP 连续渐变、15 DIP 滑块和键盘焦点阴影。实际绘制中心位于数值框中心上方 1 DIP，原生拖动命中区与外层数值控件依然保持同一中心。数值框保留 30 DIP 外框、28 DIP 输入区和 9 DIP 内容留白。200% 缩放实窗对照水平坐标、水平缩放、无标题宽度及长单位字号，所测矩形最大差值为 0.00625 DIP。
+
+水平缩放实窗对照了点击定位、方向键 0.01 步长、翻页键 0.39 步长及 Home。Avalonia 的 End 可到达配置最大值 4，WebView2 在该组小数步进下落到 3.99。键入 `1.237` 时，设计器按 0.01 步长预览 `1.24`，Esc 恢复输入前的模板。
+
+真实设计器拖动缩放从 1.2 调到 2.39，并同步更新锁定比例下的纵向缩放。再按右方向键到 2.40。拖动和按键各增加一条历史和一次合成，解码、布局、编码计数一致。工具栏撤销两次后，序列化模板的 SHA-256 恢复原值。前后坐标、键盘和运行计数位于 `artifacts/test-results/windows-inspector-range/validation.json`。
 
 ## Windows 实窗中的属性标题和文字摘要
 

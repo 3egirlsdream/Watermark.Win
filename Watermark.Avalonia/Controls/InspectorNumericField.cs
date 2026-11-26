@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -22,41 +23,80 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
     public NumericUpDown Number { get; }
 
     public InspectorNumericField(string label, double value, double min, double max, double step,
-        Action<double> changed, Action begin, Action end, Action cancel, string unit = "", bool showLabel = true)
+        Action<double> changed, Action begin, Action end, Action cancel, string unit = "", bool showLabel = true,
+        bool desktopInspector = false)
     {
         this.begin = begin; this.end = end; this.cancel = cancel;
+        var stepText = step.ToString("0.########", CultureInfo.InvariantCulture);
+        var decimalPoint = stepText.IndexOf('.');
+        var precision = decimalPoint < 0 ? 0 : stepText.Length - decimalPoint - 1;
+        var format = precision == 0 ? "0" : "0." + new string('#', precision);
         ColumnDefinitions = new ColumnDefinitions(showLabel ? "Auto,*,76" : "*,76");
-        ColumnSpacing = 10; MinHeight = 38; UseLayoutRounding = false;
+        ColumnSpacing = 10; MinHeight = desktopInspector ? 42 : 38; UseLayoutRounding = false;
         Classes.Add("inspector-number");
-        var caption = new TextBlock { Text = label, FontSize = 11, FontWeight = (FontWeight)650, Foreground = new SolidColorBrush(Color.Parse("#334155")),
-            MinWidth = 32, IsVisible = showLabel, VerticalAlignment = VerticalAlignment.Center };
+        var caption = desktopInspector ? DesktopColorTypography.Text(label, 11, 14.85, "#334155", 650)
+            : new TextBlock { Text = label, FontSize = 11, FontWeight = (FontWeight)650, Foreground = DesktopColorTypography.Brush("#334155") };
+        caption.MinWidth = 32;
+        caption.IsVisible = showLabel;
+        caption.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(caption);
         Track = new Slider { Minimum = min, Maximum = max, TickFrequency = step,
             IsSnapToTickEnabled = true, Value = Math.Clamp(value, min, max), MinWidth = 70,
             VerticalAlignment = VerticalAlignment.Center, MinHeight = 0, Height = 30 };
         Grid.SetColumn(Track, showLabel ? 1 : 0); Children.Add(Track);
         Track.Classes.Add("inspector-range");
+        GradientStops? gradient = null;
+        if (desktopInspector)
+        {
+            Track.Classes.Add("template-inspector-range");
+            Track.SmallChange = step;
+            Track.LargeChange = Math.Max(step, (max - min) / 10);
+            Track.ZIndex = 1;
+            Track.FocusAdorner = null;
+            gradient =
+            [
+                new GradientStop(Color.Parse("#2878E5"), 0),
+                new GradientStop(Color.Parse("#216FD3"), 0),
+                new GradientStop(Color.Parse("#DBE3EE"), 0),
+                new GradientStop(Color.Parse("#DBE3EE"), 1)
+            ];
+            Track.Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, .5, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, .5, RelativeUnit.Relative), GradientStops = gradient };
+            UpdateRail();
+        }
         Number = new NumericUpDown { Minimum = (decimal)min, Maximum = (decimal)max,
             Increment = (decimal)step, Value = (decimal)Math.Clamp(value, min, max),
-            ShowButtonSpinner = false, FormatString = "0.###", HorizontalContentAlignment = HorizontalAlignment.Center,
+            ShowButtonSpinner = false, FormatString = desktopInspector ? format : "0.###",
+            HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             FontSize = 12, Height = 30, MinHeight = 30, MinWidth = 0, Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = Brushes.Transparent,
             Classes = { "inspector-value" } };
+        if (desktopInspector)
+        {
+            Number.Classes.Add("template-inspector-value");
+            Number.FontFamily = DesktopColorTypography.Family;
+            Number.ClipValueToMinMax = true;
+        }
         var readout = new Grid { Width = unit.Length > 2 ? 94 : 76, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
             ColumnDefinitions = new ColumnDefinitions("*,Auto"), Classes = { "inspector-readout" } };
         var border = new Border { Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.Parse("#CFD6DF")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
         Grid.SetColumnSpan(border, 2); readout.Children.Add(border);
-        Number.Margin = new Thickness(8, 0, unit.Length == 0 ? 8 : 0, 0); readout.Children.Add(Number);
-        var suffix = new TextBlock { Text = unit, FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#516074")), VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(2, 0, 8, 0), IsVisible = unit.Length > 0 };
+        var inset = desktopInspector ? 9 : 8;
+        Number.Margin = new Thickness(inset, 0, unit.Length == 0 ? inset : 0, 0); readout.Children.Add(Number);
+        var suffix = desktopInspector ? DesktopColorTypography.Text(unit, 11, 16.5, "#516074")
+            : new TextBlock { Text = unit, FontSize = 11, Foreground = DesktopColorTypography.Brush("#516074") };
+        suffix.VerticalAlignment = VerticalAlignment.Center;
+        suffix.Margin = new Thickness(2, 0, inset, 0);
+        suffix.IsVisible = unit.Length > 0;
         Grid.SetColumn(suffix, 1); readout.Children.Add(suffix); Grid.SetColumn(readout, showLabel ? 2 : 1); Children.Add(readout);
         ToolTip.SetTip(Track, label); ToolTip.SetTip(Number, label);
         global::Avalonia.Automation.AutomationProperties.SetName(Track, label);
         global::Avalonia.Automation.AutomationProperties.SetName(Number, label);
         Track.PropertyChanged += (_, e) =>
         {
-            if (e.Property != Slider.ValueProperty || syncing) return;
-            Apply(Track.Value);
+            if (e.Property != Slider.ValueProperty) return;
+            UpdateRail();
+            if (!syncing) Apply(Track.Value);
         };
         Number.ValueChanged += (_, _) =>
         {
@@ -78,11 +118,24 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
 
         void Apply(double next)
         {
+            if (desktopInspector)
+            {
+                var snapped = min + Math.Round((next - min) / step, MidpointRounding.AwayFromZero) * step;
+                next = Math.Clamp(Math.Round(snapped, precision, MidpointRounding.AwayFromZero), min, max);
+            }
             Begin();
             syncing = true;
             try { Track.Value = next; Number.Value = (decimal)next; }
             finally { syncing = false; }
             changed(next);
+        }
+
+        void UpdateRail()
+        {
+            if (gradient is null) return;
+            var fraction = max > min ? Math.Clamp((Track.Value - min) / (max - min), 0, 1) : 0;
+            gradient[1].Offset = fraction;
+            gradient[2].Offset = fraction;
         }
     }
 

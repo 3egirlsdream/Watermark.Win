@@ -267,10 +267,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             next => { if (!current()) return; BeginNumber(label, kind); if (ownsTransaction) Write(label, () => set(next), kind); }, () => { if (current()) BeginNumber(label, kind); },
             () => EndNumber(), () => EndNumber(true)) { Unit = unit, ShowLabel = showLabel };
         var field = NumericFactory?.Invoke(request) ?? new InspectorNumericField(label, value, min, max, step,
-            request.Changed, request.Begin, request.End, request.Cancel, unit, showLabel);
-        // Original browser range line boxes make the template inspector row 42px,
-        // despite its CSS minimum of 38px. Keep other numeric presentations intact.
-        if (!MobileStyle && field.View is InspectorNumericField desktopNumber) desktopNumber.MinHeight = 42;
+            request.Changed, request.Begin, request.End, request.Cancel, unit, showLabel, desktopInspector: !MobileStyle);
         numericFields.Add(field); if (addToGroup) AddField(field.View, label);
         return field;
     }

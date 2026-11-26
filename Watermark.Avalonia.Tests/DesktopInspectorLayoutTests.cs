@@ -37,7 +37,24 @@ public sealed class DesktopInspectorLayoutTests(Xunit.Abstractions.ITestOutputHe
                 var headings=section.GetVisualDescendants().OfType<TextBlock>().Where(t=>(int)t.FontWeight==780).ToArray();var expected=source.GetProperty("headings").EnumerateArray().ToArray();Assert.Equal(expected.Select(e=>e.GetProperty("text").GetString()),headings.Select(h=>h.Text));
                 foreach(var(h,i)in headings.Select((h,i)=>(h,i))){Near(11,h.FontSize);Near(16.5,h.LineHeight);var position=h.TranslatePoint(default,section)!.Value;Near(expected[i].GetProperty("rect").GetProperty("x").GetDouble(),position.X);Near(expected[i].GetProperty("rect").GetProperty("y").GetDouble(),position.Y);}
                 var numbers=section.GetVisualDescendants().OfType<InspectorNumericField>().ToArray();var sourceNumbers=source.GetProperty("numbers").EnumerateArray().ToArray();Assert.Equal(sourceNumbers.Length,numbers.Length);
-                foreach(var(n,i)in numbers.Select((n,i)=>(n,i))){Bounds(n,sourceNumbers[i].GetProperty("rect"));var readout=n.Children.OfType<Grid>().Single(g=>g.Classes.Contains("inspector-readout"));Bounds(readout,sourceNumbers[i].GetProperty("readout"));Near(n.Number.TranslatePoint(new Point(0,n.Number.Bounds.Height/2),n)!.Value.Y,n.Track.TranslatePoint(new Point(0,n.Track.Bounds.Height/2),n)!.Value.Y);}
+                foreach (var (number, index) in numbers.Select((number, index) => (number, index)))
+                {
+                    var sourceNumber = sourceNumbers[index];
+                    Bounds(number, sourceNumber.GetProperty("rect"));
+                    var readout = number.Children.OfType<Grid>().Single(grid => grid.Classes.Contains("inspector-readout"));
+                    Bounds(readout, sourceNumber.GetProperty("readout"));
+                    Near(number.Number.TranslatePoint(new Point(0, number.Number.Bounds.Height / 2), number)!.Value.Y,
+                        number.Track.TranslatePoint(new Point(0, number.Track.Bounds.Height / 2), number)!.Value.Y);
+                    var range = sourceNumber.GetProperty("range");
+                    var rail = number.Track.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "PART_ContinuousRail");
+                    var surface = number.Track.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "PART_ThumbSurface");
+                    var rangeCenter = range.GetProperty("y").GetDouble() + range.GetProperty("height").GetDouble() / 2;
+                    var railOrigin = rail.TranslatePoint(default, section)!.Value;
+                    Near(range.GetProperty("x").GetDouble(), railOrigin.X);
+                    Near(range.GetProperty("width").GetDouble(), rail.Bounds.Width);
+                    Near(rangeCenter, railOrigin.Y + rail.Bounds.Height / 2);
+                    Near(rangeCenter, surface.TranslatePoint(new Point(0, surface.Bounds.Height / 2), section)!.Value.Y);
+                }
                 if(source.GetProperty("reset").ValueKind!=JsonValueKind.Null)Bounds(Reset(section),source.GetProperty("reset").GetProperty("rect"));
                 void Bounds(Control control,JsonElement rect){var p=control.TranslatePoint(default,section)!.Value;Near(rect.GetProperty("x").GetDouble(),p.X);Near(rect.GetProperty("y").GetDouble(),p.Y);Near(rect.GetProperty("width").GetDouble(),control.Bounds.Width);Near(rect.GetProperty("height").GetDouble(),control.Bounds.Height);}
             }
