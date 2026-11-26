@@ -64,16 +64,16 @@ public sealed partial class TemplateCanvas
 
         var control = LiveControl(layer.NodeId);
         var leafResize = control is WMText or WMLogo or WMLine;
-        var flowResize = control is WMContainer { Style.Position: WMPosition.Static };
+        var containerResize = control is WMContainer;
         var native = nativePresentation is { } candidate && ReferenceEquals(candidate.Frame, scene) ? candidate : null;
         if (layer.HasSurface)
         {
-            if (ownsBitmap && native is not null && (leafResize || flowResize)) HoldIndependentLayer();
+            if (ownsBitmap && native is not null && (leafResize || containerResize)) HoldIndependentLayer();
             return;
         }
-        if (!leafResize && !flowResize) return;
+        if (!leafResize && !containerResize) return;
 
-        if (previewLayout is not null && flowResize)
+        if (previewLayout is not null && control is WMContainer { Style.Position: WMPosition.Static })
         {
             // The workspace already supplies a flat preview. Keep borrowing it
             // while the pointer drives the box, then request one new preview.
@@ -95,7 +95,7 @@ public sealed partial class TemplateCanvas
             parentId = parent.ParentId;
         }
 
-        if (flowResize && native is not null && layer.CompositeMode == WMDesignSceneCompositeMode.LogicalGroup)
+        if (containerResize && native is not null && layer.CompositeMode == WMDesignSceneCompositeMode.LogicalGroup)
             HoldIndependentLayer();
 
         void HoldIndependentLayer() => resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer)
@@ -104,10 +104,11 @@ public sealed partial class TemplateCanvas
         };
     }
 
-    private WMDesignBounds UpdateFlowResizeSelection(ResizePresentation held, MacCanvasInteraction resize, double viewportScale)
+    private static WMDesignBounds UpdateContainerResizeSelection(ResizePresentation held, MacCanvasInteraction resize,
+        double viewportScale, bool constrainPosition)
     {
         var resized = MacCanvasResize.PreviewSteppedResize(
-            held.OriginalLayer.Bounds, resize, viewportScale, DesktopMinimumResizeDip);
+            held.OriginalLayer.Bounds, resize, viewportScale, DesktopMinimumResizeDip, constrainPosition);
         UpdateLayerResizePresentation(held, resized);
         return resized;
     }

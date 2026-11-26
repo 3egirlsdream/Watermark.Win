@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2285 项（原生 1525、Razor 564、共享 196），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集哈希一致，六份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-flow-live-layers/release-gate/56cdb34e9379498390a641cb610a4283/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2290 项（原生 1530、Razor 564、共享 196），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集哈希一致，六份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-absolute-live-layers/release-gate/9b691dd98ba740f0bfd748d7e6dd4976/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -112,7 +112,9 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 
 嵌套绝对定位容器沿用同样的 1 DIP 步进。Windows 实窗核对两档缩放、带旋转和非等比缩放的父子容器、边界限制、撤销和保存重开。原版随中间指针事件变化，选定的旋转越界样本高度仍相差 0.69 DIP。Avalonia 的对角位置保持稳定。记录见 [画布指针](windows-designer-shell.md#画布指针)。
 
-带旋转与非等比缩放的绝对定位容器仍有拖动预览差异。Windows 200% 实窗中，原版在按住时拉伸当前画面中的文字，Avalonia 已显示重新排版的字形。有背景容器与透明分组均复现，三阶段截图和原版变换矩阵见 `artifacts/test-results/windows-designer-absolute-live-layers/baseline.json`。
+绝对定位容器缩放时，独立位图和透明分组复用并变换手势开始时的像素，父容器统一合成时保留原画面。Windows 200% 实窗对照带旋转与非等比缩放的三种样本。在两版都达到 67 × 17 DIP 的拖动选框时，选框位置仍有最多 0.54 DIP 差异，透明分组和父容器统一合成样本的可见字形边界相差 0.5 DIP，有背景样本相差 1.5 DIP。松手显示准备好的精确布局，三份 V2 配置均验证撤销、重做以及重开。详见 [画布指针](windows-designer-shell.md#画布指针)。
+
+带旋转的嵌套背景模糊层仍有静止画面差异。原版和 Avalonia 在拖动中都模糊所覆盖的根级纹理，Avalonia 松手后显示的场景中条纹重新变清晰。在同一内部取样区，松手后的像素亮度标准差原版为 15.5，Avalonia 为 84.1。另一个负层级纹理样本在原版被底图覆盖，在 Avalonia 中可见。两组截图和取样详见 `artifacts/test-results/windows-designer-absolute-live-layers/current/backdrop-baseline.json`。
 
 绝对定位 Logo 的边手柄、解锁角点及 8 DIP 下限与原版 WebView2 的测量一致。Windows 200% 实窗验证完整属性中的比例开关、素材填满图框、撤销及移走外部源图后重新打开。Avalonia 的锁比例角点保持当前宽高比，原版桌面实测角点可自由改变比例。记录见 [画布指针](windows-designer-shell.md#画布指针)。
 

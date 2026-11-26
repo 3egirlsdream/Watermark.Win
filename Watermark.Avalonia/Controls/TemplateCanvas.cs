@@ -623,7 +623,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (resizePresentation is { DeferLayout: true } borrowed && handle is { } resizeHandle)
         {
             var resize = ResolveResize(resizeHandle);
-            var resized = UpdateFlowResizeSelection(borrowed, resize, resizeViewportScale);
+            var resized = UpdateContainerResizeSelection(borrowed, resize, resizeViewportScale, constrainPosition: false);
             borrowed.DeferredResize = resize with { Width = resized.Width, Height = resized.Height,
                 CenterDeltaX = resized.X - b.X + (resized.Width - b.Width) / 2,
                 CenterDeltaY = resized.Y - b.Y + (resized.Height - b.Height) / 2 };
@@ -670,7 +670,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     resized = leaf.Selection.Bounds;
                 }
                 else if (resizePresentation is { } held)
-                    resized = UpdateFlowResizeSelection(held, resize, resizeViewportScale);
+                    resized = UpdateContainerResizeSelection(held, resize, resizeViewportScale,
+                        constrainPosition: control.Style.Position == WMPosition.Absolute);
                 ShowSnapGuides(Rectangle(resized, World(resized, useOverlayBounds: resizePresentation is not null) * view), feedback: false);
             }
         }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }

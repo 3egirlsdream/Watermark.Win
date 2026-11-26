@@ -1370,6 +1370,163 @@ public sealed class DesktopDesignerNestedResizeTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData("surface", true, false)]
+    [InlineData("group", true, false)]
+    [InlineData("flattened", true, false)]
+    [InlineData("surface", false, true)]
+    [InlineData("group", false, false)]
+    public async Task AbsoluteContainerResize_PreservesAndTransformsTheOriginalArtworkDuringTheGesture(
+        string presentation, bool nested, bool cancel)
+    {
+        var node = Assert.IsType<WMContainer>(CreateNode("container", null));
+        var logical = presentation == "group";
+        var flattened = presentation == "flattened";
+        node.BackgroundColor = logical ? null : "#FFABCDEF";
+        node.Style.Overflow = logical ? WMOverflow.Visible : WMOverflow.Hidden;
+        node.Style.Left = WMStyleLength.Percent(nested ? 45d / 340 * 100 : 31);
+        node.Style.Top = WMStyleLength.Percent(nested ? 55d / 210 * 100 : 35);
+        node.Style.Width = WMStyleLength.Percent(152.432 / (nested ? 340 : 1080) * 100);
+        node.Style.Height = WMStyleLength.Percent(52.432 / (nested ? 210 : 810) * 100);
+        node.Style.Transform = new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 };
+        node.Controls = [new WMText
+        {
+            ID = "INK", PNode = new(0, "NODE"), FontFamily = "Arial", FontSize = 3, FontColor = "#E31928FF",
+            Exifs = [new() { Prefix = "Aa" }],
+            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20),
+                Top = WMStyleLength.Percent(25), Width = WMStyleLength.Percent(60) }
+        }];
+        var document = CreateDesign(node);
+        if (nested)
+        {
+            var parent = Assert.IsType<WMContainer>(document.Children[0]);
+            parent.BackgroundColor = flattened ? "#DFF0FFFF" : null;
+            parent.Style.Overflow = flattened ? WMOverflow.Hidden : WMOverflow.Visible;
+            parent.Style.Transform = new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 };
+        }
+        else
+        {
+            node.PNode = new(0, "0");
+            document.Children = [node];
+        }
+
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("NODE");
+            const double zoom = .319;
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var originalFrame = canvas.CurrentFrame!;
+            var originalLayer = Assert.Single(originalFrame.Layers, layer => layer.NodeId == "NODE");
+            Assert.Equal(!logical && !flattened, originalLayer.HasSurface);
+            var bounds = originalLayer.Bounds;
+            var parentView = (nested ? Local(FindBounds(canvas, "PARENT")) : Matrix.Identity) * canvas.ViewTransform;
+            var childView = Local(bounds) * parentView;
+            var grip = new Point(bounds.Width, bounds.Height / 2);
+            var start = canvas.TranslatePoint(grip.Transform(childView), window)!.Value;
+            var end = start + new Vector(18, 0);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var initial = renderer.Metrics!;
+            using var before = CaptureArtwork(canvas);
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+            Assert.True(editor.IsTransactionActive);
+            Assert.Equal(1, editor.HistoryCount);
+            var draftBounds = FindBounds(canvas, "NODE");
+            var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
+            Assert.NotNull(held);
+            Assert.Same(originalFrame, held.GetType().GetProperty("Frame")!.GetValue(held));
+            var selection = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("Selection")!.GetValue(held)).Bounds;
+            Assert.Equal(draftBounds.Width, selection.Width, 5);
+            Assert.Equal(17, selection.Height * zoom, 6);
+            Assert.Equal(16.725808, draftBounds.Height * zoom, 6);
+            Assert.Equal(bounds.Transform.Rotation, selection.Transform.Rotation);
+            var centerShift = new Point(selection.X - bounds.X + (selection.Width - bounds.Width) / 2,
+                selection.Y - bounds.Y + (selection.Height - bounds.Height) / 2);
+
+            // The group moves in its own axes. Baked pixels move in the parent axes around the raster crop.
+            var basis = logical ? childView : parentView;
+            var crop = originalLayer.SurfaceBounds;
+            var center = logical ? new Point(bounds.Width / 2, bounds.Height / 2)
+                : new Point(crop.X + crop.Width / 2, crop.Y + crop.Height / 2);
+            var ghost = Matrix.CreateTranslation(-center.X, -center.Y)
+                * Matrix.CreateScale(selection.Width / bounds.Width, selection.Height / bounds.Height)
+                * Matrix.CreateTranslation(center.X + centerShift.X, center.Y + centerShift.Y);
+            var expectedMotion = flattened ? Matrix.Identity : basis.Invert() * ghost * basis;
+            var area = new Rect(0, 0, bounds.Width, bounds.Height).TransformToAABB(childView).Inflate(25);
+            using var moving = CaptureArtwork(canvas);
+            var expectedInk = RedInkBounds(before, area, expectedMotion);
+            var heldInk = RedInkBounds(moving, area, Matrix.Identity);
+            Assert.InRange(((Vector)(expectedInk.Center - heldInk.Center)).Length, 0, flattened ? 0 : .8);
+            Assert.InRange(Math.Abs(expectedInk.Width - heldInk.Width), 0, flattened ? 0 : 1.2);
+
+            var prepared = renderer.Metrics!;
+            Assert.Equal(initial.DecodeCount, prepared.DecodeCount);
+            Assert.Equal(initial.LayoutCount + 1, prepared.LayoutCount);
+            Assert.Equal(initial.CompositeCount + 1, prepared.CompositeCount);
+            Assert.Equal(initial.EncodeCount, prepared.EncodeCount);
+            if (cancel) canvas.CancelGesture();
+            else window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+            Assert.False(editor.IsTransactionActive);
+            Assert.Equal(cancel ? 1 : 2, editor.HistoryCount);
+            using var released = CaptureArtwork(canvas);
+            var confirmedInk = RedInkBounds(released, area, Matrix.Identity);
+            if (cancel)
+                Assert.Equal(RedInkBounds(before, area, Matrix.Identity), confirmedInk);
+            else
+            {
+                Assert.NotEqual(heldInk, confirmedInk);
+                Assert.Equal(draftBounds, FindBounds(canvas, "NODE"));
+                Assert.Equal(prepared.LayoutCount, renderer.Metrics!.LayoutCount);
+                Assert.Equal(prepared.LayerRasterCount, renderer.Metrics.LayerRasterCount);
+                Assert.Equal(prepared.CompositeCount, renderer.Metrics.CompositeCount);
+                Assert.True(editor.Undo());
+                await Settled(window);
+            }
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    private static SKBitmap CaptureArtwork(TemplateCanvas canvas)
+    {
+        using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));
+        using (var drawing = target.CreateDrawingContext())
+        using (drawing.PushTransform(Matrix.CreateScale(2, 2)))
+            canvas.Render(drawing);
+        using var bytes = new MemoryStream();
+        target.Save(bytes);
+        return SKBitmap.Decode(bytes.ToArray());
+    }
+
+    private static Rect RedInkBounds(SKBitmap image, Rect area, Matrix transform)
+    {
+        Rect? bounds = null;
+        for (var y = (int)(area.Top * 2); y < (int)(area.Bottom * 2); y++)
+            for (var x = (int)(area.Left * 2); x < (int)(area.Right * 2); x++)
+            {
+                if (image.GetPixel(x, y) is not { Red: > 170, Green: < 110, Blue: < 115 }) continue;
+                var pixel = new Rect(x / 2d, y / 2d, .5, .5).TransformToAABB(transform);
+                bounds = bounds?.Union(pixel) ?? pixel;
+            }
+        Assert.True(bounds.HasValue, "The container's red text is visible.");
+        return bounds.Value;
+    }
+
     private static string CreateLogo()
     {
         var path = Path.Combine(Path.GetTempPath(), $"watermark-boundary-{Guid.NewGuid():N}.png");

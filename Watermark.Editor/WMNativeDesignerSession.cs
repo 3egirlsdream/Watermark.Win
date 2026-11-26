@@ -91,7 +91,7 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, boo
                     if (retainNativePresentation && scene is IWMNativeScenePresentationSession source
                         && frame.Layers.Any(layer => IsAboveDesktopSelection(layer) || layer.HasSurface
                             && layer.ControlType is nameof(WMText) or nameof(WMLogo) or nameof(WMLine)
-                            || layer.ParentId is not null && layer.ControlType == nameof(WMContainer)
+                            || layer.ControlType == nameof(WMContainer)
                             && (layer.HasSurface || layer.CompositeMode == WMDesignSceneCompositeMode.LogicalGroup)))
                         presentation = await source.CapturePresentationAsync(frame.Revision, request.Token).ConfigureAwait(false);
                     lock (sync)
