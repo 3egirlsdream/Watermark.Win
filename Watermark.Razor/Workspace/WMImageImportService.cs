@@ -176,8 +176,21 @@ public sealed class WMImageImportService
                 semaphore.Release();
             }
         }).ToArray();
-        await Task.WhenAll(tasks).ConfigureAwait(false);
-        return output;
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+            return output;
+        }
+        catch
+        {
+            DeleteStagedPosterSources(output.OfType<WMWorkspaceMedia>());
+            throw;
+        }
+    }
+
+    internal static void DeleteStagedPosterSources(IEnumerable<WMWorkspaceMedia> sources)
+    {
+        foreach (var source in sources) TryDelete(source.Artifact.FilePath);
     }
 
     private async Task<WMWorkspaceMedia> StagePosterSourceAsync(
@@ -201,7 +214,6 @@ public sealed class WMImageImportService
                 await staged.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            var metadataTask = metadataReader.ReadAsync(stagedPath, cancellationToken);
             string contentHash;
             await using (var stream = new FileStream(
                              stagedPath, FileMode.Open, FileAccess.Read, FileShare.Read,
@@ -224,7 +236,7 @@ public sealed class WMImageImportService
                 height = swap ? codec.Info.Width : codec.Info.Height;
             }
 
-            var metadataResult = await metadataTask.ConfigureAwait(false);
+            var metadataResult = await metadataReader.ReadAsync(stagedPath, cancellationToken).ConfigureAwait(false);
             var info = new FileInfo(stagedPath);
             var orientation = metadataResult.Metadata.Orientation ?? 1;
             var colorSpace = metadataResult.Metadata.ColorSpace ?? "sRGB";

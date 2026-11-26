@@ -1235,6 +1235,141 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task ApplyPoster_CancelRejectsLateOutputAndReleasesStagedPhotos()
+    {
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var processor = new TestPosterProcessor(async token =>
+        {
+            entered.SetResult(token);
+            // A native backend may return after cancellation.
+            await finish.Task;
+            return previewPath;
+        });
+        var (controller, store, id, edit) = await OpenPosterWorkspaceAsync(processor);
+        var releases = 0;
+        var photo = new WMPhotoImportSource("photo.png", _ => Task.FromResult<Stream>(File.OpenRead(previewPath)),
+            disposeAsync: () => { releases++; return ValueTask.CompletedTask; });
+        try
+        {
+            var initial = controller.State;
+            var generating = controller.ApplyPosterAsync(edit, [photo], imagesFirst: false);
+            var token = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            try
+            {
+                Assert.Equal(1, releases);
+                await controller.CancelActiveJobAsync();
+                Assert.True(token.IsCancellationRequested);
+            }
+            finally { finish.TrySetResult(); }
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => generating);
+
+            Assert.Equal(initial.History, controller.State.History);
+            Assert.Empty(controller.State.Media);
+            Assert.False(controller.State.CanCancel);
+            Assert.False(controller.State.CollageTool.IsBusy);
+            var persisted = await store.OpenAsync(id);
+            Assert.Equal(WMWorkspaceJobStatus.Canceled, persisted.Session!.ActiveJobCheckpoint!.Status);
+            Assert.Empty(persisted.Session.Artifacts);
+            Assert.Empty(persisted.Session.MediaCatalog);
+            Assert.Empty(Directory.EnumerateFiles(Path.Combine(store.GetSessionDirectory(id), "sources")));
+        }
+        finally { await controller.CloseAsync(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplyPoster_InvalidOutputPersistsFailureAndCanBeRetried(bool empty)
+    {
+        var calls = 0;
+        var processor = new TestPosterProcessor(_ => Task.FromResult(++calls == 1
+            ? empty ? null : previewPath + ".missing"
+            : previewPath));
+        var (controller, store, id, edit) = await OpenPosterWorkspaceAsync(processor);
+        try
+        {
+            if (empty)
+                await Assert.ThrowsAsync<InvalidOperationException>(() => controller.ApplyPosterAsync(edit, [], imagesFirst: false));
+            else
+                await Assert.ThrowsAsync<FileNotFoundException>(() => controller.ApplyPosterAsync(edit, [], imagesFirst: false));
+
+            var persisted = await store.OpenAsync(id);
+            Assert.Equal(WMWorkspaceJobStatus.Failed, persisted.Session!.ActiveJobCheckpoint!.Status);
+            Assert.Equal(WMWorkspaceJobStatus.Failed, controller.State.ActiveJob.Status);
+            Assert.False(controller.State.CanCancel);
+            Assert.Empty(controller.State.History);
+
+            var result = Assert.Single(await controller.ApplyPosterAsync(edit, [], imagesFirst: false));
+            Assert.Equal(result, controller.State.CurrentMediaId);
+            persisted = await store.OpenAsync(id);
+            Assert.Equal(WMWorkspaceJobStatus.Completed, persisted.Session!.ActiveJobCheckpoint!.Status);
+            Assert.Single(persisted.Session.Transactions);
+        }
+        finally { await controller.CloseAsync(); }
+    }
+
+    [Fact]
+    public async Task ApplyPoster_CancellationAfterPublicationKeepsTheCompletedManifest()
+    {
+        var processor = new TestPosterProcessor(_ => Task.FromResult<string?>(previewPath));
+        var (controller, store, id, edit) = await OpenPosterWorkspaceAsync(processor);
+        using var token = new CancellationTokenSource();
+        controller.Changed += state => { if (state.ActiveJob.Status == WMWorkspaceJobStatus.Completed) token.Cancel(); };
+        try
+        {
+            var result = Assert.Single(await controller.ApplyPosterAsync(edit, [], imagesFirst: false, token.Token));
+            Assert.True(token.IsCancellationRequested);
+            Assert.Equal(result, controller.State.CurrentMediaId);
+            var reopened = await store.OpenAsync(id);
+            Assert.Equal(WMWorkspaceJobStatus.Completed, reopened.Session!.ActiveJobCheckpoint!.Status);
+            Assert.Equal(result, Assert.Single(reopened.Session.Media).Id);
+            Assert.Single(reopened.Session.Transactions);
+        }
+        finally { await controller.CloseAsync(); }
+    }
+
+    private async Task<(WMWorkspaceController Controller, WMWorkspaceSessionStore Store, string Id, WMWorkspaceTemplateEdit Edit)>
+        OpenPosterWorkspaceAsync(IWMPosterApplicationProcessor processor)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"watermark-poster-command-{Guid.NewGuid():N}");
+        templateDirectories.Add(root);
+        WriteImage(previewPath, SKColors.Blue);
+        var paths = new TestExecutionProfileProvider();
+        var importer = new WMImageImportService(new WMLocalSourceStager(), new WMMetadataExtractorReader(), new WMWorkspacePerformanceCounters());
+        var store = new WMWorkspaceSessionStore(importer, paths, root);
+        var id = await store.CreateEmptyAsync();
+        var controller = new WMWorkspaceController(store, new StrictlyIncreasingRenderCoordinator(previewPath),
+            new NoopObjectUrlRegistry(), CreatePreviewService(), null!, null!, executionProfiles: paths,
+            imageImporter: importer, posterApplicationProcessor: processor);
+        Assert.True(await controller.OpenAsync(id));
+        var canvas = new WMCanvas
+        {
+            LayoutSchemaVersion = 2,
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 80, ReferenceHeight = 80 },
+            ImageProperties = new() { Show = false }
+        };
+        var owner = new WMContainer { Style = new() { Position = WMPosition.Absolute } };
+        canvas.Children.Add(owner);
+        WMPosterAssetSlots.Ensure(canvas, owner).Purpose = WMPosterAssetPurpose.Photo;
+        return (controller, store, id, WMWorkspaceTemplateEdit.FromCanvas(canvas));
+    }
+
+    private sealed class TestPosterProcessor(Func<CancellationToken, Task<string?>> chooseOutput) : IWMPosterApplicationProcessor
+    {
+        public async Task<IReadOnlyList<WMDerivedMediaOutput>> ExecuteAsync(WMPosterApplicationPlan plan,
+            IReadOnlyDictionary<string, WMImageArtifact> artifacts, string sessionDirectory, CancellationToken token)
+        {
+            var file = await chooseOutput(token);
+            if (file is null) return [];
+            var output = Assert.Single(plan.Outputs);
+            var id = Guid.NewGuid().ToString("N");
+            var operation = WMImageOperation.Create(WMImageOperationKind.Template, artifacts.Keys.ToArray(), [id], output);
+            return [new(new WMImageArtifact { Id = id, FilePath = file, Width = 80, Height = 80 }, operation, output.SuggestedFileName)];
+        }
+    }
+
+    [Fact]
     public async Task DiscardTransientColor_RestoresCommittedRecipeWithoutSaving()
     {
         await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);

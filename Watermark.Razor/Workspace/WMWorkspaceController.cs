@@ -2067,6 +2067,7 @@ public sealed partial class WMWorkspaceController
     {
         ArgumentNullException.ThrowIfNull(edit);
         ArgumentNullException.ThrowIfNull(sources);
+        await using var selection = new WMNativePhotoSelection(sources);
         if (string.IsNullOrWhiteSpace(edit.TemplateId) || string.IsNullOrWhiteSpace(edit.CanvasJson))
             throw new InvalidOperationException("海报模板内容不完整。");
         if (imageImporter is null || executionProfiles is null)
@@ -2075,26 +2076,24 @@ public sealed partial class WMWorkspaceController
             throw new PlatformNotSupportedException("当前宿主未注册海报应用处理器。");
 
         IReadOnlyList<string> resultMediaIds = [];
-        using var operation = jobs.Begin(cancellationToken);
-        try
+        await RunDurableCommandAsync(async context =>
         {
-            await RunDurableCommandAsync(async context =>
+            using var operation = jobs.Begin(context.Token);
+            IReadOnlyList<WMWorkspaceMedia> imported = [];
+            WMWorkspaceSession? working = null;
+            var published = false;
+            try
             {
-                IReadOnlyList<WMWorkspaceMedia> imported = [];
                 try
                 {
-                    if (sources.Count > 0)
-                        imported = await imageImporter.ImportPosterSourcesAsync(
-                            sources,
-                            sessionStore.GetSessionDirectory(context.Session.Id),
-                            executionProfiles.GetInteractiveProfile(),
-                            context.Token).ConfigureAwait(false);
+                    imported = await imageImporter.ImportPosterSourcesAsync(
+                        selection.Sources,
+                        sessionStore.GetSessionDirectory(context.Session.Id),
+                        executionProfiles.GetInteractiveProfile(),
+                        operation.Token).ConfigureAwait(false);
                 }
-                finally
-                {
-                    foreach (var source in sources)
-                        await source.DisposeAsync().ConfigureAwait(false);
-                }
+                finally { await selection.DisposeAsync().ConfigureAwait(false); }
+                operation.Token.ThrowIfCancellationRequested();
 
                 var importedIds = imported.Select(item => item.Id).ToArray();
                 var template = Global.ReadConfig(edit.CanvasJson);
@@ -2114,59 +2113,23 @@ public sealed partial class WMWorkspaceController
                     [],
                     now,
                     now);
-                var working = NextRevision(context.Session with
-                {
-                    MediaCatalog = Catalog(context.Session).Concat(imported).ToArray(),
-                    Artifacts = context.Session.Artifacts
-                        .Concat(imported.Select(item => item.Artifact))
-                        .GroupBy(item => item.Id, StringComparer.Ordinal)
-                        .Select(group => group.Last())
-                        .ToArray(),
-                    CurrentArtifactIdsByMediaId = currentArtifacts,
-                    ActiveJobCheckpoint = checkpoint
-                });
+                working = NextRevision(context.Session with { ActiveJobCheckpoint = checkpoint });
                 CommitPassiveSession(context.Epoch, working, value => value with
                 {
                     ActiveJob = WMWorkspaceProjection.Job(checkpoint),
                     CollageTool = value.CollageTool with { IsBusy = true },
                     Message = "正在生成海报…",
+                    ErrorMessage = null,
                     CanCancel = true
                 });
                 await PersistAsync(working, context.Epoch, context.Token).ConfigureAwait(false);
-
-                IReadOnlyList<WMDerivedMediaOutput> generated;
-                try
-                {
-                    generated = await posterApplicationProcessor.ExecuteAsync(
-                        plan,
-                        imported.ToDictionary(
-                            item => item.Artifact.Id,
-                            item => item.Artifact,
-                            StringComparer.Ordinal),
-                        sessionStore.GetSessionDirectory(context.Session.Id),
-                        context.Token).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    var failedCheckpoint = checkpoint with
-                    {
-                        Status = ex is OperationCanceledException
-                            ? WMWorkspaceJobStatus.Canceled
-                            : WMWorkspaceJobStatus.Failed,
-                        UpdatedAtUtc = DateTime.UtcNow,
-                        ErrorMessage = ex.Message
-                    };
-                    var failed = NextRevision(working with { ActiveJobCheckpoint = failedCheckpoint });
-                    CommitPassiveSession(context.Epoch, failed, value => value with
-                    {
-                        ActiveJob = WMWorkspaceProjection.Job(failedCheckpoint),
-                        CollageTool = value.CollageTool with { IsBusy = false },
-                        CanCancel = false
-                    });
-                    await PersistAsync(failed, context.Epoch, CancellationToken.None).ConfigureAwait(false);
-                    throw;
-                }
-
+                operation.Token.ThrowIfCancellationRequested();
+                var generated = await posterApplicationProcessor.ExecuteAsync(
+                    plan,
+                    imported.ToDictionary(item => item.Artifact.Id, item => item.Artifact, StringComparer.Ordinal),
+                    sessionStore.GetSessionDirectory(context.Session.Id),
+                    operation.Token).ConfigureAwait(false);
+                operation.Token.ThrowIfCancellationRequested();
                 if (generated.Count == 0)
                     throw new InvalidOperationException("海报应用计划没有生成任何成片。");
                 foreach (var item in generated)
@@ -2198,8 +2161,9 @@ public sealed partial class WMWorkspaceController
                 var updated = AppendStructuralTransaction(
                     working with
                     {
-                        MediaCatalog = Catalog(working).Concat(resultMedia).ToArray(),
-                        Artifacts = working.Artifacts.Concat(generated.Select(item => item.Artifact))
+                        MediaCatalog = Catalog(working).Concat(imported).Concat(resultMedia).ToArray(),
+                        Artifacts = working.Artifacts.Concat(imported.Select(item => item.Artifact))
+                            .Concat(generated.Select(item => item.Artifact))
                             .GroupBy(item => item.Id, StringComparer.Ordinal)
                             .Select(group => group.Last())
                             .ToArray(),
@@ -2226,8 +2190,9 @@ public sealed partial class WMWorkspaceController
                     CollageTool = value.CollageTool with { IsBusy = false },
                     CanCancel = false,
                     Message = generated.Count == 1 ? "海报已生成" : $"已生成 {generated.Count} 张海报"
-                });
-                await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
+                }, operation.Token);
+                published = true;
+                await PersistAndPreviewAsync(updated, context.Epoch, intent, CancellationToken.None).ConfigureAwait(false);
                 await RecordTraceAsync(
                     updated.Id,
                     generated[0].Artifact.ContentHash,
@@ -2236,14 +2201,36 @@ public sealed partial class WMWorkspaceController
                     cacheHit: false,
                     canceled: false,
                     errorCode: null).ConfigureAwait(false);
-            }, operation.Token).ConfigureAwait(false);
-            return resultMediaIds;
-        }
-        finally
-        {
-            jobs.Complete(operation);
-            UpdateCurrent(value => value with { CollageTool = value.CollageTool with { IsBusy = false } });
-        }
+            }
+            catch (Exception error) when (working is not null && !published && IsCurrent(context.Epoch))
+            {
+                var canceled = operation.IsCancellationRequested || error is OperationCanceledException;
+                var ended = working.ActiveJobCheckpoint! with
+                {
+                    Status = canceled ? WMWorkspaceJobStatus.Canceled : WMWorkspaceJobStatus.Failed,
+                    UpdatedAtUtc = DateTime.UtcNow,
+                    ErrorMessage = canceled ? null : error.Message
+                };
+                var updated = NextRevision(working with { ActiveJobCheckpoint = ended });
+                CommitPassiveSession(context.Epoch, updated, value => value with
+                {
+                    ActiveJob = WMWorkspaceProjection.Job(ended),
+                    CollageTool = value.CollageTool with { IsBusy = false },
+                    Message = canceled ? "海报生成已取消" : "海报生成失败",
+                    ErrorMessage = ended.ErrorMessage,
+                    CanCancel = false
+                });
+                await PersistAsync(updated, context.Epoch, CancellationToken.None).ConfigureAwait(false);
+                operation.Token.ThrowIfCancellationRequested();
+                throw;
+            }
+            finally
+            {
+                if (!published) WMImageImportService.DeleteStagedPosterSources(imported);
+                jobs.Complete(operation);
+            }
+        }, cancellationToken).ConfigureAwait(false);
+        return resultMediaIds;
     }
 
     public Task ExecuteMultiFrameAsync(CancellationToken cancellationToken = default)

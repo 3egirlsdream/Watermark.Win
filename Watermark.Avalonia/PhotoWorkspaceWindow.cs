@@ -75,6 +75,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly TextBlock modeTitle = new() { Text = "模板预设", FontWeight = (FontWeight)760, FontSize = 13,
         LineHeight = 14.296875, Height = 14.296875, Foreground = Brush("#1F2937") };
     private WMTemplateList? selectedTemplate;
+    private CancellationTokenSource? posterCancellation;
+    private Task<bool>? posterRun;
     private string? undoDeleteToken;
     private bool deletingTemplate;
     private readonly HashSet<string> restoringTemplates = new(StringComparer.Ordinal);
@@ -440,10 +442,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
             exportCancellation?.Cancel();
             multiFrameCancellation?.Cancel();
             collageCancellation?.Cancel();
+            posterCancellation?.Cancel();
             host.Controller.CancelCurrentOperation();
             try
             {
                 if (collageCancellation is not null && collageRun is { } endingCollage) await endingCollage;
+                if (posterCancellation is not null && posterRun is { } endingPoster) await endingPoster;
                 if(newTemplateDialog is{} creating)await creating.DisposeAsync();
                 if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
                 if (membershipDialog is { } membershipEnding) await membershipEnding.DisposeAsync();
@@ -1473,7 +1477,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         var requested = selectedTemplate;
         selectedTemplate = null;
         var initial = host.Controller.State;
-        if (!initialized || recovering || initial.Recovery is not null) return;
+        if (!initialized || recovering || initial.Recovery is not null || posterRun is { IsCompleted: false }) return;
         var template = requested?.Canvas ?? getTemplate?.Invoke();
         if (template is null && initial.TemplateEdit is { CanvasJson.Length: > 0 } current)
         {
@@ -1500,7 +1504,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             }
             else
             {
-                await host.Controller.ApplyPosterAsync(edit, [], imagesFirst: true);
+                if (!await StartPosterAsync(edit, [], imagesFirst: true)) return;
                 showingExport = true;
             }
         }
@@ -1515,12 +1519,38 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (slots > 1 && selection.Sources.Count > 0
                 && !await ConfirmPosterPhotoOrderAsync(selection,slots)) return;
             if(!IsWorkspaceContextCurrent(expected))return;
-            await host.Controller.ApplyPosterAsync(edit, selection.Sources, imagesFirst: false);
+            if (!await StartPosterAsync(edit, selection.Sources, imagesFirst: false)) return;
             showingExport = true;
         }
         ThrowWorkspaceError(); Refresh();
         if (!host.Controller.State.HasTransientEdits) ShowToast("海报已生成");
     }
+
+    private Task<bool> StartPosterAsync(WMWorkspaceTemplateEdit edit, IReadOnlyList<IWMPhotoImportSource> sources, bool imagesFirst)
+    {
+        if (posterRun is { IsCompleted: false }) return Task.FromResult(false);
+        return posterRun = GeneratePosterAsync(edit, sources, imagesFirst, host.Controller.State);
+    }
+
+    private async Task<bool> GeneratePosterAsync(WMWorkspaceTemplateEdit edit, IReadOnlyList<IWMPhotoImportSource> sources,
+        bool imagesFirst, WMWorkspaceState expected)
+    {
+        using var cancellation = new CancellationTokenSource();
+        posterCancellation = cancellation;
+        try
+        {
+            var results = await host.Controller.ApplyPosterAsync(edit, sources, imagesFirst, cancellation.Token);
+            return results.Count > 0 && IsWorkspaceContextCurrent(expected);
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsWorkspaceContextCurrent(expected)) ShowToast("海报生成已取消");
+            return false;
+        }
+        catch (Exception) when (!IsWorkspaceContextCurrent(expected)) { return false; }
+        finally { posterCancellation = null; }
+    }
+
     private async Task<bool> ConfirmPosterPhotoOrderAsync(WMNativePhotoSelection selection,int slots)
     {
         if(closed||closing||posterAssignmentDialog is not null)return false;
@@ -1533,6 +1563,11 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private Task CancelWorkspaceJobAsync()
     {
         var state = host.Controller.State;
+        if (state.ActiveJob.Kind == WMWorkspaceJobKind.DerivedMedia && posterCancellation is { } poster)
+        {
+            if (state.ActiveJob.CanCancel) poster.Cancel();
+            return Task.CompletedTask;
+        }
         var owned = state.CollageTool.IsBusy ? collageCancellation :
             state.MultiFrameTool.IsBusy ? multiFrameCancellation :
             state.ActiveJob.Kind == WMWorkspaceJobKind.Export ? exportCancellation : null;

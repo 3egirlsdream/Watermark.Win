@@ -19,6 +19,98 @@ namespace Watermark.Avalonia.Tests;
 public sealed partial class DesktopPreviewWorkspaceTests
 {
     [AvaloniaFact]
+    public async Task RealWorkbench_PosterCancelAndWindowCloseSettleAJobBeforeReopening()
+    {
+        foreach (var closeWindow in new[] { false, true })
+        {
+            var canvas = new WMCanvas
+            {
+                LayoutSchemaVersion = 2,
+                CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 80, ReferenceHeight = 80 },
+                ImageProperties = new() { Show = false }
+            };
+            var node = new WMContainer { Style = new() { Position = WMPosition.Absolute,
+                Width = WMStyleLength.Percent(100), Height = WMStyleLength.Percent(100) } };
+            canvas.Children.Add(node);
+            WMPosterAssetSlots.Ensure(canvas, node).Purpose = WMPosterAssetPurpose.Photo;
+            var first = new PosterSource("first", SKColors.Red);
+            var second = new PosterSource("retry", SKColors.Blue);
+            var photos = new Queue<PosterSource>([first, second]);
+            await using var fixture = await Fixture.Open(emptyWorkspaceTemplate: canvas,
+                photoPickerFactory: (_, _) => new AssignmentPicker(() => [photos.Dequeue()]));
+            var host = fixture.Host;
+            var controller = host.Controller;
+            var sessionId = controller.State.SessionId!;
+            var initialHistory = controller.State.History.Count;
+            var field = typeof(WMWorkspaceController).GetField("posterApplicationProcessor", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var processor = new HeldPosterProcessor((IWMPosterApplicationProcessor)field.GetValue(controller)!);
+            field.SetValue(controller, processor);
+            var apply = Button(fixture.Window, "应用编辑器当前模板");
+            var cancel = Button(fixture.Window, "取消任务");
+
+            Click(apply);
+            var token = await processor.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            try
+            {
+                await Until(() => cancel.IsEffectivelyVisible && cancel.IsEnabled);
+                if (closeWindow) fixture.Window.Close();
+                else
+                {
+                    Click(cancel);
+                    Click(apply);
+                    Assert.Same(second, Assert.Single(photos));
+                }
+                Assert.True(token.IsCancellationRequested);
+                Assert.True(fixture.Window.IsVisible);
+            }
+            finally { processor.Release.TrySetResult(); }
+
+            Assert.False(await Field<Task<bool>>(fixture.Window, "posterRun").WaitAsync(TimeSpan.FromSeconds(10)));
+            if (closeWindow) await Until(() => !fixture.Window.IsVisible);
+            else await Until(() => !cancel.IsVisible);
+            var reopened = await host.Sessions.OpenAsync(sessionId);
+            Assert.True(reopened.IsOpened);
+            Assert.Equal(WMWorkspaceJobStatus.Canceled, reopened.Session!.ActiveJobCheckpoint!.Status);
+            Assert.Equal(initialHistory, reopened.Session.Transactions.Count);
+            Assert.Empty(reopened.Session.Artifacts);
+            Assert.Empty(Directory.EnumerateFiles(Path.Combine(host.Sessions.GetSessionDirectory(sessionId), "sources")));
+            Assert.Equal(1, first.Opens);
+            Assert.Equal(1, first.Releases);
+
+            if (closeWindow) continue;
+            Click(apply);
+            await Until(() => controller.State.ActiveJob.Status == WMWorkspaceJobStatus.Completed && controller.State.PreviewUrl is not null);
+            Assert.Equal(initialHistory + 1, controller.State.History.Count);
+            Assert.Equal(1, second.Opens);
+            Assert.Equal(1, second.Releases);
+            using var pixels = SKBitmap.Decode(Assert.Single(controller.State.Media).Artifact.FilePath);
+            Assert.Equal(SKColors.Blue, pixels.GetPixel(40, 40));
+
+            void Click(Control target)
+            {
+                fixture.Window.UpdateLayout();
+                var point = Center(target, fixture.Window);
+                fixture.Window.MouseDown(point, MouseButton.Left);
+                fixture.Window.MouseUp(point, MouseButton.Left);
+            }
+        }
+    }
+
+    private sealed class HeldPosterProcessor(IWMPosterApplicationProcessor inner) : IWMPosterApplicationProcessor
+    {
+        public TaskCompletionSource<CancellationToken> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<IReadOnlyList<WMDerivedMediaOutput>> ExecuteAsync(WMPosterApplicationPlan plan,
+            IReadOnlyDictionary<string, WMImageArtifact> artifacts, string sessionDirectory, CancellationToken token)
+        {
+            var result = await inner.ExecuteAsync(plan, artifacts, sessionDirectory, token);
+            if (Entered.TrySetResult(token)) await Release.Task;
+            return result;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_PosterDragAndReplacementApplyOneOrderedRenderAndCancellationKeepsHistory()
     {
         var canvas = new WMCanvas

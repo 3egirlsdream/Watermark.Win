@@ -11,6 +11,23 @@ public sealed class WMImageImportServiceTests : IDisposable
         Path.GetTempPath(), "watermark-raw-import-tests", Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task PosterImport_FailureRemovesEarlierStagedPhotos()
+    {
+        using var bitmap = new SKBitmap(4, 4);
+        bitmap.Erase(SKColors.Blue);
+        using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        var sources = new[]
+        {
+            new WMPhotoImportSource("ready.png", _ => Task.FromResult<Stream>(new MemoryStream(png.ToArray()))),
+            new WMPhotoImportSource("invalid.png", _ => Task.FromResult<Stream>(new MemoryStream([1, 2, 3])))
+        };
+        var importer = new WMImageImportService(new WMLocalSourceStager(), new WMMetadataExtractorReader(), new WMWorkspacePerformanceCounters());
+        await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportPosterSourcesAsync(sources, root,
+            new WMOperationExecutionOptions { MaxConcurrentImages = 1 }));
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(root, "sources")));
+    }
+
+    [Fact]
     public async Task RawImport_DecodesOnce_AndBuildsProxyFromSameHighPrecisionArtifact()
     {
         Directory.CreateDirectory(root);
