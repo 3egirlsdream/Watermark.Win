@@ -3085,13 +3085,13 @@ public sealed partial class WMWorkspaceController
                 CommitPassiveSession(context.Epoch, updated, value => value with
                 {
                     ActiveJob = WMWorkspaceProjection.Job(checkpoint),
-                    ExportTool = value.ExportTool with { IsBusy = true, Results = [] }
+                    ExportTool = value.ExportTool with { IsBusy = true, Results = previousResults ?? [] }
                 });
                 checkpointStarted = true;
                 await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
             }, cancellationToken).ConfigureAwait(false);
 
-            await ExportCoreAsync(request, results, cancellationToken, expectedGeneration).ConfigureAwait(false);
+            await ExportCoreAsync(request, results, cancellationToken, expectedGeneration, previousResults).ConfigureAwait(false);
             await CompleteExportCheckpointAsync(
                 checkpoint,
                 WMWorkspaceJobStatus.Completed,
@@ -3131,13 +3131,7 @@ public sealed partial class WMWorkspaceController
         RunDurableCommandAsync(async context =>
         {
             if (context.Session.ActiveJobCheckpoint?.Id != checkpoint.Id) return;
-            IReadOnlyList<WMExportItemResult>? visibleResults = status == WMWorkspaceJobStatus.Completed ? null : results.ToArray();
-            if (previousResults is not null)
-            {
-                // Interrupted retries replace the rows they reached and keep earlier results for the rest.
-                var attempted = results.ToDictionary(item => item.MediaId, StringComparer.Ordinal);
-                visibleResults = previousResults.Select(item => attempted.GetValueOrDefault(item.MediaId, item)).ToArray();
-            }
+            var visibleResults = status == WMWorkspaceJobStatus.Completed ? null : MergeExportResults(previousResults, results);
             var completed = checkpoint with
             {
                 Status = status,
@@ -3165,6 +3159,15 @@ public sealed partial class WMWorkspaceController
                 errorCode: string.IsNullOrWhiteSpace(errorMessage) ? null : status.ToString())
                 .ConfigureAwait(false);
         }, CancellationToken.None);
+
+    private static IReadOnlyList<WMExportItemResult> MergeExportResults(
+        IReadOnlyList<WMExportItemResult>? previousResults,
+        IReadOnlyList<WMExportItemResult> results)
+    {
+        if (previousResults is null) return results.ToArray();
+        var attempted = results.ToDictionary(item => item.MediaId, StringComparer.Ordinal);
+        return previousResults.Select(item => attempted.GetValueOrDefault(item.MediaId, item)).ToArray();
+    }
 
     public Task<WMExportResult> ExportJpegAsync(
         int quality = 92,
@@ -3352,7 +3355,8 @@ public sealed partial class WMWorkspaceController
         WMExportRequest request,
         List<WMExportItemResult> results,
         CancellationToken cancellationToken,
-        long? expectedGeneration = null)
+        long? expectedGeneration = null,
+        IReadOnlyList<WMExportItemResult>? previousResults = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         WMWorkspaceSession current;
@@ -3384,7 +3388,7 @@ public sealed partial class WMWorkspaceController
             Message = $"正在准备导出 {mediaItems.Count} 张图片…",
             CanCancel = true,
             ErrorMessage = null,
-            ExportTool = value.ExportTool with { IsBusy = true, Results = [] },
+            ExportTool = value.ExportTool with { IsBusy = true, Results = previousResults ?? [] },
             ActiveJob = value.ActiveJob with
             {
                 Stage = WMOperationStage.Queued,
@@ -3464,6 +3468,7 @@ public sealed partial class WMWorkspaceController
             }
             if (!IsCurrent(currentEpoch)) throw new OperationCanceledException(operation.Token);
             var succeeded = results.Count(item => item.Status == WMExportItemStatus.Succeeded);
+            var visibleResults = MergeExportResults(previousResults, results);
             TryUpdate(currentEpoch, null, value => value with
             {
                 Activity = WMWorkspaceActivity.Completed,
@@ -3473,14 +3478,14 @@ public sealed partial class WMWorkspaceController
                     ? $"已导出 {succeeded} 张图片"
                     : $"已导出 {succeeded} 张，失败 {mediaItems.Count - succeeded} 张",
                 CanCancel = false,
-                ExportTool = value.ExportTool with { IsBusy = false, Results = results.ToArray() },
+                ExportTool = value.ExportTool with { IsBusy = false, Results = visibleResults },
                 ActiveJob = value.ActiveJob with
                 {
                     Stage = WMOperationStage.Completed,
                     Progress = 100,
                     Message = "导出完成",
                     CanCancel = false,
-                    CanRetry = results.Any(item => item.Status == WMExportItemStatus.Failed)
+                    CanRetry = visibleResults.Any(item => item.Status == WMExportItemStatus.Failed)
                 }
             });
             await RecordTraceAsync(current.Id, null, null, "export-completed", false, false,

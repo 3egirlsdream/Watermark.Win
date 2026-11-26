@@ -224,7 +224,21 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             {
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*"), ColumnSpacing = 8 };
                 row.Children.Add(Icon(item.Status == WMExportItemStatus.Succeeded ? "check-circle" : "warning-circle", 24, Brush(item.Status == WMExportItemStatus.Succeeded ? "#168260" : "#C53A45")));
-                var copy = new StackPanel(); var name = Text(item.SuggestedFileName, 10, Brush("#172033"), 700); name.TextTrimming = TextTrimming.CharacterEllipsis; name.TextWrapping = TextWrapping.NoWrap; copy.Children.Add(name); var detail = Text(item.ErrorMessage ?? "已保存", 9, Brush("#6F7B8F")); detail.TextTrimming = TextTrimming.CharacterEllipsis; detail.TextWrapping = TextWrapping.NoWrap; copy.Children.Add(detail); Grid.SetColumn(copy, 1); row.Children.Add(copy);
+                var fileName = item.SuggestedFileName;
+                if (item.Status == WMExportItemStatus.Succeeded && item.DestinationHandle is { Length: > 0 } path
+                    && Path.IsPathFullyQualified(path) && Path.GetFileName(path) is { Length: > 0 } savedFileName)
+                    fileName = savedFileName;
+                var copy = new StackPanel();
+                var name = Text(fileName, 10, Brush("#172033"), 700);
+                name.TextTrimming = TextTrimming.CharacterEllipsis;
+                name.TextWrapping = TextWrapping.NoWrap;
+                copy.Children.Add(name);
+                var detail = Text(item.ErrorMessage ?? "已保存", 9, Brush("#6F7B8F"));
+                detail.TextTrimming = TextTrimming.CharacterEllipsis;
+                detail.TextWrapping = TextWrapping.NoWrap;
+                copy.Children.Add(detail);
+                Grid.SetColumn(copy, 1);
+                row.Children.Add(copy);
                 var frame = new Border { Child = row, Padding = new Thickness(9), Background = Brushes.White, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12) };
                 AutomationProperties.SetAutomationId(frame, "desktop-export-result-" + results.Children.Count); results.Children.Add(frame);
             }

@@ -49,7 +49,7 @@ public sealed class WMLocalExportSink : IWMExportSink
                 cancellationToken.ThrowIfCancellationRequested();
                 var target = UniquePath(directory, suggestedFileName);
                 try { File.Move(temporary, target); return target; }
-                catch (IOException) when (File.Exists(target)) { }
+                catch (Exception error) when ((error is IOException or UnauthorizedAccessException) && IsOccupied(target)) { }
             }
             throw new IOException("无法为导出文件生成唯一名称。");
         }
@@ -77,14 +77,16 @@ public sealed class WMLocalExportSink : IWMExportSink
         var safeName = Path.GetFileName(suggestedFileName);
         if (string.IsNullOrWhiteSpace(safeName)) safeName = "Litograph.jpg";
         var candidate = Path.Combine(directory, safeName);
-        if (!File.Exists(candidate)) return candidate;
+        if (!IsOccupied(candidate)) return candidate;
         var stem = Path.GetFileNameWithoutExtension(safeName);
         var extension = Path.GetExtension(safeName);
         for (var suffix = 1; suffix < 10_000; suffix++)
         {
             candidate = Path.Combine(directory, $"{stem} ({suffix}){extension}");
-            if (!File.Exists(candidate)) return candidate;
+            if (!IsOccupied(candidate)) return candidate;
         }
         throw new IOException("无法为导出文件生成唯一名称。");
     }
+
+    private static bool IsOccupied(string path) => File.Exists(path) || Directory.Exists(path);
 }

@@ -95,6 +95,27 @@ public sealed partial class DesktopExportPanelTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public void DesktopResults_ShowThePublishedFileNameIncludingItsCollisionSuffix()
+    {
+        using var view = new DesktopExportControls();
+        var state = State();
+        var saved = Path.Combine(Path.GetTempPath(), "output", "photo (3).jpg");
+        view.Present(state with { ExportTool = state.ExportTool with
+        {
+            Results = [new WMExportItemResult("photo", WMExportItemStatus.Succeeded, null, "photo.jpg", saved, null)]
+        } }, true, true);
+        var window = new Window { Width = 320, Height = 750, Content = view };
+        window.Show();
+        try
+        {
+            var row = view.GetVisualDescendants().OfType<Border>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == "desktop-export-result-0");
+            Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == "photo (3).jpg");
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(WMExportFormat.Jpeg8)]
     [InlineData(WMExportFormat.Png16)]
@@ -225,8 +246,98 @@ public sealed partial class DesktopExportPanelTests
             fixture.Sink.Attempts.Select(attempt => attempt.Name));
         Assert.Equal(new[] { "source-0.jpg", "source-1.jpg", "source-2.jpg" }, fixture.Sink.Saved.Select(saved => saved.Name));
         Assert.Empty(controller.State.GetRetryableExportMediaIds());
+        Assert.Equal(new[] { media[0].Id, media[1].Id, media[2].Id }, controller.State.ExportTool.Results.Select(row => row.MediaId));
+        Assert.Equal(interrupted.Take(2), controller.State.ExportTool.Results.Take(2));
+        Assert.All(controller.State.ExportTool.Results, row => Assert.Equal(WMExportItemStatus.Succeeded, row.Status));
         foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
             Assert.Equal(beforeRetry.Calls.GetValueOrDefault(stage), fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+    }
+
+    [AvaloniaFact]
+    public async Task CompletedRetry_KeepsExistingRowsDuringTheAttemptAndRevealsTheNewDestination()
+    {
+        await using var fixture = await ExportFixture.CreateAsync(2);
+        var controller = fixture.Host.Controller;
+        var media = controller.State.Media.ToArray();
+        fixture.Sink.FailOnce = "source-1";
+        fixture.Sink.SaveToRequestedDirectory = true;
+        var firstDirectory = Path.Combine(fixture.Root, "first");
+        var retryDirectory = Path.Combine(fixture.Root, "retry");
+        await controller.UpdateExportDraftAsync(controller.State.ExportTool.Draft with
+        { Destination = WMExportDestinationKind.SystemPicker, DestinationDirectory = firstDirectory });
+        Click(ByName(fixture.View, "导出 2 张照片"));
+        await fixture.ExportedAsync(2);
+        var previous = controller.State.ExportTool.Results.ToArray();
+        var original = Assert.Single(fixture.Sink.Saved);
+        var originalBytes = await File.ReadAllBytesAsync(original.Path);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Sink.BeforeSave = async token => { started.TrySetResult(); await release.Task.WaitAsync(token); };
+        var before = fixture.Host.Metrics.Snapshot();
+        await controller.UpdateExportDraftAsync(controller.State.ExportTool.Draft with { DestinationDirectory = retryDirectory });
+        Click(ByName(fixture.View, "仅重试失败的 1 张"));
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(previous, controller.State.ExportTool.Results);
+            Assert.Equal(3, fixture.Sink.Attempts.Count);
+        }
+        finally { release.TrySetResult(); }
+
+        await Until(() => fixture.Window.GetVisualDescendants().OfType<TextBlock>()
+            .Any(text => text.IsEffectivelyVisible && text.Text == "已导出 1 张图片。"));
+        var results = controller.State.ExportTool.Results;
+        Assert.Equal(new[] { media[0].Id, media[1].Id }, results.Select(row => row.MediaId));
+        Assert.Equal(previous[0], results[0]);
+        Assert.Equal(originalBytes, await File.ReadAllBytesAsync(original.Path));
+        Assert.Equal(retryDirectory, Path.GetDirectoryName(results[1].DestinationHandle));
+        Assert.Equal(WMExportItemStatus.Succeeded, results[1].Status);
+        Click(ByName(fixture.Window, "打开目录"));
+        await Until(() => fixture.External.Revealed.Count == 1);
+        Assert.Equal(retryDirectory, Assert.Single(fixture.External.Revealed));
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(before.Calls.GetValueOrDefault(stage), fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+    }
+
+    [AvaloniaFact]
+    public async Task ClosingDuringTheSecondWritePersistsCancellationAndTheFirstSavedPhoto()
+    {
+        await using var fixture = await ExportFixture.CreateAsync(2);
+        var controller = fixture.Host.Controller;
+        var sessionId = controller.State.SessionId!;
+        var media = controller.State.Media.ToArray();
+        var savingSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Sink.BeforeSave = async token =>
+        {
+            if (fixture.Sink.Attempts.Count != 2) return;
+            using var registration = token.Register(() => canceled.TrySetResult());
+            savingSecond.TrySetResult();
+            await release.Task;
+            token.ThrowIfCancellationRequested();
+        };
+        Click(ByName(fixture.View, "导出 2 张照片"));
+        try
+        {
+            await savingSecond.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var saved = Assert.Single(fixture.Sink.Saved);
+            var bytes = await File.ReadAllBytesAsync(saved.Path);
+            fixture.Window.Close();
+            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.True(fixture.Window.IsVisible);
+            release.SetResult();
+            await Until(() => !fixture.Window.IsVisible);
+
+            var restored = await fixture.Host.Sessions.OpenAsync(sessionId);
+            Assert.Equal(WMWorkspaceOpenStatus.Opened, restored.Status);
+            var checkpoint = Assert.IsType<WMWorkspaceJobCheckpoint>(restored.Session!.ActiveJobCheckpoint);
+            Assert.Equal(WMWorkspaceJobStatus.Canceled, checkpoint.Status);
+            Assert.Equal(new[] { media[0].Id }, checkpoint.StableArtifactIds);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(saved.Path));
+            Assert.Single(fixture.Sink.Saved);
+        }
+        finally { release.TrySetResult(); }
     }
 
     [AvaloniaFact]
@@ -408,13 +519,22 @@ public sealed partial class DesktopExportPanelTests
         finally { pick.TrySetResult(null); }
     }
 
-    [AvaloniaFact]
-    public async Task ClosingWorkbench_RejectsALatePickerResultWithoutSaving()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosingWorkbench_RejectsALatePickerResultWithoutSaving(bool triggeredByExport)
     {
         await using var fixture = await ExportFixture.CreateAsync(); var pick = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously); fixture.External.Pick = () => pick.Task;
         try
         {
-            Click(ByName(fixture.View, "选择位置")); fixture.Window.Close(); await Until(() => !fixture.Window.IsVisible);
+            if (triggeredByExport)
+            {
+                var draft = fixture.Host.Controller.State.ExportTool.Draft;
+                await fixture.Host.Controller.UpdateExportDraftAsync(draft with { Destination = WMExportDestinationKind.SystemPicker });
+            }
+            Click(ByName(fixture.View, triggeredByExport ? "导出 1 张照片" : "选择位置"));
+            await Until(() => fixture.External.Picks == 1);
+            fixture.Window.Close(); await Until(() => !fixture.Window.IsVisible);
             pick.SetResult(Path.Combine(fixture.Root, "late")); await Until(() => !fixture.Choosing); Assert.Empty(fixture.Sink.Attempts);
         }
         finally { pick.TrySetResult(null); }
@@ -489,13 +609,15 @@ public sealed partial class DesktopExportPanelTests
     private sealed class Sink(string root) : IWMExportSink
     {
         public ConcurrentQueue<Saved> Attempts { get; } = new(); public ConcurrentQueue<Saved> Saved { get; } = new(); public string? FailOnce; public Func<CancellationToken, Task>? BeforeSave;
+        public bool SaveToRequestedDirectory;
         public Task<string> SaveAsync(string renderedPath, string name, WMExportFormat format, WMExportDestinationKind destination, CancellationToken token = default) => SaveAsync(renderedPath, name, format, destination, null, token);
         public async Task<string> SaveAsync(string renderedPath, string name, WMExportFormat format, WMExportDestinationKind destination, string? directory, CancellationToken token = default)
         {
-            var saved = new Saved(name, Path.Combine(root, Guid.NewGuid().ToString("N") + "-" + name), format, destination, directory); Attempts.Enqueue(saved);
+            var targetRoot = SaveToRequestedDirectory && directory is not null ? directory : root;
+            var saved = new Saved(name, Path.Combine(targetRoot, Guid.NewGuid().ToString("N") + "-" + name), format, destination, directory); Attempts.Enqueue(saved);
             if (BeforeSave is { } wait) await wait(token);
             if (FailOnce is { } fail && name.Contains(fail, StringComparison.Ordinal)) { FailOnce = null; throw new IOException("Synthetic save failure"); }
-            Directory.CreateDirectory(root); await using var source = File.OpenRead(renderedPath); await using var output = File.Create(saved.Path); await source.CopyToAsync(output, token); Saved.Enqueue(saved); return saved.Path;
+            Directory.CreateDirectory(targetRoot); await using var source = File.OpenRead(renderedPath); await using var output = File.Create(saved.Path); await source.CopyToAsync(output, token); Saved.Enqueue(saved); return saved.Path;
         }
     }
     public class UnusedSessions : DispatchProxy { protected override object? Invoke(MethodInfo? method, object?[]? args) => throw new InvalidOperationException("Unexpected settings/cache operation"); }

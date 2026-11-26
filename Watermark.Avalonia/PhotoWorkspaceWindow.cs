@@ -113,6 +113,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private long exportDirectoryRequest;
     private CancellationTokenSource? exportCancellation;
     private TaskCompletionSource? exportCompletion;
+    private Task? exportRun;
     private CancellationTokenSource? multiFrameCancellation;
     private CancellationTokenSource? collageCancellation;
     private Task? collageRun;
@@ -455,12 +456,14 @@ public sealed partial class PhotoWorkspaceWindow : Window
             }
             closing = true;
             exportCancellation?.Cancel();
+            var settlingExport = exportRun;
             multiFrameCancellation?.Cancel();
             collageCancellation?.Cancel();
             posterCancellation?.Cancel();
             host.Controller.CancelCurrentOperation();
             try
             {
+                if (settlingExport is not null) await settlingExport;
                 if (collageCancellation is not null && collageRun is { } endingCollage) await endingCollage;
                 if (posterCancellation is not null && posterRun is { } endingPoster) await endingPoster;
                 if(newTemplateDialog is{} creating)await creating.DisposeAsync();
@@ -1706,20 +1709,29 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (!IsWorkspaceContextCurrent(expected) || cancellation.IsCancellationRequested) return;
             var current = host.Controller.State;
             if (current.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
-            if (retry)
+            var targets = retry
+                ? current.GetRetryableExportMediaIds()
+                : current.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
+            if (targets.Count == 0)
             {
-                if (current.GetRetryableExportMediaIds().Count == 0) return;
-                await host.Controller.RetryFailedExportAsync(cancellation.Token);
+                if (!retry) ShowToast("请先选择要导出的图片");
+                return;
             }
-            else
-            {
-                var selected = current.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
-                if (selected.Length == 0) { ShowToast("请先选择要导出的图片"); return; }
-                await host.Controller.StartExportAsync(selected, cancellation.Token);
-            }
+            // Only controller operations must settle before the workspace closes.
+            exportRun = completion.Task;
+            if (retry) await host.Controller.RetryFailedExportAsync(cancellation.Token);
+            else await host.Controller.StartExportAsync(targets, cancellation.Token);
             if (IsWorkspaceContextCurrent(expected) && !cancellation.IsCancellationRequested
                 && host.Controller.State.ErrorMessage is null)
-                ShowExportCompletion(host.Controller.State.ExportTool.Results);
+            {
+                var results = host.Controller.State.ExportTool.Results;
+                if (retry)
+                {
+                    var attempted = targets.ToHashSet(StringComparer.Ordinal);
+                    results = results.Where(result => attempted.Contains(result.MediaId)).ToArray();
+                }
+                ShowExportCompletion(results);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -1735,6 +1747,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         }
         finally
         {
+            if (ReferenceEquals(exportRun, completion.Task)) exportRun = null;
             if (ReferenceEquals(exportCompletion, completion))
             {
                 exportCancellation = null;
