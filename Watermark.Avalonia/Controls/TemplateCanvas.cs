@@ -80,7 +80,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 fitPending = true;
                 InvalidateArrange();
             }
-            controlRevision = -1; InvalidateVisual();
+            controlRevision = -1; RefreshDesktopCursor(); InvalidateVisual();
         }
     }
 
@@ -100,6 +100,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         previewLayout = null;
         FitInitialViewport(Bounds.Size);
         RefreshSnapGuides();
+        RefreshDesktopCursor();
         InvalidateVisual();
     }
 
@@ -121,13 +122,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         previewLayout = layout;
         if (fitPending) InvalidateArrange();
         RefreshSnapGuides();
+        RefreshDesktopCursor();
         InvalidateVisual();
     }
 
     public void ClearPreview()
     {
         CancelGesture(); if (ownsBitmap) bitmap?.Dispose(); bitmap = null; ownsBitmap = false;
-        frame = null; previewLayout = null; InvalidateVisual();
+        frame = null; previewLayout = null; RefreshDesktopCursor(); InvalidateVisual();
     }
 
     public const double MinimumZoom = .1;
@@ -146,7 +148,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private void SetZoomCore(double value)
     {
         if (zoom.Equals(value)) return;
-        zoom = value; InvalidateVisual(); ZoomChanged?.Invoke(zoom);
+        zoom = value; RefreshDesktopCursor(); InvalidateVisual(); ZoomChanged?.Invoke(zoom);
     }
 
     public void Fit()
@@ -189,6 +191,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         FinishLayerGesture(false);
         foreach (var pointer in pointers)
             if (ReferenceEquals(pointer.Captured, this)) pointer.Capture(null);
+        RefreshDesktopCursor();
         InvalidateVisual();
     }
 
@@ -214,6 +217,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         if (!applyingGesture && (gestureEditor is not null || pendingNestedHit is not null)
             && (change.IsSelectionOnly || change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)) CancelGesture();
+        RefreshDesktopCursor();
         InvalidateVisual();
     }
 
@@ -345,12 +349,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 Focus();
                 activePointer = e.Pointer; origin = point; panning = true;
                 spacePanning = !properties.IsMiddleButtonPressed;
-                e.Pointer.Capture(this); e.Handled = true; return;
+                e.Pointer.Capture(this); TrackDesktopCursor(e); e.Handled = true; return;
             }
         }
         Focus();
         if (disposed || Editor is null || frame is null) return;
-        e.Pointer.Capture(this); StartLayerGesture(e.Pointer, point, inheritFocusOutline); e.Handled = true;
+        e.Pointer.Capture(this); StartLayerGesture(e.Pointer, point, inheritFocusOutline); TrackDesktopCursor(e); e.Handled = true;
     }
 
     private void StartLayerGesture(IPointer pointer, Point point, bool inheritFocusOutline)
@@ -361,8 +365,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
         handle = selected is not null && IsLayerVisible(selected) && !IsLocked(selected)
             ? HitHandle(selected.Bounds, point, pointer.Type == PointerType.Touch) : null;
-        var hit = handle is not null ? selected : frame.Layers.Reverse().FirstOrDefault(layer =>
-            IsLayerVisible(layer) && Hit(layer.Bounds, point, pointer.Type == PointerType.Touch));
+        var hit = handle is not null ? selected : HitLayer(point, pointer.Type == PointerType.Touch);
         // The original layer overlay requests focus before the click's default
         // action. A keyboard-visible focus or the opening dialog's focus carries over.
         if (inheritFocusOutline && handle is null && hit is not null) SetDesktopFocusVisible(true);
@@ -420,6 +423,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         finally { applyingGesture = false; }
     }
 
+    private WMDesignSceneLayer? HitLayer(Point point, bool touch) =>
+        frame?.Layers.Reverse().FirstOrDefault(layer => IsLayerVisible(layer) && Hit(layer.Bounds, point, touch));
+
     private bool Hit(WMDesignBounds bounds, Point point, bool touch)
     {
         bounds = LineOverlayBounds(bounds);
@@ -455,6 +461,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         base.OnPointerMoved(e);
         if (disposed || !IsEffectivelyEnabled) return;
+        TrackDesktopCursor(e);
         var point = e.GetPosition(this);
         if (touches.TryGetValue(e.Pointer.Id, out var touch))
         {
@@ -658,6 +665,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
         }
         if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
+        TrackDesktopCursor(e);
         e.Handled = true;
     }
 
@@ -683,6 +691,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         base.OnPropertyChanged(change);
         if (change.Property == SnappingEnabledProperty && !SnappingEnabled) ClearSnapGuides();
         if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled || change.Property == ViewportInsetProperty) CancelGesture();
+        if (change.Property == IsEffectivelyEnabledProperty && IsEffectivelyEnabled) RefreshDesktopCursor();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -697,6 +706,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             else if (AllowViewportPan)
             {
                 pan += delta;
+                TrackDesktopCursor(e);
                 InvalidateVisual();
             }
         }
@@ -709,6 +719,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         if (disposed) return; disposed = true;
         ClearPreview(); Editor = null; controls.Clear();
+        foreach (var cursor in desktopCursors.Values) cursor.Dispose();
+        desktopCursors.Clear();
     }
     private sealed record ViewportGesture(double Zoom, Vector Pan, Point Midpoint, double Distance);
 }

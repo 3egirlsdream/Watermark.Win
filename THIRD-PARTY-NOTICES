@@ -57,6 +57,12 @@ MetadataExtractor 2.9.1
 Source: https://github.com/drewnoakes/metadata-extractor-dotnet
 License: Apache License 2.0
 
+Chromium Windows grab and grabbing cursors
+Source: https://chromium.googlesource.com/chromium/src/+/refs/heads/main/ui/resources/cursors/
+License: BSD-style; complete text embedded in Watermark.NativeUI and included in
+Windows desktop releases as licenses/Chromium-LICENSE.txt. The PNG files retain the original 32-pixel
+color image and transparency mask. The original hotspot is (13, 13).
+
 zlib 1.3.2
 Source: https://zlib.net/
 License: zlib License

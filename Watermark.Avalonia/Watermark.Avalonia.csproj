@@ -25,6 +25,7 @@
     <AvaloniaXaml Remove="Controls/**/*.axaml" />
     <AvaloniaResource Remove="Controls/**/*.axaml" />
     <Content Include="../Watermark.Razor/wwwroot/vendor/phosphor/LICENSE" Link="licenses/Phosphor-LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Watermark.NativeUI/Assets/Cursors/Chromium-LICENSE.txt" Link="licenses/Chromium-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../THIRD-PARTY-NOTICES" Link="THIRD-PARTY-NOTICES" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../native/third_party/avalonia-skia-11.3.23/licence.md" Link="licenses/Avalonia-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../native/third_party/avalonia-skia-11.3.23/NOTICE.md" Link="licenses/Avalonia-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

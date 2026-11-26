@@ -74,7 +74,7 @@ public sealed partial class TemplateCanvas
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
         { MoveSelected(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1); e.Handled = true; return; }
         CommitKeyboardMove();
-        if (e.Key == Key.Space) { spacePressed = AllowViewportPan; e.Handled = true; return; }
+        if (e.Key == Key.Space) { spacePressed = AllowViewportPan; RefreshDesktopCursor(); e.Handled = true; return; }
         if (e.Key == Key.Enter && Editor?.SelectedControlId is { } rename && RenameRequested is not null)
         { RenameRequested(rename); e.Handled = true; return; }
         if (e.Key is Key.Delete or Key.Back && Editor?.SelectedControlId is { } delete && DeleteRequested is not null)
@@ -99,7 +99,12 @@ public sealed partial class TemplateCanvas
         base.OnKeyUp(e);
         if (e.Key is Key.LeftAlt or Key.RightAlt) { snapAltPressed = false; e.Handled = true; return; }
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down) { CommitKeyboardMove(); e.Handled = true; }
-        else if (e.Key == Key.Space) { spacePressed = false; if (spacePanning) CancelGesture(); e.Handled = true; }
+        else if (e.Key == Key.Space)
+        {
+            spacePressed = false;
+            if (spacePanning) CancelGesture(); else RefreshDesktopCursor();
+            e.Handled = true;
+        }
     }
 
     protected override void OnLostFocus(RoutedEventArgs e)
@@ -129,6 +134,7 @@ public sealed partial class TemplateCanvas
         desktopPointerHost?.RemoveHandler(PointerPressedEvent, RememberDesktopPointerFocus);
         desktopPointerHost = null;
         inheritDesktopOutlineOnPress = false;
+        cursorPosition = null;
         SetDesktopFocusVisible(false);
         CancelGesture();
         base.OnDetachedFromVisualTree(e);

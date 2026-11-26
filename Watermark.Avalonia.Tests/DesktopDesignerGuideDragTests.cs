@@ -278,6 +278,51 @@ public sealed class DesktopDesignerGuideDragTests
     }
 
     [AvaloniaFact]
+    public async Task DesktopCanvasCursor_FollowsLineHandlesAndViewportPanWithoutRendering()
+    {
+        await using var scene = await Scene.OpenAsync();
+        var canvas = scene.Canvas;
+        var center = scene.LineCenter();
+        var bounds = canvas.CurrentFrame!.Layers.Single().Bounds;
+        var length = bounds.Width * canvas.Zoom;
+        var end = center + new Vector(length / 2, 0);
+        var rotation = center - new Vector(0, bounds.Height * canvas.Zoom / 2 + 40);
+        var blank = center + new Vector(35, 35);
+        var layout = Global.CanvasSerialize(scene.Editor.Draft);
+        var metrics = scene.Renderer.Metrics;
+
+        scene.Window.MouseMove(center);
+        Assert.Equal(nameof(StandardCursorType.SizeAll), canvas.Cursor?.ToString());
+        scene.Window.MouseMove(end);
+        Assert.Equal(nameof(StandardCursorType.SizeWestEast), canvas.Cursor?.ToString());
+        scene.Window.MouseMove(rotation);
+        var grab = Assert.IsType<Cursor>(canvas.Cursor);
+        scene.Window.MouseDown(rotation, MouseButton.Left);
+        var grabbing = Assert.IsType<Cursor>(canvas.Cursor);
+        Assert.NotSame(grab, grabbing);
+        scene.Window.MouseUp(rotation, MouseButton.Left);
+        Assert.Same(grab, canvas.Cursor);
+
+        scene.Window.MouseMove(blank);
+        Assert.Null(canvas.Cursor);
+        scene.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        Assert.Same(grab, canvas.Cursor);
+        scene.Window.MouseDown(blank, MouseButton.Left);
+        Assert.Same(grabbing, canvas.Cursor);
+        var panStart = canvas.ViewTransform;
+        scene.Window.MouseMove(blank + new Vector(18, 13));
+        Assert.Same(grabbing, canvas.Cursor);
+        Assert.NotEqual(panStart, canvas.ViewTransform);
+        scene.Window.MouseUp(blank + new Vector(18, 13), MouseButton.Left);
+        Assert.Same(grab, canvas.Cursor);
+        scene.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        Assert.Null(canvas.Cursor);
+        Assert.Equal(layout, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(metrics, scene.Renderer.Metrics);
+        Assert.Equal(1, scene.Editor.HistoryCount);
+    }
+
+    [AvaloniaFact]
     public async Task DesktopShortLineHitArea_DoesNotExtendPastItsEnds()
     {
         await using var scene = await Scene.OpenAsync(configure: document => ((WMLine)document.Children.Single()).LengthPercent = 8 / (.319 * 1080) * 100);

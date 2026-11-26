@@ -12,6 +12,46 @@ namespace Watermark.Avalonia.Tests;
 public sealed partial class NativeCanvasSnappingTests
 {
     [AvaloniaFact]
+    public async Task DesktopResizeCursor_TracksEightGripsAndResetsAfterCaptureLoss()
+    {
+        await using var f = await CreateAsync(desktop: true);
+        using var pointer = NewPointer(false);
+        var bounds = Bounds(f);
+        var view = Local(bounds) * f.Canvas.ViewTransform;
+        var grips = new[]
+        {
+            (new Point(0, 0), StandardCursorType.TopLeftCorner),
+            (new Point(bounds.Width / 2, 0), StandardCursorType.SizeNorthSouth),
+            (new Point(bounds.Width, 0), StandardCursorType.TopRightCorner),
+            (new Point(bounds.Width, bounds.Height / 2), StandardCursorType.SizeWestEast),
+            (new Point(bounds.Width, bounds.Height), StandardCursorType.TopLeftCorner),
+            (new Point(bounds.Width / 2, bounds.Height), StandardCursorType.SizeNorthSouth),
+            (new Point(0, bounds.Height), StandardCursorType.TopRightCorner),
+            (new Point(0, bounds.Height / 2), StandardCursorType.SizeWestEast)
+        };
+        foreach (var (grip, type) in grips)
+        {
+            Send(f, pointer, grip.Transform(view), InputElement.PointerMovedEvent);
+            Assert.Equal(type.ToString(), f.Canvas.Cursor?.ToString());
+        }
+
+        var original = Global.CanvasSerialize(f.Editor.Draft);
+        var bottomRight = new Point(bounds.Width, bounds.Height).Transform(view);
+        Send(f, pointer, bottomRight, InputElement.PointerPressedEvent);
+        Send(f, pointer, bottomRight + new Vector(23, 19), InputElement.PointerMovedEvent);
+        Assert.Equal(nameof(StandardCursorType.TopLeftCorner), f.Canvas.Cursor?.ToString());
+        pointer.Capture(null);
+        Assert.Null(f.Canvas.Cursor);
+        Assert.False(f.Editor.IsTransactionActive);
+        Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
+
+        Send(f, pointer, bottomRight, InputElement.PointerMovedEvent);
+        Assert.NotNull(f.Canvas.Cursor);
+        f.Canvas.IsEnabled = false;
+        Assert.Null(f.Canvas.Cursor);
+    }
+
+    [AvaloniaFact]
     public async Task AlmostStationaryEdge_DoesNotTurnSmallAttractionIntoAnEnormousResize()
     {
         await using var f = await CreateAsync(configure: doc => { doc.Children[0].Style.Left = WMStyleLength.Percent(50.1); doc.Children[0].Style.Transform.Rotation = .0001; });
