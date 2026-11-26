@@ -8,6 +8,7 @@ public sealed class NativeTemplateInstancePresenter(WMTemplateInstanceDesignerSe
 {
     private NativePreviewBitmapCache.Lease? pixels;
     private TemplateCanvas? canvas;
+    private long presentedVersion = -1;
     private bool disposed;
     public (int Width,int Height) SourceSize=>session.SourceSize;
     public long LatestVersion=>session.LatestVersion;
@@ -21,9 +22,22 @@ public sealed class NativeTemplateInstancePresenter(WMTemplateInstanceDesignerSe
         try { target.PresentPreview(next.Bitmap,layout,preview.Version); }
         catch { next.Dispose();throw; }
         if(canvas is not null&&!ReferenceEquals(canvas,target))canvas.ClearPreview();
-        canvas=target;pixels?.Dispose();pixels=next;return true;
+        canvas=target;pixels?.Dispose();pixels=next;presentedVersion=preview.Version;return true;
     }
-    public Task CommitAsync(WMCanvas draft,CancellationToken token=default)=>session.CommitAsync(draft,token);
+    public async Task CommitAsync(WMCanvas draft, CancellationToken token = default)
+    {
+        if (!disposed && session.IsCurrent && canvas is { } target)
+        {
+            // Renaming or locking a layer updates the document without queuing a canvas preview.
+            var ready = session.HasCurrentPreview(draft)
+                ? session.Current
+                : await session.RenderAsync(draft, WMTemplateChangeSet.Initial(), token);
+            token.ThrowIfCancellationRequested();
+            if (session.IsCurrent && (ready is null || presentedVersion != ready.Version && !Present(target, ready)))
+                throw new InvalidOperationException("最新实例预览尚未完成，暂不能应用。");
+        }
+        await session.CommitAsync(draft, token);
+    }
     public async ValueTask DisposeAsync()
     {
         if(disposed)return;disposed=true;canvas?.ClearPreview();canvas=null;pixels?.Dispose();pixels=null;await session.DisposeAsync();

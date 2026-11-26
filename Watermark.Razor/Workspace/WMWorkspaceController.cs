@@ -1162,9 +1162,19 @@ public sealed partial class WMWorkspaceController
         WMApplyScope scope,
         CancellationToken cancellationToken = default,
         long? requiredGeneration = null, string? requiredMediaId = null, long? requiredRevision = null) =>
+        CommitTemplateCoreAsync(edit, scope, cancellationToken, requiredGeneration, requiredMediaId, requiredRevision, null, null);
+
+    private Task CommitTemplateCoreAsync(
+        WMWorkspaceTemplateEdit edit, WMApplyScope scope, CancellationToken cancellationToken,
+        long? requiredGeneration, string? requiredMediaId, long? requiredRevision,
+        Func<bool>? ownsInstance, Action? onInstanceAccepted) =>
         RunDurableCommandAsync(async context =>
         {
-            if (requiredGeneration.HasValue && requiredGeneration != context.Epoch || requiredMediaId is not null && requiredMediaId != context.Session.CurrentMediaId || requiredRevision.HasValue && requiredRevision != context.Session.Revision) throw new OperationCanceledException("模板编辑会话已切换。", context.Token);
+            if (requiredGeneration.HasValue && requiredGeneration != context.Epoch
+                || requiredMediaId is not null && requiredMediaId != context.Session.CurrentMediaId
+                || requiredRevision.HasValue && requiredRevision != context.Session.Revision
+                || ownsInstance?.Invoke() == false)
+                throw new OperationCanceledException("模板编辑会话已切换。", context.Token);
             ArgumentNullException.ThrowIfNull(edit);
             var templateId = edit.TemplateId;
             var targetIds = ResolveTargetMediaIds(context.Session, scope);
@@ -1181,39 +1191,49 @@ public sealed partial class WMWorkspaceController
             }
             if (!changed && string.IsNullOrWhiteSpace(edit.CanvasJson)) return;
             var selection = new WMWorkspaceTemplateSelection(templateId, null);
-            if (!string.IsNullOrWhiteSpace(templateId))
+            string? snapshotDirectory = null;
+            var published = false;
+            try
             {
-                var canvas = string.IsNullOrWhiteSpace(edit.CanvasJson)
-                    ? await Global.GetCanvas(templateId).WaitAsync(context.Token).ConfigureAwait(false)
-                    : Global.ReadConfig(edit.CanvasJson);
-                if (canvas is null) throw new InvalidOperationException("所选模板已不存在。");
-                selection = await templateSnapshots.CreateSelectionAsync(
-                    context.Session, templateId, canvas, context.Token, edit.DefaultPrimaryPath).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(templateId))
+                {
+                    var canvas = string.IsNullOrWhiteSpace(edit.CanvasJson)
+                        ? await Global.GetCanvas(templateId).WaitAsync(context.Token).ConfigureAwait(false)
+                        : Global.ReadConfig(edit.CanvasJson);
+                    if (canvas is null) throw new InvalidOperationException("所选模板已不存在。");
+                    (selection, snapshotDirectory) = await templateSnapshots.PrepareSelectionAsync(
+                        context.Session, templateId, canvas, context.Token, edit.DefaultPrimaryPath).ConfigureAwait(false);
+                }
+                var updated = AppendTransaction(
+                    context.Session with { TemplateIdsByMediaId = overrides },
+                    templateId is null ? "移除模板" : "应用模板",
+                    WMImageOperationKind.Template,
+                    targetIds,
+                    selection);
+                updated = NextRevision(updated);
+                var currentTemplate = GetEffectiveTemplateId(updated, updated.CurrentMediaId);
+                var intent = CommitSession(context.Epoch, updated, clearColorDraft: false, value => value with
+                {
+                    TemplateId = currentTemplate,
+                    TemplateEdit = GetEffectiveTemplateEdit(updated, updated.CurrentMediaId),
+                    HasTransientEdits = false,
+                    TransientEditMode = null,
+                    IsComparingOriginal = false
+                }, publicationToken: context.Token, beforePublish: () =>
+                {
+                    if (ownsInstance?.Invoke() == false)
+                        throw new OperationCanceledException("模板编辑会话已切换。", context.Token);
+                    draftTemplateEdit = null;
+                    published = true;
+                    onInstanceAccepted?.Invoke();
+                });
+                await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
             }
-            var updated = context.Session with
+            finally
             {
-                TemplateId = context.Session.TemplateId,
-                TemplateIdsByMediaId = overrides
-            };
-            updated = AppendTransaction(
-                updated,
-                templateId is null ? "移除模板" : "应用模板",
-                WMImageOperationKind.Template,
-                targetIds,
-                selection);
-            updated = NextRevision(updated);
-            var currentTemplate = GetEffectiveTemplateId(updated, updated.CurrentMediaId);
-            var intent = CommitSession(context.Epoch, updated, clearColorDraft: false, value => value with
-            {
-                TemplateId = currentTemplate,
-                TemplateEdit = GetEffectiveTemplateEdit(updated, updated.CurrentMediaId),
-                HasTransientEdits = false,
-                TransientEditMode = null,
-                IsComparingOriginal = false
-            });
-            lock (gate) draftTemplateEdit = null;
-            await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
-        }, cancellationToken);
+                if (!published) WMTemplateSnapshotService.DiscardPreparedSelection(snapshotDirectory);
+            }
+        }, cancellationToken, nameof(CommitTemplateAsync));
 
     public Task DiscardTransientEditsAsync(CancellationToken cancellationToken = default, long? requiredGeneration = null, string? requiredMediaId = null)
     {
@@ -4022,7 +4042,8 @@ public sealed partial class WMWorkspaceController
         bool clearColorDraft,
         Func<WMWorkspaceState, WMWorkspaceState> update,
         CancellationToken publicationToken = default,
-        long? requiredIntent = null)
+        long? requiredIntent = null,
+        Action? beforePublish = null)
     {
         WMWorkspaceState next;
         long intent;
@@ -4030,6 +4051,7 @@ public sealed partial class WMWorkspaceController
         {
             publicationToken.ThrowIfCancellationRequested();
             if (!IsCurrentLocked(currentEpoch, requiredIntent)) throw new OperationCanceledException();
+            beforePublish?.Invoke();
             session = updated;
             if (clearColorDraft) draftColorRecipe = null;
             intent = ++intentRevision;

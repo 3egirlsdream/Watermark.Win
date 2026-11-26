@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2014 项，零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包使用同一份控件程序集。结果见 `artifacts/test-results/windows-inspector-range/release-gate/7fbdadf9f4994e8baf227855c53bd5ee/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2021 项，零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包使用同一份控件及工作台程序集。结果见 `artifacts/test-results/windows-instance-handoff/release-gate/a29dd589dcab49e19df5332c25f9b8f0/summary.json`。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -77,6 +77,8 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 套用模板时的操作区按旧版 WebView2 对齐画布外框、素材栏、分隔线、属性栏和两行页脚。Windows 200% 缩放实窗覆盖 900、1040、1280 DIP 三种宽度，以及当前图片、两张选中和选中范围为空三种状态。已比较的控件和文字框坐标最大差异为 0.014 DIP。原版 28 DIP 等待指示器和 2 DIP 进度线由浏览器坐标回归覆盖。实窗拖动 V2 图层写入一条草稿历史，解码、重放和编码各增加一次。切换作用范围、把素材栏从 126 拖到 180 DIP、提交到两张照片均复用同一预览，提交新增一条工作台历史。完整编辑返回后仍可取消预览。位置与交互记录位于 `artifacts/test-results/windows-applied-template-panel/validation.json`。
 
 套用画布复用完整设计器的居中、阴影和适合窗口计算，横纵轴各预留 64 DIP。Windows 200% 缩放实窗对照 900、1040、1280 DIP 三档宽度，画纸矩形各项的最大差异为 0.010 DIP。普通滚轮保持画布位置，Ctrl 或 Meta 加滚轮缩放。调整窗宽保留倍率，Ctrl+0 按当前尺寸重新适配。回归覆盖 Enter 聚焦选中图层名称、Backspace 删除和 Ctrl+S 提交。实窗放大、复位均复用原预览。放大后拖动图层 50 × 25 DIP 新增一条草稿历史，解码、重放、编码分别新增一次。Ctrl+S 将同一份 V2 位移配置套用到两张照片，复用当前预览并写入一条工作台历史。浏览器坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopAppliedViewportBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-applied-template-viewport/validation.json`。
+
+完整编辑应用时核对当前照片、模板草稿和已生成的预览。Windows 实窗验证同一照片获得更新草稿后，旧设计器不能覆盖新草稿。返回恢复预览和焦点，重新打开并改名后，仅对当前照片写入一条历史。记录见 [完整编辑返回工作台](windows-designer-shell.md#完整编辑返回工作台)。
 
 「查看 EXIF」的信息窗按 Windows 原版 WebView2 显示两列密集表格，宽度上限 450 DIP，高度为客户区的 90%。五组实测涵盖常规、长值、窄窗、多字段和空元数据，所测坐标最大差值约 0.011 DIP。长值可换行或横向滚动，选择复制时保留 EXIF 原始空白。Windows 200% 实窗导入合成 JPEG，核对相机型号、横纵滚动、Esc、遮罩关闭和键盘重开。全程复用同一预览地址及元数据，解码、重放和编码计数保持不变。参照坐标位于 `Watermark.Avalonia.Tests/Fixtures/DesktopPhotoExifBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-photo-exif/validation.json`。
 

@@ -11,29 +11,37 @@ public sealed class WMTemplateInstanceDesignerSession : IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly WMWorkspaceController controller;
-    private readonly Func<bool> matches, matchesOwner;
+    private readonly Func<bool> matches;
     private readonly Func<WMWorkspaceTemplateEdit,long,CancellationToken,Task<WMTemplateInstancePreviewProduct>> render;
-    private readonly Func<WMWorkspaceTemplateEdit,CancellationToken,Task> commit;
+    private readonly Func<WMWorkspaceTemplateEdit,Action,CancellationToken,Task> commit;
     private readonly CancellationTokenSource lifetime;
     private readonly HashSet<Task> pending = [];
     private CancellationTokenSource? latest;
     private IDisposable? artifactLease;
+    private WMWorkspaceTemplateEdit? renderedEdit;
     private bool disposed, committing, completed;
+    private bool publicationAccepted;
     private long version;
     private Task? committingTask;
     public (int Width,int Height) SourceSize { get; }
     public long LatestVersion { get { lock (gate) return version; } }
-    public bool IsCurrent => !disposed && !completed && matches();
+    public bool IsCurrent => !disposed && !completed && !lifetime.IsCancellationRequested && matches();
     public WMTemplateInstanceDesignerPreview? Current { get; private set; }
-    internal WMTemplateInstanceDesignerSession(WMWorkspaceController controller, Func<bool> matches, Func<bool> matchesOwner,
+    internal WMTemplateInstanceDesignerSession(WMWorkspaceController controller, Func<bool> matches,
         Func<WMWorkspaceTemplateEdit,long,CancellationToken,Task<WMTemplateInstancePreviewProduct>> render,
-        Func<WMWorkspaceTemplateEdit,CancellationToken,Task> commit, CancellationToken ownerToken, (int Width,int Height) sourceSize)
+        Func<WMWorkspaceTemplateEdit,Action,CancellationToken,Task> commit, CancellationToken ownerToken, (int Width,int Height) sourceSize)
     {
         SourceSize = sourceSize;
-        this.controller = controller; this.matches = matches; this.matchesOwner = matchesOwner; this.render = render; this.commit = commit;
+        this.controller = controller; this.matches = matches; this.render = render; this.commit = commit;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(ownerToken); controller.Changed += StateChanged;
     }
-    private void StateChanged(WMWorkspaceState state) { lock (gate) { if (!disposed && !completed && (!matchesOwner() || !committing && !matches())) lifetime.Cancel(); } }
+    private void StateChanged(WMWorkspaceState state)
+    {
+        lock (gate)
+        {
+            if (!disposed && !completed && !Volatile.Read(ref publicationAccepted) && !matches()) lifetime.Cancel();
+        }
+    }
     public Task<WMTemplateInstanceDesignerPreview?> RenderAsync(WMCanvas canvas, WMTemplateChangeSet change, CancellationToken token = default)
     {
         var edit = WMWorkspaceTemplateEdit.FromCanvas(canvas, canvas.Path); CancellationTokenSource request; long requested;
@@ -56,6 +64,7 @@ public sealed class WMTemplateInstanceDesignerSession : IAsyncDisposable
                 {
                     if (disposed || request.IsCancellationRequested || requested != version || !matches()) return null;
                     var artifact = product.Preview; artifactLease?.Dispose(); artifactLease = product.Lease; product = null;
+                    renderedEdit = edit;
                     return Current = new(requested, artifact);
                 }
             }
@@ -64,14 +73,21 @@ public sealed class WMTemplateInstanceDesignerSession : IAsyncDisposable
         }
     }
     private async Task ObserveAsync(Task task) { try { await task.ConfigureAwait(false); } catch { } finally { lock (gate) pending.Remove(task); } }
+
+    public bool HasCurrentPreview(WMCanvas canvas)
+    {
+        var edit = WMWorkspaceTemplateEdit.FromCanvas(canvas, canvas.Path);
+        lock (gate) return Current?.Version == version && renderedEdit == edit;
+    }
+
     public Task CommitAsync(WMCanvas canvas, CancellationToken token = default)
     {
         var edit = WMWorkspaceTemplateEdit.FromCanvas(canvas,canvas.Path);
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed,this);
-            if (committing || completed || !matches()) throw new OperationCanceledException("模板编辑会话已切换。",token);
-            if (Current?.Version != version) throw new InvalidOperationException("最新实例预览尚未完成，暂不能应用。");
+            if (committing || !IsCurrent) throw new OperationCanceledException("模板编辑会话已切换。",token);
+            if (Current?.Version != version || renderedEdit != edit) throw new InvalidOperationException("最新实例预览尚未完成，暂不能应用。");
             committing = true; latest?.Cancel(); return committingTask = Task.Run(()=>CommitCoreAsync(edit,token));
         }
     }
@@ -81,7 +97,9 @@ public sealed class WMTemplateInstanceDesignerSession : IAsyncDisposable
         {
             Task[] tasks; lock (gate) tasks = pending.ToArray(); await Task.WhenAll(tasks).ConfigureAwait(false);
             token.ThrowIfCancellationRequested(); if (!matches()) throw new OperationCanceledException("模板编辑会话已切换。",token);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token,token); await commit(edit,linked.Token).ConfigureAwait(false);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token,token);
+            // The accepted publication itself clears the transient draft. It must be allowed to finish persisting.
+            await commit(edit, () => Volatile.Write(ref publicationAccepted, true), linked.Token).ConfigureAwait(false);
             if (controller.State.ErrorMessage is { Length: > 0 } error) throw new InvalidOperationException(error);
             lock (gate) completed = true;
         }
@@ -89,9 +107,17 @@ public sealed class WMTemplateInstanceDesignerSession : IAsyncDisposable
     }
     public async ValueTask DisposeAsync()
     {
-        Task[] tasks; lock (gate) { if (disposed) return; disposed = true; lifetime.Cancel(); latest?.Cancel(); tasks = pending.Concat(committingTask is null ? [] : new[] { committingTask }).ToArray(); }
+        Task[] tasks;
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true;
+            if (!Volatile.Read(ref publicationAccepted)) lifetime.Cancel();
+            latest?.Cancel();
+            tasks = pending.Concat(committingTask is null ? [] : new[] { committingTask }).ToArray();
+        }
         controller.Changed -= StateChanged;
         try { await Task.WhenAll(tasks).ConfigureAwait(false); } catch { /* Render/commit callers receive their own failure; disposal still releases every lease. */ }
-        finally { lock (gate) { artifactLease?.Dispose(); artifactLease = null; Current = null; lifetime.Dispose(); } }
+        finally { lock (gate) { artifactLease?.Dispose(); artifactLease = null; Current = null; renderedEdit = null; lifetime.Dispose(); } }
     }
 }

@@ -20,6 +20,12 @@
 
 新增九项原生回归和一项存储回归；Windows/.NET 10 完整门禁 1716 项通过（原生 1012、Razor 517、共享 187），零失败、零跳过，九项结果校验通过。提交前门禁为 `artifacts/test-results/avalonia-windows-ci/b7c31997bcfe4e34afdb758e534e1459/summary.json`。最终实窗、程序集哈希及发布证据汇总到 `artifacts/test-results/windows-embedded-designer-validation.json`，发布目录为 `D:/CodexWatermarkValidation/font-style-20261124/publish-embedded-designer-win-x64/`。验证探针必须正常重新生成项目依赖；`BuildProjectReferences=false` 配合自定义输出目录会保留旧依赖，不能将该结果作为最终宿主验收证据。
 
+## 完整编辑返回工作台
+
+完整编辑以当前照片、模板草稿和作用范围为依据。工作台换模板、替换同一模板草稿或取消预览时，已打开的设计器失效，排队应用也会取消。应用阶段核对当前草稿与最后预览，并在发布工作台状态前再次核对归属。被拒绝发布的资源快照由模板快照服务清理。
+
+Windows 200% 缩放实窗使用两张隔离照片。打开设计器沿用工作台预览。验收探针经原控制器替换同一模板草稿，点击旧设计器「完成」后显示会话已切换，返回保留新预览、选中照片和历史，焦点回到「完整编辑」。重新打开后用名称框改名，完成只写入当前照片的一条历史。名称写入工作台清单，预览哈希和原照片哈希一致。回归覆盖原预览复用及尝试提交尚未预览的草稿。实窗记录位于 `artifacts/test-results/windows-instance-handoff/validation.json`。
+
 ## Windows 图层拖拽落点
 
 原版图层树通过可见 WebView2 的 `/layer-tree` 参照页测量。248px 面板内，目标容器首个子图层前的插入区从 `x=5` 起，宽 238px、高 5px。蓝色提示线从 `x=31` 起，宽 206px、高 2px，并在插入区内垂直居中。行首和行尾使用 2px 内侧蓝线，移到容器中间显示浅蓝底和 1px 内描边。

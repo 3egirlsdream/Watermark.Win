@@ -220,6 +220,68 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         finally { if(designer.IsVisible){Field<WMTemplateEditorState>(designer,"editor").MarkSaved();await designer.RequestCloseAsync();} }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FullInstanceEditor_ReturnsToTheCurrentPreviewAfterRenameOrReplacement(bool replaceDraft)
+    {
+        await using var context = await OpenAsync();
+        var initial = context.Host.Controller.State;
+        Click(context.Window, "完整编辑");
+        await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
+        var designer = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+        var editor = Field<WMTemplateEditorState>(designer, "editor");
+        try
+        {
+            await Until(() => Field<Task>(designer, "renderTask").IsCompleted && Field<TemplateCanvas>(designer, "canvas").CurrentFrame is not null);
+            if (replaceDraft)
+            {
+                var newer = Global.ReadConfig(initial.TemplateEdit!.CanvasJson!);
+                newer.BorderThickness.Bottom = 23;
+                await context.Host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(newer), initial.ApplyScope);
+                await Until(() => context.Editor.Draft.BorderThickness.Bottom == 23);
+                var replacement = context.Host.Controller.State;
+                var rendered = context.Host.Metrics.Snapshot();
+
+                Click(designer, "应用到工作台");
+                await Until(() => designer.GetVisualDescendants().OfType<NativeToast>().Any(toast => toast.IsVisible));
+                Assert.True(designer.IsVisible);
+                Assert.Same(replacement, context.Host.Controller.State);
+                AssertStages(rendered, context.Host.Metrics.Snapshot(), 0);
+                Click(designer, "返回上一页");
+                await Until(() => !designer.IsVisible);
+                Assert.Same(replacement, context.Host.Controller.State);
+                Assert.Equal(initial.History.Count, replacement.History.Count);
+            }
+            else
+            {
+                var initialPixels = Preview(context.Host);
+                var rendered = context.Host.Metrics.Snapshot();
+                var name = ByName<TextBox>(designer, "名称");
+                name.Text = "实例改名";
+                name.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                Assert.Equal("实例改名", editor.Draft.Name);
+                AssertStages(rendered, context.Host.Metrics.Snapshot(), 0);
+
+                Click(designer, "应用到工作台");
+                await Until(() => !designer.IsVisible);
+                var applied = context.Host.Controller.State;
+                Assert.Equal(initial.History.Count + 1, applied.History.Count);
+                Assert.Equal("实例改名", Global.ReadConfig(applied.TemplateEdit!.CanvasJson!).Name);
+                Assert.Equal(initialPixels, Preview(context.Host));
+                AssertStages(rendered, context.Host.Metrics.Snapshot(), 1);
+            }
+        }
+        finally
+        {
+            if (designer.IsVisible)
+            {
+                editor.MarkSaved();
+                await designer.RequestCloseAsync();
+            }
+        }
+    }
+
     [AvaloniaFact]
     public async Task AppliedCanvas_EnterFocusesTheSelectedNameAndCtrlSReusesThePreview()
     {

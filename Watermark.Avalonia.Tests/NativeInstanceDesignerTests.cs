@@ -31,6 +31,9 @@ public sealed class NativeInstanceDesignerTests : IDisposable
     [InlineData("media")]
     [InlineData("revision")]
     [InlineData("scope")]
+    [InlineData("different-template")]
+    [InlineData("replacement-draft")]
+    [InlineData("discard")]
     public async Task OwnerChange_RejectsOldRenderingAndCommitWithoutWritingTheReplacement(string change)
     {
         await using var host=await HostAsync(); var doc=Template(); await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(doc),WMApplyScope.Current);
@@ -38,6 +41,15 @@ public sealed class NativeInstanceDesignerTests : IDisposable
         if(change=="reopen")await host.OpenAsync(host.Controller.State.SessionId!);
         else if(change=="media")await host.Controller.SelectMediaAsync(host.Controller.State.Media.First(media=>media.Id!=host.Controller.State.CurrentMediaId).Id);
         else if(change=="revision")await host.Controller.CommitTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(doc),WMApplyScope.Current);
+        else if (change == "different-template")
+            await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(Template()), WMApplyScope.Current);
+        else if (change == "replacement-draft")
+        {
+            var replacement = Global.ReadConfig(Global.CanvasSerialize(doc));
+            replacement.BorderThickness.Bottom = 19;
+            await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(replacement), WMApplyScope.Current);
+        }
+        else if (change == "discard") await host.Controller.DiscardTransientEditsAsync();
         else host.Controller.SetApplyScope(host.Controller.State.ApplyScope == WMApplyScope.Selected ? WMApplyScope.Current : WMApplyScope.Selected);
         var state=host.Controller.State; var metrics=host.Metrics.Snapshot(); Assert.False(instance.IsCurrent); Assert.Null(await instance.RenderAsync(doc,WMTemplateChangeSet.Initial()));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>instance.CommitAsync(doc)); Assert.Same(state,host.Controller.State); AssertStages(metrics,host.Metrics.Snapshot(),0);
@@ -78,8 +90,10 @@ public sealed class NativeInstanceDesignerTests : IDisposable
         Assert.Equal(File.ReadAllBytes(changed.Artifact.FilePath),Read(host));
     }
 
-    [Fact]
-    public async Task QueuedCommit_IsCanceledByAnExternalScopeChangeBeforeTheDurableQueueBecomesAvailable()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueuedCommit_IsCanceledBeforeTheDurableQueueBecomesAvailable(bool replaceDraft)
     {
         await using var host=await HostAsync(); var document=Template(); await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(document),WMApplyScope.Current);
         await using var instance=host.Controller.BeginTemplateInstanceDesign(); Assert.NotNull(await instance.RenderAsync(document,WMTemplateChangeSet.Initial()));
@@ -90,8 +104,18 @@ public sealed class NativeInstanceDesignerTests : IDisposable
         try
         {
             await Task.Delay(30); Assert.False(committing.IsCompleted);
-            host.Controller.SetApplyScope(host.Controller.State.ApplyScope==WMApplyScope.Current?WMApplyScope.Selected:WMApplyScope.Current);
+            if (replaceDraft)
+            {
+                var newer = Global.ReadConfig(Global.CanvasSerialize(document));
+                newer.BorderThickness.Bottom = 31;
+                await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(newer), host.Controller.State.ApplyScope);
+            }
+            else host.Controller.SetApplyScope(host.Controller.State.ApplyScope==WMApplyScope.Current?WMApplyScope.Selected:WMApplyScope.Current);
+            var state = host.Controller.State;
+            var metrics = host.Metrics.Snapshot();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>committing.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.Same(state, host.Controller.State);
+            AssertStages(metrics, host.Metrics.Snapshot(), 0);
             Assert.Equal(history,host.Controller.State.History.Count);
         }
         finally {source.TrySetResult(File.OpenRead(path));await importing;}
@@ -105,6 +129,31 @@ public sealed class NativeInstanceDesignerTests : IDisposable
         var state=host.Controller.State;document.BorderThickness.Bottom=14;using var cancellation=new CancellationTokenSource();cancellation.Cancel();
         Assert.Null(await instance.RenderAsync(document,WMTemplateChangeSet.Initial(),cancellation.Token));
         await Assert.ThrowsAsync<InvalidOperationException>(()=>instance.CommitAsync(document));Assert.Same(state,host.Controller.State);
+    }
+
+    [Fact]
+    public async Task ChangedDraftMustRenderBeforeApplyingTheSameVersion()
+    {
+        await using var host = await HostAsync();
+        var document = Template();
+        await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(document), WMApplyScope.Current);
+        await using var instance = host.Controller.BeginTemplateInstanceDesign();
+        Assert.NotNull(await instance.RenderAsync(document, WMTemplateChangeSet.Initial()));
+        var original = host.Controller.State;
+        var counters = host.Metrics.Snapshot();
+        document.BorderThickness.Bottom = 27;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => instance.CommitAsync(document));
+        Assert.Same(original, host.Controller.State);
+        AssertStages(counters, host.Metrics.Snapshot(), 0);
+
+        var latest = await instance.RenderAsync(document, WMTemplateChangeSet.Initial());
+        Assert.NotNull(latest);
+        var rendered = host.Metrics.Snapshot();
+        await instance.CommitAsync(document);
+        Assert.Equal(original.History.Count + 1, host.Controller.State.History.Count);
+        Assert.Equal(File.ReadAllBytes(latest.Artifact.FilePath), Read(host));
+        AssertStages(rendered, host.Metrics.Snapshot(), 0);
     }
 
     private async Task<WMNativeWorkspaceHost> HostAsync()

@@ -26,7 +26,12 @@ public sealed class WMTemplateSnapshotService
         string templateId,
         WMCanvas source,
         CancellationToken cancellationToken = default,
-        string? defaultPrimaryPath = null)
+        string? defaultPrimaryPath = null) =>
+        (await PrepareSelectionAsync(session, templateId, source, cancellationToken, defaultPrimaryPath).ConfigureAwait(false)).Selection;
+
+    internal async Task<(WMWorkspaceTemplateSelection Selection, string? Directory)> PrepareSelectionAsync(
+        WMWorkspaceSession session, string templateId, WMCanvas source,
+        CancellationToken cancellationToken, string? defaultPrimaryPath)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrWhiteSpace(templateId);
@@ -41,7 +46,7 @@ public sealed class WMTemplateSnapshotService
             : canvas.HasPrimaryImage && File.Exists(Path.Combine(templateDirectory, "default.jpg"))
                 ? Path.Combine(templateDirectory, "default.jpg") : "");
         if (references.Length == 0 && string.IsNullOrWhiteSpace(primaryPath))
-            return new(templateId, Global.CanvasSerialize(canvas), "");
+            return (new(templateId, Global.CanvasSerialize(canvas), ""), null);
 
         var sessionDirectory = ResolveSessionDirectory(session);
         var snapshotDirectory = Path.Combine(
@@ -85,13 +90,18 @@ public sealed class WMTemplateSnapshotService
             var configPath = Path.Combine(snapshotDirectory, "config.json");
             await WriteAtomicAsync(configPath, Encoding.UTF8.GetBytes(json), cancellationToken)
                 .ConfigureAwait(false);
-            return new(templateId, json, primaryResource);
+            return (new(templateId, json, primaryResource), snapshotDirectory);
         }
         catch
         {
             TryDeleteDirectory(snapshotDirectory);
             throw;
         }
+    }
+
+    internal static void DiscardPreparedSelection(string? directory)
+    {
+        if (directory is not null) TryDeleteDirectory(directory);
     }
 
     // Resource paths change when a transient edit becomes a durable snapshot. The graph
