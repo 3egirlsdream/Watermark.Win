@@ -98,7 +98,9 @@ public sealed partial class DesktopTemplateDeletionTests
         var other = await File.ReadAllBytesAsync(fixture.Config("DELETE-B"));
 
         Click(Button(fixture.Page, "编辑模板 甲模板"));
-        await UntilAsync(() => fixture.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any() || fixture.Toast.IsVisible);
+        await UntilAsync(() => fixture.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>()
+            .SelectMany(designer => designer.GetVisualDescendants().OfType<TemplateCanvas>())
+            .Any(canvas => canvas.Editor is not null && canvas.CurrentFrame is not null) || fixture.Toast.IsVisible);
         var designer = Assert.Single(fixture.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
         var editor = Assert.Single(designer.GetVisualDescendants().OfType<TemplateCanvas>()).Editor!;
         Assert.Equal(logoPath, Assert.IsType<WMLogo>(editor.Draft.Children.Single()).Path);

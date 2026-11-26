@@ -20,9 +20,9 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2037 项（原生 1302、Razor 542、共享 193），零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包的编辑器、控件和工作台共享程序集哈希一致。结果见 `artifacts/test-results/windows-renamed-template-folder/release-gate/0195ce3a59f24bac800595f50290c354/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2041 项（原生 1306、Razor 542、共享 193），零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包的编辑器、控件和工作台共享程序集哈希一致。结果见 `artifacts/test-results/windows-designer-toolbar-interaction/release-gate/35fc88e1b1834ceea87ebee385d085e6/summary.json`。
 
-全量门禁发现两处 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数。原有的关闭、文件、预览及处理计数断言均保留。
+全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。原有的关闭、文件、预览及处理计数断言均保留。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -61,6 +61,8 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 完整设计器的画布按原版预览像素比例缩放，适合窗口恢复居中，双轴滚轮平移与 Ctrl 滚轮缩放复用当前渲染帧。实窗对照三种尺寸和横向模板的缩放、平移与适配位置，拖拽和撤销继续调用现有模板编辑入口。记录位于 `artifacts/test-results/windows-designer-canvas/validation.json`。
 
 工具栏稳态尺寸、图标和保存反馈见 [工具栏核对记录](windows-designer-toolbar.md)。
+
+设计器七个工具栏按钮的焦点、悬停和按压反馈与原版 Windows WebView2 对照。200% 缩放实窗中，按钮、Phosphor 图标和保存文字的最大位置差异为 0.010 DIP。鼠标和键盘缩放复用已有预览，空格保存只写入一次 V2 模板。记录见 [按钮焦点、悬停与按压反馈](windows-designer-toolbar.md#按钮焦点悬停与按压反馈)。
 
 文字编辑弹层的客户区尺寸、嵌套焦点与关闭释放见 [文字弹层核对记录](windows-text-content-dialog.md)。
 

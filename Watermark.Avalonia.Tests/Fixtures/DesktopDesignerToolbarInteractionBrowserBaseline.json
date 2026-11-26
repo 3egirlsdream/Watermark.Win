@@ -1,0 +1,201 @@
+{
+  "source": "WebView2 on Windows, original MacDesignerToolbar and Masa.Blazor 1.11.9",
+  "sourceCaptureSha256": "d8633ee2a7729b20d91b79205b53a612be40dedc5c74fe5a98a08f72b1cb325b",
+  "desktopWidth": 1100,
+  "devicePixelRatio": 2,
+  "focus": [
+    {
+      "name": "返回上一页",
+      "bounds": [
+        10,
+        9.5,
+        28,
+        28
+      ],
+      "icon": [
+        2,
+        2,
+        24,
+        24
+      ],
+      "content": [
+        0,
+        2,
+        28,
+        24
+      ],
+      "color": "#1F2937",
+      "radius": 14,
+      "opacity": 0.12,
+      "outline": "none"
+    },
+    {
+      "name": "撤销",
+      "bounds": [
+        55,
+        9.5,
+        28,
+        28
+      ],
+      "icon": [
+        2,
+        2,
+        24,
+        24
+      ],
+      "content": [
+        0,
+        2,
+        28,
+        24
+      ],
+      "color": "#1F2937",
+      "radius": 14,
+      "opacity": 0.12,
+      "outline": "none"
+    },
+    {
+      "name": "重做",
+      "bounds": [
+        87,
+        9.5,
+        28,
+        28
+      ],
+      "icon": [
+        2,
+        2,
+        24,
+        24
+      ],
+      "content": [
+        0,
+        2,
+        28,
+        24
+      ],
+      "color": "#1F2937",
+      "radius": 14,
+      "opacity": 0.12,
+      "outline": "none"
+    },
+    {
+      "name": "适合窗口",
+      "bounds": [
+        879.90625,
+        9.5,
+        28,
+        28
+      ],
+      "icon": [
+        2,
+        2,
+        24,
+        24
+      ],
+      "content": [
+        0,
+        2,
+        28,
+        24
+      ],
+      "color": "#1F2937",
+      "radius": 14,
+      "opacity": 0.12,
+      "outline": "none"
+    },
+    {
+      "name": "缩小",
+      "bounds": [
+        912.90625,
+        9.5,
+        28,
+        28
+      ],
+      "icon": [
+        2,
+        2,
+        24,
+        24
+      ],
+      "content": [
+        0,
+        2,
+        28,
+        24
+      ],
+      "color": "#1F2937",
+      "radius": 14,
+      "opacity": 0.12,
+      "outline": "none"
+    },
+    {
+      "name": "放大",
+      "bounds": [
+        988.90625,
+        9.5,
+        28,
+        28
+      ],
+      "icon": [
+        2,
+        2,
+        24,
+        24
+      ],
+      "content": [
+        0,
+        2,
+        28,
+        24
+      ],
+      "color": "#1F2937",
+      "radius": 14,
+      "opacity": 0.12,
+      "outline": "none"
+    },
+    {
+      "name": "保存",
+      "bounds": [
+        1021.90625,
+        9.5,
+        68.09375,
+        28
+      ],
+      "icon": [
+        12.4375,
+        6,
+        16,
+        16
+      ],
+      "content": [
+        12.4375,
+        6,
+        43.21875,
+        16
+      ],
+      "color": "#FFFFFF",
+      "radius": 4,
+      "opacity": 0.12,
+      "outline": "none"
+    }
+  ],
+  "hover": {
+    "放大": 0.04,
+    "保存": 0.04
+  },
+  "ripples": {
+    "放大": {
+      "diameter": 39.598,
+      "peakOpacity": 0.25
+    },
+    "保存": {
+      "diameter": 73.5391,
+      "peakOpacity": 0.25
+    },
+    "返回上一页": {
+      "diameter": 39.598,
+      "peakOpacity": 0.25
+    }
+  }
+}

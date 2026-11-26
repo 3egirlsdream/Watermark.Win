@@ -9,8 +9,10 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Xunit;
 
@@ -76,6 +78,130 @@ public sealed class DesktopDesignerToolbarBrowserTests
     }
 
     [AvaloniaFact]
+    public async Task OriginalBrowserFocusAndHover_KeepAllSevenButtonsAndTheirContentsInPlace()
+    {
+        using var baseline = InteractionBaseline();
+        var data = baseline.RootElement;
+        var toolbar = new DesignerToolbar();
+        toolbar.Present("工具栏参照", false, true, true, 1);
+        var window = new Window { Width = data.GetProperty("desktopWidth").GetDouble(), Height = 100, Content = new StackPanel { Children = { toolbar } } };
+        window.Show(); Pump(window);
+        try
+        {
+            window.MouseMove(new Point(500, 90));
+            var focus = data.GetProperty("focus").EnumerateArray().ToArray();
+            var first = Command(toolbar, focus[0].GetProperty("name").GetString()!);
+            Assert.True(first.Focus(NavigationMethod.Tab));
+            for (var index = 0; index < focus.Length; index++)
+            {
+                var expected = focus[index];
+                var button = Command(toolbar, expected.GetProperty("name").GetString()!);
+                var tint = Tint(button);
+                await Until(window, () => Math.Abs(tint.Opacity - expected.GetProperty("opacity").GetDouble()) < .001);
+                Assert.Same(button, window.FocusManager!.GetFocusedElement());
+                Assert.Equal("none", expected.GetProperty("outline").GetString());
+                Assert.Null(button.FocusAdorner);
+                Assert.Equal(new CornerRadius(expected.GetProperty("radius").GetDouble()), tint.CornerRadius);
+                Assert.Equal(Color.Parse(expected.GetProperty("color").GetString()!), Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
+                InteractionRect(button, toolbar, expected.GetProperty("bounds"));
+                InteractionRect(Assert.Single(button.GetVisualDescendants().OfType<PhosphorIcon>()), button, expected.GetProperty("icon"));
+                if (button.Content is StackPanel content) InteractionRect(content, button, expected.GetProperty("content"));
+                if (index + 1 < focus.Length)
+                {
+                    window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+                    window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+                    Pump(window);
+                }
+            }
+
+            foreach (var hover in data.GetProperty("hover").EnumerateObject())
+            {
+                var button = Command(toolbar, hover.Name);
+                var tint = Tint(button);
+                window.MouseMove(button.TranslatePoint(new Point(12, 12), window)!.Value);
+                await Until(window, () => Math.Abs(tint.Opacity - hover.Value.GetDouble()) < .001);
+            }
+            toolbar.Present("工具栏参照", false, false, false, 4, saving: true);
+            await Until(window, () => Tint(Command(toolbar, "放大")).Opacity == 0 && Tint(Command(toolbar, "保存")).Opacity == 0);
+            Assert.False(Command(toolbar, "放大").IsEnabled);
+            Assert.False(Command(toolbar, "保存").IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("放大", false)]
+    [InlineData("保存", false)]
+    [InlineData("返回上一页", true)]
+    public async Task OriginalBrowserRipple_IsClippedAndFadesWithoutChangingCommandDispatch(string name, bool keyboard)
+    {
+        using var baseline = InteractionBaseline();
+        var expected = baseline.RootElement.GetProperty("ripples").GetProperty(name);
+        var toolbar = new DesignerToolbar();
+        toolbar.Present("工具栏参照", false, true, true, 1);
+        var commands = 0;
+        toolbar.ZoomRequested += _ => commands++;
+        toolbar.SaveRequested += () => commands++;
+        toolbar.ExitRequested += () => commands++;
+        var window = new Window { Width = 1100, Height = 100, Content = new StackPanel { Children = { toolbar } } };
+        window.Show(); Pump(window);
+        try
+        {
+            var button = Command(toolbar, name);
+            var layer = button.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "PART_InteractionLayers").Children[1];
+            var waves = (System.Collections.IList)NativeDesignerTestAccess.Field(layer, "waves");
+            Assert.Empty(waves);
+            var buttonOrigin = button.TranslatePoint(default, toolbar)!.Value;
+            var click = button.TranslatePoint(new Point(button.Bounds.Width - 8, 16), window)!.Value;
+            var sample = buttonOrigin + new Point(button.Bounds.Width - 8, 16);
+            var corner = buttonOrigin;
+            Near(expected.GetProperty("diameter").GetDouble(), Math.Sqrt(Math.Pow(Math.Round(layer.Bounds.Width), 2) + Math.Pow(Math.Round(layer.Bounds.Height), 2)));
+            if (keyboard)
+            {
+                window.MouseMove(new Point(500, 90));
+                Assert.True(button.Focus(NavigationMethod.Tab));
+            }
+            else window.MouseMove(click);
+            await Until(window, () => Tint(button).Opacity == (keyboard ? .12 : .04));
+            var idle = Pixels(toolbar, sample, corner);
+
+            if (keyboard) window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            else window.MouseDown(click, MouseButton.Left);
+            Assert.Single(waves);
+            var wave = waves[0]!;
+            var origin = (Point?)wave.GetType().GetProperty("Origin")!.GetValue(wave);
+            if (keyboard) Assert.Null(origin);
+            else
+            {
+                Assert.NotNull(origin);
+                Near(button.Bounds.Width - 8, origin.Value.X);
+                Near(16, origin.Value.Y);
+            }
+            await Task.Delay(270);
+            Pump(window);
+            var active = Pixels(toolbar, sample, corner);
+            Assert.Equal(idle.Corner, active.Corner);
+            var color = Assert.IsAssignableFrom<ISolidColorBrush>(button.Foreground).Color;
+            var opacity = expected.GetProperty("peakOpacity").GetDouble();
+            foreach (var (before, peak, ink) in new[] { (idle.Body.Red, active.Body.Red, color.R), (idle.Body.Green, active.Body.Green, color.G), (idle.Body.Blue, active.Body.Blue, color.B) })
+                Assert.InRange(Math.Abs(peak - (before + opacity * (ink - before))), 0, 2);
+
+            if (keyboard) window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            else window.MouseUp(click, MouseButton.Left);
+            Assert.Equal(1, commands);
+            Assert.Single(waves);
+            await Until(window, () => waves.Count == 0);
+            Assert.Equal(idle, Pixels(toolbar, sample, corner));
+            if (keyboard) window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            else window.MouseDown(click, MouseButton.Left);
+            Assert.Single(waves);
+            window.Content = null;
+            Assert.Empty(waves);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task SavingSpinner_AnimatesOnlyWhileSavingAndAttached()
     {
         var toolbar = new DesignerToolbar(); toolbar.Present("正在保存的模板", true, true, false, 1, saving: true);
@@ -122,6 +248,35 @@ public sealed class DesktopDesignerToolbarBrowserTests
     }
 
     private static Button Command(Control root, string name) => root.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
+    private static Border Tint(Button button) => Assert.Single(button.GetVisualDescendants().OfType<Border>(), border => border.Name == "PART_InteractionTint");
+    private static void InteractionRect(Control control, Control relativeTo, JsonElement expected)
+    {
+        var point = control.TranslatePoint(default, relativeTo)!.Value;
+        var actual = new[] { point.X, point.Y, control.Bounds.Width, control.Bounds.Height };
+        for (var index = 0; index < actual.Length; index++)
+            Assert.InRange(Math.Abs(actual[index] - expected[index].GetDouble()), 0, .6);
+    }
+    private static (SKColor Body, SKColor Corner) Pixels(Control surface, Point body, Point corner)
+    {
+        using var target = new RenderTargetBitmap(PixelSize.FromSize(surface.Bounds.Size, 1));
+        target.Render(surface);
+        using var buffer = new MemoryStream();
+        target.Save(buffer);
+        using var image = SKBitmap.Decode(buffer.ToArray());
+        SKColor Pixel(Point point) => image.GetPixel((int)point.X, (int)point.Y);
+        return (Pixel(body), Pixel(corner));
+    }
+    private static async Task Until(Window window, Func<bool> predicate)
+    {
+        var until = DateTime.UtcNow.AddSeconds(2);
+        while (!predicate() && DateTime.UtcNow < until)
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Pump(window);
+            await Task.Delay(8);
+        }
+        Assert.True(predicate());
+    }
     private static void Geometry(Control control, Window window, JsonElement rect)
     {
         var origin = control.TranslatePoint(default, window)!.Value;
@@ -131,5 +286,6 @@ public sealed class DesktopDesignerToolbarBrowserTests
     private static void Near(double expected, double actual) => Assert.InRange(Math.Abs(expected - actual), 0, .01);
     private static void Pump(Window window) { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
     private static JsonDocument Baseline() => JsonDocument.Parse(typeof(DesktopDesignerToolbarBrowserTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopDesignerToolbarBrowserBaseline.json")!);
+    private static JsonDocument InteractionBaseline() => JsonDocument.Parse(typeof(DesktopDesignerToolbarBrowserTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopDesignerToolbarInteractionBrowserBaseline.json")!);
     private static string Repository() { for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent) if (File.Exists(Path.Combine(dir.FullName, "Watermark.sln"))) return dir.FullName; throw new DirectoryNotFoundException(); }
 }

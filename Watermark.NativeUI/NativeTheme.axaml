@@ -18,7 +18,7 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
-            <Grid>
+            <Grid Name="PART_InteractionLayers">
               <Border Name="PART_InteractionTint" Background="{TemplateBinding Foreground}"
                       CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False">
                 <Border.Transitions>
@@ -105,7 +105,7 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="Button.workspace-toolbar-button, Button.desktop-confirm-action">
+    <Style Selector="Button.workspace-toolbar-button, Button.desktop-confirm-action, Button.designer-command">
       <Setter Property="Theme" Value="{StaticResource WorkspaceToolbarButtonTheme}" />
     </Style>
     <Style Selector="Button.workspace-toolbar-plain /template/ ContentPresenter#PART_ContentPresenter">
