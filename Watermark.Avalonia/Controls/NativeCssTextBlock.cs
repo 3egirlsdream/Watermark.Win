@@ -16,7 +16,12 @@ public sealed class NativeCssTextBlock : TextBlock
         if (FontWeight != FontWeight.Normal || Inlines is { Count: > 0 }) return base.CreateTextLayout(text);
         var matched = NativeCssFontWeight.SystemTypeface(FontFamily, FontWeight);
         if (matched.Weight == FontWeight) return base.CreateTextLayout(text);
-        var typeface = new Typeface(matched.FontFamily, FontStyle, matched.Weight, FontStretch);
+        // On Windows a cached simulated bold face can share the same family,
+        // weight table and advances as the regular face.
+        var face = OperatingSystem.IsWindows()
+            ? NativeCssSystemFonts.Resolve(matched.FontFamily, FontWeight)
+            : matched.FontFamily;
+        var typeface = new Typeface(face, FontStyle, matched.Weight, FontStretch);
         var properties = new GenericTextRunProperties(typeface, FontFeatures, FontSize, TextDecorations, Foreground);
         // Supply only the resolved face. TextBlock keeps ownership of shaping,
         // paragraph direction, line spacing, wrapping, ellipsis and layout caches.

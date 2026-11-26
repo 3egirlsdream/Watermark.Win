@@ -36,6 +36,19 @@ public sealed class NativeCssFontMetricsTests
     }
 
     [Fact]
+    public async Task DesktopToolbarSubtitle_KeepsTheRegularGlyphRasterAfterBoldTextWasLoaded()
+    {
+        using var regular = await Measure(400, "toolbar-raster");
+        using var bold = await Measure(700, "toolbar-raster");
+        var expected = regular.RootElement;
+        var actual = bold.RootElement;
+        Assert.Equal(400, actual.GetProperty("declaredWeight").GetInt32());
+        Assert.Equal(expected.GetProperty("renderedFamily").GetString(), actual.GetProperty("renderedFamily").GetString());
+        Assert.Equal(expected.GetProperty("advance").GetDouble(), actual.GetProperty("advance").GetDouble());
+        Assert.Equal(expected.GetProperty("rasterHash").GetString(), actual.GetProperty("rasterHash").GetString());
+    }
+
+    [Fact]
     public async Task DesktopTextEditor_UsesStableOriginalTextAdvancesAndFacesAcrossFirstUseWeights()
     {
         using var normal = await Measure(400, "text-content");

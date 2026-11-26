@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
@@ -20,6 +21,37 @@ warm.Measure(Size.Infinity);
 if (args.Skip(1).Contains("text-content"))
 {
     Console.WriteLine(JsonSerializer.Serialize(TextContentTypography.Measure(firstWeight)));
+    return;
+}
+if (args.Skip(1).Contains("toolbar-raster"))
+{
+    var heading = new StackPanel { Spacing = 1 };
+    heading.Children.Add(new NativeCssTextBlock
+    {
+        Text = "模板预设", FontFamily = family, FontWeight = (FontWeight)760, FontSize = 13,
+        Height = 14.296875, LineHeight = 14.296875, Foreground = Brush.Parse("#1F2937")
+    });
+    var subtitle = new NativeCssTextBlock
+    {
+        Text = "统一海报模板", FontFamily = family, FontSize = 11,
+        Height = 12.09375, LineHeight = 12.09375, Foreground = Brush.Parse("#7B8492")
+    };
+    heading.Children.Add(subtitle);
+    var bounds = new Rect(0, 0, 120, 44);
+    heading.Measure(bounds.Size);
+    heading.Arrange(bounds);
+    using var bitmap = new RenderTargetBitmap(new PixelSize(240, 88), new Vector(192, 192));
+    bitmap.Render(subtitle);
+    using var output = new MemoryStream();
+    bitmap.Save(output);
+    var run = subtitle.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().First();
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        renderedFamily = run.GlyphRun.GlyphTypeface.FamilyName,
+        declaredWeight = (int)subtitle.FontWeight,
+        advance = subtitle.TextLayout.WidthIncludingTrailingWhitespace,
+        rasterHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(output.ToArray()))
+    }));
     return;
 }
 var cropMode = args.Skip(1).Contains("crop");
