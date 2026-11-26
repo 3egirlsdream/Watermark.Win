@@ -27,6 +27,87 @@ public sealed class WMImageImportServiceTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(root, "sources")));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task ImportFailureRemovesOnlyFilesCreatedByTheFailedBatch(bool storageSources, bool copyLocalSources)
+    {
+        Directory.CreateDirectory(root);
+        var bytes = PhotoBytes(SKColors.Green);
+        var ready = Path.Combine(root, "new-photo.png");
+        var invalid = Path.Combine(root, "invalid.png");
+        await File.WriteAllBytesAsync(ready, bytes);
+        await File.WriteAllBytesAsync(invalid, [1, 2, 3]);
+        var session = Path.Combine(root, "session");
+        var importer = new WMImageImportService(new WMLocalSourceStager(copyLocalSources), new WMMetadataExtractorReader(), new WMWorkspacePerformanceCounters());
+        var options = new WMOperationExecutionOptions { MaxConcurrentImages = 1 };
+        var previous = Assert.Single(await importer.ImportAsync([ready], session, options));
+        var existing = Directory.GetFiles(session, "*", SearchOption.AllDirectories).Order().ToArray();
+
+        var failure = storageSources
+            ? importer.ImportAsync([PhotoSource(ready, bytes), PhotoSource(invalid, [1, 2, 3])], session, options)
+            : importer.ImportAsync([ready, invalid], session, options);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => failure);
+
+        Assert.Contains("invalid.png", error.Message);
+        Assert.Equal(existing, Directory.GetFiles(session, "*", SearchOption.AllDirectories).Order());
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(ready));
+        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(invalid));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(previous.Artifact.FilePath));
+        Assert.True(File.Exists(previous.Artifact.PreviewPath));
+    }
+
+    [Fact]
+    public async Task FailedMetadataRemovesRawProxyAndHighPrecisionArtifact()
+    {
+        var metrics = new WMWorkspacePerformanceCounters();
+        var decoder = new FakeRawDecoder();
+        var metadata = new PendingMetadata();
+        var importer = new WMImageImportService(new WMLocalSourceStager(), metadata, metrics, decoder);
+        var operation = importer.ImportAsync([PhotoSource("raw.dng", [1, 2, 3])], root,
+            new WMOperationExecutionOptions { MaxConcurrentImages = 1 });
+        var previewRoot = Path.Combine(root, "previews");
+        try
+        {
+            await metadata.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!Directory.EnumerateFiles(previewRoot).Any()) await Task.Delay(10, timeout.Token);
+            metadata.Result.SetException(new IOException("metadata reader failed"));
+            await Assert.ThrowsAsync<IOException>(() => operation);
+
+            Assert.Empty(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories));
+            Assert.Equal(1, decoder.DecodeCalls);
+            Assert.Equal(1, metrics.Snapshot().Calls[WMWorkspaceMetricStage.Encode]);
+        }
+        finally { metadata.Result.TrySetCanceled(); }
+    }
+
+    private static byte[] PhotoBytes(SKColor color)
+    {
+        using var bitmap = new SKBitmap(4, 4);
+        bitmap.Erase(color);
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    private static WMPhotoImportSource PhotoSource(string path, byte[] bytes) =>
+        new(Path.GetFileName(path), _ => Task.FromResult<Stream>(new MemoryStream(bytes, writable: false)));
+
+    private sealed class PendingMetadata : IWMPhotoMetadataReader
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<WMMetadataReadResult> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public WMMetadataReadResult Read(string path) => throw new NotSupportedException();
+        public WMMetadataReadResult Read(Stream stream) => throw new NotSupportedException();
+        public Task<WMMetadataReadResult> ReadAsync(string path, CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult();
+            return Result.Task;
+        }
+    }
+
     [Fact]
     public async Task RawImport_DecodesOnce_AndBuildsProxyFromSameHighPrecisionArtifact()
     {

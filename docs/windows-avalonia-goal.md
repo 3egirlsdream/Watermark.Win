@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2119 项（原生 1365、Razor 559、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器及共享程序集哈希一致，五份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-logo-reset/release-gate-final/fb0df39f297347c291e49b8bb9e2af50/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2128 项（原生 1370、Razor 563、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器及共享程序集哈希一致，五份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-photo-import/release-gate/ac2f5d9e8b154d7fb781574de1729737/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -119,6 +119,8 @@ Windows 应用启动沿用旧桌面的会话选择规则，从最近五个可打
 Windows 启动窗口恢复旧版的「轻影 Litograph」标题、应用图标及工作区居中位置。原版 1280 × 850 DIP 初始尺寸和 900 × 600 DIP 最小尺寸按窗口外框计算，客户区尺寸由当前 DPI 下的系统边框换算得出。200% 缩放下，原版 WPF 与 Avalonia 的外框、客户区坐标逐像素一致。关闭并重新启动后，仍打开同一个含两张照片和裁切历史的会话，加载已缓存的预览时未新增解码、重放或编码。实窗记录位于 `artifacts/test-results/windows-startup-shell/validation.json`。[Windows DPI 窗口尺寸接口](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-adjustwindowrectexfordpi)
 
 Windows 工作台预览区的拖入提示与实际接收共用状态检查。200% 缩放实窗用同窗口的测试拖拽源和 Windows 原生拖放验证两张照片与一个文件夹。照片按拖入顺序进入素材列表，源文件和工作台副本的哈希一致，每张照片各解码和编码一次，整批新增一条历史。裁切时拖入不改变素材和历史，相关处理计数为零。回归同时覆盖文件夹句柄释放和待打开文件流在会话替换时取消。实窗记录位于 `artifacts/test-results/windows-workbench-photo-drop/native-drop.json`。
+
+Windows 系统照片选择器恢复「照片与 RAW」「普通照片」「RAW 照片」三个筛选，普通照片继续支持 WebP。200% 缩放实窗核对了 PNG、JPG 和 CR3 在对应列表中的显示。文件选择器和拖入共用原有导入管道。批次提交前遇到损坏照片、元数据读取失败或会话替换时，清理本批暂存副本、预览代理和 RAW 高精度文件，保留原照片及已有素材。实窗用损坏 JPG 验证底部错误提示和零残留，重试两张合成照片只新增一条历史，每张各解码和编码一次。撤销、重做和重开会话复用同一批文件。记录位于 `artifacts/test-results/windows-photo-import/validation.json`。
 
 素材栏溢出时按原版 Windows WebView2 预留 10 DIP 滚动槽，滚动箭头每次移动 40 DIP。12 张缩略图在 371 DIP 宽时保持两列，372 DIP 起显示三列。内容完全可见时不占用槽位。Windows 200% 缩放实窗验证滚动箭头、拖动滑块、选择第 12 张照片、单独勾选导出，以及把素材栏从 126 拉高至 220 DIP。两档高度下最后一张缩略图的坐标和滚动距离与原版一致，当前预览切换复用了缓存，解码、重放、编码和历史计数保持一致。回归基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopMediaStripOverflowBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-media-strip-overflow/validation.json`。
 

@@ -581,63 +581,70 @@ public sealed partial class WMWorkspaceController
         if (sources.Count == 0) return Task.CompletedTask;
         return RunDurableCommandAsync(async context =>
         {
-            if (imageImporter is null || executionProfiles is null)
-                throw new InvalidOperationException("当前宿主未注册工作台导入服务。");
-            IReadOnlyList<WMWorkspaceMedia> imported;
+            IReadOnlyList<WMWorkspaceMedia> imported = [];
+            var published = false;
             try
             {
-                imported = await imageImporter.ImportAsync(
-                    sources,
-                    sessionStore.GetSessionDirectory(context.Session.Id),
-                    executionProfiles.GetInteractiveProfile(),
-                    cancellationToken: context.Token).ConfigureAwait(false);
+                try
+                {
+                    if (imageImporter is null || executionProfiles is null)
+                        throw new InvalidOperationException("当前宿主未注册工作台导入服务。");
+                    imported = await imageImporter.ImportAsync(
+                        sources,
+                        sessionStore.GetSessionDirectory(context.Session.Id),
+                        executionProfiles.GetInteractiveProfile(),
+                        cancellationToken: context.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await WMNativePhotoSelection.DisposeSourcesAsync(sources.Distinct<IWMPhotoImportSource>(ReferenceEqualityComparer.Instance)).ConfigureAwait(false);
+                }
+                if (imported.Count == 0) return;
+
+                var catalog = Catalog(context.Session).Concat(imported)
+                    .GroupBy(item => item.Id, StringComparer.Ordinal)
+                    .Select(group => group.First())
+                    .ToArray();
+                var artifacts = context.Session.Artifacts
+                    .Concat(imported.Select(item => item.Artifact))
+                    .GroupBy(item => item.Id, StringComparer.Ordinal)
+                    .Select(group => group.Last())
+                    .ToArray();
+                var currentArtifacts = new Dictionary<string, string>(
+                    context.Session.CurrentArtifactIdsByMediaId, StringComparer.Ordinal);
+                foreach (var media in imported) currentArtifacts[media.Id] = media.Artifact.Id;
+                var selectedIds = context.Session.SelectedMediaIds
+                    .Concat(imported.Select(item => item.Id))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                var updated = AppendStructuralTransaction(
+                    context.Session with
+                    {
+                        MediaCatalog = catalog,
+                        Artifacts = artifacts,
+                        CurrentArtifactIdsByMediaId = currentArtifacts,
+                        SelectedMediaIds = selectedIds,
+                        CurrentMediaId = context.Session.CurrentMediaId ?? imported[0].Id
+                    },
+                    $"导入 {imported.Count} 张素材",
+                    [],
+                    imported.Select(item => item.Id).ToArray(),
+                    []);
+                updated = NextRevision(MaterializeAtCursor(updated, updated.HistoryCursor));
+                var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
+                {
+                    Media = WMWorkspaceProjection.Media(updated),
+                    CurrentMediaId = updated.CurrentMediaId,
+                    HasTransientEdits = false,
+                    TransientEditMode = null,
+                    Message = $"已导入 {imported.Count} 张素材"
+                }, publicationToken: context.Token, beforePublish: () => published = true);
+                await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
             }
             finally
             {
-                foreach (var source in sources)
-                    await source.DisposeAsync().ConfigureAwait(false);
+                if (!published) WMImageImportService.DeleteUnpublishedStorageImports(imported);
             }
-            if (imported.Count == 0) return;
-
-            var catalog = Catalog(context.Session).Concat(imported)
-                .GroupBy(item => item.Id, StringComparer.Ordinal)
-                .Select(group => group.First())
-                .ToArray();
-            var artifacts = context.Session.Artifacts
-                .Concat(imported.Select(item => item.Artifact))
-                .GroupBy(item => item.Id, StringComparer.Ordinal)
-                .Select(group => group.Last())
-                .ToArray();
-            var currentArtifacts = new Dictionary<string, string>(
-                context.Session.CurrentArtifactIdsByMediaId, StringComparer.Ordinal);
-            foreach (var media in imported) currentArtifacts[media.Id] = media.Artifact.Id;
-            var selectedIds = context.Session.SelectedMediaIds
-                .Concat(imported.Select(item => item.Id))
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
-            var updated = AppendStructuralTransaction(
-                context.Session with
-                {
-                    MediaCatalog = catalog,
-                    Artifacts = artifacts,
-                    CurrentArtifactIdsByMediaId = currentArtifacts,
-                    SelectedMediaIds = selectedIds,
-                    CurrentMediaId = context.Session.CurrentMediaId ?? imported[0].Id
-                },
-                $"导入 {imported.Count} 张素材",
-                [],
-                imported.Select(item => item.Id).ToArray(),
-                []);
-            updated = NextRevision(MaterializeAtCursor(updated, updated.HistoryCursor));
-            var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
-            {
-                Media = WMWorkspaceProjection.Media(updated),
-                CurrentMediaId = updated.CurrentMediaId,
-                HasTransientEdits = false,
-                TransientEditMode = null,
-                Message = $"已导入 {imported.Count} 张素材"
-            });
-            await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
         }, cancellationToken);
     }
 

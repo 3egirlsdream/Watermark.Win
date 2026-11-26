@@ -35,63 +35,39 @@ public sealed class WMImageImportService
         this.photoDecoder = photoDecoder;
     }
 
-    public async Task<IReadOnlyList<WMWorkspaceMedia>> ImportAsync(
+    public Task<IReadOnlyList<WMWorkspaceMedia>> ImportAsync(
         IReadOnlyList<string> sources,
         string sessionDirectory,
         WMOperationExecutionOptions execution,
         IProgress<WMOperationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (sources.Count == 0) return [];
+        CancellationToken cancellationToken = default) =>
+        ImportBatchAsync(sources, sessionDirectory, execution, progress, cancellationToken,
+            Path.GetFileName, sourceStager.StageAsync);
 
-        var sourceDirectory = Path.Combine(sessionDirectory, "sources");
-        var previewDirectory = Path.Combine(sessionDirectory, "previews");
-        Directory.CreateDirectory(sourceDirectory);
-        Directory.CreateDirectory(previewDirectory);
-        var output = new WMWorkspaceMedia[sources.Count];
-        var completed = 0;
-        using var semaphore = new SemaphoreSlim(execution.MaxConcurrentImages, execution.MaxConcurrentImages);
-        var tasks = sources.Select(async (source, index) =>
-        {
-            await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new WMOperationProgress(
-                    Volatile.Read(ref completed), sources.Count, $"正在导入 {Path.GetFileName(source)}",
-                    WMOperationStage.Staging));
-                var staged = await sourceStager.StageAsync(source, sourceDirectory, cancellationToken).ConfigureAwait(false);
-                output[index] = await ImportOneAsync(
-                    staged,
-                    previewDirectory,
-                    execution.PreviewMaxEdge,
-                    cancellationToken).ConfigureAwait(false);
-                var done = Interlocked.Increment(ref completed);
-                progress?.Report(new WMOperationProgress(
-                    done, sources.Count, $"已导入 {done}/{sources.Count}",
-                    done == sources.Count ? WMOperationStage.Completed : WMOperationStage.Processing));
-            }
-            finally
-            {
-                semaphore.Release();
-            }
-        }).ToArray();
-        await Task.WhenAll(tasks).ConfigureAwait(false);
-        return output;
-    }
-
-    public async Task<IReadOnlyList<WMWorkspaceMedia>> ImportAsync(
+    public Task<IReadOnlyList<WMWorkspaceMedia>> ImportAsync(
         IReadOnlyList<IWMPhotoImportSource> sources,
         string sessionDirectory,
         WMOperationExecutionOptions execution,
         IProgress<WMOperationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ImportBatchAsync(sources, sessionDirectory, execution, progress, cancellationToken,
+            static source => source.DisplayName, StageStorageSourceAsync);
+
+    private async Task<IReadOnlyList<WMWorkspaceMedia>> ImportBatchAsync<T>(
+        IReadOnlyList<T> sources,
+        string sessionDirectory,
+        WMOperationExecutionOptions execution,
+        IProgress<WMOperationProgress>? progress,
+        CancellationToken cancellationToken,
+        Func<T, string?> displayName,
+        Func<T, string, CancellationToken, Task<WMStagedSource>> stage)
     {
         if (sources.Count == 0) return [];
         var sourceDirectory = Path.Combine(sessionDirectory, "sources");
         var previewDirectory = Path.Combine(sessionDirectory, "previews");
         Directory.CreateDirectory(sourceDirectory);
         Directory.CreateDirectory(previewDirectory);
+        var stagedSources = new WMStagedSource?[sources.Count];
         var output = new WMWorkspaceMedia[sources.Count];
         var completed = 0;
         using var semaphore = new SemaphoreSlim(execution.MaxConcurrentImages, execution.MaxConcurrentImages);
@@ -102,36 +78,12 @@ public sealed class WMImageImportService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(new WMOperationProgress(
-                    Volatile.Read(ref completed), sources.Count, $"正在导入 {source.DisplayName}",
+                    Volatile.Read(ref completed), sources.Count, $"正在导入 {displayName(source)}",
                     WMOperationStage.Staging));
-                var extension = SafeExtension(source.DisplayName);
-                var stagedPath = Path.Combine(sourceDirectory, $"{Guid.NewGuid():N}{extension}");
-                try
-                {
-                    // Complete staging before metadata/hash/codec readers open the file.  In
-                    // particular Android content streams can hold stricter sharing modes than
-                    // ordinary files, so decoding while the destination writer is alive is not
-                    // portable.
-                    await using (var input = await source.OpenReadAsync(cancellationToken).ConfigureAwait(false))
-                    await using (var staged = new FileStream(
-                                     stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                                     1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
-                    {
-                        await input.CopyToAsync(staged, cancellationToken).ConfigureAwait(false);
-                        await staged.FlushAsync(cancellationToken).ConfigureAwait(false);
-                    }
-
-                    output[index] = await ImportOneAsync(
-                        new WMStagedSource(source.DisplayName, stagedPath, true),
-                        previewDirectory,
-                        execution.PreviewMaxEdge,
-                        cancellationToken).ConfigureAwait(false);
-                }
-                catch
-                {
-                    try { if (File.Exists(stagedPath)) File.Delete(stagedPath); } catch { }
-                    throw;
-                }
+                var staged = await stage(source, sourceDirectory, cancellationToken).ConfigureAwait(false);
+                stagedSources[index] = staged;
+                output[index] = await ImportOneAsync(
+                    staged, previewDirectory, execution.PreviewMaxEdge, cancellationToken).ConfigureAwait(false);
                 var done = Interlocked.Increment(ref completed);
                 progress?.Report(new WMOperationProgress(
                     done, sources.Count, $"已导入 {done}/{sources.Count}",
@@ -142,8 +94,59 @@ public sealed class WMImageImportService
                 semaphore.Release();
             }
         }).ToArray();
-        await Task.WhenAll(tasks).ConfigureAwait(false);
-        return output;
+        try
+        {
+            // Join every worker before removing the files it owns.
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return output;
+        }
+        catch
+        {
+            foreach (var item in output.OfType<WMWorkspaceMedia>()) DeleteImportProducts(item.Artifact);
+            foreach (var staged in stagedSources)
+                if (staged is { OwnsLocalCopy: true }) TryDelete(staged.LocalPath);
+            throw;
+        }
+    }
+
+    internal static void DeleteUnpublishedStorageImports(IEnumerable<WMWorkspaceMedia> media)
+    {
+        foreach (var item in media)
+        {
+            DeleteImportProducts(item.Artifact);
+            TryDelete(item.Artifact.FilePath);
+        }
+    }
+
+    private static void DeleteImportProducts(WMImageArtifact artifact)
+    {
+        if (artifact.PreviewPath is { } preview) TryDelete(preview);
+        if (artifact.HighPrecision is { } precision) TryDelete(precision.FilePath);
+    }
+
+    private static async Task<WMStagedSource> StageStorageSourceAsync(
+        IWMPhotoImportSource source, string sourceDirectory, CancellationToken cancellationToken)
+    {
+        var extension = SafeExtension(source.DisplayName);
+        var stagedPath = Path.Combine(sourceDirectory, $"{Guid.NewGuid():N}{extension}");
+        var ownsCopy = false;
+        try
+        {
+            // Close the exclusive writer before readers open the staged source.
+            await using var input = await source.OpenReadAsync(cancellationToken).ConfigureAwait(false);
+            await using var staged = new FileStream(stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            ownsCopy = true;
+            await input.CopyToAsync(staged, cancellationToken).ConfigureAwait(false);
+            await staged.FlushAsync(cancellationToken).ConfigureAwait(false);
+            return new WMStagedSource(source.DisplayName, stagedPath, true);
+        }
+        catch
+        {
+            if (ownsCopy) TryDelete(stagedPath);
+            throw;
+        }
     }
 
     /// <summary>
@@ -202,18 +205,10 @@ public sealed class WMImageImportService
         var extension = SafeExtension(source.DisplayName);
         if (RawExtensions.Contains(extension))
             throw new NotSupportedException("海报素材暂不支持 RAW 输入，请先转换为 JPEG、PNG 或 WebP。");
-        var stagedPath = Path.Combine(sourceDirectory, $"{Guid.NewGuid():N}{extension}");
+        var staged = await StageStorageSourceAsync(source, sourceDirectory, cancellationToken).ConfigureAwait(false);
+        var stagedPath = staged.LocalPath;
         try
         {
-            await using (var input = await source.OpenReadAsync(cancellationToken).ConfigureAwait(false))
-            await using (var staged = new FileStream(
-                             stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                             1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
-            {
-                await input.CopyToAsync(staged, cancellationToken).ConfigureAwait(false);
-                await staged.FlushAsync(cancellationToken).ConfigureAwait(false);
-            }
-
             string contentHash;
             await using (var stream = new FileStream(
                              stagedPath, FileMode.Open, FileAccess.Read, FileShare.Read,
@@ -288,15 +283,6 @@ public sealed class WMImageImportService
         CancellationToken cancellationToken)
     {
         var mediaId = Guid.NewGuid().ToString("N");
-        var metadataTask = metadataReader.ReadAsync(staged.LocalPath, cancellationToken);
-        string contentHash;
-        await using (var stream = new FileStream(
-                         staged.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                         1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
-        {
-            contentHash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
-        }
-
         var previewPath = Path.Combine(previewDirectory, $"{mediaId}.png");
         var highPrecisionDirectory = Path.Combine(
             Directory.GetParent(previewDirectory)?.FullName ?? previewDirectory,
@@ -304,10 +290,19 @@ public sealed class WMImageImportService
             "source");
         var highPrecisionPath = Path.Combine(highPrecisionDirectory, $"{mediaId}.wm16");
         WMHighPrecisionArtifact? highPrecision = null;
-        int width;
-        int height;
+        var metadataTask = metadataReader.ReadAsync(staged.LocalPath, cancellationToken);
         try
         {
+            string contentHash;
+            await using (var stream = new FileStream(
+                             staged.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                             1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                contentHash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
+            }
+
+            int width;
+            int height;
             if (IsRaw(staged.LocalPath))
             {
                 if (photoDecoder is null)
@@ -373,51 +368,54 @@ public sealed class WMImageImportService
                     }
                 }
             }
+
+            var metadataResult = await metadataTask.ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var info = new FileInfo(staged.LocalPath);
+            var orientation = metadataResult.Metadata.Orientation ?? 1;
+            var colorSpace = metadataResult.Metadata.ColorSpace ?? "sRGB";
+            var fingerprintMaterial = $"{contentHash}|{orientation}|{colorSpace}|{WMColorPipelineVersion.Current}";
+            var fingerprint = new WMSourceFingerprint
+            {
+                StableId = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(fingerprintMaterial))),
+                FileIdentity = Path.GetFullPath(staged.LocalPath),
+                ContentHash = contentHash,
+                Length = info.Length,
+                LastWriteTimeUtcTicks = info.LastWriteTimeUtc.Ticks,
+                Orientation = orientation,
+                IccHash = colorSpace,
+                PipelineVersion = WMColorPipelineVersion.Current
+            };
+            var artifact = new WMImageArtifact
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                FilePath = staged.LocalPath,
+                PreviewPath = previewPath,
+                SourceOperation = WMImageOperationKind.Source,
+                Width = width,
+                Height = height,
+                Exif = metadataResult.ToCompatibilityExifDictionary(),
+                Metadata = metadataResult.Metadata,
+                HighPrecision = highPrecision,
+                ContentHash = contentHash,
+                SourceFingerprint = fingerprint
+            };
+            return new WMWorkspaceMedia
+            {
+                Id = mediaId,
+                DisplayName = Path.GetFileName(staged.OriginalReference),
+                OriginalReference = staged.OriginalReference,
+                Artifact = artifact
+            };
         }
         catch
         {
+            // The reader can still hold the staged file after a decode or copy error.
+            try { await metadataTask.ConfigureAwait(false); } catch { }
             TryDelete(previewPath);
             TryDelete(highPrecisionPath);
             throw;
         }
-
-        var metadataResult = await metadataTask.ConfigureAwait(false);
-        var info = new FileInfo(staged.LocalPath);
-        var orientation = metadataResult.Metadata.Orientation ?? 1;
-        var colorSpace = metadataResult.Metadata.ColorSpace ?? "sRGB";
-        var fingerprintMaterial = $"{contentHash}|{orientation}|{colorSpace}|{WMColorPipelineVersion.Current}";
-        var fingerprint = new WMSourceFingerprint
-        {
-            StableId = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(fingerprintMaterial))),
-            FileIdentity = Path.GetFullPath(staged.LocalPath),
-            ContentHash = contentHash,
-            Length = info.Length,
-            LastWriteTimeUtcTicks = info.LastWriteTimeUtc.Ticks,
-            Orientation = orientation,
-            IccHash = colorSpace,
-            PipelineVersion = WMColorPipelineVersion.Current
-        };
-        var artifact = new WMImageArtifact
-        {
-            Id = Guid.NewGuid().ToString("N"),
-            FilePath = staged.LocalPath,
-            PreviewPath = previewPath,
-            SourceOperation = WMImageOperationKind.Source,
-            Width = width,
-            Height = height,
-            Exif = metadataResult.ToCompatibilityExifDictionary(),
-            Metadata = metadataResult.Metadata,
-            HighPrecision = highPrecision,
-            ContentHash = contentHash,
-            SourceFingerprint = fingerprint
-        };
-        return new WMWorkspaceMedia
-        {
-            Id = mediaId,
-            DisplayName = Path.GetFileName(staged.OriginalReference),
-            OriginalReference = staged.OriginalReference,
-            Artifact = artifact
-        };
     }
 
     private static string SafeExtension(string displayName)

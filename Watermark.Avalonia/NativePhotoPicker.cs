@@ -13,17 +13,28 @@ public static class NativePhotoPicker
         public async Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken cancellationToken=default,WMPhotoPickerPresentation presentation=WMPhotoPickerPresentation.SystemPhotoPicker)
         {return await PickAsync(owner.StorageProvider,title,multiple,cancellationToken);}
     }
-    public static readonly FilePickerFileType Photos = new("照片与 RAW")
+    private static readonly FilePickerFileType StandardPhotos = new("普通照片")
     {
-        Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.tif", "*.tiff", "*.heic", "*.heif",
-            "*.dng", "*.cr2", "*.cr3", "*.nef", "*.nrw", "*.arw", "*.sr2", "*.raf", "*.orf",
+        Patterns = ["*.jpg", "*.jpeg", "*.png", "*.heic", "*.heif", "*.tif", "*.tiff", "*.webp"]
+    };
+    private static readonly FilePickerFileType RawPhotos = new("RAW 照片")
+    {
+        Patterns = ["*.dng", "*.cr2", "*.cr3", "*.nef", "*.nrw", "*.arw", "*.sr2", "*.raf", "*.orf",
             "*.rw2", "*.rwl", "*.pef", "*.3fr", "*.iiq", "*.srw"]
     };
+    public static readonly FilePickerFileType Photos = new("照片与 RAW")
+    {
+        Patterns = [..StandardPhotos.Patterns!, ..RawPhotos.Patterns!]
+    };
+
     public static async Task<IReadOnlyList<IWMPhotoImportSource>> PickAsync(IStorageProvider storage,
         string title = "导入图片", bool multiple = true,CancellationToken cancellationToken=default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var files=await storage.OpenFilePickerAsync(new FilePickerOpenOptions{Title=title,AllowMultiple=multiple,FileTypeFilter=[Photos]});
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title, AllowMultiple = multiple, FileTypeFilter = [Photos, StandardPhotos, RawPhotos]
+        });
         if(cancellationToken.IsCancellationRequested)ReleaseItemsAndThrow(files,new OperationCanceledException(cancellationToken));
         return FromFiles(files);
     }

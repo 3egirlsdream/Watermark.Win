@@ -35,6 +35,116 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var picker=new WorkspacePicker();var requests=new List<(string Title,bool Multiple)>();await using var fixture=await Fixture.Open(photoPickerFactory:(title,multiple)=>{requests.Add((title,multiple));return picker;});var file=NativePhotoPickerLifetimeTests.File("imported.png");file.State.Open=()=>Task.FromResult<Stream>(File.OpenRead(Path.Combine(fixture.Root,"source-0.png")));picker.Pick=_=>Task.FromResult(NativePhotoPicker.FromFiles([file.File]));
         await PhotoCommand(fixture.Window,"ImportAsync");Assert.Equal(("导入图片",true),Assert.Single(requests));Assert.Equal(1,file.State.Opens);Assert.Equal(1,file.State.Disposals);Assert.Equal(3,fixture.Host.Controller.State.Media.Count);Assert.Null(fixture.Host.Controller.State.ErrorMessage);
     }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_FailedNativeImportPreservesSessionAndCanRetry()
+    {
+        var picker = new WorkspacePicker();
+        await using var fixture = await Fixture.Open(photoPickerFactory: (_, _) => picker);
+        var controller = fixture.Host.Controller;
+        var sessionDirectory = fixture.Host.Sessions.GetSessionDirectory(controller.State.SessionId!);
+        var priorIds = controller.State.Media.Select(item => item.Id).ToArray();
+        var priorHistory = controller.State.History.ToArray();
+        var priorFiles = SessionImportFiles(sessionDirectory);
+        var photoPath = Path.Combine(fixture.Root, "source-0.png");
+        var valid = NativePhotoPickerLifetimeTests.File("ready.png");
+        var corrupt = NativePhotoPickerLifetimeTests.File("corrupt.png");
+        valid.State.Open = () => Task.FromResult<Stream>(File.OpenRead(photoPath));
+        corrupt.State.Open = () => Task.FromResult<Stream>(new MemoryStream([1, 2, 3]));
+        picker.Pick = _ => Task.FromResult(NativePhotoPicker.FromFiles([valid.File, corrupt.File]));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => PhotoCommand(fixture.Window, "ImportAsync"));
+        Assert.Contains("corrupt.png", error.Message);
+        Assert.Equal(priorIds, controller.State.Media.Select(item => item.Id));
+        Assert.Equal(priorHistory, controller.State.History);
+        Assert.Equal(priorFiles, SessionImportFiles(sessionDirectory));
+        foreach (var file in new[] { valid, corrupt })
+        {
+            Assert.Equal(1, file.State.Opens);
+            Assert.Equal(1, file.State.Disposals);
+        }
+
+        var before = fixture.Host.Metrics.Snapshot();
+        var retry = NativePhotoPickerLifetimeTests.File("ready.png");
+        retry.State.Open = valid.State.Open;
+        picker.Pick = _ => Task.FromResult(NativePhotoPicker.FromFiles([retry.File]));
+        await PhotoCommand(fixture.Window, "ImportAsync");
+
+        Assert.Equal(priorHistory.Length + 1, controller.State.History.Count);
+        var result = Assert.Single(controller.State.Media, item => item.DisplayName == "ready.png");
+        Assert.Equal(await File.ReadAllBytesAsync(photoPath), await File.ReadAllBytesAsync(result.Artifact.FilePath));
+        Assert.True(File.Exists(result.Artifact.PreviewPath));
+        Assert.Equal(1, retry.State.Opens);
+        Assert.Equal(1, retry.State.Disposals);
+        var after = fixture.Host.Metrics.Snapshot();
+        Assert.Equal(1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode) - before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
+        Assert.Equal(1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode) - before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RealWorkbench_ReleasesUnpublishedFilesWhenThePickerLeaseFailsOrSessionChanges(bool switchSession)
+    {
+        var picker = new WorkspacePicker();
+        await using var fixture = await Fixture.Open(photoPickerFactory: (_, _) => picker);
+        var controller = fixture.Host.Controller;
+        var generation = controller.SessionGeneration;
+        var sessionDirectory = fixture.Host.Sessions.GetSessionDirectory(controller.State.SessionId!);
+        var priorFiles = SessionImportFiles(sessionDirectory);
+        var priorHistory = controller.State.History.ToArray();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var otherReleased = 0;
+        Task<Stream> Open(CancellationToken _) => Task.FromResult<Stream>(File.OpenRead(Path.Combine(fixture.Root, "source-0.png")));
+        var first = new WMPhotoImportSource("first.png", Open, disposeAsync: () =>
+        {
+            releasing.TrySetResult();
+            return new ValueTask(release.Task);
+        });
+        var second = new WMPhotoImportSource("second.png", Open, disposeAsync: () =>
+        {
+            otherReleased++;
+            return ValueTask.CompletedTask;
+        });
+        picker.Pick = _ => Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([first, second]);
+        var importing = PhotoCommand(fixture.Window, "ImportAsync");
+        Task<string>? replacement = null;
+        try
+        {
+            await releasing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(priorFiles.Length + 4, SessionImportFiles(sessionDirectory).Length);
+            Assert.Equal(priorHistory, controller.State.History);
+            if (switchSession)
+            {
+                replacement = fixture.Host.CreateAsync();
+                await Until(() => controller.SessionGeneration != generation);
+                Assert.False(replacement.IsCompleted);
+                release.SetResult();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => importing);
+                await replacement;
+                Assert.Empty(controller.State.History);
+                Assert.Empty(controller.State.Media);
+            }
+            else
+            {
+                release.SetException(new IOException("picker release failed"));
+                await Assert.ThrowsAsync<IOException>(() => importing);
+                Assert.Equal(priorHistory, controller.State.History);
+            }
+            Assert.Equal(1, otherReleased);
+            Assert.Equal(priorFiles, SessionImportFiles(sessionDirectory));
+        }
+        finally
+        {
+            release.TrySetResult();
+            if (replacement is not null) await replacement;
+        }
+    }
+
+    private static string[] SessionImportFiles(string sessionDirectory) => new[] { "sources", "previews" }
+        .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(sessionDirectory, folder))).Order().ToArray();
     [AvaloniaFact]
     public async Task RealWorkbench_ReferencePickerReadsOnlyTheFirstFileAndReleasesUnexpectedExtras()
     {

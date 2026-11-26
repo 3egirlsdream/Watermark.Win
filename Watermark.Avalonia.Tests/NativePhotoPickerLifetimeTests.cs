@@ -45,13 +45,32 @@ public sealed class NativePhotoPickerLifetimeTests
     {
         var provider=Provider();using var token=new CancellationTokenSource();token.Cancel();await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>NativePhotoPicker.PickAsync(provider.Provider,cancellationToken:token.Token));Assert.Equal(0,provider.State.Calls);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WindowsPicker_OffersTheOriginalNormalAndRawGroups(bool multiple)
+    {
+        var provider = Provider();
+        await NativePhotoPicker.PickAsync(provider.Provider, "导入图片", multiple);
+
+        var options = Assert.IsType<FilePickerOpenOptions>(provider.State.Options);
+        Assert.Equal(multiple, options.AllowMultiple);
+        var filters = Assert.IsAssignableFrom<IReadOnlyList<FilePickerFileType>>(options.FileTypeFilter);
+        Assert.Equal(new[] { "照片与 RAW", "普通照片", "RAW 照片" }, filters.Select(filter => filter.Name));
+        var normal = new[] { "*.jpg", "*.jpeg", "*.png", "*.heic", "*.heif", "*.tif", "*.tiff", "*.webp" };
+        var raw = new[] { "*.dng", "*.cr2", "*.cr3", "*.nef", "*.nrw", "*.arw", "*.sr2", "*.raf", "*.orf", "*.rw2", "*.rwl", "*.pef", "*.3fr", "*.iiq", "*.srw" };
+        Assert.Equal(normal, filters[1].Patterns);
+        Assert.Equal(raw, filters[2].Patterns);
+        Assert.Equal(normal.Concat(raw), filters[0].Patterns);
+    }
     [Theory]
     [InlineData(false)][InlineData(true)]
     public async Task LateCanceledPicker_ReleasesAllDistinctFilesWithoutMetadataOrPhotoReads(bool releaseFailure)
     {
         var response=new TaskCompletionSource<IReadOnlyList<IStorageFile>>(TaskCreationOptions.RunContinuationsAsynchronously);var provider=Provider();provider.State.Pick=_=>response.Task;using var token=new CancellationTokenSource();var picking=NativePhotoPicker.PickAsync(provider.Provider,"替换照片",false,token.Token);token.Cancel();var first=File("a.png");var last=File("b.raw");first.State.NameError=new InvalidDataException("must not read metadata");first.State.DisposeError=releaseFailure?new IOException("file release"):null;response.SetResult([first.File,first.File,last.File]);
         if(releaseFailure){var error=await Assert.ThrowsAsync<AggregateException>(()=>picking);Assert.Contains(error.InnerExceptions,e=>e is OperationCanceledException);Assert.Contains(error.InnerExceptions,e=>e is IOException);}else await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>picking);
-        Assert.Equal(1,first.State.Disposals);Assert.Equal(1,last.State.Disposals);Assert.Equal(0,first.State.Opens+last.State.Opens);Assert.Equal(0,first.State.NameReads);Assert.Equal("替换照片",provider.State.Options!.Title);Assert.False(provider.State.Options.AllowMultiple);Assert.Contains("*.cr3",Assert.Single(provider.State.Options.FileTypeFilter!).Patterns!);
+        Assert.Equal(1,first.State.Disposals);Assert.Equal(1,last.State.Disposals);Assert.Equal(0,first.State.Opens+last.State.Opens);Assert.Equal(0,first.State.NameReads);Assert.Equal("替换照片",provider.State.Options!.Title);Assert.False(provider.State.Options.AllowMultiple);Assert.Contains("*.cr3",Assert.Single(provider.State.Options.FileTypeFilter!, filter => filter.Name == "照片与 RAW").Patterns!);
     }
     [Theory]
     [InlineData(false)][InlineData(true)]
