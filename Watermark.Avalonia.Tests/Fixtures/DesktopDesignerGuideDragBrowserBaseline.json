@@ -24,6 +24,12 @@
     { "handle": "e", "zoom": 0.22, "length": 8, "fixedEndDelta": 0, "sourceCaptureSha256": "4ca7b8c6b09401ac655a8ac6d073eb008b3923fa070d51e81ac2addaf746c176" },
     { "handle": "w", "zoom": 0.22, "length": 8, "fixedEndDelta": 0, "sourceCaptureSha256": "8134ea997fd707c408ed334a1b5ae46f6b590a36223433ed91bcbcc2bfe6a48c" }
   ],
+  "shortLineBody": {
+    "sourceCaptureSha256": "aa3f8a92137ec4b2abfb2892caf711cfe524d84b49d3d417260df8db99075e55",
+    "length": 8,
+    "pointerDelta": [30, 18],
+    "layerDelta": [30, 18]
+  },
   "scenarios": [
     {
       "pointerDelta": [

@@ -13,6 +13,34 @@ public sealed partial class TemplateCanvas
     // sigma = 0.288675 × radius + 0.5 rather than half the radius.
     private static readonly BoxShadows desktopPaperShadow = BoxShadows.Parse("0 12 60.622 #331F2937, 0 0 0 1 #33525F70");
 
+    private Size ResizeHandleSize(string name) => MobileStyle ? new Size(12, 12) : name switch
+    {
+        "w" or "e" => new Size(6, 12),
+        "n" or "s" => new Size(12, 6),
+        _ => new Size(9, 9)
+    };
+
+    private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
+    {
+        var matrix = World(bounds) * view;
+        var useLineHandleBounds = DesktopDesignerViewport && !MobileStyle && !touch && LiveControl(bounds.ControlId) is WMLine;
+        var inverseRotation = useLineHandleBounds ? Matrix.CreateRotation(-Math.Atan2(matrix.M12, matrix.M11)) : Matrix.Identity;
+        var radius = touch || MobileStyle ? 22 : 9;
+        return Handles(bounds)
+            .Select(candidate => (candidate.Name, Offset: (Vector)(point - candidate.Point.Transform(matrix))))
+            .Where(candidate => useLineHandleBounds && candidate.Name != "rotate"
+                ? IsInsideResizeHandle(candidate.Name, ((Point)candidate.Offset).Transform(inverseRotation))
+                : candidate.Offset.Length < radius)
+            .OrderBy(candidate => candidate.Offset.Length)
+            .FirstOrDefault().Name;
+    }
+
+    private bool IsInsideResizeHandle(string name, Point offset)
+    {
+        var size = ResizeHandleSize(name);
+        return Math.Abs(offset.X) <= size.Width / 2 && Math.Abs(offset.Y) <= size.Height / 2;
+    }
+
     private Point RotationPoint(WMDesignBounds bounds)
     {
         var matrix = World(bounds) * ViewMatrix();
@@ -40,16 +68,16 @@ public sealed partial class TemplateCanvas
             if (desktopGuides) DrawRotationStem(rotationCenter.Value);
         }
         if (desktopGuides) DrawDesktopDragGuides(context);
+        var handleRotation = Matrix.CreateRotation(Math.Atan2(matrix.M12, matrix.M11));
         foreach (var (name, point) in Handles(bounds, includeRotation: false))
         {
             var center = point.Transform(matrix);
-            var width = MobileStyle ? 12 : name is "w" or "e" ? 6 : name is "n" or "s" ? 12 : 9;
-            var height = MobileStyle ? 12 : name is "w" or "e" ? 12 : name is "n" or "s" ? 6 : 9;
+            var size = ResizeHandleSize(name);
             var radius = MobileStyle || name.Length == 1 ? 3 : 2;
             var border = MobileStyle ? 2 : 1.5;
-            using (context.PushTransform(Matrix.CreateRotation(Math.Atan2(matrix.M12, matrix.M11)) * Matrix.CreateTranslation(center.X, center.Y)))
+            using (context.PushTransform(handleRotation * Matrix.CreateTranslation(center.X, center.Y)))
                 context.DrawRectangle(Brushes.White, new Pen(selectionBrush, border),
-                    new Rect(-(width - border) / 2, -(height - border) / 2, width - border, height - border), radius - border / 2, radius - border / 2, handleShadow);
+                    new Rect(-(size.Width - border) / 2, -(size.Height - border) / 2, size.Width - border, size.Height - border), radius - border / 2, radius - border / 2, handleShadow);
         }
         if (rotationCenter is { } rotation)
         {

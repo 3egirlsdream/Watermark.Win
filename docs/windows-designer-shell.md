@@ -100,7 +100,7 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 尺寸手柄沿用原版的 8 DIP 布局下限，并随视口缩放换算写入 V2 长度或尺寸。原版 WebView2 在 31.9% 和 22% 两档缩放分别测量左右手柄，分割线长度全部停在 8 DIP，固定端最大漂移为 0.0078125 DIP。Windows 200% 实窗拖动右端至下限，撤销后切到 22% 再拖左端，固定端与垂直位置均保持。保存、关闭、重开及回到同一缩放后长度、粗细和配置 SHA-256 一致，缩放与保存复用既有预览。回归覆盖横竖分割线、自由容器和锁定比例的 Logo，松手提交复用拖动中的相同渲染结果。记录位于 `artifacts/test-results/windows-designer-resize-minimum/validation.json`。
 
-8 DIP 分割线的中点拖动仍有差异。原版在该处命中线身并移动 30 × 18 DIP，原生实窗则命中左端长度手柄并停在下限。两次交互的原始记录位于 `artifacts/test-results/windows-designer-resize-minimum/webview-minimum-center-drag.json` 和 `artifacts/test-results/windows-designer-resize-minimum/native-minimum-center-drag.jsonl`。
+8 DIP 分割线的两端按可见手柄大小响应桌面鼠标，线身热区只沿粗细方向扩展。Windows 200% 缩放实窗从中点拖动 30 × 18 DIP，位移与原版 WebView2 一致，长度保持 8 DIP。移动新增一条撤销历史和一次合成，未重复解码、布局、栅格化或编码。撤销、重做后拖右手柄，长度由 8 DIP 增至 20 DIP，左端与粗细保持。点击保存后关闭并重开，位置、长度与 V2 配置哈希一致。回归另覆盖竖线、旋转后的线和端点外的命中。记录位于 `artifacts/test-results/windows-designer-short-line/validation.json`。
 
 原生回归还覆盖 Alt 临时隐藏参考线、末次移动与释放坐标不一致时的 64 DIP 限制，以及完整设计器和套用工作台的画布交互。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerGuideDragBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-designer-guide-drag/validation.json`。
 

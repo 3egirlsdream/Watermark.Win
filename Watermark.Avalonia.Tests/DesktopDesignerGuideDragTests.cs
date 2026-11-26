@@ -215,6 +215,86 @@ public sealed class DesktopDesignerGuideDragTests
     }
 
     [AvaloniaFact]
+    public async Task DesktopShortLineHitArea_DoesNotExtendPastItsEnds()
+    {
+        await using var scene = await Scene.OpenAsync(configure: document => ((WMLine)document.Children.Single()).LengthPercent = 8 / (.319 * 1080) * 100);
+        scene.Editor.Select(null);
+        var start = scene.LineCenter() + new Vector(7, 0);
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseUp(start + new Vector(30, 18), MouseButton.Left);
+        Assert.Null(scene.Editor.SelectedControlId);
+        Assert.Equal(1, scene.Editor.HistoryCount);
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, .319, 0, 0)]
+    [InlineData(true, .22, 0, 0)]
+    [InlineData(false, .22, 31, 0)]
+    [InlineData(true, .319, 31, 9)]
+    public async Task DesktopShortLine_BodyMovesAndVisibleEndpointStillResizes(bool vertical, double zoom, double angle, double perpendicularHitOffset)
+    {
+        using var baseline = Baseline();
+        var reference = baseline.RootElement.GetProperty("shortLineBody");
+        var length = reference.GetProperty("length").GetDouble();
+        var pointerDelta = reference.GetProperty("pointerDelta");
+        var layerDelta = reference.GetProperty("layerDelta");
+        await using var scene = await Scene.OpenAsync(vertical, configure: document =>
+        {
+            var line = Assert.IsType<WMLine>(document.Children.Single());
+            line.LengthPercent = length / (zoom * (vertical ? 810 : 1080)) * 100;
+            line.Style.Transform.Rotation = angle;
+        });
+        scene.Canvas.SetZoom(zoom);
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var originalBounds = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+        var metrics = scene.Renderer.Metrics!;
+        var rotation = Matrix.CreateRotation(angle * Math.PI / 180);
+        var along = (Vector)rotation.Transform(vertical ? new Point(0, 1) : new Point(1, 0));
+        var across = (Vector)rotation.Transform(vertical ? new Point(1, 0) : new Point(0, 1));
+        var start = scene.LineCenter() + across * perpendicularHitOffset;
+        var end = start + new Vector(pointerDelta[0].GetDouble(), pointerDelta[1].GetDouble());
+
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseMove(end);
+        await scene.SettleAsync();
+        scene.Window.MouseUp(end, MouseButton.Left);
+        await scene.SettleAsync();
+        scene.AssertMovement(new Vector(layerDelta[0].GetDouble(), layerDelta[1].GetDouble()));
+        Assert.Equal(length, DisplayLength(), 5);
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        Assert.Equal(metrics.CompositeCount + 1, scene.Renderer.Metrics!.CompositeCount);
+        Assert.Equal(metrics.LayoutCount, scene.Renderer.Metrics.LayoutCount);
+        Assert.Equal(metrics.LayerRasterCount, scene.Renderer.Metrics.LayerRasterCount);
+        Assert.True(scene.Editor.Undo());
+        await scene.SettleAsync();
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+
+        scene.Canvas.SnappingEnabled = false;
+        var fixedEnd = scene.LineCenter() - along * (length / 2);
+        start = scene.LineCenter() + along * (length / 2 + 2) + across * 5;
+        end = start + along * 12 + across * 7;
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseMove(end);
+        scene.Window.MouseUp(end, MouseButton.Left);
+        await scene.SettleAsync();
+        Assert.Equal(length + 12, DisplayLength(), 5);
+        var finalEnd = scene.LineCenter() - along * (DisplayLength() / 2);
+        Assert.Equal(fixedEnd.X, finalEnd.X, 5);
+        Assert.Equal(fixedEnd.Y, finalEnd.Y, 5);
+        var resized = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+        Assert.Equal(vertical ? originalBounds.Width : originalBounds.Height, vertical ? resized.Width : resized.Height, 5);
+        Assert.Equal(2, scene.Editor.HistoryCount);
+
+        double DisplayLength()
+        {
+            var bounds = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+            return (vertical ? bounds.Height : bounds.Width) * zoom;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task DesktopDrag_PreservesTheBetweenLayersSpacingGuideWithoutAttractingTheLayer()
     {
         await using var scene = await Scene.OpenAsync(configure: document =>

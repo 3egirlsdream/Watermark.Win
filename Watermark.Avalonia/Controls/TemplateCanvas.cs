@@ -359,15 +359,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var expectedEditor = Editor; var expectedFrame = frame;
         view = ViewMatrix(); origin = point; activePointer = pointer;
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
-        handle = null;
-        if (selected is not null && IsLayerVisible(selected) && !IsLocked(selected))
-        {
-            var nearest = Handles(selected.Bounds)
-                .Select(candidate => (candidate.Name,
-                    Distance: ((Vector)(candidate.Point.Transform(World(selected.Bounds) * view) - point)).Length))
-                .OrderBy(candidate => candidate.Distance).FirstOrDefault();
-            if (nearest.Distance < (pointer.Type == PointerType.Touch || MobileStyle ? 22 : 9)) handle = nearest.Name;
-        }
+        handle = selected is not null && IsLayerVisible(selected) && !IsLocked(selected)
+            ? HitHandle(selected.Bounds, point, pointer.Type == PointerType.Touch) : null;
         var hit = handle is not null ? selected : frame.Layers.Reverse().FirstOrDefault(layer =>
             IsLayerVisible(layer) && Hit(layer.Bounds, point, pointer.Type == PointerType.Touch));
         // The original layer overlay requests focus before the click's default
@@ -431,10 +424,17 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         var matrix = World(bounds) * view;
         if (!matrix.TryInvert(out var inverse)) return false;
-        var minimum = touch ? 44 : LiveControl(bounds.ControlId) is WMLine ? 20 : 0;
+        var line = LiveControl(bounds.ControlId) as WMLine;
+        var minimum = touch ? 44 : line is not null ? 20 : 0;
         if (minimum == 0) return new Rect(0, 0, Math.Max(6, bounds.Width), Math.Max(6, bounds.Height)).Contains(point.Transform(inverse));
         var width = Math.Max(bounds.Width, minimum / Math.Max(.001, new Vector(matrix.M11, matrix.M12).Length));
         var height = Math.Max(bounds.Height, minimum / Math.Max(.001, new Vector(matrix.M21, matrix.M22).Length));
+        if (DesktopDesignerViewport && !MobileStyle && !touch && line is not null)
+        {
+            // The transparent line target is wider across the stroke only.
+            if (line.Orientation == Watermark.Shared.Enums.Orientation.Horizontal) width = bounds.Width;
+            else height = bounds.Height;
+        }
         return new Rect((bounds.Width - width) / 2, (bounds.Height - height) / 2, width, height).Contains(point.Transform(inverse));
     }
 
