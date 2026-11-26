@@ -120,7 +120,9 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 选框、手柄及参考线作为一组绘制，静止时显示 1 DIP 白色柔影，按住拖动时切换为 2 DIP 深蓝投影。Windows 200% 实窗中，按住右手柄时左手柄下方一处的 RGB 变化与 WebView2 一致，松手恢复。原地点击复用同一模板帧和历史。竖线拖拽时，参考线主体保持 `#FF4D67`，取样处白边及外侧投影的 RGB 通道最大差为 1，红线最外侧的抗锯齿仍有差异。记录位于 `artifacts/test-results/windows-designer-selection-shadow/validation.json`。
 
-鼠标悬停和按下共用尺寸手柄的可见圆角及旋转手柄的 11 DIP 圆形边界，触摸继续使用较大的命中区。Windows 200% 实窗与 WebView2 对照，从容器右上角旁拖动 20 × 9 DIP 时只平移，容器宽高保持。直接从角点向右上拖动时调整宽高，两版最终宽度相差 0.46 DIP。两次操作各可一次撤销，撤销后 V2 配置哈希与起点一致。点击旋转手柄外圈取消选中，复用同一预览帧，模板与历史保持一致。记录位于 `artifacts/test-results/windows-designer-grip-hit/validation.json`。
+鼠标悬停和按下共用尺寸手柄的可见圆角及旋转手柄的 11 DIP 圆形边界，触摸继续使用较大的命中区。Windows 200% 实窗与 WebView2 对照，从容器右上角旁拖动 20 × 9 DIP 时只平移，容器宽高保持。直接从角点向右上拖动时调整宽高。两次操作各可一次撤销，撤销后 V2 配置哈希与起点一致。点击旋转手柄外圈取消选中，复用同一预览帧，模板与历史保持一致。记录位于 `artifacts/test-results/windows-designer-grip-hit/validation.json`。
+
+画布直属绝对定位容器的桌面尺寸手柄采用原版的 1 DIP 步长，并按原版计算固定点。边手柄只写入操作轴的尺寸，角手柄写入两轴。Windows 200% 实窗在 31.9% 和 22% 画布缩放下对照 WebView2 的七次拖拽，纸面相对位置与尺寸的最大差异为 0.0072 DIP。22% 缩放样本保存后，两版容器的 V2 位置和尺寸字段一致，分割线的父级、粗细与宽度也一致。Avalonia 重开后保留配置哈希和 95 × 59 DIP 尺寸。每次拖拽只新增一次布局、栅格化与合成，松手、切换缩放和保存复用已有渲染结果。记录位于 `artifacts/test-results/windows-designer-container-resize/validation.json`。
 
 ## 文字角点缩放
 

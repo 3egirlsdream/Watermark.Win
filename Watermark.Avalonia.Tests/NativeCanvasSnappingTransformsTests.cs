@@ -192,6 +192,57 @@ public sealed partial class NativeCanvasSnappingTests
     }
 
     [AvaloniaTheory]
+    // Moveable sizes and origin shifts measured in the Windows WebView2 editor.
+    [InlineData(.319, 1, -1, 20, -13, 128, 80, 0, -13.01)]
+    [InlineData(.319, 1, 0, 17, 0, 125, 66.99, 0, -.005)]
+    [InlineData(.319, 0, -1, 0, -9, 108.46, 76, .23, -9.01)]
+    [InlineData(.319, -1, 0, 15, 0, 93, 66.99, 15.46, -.005)]
+    [InlineData(.319, 1, 1, 17, 0, 125, 67, 0, 0)]
+    [InlineData(.319, -1, 1, -100, 10, 208, 77, -99.54, 0)]
+    [InlineData(.22, 1, -1, 20, -13, 95, 59, 0, -12.8)]
+    public async Task DesktopRootContainerResize_UsesTheOriginalViewportPixelStep(
+        double zoom, int directionX, int directionY, int dx, int dy,
+        double expectedWidth, double expectedHeight, double expectedX, double expectedY)
+    {
+        await using var f = await CreateAsync(desktop: true, configure: document =>
+        {
+            document.CanvasSizing.ReferenceWidth = 1080;
+            document.CanvasSizing.ReferenceHeight = 810;
+            document.Children[0].Style.Width = WMStyleLength.Percent(340d / 1080 * 100);
+            document.Children[0].Style.Height = WMStyleLength.Percent(210d / 810 * 100);
+        });
+        using var pointer = NewPointer(false);
+        f.Canvas.SetZoom(zoom);
+        f.Canvas.SnappingEnabled = false;
+        var original = Global.CanvasSerialize(f.Editor.Draft);
+        var bounds = Bounds(f);
+        var initial = ScreenRect(f, bounds);
+        var start = new Point(initial.X + initial.Width * (directionX + 1) / 2,
+            initial.Y + initial.Height * (directionY + 1) / 2);
+        var end = start + new Vector(dx, dy);
+
+        Send(f, pointer, start, InputElement.PointerPressedEvent);
+        Send(f, pointer, end, InputElement.PointerMovedEvent);
+        var draft = Global.CanvasSerialize(f.Editor.Draft);
+        Assert.NotEqual(original, draft);
+        end += new Vector(directionX * .01, directionY * .01);
+        Send(f, pointer, end, InputElement.PointerMovedEvent);
+        Assert.Equal(draft, Global.CanvasSerialize(f.Editor.Draft));
+        Send(f, pointer, end, InputElement.PointerReleasedEvent);
+
+        using var result = await f.Renderer.RenderAsync(f.Editor.Draft, WMTemplateChangeSet.Initial());
+        f.Canvas.Present(result!);
+        var resized = ScreenRect(f, Bounds(f));
+        Assert.Equal(expectedWidth, resized.Width, 6);
+        Assert.Equal(expectedHeight, resized.Height, 6);
+        Assert.Equal(expectedX, resized.X - initial.X, 6);
+        Assert.Equal(expectedY, resized.Y - initial.Y, 6);
+        Assert.Equal(2, f.Editor.HistoryCount);
+        Assert.True(f.Editor.Undo());
+        Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
     [InlineData("logo", false)] [InlineData("logo", true)] [InlineData("text", false)] [InlineData("text", true)]
     public async Task CornerResize_RetainsLogoAndTextRatiosAndFixedTextBorderInsets(string kind, bool border)
     {

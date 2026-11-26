@@ -559,11 +559,24 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 var directionX = handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0;
                 var directionY = handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0;
                 var (width, height, ratio) = ResizeDimensions(b, control, delta, directionX, directionY, modifiers.HasFlag(KeyModifiers.Alt));
+                var anchorOffset = default(Vector);
+                if (DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
+                    && b.ParentId is null && control is WMContainer && control.Style.Position == WMPosition.Absolute)
+                {
+                    // Moveable rounds the resize box to CSS pixels before calculating its fixed anchor.
+                    // Side handles persist only the changed dimension, but keep the resulting anchor.
+                    var pixelWidth = Math.Floor(width * zoom + .5) / zoom;
+                    var pixelHeight = Math.Floor(height * zoom + .5) / zoom;
+                    anchorOffset = new(directionX == 0 ? (width - pixelWidth) / 2 : 0,
+                        directionY == 0 ? (height - pixelHeight) / 2 : 0);
+                    if (directionX != 0) width = pixelWidth;
+                    if (directionY != 0) height = pixelHeight;
+                }
                 // Every pointer update is relative to pointer-down, not the previous update.
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
                 var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
                     directionX * (width - b.Width) * t.ScaleX / 2,
-                    directionY * (height - b.Height) * t.ScaleY / 2));
+                    directionY * (height - b.Height) * t.ScaleY / 2)) + anchorOffset;
                 double? textCornerInset = DesktopDesignerViewport && control is WMText && directionX != 0 && directionY != 0
                     ? gestureTextInset : null;
                 var applied = MacCanvasResize.Apply(control, b, interaction with
