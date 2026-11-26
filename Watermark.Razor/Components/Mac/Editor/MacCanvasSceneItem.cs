@@ -700,35 +700,29 @@ public static class MacCanvasResize
     private const int ConstrainedLayoutDigits = 9;
     private const double NestedFitTolerance = 0.0001;
 
-    public static MacCanvasInteraction RecheckSteppedCornerResize(
-        WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength)
+    public static (double Width, double Height)? FindSteppedCornerCorrection(
+        WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale)
     {
         // A corner dragged along one layout axis must keep the other size
         // and stay at the same limit as the pointer travels past the edge.
         if (IsStationaryViewportLength(interaction.Width, bounds.Width, viewportScale)
             || IsStationaryViewportLength(interaction.Height, bounds.Height, viewportScale))
-            return interaction;
+            return null;
 
         var width = RoundViewportLength(interaction.Width, viewportScale);
         var height = RoundViewportLength(interaction.Height, viewportScale);
         var fitted = ConstrainNestedSize(bounds, interaction with { Width = width, Height = height },
             textCornerInset: null, normalizeParentLimit: true, stationaryWidth: false, stationaryHeight: false,
             preservePerpendicularSize: false);
-        var widthDifference = fitted.Width - width;
-        var heightDifference = fitted.Height - height;
-        const double recheckThresholdDip = 3;
-        var adjustsWidth = Math.Abs(widthDifference) * viewportScale > recheckThresholdDip;
-        var adjustsHeight = Math.Abs(heightDifference) * viewportScale > recheckThresholdDip;
-        if (!adjustsWidth && !adjustsHeight) return interaction;
 
-        // Moveable corrects the unrounded request once when the fitted proxy
-        // differs by more than three DIP. Resolve both sizes before rendering.
-        var minimum = minimumViewportLength / viewportScale;
-        return interaction with
-        {
-            Width = adjustsWidth ? Math.Max(minimum, interaction.Width + widthDifference) : interaction.Width,
-            Height = adjustsHeight ? Math.Max(minimum, interaction.Height + heightDifference) : interaction.Height
-        };
+        // The original repeats the resize once if laying out the proxy changed
+        // a requested viewport length by more than three DIP.
+        const double threshold = 3;
+        var widthChange = fitted.Width - width;
+        var heightChange = fitted.Height - height;
+        if (Math.Abs(widthChange) * viewportScale <= threshold) widthChange = 0;
+        if (Math.Abs(heightChange) * viewportScale <= threshold) heightChange = 0;
+        return widthChange == 0 && heightChange == 0 ? null : (widthChange, heightChange);
     }
 
     public static WMDesignBounds PreviewSteppedResize(

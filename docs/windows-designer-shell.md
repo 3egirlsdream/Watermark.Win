@@ -156,6 +156,8 @@ Windows 200% 实窗在 31.9% 和 22% 画布缩放下，对照非等比父容器�
 
 两个边界样本的原版重算复用了同一个鼠标事件。两轴同时变化且首轮约束尺寸与请求相差超过 3 DIP 时，Moveable 用尺寸差修正该轴的未取整请求，再进行一次取整和约束。Avalonia 在渲染前完成两次几何计算，边界样本的最终局部坐标和尺寸与原版相差小于 0.00005 DIP。单轴拖动继续保持另一轴尺寸，回归测试核对超过边界后草稿和画布帧保持一致。原版重算记录位于 `artifacts/test-results/windows-designer-container-corner-audit/parent-boundary-feedback-validation.json`。
 
+默认吸附使用原版 Moveable 的整数布局偏移和图层边缘参考线。角点先分别检查当前手柄和相邻两个角点，再以第一次修正后的尺寸复核当前手柄。父容器导致尺寸重算时，以修正后的指针请求重新计算吸附，最后只提交一份画布帧。Windows 200% 实窗对照十四组：普通父容器与原版最大差小于 0.00004 DIP，旋转父容器小于 0.00076 DIP。低缩放样本中，右下角移动 13 × 8 DIP，松手后尺寸为 50 × 20 DIP。重新打开 V2 配置后，画布缩放恢复为适合窗口，保存的局部坐标和配置哈希一致。记录位于 `artifacts/test-results/windows-designer-container-corner-snap/final-probe/validation.json`。
+
 旋转的透明分组使用画布已绘制的内容计算子容器背景模糊。Windows 200% 实窗中，纹理在松手后保持模糊。相同取样区的亮度标准差为 17.0，原版为 15.5，重开后导出的 1080 × 810 JPEG 为 16.6。实窗核对撤销、重做和保存重开的 V2 配置哈希。导出只新增一次编码。记录位于 `artifacts/test-results/windows-designer-nested-backdrop/validation.json`。
 
 已越界的绝对定位子容器和 Logo 使用侧边手柄时，父级限制按实际保存的另一轴尺寸计算。Windows 200% 实窗在 31.9% 画布缩放下，用右侧和上侧手柄调整两个带旋转及非等比缩放的样本。原版 WebView2 在拖动中临时压缩两轴，保存单轴尺寸后，两个样本的外接框高度仍比父容器多 8.66 和 6.93 DIP。Avalonia 将两组外接框收回父容器，固定轴分别保留 46.255 和 70.18 DIP，旋转、缩放和父级保持原值。

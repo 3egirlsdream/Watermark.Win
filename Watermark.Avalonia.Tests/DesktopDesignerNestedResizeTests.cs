@@ -1299,18 +1299,22 @@ public sealed class DesktopDesignerNestedResizeTests
     }
 
     [AvaloniaTheory]
-    [InlineData(.319, "e", 12, 0, 61, 17, -1.38483, -1.52669)]
-    [InlineData(.319, "n", 0, -8, 49, 25, -4.12891, -8.71533)]
-    [InlineData(.319, "se", 18, 0, 67, 13, -2.51905, -1.8557)]
-    [InlineData(.319, "sw", -12, 3, 61, 22, -7.3292, 7.25076)]
-    [InlineData(.319, "nw", -9, -7, 57, 22, -8.01054, -.530907)]
-    [InlineData(.319, "se", 18, 13, 66, 26, -.555444, -2.38826)]
-    [InlineData(.319, "ne", 13, -6, 57.111839, 24.312045, -2.0047, -8.98728)]
-    [InlineData(.319, "se", 75, 50, 86.827523, 34.917865, .0333454, -4.60125)]
-    [InlineData(.22, "se", 13, 8, 46, 17, -.567956, -1.65448)]
-    [InlineData(.22, "e", 17, -9, 51, 12, -1.96759, -2.19803)]
+    [InlineData(.319, "e", 12, 0, 61, 17, -1.38483, -1.52669, false)]
+    [InlineData(.319, "n", 0, -8, 49, 25, -4.12891, -8.71533, false)]
+    [InlineData(.319, "se", 18, 0, 67, 13, -2.51905, -1.8557, false)]
+    [InlineData(.319, "sw", -12, 3, 61, 22, -7.3292, 7.25076, false)]
+    [InlineData(.319, "nw", -9, -7, 57, 22, -8.01054, -.530907, false)]
+    [InlineData(.319, "se", 18, 13, 66, 26, -.555444, -2.38826, false)]
+    [InlineData(.319, "ne", 13, -6, 57.111839, 24.312045, -2.0047, -8.98728, false)]
+    [InlineData(.319, "se", 75, 50, 86.827523, 34.917865, .0333454, -4.60125, false)]
+    [InlineData(.22, "se", 13, 8, 46, 17, -.567956, -1.65448, false)]
+    [InlineData(.22, "e", 17, -9, 51, 12, -1.96759, -2.19803, false)]
+    [InlineData(.319, "ne", 13, -6, 57.111839, 24.312045, -2.0047, -8.98728, true)]
+    [InlineData(.319, "se", 18, 13, 66, 29, -.1273, -2.5368, true)]
+    [InlineData(.319, "se", 75, 50, 86.827523, 34.917865, .0333454, -4.60125, true)]
+    [InlineData(.22, "se", 13, 8, 50, 20, -.57232, -2.24711, true)]
     public async Task RotatedContainerResize_ProjectsTheLiveOriginIntoTheParentAxes(double zoom, string handle,
-        int dx, int dy, double expectedWidth, double expectedHeight, double expectedOffsetX, double expectedOffsetY)
+        int dx, int dy, double expectedWidth, double expectedHeight, double expectedOffsetX, double expectedOffsetY, bool snappingEnabled)
     {
         var node = CreateNode("container", null);
         node.Style.Left = WMStyleLength.Percent(45d / 340 * 100);
@@ -1328,7 +1332,7 @@ public sealed class DesktopDesignerNestedResizeTests
             await Settled(window);
             editor.Select("NODE");
             canvas.SetZoom(zoom);
-            canvas.SnappingEnabled = false;
+            canvas.SnappingEnabled = snappingEnabled;
             var before = FindBounds(canvas, "NODE");
             var initial = Global.CanvasSerialize(editor.Draft);
             var grip = handle switch

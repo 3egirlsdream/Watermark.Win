@@ -660,8 +660,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 var commitsProjectedOrigin = absolute && b.ParentId is not null;
                 if (resizeViewportScale > 0 && control is WMContainer && (resizePresentation is not null || commitsProjectedOrigin))
                 {
-                    if (commitsProjectedOrigin && handle.Length == 2)
-                        resize = MacCanvasResize.RecheckSteppedCornerResize(b, resize, resizeViewportScale, DesktopMinimumResizeDip);
                     containerPreview = PreviewContainerResize(b, resize, inverse, resizeViewportScale, absolute, out var projected);
                     if (commitsProjectedOrigin && projected)
                         projectedContainerOrigin = (containerPreview.X, containerPreview.Y);
@@ -702,7 +700,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         {
             var directionX = direction.Contains('w') ? -1 : direction.Contains('e') ? 1 : 0;
             var directionY = direction.Contains('n') ? -1 : direction.Contains('s') ? 1 : 0;
-            var (width, height, ratio) = ResizeDimensions(b, control, delta, directionX, directionY, modifiers.HasFlag(KeyModifiers.Alt));
+            var (width, height, ratio) = ResizeDimensions(b, control, delta, directionX, directionY,
+                modifiers.HasFlag(KeyModifiers.Alt), interaction with { Handle = direction }, resizeViewportScale);
             var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
                 directionX * (width - b.Width) * t.ScaleX / 2,
                 directionY * (height - b.Height) * t.ScaleY / 2));
@@ -716,7 +715,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     }
 
     private (double Width, double Height, double Ratio) ResizeDimensions(
-        WMDesignBounds bounds, IWMControl control, Point delta, int directionX, int directionY, bool alt)
+        WMDesignBounds bounds, IWMControl control, Point delta, int directionX, int directionY, bool alt,
+        MacCanvasInteraction interaction, double resizeViewportScale)
     {
         var corner = directionX != 0 && directionY != 0;
         var textCorner = corner && control is WMText;
@@ -753,7 +753,19 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             width = (bounds.Width - inset) * ratio + inset;
             height = (bounds.Height - inset) * ratio + inset;
         }
+        var requestedWidth = width;
+        var requestedHeight = height;
         (width, height) = SnapResize(bounds, width, height, minimumSize, ratioLocked, inset, alt);
+        if (resizeViewportScale > 0 && corner && bounds.ParentId is not null
+            && control is WMContainer { Style.Position: WMPosition.Absolute }
+            && MacCanvasResize.FindSteppedCornerCorrection(bounds, interaction with { Width = width, Height = height },
+                resizeViewportScale) is { } correction)
+        {
+            // Feed the layout correction back into the pointer request before
+            // reapplying the same guides. Rendering uses only the final sizes.
+            (width, height) = SnapResize(bounds, Math.Max(minimumSize.Width, requestedWidth + correction.Width),
+                Math.Max(minimumSize.Height, requestedHeight + correction.Height), minimumSize, ratioLocked, inset, alt);
+        }
         return (width, height, GreaterResizeRatio((width - inset) / contentWidth, (height - inset) / contentHeight));
     }
 

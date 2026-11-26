@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Input;
 using Avalonia.Media;
 using Watermark.Shared.Models;
 
@@ -13,6 +14,7 @@ public sealed partial class TemplateCanvas
     private const double SnapDistance = 5, GuideDistance = 1;
     private bool snapAltPressed;
     private Matrix gestureParentView, gestureWorldView;
+    private Matrix? desktopContainerCornerView;
     private SnapContext? snapContext;
     private SnapStep? snapStep;
     private readonly List<SnapGuide> snapGuides = [];
@@ -40,11 +42,16 @@ public sealed partial class TemplateCanvas
     private void BeginSnapping(WMDesignBounds bounds)
     {
         ClearSnapGuides(); snapStep = null;
+        desktopContainerCornerView = null;
         var parent = frame!.Layers.FirstOrDefault(layer => layer.NodeId == bounds.ParentId);
         gestureParentView = (parent is null ? Matrix.Identity : World(parent.Bounds)) * view;
         // The original fallback for a covered parent follows the pointer directly.
         if (pendingNestedHit is not null) return;
         gestureWorldView = World(bounds) * view;
+        if (DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
+            && handle?.Length == 2 && bounds.ParentId is not null
+            && LiveControl(bounds.ControlId) is WMContainer { Style.Position: WMPosition.Absolute })
+            desktopContainerCornerView = World(bounds, roundOrigins: true) * view;
         var byId = frame.Layers.ToDictionary(layer => layer.NodeId, StringComparer.Ordinal);
         bool MovesWithSelection(WMDesignSceneLayer layer)
         {
@@ -58,7 +65,7 @@ public sealed partial class TemplateCanvas
             return false;
         }
         var targets = frame.Layers.Where(layer => IsLayerVisible(layer) && !MovesWithSelection(layer))
-            .Select(layer => new SnapTarget(layer.NodeId, Rectangle(layer.Bounds, World(layer.Bounds) * view))).ToArray();
+            .Select(layer => new SnapTarget(layer.NodeId, Rectangle(layer.Bounds, World(layer.Bounds, roundOrigins: desktopContainerCornerView.HasValue) * view))).ToArray();
         var start = new Point().Transform(view); var end = new Point(frame.CanvasWidth, frame.CanvasHeight).Transform(view);
         snapContext = new(new Rect(start, end), targets);
     }
@@ -169,9 +176,11 @@ public sealed partial class TemplateCanvas
         bool CanChange(Vector coefficients) => ratioLocked ? Math.Abs(coefficients.X + coefficients.Y * ratio) > .000001 : coefficients.Length > .000001;
         var xAllowed = Enumerable.Range(0, 3).Select(anchor => CanChange(Coefficients(true, anchor))).ToArray();
         var yAllowed = Enumerable.Range(0, 3).Select(anchor => CanChange(Coefficients(false, anchor))).ToArray();
-        var candidates = SnapCandidates(rect);
+        var candidates = SnapCandidates(rect, edgeTargetsOnly: desktopContainerCornerView.HasValue);
         snapStep = new(candidates, xAllowed, yAllowed);
         if (!attract) return (width, height);
+        if (desktopContainerCornerView is { } cornerView)
+            return SnapDesktopContainerCorner(bounds, width, height, minimumSize, cornerView, candidates);
         var x = Nearest(rect, candidates, true, xAllowed); var y = Nearest(rect, candidates, false, yAllowed);
         var correction = new Vector(); var attracted = false;
         if (!ratioLocked && changesWidth && changesHeight && x is not null && y is not null)
@@ -215,6 +224,87 @@ public sealed partial class TemplateCanvas
                 var handleShift = gestureWorldView.Transform((Point)candidate) - gestureWorldView.Transform(new Point());
                 if (((Vector)handleShift).Length > SnapDistance * 2 * Math.Sqrt(2)) continue;
                 correction = candidate; attracted = true; break;
+            }
+        }
+    }
+
+    private (double Width, double Height) SnapDesktopContainerCorner(
+        WMDesignBounds bounds, double width, double height, Size minimumSize,
+        Matrix cornerView, IReadOnlyList<SnapCandidate> candidates)
+    {
+        var directionX = handle!.Contains('w') ? -1 : 1;
+        var directionY = handle.Contains('n') ? -1 : 1;
+        var fixedCorner = new Point(directionX < 0 ? bounds.Width : 0, directionY < 0 ? bounds.Height : 0).Transform(cornerView);
+        var cornerOrigin = new Point().Transform(cornerView);
+        var inverse = cornerView.Invert();
+        var inverseOrigin = new Point().Transform(inverse);
+        var widthChange = 0d;
+        var heightChange = 0d;
+        var paper = snapContext!.Canvas;
+        ConsiderCorner(directionX, directionY);
+        ConsiderCorner(directionX, 0);
+        ConsiderCorner(0, directionY);
+
+        // Resize first considers the three moving corners and then aligns
+        // the active corner using the resulting dimensions.
+        var corner = Position(directionX, directionY, width + widthChange, height + heightChange);
+        var correction = Offset(corner);
+        if (correction == default && widthChange == 0 && heightChange == 0) return (width, height);
+        var local = ((Point)correction).Transform(inverse) - inverseOrigin;
+        return (Math.Max(minimumSize.Width, Math.Round(width + widthChange + directionX * local.X, 9)),
+            Math.Max(minimumSize.Height, Math.Round(height + heightChange + directionY * local.Y, 9)));
+
+        Point Position(int x, int y, double w, double h) =>
+            fixedCorner + (new Point(x * w, y * h).Transform(cornerView) - cornerOrigin);
+
+        Vector Offset(Point point)
+        {
+            var x = 0d;
+            var y = 0d;
+            var nearestX = double.PositiveInfinity;
+            var nearestY = double.PositiveInfinity;
+            foreach (var candidate in candidates)
+            {
+                var origin = candidate.Vertical ? paper.Left : paper.Top;
+                // The WebView guideline is stored in tenths of a DIP relative to the paper.
+                var coordinate = Math.Floor((candidate.Position - origin) * 10 + .5) / 10 + origin;
+                var distance = coordinate - (candidate.Vertical ? point.X : point.Y);
+                if (Math.Abs(distance) > SnapDistance) continue;
+                if (candidate.Vertical && Math.Abs(distance) < nearestX)
+                {
+                    x = distance;
+                    nearestX = Math.Abs(distance);
+                }
+                else if (!candidate.Vertical && Math.Abs(distance) < nearestY)
+                {
+                    y = distance;
+                    nearestY = Math.Abs(distance);
+                }
+            }
+            return new Vector(x, y);
+        }
+
+        void ConsiderCorner(int x, int y)
+        {
+            var corner = Position(x, y, width, height);
+            var vector = corner - fixedCorner;
+            var angle = (Math.Atan2(vector.Y, vector.X) * 180 / Math.PI + 180) % 180;
+            var offset = Offset(corner);
+            // Skip the guide that runs along the corner's resize direction.
+            var snapToVertical = Math.Abs(offset.X) > Math.Abs(offset.Y) && (angle <= 87 || angle >= 93);
+            if (!snapToVertical && (offset.Y == 0 || angle < 3 || angle > 177)) return;
+
+            if (x != 0 && y != 0)
+            {
+                var localOffset = ((Point)offset).Transform(inverse) - inverseOrigin;
+                if (Math.Abs(localOffset.X) > Math.Abs(widthChange)) widthChange = x * localOffset.X;
+                if (Math.Abs(localOffset.Y) > Math.Abs(heightChange)) heightChange = y * localOffset.Y;
+            }
+            else
+            {
+                var scale = snapToVertical ? offset.X / vector.X : offset.Y / vector.Y;
+                if (x != 0 && Math.Abs(width * scale) > Math.Abs(widthChange)) widthChange = width * scale;
+                if (y != 0 && Math.Abs(height * scale) > Math.Abs(heightChange)) heightChange = height * scale;
             }
         }
     }
