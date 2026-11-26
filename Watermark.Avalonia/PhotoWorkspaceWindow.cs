@@ -214,7 +214,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             }
             if (area == WMCacheArea.LogoLibrary)
             {
-                resourcesPage.ResetPreviewCache();
+                await resourcesPage.RefreshLogosAsync();
                 await templateLibrary.Library.RefreshChangedAsync();
             }
             else await templateLibrary.Library.ForceReloadAsync();

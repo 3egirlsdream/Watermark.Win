@@ -91,7 +91,7 @@ public sealed class WMTemplateStore
         }
     }
 
-    /// <summary>Publish a complete template on the same volume, retaining the old directory until the rename succeeds.</summary>
+    /// <summary>Publish a complete staged directory on the same volume, retaining the old directory until the rename succeeds.</summary>
     public static void PublishStagedDirectory(string staging, string directory)
     {
         var backup = Path.Combine(Path.GetDirectoryName(directory)!, $".{Path.GetFileName(directory)}.{Guid.NewGuid():N}.backup");
@@ -281,7 +281,8 @@ public sealed class WMTemplateStore
             File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
     }
 
-    private static void TryDeleteDirectory(string path)
+    /// <summary>Best-effort cleanup of a staging or backup directory after publication.</summary>
+    public static void TryDeleteDirectory(string path)
     {
         if (!Directory.Exists(path)) return;
         try

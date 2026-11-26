@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2114 项（原生 1360、Razor 559、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台及共享渲染程序集哈希一致，四份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-shared-logo-refresh/release-gate-final/deee4c5e7d8c4401b5ba8e45d8ba8d24/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2119 项（原生 1365、Razor 559、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器及共享程序集哈希一致，五份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-logo-reset/release-gate-final/fb0df39f297347c291e49b8bb9e2af50/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -147,6 +147,8 @@ Windows 工作台预览区的拖入提示与实际接收共用状态检查。200
 固定共享图标和按 EXIF 品牌自动选择的图标，统一以渲染器实际读取的文件内容计算缩略图、成片、预览和导出的缓存键。Windows 200% 缩放实窗验证同路径、同大小、同修改时间替换品牌图标后，缩略图和成片一起更新。移走品牌文件后，两处都显示模板自带的回退图，相邻卡片继续复用已有缩略图。每种成片只重放和编码各一次。重复应用、撤销、重做和重开会话均复用已有成片。旧缓存随版本刷新，历史成片文件保留原始字节。记录位于 `artifacts/test-results/windows-shared-logo-refresh/validation.json`。
 
 设置页按原版 WebView2 五组视口对齐页头、卡片、复选框、滑条、16 DIP 图标和按钮。980 DIP 使用单栏，981 DIP 起使用双栏。Windows 实窗核对了短窗滚动、点击解释文字切换增强 EXIF、点击滑条并用方向键调节线程、保存落盘和重新进入读回。线程数保留直接键入。键盘聚焦使用 1 DIP 深色外描边，保存按钮的图标和文字位置保持一致。诊断与日志通过「更多 → 工作台 → 诊断与日志」打开。布局坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopSettingsBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-settings-workbench/save-reload-session.json`。
+
+「重置图标库」在同卷暂存、解包并检查内置图片，成功后才替换图标目录。下载失败、损坏包和下载取消保留个人图标，重置期间排队的导入在目录替换结束后保存。Windows 200% 缩放实窗验证取消确认后焦点回到原按钮，下载失败显示底部错误提示，关闭工作台会取消下载并清理暂存目录。使用正式发布包验证 34 个图标的原文件名和字节保持一致，其中 13 个旧 `.png` 文件按实际 JPEG 内容读取。安装后资源列表自动更新，引用自动品牌图标的模板缩略图只重放和编码各一次。实窗和文件校验位于 `artifacts/test-results/windows-logo-reset/validation.json`。
 
 Windows 启动更新沿用旧版按本地年内日序检查的规则，仅在日序能被 3 整除时检查一次。检查和设置页复用 Windows 更新渠道及同一结果。200% 缩放实窗以旧版 WPF 的 300 × 390 DIP 窗口为参照，外框、说明滚动区和三个按钮的测量坐标一致，按钮内容居中。隔离更新服务验证标题栏拖动、最小化后恢复滚动位置、「下次再说」留在工作台和「好的」进入设置。设置页中的「获取版本」发送一次打开链接请求。全段说明文字的内容高度相差 0.68 DIP。实窗记录位于 `artifacts/test-results/windows-startup-update/validation.json`。
 

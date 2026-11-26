@@ -67,11 +67,7 @@ public sealed partial class ResourceLibraryControls : Grid, IDisposable, IAsyncD
     public Task ReloadAsync() => session.ReloadAsync();
     public Task ActivateAsync() => session.ActivateAsync();
     public void Deactivate() { spinnerTimer?.Stop(); session.Deactivate(); }
-    public void ResetPreviewCache()
-    {
-        if (disposed) return;
-        ReleaseStaleBitmaps(all: true); cards.Children.Clear(); presentedItems = null; session.Reset();
-    }
+    public Task RefreshLogosAsync() => IsVisible && kind == WMResourceKind.Logo ? session.ActivateAsync() : Task.CompletedTask;
     private Task ImportAsync() => session.ImportAsync((kind, token) => TopLevel.GetTopLevel(this) is { } top ? NativeResourceImport.PickAsync(top, kind, token) : Task.FromResult<NativeResourceImportFile?>(null));
     private Task DeleteAsync(WMResourceItem item) => session.DeleteAsync(item, (title, message, _) => confirm(title, message));
     private Task DownloadAsync(WMResourceItem item) => session.DownloadAsync(item);

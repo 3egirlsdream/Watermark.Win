@@ -29,6 +29,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     private readonly Grid cards = new() { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 16, RowSpacing = 16, MaxWidth = 1060, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top };
     private readonly StackPanel accountBody = new();
     private readonly StackPanel storageBody = new();
+    private readonly Dictionary<WMCacheArea, (Button Button, TextBlock Size)> cacheRows = [];
     private readonly StackPanel versionBody = new();
     private readonly CheckBox enhancedExif = new() { Padding = new Thickness(16, 14), VerticalContentAlignment = VerticalAlignment.Center, Classes = { "settings-checkbox" } };
     private readonly NumericUpDown threads = new() { Minimum = 1, Maximum = 1, Value = 1, Increment = 1, ShowButtonSpinner = false, Width = 28, MinWidth = 0, Height = 22, MinHeight = 22, Padding = new(0), BorderThickness = new(0), Background = Brushes.Transparent, Foreground = Brush("#1769D2"), FontSize = 10, FontWeight = (FontWeight)720, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
@@ -42,7 +43,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     private readonly Button retry;
     private readonly Button save;
     private WMAppSettingsState? draft;
-    private WMCacheSummary? cacheSummary;
+    private long cacheRevision;
     private bool saving;
     private TaskCompletionSource? saveCompletion;
     private bool cacheBusy;
@@ -116,7 +117,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         accounts.Changed += AccountChanged; updates.Changed += UpdatesChanged; SizeChanged += (_, _) => ResizeCards();
         AttachedToVisualTree += (_, _) => { viewport = TopLevel.GetTopLevel(this); if (viewport is not null) viewport.SizeChanged += ViewportChanged; ResizeCards(); };
         DetachedFromVisualTree += (_, _) => { DetachViewport(); Deactivate(); };
-        RenderAccount(); RenderStorage(); RenderVersion(); cards.IsVisible = false;
+        RenderAccount(); BuildStorage(); RenderVersion(); cards.IsVisible = false;
     }
     public Task LoadAsync()
     {
@@ -134,12 +135,14 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
             // Re-entering while a save is pending must read its committed result.
             if (saveCompletion is { } pendingSave) await pendingSave.Task.WaitAsync(cancellation.Token);
             var loaded = await settings.LoadAsync(cancellation.Token); cancellation.Token.ThrowIfCancellationRequested();
+            var measuredRevision = cacheRevision;
             var summary = await cache.MeasureAsync(cancellation.Token);
             if (disposed || cancellation.IsCancellationRequested || intent != loadVersion) return;
-            draft = loaded; cacheSummary = summary; syncingThreads = true;
+            draft = loaded; syncingThreads = true;
             enhancedExif.IsChecked = loaded.EnhancedExif; threads.Maximum = loaded.MaximumAllowedThreads; threadSlider.Maximum = loaded.MaximumAllowedThreads;
             threads.Value = loaded.MaximumThreads; threadSlider.Value = loaded.MaximumThreads; threadLimit.Text = "/ " + loaded.MaximumAllowedThreads;
-            syncingThreads = false; cards.IsVisible = true; RenderAccount(); RenderStorage(); RenderVersion();
+            syncingThreads = false; cards.IsVisible = true; RenderAccount(); RenderVersion();
+            if (measuredRevision == cacheRevision) UpdateCacheSummary(summary);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
@@ -218,16 +221,16 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
             MarkPrimary(login); login.BorderThickness = default; accountBody.Children.Add(login);
         }
     }
-    private void RenderStorage()
+    private void BuildStorage()
     {
-        storageBody.Children.Clear(); storageBody.Children.Add(Row("图标与字体", "caret-right", () => OpenResources?.Invoke() ?? Task.CompletedTask));
-        foreach (var (area, title, bytes, icon) in new[] { (WMCacheArea.Temporary, "清理临时缓存", cacheSummary?.TemporaryBytes ?? 0, "broom"), (WMCacheArea.MarketPreviews, "重置市场预览", cacheSummary?.MarketPreviewBytes ?? 0, "arrows-clockwise"), (WMCacheArea.LogoLibrary, "重置图标库", cacheSummary?.LogoBytes ?? 0, "arrows-clockwise") })
+        storageBody.Children.Add(Row("图标与字体", "caret-right", () => OpenResources?.Invoke() ?? Task.CompletedTask));
+        foreach (var (area, title, icon) in new[] { (WMCacheArea.Temporary, "清理临时缓存", "broom"), (WMCacheArea.MarketPreviews, "重置市场预览", "arrows-clockwise"), (WMCacheArea.LogoLibrary, "重置图标库", "arrows-clockwise") })
         {
             var button = Row(title, icon, () => ClearCacheAsync(area));
             var row = (Grid)button.Content!;
             var text = row.Children[0];
             row.Children.RemoveAt(0);
-            var size = Label(FormatBytes(bytes), 9, "#98A2B3");
+            var size = Label(FormatBytes(0), 9, "#98A2B3");
             size.LineHeight = 12;
             size.Margin = new Thickness(0, 1.5, 0, 0);
             size.VerticalAlignment = VerticalAlignment.Center;
@@ -236,23 +239,41 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
                 Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = 8.2,
                 Children = { text, size }
             });
-            button.IsEnabled = !cacheBusy;
             if (area == WMCacheArea.LogoLibrary) button.BorderThickness = default;
             storageBody.Children.Add(button);
+            cacheRows.Add(area, (button, size));
         }
+    }
+    private void UpdateCacheSummary(WMCacheSummary summary)
+    {
+        cacheRows[WMCacheArea.Temporary].Size.Text = FormatBytes(summary.TemporaryBytes);
+        cacheRows[WMCacheArea.MarketPreviews].Size.Text = FormatBytes(summary.MarketPreviewBytes);
+        cacheRows[WMCacheArea.LogoLibrary].Size.Text = FormatBytes(summary.LogoBytes);
     }
     private async Task ClearCacheAsync(WMCacheArea area)
     {
         if (cacheBusy || disposed) return;
-        cacheBusy = true; RenderStorage();
+        cacheBusy = true;
+        var started = false;
         try
         {
             if (area is WMCacheArea.MarketPreviews or WMCacheArea.LogoLibrary && !await confirm("确认重置", area == WMCacheArea.LogoLibrary ? "将删除个人导入图标并重新下载内置图标，是否继续？" : "将删除市场预览缓存，是否继续？")) return;
             if (disposed) return;
-            var result = await cache.ClearAsync(area, lifetime.Token); if (disposed) return;
-            cacheSummary = result.Summary; if (result.Succeeded && CacheCleared is not null) await CacheCleared(area); Report(result.Message, !result.Succeeded);
+            started = true;
+            foreach (var row in cacheRows.Values) row.Button.IsEnabled = false;
+            var result = await cache.ClearAsync(area, lifetime.Token);
+            if (disposed) return;
+            cacheRevision++;
+            UpdateCacheSummary(result.Summary);
+            if (result.Succeeded && CacheCleared is not null) await CacheCleared(area);
+            Report(result.Message, !result.Succeeded);
         }
-        finally { cacheBusy = false; if (!disposed) RenderStorage(); }
+        finally
+        {
+            cacheBusy = false;
+            if (started && !disposed)
+                foreach (var row in cacheRows.Values) row.Button.IsEnabled = true;
+        }
     }
     private void RenderVersion()
     {

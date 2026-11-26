@@ -39,8 +39,108 @@ public sealed partial class NativePreferencesTests
     private sealed class DownloadHandler(byte[] logos) : HttpMessageHandler
     {
         public int Calls;
+        public Func<CancellationToken, Task<HttpResponseMessage>>? Respond { get; set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
-        { Calls++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.EndsWith(".zip", StringComparison.Ordinal) ? logos : [1, 2, 3, 4]) }); }
+        { Calls++; return Respond?.Invoke(token) ?? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.EndsWith(".zip", StringComparison.Ordinal) ? logos : [1, 2, 3, 4]) }); }
+    }
+
+    [Theory]
+    [InlineData("offline")]
+    [InlineData("invalid-archive")]
+    [InlineData("no-icons")]
+    [InlineData("corrupt-icon")]
+    [InlineData("cancelled")]
+    public async Task CacheMaintenance_LogoResetLeavesExistingFilesIntactUntilAUsableDownload(string interruption)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-logo-reset", Guid.NewGuid().ToString("N"));
+        var paths = Paths(root);
+        paths.LogoesFolder += Path.DirectorySeparatorChar;
+        var oldLogo = Path.Combine(paths.LogoesFolder, "personal.png");
+        var oldBytes = Convert.FromBase64String(PngData(SKColors.Red).Split(',')[1]);
+        var newBytes = Convert.FromBase64String(PngData(SKColors.Blue).Split(',')[1]);
+        using var legacyLogo = new SKBitmap(4, 4);
+        legacyLogo.Erase(SKColors.Gold);
+        using var legacyData = legacyLogo.Encode(SKEncodedImageFormat.Jpeg, 85);
+        var legacyBytes = legacyData.ToArray();
+        var validArchive = LogoArchive(newBytes, legacyBytes);
+        var handler = new DownloadHandler(validArchive);
+        using var http = new HttpClient(handler);
+        var api = new APIHelper();
+        typeof(APIHelper).GetField("client", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(api, http);
+        var sessions = DispatchProxy.Create<IWMWorkspaceSessionStore, SessionProxy>();
+        var cache = new WMCacheMaintenanceService(sessions, api, pathConfiguration: paths);
+        using var resetCancellation = new CancellationTokenSource();
+        var downloadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        handler.Respond = token => { downloadStarted.TrySetResult(); return response.Task.WaitAsync(token); };
+        try
+        {
+            Directory.CreateDirectory(paths.LogoesFolder);
+            await File.WriteAllBytesAsync(oldLogo, oldBytes);
+            var reset = cache.ClearAsync(WMCacheArea.LogoLibrary, resetCancellation.Token);
+            await downloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var preservedWhileDownloading = File.Exists(oldLogo);
+            if (interruption == "cancelled") resetCancellation.Cancel();
+            else response.SetResult(interruption switch
+            {
+                "offline" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+                "invalid-archive" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) },
+                "corrupt-icon" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(LogoArchive([1, 2, 3])) },
+                _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(LogoArchive(null)) }
+            });
+            var failed = await reset.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(preservedWhileDownloading);
+            Assert.False(failed.Succeeded);
+            Assert.Equal(oldBytes.LongLength, failed.Summary.LogoBytes);
+            Assert.Equal(oldBytes, await File.ReadAllBytesAsync(oldLogo));
+            Assert.Equal("logos", Path.GetFileName(Assert.Single(Directory.GetDirectories(root))));
+
+            var retryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var retryResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            handler.Respond = token => { retryStarted.TrySetResult(); return retryResponse.Task.WaitAsync(token); };
+            var retry = cache.ClearAsync(WMCacheArea.LogoLibrary);
+            await retryStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var resources = new WMResourceLibraryService(api, paths);
+            await using var importStream = new MemoryStream(oldBytes);
+            var import = resources.ImportAsync(WMResourceKind.Logo, "new-personal.png", importStream);
+            var importWaitedForReset = !import.IsCompleted;
+            retryResponse.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(validArchive) });
+            var retried = await retry.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True((await import.WaitAsync(TimeSpan.FromSeconds(5))).Succeeded);
+            Assert.True(importWaitedForReset);
+            Assert.True(retried.Succeeded, retried.Message);
+            Assert.False(File.Exists(oldLogo));
+            Assert.Equal(newBytes, await File.ReadAllBytesAsync(Path.Combine(paths.LogoesFolder, "brand.png")));
+            Assert.Equal(legacyBytes, await File.ReadAllBytesAsync(Path.Combine(paths.LogoesFolder, "legacy.png")));
+            var imported = Assert.Single(await resources.ListAsync(WMResourceKind.Logo), item => item.Id is not ("brand.png" or "legacy.png"));
+            Assert.Equal(oldBytes, await File.ReadAllBytesAsync(Path.Combine(paths.LogoesFolder, imported.Id)));
+            Assert.Equal(newBytes.LongLength + legacyBytes.LongLength + oldBytes.LongLength, (await cache.MeasureAsync()).LogoBytes);
+            Assert.Equal("logos", Path.GetFileName(Assert.Single(Directory.GetDirectories(root))));
+        }
+        finally
+        {
+            response.TrySetCanceled();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    private static byte[] LogoArchive(byte[]? logo, byte[]? legacy = null)
+    {
+        using var bytes = new MemoryStream();
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
+        {
+            if (logo is not null)
+            {
+                using var entry = zip.CreateEntry("brand.png").Open();
+                entry.Write(logo);
+            }
+            if (legacy is not null)
+            {
+                using var entry = zip.CreateEntry("legacy.png").Open();
+                entry.Write(legacy);
+            }
+        }
+        return bytes.ToArray();
     }
 
     [AvaloniaFact]
@@ -154,7 +254,13 @@ public sealed partial class NativePreferencesTests
         using var view = Preferences(settings: settings, cache: cache, confirm: (_, _) => Task.FromResult(confirmed)); var window = new Window { Content = view, Width = 1100, Height = 900 }; window.Show();
         try
         {
-            await view.LoadAsync(); Click(view, "重置图标库"); Click(view, "撤回本地隐私授权"); Assert.Empty(cache.Cleared); Assert.Equal(0, settings.Revoked);
+            await view.LoadAsync();
+            var reset = Button(view, "重置图标库");
+            reset.Focus();
+            Click(reset);
+            Assert.Same(reset, Button(view, "重置图标库"));
+            Assert.Same(reset, window.FocusManager!.GetFocusedElement());
+            Click(view, "撤回本地隐私授权"); Assert.Empty(cache.Cleared); Assert.Equal(0, settings.Revoked);
             var invalidated = new List<WMCacheArea>(); view.CacheCleared += area => { invalidated.Add(area); return Task.CompletedTask; }; confirmed = true;
             Click(view, "重置图标库"); Assert.Equal(WMCacheArea.LogoLibrary, Assert.Single(cache.Cleared)); Assert.Equal(cache.Cleared, invalidated);
             Click(view, "撤回本地隐私授权"); Assert.Equal(1, settings.Revoked);

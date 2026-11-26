@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Collections.Concurrent;
 using System.Text;
 using SkiaSharp;
 using Watermark.Shared.Enums;
@@ -407,11 +408,10 @@ public sealed class WMCacheMaintenanceService(
                     DeleteDirectory(paths.MarketFolder);
                     break;
                 case WMCacheArea.LogoLibrary:
-                    DeleteDirectory(paths.LogoesFolder);
-                    await api.DownloadLogoes(paths.LogoesFolder).ConfigureAwait(false);
+                    await ResetLogoLibraryAsync(token).ConfigureAwait(false);
                     break;
             }
-            var summary = await MeasureAsync(token).ConfigureAwait(false);
+            var summary = await MeasureAsync().ConfigureAwait(false);
             await RecordAsync("cache-cleared", area.ToString()).ConfigureAwait(false);
             return new WMCacheResult(true, "清理完成。", summary);
         }
@@ -420,6 +420,36 @@ public sealed class WMCacheMaintenanceService(
             var summary = await MeasureAsync(CancellationToken.None).ConfigureAwait(false);
             await RecordAsync("cache-clear-failed", ex.GetType().Name).ConfigureAwait(false);
             return new WMCacheResult(false, ex.Message, summary);
+        }
+    }
+
+    private async Task ResetLogoLibraryAsync(CancellationToken token)
+    {
+        var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths.LogoesFolder));
+        var staging = Path.Combine(Path.GetDirectoryName(target)!, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
+        var gate = WMResourceLibraryService.GetLogoGate(target);
+        await gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await api.DownloadLogoes(staging, token).ConfigureAwait(false);
+            var logos = Directory.GetFiles(staging, "*.png");
+            if (logos.Length == 0)
+                throw new InvalidDataException("下载的图标库没有内置图标，请重试。");
+            foreach (var logo in logos)
+            {
+                token.ThrowIfCancellationRequested();
+                using var codec = WMImageBitmap.OpenCodec(logo);
+                // Some built-in logos have JPEG bytes under their historical .png names.
+                if (codec?.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg))
+                    throw new InvalidDataException($"内置图标“{Path.GetFileName(logo)}”无法读取，请重试。");
+            }
+            token.ThrowIfCancellationRequested();
+            WMTemplateStore.PublishStagedDirectory(staging, target);
+        }
+        finally
+        {
+            WMTemplateStore.TryDeleteDirectory(staging);
+            gate.Release();
         }
     }
 
@@ -473,19 +503,32 @@ public interface IWMResourceLibraryService
 
 public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfiguration = null) : IWMResourceLibraryService
 {
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> LogoGates =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    internal static SemaphoreSlim GetLogoGate(string directory) =>
+        LogoGates.GetOrAdd(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), _ => new SemaphoreSlim(1, 1));
+
     private WMAppPath paths => pathConfiguration ?? Global.AppPath;
     public async Task<IReadOnlyList<WMResourceItem>> ListAsync(WMResourceKind kind, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         if (kind == WMResourceKind.Logo)
         {
-            Directory.CreateDirectory(paths.LogoesFolder);
-            return Directory.EnumerateFiles(paths.LogoesFolder)
-                .Where(IsImage)
-                .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                .Select(path => new WMResourceItem(
-                    Path.GetFileName(path), Path.GetFileName(path), kind, true, ToDataUrl(path)))
-                .ToArray();
+            var directory = paths.LogoesFolder;
+            var gate = GetLogoGate(directory);
+            await gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                Directory.CreateDirectory(directory);
+                return Directory.EnumerateFiles(directory)
+                    .Where(IsImage)
+                    .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+                    .Select(path => new WMResourceItem(
+                        Path.GetFileName(path), Path.GetFileName(path), kind, true, ToDataUrl(path)))
+                    .ToArray();
+            }
+            finally { gate.Release(); }
         }
 
         Directory.CreateDirectory(paths.FontFolder);
@@ -530,14 +573,16 @@ public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfi
         if (kind == WMResourceKind.Font && extension is not ".ttf" and not ".otf")
             return new WMResourceResult(false, "字体仅支持TTF和OTF。");
         var directory = kind == WMResourceKind.Logo ? paths.LogoesFolder : paths.FontFolder;
-        Directory.CreateDirectory(directory);
         var safeName = kind == WMResourceKind.Logo
             ? $"{Guid.NewGuid():N}{extension}"
             : Path.GetFileName(fileName);
         var target = Path.Combine(directory, safeName);
         var temporary = target + $".{Guid.NewGuid():N}.tmp";
+        var gate = kind == WMResourceKind.Logo ? GetLogoGate(directory) : null;
+        if (gate is not null) await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            Directory.CreateDirectory(directory);
             await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, true))
                 await content.CopyToAsync(output, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
@@ -545,7 +590,11 @@ public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfi
             return new WMResourceResult(true, "导入完成。");
         }
         catch (Exception ex) { return new WMResourceResult(false, ex.Message); }
-        finally { try { if (File.Exists(temporary)) File.Delete(temporary); } catch { } }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+            gate?.Release();
+        }
     }
 
     public async Task<WMResourceResult> DownloadFontAsync(string fontName, CancellationToken token = default)
@@ -565,19 +614,22 @@ public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfi
         catch (Exception ex) { return new WMResourceResult(false, ex.Message); }
     }
 
-    public Task<WMResourceResult> DeleteAsync(WMResourceKind kind, string id, CancellationToken token = default)
+    public async Task<WMResourceResult> DeleteAsync(WMResourceKind kind, string id, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
+        var directory = kind == WMResourceKind.Logo ? paths.LogoesFolder : paths.FontFolder;
+        var gate = kind == WMResourceKind.Logo ? GetLogoGate(directory) : null;
+        if (gate is not null) await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var directory = kind == WMResourceKind.Logo ? paths.LogoesFolder : paths.FontFolder;
             var root = Path.GetFullPath(directory);
             var path = Path.GetFullPath(Path.Combine(root, Path.GetFileName(id)));
-            if (!path.StartsWith(root, StringComparison.Ordinal)) return Task.FromResult(new WMResourceResult(false, "资源路径无效。"));
+            if (!path.StartsWith(root, StringComparison.Ordinal)) return new WMResourceResult(false, "资源路径无效。");
             if (File.Exists(path)) File.Delete(path);
-            return Task.FromResult(new WMResourceResult(true, "资源已删除。"));
+            return new WMResourceResult(true, "资源已删除。");
         }
-        catch (Exception ex) { return Task.FromResult(new WMResourceResult(false, ex.Message)); }
+        catch (Exception ex) { return new WMResourceResult(false, ex.Message); }
+        finally { gate?.Release(); }
     }
 
     private static bool IsImage(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg";
