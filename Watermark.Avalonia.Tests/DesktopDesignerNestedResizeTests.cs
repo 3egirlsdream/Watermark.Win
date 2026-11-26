@@ -1266,7 +1266,7 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.Equal(expectedHeight, after.Height * zoom, 6);
             Assert.Equal((node.Style.Transform.ScaleX, node.Style.Transform.ScaleY, node.Style.Transform.Rotation),
                 (resized.Style.Transform.ScaleX, resized.Style.Transform.ScaleY, resized.Style.Transform.Rotation));
-            if (handle == "se")
+            if (handle == "se" && !transformed)
             {
                 var fixedBefore = default(Point).Transform(Local(before) * parentView);
                 var fixedAfter = default(Point).Transform(Local(after) * parentView);
@@ -1302,6 +1302,12 @@ public sealed class DesktopDesignerNestedResizeTests
     [InlineData(.319, "e", 12, 0, 61, 17, -1.38483, -1.52669)]
     [InlineData(.319, "n", 0, -8, 49, 25, -4.12891, -8.71533)]
     [InlineData(.319, "se", 18, 0, 67, 13, -2.51905, -1.8557)]
+    [InlineData(.319, "sw", -12, 3, 61, 22, -7.3292, 7.25076)]
+    [InlineData(.319, "nw", -9, -7, 57, 22, -8.01054, -.530907)]
+    [InlineData(.319, "se", 18, 13, 66, 26, -.555444, -2.38826)]
+    [InlineData(.319, "ne", 13, -6, 57.111839, 24.312045, -2.0047, -8.98728)]
+    [InlineData(.319, "se", 75, 50, 86.827523, 34.917865, .0333454, -4.60125)]
+    [InlineData(.22, "se", 13, 8, 46, 17, -.567956, -1.65448)]
     [InlineData(.22, "e", 17, -9, 51, 12, -1.96759, -2.19803)]
     public async Task RotatedContainerResize_ProjectsTheLiveOriginIntoTheParentAxes(double zoom, string handle,
         int dx, int dy, double expectedWidth, double expectedHeight, double expectedOffsetX, double expectedOffsetY)
@@ -1329,11 +1335,16 @@ public sealed class DesktopDesignerNestedResizeTests
             {
                 "e" => new Point(before.Width, before.Height / 2),
                 "n" => new Point(before.Width / 2, 0),
+                "ne" => new Point(before.Width, 0),
+                "sw" => new Point(0, before.Height),
+                "nw" => default,
                 _ => new Point(before.Width, before.Height)
             };
             var parentView = Local(FindBounds(canvas, "PARENT")) * canvas.ViewTransform;
             var start = canvas.TranslatePoint(grip.Transform(Local(before) * parentView), window)!.Value;
             var end = start + new Vector(dx, dy);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var beforeDrag = renderer.Metrics!;
             window.MouseDown(start, MouseButton.Left);
             window.MouseMove(end);
             await Settled(window);
@@ -1347,15 +1358,19 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.InRange(Math.Abs((selection.Y - before.Y) * zoom - expectedOffsetY), 0, .001);
 
             var canonical = FindBounds(canvas, "NODE");
+            Assert.Equal(selection.X, canonical.X, 7);
+            Assert.Equal(selection.Y, canonical.Y, 7);
             if (handle.Length == 1)
             {
-                Assert.Equal(selection.X, canonical.X, 7);
-                Assert.Equal(selection.Y, canonical.Y, 7);
                 Assert.Equal(handle == "e" ? before.Height : before.Width,
                     handle == "e" ? canonical.Height : canonical.Width, 7);
             }
-            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var prepared = renderer.Metrics!;
+            Assert.Equal(beforeDrag.DecodeCount, prepared.DecodeCount);
+            Assert.Equal(beforeDrag.LayoutCount + 1, prepared.LayoutCount);
+            Assert.Equal(beforeDrag.LayerRasterCount + 1, prepared.LayerRasterCount);
+            Assert.Equal(beforeDrag.CompositeCount + 1, prepared.CompositeCount);
+            Assert.Equal(beforeDrag.EncodeCount, prepared.EncodeCount);
             window.MouseUp(end, MouseButton.Left);
             await Settled(window);
             Assert.Equal(canonical, FindBounds(canvas, "NODE"));

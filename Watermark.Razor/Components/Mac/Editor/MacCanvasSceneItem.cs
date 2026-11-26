@@ -700,6 +700,37 @@ public static class MacCanvasResize
     private const int ConstrainedLayoutDigits = 9;
     private const double NestedFitTolerance = 0.0001;
 
+    public static MacCanvasInteraction RecheckSteppedCornerResize(
+        WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength)
+    {
+        // A corner dragged along one layout axis must keep the other size
+        // and stay at the same limit as the pointer travels past the edge.
+        if (IsStationaryViewportLength(interaction.Width, bounds.Width, viewportScale)
+            || IsStationaryViewportLength(interaction.Height, bounds.Height, viewportScale))
+            return interaction;
+
+        var width = RoundViewportLength(interaction.Width, viewportScale);
+        var height = RoundViewportLength(interaction.Height, viewportScale);
+        var fitted = ConstrainNestedSize(bounds, interaction with { Width = width, Height = height },
+            textCornerInset: null, normalizeParentLimit: true, stationaryWidth: false, stationaryHeight: false,
+            preservePerpendicularSize: false);
+        var widthDifference = fitted.Width - width;
+        var heightDifference = fitted.Height - height;
+        const double recheckThresholdDip = 3;
+        var adjustsWidth = Math.Abs(widthDifference) * viewportScale > recheckThresholdDip;
+        var adjustsHeight = Math.Abs(heightDifference) * viewportScale > recheckThresholdDip;
+        if (!adjustsWidth && !adjustsHeight) return interaction;
+
+        // Moveable corrects the unrounded request once when the fitted proxy
+        // differs by more than three DIP. Resolve both sizes before rendering.
+        var minimum = minimumViewportLength / viewportScale;
+        return interaction with
+        {
+            Width = adjustsWidth ? Math.Max(minimum, interaction.Width + widthDifference) : interaction.Width,
+            Height = adjustsHeight ? Math.Max(minimum, interaction.Height + heightDifference) : interaction.Height
+        };
+    }
+
     public static WMDesignBounds PreviewSteppedResize(
         WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength,
         bool constrainPosition = false, bool stepBothAxes = true,
@@ -771,7 +802,7 @@ public static class MacCanvasResize
         double? textCornerInset,
         bool normalizeParentLimit,
         double resizeViewportScale = 0,
-        (double X, double Y)? projectedSideOrigin = null)
+        (double X, double Y)? projectedContainerOrigin = null)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(bounds);
@@ -804,8 +835,8 @@ public static class MacCanvasResize
         var textWidthHandle = control is WMText && changesWidth && !changesHeight;
         if (resizeViewportScale > 0 && (control is WMContainer || control is WMLogo && !lockedLogoCorner || textWidthHandle))
         {
-            stationaryWidth = Math.Abs((requestedWidth - bounds.Width) * resizeViewportScale) < .000001;
-            stationaryHeight = Math.Abs((requestedHeight - bounds.Height) * resizeViewportScale) < .000001;
+            stationaryWidth = IsStationaryViewportLength(requestedWidth, bounds.Width, resizeViewportScale);
+            stationaryHeight = IsStationaryViewportLength(requestedHeight, bounds.Height, resizeViewportScale);
             var pixelWidth = RoundViewportLength(requestedWidth, resizeViewportScale);
             var pixelHeight = RoundViewportLength(requestedHeight, resizeViewportScale);
             if (changesWidth) requestedWidth = pixelWidth;
@@ -899,10 +930,10 @@ public static class MacCanvasResize
             : appliedInteraction;
         if (control.Style.Position == WMPosition.Absolute)
         {
-            if (control is WMContainer && bounds.ParentId is not null && changesWidth != changesHeight
-                && !normalizeAnchor && projectedSideOrigin is { } origin)
+            if (control is WMContainer && bounds.ParentId is not null
+                && !normalizeAnchor && projectedContainerOrigin is { } origin)
             {
-                // Keep the held box's projected origin and the original perpendicular size.
+                // Keep the held box's projected origin with the precise saved dimensions.
                 appliedInteraction = appliedInteraction with
                 {
                     CenterDeltaX = origin.X - bounds.X + (requestedWidth - bounds.Width) / 2,
@@ -936,6 +967,9 @@ public static class MacCanvasResize
             OffsetYPercent = control.Style.Transform.OffsetYPercent
         };
     }
+
+    private static bool IsStationaryViewportLength(double requested, double initial, double scale) =>
+        Math.Abs((requested - initial) * scale) < .000001;
 
     private static double RoundViewportLength(double length, double scale) => Math.Floor(length * scale + .5) / scale;
 

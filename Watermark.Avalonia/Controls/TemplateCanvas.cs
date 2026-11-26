@@ -656,16 +656,18 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     ? gestureTextInset : null;
                 var absolute = control.Style.Position == WMPosition.Absolute;
                 WMDesignBounds? containerPreview = null;
-                (double X, double Y)? projectedSideOrigin = null;
-                var commitsSideOrigin = absolute && b.ParentId is not null && handle.Length == 1;
-                if (resizeViewportScale > 0 && control is WMContainer && (resizePresentation is not null || commitsSideOrigin))
+                (double X, double Y)? projectedContainerOrigin = null;
+                var commitsProjectedOrigin = absolute && b.ParentId is not null;
+                if (resizeViewportScale > 0 && control is WMContainer && (resizePresentation is not null || commitsProjectedOrigin))
                 {
+                    if (commitsProjectedOrigin && handle.Length == 2)
+                        resize = MacCanvasResize.RecheckSteppedCornerResize(b, resize, resizeViewportScale, DesktopMinimumResizeDip);
                     containerPreview = PreviewContainerResize(b, resize, inverse, resizeViewportScale, absolute, out var projected);
-                    if (commitsSideOrigin && projected)
-                        projectedSideOrigin = (containerPreview.X, containerPreview.Y);
+                    if (commitsProjectedOrigin && projected)
+                        projectedContainerOrigin = (containerPreview.X, containerPreview.Y);
                 }
                 var applied = MacCanvasResize.Apply(control, b, resize,
-                    textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale, projectedSideOrigin);
+                    textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale, projectedContainerOrigin);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
                 if (resizePresentation is { } leaf && control is WMText or WMLogo or WMLine)
