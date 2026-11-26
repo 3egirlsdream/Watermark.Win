@@ -247,7 +247,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         return parent is null ? local : local * World(parent.Bounds);
     }
 
-    private IEnumerable<(string Name, Point Point)> Handles(WMDesignBounds b)
+    private IEnumerable<(string Name, Point Point)> Handles(WMDesignBounds b, bool includeRotation = true)
     {
         var control = Editor is null ? null : WMControlTree.Find(Editor.Draft, b.ControlId);
         IEnumerable<(string Name, Point Point)> resize = control is WMLine line
@@ -259,7 +259,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             ("w", new Point(0, b.Height / 2)), ("e", new Point(b.Width, b.Height / 2)),
             ("n", new Point(b.Width / 2, 0)), ("s", new Point(b.Width / 2, b.Height))];
         if (control is WMText) resize = resize.Where(point => point.Name is not "n" and not "s");
-        return control?.Style.Position == WMPosition.Absolute ? resize.Append(("rotate", RotationPoint(b))) : resize;
+        return includeRotation && control?.Style.Position == WMPosition.Absolute ? resize.Append(("rotate", RotationPoint(b))) : resize;
     }
 
     private IWMControl? LiveControl(string id)

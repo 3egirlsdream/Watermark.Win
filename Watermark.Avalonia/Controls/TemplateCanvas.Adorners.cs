@@ -32,28 +32,34 @@ public sealed partial class TemplateCanvas
         var pen = new Pen(selectionBrush, 1);
         for (var index = 0; index < corners.Length; index++) context.DrawLine(pen, corners[index], corners[(index + 1) % corners.Length]);
         if (IsLocked(selected)) return;
-        foreach (var (name, point) in Handles(bounds))
+        Point? rotationCenter = null;
+        var desktopGuides = HasDesktopDragGuides;
+        if (LiveControl(bounds.ControlId)?.Style.Position == WMPosition.Absolute)
+        {
+            rotationCenter = RotationPoint(bounds).Transform(matrix);
+            if (desktopGuides) DrawRotationStem(rotationCenter.Value);
+        }
+        if (desktopGuides) DrawDesktopDragGuides(context);
+        foreach (var (name, point) in Handles(bounds, includeRotation: false))
         {
             var center = point.Transform(matrix);
-            if (name == "rotate")
-            {
-                var top = new Point(bounds.Width / 2, 0).Transform(matrix);
-                context.DrawLine(pen, top, center);
-                var radius = MobileStyle ? 6 : 5.5;
-                var rect = new Rect(center.X - radius + 1, center.Y - radius + 1, (radius - 1) * 2, (radius - 1) * 2);
-                context.DrawRectangle(selectionBrush, new Pen(Brushes.White, 2), rect, radius - 1, radius - 1, rotationShadow);
-                context.DrawEllipse(null, pen, center, radius + .5, radius + .5);
-            }
-            else
-            {
-                var width = MobileStyle ? 12 : name is "w" or "e" ? 6 : name is "n" or "s" ? 12 : 9;
-                var height = MobileStyle ? 12 : name is "w" or "e" ? 12 : name is "n" or "s" ? 6 : 9;
-                var radius = MobileStyle || name.Length == 1 ? 3 : 2;
-                var border = MobileStyle ? 2 : 1.5;
-                using (context.PushTransform(Matrix.CreateRotation(Math.Atan2(matrix.M12, matrix.M11)) * Matrix.CreateTranslation(center.X, center.Y)))
-                    context.DrawRectangle(Brushes.White, new Pen(selectionBrush, border),
-                        new Rect(-(width - border) / 2, -(height - border) / 2, width - border, height - border), radius - border / 2, radius - border / 2, handleShadow);
-            }
+            var width = MobileStyle ? 12 : name is "w" or "e" ? 6 : name is "n" or "s" ? 12 : 9;
+            var height = MobileStyle ? 12 : name is "w" or "e" ? 12 : name is "n" or "s" ? 6 : 9;
+            var radius = MobileStyle || name.Length == 1 ? 3 : 2;
+            var border = MobileStyle ? 2 : 1.5;
+            using (context.PushTransform(Matrix.CreateRotation(Math.Atan2(matrix.M12, matrix.M11)) * Matrix.CreateTranslation(center.X, center.Y)))
+                context.DrawRectangle(Brushes.White, new Pen(selectionBrush, border),
+                    new Rect(-(width - border) / 2, -(height - border) / 2, width - border, height - border), radius - border / 2, radius - border / 2, handleShadow);
         }
+        if (rotationCenter is { } rotation)
+        {
+            if (!desktopGuides) DrawRotationStem(rotation);
+            var radius = MobileStyle ? 6 : 5.5;
+            var rect = new Rect(rotation.X - radius + 1, rotation.Y - radius + 1, (radius - 1) * 2, (radius - 1) * 2);
+            context.DrawRectangle(selectionBrush, new Pen(Brushes.White, 2), rect, radius - 1, radius - 1, rotationShadow);
+            context.DrawEllipse(null, pen, rotation, radius + .5, radius + .5);
+        }
+
+        void DrawRotationStem(Point rotation) => context.DrawLine(pen, new Point(bounds.Width / 2, 0).Transform(matrix), rotation);
     }
 }

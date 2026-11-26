@@ -40,5 +40,24 @@
         }
       ]
     }
-  ]
+  ],
+  "guideStyle": {
+    "sourceCaptureSha256": "7fd80cad3e6c37798d863c9e059566ec0c4b0dba2efba3129212313c32a9ab7b",
+    "color": "#FF4D67",
+    "displayScale": 2,
+    "scenarios": [
+      {
+        "vertical": false,
+        "pointerDelta": [35, 26],
+        "paperLine": [0, 128.70001220703125, 345, 1],
+        "selectionEdges": [[104, 128, 137.8046875, 2], [104, 129, 137.8046875, 2]]
+      },
+      {
+        "vertical": true,
+        "pointerDelta": [103, 7],
+        "paperLine": [171.79998779296875, 0, 1, 258],
+        "selectionEdges": [[171, 110, 2, 103.3515625], [172, 110, 2, 103.3515625]]
+      }
+    ]
+  }
 }

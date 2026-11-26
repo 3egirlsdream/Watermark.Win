@@ -224,7 +224,10 @@ public sealed partial class TemplateCanvas
         if (!CanSnap || snapStep is not { } step) { InvalidateVisual(); return; }
         foreach (var candidate in step.Candidates)
         {
-            var allowed = candidate.Vertical ? step.X : step.Y;
+            // Equal-spacing candidates can use the moving center even when
+            // visual alignment is matching the selected layer's edges.
+            var allowed = DesktopDesignerViewport && handle is null && candidate.Gap is not null
+                ? allSnapAnchors : candidate.Vertical ? step.X : step.Y;
             if (!Enumerable.Range(0, 3).Any(anchor => allowed[anchor] && (candidate.Anchor < 0 || candidate.Anchor == anchor)
                 && Math.Abs(Anchor(actual, candidate.Vertical, anchor) - candidate.Position) <= GuideDistance)) continue;
             if (snapGuides.Any(guide => guide.Candidate.Vertical == candidate.Vertical && Math.Abs(guide.Candidate.Position - candidate.Position) < .001
