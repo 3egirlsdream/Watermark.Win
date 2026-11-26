@@ -740,7 +740,8 @@ public static class MacCanvasResize
         var stationaryWidth = false;
         var stationaryHeight = false;
         var lockedLogoCorner = interaction.KeepAspectRatio && changesWidth && changesHeight;
-        if (resizeViewportScale > 0 && (control is WMContainer || control is WMLogo && !lockedLogoCorner))
+        var textWidthHandle = control is WMText && changesWidth && !changesHeight;
+        if (resizeViewportScale > 0 && (control is WMContainer || control is WMLogo && !lockedLogoCorner || textWidthHandle))
         {
             stationaryWidth = Math.Abs((requestedWidth - bounds.Width) * resizeViewportScale) < .000001;
             stationaryHeight = Math.Abs((requestedHeight - bounds.Height) * resizeViewportScale) < .000001;

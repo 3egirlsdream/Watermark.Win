@@ -54,7 +54,7 @@
             templateId = document.ID;
             return;
         }
-        if (Shape is "text-resize" or "text-resize-overflow" or "text-resize-nested")
+        if (Shape is "text-resize" or "text-resize-overflow" or "text-resize-nested" or "text-resize-wrap" or "text-resize-auto")
         {
             var text = new WMText
             {
@@ -63,7 +63,16 @@
                 Exifs = [new() { Prefix = "Watermark V2" }],
                 Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(48) }
             };
-            if (Shape == "text-resize")
+            if (Shape == "text-resize-wrap")
+            {
+                text.TextWrap = true;
+                text.Exifs = [new() { Prefix = "Layout measurement wraps the editable text" }];
+                text.Style.Width = WMStyleLength.Percent(187.434 / 1080 * 100);
+            }
+            else if (Shape == "text-resize-auto")
+                text.Style.Width = WMStyleLength.Auto();
+
+            if (Shape is "text-resize" or "text-resize-wrap" or "text-resize-auto")
                 document.Children.Add(text);
             else
             {

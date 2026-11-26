@@ -14,6 +14,94 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopDesignerTextResizeTests
 {
     [AvaloniaTheory]
+    [InlineData(true, .319, true, 32, 4, 92)]
+    [InlineData(true, .319, false, 15, -4, 45)]
+    [InlineData(true, .319, true, -75, 0, 8)]
+    [InlineData(true, .22, true, 24, -3, 65)]
+    [InlineData(false, .319, true, 17, 3, null)]
+    [InlineData(false, .319, false, 9, -4, null)]
+    [InlineData(false, .22, true, 11, 0, null)]
+    public async Task SideResize_ChangesWidthInViewportStepsAndRemeasuresAutoHeight(
+        bool wraps, double zoom, bool east, int dx, int dy, int? browserFixedWidth)
+    {
+        var design = Design();
+        var node = Assert.IsType<WMText>(Assert.Single(design.Children));
+        node.TextWrap = wraps;
+        node.Style.Width = wraps ? WMStyleLength.Percent(187.434 / 1080 * 100) : WMStyleLength.Auto();
+        if (wraps) node.Exifs = [new() { Prefix = "Layout measurement wraps the editable text" }];
+        var window = new MainWindow(design) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("TEXT");
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var originalMetrics = renderer.Metrics!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var before = Bounds(canvas);
+            var grip = new Point(east ? before.Width : 0, before.Height / 2);
+            var start = canvas.TranslatePoint(grip.Transform(LayerView(before, canvas)), window)!.Value;
+            var end = start + new Vector(dx, dy);
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+            var resized = Global.CanvasSerialize(editor.Draft);
+            var frame = canvas.CurrentFrame;
+            var liveMetrics = renderer.Metrics!;
+            end += new Vector(Math.Sign(dx) * .02, 0);
+            window.MouseMove(end);
+            await Settled(window);
+            Assert.Same(frame, canvas.CurrentFrame);
+            Assert.Equal(resized, Global.CanvasSerialize(editor.Draft));
+            window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+
+            var after = Bounds(canvas);
+            var text = Assert.IsType<WMText>(Assert.Single(editor.Draft.Children));
+            // Auto width and line height start from the font available to the test runner.
+            var beforeWidth = before.Width * zoom;
+            var beforeHeight = before.Height * zoom;
+            var expectedWidth = browserFixedWidth ?? (int)Math.Round(beforeWidth + (east ? dx : -dx));
+            Assert.Equal(expectedWidth, after.Width * zoom, 6);
+            if (wraps)
+                Assert.Equal(Math.Sign(beforeWidth - expectedWidth), Math.Sign(after.Height - before.Height));
+            else
+                Assert.Equal(before.Height, after.Height, 6);
+            Near(before.Y * zoom + (beforeHeight - Math.Round(beforeHeight)) / 2, after.Y * zoom, .000001);
+            Assert.Equal(east ? before.X : before.X + before.Width, east ? after.X : after.X + after.Width, 6);
+            Assert.Equal(node.FontSize, text.FontSize);
+            Assert.Equal(node.BorderWidth, text.BorderWidth);
+            Assert.Equal(node.BorderPadding, text.BorderPadding);
+            Assert.Equal(node.TextWrap, text.TextWrap);
+            Assert.Equal(WMStyleUnit.Percent, text.Style.Width.Unit);
+            Assert.True(text.Style.Height.IsAuto);
+            Assert.Equal(resized, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.Equal(originalMetrics.LayoutCount + 1, liveMetrics.LayoutCount);
+            Assert.Equal(originalMetrics.CompositeCount + 1, liveMetrics.CompositeCount);
+            Assert.Equal(liveMetrics.DecodeCount, renderer.Metrics!.DecodeCount);
+            Assert.Equal(liveMetrics.LayoutCount, renderer.Metrics.LayoutCount);
+            Assert.Equal(liveMetrics.LayerRasterCount, renderer.Metrics.LayerRasterCount);
+            Assert.Equal(liveMetrics.CompositeCount, renderer.Metrics.CompositeCount);
+            Assert.Equal(liveMetrics.EncodeCount, renderer.Metrics.EncodeCount);
+            Assert.True(editor.Undo());
+            await Settled(window);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("grow")]
     [InlineData("shrink")]
     [InlineData("nested")]
