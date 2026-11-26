@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2033 项，零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包使用同一份控件及工作台程序集。结果见 `artifacts/test-results/windows-inspector-segments/release-gate/b9f6f971bb4a46dbbdd18767c67fe824/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2037 项（原生 1302、Razor 542、共享 193），零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包的编辑器、控件和工作台共享程序集哈希一致。结果见 `artifacts/test-results/windows-renamed-template-folder/release-gate/0195ce3a59f24bac800595f50290c354/summary.json`。
 
 全量门禁发现两处 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数。原有的关闭、文件、预览及处理计数断言均保留。
 
@@ -41,6 +41,8 @@ V2 数值滑轨、数字框、单位与标题按 Windows WebView2 实测对齐�
 Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪后保存、移出外部源图、重新打开和导出预览。新资源写入模板相对路径，旧 Logo 和裁剪参数保持一致，保存时和重新打开后的 1080×810 预览像素完全相同。记录位于 `artifacts/test-results/windows-designer-persistence/validation.json`。
 
 Windows 实窗通过系统文件选择器导入一份含默认主图和相对路径素材的旧版 `config.json`。模板库预览正常，打开编辑器时磁盘中的配置仍为 V1。拖动旧版图层并按 Ctrl+S 后，模板库副本保存为 V2，源配置、包内素材和默认主图的哈希一致。记录位于 `artifacts/test-results/windows-template-config-import/validation.json`。
+
+模板目录名和配置 ID 不一致时，编辑、保存、删除、撤销删除和导入覆盖沿用模板库索引中的目录。Windows 200% 缩放实窗确认，从侧栏拖动 Logo 并按 Ctrl+S 后，新进程可通过「我的模板」重开同一文件，保留位移和素材，模板库复用保存后的缩略图。系统文件选择器和覆盖确认完成后，导入结果写入同一目录，仅重放和编码被替换的模板预览各一次，其余模板和导入源的文件哈希一致。回归覆盖取消、目标发生变化时拒绝覆盖、重试，以及删除撤销后文件和素材字节一致。记录位于 `artifacts/test-results/windows-renamed-template-folder/validation.json`。
 
 只替换默认主图也会显示未保存状态，并触发关闭确认。实窗验证了保存后移出源图、撤销并保存和重做并保存。主图与引用原图的 Logo 分别读取正确的文件，三次保存复用各自的当前帧。运行时照片路径继续参与历史，原测试对其未保存状态的断言也保持通过。记录位于 `artifacts/test-results/windows-designer-primary-history/validation.json`。
 

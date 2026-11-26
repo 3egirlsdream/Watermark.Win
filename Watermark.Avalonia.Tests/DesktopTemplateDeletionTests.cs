@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
 using Watermark.Razor.Workspace;
@@ -83,6 +84,54 @@ public sealed partial class DesktopTemplateDeletionTests
             Assert.Equal(before.Calls.GetValueOrDefault(stage), after.Calls.GetValueOrDefault(stage));
         Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate) + 1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.BlobCreate));
         Assert.Equal(2, fixture.Host.Surfaces.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task IndexedTemplateInARenamedFolder_CanBeEditedSavedDeletedAndRestoredInPlace()
+    {
+        await using var fixture = await Fixture.CreateAsync(renameFirstFolder: true);
+        var source = fixture.Host.Library.Templates.Single(item => item.ID == "DELETE-A");
+        Assert.NotEqual(fixture.Config(source.ID), source.Path);
+        var directory = Path.GetDirectoryName(source.Path)!;
+        var logoPath = Assert.IsType<WMLogo>(source.Canvas.Children.Single()).Path;
+        var logoBytes = await File.ReadAllBytesAsync(logoPath);
+        var other = await File.ReadAllBytesAsync(fixture.Config("DELETE-B"));
+
+        Click(Button(fixture.Page, "编辑模板 甲模板"));
+        await UntilAsync(() => fixture.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any() || fixture.Toast.IsVisible);
+        var designer = Assert.Single(fixture.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+        var editor = Assert.Single(designer.GetVisualDescendants().OfType<TemplateCanvas>()).Editor!;
+        Assert.Equal(logoPath, Assert.IsType<WMLogo>(editor.Draft.Children.Single()).Path);
+        var name = Assert.Single(designer.GetVisualDescendants().OfType<TextBox>(), input => AutomationProperties.GetName(input) == "名称");
+        Assert.True(name.Focus());
+        name.Text = "归档模板已编辑";
+        var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        designer.TemplateSaved += id => saved.TrySetResult(id);
+        Click(Button(designer, "保存"));
+        Assert.Equal(source.ID, await saved.Task.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.False(File.Exists(fixture.Config(source.ID)));
+        Assert.Equal(logoBytes, await File.ReadAllBytesAsync(logoPath));
+        var bytes = await File.ReadAllBytesAsync(source.Path);
+        var reopened = await WMTemplateDocument.LoadAsync(source.Path);
+        Assert.Equal("归档模板已编辑", reopened.Name);
+        Assert.Equal(logoPath, Assert.IsType<WMLogo>(reopened.Children.Single()).Path);
+        Assert.True(await designer.RequestCloseAsync());
+        await UntilAsync(() => fixture.Page.IsEffectivelyVisible && fixture.Host.Library.Templates.Any(item => item.Path == source.Path && item.Canvas.Name == reopened.Name && item.Src.Length > 0));
+        await UntilAsync(() => fixture.Page.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible
+            && AutomationProperties.GetName(button) == "删除模板 " + reopened.Name));
+
+        var before = fixture.Host.Metrics.Snapshot();
+        await fixture.DeleteAsync(reopened.Name);
+        Assert.False(Directory.Exists(directory));
+        Click(fixture.ToastAction());
+        await UntilAsync(() => fixture.Host.Library.Templates.Any(item => item.Path == source.Path && item.Src.Length > 0));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(source.Path));
+        Assert.Equal(logoBytes, await File.ReadAllBytesAsync(logoPath));
+        Assert.False(File.Exists(fixture.Config(source.ID)));
+        Assert.Equal(other, await File.ReadAllBytesAsync(fixture.Config("DELETE-B")));
+        var after = fixture.Host.Metrics.Snapshot();
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(before.Calls.GetValueOrDefault(stage), after.Calls.GetValueOrDefault(stage));
     }
 
     [AvaloniaTheory]
@@ -244,11 +293,24 @@ public sealed partial class DesktopTemplateDeletionTests
         }
         public string Config(string id) => Host.ConfigPath(id);
         public Button ToastAction() => Toast.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "撤销删除");
-        public static async Task<Fixture> CreateAsync()
+        public static async Task<Fixture> CreateAsync(bool renameFirstFolder = false)
         {
             var root = Path.Combine(Path.GetTempPath(), "watermark-desktop-delete", Guid.NewGuid().ToString("N"));
             var library = Path.Combine(root, "library"); var templates = Path.Combine(library, "Templates");
-            var store = new WMTemplateStore(); await store.SaveAsync(Document("DELETE-A", "甲模板"), templates); await store.SaveAsync(Document("DELETE-B", "乙模板"), templates);
+            var first = Document("DELETE-A", "甲模板");
+            if (renameFirstFolder)
+            {
+                Directory.CreateDirectory(root);
+                var imagePath = Path.Combine(root, "测试图标.png");
+                using var image = new SKBitmap(48, 30);
+                image.Erase(SKColors.Coral);
+                using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+                await File.WriteAllBytesAsync(imagePath, png.ToArray());
+                first.Children.Add(new WMLogo { ID = "LOGO", Path = imagePath, AutoSetLogo = false, PNode = new WMPNode(0, "0"),
+                    Style = new WMStyle { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(25), Height = WMStyleLength.Percent(20) } });
+            }
+            var store = new WMTemplateStore(); await store.SaveAsync(first, templates); await store.SaveAsync(Document("DELETE-B", "乙模板"), templates);
+            if (renameFirstFolder) Directory.Move(Path.Combine(templates, first.ID), Path.Combine(templates, "归档中的旧模板"));
             var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: library);
             var fixture = new Fixture(root, window); window.Show();
             await UntilAsync(() => fixture.Host.Library.Templates.Count == 2 && fixture.Host.Library.Templates.All(item => item.Src.Length > 0));
@@ -265,10 +327,10 @@ public sealed partial class DesktopTemplateDeletionTests
         }
         public async Task DeleteAsync(string name)
         {
-            var id = Host.Library.Templates.Single(item => item.Canvas.Name == name).ID;
+            var path = Host.Library.Templates.Single(item => item.Canvas.Name == name).Path;
             var previousChild = Toast.Child; var previousVisible = Toast.IsVisible;
             Click(Button(Page, "删除模板 " + name)); await UntilAsync(() => Confirmations().Length > 0); Answer(true);
-            await UntilAsync(() => Confirmations().Length == 0 && !File.Exists(Config(id)) && Toast.IsVisible && Message.Contains("回收区", StringComparison.Ordinal)
+            await UntilAsync(() => Confirmations().Length == 0 && !File.Exists(path) && Toast.IsVisible && Message.Contains("回收区", StringComparison.Ordinal)
                 && (!previousVisible || !ReferenceEquals(previousChild, Toast.Child)));
         }
         public async ValueTask DisposeAsync()

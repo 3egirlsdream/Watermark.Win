@@ -33,13 +33,71 @@ public sealed class WMNativeTemplateLibraryHost : IAsyncDisposable
         await SaveCoreAsync(canvas, replaceExisting, token).ConfigureAwait(false); return canvas.ID;
     }
 
+    public async Task<string?> ImportWithConfirmationAsync(string configPath, Func<string, Task<bool>> confirmReplacement,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(confirmReplacement);
+        // The confirmation refers to this parsed document. Subsequent edits to
+        // the selected JSON must not change which library entry is overwritten.
+        var canvas = await WMTemplateDocument.LoadAsync(configPath, token).ConfigureAwait(false);
+        var target = ResolveImportFolder(canvas.ID);
+        var expected = await FingerprintAsync(target, token).ConfigureAwait(false);
+        var targetConfig = Path.Combine(TemplatesRoot, target, "config.json");
+        if (File.Exists(targetConfig))
+        {
+            var installed = await WMTemplateDocument.LoadAsync(targetConfig, token).ConfigureAwait(false);
+            if (!string.Equals(installed.ID, canvas.ID, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("这个文件夹中的模板已更换，请刷新模板库后重新导入。");
+            if (!await confirmReplacement(canvas.Name).ConfigureAwait(false)) return null;
+        }
+
+        await Library.UpdateFilesAsync(cancellation => Store.SaveAsync(canvas, TemplatesRoot, target, async () =>
+        {
+            if (!string.Equals(target, ResolveImportFolder(canvas.ID), StringComparison.Ordinal)
+                || !string.Equals(expected, await FingerprintAsync(target, cancellation).ConfigureAwait(false), StringComparison.Ordinal))
+                throw new IOException("导入期间本地模板已更改，请重新确认替换。");
+            cancellation.ThrowIfCancellationRequested();
+        }), token).ConfigureAwait(false);
+        return canvas.ID;
+    }
+
+    private string ResolveImportFolder(string id)
+    {
+        if (File.Exists(ConfigPath(id))) return id;
+        var matches = Library.Templates.Where(item => string.Equals(item.ID, id, StringComparison.OrdinalIgnoreCase) && File.Exists(item.Path))
+            .Select(item => Library.FolderNameForConfig(item.Path)).OfType<string>().ToArray();
+        return matches.Length switch
+        {
+            0 => id,
+            1 => matches[0],
+            _ => throw new IOException("本地存在多个相同标识的模板，无法确认替换位置。")
+        };
+    }
+
+    private async Task<string?> FingerprintAsync(string folder, CancellationToken token)
+    {
+        var target = Path.Combine(TemplatesRoot, folder);
+        if (File.Exists(target)) throw new IOException("模板保存位置被同名文件占用。");
+        return Directory.Exists(target)
+            ? await WMTemplateLibraryService.CreateFingerprintAsync(target, token).ConfigureAwait(false)
+            : null;
+    }
+
     public Task SaveAsync(WMCanvas canvas, CancellationToken token = default) => SaveCoreAsync(canvas, true, token);
 
     public Task<IReadOnlyDictionary<string, string>> SaveForEditorAsync(WMCanvas canvas, CancellationToken token = default) =>
         SaveCoreAsync(canvas, true, token, retainEditorResources: true);
 
+    public bool OwnsConfigPath(string configPath) => Library.FolderNameForConfig(configPath) is not null;
+
+    public Task<IReadOnlyDictionary<string, string>> SaveForEditorAsync(WMCanvas canvas, string configPath, CancellationToken token = default)
+    {
+        var folder = Library.FolderNameForConfig(configPath) ?? throw new ArgumentException("配置文件不在模板库中。", nameof(configPath));
+        return SaveCoreAsync(canvas, true, token, retainEditorResources: true, folderName: folder);
+    }
+
     private async Task<IReadOnlyDictionary<string, string>> SaveCoreAsync(
-        WMCanvas canvas, bool replaceExisting, CancellationToken token, bool retainEditorResources = false)
+        WMCanvas canvas, bool replaceExisting, CancellationToken token, bool retainEditorResources = false, string? folderName = null)
     {
         IReadOnlyDictionary<string, string> published = new Dictionary<string, string>();
         await Library.UpdateFilesAsync(async cancellation =>
@@ -47,7 +105,14 @@ public sealed class WMNativeTemplateLibraryHost : IAsyncDisposable
             cancellation.ThrowIfCancellationRequested();
             if (!replaceExisting && File.Exists(ConfigPath(canvas.ID)))
                 throw new IOException("同 ID 模板已存在，请确认替换后再导入。");
-            if (retainEditorResources)
+            if (folderName is not null)
+            {
+                var saved = await WMTemplateDocument.LoadAsync(Path.Combine(TemplatesRoot, folderName, "config.json"), cancellation).ConfigureAwait(false);
+                if (!string.Equals(saved.ID, canvas.ID, StringComparison.Ordinal))
+                    throw new IOException("这个文件夹中的模板已更换，请重新打开后再保存。");
+                published = await Store.SaveForEditorAsync(canvas, TemplatesRoot, folderName).ConfigureAwait(false);
+            }
+            else if (retainEditorResources)
                 published = await Store.SaveForEditorAsync(canvas, TemplatesRoot).ConfigureAwait(false);
             else
                 await Store.SaveAsync(canvas, TemplatesRoot).ConfigureAwait(false);

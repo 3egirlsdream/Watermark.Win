@@ -56,6 +56,96 @@ public sealed class NativeTemplateFileUpdateTests : IDisposable
         Assert.Equal(replaceExisting ? "incoming" : "existing", (await WMTemplateDocument.LoadAsync(host.ConfigPath(incoming.ID))).Name);
     }
 
+    [Fact]
+    public async Task ConfirmedImport_UsesTheIndexedFolderAndTheDocumentShownForConfirmation()
+    {
+        await using var host = new WMNativeTemplateLibraryHost(root);
+        var (local, path) = await AddRenamedTemplateAsync(host);
+        var other = Document();
+        await host.Store.SaveAsync(other, host.TemplatesRoot);
+        var untouched = await File.ReadAllTextAsync(host.ConfigPath(other.ID));
+        var incoming = Document();
+        incoming.ID = local.ID;
+        incoming.Name = "待确认导入的模板";
+        var source = Path.Combine(root, "selected.json");
+        await File.WriteAllTextAsync(source, Global.CanvasSerialize(incoming));
+        var confirmed = 0;
+        var imported = await host.ImportWithConfirmationAsync(source, async name =>
+        {
+            Assert.Equal(incoming.Name, name);
+            confirmed++;
+            var replacedFile = Document();
+            replacedFile.ID = other.ID;
+            replacedFile.Name = "后来写入来源文件的模板";
+            await File.WriteAllTextAsync(source, Global.CanvasSerialize(replacedFile));
+            return true;
+        });
+        Assert.Equal(1, confirmed);
+        Assert.Equal(local.ID, imported);
+        Assert.Equal(incoming.Name, (await WMTemplateDocument.LoadAsync(path)).Name);
+        Assert.Equal(untouched, await File.ReadAllTextAsync(host.ConfigPath(other.ID)));
+        Assert.False(File.Exists(host.ConfigPath(local.ID)));
+        Assert.Equal(path, host.Library.Templates.Single(item => item.ID == local.ID).Path);
+    }
+
+    [Fact]
+    public async Task IndexedImport_RejectsConcurrentEditsAndStillAllowsRetryWithANewConfirmation()
+    {
+        await using var host = new WMNativeTemplateLibraryHost(root);
+        var (local, path) = await AddRenamedTemplateAsync(host);
+        var original = await File.ReadAllTextAsync(path);
+        var incoming = Document();
+        incoming.ID = local.ID;
+        incoming.Name = "将要导入";
+        var source = Path.Combine(root, "selected.json");
+        await File.WriteAllTextAsync(source, Global.CanvasSerialize(incoming));
+        Assert.Null(await host.ImportWithConfirmationAsync(source, _ => Task.FromResult(false)));
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+
+        local.Name = "用户同时保存的新配置";
+        var newer = Global.CanvasSerialize(local);
+        await Assert.ThrowsAsync<IOException>(() => host.ImportWithConfirmationAsync(source, async _ =>
+        {
+            await File.WriteAllTextAsync(path, newer);
+            return true;
+        }));
+        Assert.Equal(newer, await File.ReadAllTextAsync(path));
+        Assert.Equal(local.ID, await host.ImportWithConfirmationAsync(source, _ => Task.FromResult(true)));
+        Assert.Equal(incoming.Name, (await WMTemplateDocument.LoadAsync(path)).Name);
+        Assert.False(File.Exists(host.ConfigPath(local.ID)));
+        Assert.Single(Directory.EnumerateDirectories(host.TemplatesRoot));
+    }
+
+    [Fact]
+    public async Task IndexedCommands_LeaveAReplacementWithADifferentIdInItsFolder()
+    {
+        await using var host = new WMNativeTemplateLibraryHost(root);
+        var (local, path) = await AddRenamedTemplateAsync(host);
+        var indexed = Assert.Single(host.Library.Templates);
+        var replacement = Global.CanvasSerialize(Document());
+        await File.WriteAllTextAsync(path, replacement);
+
+        var importPath = Path.Combine(root, "selected.json");
+        await File.WriteAllTextAsync(importPath, Global.CanvasSerialize(local));
+        await Assert.ThrowsAsync<IOException>(() => host.ImportWithConfirmationAsync(importPath,
+            _ => throw new InvalidOperationException("A stale index must not offer to overwrite a different template.")));
+        await Assert.ThrowsAsync<IOException>(() => host.SaveForEditorAsync(local, path));
+        var deletion = await host.Local.DeleteLocalAsync(indexed);
+        Assert.False(deletion.IsSuccess);
+        Assert.Equal(replacement, await File.ReadAllTextAsync(path));
+        Assert.False(Directory.Exists(Path.Combine(root, "Cache", "template-trash")));
+    }
+
+    private static async Task<(WMCanvas Canvas, string Path)> AddRenamedTemplateAsync(WMNativeTemplateLibraryHost host)
+    {
+        var local = Document();
+        await host.Store.SaveAsync(local, host.TemplatesRoot);
+        var directory = Path.Combine(host.TemplatesRoot, "以前的文件夹名称");
+        Directory.Move(Path.Combine(host.TemplatesRoot, local.ID), directory);
+        await host.Library.RefreshChangedAsync();
+        return (local, Path.Combine(directory, "config.json"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

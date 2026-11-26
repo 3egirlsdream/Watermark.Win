@@ -17,17 +17,24 @@ public sealed class WMTemplateStore
     public Task SaveAsync(WMCanvas canvas, string templatesRoot)
         => SaveCoreAsync(canvas, templatesRoot, retainEditorResources: false);
 
+    public Task SaveAsync(WMCanvas canvas, string templatesRoot, string folderName, Func<Task> verifyBeforePublish)
+        => SaveCoreAsync(canvas, templatesRoot, retainEditorResources: false, folderName, verifyBeforePublish);
+
     public Task<IReadOnlyDictionary<string, string>> SaveForEditorAsync(WMCanvas canvas, string templatesRoot)
         => SaveCoreAsync(canvas, templatesRoot, retainEditorResources: true);
 
+    public Task<IReadOnlyDictionary<string, string>> SaveForEditorAsync(WMCanvas canvas, string templatesRoot, string folderName)
+        => SaveCoreAsync(canvas, templatesRoot, retainEditorResources: true, folderName);
+
     private async Task<IReadOnlyDictionary<string, string>> SaveCoreAsync(
-        WMCanvas canvas, string templatesRoot, bool retainEditorResources)
+        WMCanvas canvas, string templatesRoot, bool retainEditorResources, string? folderName = null, Func<Task>? verifyBeforePublish = null)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentException.ThrowIfNullOrWhiteSpace(templatesRoot);
         EnsureSafeTemplateId(canvas.ID);
         var root = Path.GetFullPath(templatesRoot);
-        var directory = Path.Combine(root, canvas.ID);
+        if (folderName is not null) EnsureSafeTemplateId(folderName);
+        var directory = Path.Combine(root, folderName ?? canvas.ID);
         WMPosterTemplateMigration.UpgradeCodeConstructedLegacy(
             canvas,
             File.Exists(Path.Combine(directory, DefaultImageFileName)));
@@ -74,6 +81,7 @@ public sealed class WMTemplateStore
                 if (File.Exists(defaultImage)) File.Delete(defaultImage);
             }
 
+            if (verifyBeforePublish is not null) await verifyBeforePublish().ConfigureAwait(false);
             PublishStagedDirectory(staging, directory);
             return resources.PublishedPaths;
         }

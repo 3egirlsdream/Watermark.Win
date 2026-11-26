@@ -50,6 +50,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
     private readonly Func<string,bool,IWMPhotoPicker> photoPickers;
     private bool pickingPhotoFiles;
+    private bool importingTemplate;
     private bool importingDroppedPhotos;
     private DesktopTemplateDesignerDialog? designerDialog;
     private bool openingDesigner;
@@ -534,7 +535,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         control.OpenMarketRequested += async () => await RunAsync(ShowMarketAsync);
         control.RefreshRequested += async () => await RunAsync(() => templateLibrary.Library.RefreshChangedAsync());
         control.CreateRequested += async () => await RunAsync(CreateTemplateAsync);
-        control.EditRequested += async item => await RunAsync(() => EditTemplateAsync(item.ID));
+        control.EditRequested += async item => await RunAsync(() => EditTemplateAsync(item.ID, item.Path));
         control.DeleteRequested += async item => await RunAsync(() => DeleteTemplateAsync(item));
         control.UploadRequested += async item => await RunAsync(() => UploadTemplateAsync(item));
         control.UndoDeleteRequested += async () => await RunAsync(UndoDeleteTemplateAsync);
@@ -796,15 +797,17 @@ public sealed partial class PhotoWorkspaceWindow : Window
         await templateLibrary.Library.RefreshChangedAsync(); await EditTemplateAsync(id);
     }
 
-    private async Task EditTemplateAsync(string id)
+    private async Task EditTemplateAsync(string id, string? configPath = null)
     {
         if (openingDesigner || designerDialog is { IsOpen: true } || closing || closed) return;
         openingDesigner = true;
         try
         {
-            var path = templateLibrary.ConfigPath(id);
+            var path = configPath ?? templateLibrary.ConfigPath(id);
             var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
             if (closing || closed) return;
+            if (!string.Equals(document.ID, id, StringComparison.Ordinal))
+                throw new IOException("这个文件夹中的模板已更换，请刷新模板库后重试。");
             OpenDesigner(new DesktopTemplateDesigner(document, path, templateLibrary.TemplatesRoot, resources: application.Resources,
                 templateLibrary: templateLibrary));
         }
@@ -836,12 +839,21 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task ImportTemplateAsync()
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "导入模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
-        var path = files.FirstOrDefault()?.TryGetLocalPath(); if (path is null) return;
-        var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
-        var replace = File.Exists(templateLibrary.ConfigPath(document.ID));
-        if (replace && !await ConfirmAsync("替换模板", $"替换本机“{document.Name}”？")) return;
-        await templateLibrary.ImportAsync(path, replace); RefreshLibrary(); ShowToast("模板已导入");
+        if (importingTemplate) return;
+        importingTemplate = true;
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "导入模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
+            string? path;
+            try { path = files.FirstOrDefault()?.TryGetLocalPath(); }
+            finally { foreach (var file in files.Distinct<IStorageFile>(ReferenceEqualityComparer.Instance)) file.Dispose(); }
+            if (path is null || closed || closing) return;
+            var imported = await templateLibrary.ImportWithConfirmationAsync(path, name => Dispatcher.UIThread.InvokeAsync(
+                () => closed || closing ? Task.FromResult(false) : ConfirmAsync("替换模板", $"替换本机“{name}”？")));
+            if (imported is null || closed || closing) return;
+            RefreshLibrary(); ShowToast("模板已导入");
+        }
+        finally { importingTemplate = false; }
     }
 
     private async Task DeleteTemplateAsync(WMTemplateList item)
@@ -855,7 +867,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         {
             cancelled = !await ConfirmAsync("删除模板", $"确定删除“{item.Canvas.Name}”？可在当前页面撤销。", warning: true);
             if (cancelled) return;
-            var result = await templateLibrary.Local.DeleteLocalAsync(item.ID);
+            var result = await templateLibrary.Local.DeleteLocalAsync(item);
             if (!result.IsSuccess) throw new IOException(result.Message);
             var token = undoDeleteToken = result.UndoToken;
             await templateLibrary.Library.RefreshChangedAsync(); RefreshLibrary();

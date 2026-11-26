@@ -395,8 +395,11 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             await latest;
             if (ReferenceEquals(latest, renderTask)) break;
         }
+        var configPath = templateDirectory is null ? null : Path.Combine(templateDirectory, "config.json");
+        var saveInLibraryFolder = saveTemplate is null && configPath is not null && templateLibrary?.OwnsConfigPath(configPath) == true;
         string root;
-        if (templateDirectory is null && defaultTemplatesRoot is not null) root = defaultTemplatesRoot;
+        if (saveInLibraryFolder) root = templateLibrary!.TemplatesRoot;
+        else if (templateDirectory is null && defaultTemplatesRoot is not null) root = defaultTemplatesRoot;
         else if (templateDirectory is null)
         {
             var folders = await HostWindow.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "选择模板库文件夹" });
@@ -417,12 +420,14 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         }
         else
         {
-            var paths = templateLibrary is not null && Path.GetRelativePath(templateLibrary.TemplatesRoot, Path.GetFullPath(root)) == "."
-                ? await templateLibrary.SaveForEditorAsync(editor.Draft)
-                : await new WMTemplateStore().SaveForEditorAsync(editor.Draft, root);
+            var paths = saveInLibraryFolder
+                ? await templateLibrary!.SaveForEditorAsync(editor.Draft, configPath!)
+                : templateLibrary is not null && Path.GetRelativePath(templateLibrary.TemplatesRoot, Path.GetFullPath(root)) == "."
+                    ? await templateLibrary.SaveForEditorAsync(editor.Draft)
+                    : await new WMTemplateStore().SaveForEditorAsync(editor.Draft, root);
             editor.MarkSavedWithResources(paths);
         }
-        templateDirectory = Path.Combine(root, editor.Draft.ID);
+        if (!saveInLibraryFolder) templateDirectory = Path.Combine(root, editor.Draft.ID);
         RebuildPanels();
         TemplateSaved?.Invoke(editor.Draft.ID);
         ShowToast("模板已保存");

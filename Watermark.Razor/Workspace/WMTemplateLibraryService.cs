@@ -83,6 +83,15 @@ public class WMTemplateLibraryService : IAsyncDisposable
     internal string TemplatesRoot => templatesRoot;
     internal string PreviewRoot => previewRoot;
 
+    internal string? FolderNameForConfig(string configPath)
+    {
+        if (!string.Equals(Path.GetFileName(configPath), "config.json", StringComparison.OrdinalIgnoreCase)) return null;
+        var directory = Path.GetDirectoryName(Path.GetFullPath(configPath))!;
+        var relative = Path.GetRelativePath(templatesRoot, directory);
+        return relative is not ("." or "..") && !Path.IsPathRooted(relative) && Path.GetFileName(relative) == relative
+            ? relative : null;
+    }
+
     public IReadOnlyList<WMTemplateList> Templates
     {
         get

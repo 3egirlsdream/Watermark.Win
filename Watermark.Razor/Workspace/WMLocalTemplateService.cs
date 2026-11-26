@@ -1,4 +1,5 @@
 #nullable enable
+using Watermark.Editor;
 using Watermark.Shared.Models;
 namespace Watermark.Razor.Workspace;
 
@@ -102,25 +103,42 @@ public sealed class WMLocalTemplateService
         }
     }
 
-    public async Task<WMLocalTemplateResult> DeleteLocalAsync(string templateId, CancellationToken cancellationToken = default)
+    public Task<WMLocalTemplateResult> DeleteLocalAsync(string templateId, CancellationToken cancellationToken = default) =>
+        DeleteLocalCoreAsync(templateId, null, cancellationToken);
+
+    public Task<WMLocalTemplateResult> DeleteLocalAsync(WMTemplateList template, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        var folder = templateLibrary.FolderNameForConfig(template.Path);
+        return folder is null
+            ? Task.FromResult(new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: "配置文件不在模板库中。"))
+            : DeleteLocalCoreAsync(template.ID, folder, cancellationToken);
+    }
+
+    private async Task<WMLocalTemplateResult> DeleteLocalCoreAsync(string templateId, string? folderName, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ValidateId(templateId);
-        var source = Path.Combine(templatesRoot, templateId);
+        var source = Path.Combine(templatesRoot, folderName ?? templateId);
         if (!Directory.Exists(source))
             return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Failed, Message: "本地模板已不存在。");
         try
         {
             var token = Guid.NewGuid().ToString("N");
-            await templateLibrary.UpdateFilesAsync(_ =>
+            await templateLibrary.UpdateFilesAsync(async cancellation =>
             {
+                if (folderName is not null)
+                {
+                    var saved = await WMTemplateDocument.LoadAsync(Path.Combine(source, "config.json"), cancellation).ConfigureAwait(false);
+                    if (!string.Equals(saved.ID, templateId, StringComparison.Ordinal))
+                        throw new IOException("这个文件夹中的模板已更换，请刷新模板库后重试。");
+                }
                 var trashRoot = Path.Combine(basePath, "Cache", "template-trash");
                 Directory.CreateDirectory(trashRoot);
                 var target = Path.Combine(trashRoot, $"{templateId}-{Guid.NewGuid():N}");
                 Directory.Move(source, target);
                 lock (deletionGate) pendingDeletions[token] = new DeletedTemplate(templateId, source, target);
                 templateLibrary.Invalidate(templateId);
-                return Task.CompletedTask;
             }, cancellationToken).ConfigureAwait(false);
             return new WMLocalTemplateResult(
                 WMTemplateMarketplaceStatus.Succeeded,
@@ -152,7 +170,9 @@ public sealed class WMLocalTemplateService
             {
                 if (!Directory.Exists(item.TrashPath))
                     throw new DirectoryNotFoundException("回收区中的模板已不存在。");
-                if (Directory.Exists(item.OriginalPath)) throw new IOException("同 ID 模板已存在，请先移走新模板再恢复。");
+                if (Directory.Exists(item.OriginalPath) || Directory.Exists(Path.Combine(templatesRoot, item.TemplateId))
+                    || templateLibrary.Templates.Any(template => string.Equals(template.ID, item.TemplateId, StringComparison.OrdinalIgnoreCase) && File.Exists(template.Path)))
+                    throw new IOException("同 ID 模板已存在，请先移走新模板再恢复。");
                 Directory.Move(item.TrashPath, item.OriginalPath);
                 templateLibrary.Invalidate(item.TemplateId);
                 return Task.CompletedTask;
