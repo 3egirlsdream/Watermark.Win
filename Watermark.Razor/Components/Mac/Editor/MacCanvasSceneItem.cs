@@ -698,6 +698,7 @@ public static class MacCanvasResize
     private const double MinimumFontSize = 0.1;
     private const double MaximumFontSize = 25;
     private const int ConstrainedLayoutDigits = 9;
+    private const double NestedFitTolerance = 0.0001;
 
     public static MacCanvasInteraction Apply(
         IWMControl control,
@@ -770,6 +771,13 @@ public static class MacCanvasResize
             stationaryWidth,
             stationaryHeight,
             preservePerpendicularSize: normalizeParentLimit && changesWidth != changesHeight && control is (WMContainer or WMLogo));
+        if (normalizeParentLimit && resizeViewportScale > 0 && control is WMLine lineControl)
+        {
+            if (lineControl.Orientation == Orientation.Horizontal && appliedInteraction.Width != requestedWidth)
+                appliedInteraction = appliedInteraction with { Width = FitLineViewportLength(appliedInteraction.Width, resizeViewportScale) };
+            else if (lineControl.Orientation == Orientation.Vertical && appliedInteraction.Height != requestedHeight)
+                appliedInteraction = appliedInteraction with { Height = FitLineViewportLength(appliedInteraction.Height, resizeViewportScale) };
+        }
         var normalizeAnchor = normalizeParentLimit && (appliedInteraction.Width != requestedWidth || appliedInteraction.Height != requestedHeight);
         requestedWidth = appliedInteraction.Width;
         requestedHeight = appliedInteraction.Height;
@@ -857,6 +865,21 @@ public static class MacCanvasResize
             OffsetXPercent = control.Style.Transform.OffsetXPercent,
             OffsetYPercent = control.Style.Transform.OffsetYPercent
         };
+    }
+
+    private static double FitLineViewportLength(double length, double scale)
+    {
+        const double minimumViewportLength = 8;
+        const double cssLayoutUnit = 1d / 64;
+        const double midpointTolerance = 1e-9;
+        // Moveable measures the live, clamped proxy again before the drag ends.
+        // Keep that viewport step when it fits, retaining the precise hard edge
+        // when the step would overflow or differ by less than one CSS layout unit.
+        var viewportLength = length * scale;
+        var step = Math.Ceiling((length - NestedFitTolerance) * scale - .5 - midpointTolerance);
+        return step >= minimumViewportLength && viewportLength - step > cssLayoutUnit
+            ? step / scale
+            : length;
     }
 
     private static MacCanvasInteraction ResolveLineAnchorInteraction(
@@ -1085,11 +1108,10 @@ public static class MacCanvasResize
         var centerY = bounds.Y + bounds.Height / 2d
             + bounds.ParentHeight * transform.OffsetYPercent / 100d
             + centerDeltaY;
-        const double epsilon = 0.0001;
-        return centerX - halfWidth >= -epsilon
-            && centerX + halfWidth <= bounds.ParentWidth + epsilon
-            && centerY - halfHeight >= -epsilon
-            && centerY + halfHeight <= bounds.ParentHeight + epsilon;
+        return centerX - halfWidth >= -NestedFitTolerance
+            && centerX + halfWidth <= bounds.ParentWidth + NestedFitTolerance
+            && centerY - halfHeight >= -NestedFitTolerance
+            && centerY + halfHeight <= bounds.ParentHeight + NestedFitTolerance;
     }
 
     private static (double X, double Y) ResizeCenterDelta(
