@@ -14,8 +14,12 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
-    private readonly TextBlock modeSubtitle = new() { Text = "统一海报模板", FontSize = 11,
-        LineHeight = 12.09375, Height = 12.09375, Foreground = Brush("#7B8492") };
+    // WebView2 centers the font's taller line inside the 1.1 line-height box.
+    private static readonly Thickness ToolbarHeadingLeading = new(0, -1.5, 0, 1.5);
+    private readonly TextBlock modeTitle = new NativeCssTextBlock { Text = "模板预设", FontWeight = (FontWeight)760, FontSize = 13,
+        LineHeight = 14.296875, Height = 14.296875, Padding = ToolbarHeadingLeading, Foreground = Brush("#1F2937") };
+    private readonly TextBlock modeSubtitle = new NativeCssTextBlock { Text = "统一海报模板", FontSize = 11,
+        LineHeight = 12.09375, Height = 12.09375, Padding = ToolbarHeadingLeading, Foreground = Brush("#7B8492") };
     private readonly Button history;
     private readonly ContextMenu historyMenu = CreateHistoryMenu();
     private WMWorkspaceState? historySnapshot;

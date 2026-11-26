@@ -6,7 +6,7 @@ using Avalonia.Media.TextFormatting;
 namespace Watermark.Avalonia.Controls;
 
 /// <summary>Retains the fractional line boxes and glyph advances used by the original CSS.</summary>
-internal sealed class NativeCssTextBlock : TextBlock
+public sealed class NativeCssTextBlock : TextBlock
 {
     private double measuredHeight;
     public bool KeepCollapsedLineWidth { get; set; }

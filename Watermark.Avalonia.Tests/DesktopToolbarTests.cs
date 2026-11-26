@@ -147,6 +147,8 @@ public sealed class DesktopToolbarTests
             }
             var trigger = Assert.Single(window.GetVisualDescendants().OfType<DesktopAccountMenu>()).Trigger;
             Near(signedIn ? new Rect(width - 34, 9, 26, 26) : new Rect(width - 58, 8, 50, 28), Bounds(trigger, window));
+            if (!signedIn)
+                Near(new Rect(13.53125, 6, 24, 16), Bounds(Assert.Single(trigger.GetVisualDescendants().OfType<TextBlock>()), trigger));
             var headings = window.GetVisualDescendants().OfType<TextBlock>().ToArray();
             var title = Assert.Single(headings, label => label.Text == "模板预设");
             var subtitle = Assert.Single(headings, label => label.Text == "统一海报模板");
@@ -154,6 +156,16 @@ public sealed class DesktopToolbarTests
             Assert.InRange(Math.Abs(Bounds(subtitle, window).Y - 23.6015625), 0, .03);
             Assert.False(ByName(window, "取消任务").IsVisible);
             Assert.Equal(global::Avalonia.Media.Color.Parse("#4318FF"), Assert.IsAssignableFrom<ISolidColorBrush>(ByName(window, "导出").Background).Color);
+
+            var host = (WMNativeWorkspaceHost)NativeDesignerTestAccess.Field(window, "host");
+            await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
+            await UntilAsync(() => title.Text == "多帧合成");
+            window.UpdateLayout();
+            var subtitleBounds = Bounds(subtitle, window);
+            Assert.InRange(Math.Abs(subtitleBounds.Width - subtitle.TextLayout.WidthIncludingTrailingWhitespace), 0, .01);
+            Assert.InRange(Math.Abs(Bounds(title, window).Center.X - subtitleBounds.Center.X), 0, .01);
+            Assert.InRange(Math.Abs(Bounds(title, window).Y - 8.3046875), 0, .03);
+            Assert.InRange(Math.Abs(subtitleBounds.Y - 23.6015625), 0, .03);
         }
         finally
         {

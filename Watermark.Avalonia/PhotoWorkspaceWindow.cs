@@ -72,8 +72,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly GridSplitter mediaSplitter;
     private readonly Border mediaGrip;
     private readonly Border mediaDivider;
-    private readonly TextBlock modeTitle = new() { Text = "模板预设", FontWeight = (FontWeight)760, FontSize = 13,
-        LineHeight = 14.296875, Height = 14.296875, Foreground = Brush("#1F2937") };
     private WMTemplateList? selectedTemplate;
     private long templateApplicationVersion;
     private CancellationTokenSource? posterCancellation;

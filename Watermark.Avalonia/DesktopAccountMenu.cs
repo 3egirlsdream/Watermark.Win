@@ -100,8 +100,13 @@ public sealed class DesktopAccountMenu : UserControl, IAsyncDisposable
         Trigger.Width = Trigger.MinWidth = next.IsAuthenticated ? 26 : 50;
         Trigger.Height = Trigger.MinHeight = next.IsAuthenticated ? 26 : 28;
         Trigger.Content = next.IsAuthenticated ? triggerAvatar
-            : new TextBlock { Text = "登录", FontSize = 12, FontWeight = FontWeight.Medium, Foreground = ToolbarInk,
-                Width = 24, Height = 16, LineHeight = 16, TextAlignment = TextAlignment.Center };
+            : new TextBlock
+            {
+                Text = "登录", FontSize = 12, FontWeight = FontWeight.Medium, Foreground = ToolbarInk,
+                Width = 24, Height = 16, LineHeight = 16, TextAlignment = TextAlignment.Center,
+                // The original inline content box is 25.125 DIP around the 24 DIP text range.
+                Margin = new Thickness(1.09375, 0, .03125, 0)
+            };
         AutomationProperties.SetName(Trigger, next.IsAuthenticated ? "账户 " + next.DisplayName : "登录");
         // Reuse the image controls before disposing a replaced cache entry.
         if (cardAvatar.Parent is Border previousAvatar) previousAvatar.Child = null;
