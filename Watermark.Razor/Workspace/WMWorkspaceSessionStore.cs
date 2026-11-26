@@ -346,6 +346,17 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         var source = opened.Session;
         if (source is null) return opened;
         var affected = affectedIds.ToHashSet(StringComparer.Ordinal);
+        if (action == WMWorkspaceRecoveryAction.RemoveAffectedMedia)
+        {
+            foreach (var media in source.MediaCatalog.Where(media => affectedIds.Contains(media.Id, StringComparer.Ordinal)))
+            {
+                affected.Add(media.Artifact.Id);
+                if (source.CurrentArtifactIdsByMediaId.TryGetValue(media.Id, out var currentArtifactId)) affected.Add(currentArtifactId);
+            }
+        }
+        affected.IntersectWith(opened.Issues.Where(issue => issue.AvailableActions.Contains(action))
+            .SelectMany(issue => issue.AffectedIds));
+        if (affected.Count == 0) return opened;
         WMWorkspaceSession recovered;
         if (action == WMWorkspaceRecoveryAction.RemoveAffectedMedia)
         {
@@ -358,7 +369,12 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                 .ToHashSet(StringComparer.Ordinal);
             var catalog = source.MediaCatalog.Where(media => !removedMediaIds.Contains(media.Id)).ToArray();
             var catalogArtifactIds = catalog.Select(media => media.Artifact.Id).ToHashSet(StringComparer.Ordinal);
-            recovered = source with
+            var removedArtifactIds = source.MediaCatalog.Where(media => removedMediaIds.Contains(media.Id))
+                .Select(media => media.Artifact.Id).Concat(affected).ToHashSet(StringComparer.Ordinal);
+            bool MissingOutput(WMImageOperation operation) => operation.OutputArtifactIds.Any(affected.Contains);
+
+            var history = RewriteHistory(source, transaction => RemoveMediaFromTransaction(transaction, removedMediaIds, MissingOutput));
+            recovered = history with
             {
                 Revision = checked(source.Revision + 1),
                 MediaCatalog = catalog,
@@ -370,29 +386,20 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                     : source.CurrentMediaId,
                 Artifacts = source.Artifacts.Where(artifact =>
                     !affected.Contains(artifact.Id) || catalogArtifactIds.Contains(artifact.Id)).ToArray(),
-                CurrentArtifactIdsByMediaId = source.CurrentArtifactIdsByMediaId
-                    .Where(pair => !removedMediaIds.Contains(pair.Key))
-                    .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-                CropSettingsByMediaId = source.CropSettingsByMediaId
-                    .Where(pair => !removedMediaIds.Contains(pair.Key))
-                    .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-                Transactions = RemoveMediaFromTransactions(source.Transactions, removedMediaIds),
+                Operations = history.Operations.Where(operation => !MissingOutput(operation)
+                    && (operation.InputArtifactIds.Count == 0 || operation.InputArtifactIds.Any(id => !removedArtifactIds.Contains(id)))).ToArray(),
                 ActiveJobCheckpoint = null
             };
         }
         else if (action == WMWorkspaceRecoveryAction.RemoveTemplateOperation)
         {
-            recovered = source with
+            bool DamagedTemplate(WMImageOperation operation) => operation.Kind == WMImageOperationKind.Template && affected.Contains(operation.Id);
+            var history = RewriteHistory(source, transaction => RemoveOperationsFromTransaction(transaction, DamagedTemplate));
+            recovered = history with
             {
                 Revision = checked(source.Revision + 1),
-                Operations = source.Operations.Where(operation => operation.Kind != WMImageOperationKind.Template).ToArray(),
-                Transactions = source.Transactions.Select(RemoveTemplateOperations).Where(HasTransactionEffect).ToArray(),
-                TemplateId = null,
-                TemplateIdsByMediaId = new Dictionary<string, string?>()
-            };
-            recovered = recovered with
-            {
-                HistoryCursor = Math.Min(recovered.HistoryCursor, recovered.Transactions.Count)
+                Operations = history.Operations.Where(operation => !DamagedTemplate(operation)).ToArray(),
+                TemplateId = source.Operations.Any(DamagedTemplate) ? null : source.TemplateId
             };
         }
         else
@@ -400,7 +407,7 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
             return opened;
         }
 
-        await SaveAsync(NormalizeSessionGraph(recovered), token).ConfigureAwait(false);
+        await SaveAsync(WMWorkspaceController.MaterializeAtCursor(recovered, recovered.HistoryCursor), token).ConfigureAwait(false);
         return await OpenAsync(sessionId, token).ConfigureAwait(false);
     }
 
@@ -742,7 +749,10 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
     private static IReadOnlyList<string> FindMissingTemplateResources(WMWorkspaceSession session)
     {
         var missing = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var operation in session.Operations.Where(item => item.Kind == WMImageOperationKind.Template))
+        var templates = session.Operations.Concat(session.Transactions.SelectMany(transaction => transaction.EffectiveOperations))
+            .Where(operation => operation.Kind == WMImageOperationKind.Template)
+            .DistinctBy(operation => operation.Id, StringComparer.Ordinal);
+        foreach (var operation in templates)
         {
             try
             {
@@ -778,38 +788,66 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         return missing.ToArray();
     }
 
-    private static IReadOnlyList<WMWorkspaceTransaction> RemoveMediaFromTransactions(
-        IReadOnlyList<WMWorkspaceTransaction> transactions,
-        IReadOnlySet<string> removedMediaIds) =>
-        transactions.Select(transaction => transaction with
-            {
-                Assignments = transaction.Assignments
-                    .Select(assignment => assignment with
-                    {
-                        MediaIds = assignment.MediaIds.Where(id => !removedMediaIds.Contains(id)).ToArray()
-                    })
-                    .Where(assignment => assignment.MediaIds.Count > 0 && assignment.Operations.Count > 0)
-                    .ToArray(),
-                AddedMediaIds = transaction.AddedMediaIds.Where(id => !removedMediaIds.Contains(id)).ToArray(),
-                RemovedMediaIds = transaction.RemovedMediaIds.Where(id => !removedMediaIds.Contains(id)).ToArray()
-            })
-            .Where(HasTransactionEffect)
-            .ToArray();
+    private static WMWorkspaceSession RewriteHistory(
+        WMWorkspaceSession source, Func<WMWorkspaceTransaction, WMWorkspaceTransaction> rewrite)
+    {
+        var transactions = new List<WMWorkspaceTransaction>(source.Transactions.Count);
+        var cursor = 0;
+        for (var index = 0; index < source.Transactions.Count; index++)
+        {
+            var transaction = rewrite(source.Transactions[index]);
+            if (!HasTransactionEffect(transaction)) continue;
+            transactions.Add(transaction);
+            if (index < source.HistoryCursor) cursor++;
+        }
 
-    private static WMWorkspaceTransaction RemoveTemplateOperations(WMWorkspaceTransaction transaction) =>
+        // Once a transaction disappears, its old projection must not become a legacy baseline operation.
+        var removedOperations = source.Transactions.SelectMany(transaction => transaction.EffectiveOperations)
+            .Select(operation => operation.Id).ToHashSet(StringComparer.Ordinal);
+        removedOperations.ExceptWith(transactions.Take(cursor).SelectMany(transaction => transaction.EffectiveOperations)
+            .Select(operation => operation.Id));
+
+        return source with
+        {
+            HistoryCursor = cursor,
+            Transactions = transactions.ToArray(),
+            Operations = source.Operations.Where(operation => !removedOperations.Contains(operation.Id)).ToArray()
+        };
+    }
+
+    private static WMWorkspaceTransaction RemoveMediaFromTransaction(
+        WMWorkspaceTransaction transaction,
+        IReadOnlySet<string> removedMediaIds, Func<WMImageOperation, bool> removeOperation) =>
+        transaction with
+        {
+            Assignments = transaction.Assignments
+                .Select(assignment => assignment with
+                {
+                    MediaIds = assignment.MediaIds.Where(id => !removedMediaIds.Contains(id)).ToArray(),
+                    Operations = assignment.Operations.Where(operation => !removeOperation(operation)).ToArray()
+                })
+                .Where(assignment => assignment.MediaIds.Count > 0 && assignment.Operations.Count > 0)
+                .ToArray(),
+            Operations = transaction.Operations.Where(operation => !removeOperation(operation)).ToArray(),
+            AddedMediaIds = transaction.AddedMediaIds.Where(id => !removedMediaIds.Contains(id)).ToArray(),
+            RemovedMediaIds = transaction.RemovedMediaIds.Where(id => !removedMediaIds.Contains(id)).ToArray()
+        };
+
+    private static WMWorkspaceTransaction RemoveOperationsFromTransaction(
+        WMWorkspaceTransaction transaction, Func<WMImageOperation, bool> removeOperation) =>
         transaction with
         {
             Assignments = transaction.Assignments
                 .Select(assignment => assignment with
                 {
                     Operations = assignment.Operations
-                        .Where(operation => operation.Kind != WMImageOperationKind.Template)
+                        .Where(operation => !removeOperation(operation))
                         .ToArray()
                 })
                 .Where(assignment => assignment.Operations.Count > 0)
                 .ToArray(),
             Operations = transaction.Operations
-                .Where(operation => operation.Kind != WMImageOperationKind.Template)
+                .Where(operation => !removeOperation(operation))
                 .ToArray()
         };
 

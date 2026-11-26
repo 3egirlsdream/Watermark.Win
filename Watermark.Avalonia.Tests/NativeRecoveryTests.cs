@@ -178,6 +178,82 @@ public sealed class NativeRecoveryTests : IDisposable
         Assert.True(File.Exists(Path.Combine(root, "red.png")));
         Assert.Contains(await host.Traces.ReadLatestLogsAsync(), log => log.EventName == "workspace-open-recovery-required");
     }
+
+    [AvaloniaFact]
+    public async Task WorkbenchMediaRecovery_RestoresTheSurvivingPhotoAtItsSavedCursor()
+    {
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: Path.Combine(root, "library"));
+        var host = WorkbenchHost(window);
+        var controller = host.Controller;
+        window.Show();
+        try
+        {
+            await WaitAsync(() => WorkbenchInitialized(window));
+            await controller.ImportMediaAsync([Photo("red.png", SKColors.Coral), Photo("blue.png", SKColors.RoyalBlue)]);
+            var media = controller.State.Media.ToArray();
+            var id = controller.State.SessionId!;
+            await CropAsync(.9);
+            await controller.SelectMediaAsync(media[1].Id);
+            await CropAsync(.8);
+            var applied = PreviewBytes();
+            await CropAsync(.6);
+            var later = PreviewBytes();
+            Assert.False(applied.SequenceEqual(later));
+            await controller.UndoAsync();
+            var before = controller.State;
+            Assert.Equal(applied, PreviewBytes());
+            Assert.Equal(3, before.HistoryCursor);
+            Assert.True(before.CanRedo);
+            var stages = host.Metrics.Snapshot().Calls;
+
+            File.Delete(media[0].Artifact.FilePath);
+            Assert.False(await host.OpenAsync(id));
+            var card = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>());
+            await WaitAsync(() => card.IsEffectivelyVisible && card.GetVisualDescendants().OfType<Button>().Any(button =>
+                button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "移除缺失素材并继续"));
+            Click(Button(card, "移除缺失素材并继续"));
+            await WaitAsync(() => controller.State.Recovery is null && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+
+            var recovered = controller.State;
+            Assert.Equal(id, recovered.SessionId);
+            Assert.Equal(media[1].Id, Assert.Single(recovered.Media).Id);
+            Assert.Equal(media[1].Id, recovered.CurrentMediaId);
+            Assert.Equal(2, recovered.HistoryCursor);
+            Assert.True(recovered.CanRedo);
+            Assert.Equal(before.History.Where((_, index) => index != 1).Select(item => item.TransactionId), recovered.History.Select(item => item.TransactionId));
+            Assert.Equal(applied, PreviewBytes());
+            var persisted = (await host.Sessions.OpenAsync(id)).Session!;
+            Assert.Equal(recovered.HistoryCursor, persisted.HistoryCursor);
+            Assert.Equal(before.CropTool.Committed, persisted.CropSettingsByMediaId[media[1].Id]);
+
+            await controller.RedoAsync();
+            Assert.Equal(later, PreviewBytes());
+            await controller.UndoAsync();
+            Assert.Equal(applied, PreviewBytes());
+            Assert.Single(controller.State.Media);
+            foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+                Assert.Equal(stages.GetValueOrDefault(stage), host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
+            Assert.True(File.Exists(Path.Combine(root, "red.png")));
+            Assert.True(File.Exists(Path.Combine(root, "blue.png")));
+        }
+        finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
+
+        async Task CropAsync(double width)
+        {
+            await controller.BeginCropEditAsync();
+            await controller.UpdateCropDraftAsync(WMCropSettings.Identity with { VisibleWidth = width });
+            await controller.CommitCropDraftAsync();
+        }
+
+        byte[] PreviewBytes()
+        {
+            using var stream = host.Surfaces.OpenRead(controller.State.PreviewUrl!)!;
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            return buffer.ToArray();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

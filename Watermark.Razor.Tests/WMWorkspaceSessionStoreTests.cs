@@ -583,6 +583,107 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task MediaRecovery_KeepsTheBoundaryBetweenAppliedAndUndoneEdits()
+    {
+        var store = CreateStore(new WMWorkspacePerformanceCounters());
+        var first = CreateImage("history-missing.png", 320, 240);
+        var second = CreateImage("history-survivor.png", 320, 240);
+        var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [first, second]));
+        var session = Opened(await store.OpenAsync(id));
+        var missing = session.Media[0];
+        var survivor = session.Media[1];
+        var removed = Crop(missing, .9);
+        var applied = Crop(survivor, .8);
+        var undone = Crop(survivor, .6);
+        var history = new[] { Transaction(missing, removed), Transaction(survivor, applied), Transaction(survivor, undone) };
+        await store.SaveAsync(session with
+        {
+            Revision = session.Revision + 1,
+            Transactions = history,
+            Operations = [removed, applied],
+            HistoryCursor = 2
+        });
+        File.Delete(missing.Artifact.FilePath);
+        var issue = Assert.Single((await store.OpenAsync(id)).Issues);
+        var recovered = Opened(await store.RecoverAsync(id, WMWorkspaceRecoveryAction.RemoveAffectedMedia, issue.AffectedIds));
+
+        Assert.Equal(survivor.Id, Assert.Single(recovered.Media).Id);
+        Assert.Equal(1, recovered.HistoryCursor);
+        Assert.Equal(history.Skip(1).Select(transaction => transaction.Id), recovered.Transactions.Select(transaction => transaction.Id));
+        Assert.Equal(applied.Id, Assert.Single(recovered.Operations).Id);
+        Assert.Equal(.8, recovered.CropSettingsByMediaId[survivor.Id].VisibleWidth);
+        Assert.True(File.Exists(first));
+        Assert.True(File.Exists(second));
+    }
+
+    [Fact]
+    public async Task TemplateRecovery_RemovesOnlyDamagedEffectsAcrossAppliedAndRedoHistory()
+    {
+        var store = CreateStore(new WMWorkspacePerformanceCounters());
+        var first = CreateImage("template-photo-one.png", 320, 240);
+        var second = CreateImage("template-photo-two.png", 320, 240);
+        var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [first, second]));
+        var session = Opened(await store.OpenAsync(id));
+        var photo = session.Media[0];
+        var other = session.Media[1];
+        var healthy = Template(other, "healthy-template");
+        var damaged = Template(photo, "damaged-template", "snapshots/templates/missing/resources/default.png");
+        var undone = Crop(other, .6);
+        var damagedRedo = Template(other, "damaged-redo-template", "snapshots/templates/missing-redo/resources/default.png");
+        var history = new[] { Transaction(other, healthy), Transaction(photo, damaged), Transaction(other, undone), Transaction(other, damagedRedo) };
+        await store.SaveAsync(session with
+        {
+            Revision = session.Revision + 1,
+            Transactions = history,
+            Operations = [healthy, damaged],
+            HistoryCursor = 2
+        });
+
+        var open = await store.OpenAsync(id);
+        Assert.Equal(WMWorkspaceOpenStatus.MissingTemplateResource, open.Status);
+        var issue = Assert.Single(open.Issues);
+        Assert.Equal(new[] { damaged.Id, damagedRedo.Id }, issue.AffectedIds);
+        var recovered = Opened(await store.RecoverAsync(id, WMWorkspaceRecoveryAction.RemoveTemplateOperation, [.. issue.AffectedIds, healthy.Id]));
+        Assert.Equal(1, recovered.HistoryCursor);
+        Assert.Equal(new[] { history[0].Id, history[2].Id }, recovered.Transactions.Select(transaction => transaction.Id));
+        Assert.Equal(healthy.Id, Assert.Single(recovered.Operations).Id);
+        Assert.Equal("healthy-template", recovered.TemplateIdsByMediaId[other.Id]);
+        Assert.DoesNotContain(photo.Id, recovered.TemplateIdsByMediaId.Keys);
+        Assert.Empty(recovered.CropSettingsByMediaId);
+        Assert.Equal(2, recovered.Media.Count);
+    }
+
+    [Fact]
+    public async Task RecoveryRequest_DoesNotRemoveMediaRestoredSinceTheIssueWasShown()
+    {
+        var store = CreateStore(new WMWorkspacePerformanceCounters());
+        var source = CreateImage("restored-before-recovery.png", 320, 240);
+        var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
+        var session = Opened(await store.OpenAsync(id));
+        var media = Assert.Single(session.Media);
+        File.Delete(media.Artifact.FilePath);
+        var issue = Assert.Single((await store.OpenAsync(id)).Issues);
+        File.Copy(source, media.Artifact.FilePath);
+
+        var recovered = Opened(await store.RecoverAsync(id, WMWorkspaceRecoveryAction.RemoveAffectedMedia, issue.AffectedIds));
+        Assert.Equal(session.Revision, recovered.Revision);
+        Assert.Equal(media.Id, Assert.Single(recovered.Media).Id);
+    }
+
+    private static WMImageOperation Crop(WMWorkspaceMedia media, double width) => WMImageOperation.Create(
+        WMImageOperationKind.Crop, [media.Artifact.Id], [], WMCropSettings.Identity with { VisibleWidth = width });
+
+    private static WMImageOperation Template(WMWorkspaceMedia media, string id, string? defaultPrimary = null) => WMImageOperation.Create(
+        WMImageOperationKind.Template, [media.Artifact.Id], [], new WMWorkspaceTemplateSelection(id, Global.CanvasSerialize(new WMCanvas()), defaultPrimary));
+
+    private static WMWorkspaceTransaction Transaction(WMWorkspaceMedia media, WMImageOperation operation) => new()
+    {
+        Id = Guid.NewGuid().ToString("N"),
+        Label = operation.Kind.ToString(),
+        Assignments = [new WMWorkspaceOperationAssignment([media.Id], [operation])]
+    };
+
+    [Fact]
     public async Task RunningJob_IsProjectedAsInterruptedAndRetryableAfterOpen()
     {
         var store = CreateStore(new WMWorkspacePerformanceCounters());

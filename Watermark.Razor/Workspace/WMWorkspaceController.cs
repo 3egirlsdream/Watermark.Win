@@ -4580,7 +4580,7 @@ public sealed partial class WMWorkspaceController
         };
     }
 
-    private static WMWorkspaceSession MaterializeAtCursor(WMWorkspaceSession value, int requestedCursor)
+    internal static WMWorkspaceSession MaterializeAtCursor(WMWorkspaceSession value, int requestedCursor)
     {
         var cursor = Math.Clamp(requestedCursor, 0, value.Transactions.Count);
         var catalog = Catalog(value);
