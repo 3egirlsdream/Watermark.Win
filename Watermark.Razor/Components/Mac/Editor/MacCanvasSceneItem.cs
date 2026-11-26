@@ -709,7 +709,8 @@ public static class MacCanvasResize
         WMDesignBounds bounds,
         MacCanvasInteraction interaction,
         double? textCornerInset,
-        bool normalizeParentLimit)
+        bool normalizeParentLimit,
+        double containerViewportScale = 0)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(bounds);
@@ -736,11 +737,36 @@ public static class MacCanvasResize
         else if (control is WMLine)
             requestedWidth = bounds.Width;
 
+        var stationaryWidth = false;
+        var stationaryHeight = false;
+        if (containerViewportScale > 0 && control is WMContainer && control.Style.Position == WMPosition.Absolute)
+        {
+            stationaryWidth = Math.Abs((requestedWidth - bounds.Width) * containerViewportScale) < .000001;
+            stationaryHeight = Math.Abs((requestedHeight - bounds.Height) * containerViewportScale) < .000001;
+            var pixelWidth = Math.Floor(requestedWidth * containerViewportScale + .5) / containerViewportScale;
+            var pixelHeight = Math.Floor(requestedHeight * containerViewportScale + .5) / containerViewportScale;
+            if (changesWidth) requestedWidth = pixelWidth;
+            if (changesHeight) requestedHeight = pixelHeight;
+
+            // Moveable rounds the viewport box before calculating its fixed anchor.
+            // Side handles preserve the saved size on the perpendicular axis.
+            var (centerX, centerY) = ResizeCenterDelta(bounds,
+                handle.Contains('w') ? -1 : changesWidth ? 1 : 0,
+                handle.Contains('n') ? -1 : changesHeight ? 1 : 0,
+                requestedWidth, requestedHeight);
+            interaction = interaction with
+            {
+                CenterDeltaX = centerX + (requestedWidth - pixelWidth) / 2,
+                CenterDeltaY = centerY + (requestedHeight - pixelHeight) / 2
+            };
+        }
         var appliedInteraction = ConstrainNestedSize(
             bounds,
             interaction with { Width = requestedWidth, Height = requestedHeight },
             control is WMText && changesWidth && changesHeight ? textCornerInset : null,
-            normalizeParentLimit);
+            normalizeParentLimit,
+            stationaryWidth,
+            stationaryHeight);
         var normalizeAnchor = normalizeParentLimit && (appliedInteraction.Width != requestedWidth || appliedInteraction.Height != requestedHeight);
         requestedWidth = appliedInteraction.Width;
         requestedHeight = appliedInteraction.Height;
@@ -856,7 +882,9 @@ public static class MacCanvasResize
         WMDesignBounds bounds,
         MacCanvasInteraction interaction,
         double? textCornerInset,
-        bool normalizeParentLimit)
+        bool normalizeParentLimit,
+        bool stationaryWidth,
+        bool stationaryHeight)
     {
         if (bounds.ParentId is null
             || bounds.ParentWidth <= 0
@@ -876,8 +904,12 @@ public static class MacCanvasResize
                 requestedHeight))
             return interaction with { Width = requestedWidth, Height = requestedHeight };
 
-        var nextWidth = requestedWidth;
-        var nextHeight = requestedHeight;
+        // Rounding a stationary axis must not turn a straight drag along a
+        // parent edge into a series of different clamped sizes.
+        var targetWidth = stationaryWidth ? bounds.Width : requestedWidth;
+        var targetHeight = stationaryHeight ? bounds.Height : requestedHeight;
+        var nextWidth = targetWidth;
+        var nextHeight = targetHeight;
         var progress = 1d;
         if (ResizeFitsParent(
                 bounds,
@@ -891,8 +923,8 @@ public static class MacCanvasResize
             for (var index = 0; index < 48; index++)
             {
                 var candidate = (lower + upper) / 2d;
-                var candidateWidth = bounds.Width + (requestedWidth - bounds.Width) * candidate;
-                var candidateHeight = bounds.Height + (requestedHeight - bounds.Height) * candidate;
+                var candidateWidth = bounds.Width + (targetWidth - bounds.Width) * candidate;
+                var candidateHeight = bounds.Height + (targetHeight - bounds.Height) * candidate;
                 if (ResizeFitsParent(
                         bounds,
                         directionX,
@@ -905,8 +937,8 @@ public static class MacCanvasResize
             }
 
             progress = lower;
-            nextWidth = bounds.Width + (requestedWidth - bounds.Width) * progress;
-            nextHeight = bounds.Height + (requestedHeight - bounds.Height) * progress;
+            nextWidth = bounds.Width + (targetWidth - bounds.Width) * progress;
+            nextHeight = bounds.Height + (targetHeight - bounds.Height) * progress;
         }
         else
         {

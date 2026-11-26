@@ -57,6 +57,31 @@
                 });
             }
         }
+        else if (Shape is "container-resize-nested" or "container-resize-nested-transformed")
+        {
+            var transformed = Shape == "container-resize-nested-transformed";
+            document.Children.Add(new WMContainer
+            {
+                ID = "PARENT", Name = "父容器", PNode = new(0, "0"),
+                Style = new()
+                {
+                    Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24), Top = WMStyleLength.Percent(31),
+                    Width = WMStyleLength.Percent(340d / 1080 * 100), Height = WMStyleLength.Percent(210d / 810 * 100),
+                    Transform = transformed ? new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 } : new()
+                },
+                Controls = [new WMContainer
+                {
+                    ID = "NODE", Name = "子容器", PNode = new(0, "PARENT"), BackgroundColor = "#FFABCDEF",
+                    Style = new()
+                    {
+                        Position = WMPosition.Absolute, Left = WMStyleLength.Percent(45d / 340 * 100),
+                        Top = WMStyleLength.Percent(55d / 210 * 100), Width = WMStyleLength.Percent(152.432 / 340 * 100),
+                        Height = WMStyleLength.Percent(52.432 / 210 * 100),
+                        Transform = transformed ? new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 } : new()
+                    }
+                }]
+            });
+        }
         else if (Shape == "line-resize-nested")
             document.Children.Add(new WMContainer
             {

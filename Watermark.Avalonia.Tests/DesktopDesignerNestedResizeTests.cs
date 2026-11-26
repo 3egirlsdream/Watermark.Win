@@ -16,6 +16,102 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopDesignerNestedResizeTests
 {
     [AvaloniaTheory]
+    [InlineData(false, .319, "e", 12, 0, 61, 16.725808)]
+    [InlineData(false, .319, "n", 0, -8, 48.625808, 25)]
+    [InlineData(false, .319, "se", 18, 0, 67, 17)]
+    [InlineData(false, .22, "e", 14, -9, 48, 11.53504)]
+    [InlineData(true, .319, "e", 12, 0, 61, 16.725808)]
+    [InlineData(true, .319, "se", 18, 0, 67, 13)]
+    [InlineData(true, .319, "se", 18, 13, 66, 26)]
+    public async Task ContainerResize_MatchesWebViewDimensionsInsideTheParent(
+        bool transformed, double zoom, string handle, int dx, int dy, double expectedWidth, double expectedHeight)
+    {
+        var node = CreateNode("container", null);
+        node.Style.Left = WMStyleLength.Percent(45d / 340 * 100);
+        node.Style.Top = WMStyleLength.Percent(55d / 210 * 100);
+        node.Style.Width = WMStyleLength.Percent(152.432 / 340 * 100);
+        var document = CreateDesign(node);
+        if (transformed)
+        {
+            document.Children[0].Style.Transform = new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 };
+            node.Style.Transform = new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 };
+        }
+
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("NODE");
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var before = FindBounds(canvas, "NODE");
+            var parent = FindBounds(canvas, "PARENT");
+            var parentView = Local(parent) * canvas.ViewTransform;
+            var from = handle switch
+            {
+                "e" => new Point(before.Width, before.Height / 2),
+                "n" => new Point(before.Width / 2, 0),
+                _ => new Point(before.Width, before.Height)
+            };
+            var start = canvas.TranslatePoint(from.Transform(Local(before) * parentView), window)!.Value;
+            var end = start + new Vector(dx, dy);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var initialMetrics = renderer.Metrics!;
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+            var movedMetrics = renderer.Metrics!;
+            var movedDraft = Global.CanvasSerialize(editor.Draft);
+            window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+
+            var after = FindBounds(canvas, "NODE");
+            var resized = WMControlTree.Find(editor.Draft, "NODE")!;
+            Assert.NotEqual(original, movedDraft);
+            Assert.Equal(movedDraft, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal("PARENT", resized.PNode!.PID);
+            Assert.Equal(expectedWidth, after.Width * zoom, 6);
+            Assert.Equal(expectedHeight, after.Height * zoom, 6);
+            Assert.Equal((node.Style.Transform.ScaleX, node.Style.Transform.ScaleY, node.Style.Transform.Rotation),
+                (resized.Style.Transform.ScaleX, resized.Style.Transform.ScaleY, resized.Style.Transform.Rotation));
+            if (handle == "se")
+            {
+                var fixedBefore = default(Point).Transform(Local(before) * parentView);
+                var fixedAfter = default(Point).Transform(Local(after) * parentView);
+                Assert.Equal(fixedBefore.X, fixedAfter.X, 6);
+                Assert.Equal(fixedBefore.Y, fixedAfter.Y, 6);
+            }
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.Equal(initialMetrics.DecodeCount, movedMetrics.DecodeCount);
+            Assert.Equal(initialMetrics.LayoutCount + 1, movedMetrics.LayoutCount);
+            Assert.Equal(initialMetrics.LayerRasterCount + 1, movedMetrics.LayerRasterCount);
+            Assert.Equal(initialMetrics.CompositeCount + 1, movedMetrics.CompositeCount);
+            Assert.Equal(initialMetrics.EncodeCount, movedMetrics.EncodeCount);
+            var releasedMetrics = renderer.Metrics!;
+            Assert.Equal(movedMetrics.DecodeCount, releasedMetrics.DecodeCount);
+            Assert.Equal(movedMetrics.SurfaceDecodeCount, releasedMetrics.SurfaceDecodeCount);
+            Assert.Equal(movedMetrics.LayoutCount, releasedMetrics.LayoutCount);
+            Assert.Equal(movedMetrics.LayerRasterCount, releasedMetrics.LayerRasterCount);
+            Assert.Equal(movedMetrics.CompositeCount, releasedMetrics.CompositeCount);
+            Assert.Equal(movedMetrics.EncodeCount, releasedMetrics.EncodeCount);
+            Assert.True(editor.Undo());
+            await Settled(window);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("container")]
     [InlineData("logo")]
     [InlineData("horizontal-line")]
@@ -156,5 +252,12 @@ public sealed class DesktopDesignerNestedResizeTests
     };
 
     private static WMDesignBounds FindBounds(TemplateCanvas canvas, string id) => canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == id).Bounds;
+
+    private static Matrix Local(WMDesignBounds bounds) =>
+        Matrix.CreateTranslation(-bounds.Width / 2, -bounds.Height / 2)
+        * Matrix.CreateScale(bounds.Transform.ScaleX, bounds.Transform.ScaleY)
+        * Matrix.CreateRotation(bounds.Transform.Rotation * Math.PI / 180)
+        * Matrix.CreateTranslation(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+
     private static Task Settled(MainWindow window) => ((Task)NativeDesignerTestAccess.Field(window, "renderTask")).WaitAsync(TimeSpan.FromSeconds(15));
 }
