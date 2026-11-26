@@ -16,6 +16,115 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopDesignerNestedResizeTests
 {
     [AvaloniaTheory]
+    [InlineData(false, .319, "e", 12, 0, 59.2212, 29.4236)]
+    [InlineData(false, .319, "w", -9, 0, 56.3087, 29.4236)]
+    [InlineData(false, .319, "se", 13, 9, 60.1921, 36.2686)]
+    [InlineData(false, .22, "e", 8, 0, 40.7753, 20.2921)]
+    [InlineData(true, .319, "s", 0, 12, 48.6226, 39.1319)]
+    [InlineData(true, .319, "n", 0, -9, 48.6226, 36.2686)]
+    [InlineData(true, .319, "se", 13, 9, 60.1921, 36.2686)]
+    [InlineData(true, .22, "s", 0, 8, 33.5328, 26.7243)]
+    public async Task ContainerResize_ReflowsSiblingsUsingWebViewViewportSteps(
+        bool vertical, double zoom, string handle, int dx, int dy, double expectedWidth, double expectedHeight)
+    {
+        var node = FlowNode("NODE", 1, 31.4, 30.2);
+        var doc = CreateDesign(node);
+        var parent = (WMContainer)doc.Children[0];
+        parent.Style.Width = WMStyleLength.Percent(500d / 1080 * 100);
+        parent.Style.Height = WMStyleLength.Percent(320d / 810 * 100);
+        parent.Style.FlexDirection = vertical ? Orientation.Vertical : Orientation.Horizontal;
+        parent.Style.AlignItems = WMAlignItems.Start;
+        parent.Style.Gap = .8;
+        parent.Style.Padding = new WMThickness(.9);
+        parent.Controls = [FlowNode("PRE", 0, 15, 17), node, FlowNode("POST", 2, 16, 17)];
+
+        var window = new MainWindow(doc) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("NODE");
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var before = FindBounds(canvas, "NODE");
+            var leading = FindBounds(canvas, "PRE");
+            var trailing = FindBounds(canvas, "POST");
+            var parentBounds = FindBounds(canvas, "PARENT");
+            var from = new Point(handle.Contains('w') ? 0 : handle.Contains('e') ? before.Width : before.Width / 2,
+                handle.Contains('n') ? 0 : handle.Contains('s') ? before.Height : before.Height / 2);
+            var start = canvas.TranslatePoint(from.Transform(Local(before) * Local(parentBounds) * canvas.ViewTransform), window)!.Value;
+            var end = start + new Vector(dx, dy);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var beforeMetrics = renderer.Metrics!;
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+            var draft = Global.CanvasSerialize(editor.Draft);
+            var rendered = canvas.CurrentFrame;
+            var movedMetrics = renderer.Metrics!;
+            // This pointer move stays within the same viewport pixel step.
+            end += new Vector(Math.Sign(dx) * .02, Math.Sign(dy) * .02);
+            window.MouseMove(end);
+            await Settled(window);
+            Assert.Same(rendered, canvas.CurrentFrame);
+            Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
+            window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+
+            var after = FindBounds(canvas, "NODE");
+            var sibling = FindBounds(canvas, "POST");
+            var resized = WMControlTree.Find(editor.Draft, "NODE")!;
+            Assert.NotEqual(original, draft);
+            Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(WMPosition.Static, resized.Style.Position);
+            Assert.Equal("PARENT", resized.PNode!.PID);
+            Assert.Equal(1, resized.PNode.SEQ);
+            Assert.Null(resized.Style.Left);
+            Assert.Null(resized.Style.Top);
+            Assert.Equal((before.X, before.Y), (after.X, after.Y));
+            var unchanged = FindBounds(canvas, "PRE");
+            Assert.Equal((leading.X, leading.Y, leading.Width, leading.Height),
+                (unchanged.X, unchanged.Y, unchanged.Width, unchanged.Height));
+            Assert.Equal((trailing.Width, trailing.Height), (sibling.Width, sibling.Height));
+            Assert.InRange(Math.Abs(after.Width * zoom - expectedWidth), 0, .00006);
+            Assert.InRange(Math.Abs(after.Height * zoom - expectedHeight), 0, .00006);
+            Assert.Equal(vertical ? 0 : after.Width - before.Width, sibling.X - trailing.X, 7);
+            Assert.Equal(vertical ? after.Height - before.Height : 0, sibling.Y - trailing.Y, 7);
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.Equal(beforeMetrics.LayoutCount + 1, movedMetrics.LayoutCount);
+            Assert.Equal(beforeMetrics.CompositeCount + 1, movedMetrics.CompositeCount);
+            Assert.Equal(movedMetrics.DecodeCount, renderer.Metrics!.DecodeCount);
+            Assert.Equal(movedMetrics.LayoutCount, renderer.Metrics.LayoutCount);
+            Assert.Equal(movedMetrics.LayerRasterCount, renderer.Metrics.LayerRasterCount);
+            Assert.Equal(movedMetrics.CompositeCount, renderer.Metrics.CompositeCount);
+            Assert.Equal(movedMetrics.EncodeCount, renderer.Metrics.EncodeCount);
+            Assert.True(editor.Undo());
+            await Settled(window);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    private static WMContainer FlowNode(string id, int order, double width, double height) => new()
+    {
+        ID = id, PNode = new(order, "PARENT"), BackgroundColor = "#50C878FF",
+        Style = new()
+        {
+            Position = WMPosition.Static, Flex = WMFlex.None,
+            Width = WMStyleLength.Percent(width), Height = WMStyleLength.Percent(height)
+        }
+    };
+
+    [AvaloniaTheory]
     [InlineData(false, .319, "e", 12, 0, 61, 16.725808)]
     [InlineData(false, .319, "n", 0, -8, 48.625808, 25)]
     [InlineData(false, .319, "se", 18, 0, 67, 17)]

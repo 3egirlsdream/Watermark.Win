@@ -106,6 +106,27 @@
                 }]
             });
         }
+        else if (Shape is "flow-resize-row" or "flow-resize-column")
+        {
+            document.Children.Add(new WMContainer
+            {
+                ID = "PARENT", Name = "连续布局", PNode = new(0, "0"), BackgroundColor = "#DFF0FFFF",
+                Style = new()
+                {
+                    Position = WMPosition.Absolute, Left = WMStyleLength.Percent(12), Top = WMStyleLength.Percent(31),
+                    Width = WMStyleLength.Percent(500d / 1080 * 100), Height = WMStyleLength.Percent(320d / 810 * 100),
+                    FlexDirection = Shape == "flow-resize-column"
+                        ? Watermark.Shared.Enums.Orientation.Vertical : Watermark.Shared.Enums.Orientation.Horizontal,
+                    AlignItems = WMAlignItems.Start, Gap = .8, Padding = new WMThickness(.9)
+                },
+                Controls =
+                [
+                    FlowNode("PRE", "前方图层", "#50C878FF", 0, 15, 17),
+                    FlowNode("NODE", "缩放图层", "#5C8FFFFF", 1, 31.4, 30.2),
+                    FlowNode("POST", "后方图层", "#F08A5DFF", 2, 16, 17)
+                ]
+            });
+        }
         else if (Shape == "line-resize-nested")
             document.Children.Add(new WMContainer
             {
@@ -125,4 +146,15 @@
         await TemplateLibrary.SaveDesignerAsync(document);
         templateId = document.ID;
     }
+
+    private static WMContainer FlowNode(string id, string name, string color, int order, double width, double height) =>
+        new()
+        {
+            ID = id, Name = name, PNode = new(order, "PARENT"), BackgroundColor = color,
+            Style = new()
+            {
+                Position = WMPosition.Static, Flex = WMFlex.None,
+                Width = WMStyleLength.Percent(width), Height = WMStyleLength.Percent(height)
+            }
+        };
 }
