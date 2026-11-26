@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2059 项（原生 1323、Razor 543、共享 193），零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包的编辑器、控件和工作台共享程序集哈希一致。结果见 `artifacts/test-results/windows-designer-guide-style/release-final/33eb29ac8f6c4d16bf259d2e3dbc674f/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2063 项（原生 1327、Razor 543、共享 193），零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包的编辑器、控件和工作台共享程序集哈希一致。结果见 `artifacts/test-results/windows-designer-line-selection/release-gate/acb0d449dadd4a01bba0cd2c37169780/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。原有的关闭、文件、预览及处理计数断言均保留。
 
@@ -64,7 +64,9 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 
 完整原版 Windows 设计器在 1040 DIP 及以下收窄两侧面板，给画布腾出 58 DIP。九档原版窗口的回归覆盖画布首次适配，Windows 200% 缩放实窗验证最大化和恢复时复用预览帧与缩放比，以及窄窗内拖拽和撤销。分割线贴近画布中心时，两版均沿指针移动，水平参考线的坐标差为 0.0051 DIP 以内。详见 [完整设计器宽窄布局和拖拽参考线](windows-designer-shell.md#完整设计器宽窄布局)。
 
-完整原版设计器在 900 DIP 客户区选中分割线时，默认显示方向、粗细、长度和颜色。该入口激活所选图层的首个属性分组，套用模板入口直接展示完整属性面板。Avalonia 完整设计器目前也在同一面板展示位置、间距和变换，默认分组的入口差异仍待核对。原版实窗分组记录位于 `artifacts/test-results/windows-designer-line-inspector/original.json`。
+完整设计器在 900 DIP 客户区从画布或图层列表选中分割线时，默认显示原版的方向、粗细、长度和颜色。原生使用现有「分割线」类型标记切换完整属性，位置、间距和变换仍可编辑。套用模板继续直接展示完整属性面板。Windows 200% 实窗对照了类型标记、属性分组、方向按钮及颜色输入框，验证展开、收回、键入坐标和撤销。实窗记录位于 `artifacts/test-results/windows-designer-line-selection/validation.json`。
+
+原版画布被点击选中或通过 Shift+Tab 回到画布时，显示 2 DIP 蓝色内描边，Tab 进入名称输入框后清除。Avalonia 实窗从画布选中分割线时的内描边仍待对齐。原版状态及 CSS 值位于 `artifacts/test-results/windows-designer-canvas-focus/original-900.jsonl`。
 
 工具栏稳态尺寸、图标和保存反馈见 [工具栏核对记录](windows-designer-toolbar.md)。
 

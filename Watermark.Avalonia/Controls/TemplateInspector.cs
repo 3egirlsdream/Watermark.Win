@@ -32,12 +32,14 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private bool keepTransformRatio = true;
     private IWMControl? displayedNode;
     private bool displayedNodeLocked;
+    private string? expandedLinePropertiesId;
     private (WMCanvas Draft, string? Selection)? preserveColorPalettes;
     private readonly List<INativeNumericPresentation> numericFields = [];
     private readonly List<InspectorColorField> colorFields = [];
     private readonly List<Action> inputCommits = [];
     private readonly List<TextBlock> inputErrors = [];
     public bool MobileStyle { get; init; }
+    public bool CompactDesktopLineProperties { get; init; }
     public Func<NativeNumericRequest, INativeNumericPresentation>? NumericFactory { get; init; }
     private WMTemplateMobileInspectorSection? sectionFilter;
     public WMTemplateMobileInspectorSection? SectionFilter
@@ -111,6 +113,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         if (editor is not null) editor.DetailedChanged -= OnChanged;
         editor = state;
         displayedNode = null;
+        expandedLinePropertiesId = null;
         preserveColorPalettes = null;
         editor.DetailedChanged += OnChanged;
         Refresh();
@@ -120,11 +123,14 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     {
         EndNumber(true);
         if (editor is not null) editor.DetailedChanged -= OnChanged;
-        editor = null!; displayedNode = null; preserveColorPalettes = null; DisposeFields(); nameInput = null; header.Children.Clear(); body.Children.Clear();
+        editor = null!; displayedNode = null; expandedLinePropertiesId = null; preserveColorPalettes = null; DisposeFields();
+        nameInput = null; linePropertiesToggle = null; header.Children.Clear(); body.Children.Clear();
     }
 
     private void OnChanged(WMTemplateChangeSet change)
     {
+        if (expandedLinePropertiesId is { } expanded && editor.SelectedControlId != expanded)
+            expandedLinePropertiesId = null;
         if (!applying && change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)
             RefreshLater();
     }
@@ -171,9 +177,12 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                     case WMLogo logo: BuildLogo(logo); break;
                     case WMLine line: BuildLine(line); break;
                 }
-                BuildStyle(node);
-                if (!MobileStyle && node is WMContainer effectContainer) BuildContainerEffects(effectContainer);
-                if (node.Style.Position == WMPosition.Absolute) BuildTransform(node);
+                if (!UsesCompactLineProperties(node) || expandedLinePropertiesId == node.ID)
+                {
+                    BuildStyle(node);
+                    if (!MobileStyle && node is WMContainer effectContainer) BuildContainerEffects(effectContainer);
+                    if (node.Style.Position == WMPosition.Absolute) BuildTransform(node);
+                }
             }
             foreach (var section in body.Children.OfType<Border>()) section.IsEnabled = !locked;
             if (expandedColors is not null)
@@ -187,6 +196,8 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         finally { building = false; }
         if (focusedOption is { } focus) RestoreOptionFocus(focus);
     }
+
+    private bool UsesCompactLineProperties(IWMControl? node) => CompactDesktopLineProperties && !MobileStyle && node is WMLine;
 
     private (string Group, string Option, NavigationMethod Navigation)? CaptureOptionFocus()
     {

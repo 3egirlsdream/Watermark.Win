@@ -18,7 +18,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 {
     private readonly TemplateCanvas canvas = new() { DesktopDesignerViewport = true };
     private readonly DesignerLayerTree layers = new();
-    private readonly TemplateInspector inspector = new();
+    private readonly TemplateInspector inspector = new() { CompactDesktopLineProperties = true };
     private readonly DesignerToolbar toolbar;
     private readonly Grid editorWorkspace;
     private readonly Grid overlayRoot, editorRoot;

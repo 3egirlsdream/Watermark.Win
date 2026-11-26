@@ -309,7 +309,23 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.NotNull(WMControlTree.Find(context.Original, "LOGO"));
     }
 
-    private async Task<Context> OpenAsync()
+    [AvaloniaFact]
+    public async Task AppliedTemplate_LineKeepsFullPropertiesOnSelection()
+    {
+        await using var context = await OpenAsync(document => document.Children.Add(new WMLine
+        {
+            ID = "LINE", Name = "分割线", PNode = new(2, "0"), Thickness = 2,
+            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(15), Top = WMStyleLength.Percent(90) }, LengthPercent = 40
+        }));
+        await context.SelectAsync("LINE");
+        var inspector = context.Inspector;
+        Assert.Contains(inspector.GetVisualDescendants().OfType<NumericUpDown>(), field => AutomationProperties.GetName(field) == "水平坐标");
+        Assert.Contains(inspector.GetVisualDescendants().OfType<NumericUpDown>(), field => AutomationProperties.GetName(field) == "上外边距");
+        Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == "desktop-line-properties-toggle");
+        Assert.Equal(1, context.Editor.HistoryCount);
+    }
+
+    private async Task<Context> OpenAsync(Action<WMCanvas>? configure = null)
     {
         Directory.CreateDirectory(root);
         var path = Path.Combine(root, "source.png");
@@ -324,6 +340,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         var logo = new WMLogo { ID = "LOGO", Name = "图标", Path = logoPath, AutoSetLogo = false, Style = new() { Position = WMPosition.Absolute,
             Width = WMStyleLength.Percent(10), Height = WMStyleLength.Percent(10), Left = WMStyleLength.Percent(80), Top = WMStyleLength.Percent(75) } };
         document.Children.Add(logo); WMPosterAssetSlots.SetReplaceable(document, logo, true);
+        configure?.Invoke(document);
         var window = new PhotoWorkspaceWindow(() => document, Path.Combine(root, "workbench")); window.Show();
         try
         {

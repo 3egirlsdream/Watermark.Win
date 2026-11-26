@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -13,6 +15,7 @@ namespace Watermark.Avalonia.Controls;
 public sealed partial class TemplateInspector
 {
     private TextBox? nameInput;
+    private Button? linePropertiesToggle;
     public Action? CloseRequested { get; set; }
 
     private void BuildHeader(IWMControl? node)
@@ -43,7 +46,10 @@ public sealed partial class TemplateInspector
             type.Height = type.LineHeight = 15;
             type.VerticalAlignment = VerticalAlignment.Center;
         }
-        AutomationProperties.SetName(badge, "类型"); Grid.SetColumn(badge, 1); row.Children.Add(badge); header.Children.Add(row);
+        AutomationProperties.SetName(badge, "类型");
+        linePropertiesToggle = UsesCompactLineProperties(node) ? CreateLinePropertiesToggle(node!, badge) : null;
+        Control typeControl = linePropertiesToggle is { } toggle ? toggle : badge;
+        Grid.SetColumn(typeControl, 1); row.Children.Add(typeControl); header.Children.Add(row);
         var breadcrumb = new TextBlock { Text = HeaderBreadcrumb(node), FontSize = 10, Foreground = Brush("#8994A2"),
             TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = !MobileStyle, Height = 15, LineHeight = 15 };
         AutomationProperties.SetName(breadcrumb, "图层路径"); ToolTip.SetTip(breadcrumb, breadcrumb.Text); header.Children.Add(breadcrumb);
@@ -84,6 +90,38 @@ public sealed partial class TemplateInspector
             try { await DeleteRequested(node.ID); } catch (Exception ex) { ReportError(ex.Message); }
         };
         header.Children.Add(commands);
+    }
+
+    private Button CreateLinePropertiesToggle(IWMControl line, Border badge)
+    {
+        var expanded = expandedLinePropertiesId == line.ID;
+        var command = expanded ? "显示基础属性" : "显示完整属性";
+        var button = new Button
+        {
+            Content = badge, MinWidth = 0, MinHeight = 0, Padding = default,
+            VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand),
+            Template = new FuncControlTemplate<Button>((owner, _) => new ContentPresenter { Content = owner.Content }),
+            FocusAdorner = new FuncTemplate<Control>(() => new Border
+            {
+                BorderBrush = Brush("#61176FD1"), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(6),
+                Margin = new Thickness(-2), IsHitTestVisible = false
+            })
+        };
+        AutomationProperties.SetName(button, $"分割线，{command}");
+        AutomationProperties.SetAutomationId(button, "desktop-line-properties-toggle");
+        ToolTip.SetTip(button, command);
+        var current = CurrentContext();
+        button.Click += (_, _) =>
+        {
+            if (!current() || TopLevel.GetTopLevel(button) is null || !CommitPendingInputs() || !current()) return;
+            var navigation = button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
+            CloseEditors();
+            expandedLinePropertiesId = expanded ? null : line.ID;
+            Refresh();
+            contentScroll.Offset = default;
+            linePropertiesToggle?.Focus(navigation);
+        };
+        return button;
     }
 
     private string HeaderBreadcrumb(IWMControl? node) => node is null ? "模板 / 画布"
