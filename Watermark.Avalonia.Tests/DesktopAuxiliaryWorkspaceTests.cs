@@ -21,6 +21,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var launch = Button(sidebar, "我的模板");
         Assert.True(launch.Focus());
         Assert.True(host.Controller.State.CanUndo);
+        await Until(() => Field<global::Avalonia.Media.Imaging.Bitmap?>(window, "displayed") is not null
+            && Field<string?>(window, "displayedUrl") == host.Controller.State.PreviewUrl);
         var before = host.Controller.State;
         var metrics = host.Metrics.Snapshot(); var pixels = Read(host);
         var cache = Field<NativePreviewBitmapCache>(window, "previewPixels"); var decodes = cache.DecodeCount;

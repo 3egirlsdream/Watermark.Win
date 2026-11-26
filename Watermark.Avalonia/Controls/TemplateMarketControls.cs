@@ -23,7 +23,7 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
     private string? downloading;
     private string? recommending;
     private bool favoritesOnly;
-    private long favoritesVersion;
+    private bool deactivated;
     private long accountVersion;
     private bool disposed;
     private readonly HashSet<TaskCompletionSource> operations = [];
@@ -46,14 +46,42 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
         Refresh();
     }
 
+    public Task ShowFeedAsync() => !deactivated && !favoritesOnly && context is not null
+        ? Task.CompletedTask
+        : ActivateAsync(feeds.SelectedCategory, feeds.Search);
+
+    public void Deactivate()
+    {
+        if (disposed || deactivated) return;
+        deactivated = true;
+        CancelBrowseRequest();
+        tabs.ContextMenu?.Close();
+        ClearCards();
+        UpdateAnimation();
+    }
+
+    private void CancelBrowseRequest()
+    {
+        active?.InvalidatePendingLoad();
+        var previous = context;
+        context = null;
+        previous?.Cancel();
+        previous?.Dispose();
+    }
+
+    private CancellationTokenSource StartBrowseRequest()
+    {
+        CancelBrowseRequest();
+        deactivated = false;
+        return context = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+    }
+
     public async Task ActivateAsync(WMTemplateMarketCategory category, string keyword, bool forceRefresh = false)
     {
         if (disposed) return;
-        active?.InvalidatePendingLoad();
-        context?.Cancel(); context?.Dispose(); context = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        favoritesVersion++; favoritesOnly = false;
+        var request = StartBrowseRequest();
+        favoritesOnly = false;
         feeds.SelectedCategory = category; feeds.Search = keyword.Trim(); search.Text = keyword;
-        var request = context;
         var state = active = feeds.GetOrCreate(category, keyword);
         if (forceRefresh) state.Reset();
         var restoreOffset = state.ScrollTop;
@@ -64,9 +92,9 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
 
     public async Task LoadMoreAsync(bool forceRefresh = false)
     {
-        if (disposed || favoritesOnly || active is not { IsLoading: false, HasMore: true } state) return;
+        if (disposed || favoritesOnly || context is not { } request || active is not { IsLoading: false, HasMore: true } state) return;
         using var operation = Operation.Begin(this);
-        var token = context?.Token ?? lifetime.Token;
+        var token = request.Token;
         var version = state.BeginLoad();
         state.ErrorMessage = null;
         Refresh();
@@ -82,33 +110,34 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (!disposed && ReferenceEquals(state, active) && state.IsCurrentLoad(version))
+            if (ReferenceEquals(request, context) && state.IsCurrentLoad(version))
             {
                 state.Initialized = true;
                 state.ErrorMessage = ex.Message;
                 Notice?.Invoke(ex.Message, true);
             }
         }
-        finally { state.CompleteLoad(version); if (!disposed && ReferenceEquals(state, active)) Refresh(); }
+        finally { state.CompleteLoad(version); if (ReferenceEquals(request, context)) Refresh(); }
     }
 
     public async Task ShowFavoritesAsync()
     {
         if (disposed) return;
-        active?.InvalidatePendingLoad();
         using var operation = Operation.Begin(this);
-        context?.Cancel(); context?.Dispose(); context = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        var token = context.Token; var version = ++favoritesVersion; favoritesOnly = true;
+        var request = StartBrowseRequest();
+        var token = request.Token;
+        favoritesOnly = true;
         var state = new WMTemplateMarketFeedState(feeds.SelectedCategory, "") { IsLoading = true, HasMore = false }; active = state; Refresh();
         try
         {
-            var result = await market.GetFavoritesAsync(token); token.ThrowIfCancellationRequested(); if (version != favoritesVersion) return;
+            var result = await market.GetFavoritesAsync(token);
+            token.ThrowIfCancellationRequested();
             if (!result.IsSuccess) { Report(result.Status, result.Message ?? "收藏列表加载失败。"); return; }
             favorites.Clear(); foreach (var item in result.Items) favorites.Add(item.WatermarkId); state.AppendUnique(result.Items); state.Initialized = true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { if (!disposed && version == favoritesVersion) Notice?.Invoke(ex.Message, true); }
-        finally { state.IsLoading = false; if (!disposed && ReferenceEquals(state, active)) Refresh(); }
+        catch (Exception ex) { if (ReferenceEquals(request, context)) Notice?.Invoke(ex.Message, true); }
+        finally { state.IsLoading = false; if (ReferenceEquals(request, context)) Refresh(); }
     }
 
     public void RefreshAccount()
@@ -116,6 +145,7 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
         if (disposed) return;
         accountVersion++;
         favorites.Clear();
+        if (deactivated) return;
         if (favoritesOnly) _ = ShowFavoritesAsync();
         else Refresh();
     }
@@ -134,7 +164,7 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
     }
 
     private void Report(WMTemplateMarketplaceStatus status, string message)
-    { if (disposed) return; Notice?.Invoke(message, status != WMTemplateMarketplaceStatus.Succeeded); if (status == WMTemplateMarketplaceStatus.LoginRequired) LoginRequested?.Invoke(); }
+    { if (disposed) return; Notice?.Invoke(message, status != WMTemplateMarketplaceStatus.Succeeded); if (!deactivated && status == WMTemplateMarketplaceStatus.LoginRequired) LoginRequested?.Invoke(); }
     private async Task DownloadAsync(WMZipedTemplate item, Button origin)
     {
         if (downloading is not null || disposed) return;
@@ -202,9 +232,7 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
     {
         if (disposed) return;
         disposed = true;
-        favoritesVersion++;
-        context?.Cancel();
-        context?.Dispose();
+        CancelBrowseRequest();
         lifetime.Cancel();
         ClearCards();
         images.Dispose();

@@ -102,6 +102,89 @@ public sealed partial class NativeAccountMarketTests
         finally { window.Close(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Workbench_LeavingMarketCancelsItsReadAndRegularEntryRestoresTheFeed(bool favorites)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-native-market-navigation", Guid.NewGuid().ToString("N"));
+        var stale = new TaskCompletionSource<WMTemplateMarketplacePageResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new Market
+        {
+            Search = (query, token) =>
+            {
+                if (!favorites && query.Keyword == "相机" && request.TrySetResult(token)) return stale.Task;
+                return Task.FromResult(new WMTemplateMarketplacePageResult(WMTemplateMarketplaceStatus.Succeeded,
+                    Enumerable.Range(1, 24).Select(index => new WMZipedTemplate { WatermarkId = $"active-{index}", Name = $"当前市场 {index}" }).ToArray()));
+            },
+            Favorites = token => { request.TrySetResult(token); return stale.Task; }
+        };
+        var window = new PhotoWorkspaceWindow(workingRoot: root, accounts: new Accounts(), marketplace: service) { Width = 900, Height = 520 };
+        window.Show();
+        try
+        {
+            Click(window, "我的模板");
+            Click(window, "模板市场");
+            var view = window.GetVisualDescendants().OfType<TemplateMarketControls>().Single();
+            var notices = new List<string>();
+            view.Notice += (message, _) => notices.Add(message);
+            Click(view, "最新");
+            var search = Field(view, "搜索市场模板");
+            search.Text = "相机";
+            Click(view, "搜索");
+            if (favorites) ClickMarketContext(view, "market-tabs", "收藏");
+            var readToken = await request.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Click(window, "图标与字体");
+            Assert.False(view.IsEffectivelyVisible);
+            Assert.True(readToken.IsCancellationRequested);
+            if (favorites) await ReturnStaleResult();
+            Click(window, "模板市场");
+            await WaitAsync(() => DownloadButtons(view).Any(button => button.IsEffectivelyVisible));
+            Assert.Contains("selected", FindButton(view, "最新").Classes);
+            Assert.Equal("相机", search.Text);
+            Assert.Equal(favorites ? 3 : 4, service.Queries.Count);
+            Assert.Equal(WMTemplateMarketCategory.Latest, service.Queries[^1].Category);
+            Assert.Equal("相机", service.Queries[^1].Keyword);
+            var cards = DownloadButtons(view);
+
+            if (!favorites) await ReturnStaleResult();
+            Assert.Equal(cards, DownloadButtons(view));
+            Assert.Empty(notices);
+            Assert.Empty(window.GetVisualDescendants().OfType<DesktopAccountDialog>());
+
+            window.UpdateLayout();
+            var results = Assert.Single(view.GetVisualDescendants().OfType<ScrollViewer>(),
+                scroll => AutomationProperties.GetAutomationId(scroll) == "market-results");
+            results.Offset = new global::Avalonia.Vector(0, 255);
+            window.UpdateLayout();
+            Assert.Equal(255, results.Offset.Y);
+            Click(window, "图标与字体");
+            window.UpdateLayout();
+            await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, global::Avalonia.Threading.DispatcherPriority.Background);
+            Click(window, "模板市场");
+            window.UpdateLayout();
+            Assert.Equal(255, results.Offset.Y);
+            Assert.Equal(favorites ? 3 : 4, service.Queries.Count);
+            Assert.Equal(24, DownloadButtons(view).Length);
+        }
+        finally
+        {
+            stale.TrySetCanceled();
+            foreach (var dialog in window.GetVisualDescendants().OfType<DesktopAccountDialog>().ToArray()) dialog.RequestClose();
+            window.Close();
+            await WaitAsync(() => !window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+
+        async Task ReturnStaleResult()
+        {
+            stale.SetResult(new(favorites ? WMTemplateMarketplaceStatus.LoginRequired : WMTemplateMarketplaceStatus.Failed, [], "迟到的错误"));
+            await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, global::Avalonia.Threading.DispatcherPriority.Background);
+        }
+    }
+
     [AvaloniaFact]
     public void LocalLibrary_UploadCardUsesAnAvailablePhosphorIcon_AndDispatchesTheIndexedTemplate()
     {
@@ -194,6 +277,11 @@ public sealed partial class NativeAccountMarketTests
             view.GetVisualDescendants().OfType<TextBox>().Single().Focus(); await WaitAsync(() => download.Opacity == 0);
             view.IsVisible = false; view.ResetPreviewCache(); Assert.Equal(1, imageLoads);
             view.IsVisible = true; view.RefreshDownloads(); Assert.Equal(2, imageLoads);
+            before = service.Queries.Count;
+            view.Deactivate(); view.IsVisible = false;
+            view.IsVisible = true; await view.ShowFeedAsync();
+            Assert.Equal(before, service.Queries.Count);
+            Assert.Equal(2, imageLoads);
         }
         finally { window.Close(); }
     }
@@ -216,7 +304,16 @@ public sealed partial class NativeAccountMarketTests
         {
             await view.ActivateAsync(WMTemplateMarketCategory.Latest, "old"); await WaitAsync(() => started.Count == 1);
             await view.ActivateAsync(WMTemplateMarketCategory.Latest, "new"); await WaitAsync(() => canceled.Contains("https://example.test/old"));
-            Assert.Equal(2, started.Count); await view.DisposeAsync(); await WaitAsync(() => canceled.Count == 2);
+            Assert.Equal(2, started.Count);
+            view.Deactivate(); view.IsVisible = false;
+            await WaitAsync(() => canceled.Count == 2);
+            Assert.Empty(DownloadButtons(view));
+            started.Clear(); canceled.Clear();
+            view.IsVisible = true; await view.ShowFeedAsync();
+            await WaitAsync(() => started.Contains("https://example.test/new"));
+            Assert.Equal(2, service.Queries.Count);
+            await view.DisposeAsync();
+            await WaitAsync(() => canceled.Contains("https://example.test/new"));
         }
         finally { view.Dispose(); window.Close(); }
     }
@@ -472,6 +569,7 @@ public sealed partial class NativeAccountMarketTests
         public Func<WMTemplateMarketplaceQuery, CancellationToken, Task<WMTemplateMarketplacePageResult>> Search = (_, _) => Task.FromResult(new WMTemplateMarketplacePageResult(WMTemplateMarketplaceStatus.Succeeded, [Item("ONE")]));
         public Func<WMZipedTemplate, CancellationToken, Task<WMTemplateMarketplaceResult>> Download = (_, _) => Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded));
         public WMTemplateMarketplacePageResult FavoriteResult = new(WMTemplateMarketplaceStatus.Succeeded, [Item("ONE")]);
+        public Func<CancellationToken, Task<WMTemplateMarketplacePageResult>>? Favorites;
         public Task<WMTemplateMarketplaceResult>? FavoriteMutation;
         public WMTemplateUploadDefaults? Defaults;
         public WMTemplateUploadRequest? Uploaded;
@@ -481,7 +579,7 @@ public sealed partial class NativeAccountMarketTests
         public bool LastFavorite;
         public int DownloadCalls;
         public Task<WMTemplateMarketplacePageResult> SearchAsync(WMTemplateMarketplaceQuery query, CancellationToken cancellationToken = default) { Queries.Add(query); return Search(query, cancellationToken); }
-        public Task<WMTemplateMarketplacePageResult> GetFavoritesAsync(CancellationToken cancellationToken = default) => Task.FromResult(FavoriteResult);
+        public Task<WMTemplateMarketplacePageResult> GetFavoritesAsync(CancellationToken cancellationToken = default) => Favorites?.Invoke(cancellationToken) ?? Task.FromResult(FavoriteResult);
         public Task<WMTemplateMarketplaceResult> SetFavoriteAsync(WMZipedTemplate template, bool favorite, CancellationToken cancellationToken = default) { LastItem = template; LastFavorite = favorite; return FavoriteMutation ?? Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded)); }
         public Task<WMTemplateMarketplaceResult> SetRecommendedAsync(WMZipedTemplate template, bool recommended, CancellationToken cancellationToken = default) { LastItem = template; template.Recommend = recommended; return Task.FromResult(new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded)); }
         public Task<WMTemplateMarketplaceResult> DownloadAsync(WMZipedTemplate template, CancellationToken cancellationToken = default) { DownloadCalls++; return Download(template, cancellationToken); }

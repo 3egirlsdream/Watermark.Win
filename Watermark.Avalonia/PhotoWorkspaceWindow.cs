@@ -43,7 +43,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private DesktopMembershipDialog? membershipDialog;
     private DesktopTemplateUploadDialog? templateUploadDialog;
     private DesktopConfirmDialog? confirmationDialog;
-    private bool marketInitialized;
     private readonly DesktopModeSidebar modeSidebar = new();
     private readonly DesktopFeatureRail featureRail = new();
     private IReadOnlyDictionary<WMWorkspaceMode, Button> modeButtons => featureRail.ModeButtons;

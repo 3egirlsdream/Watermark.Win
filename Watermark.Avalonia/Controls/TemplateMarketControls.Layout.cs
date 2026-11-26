@@ -164,6 +164,7 @@ public sealed partial class TemplateMarketControls
         scroll.ScrollChanged += async (_, e) =>
         {
             scroll.Classes.Set("has-overflow", scroll.Extent.Height > scroll.Viewport.Height);
+            if (deactivated) return;
             if (active is not null && !favoritesOnly) active.ScrollTop = scroll.Offset.Y;
             if (e.OffsetDelta.Y > 0 && active?.ErrorMessage is null && scroll.Extent.Height - scroll.Offset.Y - scroll.Viewport.Height < 520)
                 await LoadMoreAsync();
@@ -232,7 +233,7 @@ public sealed partial class TemplateMarketControls
 
     private void Refresh()
     {
-        if (disposed) return;
+        if (disposed || deactivated) return;
         var loading = active?.IsLoading == true;
         foreach (var (value, button) in categories)
         {

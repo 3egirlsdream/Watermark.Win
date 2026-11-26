@@ -21,7 +21,6 @@ public sealed partial class PhotoWorkspaceWindow
     {
         if (closed || closing) return Task.CompletedTask;
         PresentAuxiliary(DesktopAuxiliarySection.Market);
-        marketInitialized = true;
         return marketPage.ShowFavoritesAsync();
     }
     private Task ShowResourcesAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Resources);
@@ -46,11 +45,7 @@ public sealed partial class PhotoWorkspaceWindow
                 break;
             case DesktopAuxiliarySection.Market:
                 marketPage.RefreshDownloads();
-                if (!marketInitialized)
-                {
-                    marketInitialized = true;
-                    await marketPage.ActivateAsync(WMTemplateMarketCategory.Recommended, "");
-                }
+                await marketPage.ShowFeedAsync();
                 break;
             case DesktopAuxiliarySection.Resources: await resourcesPage.ActivateAsync(); break;
             case DesktopAuxiliarySection.Settings: await preferencesPage.LoadAsync(); break;
@@ -71,6 +66,7 @@ public sealed partial class PhotoWorkspaceWindow
             previewPane.EndComparison();
             moreMenu.Close(); historyMenu.Close(); accountButton.Close();
         }
+        if (marketPage.IsVisible && section != DesktopAuxiliarySection.Market) marketPage.Deactivate();
         if (preferencesPage.IsVisible && section != DesktopAuxiliarySection.Settings) preferencesPage.Deactivate();
         if (resourcesPage.IsVisible && section != DesktopAuxiliarySection.Resources) resourcesPage.Deactivate();
         if (diagnosticsPage.IsVisible && section != DesktopAuxiliarySection.Diagnostics) diagnosticsPage.Deactivate();
