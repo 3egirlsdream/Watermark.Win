@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -6,13 +7,17 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
+using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 
@@ -94,6 +99,104 @@ public sealed class DesktopChromeWorkspaceTests
             view.SetViewportWidth(1120);window.Width=56;window.UpdateLayout();Assert.All(view.ModeButtons.Values,b=>Assert.Equal(40,b.Bounds.Width));view.SetViewportWidth(1121);window.Width=60;window.UpdateLayout();Assert.All(view.ModeButtons.Values,b=>Assert.Equal(42,b.Bounds.Width));
         }
         finally{window.Close();}
+    }
+
+    [AvaloniaTheory]
+    [InlineData(900, false)]
+    [InlineData(1121, true)]
+    public async Task FeatureRail_UsesOriginalTintAndRippleWithoutMovingItsContent(int viewport, bool colorAvailable)
+    {
+        var rail = new DesktopFeatureRail { Width = viewport <= 1120 ? 56 : 60, HorizontalAlignment = HorizontalAlignment.Left };
+        rail.SetViewportWidth(viewport);
+        rail.Present(WMWorkspaceMode.Template, colorAvailable, true);
+        var requests = new List<WMWorkspaceMode>();
+        rail.ModeRequested += mode => { requests.Add(mode); rail.Present(mode, colorAvailable, true); };
+        var window = new Window { Width = viewport, Height = 280, Content = rail };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var crop = rail.ModeButtons[WMWorkspaceMode.Crop];
+            var template = rail.ModeButtons[WMWorkspaceMode.Template];
+            var color = rail.ModeButtons[WMWorkspaceMode.ColorGrade];
+            var multi = rail.ModeButtons[WMWorkspaceMode.MultiFrame];
+            var unchanged = rail.ModeButtons.Values.Select(Geometry).ToArray();
+            window.MouseMove(new Point(180, 220));
+            Assert.True(crop.Focus(NavigationMethod.Tab));
+            await Feedback(crop, .12, "#5D6674");
+            Assert.DoesNotContain("active", crop.Classes);
+
+            Press(PhysicalKey.Tab);
+            Assert.Same(template, window.FocusManager!.GetFocusedElement());
+            await Feedback(template, .12, "#155FCF");
+            Assert.Equal(Colors.White, Ink(template.Background));
+            Assert.Equal(1, Ring(template).Opacity);
+
+            Press(PhysicalKey.Tab);
+            var next = colorAvailable ? color : multi;
+            Assert.Same(next, window.FocusManager.GetFocusedElement());
+            Assert.Equal(colorAvailable, color.IsEnabled);
+            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Assert.Single(Waves(next));
+            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Assert.Equal([colorAvailable ? WMWorkspaceMode.ColorGrade : WMWorkspaceMode.MultiFrame], requests);
+            await Until(() => Waves(next).Count == 0 && Ring(next).Opacity == 1 && Ring(template).Opacity == 0);
+
+            var position = Center(crop, window);
+            window.MouseMove(position);
+            await Feedback(crop, .04, "#182131");
+            Assert.Equal(Color.Parse("#8CCBD5E1"), Ink(crop.Background));
+            window.MouseDown(position, MouseButton.Left);
+            Assert.Single(Waves(crop));
+            Assert.Single(requests);
+            window.MouseUp(position, MouseButton.Left);
+            Assert.Equal(2, requests.Count);
+            Assert.Equal(WMWorkspaceMode.Crop, requests[^1]);
+            await Feedback(crop, .04, "#155FCF");
+            await Until(() => Waves(crop).Count == 0 && Ring(crop).Opacity == 1 && Ring(next).Opacity == 0);
+            Assert.Equal(Colors.White, Ink(crop.Background));
+            Assert.Equal(unchanged, rail.ModeButtons.Values.Select(Geometry));
+        }
+        finally { window.Close(); }
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+        }
+        async Task Feedback(Button button, double amount, string foreground)
+        {
+            var tint = Assert.Single(button.GetVisualDescendants().OfType<Border>(), item => item.Name == "PART_InteractionTint");
+            await Until(() => Math.Abs(tint.Opacity - amount) < .001 && Ink(tint.Background) == Color.Parse(foreground));
+            Assert.Equal(8, tint.CornerRadius.TopLeft);
+            Assert.Equal(button.Bounds.Size, tint.Bounds.Size);
+            Assert.Null(button.FocusAdorner);
+            Assert.Equal(1, button.Opacity);
+        }
+        async Task Until(Func<bool> condition)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(4);
+            while (!condition() && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(15);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+            Assert.True(condition(), "Mode button feedback did not settle");
+        }
+        static Border Ring(Button button) =>
+            Assert.Single(Assert.IsType<Grid>(button.Parent).Children.OfType<Border>(), item => item.Name == "ModeSelectionRing");
+        static IList Waves(Button button)
+        {
+            var layers = Assert.Single(button.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "PART_InteractionLayers");
+            return (IList)NativeDesignerTestAccess.Field(layers.Children[1], "waves");
+        }
+        static Color Ink(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+        static (Rect Button, Rect Icon, Rect Caption) Geometry(Button button) =>
+            (button.Bounds, Box(Assert.Single(button.GetVisualDescendants().OfType<PhosphorIcon>()), button),
+                Box(Assert.Single(button.GetVisualDescendants().OfType<TextBlock>()), button));
+        static Rect Box(Control control, Button relative) => new(control.TranslatePoint(default, relative)!.Value, control.Bounds.Size);
     }
 
     private static WMWorkspaceMedia[] Media()=>Enumerable.Range(0,4).Select(i=>new WMWorkspaceMedia{Id=new[]{"one","two","three","four"}[i],DisplayName=$"image-{i}.jpg",OriginalReference="never-read.jpg",Artifact=new WMImageArtifact{Id=$"fixture-{i}",FilePath="never-read.jpg"},IsSelected=i%2==0}).ToArray();

@@ -9,15 +9,14 @@ using Avalonia.Media;
 
 namespace Watermark.Avalonia.Controls;
 
-internal sealed class DesignerToolbarButton : Button
+internal sealed class DesktopRippleButton : Button
 {
     private readonly RippleLayer ripple;
     private RippleLayer.Wave? pointerWave;
     private RippleLayer.Wave? keyboardWave;
 
-    public DesignerToolbarButton()
+    public DesktopRippleButton()
     {
-        Classes.Add("designer-command");
         ripple = new RippleLayer(this) { IsHitTestVisible = false };
     }
 
@@ -94,7 +93,7 @@ internal sealed class DesignerToolbarButton : Button
         ripple?.Clear();
     }
 
-    private sealed class RippleLayer(DesignerToolbarButton button) : Control
+    private sealed class RippleLayer(DesktopRippleButton button) : Control
     {
         private static readonly SplineEasing Easing = new() { X1 = .4, Y1 = 0, X2 = .2, Y2 = 1 };
         private const double GrowthMilliseconds = 250;

@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -13,6 +15,8 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>WMDesktopFeatureRail presentation. Mode changes remain owned by the workbench.</summary>
 public sealed class DesktopFeatureRail : UserControl
 {
+    private static readonly TimeSpan ModeTransitionDuration = TimeSpan.FromMilliseconds(150);
+    private static readonly SplineEasing ModeTransitionEasing = new(.25, .1, .25, 1);
     private readonly StackPanel buttons = new() { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Border frame;
     private readonly Dictionary<WMWorkspaceMode, Button> modes = [];
@@ -32,14 +36,31 @@ public sealed class DesktopFeatureRail : UserControl
             body.Children.Add(new PhosphorIcon(icon) { HorizontalAlignment = HorizontalAlignment.Center });
             // Masa's effective font is 14px/14px, weight500; its theme overrides the rail's 11px declaration.
             body.Children.Add(new NativeCssTextBlock { Text = label, FontSize = 14, LineHeight = 14, FontWeight = FontWeight.Medium, TextAlignment = TextAlignment.Center });
-            var button = new Button { Content = body, Width = 42, Height = 42, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action", "desktop-feature-button" } };
+            var button = new DesktopRippleButton
+            {
+                Content = body, Width = 42, Height = 42, MinWidth = 0, MinHeight = 0,
+                Padding = new Thickness(0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
+                Classes = { "workspace-toolbar-button", "desktop-feature-button" },
+                Transitions =
+                [
+                    new BrushTransition { Property = BackgroundProperty, Duration = ModeTransitionDuration, Easing = ModeTransitionEasing },
+                    new BrushTransition { Property = ForegroundProperty, Duration = ModeTransitionDuration, Easing = ModeTransitionEasing }
+                ]
+            };
             AutomationProperties.SetName(button, "工作模式 " + label);
             AutomationProperties.SetAutomationId(button, "desktop-feature-" + mode);
             button.Styles.Add(new Style(selector => selector.OfType<Button>()) { Setters = { new Setter(BackgroundProperty, Brushes.Transparent), new Setter(ForegroundProperty, Brush("#5D6674")) } });
             button.Styles.Add(new Style(selector => selector.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(BackgroundProperty, Brush("#8CCBD5E1")), new Setter(ForegroundProperty, Brush("#182131")) } });
             button.Styles.Add(new Style(selector => selector.OfType<Button>().Class("active")) { Setters = { new Setter(BackgroundProperty, Brushes.White), new Setter(ForegroundProperty, Brush("#155FCF")) } });
             button.Styles.Add(new Style(selector => selector.OfType<Button>().Class(":disabled")) { Setters = { new Setter(ForegroundProperty, Brush("#42000000")), new Setter(OpacityProperty, 1d) } });
-            var ring = new Border { BorderBrush = Brush("#472563EB"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), IsHitTestVisible = false, BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 4, Blur = 10, Color = Color.Parse("#141F2937") }) };
+            var ring = new Border
+            {
+                Name = "ModeSelectionRing", BorderBrush = Brush("#472563EB"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8), IsHitTestVisible = false,
+                BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 4, Blur = 10, Color = Color.Parse("#141F2937") }),
+                Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = ModeTransitionDuration, Easing = ModeTransitionEasing }]
+            };
             var cell = new Grid(); cell.Children.Add(button); cell.Children.Add(ring);
             button.Click += (_, _) => ModeRequested?.Invoke(mode); modes.Add(mode, button); highlights.Add(mode, ring); buttons.Children.Add(cell);
         }
@@ -56,7 +77,7 @@ public sealed class DesktopFeatureRail : UserControl
         {
             button.Classes.Set("active", mode == kind);
             button.IsEnabled = enabled && (kind != WMWorkspaceMode.ColorGrade || colorAvailable);
-            highlights[kind].IsVisible = mode == kind;
+            highlights[kind].Opacity = mode == kind ? 1 : 0;
         }
     }
     private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));

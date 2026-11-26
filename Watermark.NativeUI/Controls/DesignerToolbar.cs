@@ -82,7 +82,7 @@ public sealed class DesignerToolbar : Border
         saveText.Text = saveLabel;
         var saveContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
         saveContent.Children.Add(saveIcon); saveContent.Children.Add(saveSpinner); saveContent.Children.Add(saveText);
-        save = new DesignerToolbarButton { Content = saveContent, MinWidth = 50, Height = 28, MinHeight = 0, Padding = new Thickness(112d / 9, 0),
+        save = new DesktopRippleButton { Classes = { "designer-command" }, Content = saveContent, MinWidth = 50, Height = 28, MinHeight = 0, Padding = new Thickness(112d / 9, 0),
             Background = Brush("#4318FF"), Foreground = Brushes.White, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(4),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(save, instanceMode ? "应用到工作台" : "保存");
@@ -111,7 +111,7 @@ public sealed class DesignerToolbar : Border
 
     private static Button Icon(string icon, string label, Action action, int size = 28)
     {
-        var button = new DesignerToolbarButton { Content = new PhosphorIcon(icon) { Width = 24, Height = 24 }, Width = size, Height = size,
+        var button = new DesktopRippleButton { Classes = { "designer-command" }, Content = new PhosphorIcon(icon) { Width = 24, Height = 24 }, Width = size, Height = size,
             MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), BorderThickness = new Thickness(0), CornerRadius = new(14), Background = Brushes.Transparent, Foreground = Brush("#1F2937"),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         DisabledStyle(button);

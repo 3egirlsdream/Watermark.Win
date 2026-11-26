@@ -60,6 +60,58 @@ public sealed class DesktopToolbarTests
 
     private static Button ByName(Control parent, string name) => Assert.Single(parent.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == name);
 
+    [AvaloniaFact]
+    public async Task ModeRail_ReusesReadyPreviewAndHistoryAcrossPointerKeyboardAndCropCancel()
+    {
+        await using var fixture = await HistoryFixture.OpenAsync();
+        var host = fixture.Host;
+        var window = fixture.Window;
+        var rail = Assert.Single(window.GetVisualDescendants().OfType<DesktopFeatureRail>());
+        await UntilAsync(() => host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        var original = host.Controller.State;
+        Assert.Equal(WMWorkspaceMode.Template, original.Mode);
+        var counters = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
+
+        var multi = rail.ModeButtons[WMWorkspaceMode.MultiFrame];
+        var p = multi.TranslatePoint(new Point(multi.Bounds.Width / 2, multi.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(p, MouseButton.Left);
+        window.MouseUp(p, MouseButton.Left);
+        await ModeReady(WMWorkspaceMode.MultiFrame);
+        WindowKey(PhysicalKey.Tab, RawInputModifiers.Shift);
+        Assert.Same(rail.ModeButtons[WMWorkspaceMode.ColorGrade], window.FocusManager!.GetFocusedElement());
+        WindowKey(PhysicalKey.Space);
+        await ModeReady(WMWorkspaceMode.ColorGrade);
+        WindowKey(PhysicalKey.Tab, RawInputModifiers.Shift);
+        WindowKey(PhysicalKey.Enter);
+        await ModeReady(WMWorkspaceMode.Template);
+
+        WindowKey(PhysicalKey.Tab, RawInputModifiers.Shift);
+        WindowKey(PhysicalKey.Space);
+        await ModeReady(WMWorkspaceMode.Crop);
+        Assert.True(host.Controller.State.HasTransientEdits);
+        WindowKey(PhysicalKey.Escape);
+        await ModeReady(WMWorkspaceMode.Template);
+        var restored = host.Controller.State;
+        Assert.False(restored.HasTransientEdits);
+        Assert.Equal(original.CurrentMediaId, restored.CurrentMediaId);
+        Assert.Equal(original.PreviewUrl, restored.PreviewUrl);
+        Assert.Equal(original.HistoryCursor, restored.HistoryCursor);
+        Assert.Equal(original.History, restored.History);
+        Assert.Equal(counters, host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+
+        async Task ModeReady(WMWorkspaceMode mode)
+        {
+            await UntilAsync(() => host.Controller.State.Mode == mode && rail.ModeButtons[mode].Classes.Contains("active"));
+            window.UpdateLayout();
+            Assert.Single(rail.ModeButtons.Values, button => button.Classes.Contains("active"));
+        }
+        void WindowKey(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(900, false, 488.1640625)]
     [InlineData(982, false, 570.1640625)]
