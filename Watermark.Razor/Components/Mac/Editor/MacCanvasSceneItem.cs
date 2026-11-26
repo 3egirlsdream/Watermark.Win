@@ -702,7 +702,8 @@ public static class MacCanvasResize
 
     public static WMDesignBounds PreviewSteppedResize(
         WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength,
-        bool constrainPosition = false, bool stepBothAxes = true)
+        bool constrainPosition = false, bool stepBothAxes = true,
+        (double M11, double M12, double M21, double M22)? parentInverse = null)
     {
         var handle = interaction.Handle ?? string.Empty;
         var directionX = handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0;
@@ -723,6 +724,17 @@ public static class MacCanvasResize
                 constrained = constrained with { Height = FitLineViewportLength(constrained.Height, viewportScale) };
         }
         var (centerX, centerY) = ResizeCenterDelta(bounds, directionX, directionY, constrained.Width, constrained.Height);
+        var halfWidthChange = (constrained.Width - bounds.Width) / 2;
+        var halfHeightChange = (constrained.Height - bounds.Height) / 2;
+        if (parentInverse is { } projection && constrained.Width == width && constrained.Height == height)
+        {
+            // Moveable projects the live origin delta through the parent axes.
+            // A size limited by the parent uses its directly calculated anchor.
+            var originX = centerX - halfWidthChange;
+            var originY = centerY - halfHeightChange;
+            centerX = originX * projection.M11 + originY * projection.M21 + halfWidthChange;
+            centerY = originX * projection.M12 + originY * projection.M22 + halfHeightChange;
+        }
         if (constrainPosition)
         {
             var positioned = ConstrainNestedPosition(bounds, constrained with { CenterDeltaX = centerX, CenterDeltaY = centerY },
@@ -731,8 +743,8 @@ public static class MacCanvasResize
         }
         return bounds with
         {
-            X = bounds.X + centerX - (constrained.Width - bounds.Width) / 2,
-            Y = bounds.Y + centerY - (constrained.Height - bounds.Height) / 2,
+            X = bounds.X + centerX - halfWidthChange,
+            Y = bounds.Y + centerY - halfHeightChange,
             Width = constrained.Width,
             Height = constrained.Height
         };

@@ -105,10 +105,15 @@ public sealed partial class TemplateCanvas
     }
 
     private static WMDesignBounds UpdateContainerResizeSelection(ResizePresentation held, MacCanvasInteraction resize,
-        double viewportScale, bool constrainPosition)
+        Matrix inverseParentView, double viewportScale, bool constrainPosition)
     {
+        (double M11, double M12, double M21, double M22)? parentInverse = null;
+        if (held.OriginalLayer.ParentId is not null)
+            parentInverse = (inverseParentView.M11 * viewportScale, inverseParentView.M12 * viewportScale,
+                inverseParentView.M21 * viewportScale, inverseParentView.M22 * viewportScale);
         var resized = MacCanvasResize.PreviewSteppedResize(
-            held.OriginalLayer.Bounds, resize, viewportScale, DesktopMinimumResizeDip, constrainPosition);
+            held.OriginalLayer.Bounds, resize, viewportScale, DesktopMinimumResizeDip, constrainPosition,
+            parentInverse: parentInverse);
         UpdateLayerResizePresentation(held, resized);
         return resized;
     }

@@ -1194,6 +1194,76 @@ public sealed class DesktopDesignerNestedResizeTests
     }
 
     [AvaloniaTheory]
+    [InlineData(.319, "e", 12, 0, 61, 17, -1.38483, -1.52669)]
+    [InlineData(.319, "n", 0, -8, 49, 25, -4.12891, -8.71533)]
+    [InlineData(.319, "se", 18, 0, 67, 13, -2.51905, -1.8557)]
+    [InlineData(.22, "e", 17, -9, 51, 12, -1.96759, -2.19803)]
+    public async Task RotatedContainerResize_ProjectsTheLiveOriginIntoTheParentAxes(double zoom, string handle,
+        int dx, int dy, double expectedWidth, double expectedHeight, double expectedOffsetX, double expectedOffsetY)
+    {
+        var node = CreateNode("container", null);
+        node.Style.Left = WMStyleLength.Percent(45d / 340 * 100);
+        node.Style.Top = WMStyleLength.Percent(55d / 210 * 100);
+        node.Style.Width = WMStyleLength.Percent(152.432 / 340 * 100);
+        node.Style.Transform = new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 };
+        var document = CreateDesign(node);
+        document.Children[0].Style.Transform = new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 };
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("NODE");
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var before = FindBounds(canvas, "NODE");
+            var initial = Global.CanvasSerialize(editor.Draft);
+            var grip = handle switch
+            {
+                "e" => new Point(before.Width, before.Height / 2),
+                "n" => new Point(before.Width / 2, 0),
+                _ => new Point(before.Width, before.Height)
+            };
+            var parentView = Local(FindBounds(canvas, "PARENT")) * canvas.ViewTransform;
+            var start = canvas.TranslatePoint(grip.Transform(Local(before) * parentView), window)!.Value;
+            var end = start + new Vector(dx, dy);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+
+            var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
+            Assert.NotNull(held);
+            var selection = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("Selection")!.GetValue(held)).Bounds;
+            Assert.Equal(expectedWidth, selection.Width * zoom, 6);
+            Assert.Equal(expectedHeight, selection.Height * zoom, 6);
+            Assert.InRange(Math.Abs((selection.X - before.X) * zoom - expectedOffsetX), 0, .001);
+            Assert.InRange(Math.Abs((selection.Y - before.Y) * zoom - expectedOffsetY), 0, .001);
+
+            var canonical = FindBounds(canvas, "NODE");
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var prepared = renderer.Metrics!;
+            window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+            Assert.Equal(canonical, FindBounds(canvas, "NODE"));
+            Assert.Equal(prepared.LayoutCount, renderer.Metrics!.LayoutCount);
+            Assert.Equal(prepared.LayerRasterCount, renderer.Metrics.LayerRasterCount);
+            Assert.Equal(prepared.CompositeCount, renderer.Metrics.CompositeCount);
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.True(editor.Undo());
+            await Settled(window);
+            Assert.Equal(initial, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("container", true)]
     [InlineData("container", false)]
     [InlineData("logo", true)]
