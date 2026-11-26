@@ -54,6 +54,8 @@ public interface IWMAccountService
 
 public sealed class WMAccountService : IWMAccountService
 {
+    private static readonly SemaphoreSlim windowsAccountState = new(1, 1);
+    private static long windowsAccountRevision;
     private readonly APIHelper api;
     private readonly Func<string> deviceKey;
     private readonly IWMWorkspaceTraceStore? traces;
@@ -73,13 +75,67 @@ public sealed class WMAccountService : IWMAccountService
         token.ThrowIfCancellationRequested();
         try
         {
-            await Global.Login().ConfigureAwait(false);
+            if (Global.DeviceType == DeviceType.Win)
+            {
+                if (!await RefreshWindowsAsync(token).ConfigureAwait(false)) return;
+            }
+            else await Global.Login().ConfigureAwait(false);
             Changed?.Invoke();
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             await LogAsync("account-refresh-failed", WMDiagnosticLogLevel.Warning, ex.Message, ex).ConfigureAwait(false);
         }
+    }
+
+    private async Task<bool> RefreshWindowsAsync(CancellationToken token)
+    {
+        Tuple<string, string> credentials;
+        string? previousUser;
+        long revision;
+        await windowsAccountState.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            revision = windowsAccountRevision;
+            previousUser = Global.CurrentUser?.ID;
+            credentials = await Global.ReadLocalAsync().ConfigureAwait(false);
+        }
+        finally { windowsAccountState.Release(); }
+        token.ThrowIfCancellationRequested();
+        if (string.IsNullOrEmpty(credentials.Item1)) return true;
+
+        // The legacy login HTTP call has no cancellation token. Only the
+        // response belonging to the captured account can update local state.
+        var result = await api.LoginIn(credentials.Item1, credentials.Item2, isMD5: true).WaitAsync(token).ConfigureAwait(false);
+        await windowsAccountState.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (revision != windowsAccountRevision || !string.Equals(previousUser, Global.CurrentUser?.ID, StringComparison.Ordinal))
+                return false;
+            if (result?.success == true && result.data?.data is { } updated)
+            {
+                if (!string.IsNullOrEmpty(previousUser) && !string.Equals(previousUser, updated.ID, StringComparison.Ordinal))
+                    return false;
+                Global.CurrentUser = Global.SetUserInfo(updated);
+            }
+            return true;
+        }
+        finally { windowsAccountState.Release(); }
+    }
+
+    private static async Task StoreAccountAsync(WMLoginChildModel user, string name, string password)
+    {
+        var windows = Global.DeviceType == DeviceType.Win;
+        if (windows) await windowsAccountState.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Global.CurrentUser = user;
+            if (windows) windowsAccountRevision++;
+            await Global.WriteAccount2LocalAsync(name, password).ConfigureAwait(false);
+        }
+        finally { if (windows) windowsAccountState.Release(); }
     }
 
     public async Task<WMAccountResult> LoginAsync(WMLoginRequest request, CancellationToken token)
@@ -92,8 +148,7 @@ public sealed class WMAccountService : IWMAccountService
             var result = await api.LoginIn(request.Email.Trim(), request.Password).ConfigureAwait(false);
             if (result?.success != true || result.data?.data is null)
                 return await FailureAsync("account-login-failed", result?.message?.content ?? result?.data?.Message ?? "登录失败。").ConfigureAwait(false);
-            Global.CurrentUser = Global.SetUserInfo(result.data.data);
-            await Global.WriteAccount2LocalAsync(request.Email.Trim(), api.GetMD5(request.Password)).ConfigureAwait(false);
+            await StoreAccountAsync(Global.SetUserInfo(result.data.data), request.Email.Trim(), api.GetMD5(request.Password)).ConfigureAwait(false);
             Changed?.Invoke();
             await LogAsync("account-login-completed", WMDiagnosticLogLevel.Information, "账号登录成功。").ConfigureAwait(false);
             return new WMAccountResult(true, "登录成功。");
@@ -124,8 +179,7 @@ public sealed class WMAccountService : IWMAccountService
             }).ConfigureAwait(false);
             if (result?.success != true || result.data is null)
                 return await FailureAsync("account-register-failed", result?.message?.content ?? "注册失败。").ConfigureAwait(false);
-            Global.CurrentUser = FromUser(result.data);
-            await Global.WriteAccount2LocalAsync(request.Email.Trim(), api.GetMD5(request.Password)).ConfigureAwait(false);
+            await StoreAccountAsync(FromUser(result.data), request.Email.Trim(), api.GetMD5(request.Password)).ConfigureAwait(false);
             Changed?.Invoke();
             await LogAsync("account-register-completed", WMDiagnosticLogLevel.Information, "账号注册成功。").ConfigureAwait(false);
             return new WMAccountResult(true, "注册并登录成功。");
@@ -184,8 +238,7 @@ public sealed class WMAccountService : IWMAccountService
 
     public async Task SignOutAsync()
     {
-        Global.CurrentUser = new WMLoginChildModel();
-        await Global.WriteAccount2LocalAsync(string.Empty, string.Empty).ConfigureAwait(false);
+        await StoreAccountAsync(new WMLoginChildModel(), string.Empty, string.Empty).ConfigureAwait(false);
         Changed?.Invoke();
         await LogAsync("account-signed-out", WMDiagnosticLogLevel.Information, "本地账号已退出。").ConfigureAwait(false);
     }

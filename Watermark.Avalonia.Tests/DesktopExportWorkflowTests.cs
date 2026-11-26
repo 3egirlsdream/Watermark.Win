@@ -426,6 +426,8 @@ public sealed partial class DesktopExportPanelTests
         fixture.Sink.FailOnce = "source-1";
         Click(ByName(fixture.View, "导出 2 张照片"));
         await fixture.ExportedAsync(2);
+        await Until(() => fixture.View.GetVisualDescendants().OfType<Button>().Any(button =>
+            button.IsEffectivelyVisible && button.IsEffectivelyEnabled && Matches(button, "仅重试失败的 1 张")));
         var retry = ByName(fixture.View, "仅重试失败的 1 张");
         var failed = Assert.Single(controller.State.GetRetryableExportMediaIds());
         await controller.RemoveMediaAsync([failed]);
