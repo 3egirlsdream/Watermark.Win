@@ -55,6 +55,30 @@ public sealed class WMArtifactCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task SessionProductsInExistingIndexDoNotConsumePreviewBudget()
+    {
+        var cache = new WMArtifactCache();
+        var poster = CreateArtifact("poster-existing.png", 40, "artifacts", "poster");
+        var collage = CreateArtifact("collage-existing.png", 40, "artifacts", "derived");
+        await cache.CommitAsync(root, "poster", poster, 1024);
+        await cache.CommitAsync(root, "collage", collage, 1024);
+        var preview = CreateArtifact("preview.bin", 40);
+
+        var reopenedCache = new WMArtifactCache();
+        await reopenedCache.CommitAsync(root, "preview", preview, 40);
+        await reopenedCache.TrimAsync(root, 40);
+        Assert.NotNull(await reopenedCache.TryGetAsync(root, "preview"));
+        Assert.NotNull(await reopenedCache.TryGetAsync(root, "poster"));
+        Assert.NotNull(await reopenedCache.TryGetAsync(root, "collage"));
+
+        await reopenedCache.TrimAsync(root, 1);
+        Assert.False(File.Exists(preview));
+        Assert.Null(await reopenedCache.TryGetAsync(root, "preview"));
+        Assert.True(File.Exists(poster));
+        Assert.True(File.Exists(collage));
+    }
+
+    [Fact]
     public async Task Commit_RejectsFilesOutsideSessionDirectory()
     {
         Directory.CreateDirectory(root);
@@ -78,9 +102,9 @@ public sealed class WMArtifactCacheTests : IDisposable
         try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
     }
 
-    private string CreateArtifact(string fileName, int length)
+    private string CreateArtifact(string fileName, int length, string area = "operations", string kind = "preview")
     {
-        var directory = Path.Combine(root, "operations", "preview");
+        var directory = Path.Combine(root, area, kind);
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, fileName);
         File.WriteAllBytes(path, Enumerable.Range(0, length).Select(value => (byte)value).ToArray());

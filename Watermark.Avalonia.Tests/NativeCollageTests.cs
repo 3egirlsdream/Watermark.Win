@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
 using Xunit;
 
 namespace Watermark.Avalonia.Tests;
@@ -72,6 +73,55 @@ public sealed class NativeCollageTests : IDisposable
         Assert.Equal(WMWorkspaceJobStatus.Completed, host.Controller.State.ActiveJob.Status);
         Assert.Equal(result, host.Controller.State.CurrentMediaId);
         Assert.True(File.Exists(host.Controller.State.CurrentMedia!.Artifact.FilePath));
+    }
+
+    [Fact]
+    public async Task PreviewCacheTrimKeepsPosterAndUndoneCollageAcrossNewHost()
+    {
+        var canvas = new WMCanvas
+        {
+            Name = "固定海报", LayoutSchemaVersion = 2, BackgroundColor = "#00FF00FF",
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 120, ReferenceHeight = 80 },
+            ImageProperties = new() { Show = false }
+        };
+        var edit = WMWorkspaceTemplateEdit.FromCanvas(canvas, null);
+        string sessionId, directory, posterId, collageId;
+        WMImageArtifact poster, collage;
+        byte[] posterBytes, collageBytes;
+        await using (var host = await HostAsync())
+        {
+            sessionId = host.Controller.State.SessionId!;
+            directory = host.Sessions.GetSessionDirectory(sessionId);
+            var sourceIds = host.Controller.State.Media.Select(item => item.Id).ToArray();
+            posterId = Assert.Single(await host.Controller.ApplyPosterAsync(edit, [], imagesFirst: false));
+            poster = host.Controller.State.Media.Single(item => item.Id == posterId).Artifact;
+            await host.Controller.UpdateCollageDraftAsync(new(sourceIds, WMCollageDirection.Horizontal));
+            collageId = await host.Controller.ExecuteCollageAsync();
+            collage = host.Controller.State.Media.Single(item => item.Id == collageId).Artifact;
+            posterBytes = await File.ReadAllBytesAsync(poster.FilePath);
+            collageBytes = await File.ReadAllBytesAsync(collage.FilePath);
+            await host.Controller.UndoAsync();
+            Assert.DoesNotContain(host.Controller.State.Media, item => item.Id == collageId);
+        }
+
+        await new WMArtifactCache().TrimAsync(directory, 1);
+        await using var reopened = new WMNativeWorkspaceHost(Path.Combine(root, "sessions"));
+        Assert.True(await reopened.OpenAsync(sessionId));
+        Assert.Null(reopened.Controller.State.Recovery);
+        Assert.DoesNotContain(reopened.Controller.State.Media, item => item.Id == collageId);
+        Assert.Equal(posterBytes, await File.ReadAllBytesAsync(poster.FilePath));
+        await reopened.Controller.RedoAsync();
+        var selected = reopened.Controller.State.CurrentMedia!;
+        Assert.Equal(collageId, selected.Id);
+        Assert.Equal(collage.Id, selected.Artifact.Id);
+        Assert.Equal(collageBytes, await File.ReadAllBytesAsync(selected.Artifact.FilePath));
+
+        var before = reopened.Metrics.Snapshot();
+        var posterAgain = Assert.Single(await reopened.Controller.ApplyPosterAsync(edit, [], imagesFirst: false));
+        Assert.Equal(poster.FilePath, reopened.Controller.State.Media.Single(item => item.Id == posterAgain).Artifact.FilePath);
+        var after = reopened.Metrics.Snapshot();
+        Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay), after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));
+        Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode), after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
     }
 
     [AvaloniaFact]

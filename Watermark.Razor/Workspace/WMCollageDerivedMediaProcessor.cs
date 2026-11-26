@@ -50,7 +50,7 @@ public sealed class WMCollageDerivedMediaProcessor(
         if (outputPath is null)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var outputDirectory = Path.Combine(sessionDirectory, "artifacts", "derived");
+            var outputDirectory = WMArtifactCache.GetDerivedMediaOutputDirectory(sessionDirectory);
             Directory.CreateDirectory(outputDirectory);
             outputPath = Path.Combine(outputDirectory, $"collage-{fingerprint[..24].ToLowerInvariant()}.png");
             var temporary = outputPath + $".{Guid.NewGuid():N}.tmp";

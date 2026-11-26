@@ -231,7 +231,7 @@ public sealed class WMPosterApplicationProcessor(
             .ConfigureAwait(false);
         var cached = await cache.TryGetAsync(sessionDirectory, fingerprint, cancellationToken)
             .ConfigureAwait(false);
-        var outputDirectory = Path.Combine(sessionDirectory, "artifacts", "poster");
+        var outputDirectory = WMArtifactCache.GetPosterOutputDirectory(sessionDirectory);
         Directory.CreateDirectory(outputDirectory);
         var outputPath = cached?.FilePath
                          ?? Path.Combine(

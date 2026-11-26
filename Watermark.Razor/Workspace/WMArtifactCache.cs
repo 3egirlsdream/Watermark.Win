@@ -6,12 +6,13 @@ using System.Text.Json;
 namespace Watermark.Razor.Workspace;
 
 /// <summary>
-/// Session-local persistent artifact index with atomic writes and LRU cleanup.
-/// Only indexed files are ever deleted.
+/// Session-local persistent artifact index with atomic writes and LRU cleanup of render cache files.
+/// Poster and derived media files are owned by the session and remain available for history.
 /// </summary>
 public sealed class WMArtifactCache : IWMArtifactCache
 {
     private const int SchemaVersion = 1;
+    private const string ArtifactDirectoryName = "artifacts";
     private const string IndexFileName = "cache-index.json";
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> IndexLocks =
         new(StringComparer.Ordinal);
@@ -121,29 +122,46 @@ public sealed class WMArtifactCache : IWMArtifactCache
         long budgetBytes,
         string? protectedFingerprint)
     {
+        var posterDirectory = GetPosterOutputDirectory(context.SessionRoot);
+        var derivedDirectory = GetDerivedMediaOutputDirectory(context.SessionRoot);
+        var evictable = new List<(string Fingerprint, string Path, StoredEntry Entry)>();
         foreach (var pair in index.Entries.ToArray())
         {
             var path = ResolveIndexedPath(context.SessionRoot, pair.Value.RelativePath);
             if (!IsValid(path, pair.Value.Length))
+            {
                 index.Entries.Remove(pair.Key);
-        }
+                continue;
+            }
 
-        var total = index.Entries.Values.Sum(item => item.Length);
-        foreach (var pair in index.Entries
-                     .OrderBy(item => item.Value.LastAccessUtc)
-                     .ToArray())
-        {
-            if (total <= budgetBytes) break;
-            if (string.Equals(pair.Key, protectedFingerprint, StringComparison.Ordinal)
-                || ActiveLeases.ContainsKey(LeaseKey(context.IndexPath, pair.Key)))
+            var directory = Path.GetDirectoryName(path);
+            // These directories have always held session products, including files in older indexes.
+            if (string.Equals(directory, posterDirectory, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(directory, derivedDirectory, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            var path = ResolveIndexedPath(context.SessionRoot, pair.Value.RelativePath);
+            evictable.Add((pair.Key, path, pair.Value));
+        }
+
+        var total = evictable.Sum(item => item.Entry.Length);
+        foreach (var (fingerprint, path, entry) in evictable.OrderBy(item => item.Entry.LastAccessUtc))
+        {
+            if (total <= budgetBytes) break;
+            if (string.Equals(fingerprint, protectedFingerprint, StringComparison.Ordinal)
+                || ActiveLeases.ContainsKey(LeaseKey(context.IndexPath, fingerprint)))
+                continue;
+
             if (!TryDelete(path)) continue;
-            index.Entries.Remove(pair.Key);
-            total -= pair.Value.Length;
+            index.Entries.Remove(fingerprint);
+            total -= entry.Length;
         }
     }
+
+    internal static string GetPosterOutputDirectory(string sessionRoot) =>
+        Path.Combine(sessionRoot, ArtifactDirectoryName, "poster");
+
+    internal static string GetDerivedMediaOutputDirectory(string sessionRoot) =>
+        Path.Combine(sessionRoot, ArtifactDirectoryName, "derived");
 
     private static async Task<CacheIndex> LoadAsync(
         string indexPath,
@@ -215,7 +233,7 @@ public sealed class WMArtifactCache : IWMArtifactCache
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(fingerprint);
         var root = Path.GetFullPath(sessionDirectory);
-        var indexPath = Path.Combine(root, "artifacts", IndexFileName);
+        var indexPath = Path.Combine(root, ArtifactDirectoryName, IndexFileName);
         return new CacheContext(root, indexPath, LeaseKey(indexPath, fingerprint));
     }
 

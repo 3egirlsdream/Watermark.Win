@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2108 项（原生 1356、Razor 557、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、工作台及共享渲染程序集哈希一致，三份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-template-resource-refresh/release-gate/44658fceb3ec46208eed8e57eb070f81/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2110 项（原生 1357、Razor 558、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、工作台及共享渲染程序集哈希一致，三份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-durable-products/release-gate/d5ccc8edf25443f0847dc64f93266f9e/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -137,6 +137,8 @@ Windows 工作台预览区的拖入提示与实际接收共用状态检查。200
 照片分配弹窗按原版 Windows WebView2 的四组视口实测校正列表留白、长列表 11 DIP 滚动条、Phosphor 手柄和页脚按钮。窄窗空间不足时可以滚动至「生成海报」。Windows 实窗用合成照片验证整行和手柄拖拽、替换、取消与确认。取消时源图读取、渲染和新增历史均为零。确认只渲染和编码一次海报，读取两张最终选定的照片各一次。生成图像左、中、右三区依次为蓝、绿和空槽背景白。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopPosterAssignmentBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-poster-assignment-window/session.json`。此次 Windows .NET 10 门禁 1828 项通过，零失败、零跳过，win-x64 自包含发布成功。
 
 照片分配后的海报生成支持取消、失败后重试和关闭时等待任务退出。任务取消写入会话，迟到的成片不会进入素材列表或编辑历史。空产物与缺失文件保存为失败。已提交的成片完成落盘后可重开、撤销和重做。Windows 200% 缩放实窗通过真实渲染器验证点击「取消任务」和关闭窗口两条路径，临时照片清理后新进程重开同一会话，无需恢复操作。重试从两张合成照片生成绿、蓝、白三个区域和一条历史，撤销与重做复用成片，解码、重放和编码计数保持一致。记录位于 `artifacts/test-results/windows-poster-job-settlement/validation.json`。
+
+海报和拼图成片由会话保留，预览预算只清理可重建的渲染缓存。Windows 200% 缩放实窗生成一张 120 × 80 海报和一张 340 × 140 拼图，撤销拼图后关闭工作台。隔离会话的预览缓存预算降至 1 字节，临时预览被清理，两份成片的 SHA-256 保持一致。新进程打开同一会话，重做选回原拼图，再次套用模板复用原海报。重开、重做和再次套用没有新增解码、重放或编码。记录位于 `artifacts/test-results/windows-durable-products/validation.json`。
 
 海报成片缓存按生效布局、素材内容和照片 EXIF 判断版本。重复选择内容和 EXIF 一致的照片时复用成片，原路径的固定装饰或默认主图换图时生成新版本。显式清除默认主图的固定画布保留背景，旧版默认照片继续支持从模板目录读取。Windows 200% 缩放实窗从侧栏应用同一模板，在文件路径和时间戳保持一致的条件下生成红、蓝两个 240 × 80 成片。重复应用、撤销，以及新进程重开和重做复用相应像素。记录位于 `artifacts/test-results/windows-poster-resource-identity/validation.json`。
 
