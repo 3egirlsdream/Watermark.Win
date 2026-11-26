@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
 using Xunit;
 
 namespace Watermark.Avalonia.Tests;
@@ -25,5 +26,59 @@ public sealed class NativePreviewBitmapCacheTests
         var lease=cache.Acquire("photo",()=>new MemoryStream(data.ToArray()))!;var image=new Image{Source=lease.Bitmap};var window=new Window{Content=image};window.Show();window.UpdateLayout();
         try {cache.Dispose();Assert.Throws<ObjectDisposedException>(()=>cache.Acquire("later",()=>new MemoryStream(data.ToArray())));using var encoded=new MemoryStream();lease.Bitmap.Save(encoded);Assert.True(encoded.Length>0);Assert.Equal(1,cache.Count);image.Source=null;lease.Dispose();Assert.Equal(0,cache.Count);Assert.Equal(0,cache.ResidentBytes);}
         finally {window.Close();lease.Dispose();cache.Dispose();}
+    }
+
+    [AvaloniaFact]
+    public async Task PreviewingStateCannotAssociateThePreviousBitmapWithANewlyPublishedPhoto()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-preview-cache", Guid.NewGuid().ToString("N"));
+        try
+        {
+            await using var host = new WMNativeWorkspaceHost(root);
+            await host.CreateAsync();
+            await host.Controller.ImportMediaAsync([Photo("first.png", SKColors.Red), Photo("second.png", SKColors.Lime)]);
+            var media = host.Controller.State.Media;
+            await host.Controller.SelectMediaAsync(media[0].Id);
+            using var cache = new NativePreviewBitmapCache();
+            var initial = host.Controller.State;
+            using var first = Assert.IsType<NativePreviewBitmapCache.Lease>(cache.AcquirePublished(host, initial));
+            WMWorkspaceState? previewing = null;
+            host.Controller.Changed += state =>
+            {
+                if (state.CurrentMediaId == media[1].Id && state.Activity == WMWorkspaceActivity.Previewing)
+                    previewing = state;
+            };
+            await host.Controller.SelectMediaAsync(media[1].Id);
+            var ready = host.Controller.State;
+            Assert.NotNull(previewing);
+            Assert.Equal(initial.PreviewUrl, previewing.PreviewUrl);
+            Assert.Equal(previewing.PreviewVersion, ready.PreviewVersion);
+            Assert.NotEqual(previewing.PreviewUrl, ready.PreviewUrl);
+
+            cache.AssociatePublished(first, host, previewing);
+            using var second = Assert.IsType<NativePreviewBitmapCache.Lease>(cache.AcquirePublished(host, ready));
+            Assert.NotSame(first.Bitmap, second.Bitmap);
+            using var encoded = new MemoryStream();
+            second.Bitmap.Save(encoded);
+            encoded.Position = 0;
+            using var actual = SKBitmap.Decode(encoded);
+            Assert.Equal(SKColors.Lime, actual.GetPixel(5, 5));
+            using var again = Assert.IsType<NativePreviewBitmapCache.Lease>(cache.AcquirePublished(host, ready));
+            Assert.Same(second.Bitmap, again.Bitmap);
+            Assert.Equal(2, cache.DecodeCount);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+
+        static IWMPhotoImportSource Photo(string name, SKColor color)
+        {
+            using var source = new SKBitmap(32, 24);
+            source.Erase(color);
+            using var png = source.Encode(SKEncodedImageFormat.Png, 100);
+            var bytes = png.ToArray();
+            return new WMPhotoImportSource(name, _ => Task.FromResult<Stream>(new MemoryStream(bytes)));
+        }
     }
 }

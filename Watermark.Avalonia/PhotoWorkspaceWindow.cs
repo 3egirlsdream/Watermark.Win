@@ -540,7 +540,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         control.UndoDeleteRequested += async () => await RunAsync(UndoDeleteTemplateAsync);
         control.ApplyRequested += async item => await RunAsync(async () =>
         {
-            selectedTemplate = item; ShowLibrary(false); RefreshLibrary();
+            if (libraryPage.IsVisible) ShowLibrary(false);
+            selectedTemplate = item;
             await ApplyTemplateAsync();
         });
     }
@@ -759,7 +760,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private void RefreshLibrary()
     {
         var items = templateLibrary.Library.Templates;
-        if (selectedTemplate is not null) selectedTemplate = items.FirstOrDefault(item => item.ID == selectedTemplate.ID);
         var active = items.Select(item => item.Src).Where(url => !string.IsNullOrEmpty(url)).ToHashSet(StringComparer.Ordinal);
         var retired=templateBitmaps.Where(pair=>!active.Contains(pair.Key)).ToArray();
         if(retired.Length>0)
@@ -771,10 +771,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 if(image.Source is Bitmap bitmap&&bitmaps.Contains(bitmap))image.Source=null;
             foreach(var pair in retired){templateBitmaps.Remove(pair.Key);pair.Value.Dispose();}
         }
-        templateSidebar.Present(items, selectedTemplate?.ID ?? host.Controller.State.TemplateId, Image, undoDeleteToken is not null);
+        templateSidebar.Present(items, host.Controller.State.TemplateId, Image, undoDeleteToken is not null);
         // The original full library exposes recovery in the bottom toast. The
         // workbench sidebar retains its existing fallback for a dismissed notice.
-        if (templatePage.IsVisible) templatePage.Present(items, selectedTemplate?.ID, Image);
+        if (templatePage.IsVisible) templatePage.Present(items, null, Image);
         Bitmap? Image(string url)
         {
             if (string.IsNullOrEmpty(url)) return null;
@@ -966,8 +966,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
         collageControls.IsVisible = !showingExport && collaging;
         cropSettings.IsVisible = !showingExport && cropping; colorControls.IsVisible = !showingExport && coloring; multiFrameControls.IsVisible = !showingExport && stacking;
         exportSettings.IsVisible = showingExport;
-        normalSettings.Present(selectedTemplate?.Canvas.Name ?? templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == state.TemplateId)?.Canvas.Name
-            ?? (state.TemplateId is null ? null : "已应用模板"), selectedTemplate is not null || getTemplate is not null || state.TemplateId is not null);
+        templateSidebar.UpdateSidebarSelection(state.TemplateId);
+        normalSettings.Present(templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == state.TemplateId)?.Canvas.Name
+            ?? (state.TemplateId is null ? null : "已应用模板"), getTemplate is not null || state.TemplateId is not null);
         syncingWorkspaceScope = true;
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
         syncingWorkspaceScope = false;
@@ -1457,12 +1458,23 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task ApplyTemplateAsync()
     {
-        if (!initialized || recovering || host.Controller.State.Recovery is not null) return;
-        var template = selectedTemplate?.Canvas ?? getTemplate?.Invoke();
+        var requested = selectedTemplate;
+        selectedTemplate = null;
+        var initial = host.Controller.State;
+        if (!initialized || recovering || initial.Recovery is not null) return;
+        var template = requested?.Canvas ?? getTemplate?.Invoke();
+        if (template is null && initial.TemplateEdit is { CanvasJson.Length: > 0 } current)
+        {
+            template = Global.ReadConfig(current.CanvasJson);
+            template.Path = current.DefaultPrimaryPath ?? "";
+        }
+        template ??= templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == initial.TemplateId)?.Canvas;
         if (template is null) { ShowToast("请先选择模板"); return; }
         await appliedSession.StopPendingPreviewAsync();
+        if (!IsWorkspaceContextCurrent(initial) || host.Controller.State.CurrentMediaId != initial.CurrentMediaId) return;
         var edit = WMWorkspaceTemplateEdit.FromCanvas(template, template.Path);
         await host.Controller.SetModeAsync(WMWorkspaceMode.Template);
+        if (!IsWorkspaceContextCurrent(initial) || host.Controller.State.CurrentMediaId != initial.CurrentMediaId) return;
         if (host.Controller.State.Media.Count > 0)
         {
             if (template.HasPrimaryImage)
@@ -1471,7 +1483,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
                         ? media.Id == host.Controller.State.CurrentMediaId : media.IsSelected))
                 { ShowToast("请先选择图片"); return; }
                 showingExport = false;
-                await host.Controller.PreviewTemplateAsync(edit, ApplyScope);
+                await host.Controller.PreviewTemplateAsync(edit, ApplyScope,
+                    requiredGeneration: initial.SessionGeneration, requiredMediaId: initial.CurrentMediaId);
             }
             else
             {

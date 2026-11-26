@@ -11,6 +11,9 @@ namespace Watermark.Avalonia.Controls;
 
 public sealed partial class TemplateLibraryControls
 {
+    private static readonly IBrush ActiveSidebarCardBorder = Brush("#3B82F6");
+    private static readonly IBrush IdleSidebarCardBorder = Brush("#2964748B");
+    private static readonly BoxShadows ActiveSidebarCardShadow = new(new BoxShadow { Spread = 1, Color = global::Avalonia.Media.Color.Parse("#593B82F6") });
     private readonly Dictionary<string, SidebarCard> sidebarCards = new(StringComparer.Ordinal);
     private ScrollViewer? sidebarScroll;
 
@@ -68,13 +71,22 @@ public sealed partial class TemplateLibraryControls
                 if (row.Preview.Child is not Image current || !ReferenceEquals(current.Source,bitmap)) row.Preview.Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill };
             }
             else if (row.Preview.Child is not PhosphorIcon) row.Preview.Child = Icon("image",16,"#7B8492");
-            var selected = item.ID == selectedId;
-            row.Root.BorderBrush = Brush(selected ? "#3B82F6" : "#2964748B"); row.Root.BoxShadow = selected ? new BoxShadows(new BoxShadow { Spread = 1, Color = global::Avalonia.Media.Color.Parse("#593B82F6") }) : default;
+            row.SetSelected(item.ID == selectedId);
             if (cards.Children.IndexOf(row.Root) != i) { cards.Children.Remove(row.Root); cards.Children.Insert(i,row.Root); }
             Grid.SetColumn(row.Root,i%2); Grid.SetRow(row.Root,i/2);
         }
         cards.RowDefinitions = new RowDefinitions(string.Join(',',Enumerable.Repeat("Auto",(filtered.Length+1)/2)));
         ResizeSidebar();
+    }
+
+    public void UpdateSidebarSelection(string? selected)
+    {
+        if (!sidebar || selectedId == selected) return;
+        if (selectedId is { } previous && sidebarCards.TryGetValue(previous, out var previousCard))
+            previousCard.SetSelected(false);
+        selectedId = selected;
+        if (selected is not null && sidebarCards.TryGetValue(selected, out var selectedCard))
+            selectedCard.SetSelected(true);
     }
 
     private SidebarCard CreateSidebarCard(WMTemplateList item)
@@ -86,6 +98,10 @@ public sealed partial class TemplateLibraryControls
         SidebarCard? row = null;
         bool Current() => row is not null && row.Root.IsEffectivelyVisible && row.Root.IsEffectivelyEnabled && sidebarCards.TryGetValue(item.ID,out var current) && ReferenceEquals(row,current);
         var apply = SidebarButton("应用模板",body,()=> { if(Current()) ApplyRequested?.Invoke(row!.Item); }); apply.HorizontalContentAlignment = HorizontalAlignment.Stretch; apply.Background = Brushes.Transparent; apply.CornerRadius = new(6);
+        apply.HorizontalAlignment = HorizontalAlignment.Stretch;
+        apply.VerticalAlignment = VerticalAlignment.Stretch;
+        apply.Classes.Remove("color-action");
+        apply.Classes.Add("template-sidebar-apply-command");
         var editIcon = Icon("pencil",12,"#155FCF");
         var editText = SidebarText("编辑",11,11,"#155FCF",760); editText.VerticalAlignment = VerticalAlignment.Center;
         var editCopy = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center }; editCopy.Children.Add(editIcon); editCopy.Children.Add(editText);
@@ -130,5 +146,11 @@ public sealed partial class TemplateLibraryControls
     {
         public WMTemplateList Item = item;
         public Border Root = root; public Button Apply = apply, Edit = edit; public Border Preview = preview; public TextBlock Name = name, Capability = capability;
+
+        public void SetSelected(bool selected)
+        {
+            Root.BorderBrush = selected ? ActiveSidebarCardBorder : IdleSidebarCardBorder;
+            Root.BoxShadow = selected ? ActiveSidebarCardShadow : default;
+        }
     }
 }

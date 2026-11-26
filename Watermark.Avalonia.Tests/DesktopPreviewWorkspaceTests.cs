@@ -676,6 +676,82 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_TemplateCardsFollowTheCurrentPhotoAndCancelWithoutRefreshingTheirImages()
+    {
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var host = fixture.Host;
+        var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
+        var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
+        var overview = Field<DesktopTemplateOverview>(window, "normalSettings");
+        var media = host.Controller.State.Media.ToArray();
+        var first = Document("SIDEBAR-FIRST", "第一套模板");
+        var second = Document("SIDEBAR-SECOND", "第二套模板");
+        await library.Store.SaveAsync(first, library.TemplatesRoot);
+        await library.Store.SaveAsync(second, library.TemplatesRoot);
+        await library.Library.RefreshChangedAsync();
+        await library.Library.EnsurePreviewAsync(first.ID);
+        await library.Library.EnsurePreviewAsync(second.ID);
+        await Until(() => sidebar.GetVisualDescendants().OfType<Image>().Count() == 2);
+        window.UpdateLayout();
+
+        var firstButton = Button(sidebar, "应用模板 第一套模板");
+        var secondButton = Button(sidebar, "应用模板 第二套模板");
+        var firstCard = Card(firstButton);
+        var secondCard = Card(secondButton);
+        var images = sidebar.GetVisualDescendants().OfType<Image>().ToArray();
+        var libraryMetrics = library.Metrics.Snapshot();
+        host.Controller.SetApplyScope(WMApplyScope.Current);
+        await host.Controller.SelectMediaAsync(media[0].Id);
+
+        Click(firstButton);
+        await Until(() => host.Controller.State.TemplateId == first.ID && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        Assert.True(Active(firstCard));
+        var pendingHistory = host.Controller.State.History.Count;
+        Click(Button(window, "取消预览"));
+        await Until(() => !host.Controller.State.HasTransientEdits && overview.IsEffectivelyVisible);
+        Assert.Null(host.Controller.State.TemplateId);
+        Assert.False(Active(firstCard));
+        Assert.Equal(pendingHistory, host.Controller.State.History.Count);
+        Assert.Contains(overview.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "未选择模板");
+
+        Click(firstButton);
+        await Until(() => host.Controller.State.TemplateId == first.ID && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        await host.Controller.CommitTemplateAsync(host.Controller.State.TemplateEdit!, WMApplyScope.Current);
+        Assert.True(Active(firstCard));
+        await host.Controller.SelectMediaAsync(media[1].Id);
+        await Until(() => host.Controller.State.CurrentMediaId == media[1].Id && !Active(firstCard));
+        Assert.Null(host.Controller.State.TemplateId);
+
+        // A preview may arrive through the controller instead of a sidebar click.
+        await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(second), WMApplyScope.Current);
+        await Until(() => Active(secondCard));
+        Assert.False(Active(firstCard));
+        await host.Controller.SelectMediaAsync(media[0].Id);
+        await Until(() => Active(firstCard) && !Active(secondCard));
+        Assert.Equal(first.ID, host.Controller.State.TemplateId);
+        Assert.Same(firstButton, Button(sidebar, "应用模板 第一套模板"));
+        Assert.Same(secondButton, Button(sidebar, "应用模板 第二套模板"));
+        Assert.Equal(images, sidebar.GetVisualDescendants().OfType<Image>().ToArray());
+        Assert.Equal(libraryMetrics.Calls.OrderBy(pair => pair.Key), library.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+
+        WMCanvas Document(string id, string name)
+        {
+            var canvas = new WMCanvas
+            {
+                ID = id, Name = name, LayoutSchemaVersion = 2, Path = Path.Combine(fixture.Root, "source-0.png"),
+                BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = true }, CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }
+            };
+            WMPosterAssetSlots.EnsurePrimary(canvas);
+            return canvas;
+        }
+        static Border Card(Control button) => button.GetVisualAncestors().OfType<Border>()
+            .First(border => AutomationProperties.GetAutomationId(border) == "template-sidebar-card");
+        static bool Active(Border card) => card.BorderBrush?.ToString() == "#ff3b82f6";
+        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_MultiSidebarDeselectsDarkAndShowsNewMediaWithoutRedecodingThumbnails()
     {
         await using var fixture = await Fixture.Open(); var window = fixture.Window; var host = fixture.Host; var ids = host.Controller.State.Media.Select(item => item.Id).ToArray();

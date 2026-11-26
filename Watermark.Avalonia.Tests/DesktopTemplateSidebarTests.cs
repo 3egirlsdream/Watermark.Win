@@ -69,6 +69,55 @@ public sealed class DesktopTemplateSidebarTests
         finally{window.Close();}
         using var saved=new MemoryStream();pixels.Save(saved);Assert.True(saved.Length>0);
     }
+
+    [AvaloniaFact]
+    public void KeyboardFocus_MatchesTheOriginalOutlineAndIsIndependentOfTheSelectedPhoto()
+    {
+        using var pixels = Pixels();
+        var items = DesktopTemplateSidebarSamples.Create("cards-260-600");
+        var view = new TemplateLibraryControls(true);
+        view.Present(items, null, _ => pixels);
+        view.ApplyRequested += item => view.UpdateSidebarSelection(item.ID);
+        var window = new Window { Width = 260, Height = 600, Content = view };
+        window.Show();
+        try
+        {
+            var search = view.GetVisualDescendants().OfType<TextBox>().Single();
+            var apply = view.GetVisualDescendants().OfType<Button>().First(button =>
+                AutomationProperties.GetAutomationId(button) == "template-sidebar-apply");
+            var outline = apply.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "KeyboardOutline");
+            Assert.False(outline.IsVisible);
+            Assert.True(search.Focus());
+            Press(PhysicalKey.Tab);
+            Assert.True(apply.IsFocused);
+            Assert.True(outline.IsEffectivelyVisible);
+            Assert.Equal("#ff2f81ff", outline.BorderBrush?.ToString());
+            Assert.Equal(new Thickness(2), outline.BorderThickness);
+            Assert.Equal(new Point(-4, -4), outline.TranslatePoint(default, apply));
+            Assert.Equal(apply.Bounds.Width + 8, outline.Bounds.Width, 4);
+            Assert.Equal(apply.Bounds.Height + 8, outline.Bounds.Height, 4);
+
+            Press(PhysicalKey.Enter);
+            var card = apply.GetVisualAncestors().OfType<Border>().First(control =>
+                AutomationProperties.GetAutomationId(control) == "template-sidebar-card");
+            Assert.Equal("#ff3b82f6", card.BorderBrush?.ToString());
+            Assert.True(outline.IsVisible);
+            view.UpdateSidebarSelection(null);
+            Assert.Equal("#2964748b", card.BorderBrush?.ToString());
+            Assert.True(outline.IsVisible);
+            Assert.True(search.Focus());
+            Assert.False(outline.IsVisible);
+        }
+        finally { window.Close(); }
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            window.UpdateLayout();
+        }
+    }
+
     private static Bitmap Pixels(){using var image=new SKBitmap(240,160);image.Erase(SKColors.Coral);using var bytes=image.Encode(SKEncodedImageFormat.Png,100);using var stream=new MemoryStream(bytes.ToArray());return new Bitmap(stream);}
     private static string Repository(){for(var d=new DirectoryInfo(AppContext.BaseDirectory);d is not null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"Watermark.sln")))return d.FullName;throw new DirectoryNotFoundException();}
 }

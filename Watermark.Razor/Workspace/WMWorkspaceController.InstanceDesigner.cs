@@ -8,6 +8,13 @@ public sealed partial class WMWorkspaceController
     /// <summary>The currently published artifact, whose lifetime remains owned by the controller.</summary>
     public WMWorkspacePreview? CurrentPreviewArtifact { get { lock (gate) return settledPreviewArtifact; } }
 
+    /// <summary>Matches the artifact and its URL against one captured preview state.</summary>
+    public WMWorkspacePreview? GetPublishedPreviewArtifact(string url, long version)
+    {
+        lock (gate)
+            return previewLease?.Url == url && settledPreviewArtifact?.Version == version ? settledPreviewArtifact : null;
+    }
+
     /// <summary>Isolated instance editing shares the workspace compiler and preview cache without publishing draft state.</summary>
     public WMTemplateInstanceDesignerSession BeginTemplateInstanceDesign()
     {

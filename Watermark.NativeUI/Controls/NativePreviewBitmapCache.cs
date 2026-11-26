@@ -35,14 +35,16 @@ public sealed class NativePreviewBitmapCache : IDisposable
     public Lease? AcquirePublished(WMNativeWorkspaceHost host,WMWorkspaceState state)
     {
         if(state.PreviewUrl is not { } url)return null;
-        var artifact=host.Controller.CurrentPreviewArtifact;
-        var key=!state.IsComparingOriginal&&artifact?.Version==state.PreviewVersion ? artifact.Fingerprint : url;
+        var artifact = state.IsComparingOriginal ? null : host.Controller.GetPublishedPreviewArtifact(url, state.PreviewVersion);
+        var key = artifact?.Fingerprint ?? url;
         return Acquire(key,()=>host.Surfaces.OpenRead(url));
     }
     public void AssociatePublished(Lease pixels,WMNativeWorkspaceHost host,WMWorkspaceState state)
     {
-        var artifact=host.Controller.CurrentPreviewArtifact;
-        if(state.IsComparingOriginal || artifact?.Version!=state.PreviewVersion)return;
+        if (state.IsComparingOriginal || state.PreviewUrl is not { } url) return;
+        // A previewing state can carry the next version alongside the previous photo's URL.
+        var artifact = host.Controller.GetPublishedPreviewArtifact(url, state.PreviewVersion);
+        if (artifact is null) return;
         lock(gate)
         {
             if(disposed || !ReferenceEquals(pixels.Owner,this) || !entries.ContainsKey(pixels.Key) || entries.ContainsKey(artifact.Fingerprint))return;
