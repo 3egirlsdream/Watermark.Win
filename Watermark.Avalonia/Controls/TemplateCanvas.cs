@@ -422,6 +422,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     private bool Hit(WMDesignBounds bounds, Point point, bool touch)
     {
+        bounds = LineOverlayBounds(bounds);
         var matrix = World(bounds) * view;
         if (!matrix.TryInvert(out var inverse)) return false;
         var line = LiveControl(bounds.ControlId) as WMLine;

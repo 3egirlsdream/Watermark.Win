@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2175 项（原生 1416、Razor 564、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器及共享程序集哈希一致，五份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-node-boundaries/release-gate/9d1a453446be4f6ebab72d7c68769df8/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2177 项（原生 1418、Razor 564、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器及共享程序集哈希一致，五份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-line-overlay/release-gate/6516328bec44402a9714a6e4c2c29075/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -85,6 +85,8 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 嵌套文字的实际选框停在边界后，后续拖动复用同一草稿和画布帧，渲染计数保持稳定。Windows 实窗对比了同一角点的 34 和 72 DIP 手势及保存重开结果。详见 [文字角点缩放](windows-designer-shell.md#文字角点缩放)。
 
 边界处的画布帧复用覆盖容器、锁比例 Logo、横竖分割线和文字宽度手柄。Windows 200% 实窗对照了嵌套分割线的长度、垂直位置、粗细、撤销和保存重开。两版测得的位置和长度误差小于 0.014 DIP。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
+
+桌面分割线选框在低缩放下使用原版 1 DIP 下限。Windows 200% 实窗在 12% 画布缩放下对照端点拖拽、选框和保存重开。选框坐标误差小于 0.008 DIP，垂直于线身的端点中心坐标差为 0.125 DIP。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
 
 完整设计器在 900 DIP 客户区从画布或图层列表选中分割线时，默认显示原版的方向、粗细、长度和颜色。原生使用现有「分割线」类型标记切换完整属性，位置、间距和变换仍可编辑。套用模板继续直接展示完整属性面板。Windows 200% 实窗对照了类型标记、属性分组、方向按钮及颜色输入框，验证展开、收回、键入坐标和撤销。实窗记录位于 `artifacts/test-results/windows-designer-line-selection/validation.json`。
 

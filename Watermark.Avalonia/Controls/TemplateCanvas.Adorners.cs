@@ -22,6 +22,7 @@ public sealed partial class TemplateCanvas
 
     private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
     {
+        bounds = LineOverlayBounds(bounds);
         var matrix = World(bounds) * view;
         var useLineHandleBounds = DesktopDesignerViewport && !MobileStyle && !touch && LiveControl(bounds.ControlId) is WMLine;
         var inverseRotation = useLineHandleBounds ? Matrix.CreateRotation(-Math.Atan2(matrix.M12, matrix.M11)) : Matrix.Identity;
@@ -41,6 +42,19 @@ public sealed partial class TemplateCanvas
         return Math.Abs(offset.X) <= size.Width / 2 && Math.Abs(offset.Y) <= size.Height / 2;
     }
 
+    private WMDesignBounds LineOverlayBounds(WMDesignBounds bounds)
+    {
+        if (!DesktopDesignerViewport || MobileStyle || LiveControl(bounds.ControlId) is not WMLine)
+            return bounds;
+
+        // The WebView overlay has a 1 DIP CSS minimum before layer transforms.
+        // Size gestures still start from the authoritative scene dimensions.
+        var minimum = 1 / zoom;
+        return bounds.Width < minimum || bounds.Height < minimum
+            ? bounds with { Width = Math.Max(bounds.Width, minimum), Height = Math.Max(bounds.Height, minimum) }
+            : bounds;
+    }
+
     private Point RotationPoint(WMDesignBounds bounds)
     {
         var matrix = World(bounds) * ViewMatrix();
@@ -54,7 +68,7 @@ public sealed partial class TemplateCanvas
     // the visible grips, their outlines, or the forty-pixel rotation stem.
     private void DrawSelection(DrawingContext context, WMDesignSceneLayer selected)
     {
-        var bounds = selected.Bounds; var matrix = World(bounds) * view;
+        var bounds = LineOverlayBounds(selected.Bounds); var matrix = World(bounds) * view;
         var corners = new[] { new Point(), new Point(bounds.Width, 0), new Point(bounds.Width, bounds.Height), new Point(0, bounds.Height) }
             .Select(point => point.Transform(matrix)).ToArray();
         var pen = new Pen(selectionBrush, 1);

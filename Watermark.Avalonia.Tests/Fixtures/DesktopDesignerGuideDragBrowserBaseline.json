@@ -30,6 +30,13 @@
     "pointerDelta": [30, 18],
     "layerDelta": [30, 18]
   },
+  "lineOverlayMinimum": {
+    "sourceCaptureSha256": "e7715d8745db999da2c7c34318e3fce15e3ec3b19d3d3ecd9e7fb7df73763926",
+    "displayScale": 2,
+    "zoom": 0.12,
+    "thicknessDip": 1,
+    "handleAcrossDip": 0.375
+  },
   "scenarios": [
     {
       "pointerDelta": [

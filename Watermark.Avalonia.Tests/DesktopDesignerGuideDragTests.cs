@@ -214,6 +214,69 @@ public sealed class DesktopDesignerGuideDragTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DesktopLineOverlay_UsesTheOriginalMinimumForDrawingAndEndpointHitTesting(bool vertical)
+    {
+        using var baseline = Baseline();
+        var reference = baseline.RootElement.GetProperty("lineOverlayMinimum");
+        var zoom = reference.GetProperty("zoom").GetDouble();
+        var thickness = reference.GetProperty("thicknessDip").GetDouble();
+        await using var scene = await Scene.OpenAsync(vertical, configure: document => ((WMLine)document.Children.Single()).Thickness = 3);
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var originalMetrics = scene.Renderer.Metrics!;
+        scene.Canvas.SetZoom(zoom);
+        var bounds = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+        var lineOrigin = new Point(bounds.X, bounds.Y).Transform(scene.Canvas.ViewTransform);
+        var length = (vertical ? bounds.Height : bounds.Width) * zoom;
+        var along = vertical ? new Vector(0, 1) : new Vector(1, 0);
+        var across = vertical ? new Vector(1, 0) : new Vector(0, 1);
+        Assert.Equal(.36, (vertical ? bounds.Width : bounds.Height) * zoom, 6);
+
+        // Oversample the rendered canvas to check the thin outline independently of the template surface.
+        const double scale = 4;
+        using var target = new RenderTargetBitmap(PixelSize.FromSize(scene.Canvas.Bounds.Size, scale));
+        using (var context = target.CreateDrawingContext())
+        using (context.PushTransform(Matrix.CreateScale(scale, scale)))
+            scene.Canvas.Render(context);
+        using var buffer = new MemoryStream();
+        target.Save(buffer);
+        using var pixels = SKBitmap.Decode(buffer.ToArray());
+        var inside = lineOrigin + along * (length / 4) + across * (thickness + .25);
+        var outside = lineOrigin + along * (length / 4) + across * (thickness + .8);
+        Assert.True(IsSelectionBlue(inside), $"Expected the far outline at {inside}");
+        Assert.False(IsSelectionBlue(outside));
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(originalMetrics, scene.Renderer.Metrics);
+
+        scene.Canvas.SnappingEnabled = false;
+        var referenceHandle = reference.GetProperty("handleAcrossDip").GetDouble();
+        var localStart = lineOrigin + along * length + across * (referenceHandle + 5.95);
+        var start = scene.Canvas.TranslatePoint(localStart, scene.Window)!.Value;
+        var end = start + along * 12 + across * 7;
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseMove(end);
+        scene.Window.MouseUp(end, MouseButton.Left);
+        await scene.SettleAsync();
+        var resized = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+        Assert.Equal(length + 12, (vertical ? resized.Height : resized.Width) * zoom, 5);
+        Assert.Equal(bounds.X, resized.X, 5);
+        Assert.Equal(bounds.Y, resized.Y, 5);
+        Assert.Equal(vertical ? bounds.Width : bounds.Height, vertical ? resized.Width : resized.Height, 6);
+        var line = Assert.IsType<WMLine>(WMControlTree.Find(scene.Editor.Draft, "LINE"));
+        Assert.Equal(3, line.Thickness);
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        Assert.True(scene.Editor.Undo());
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+
+        bool IsSelectionBlue(Point position)
+        {
+            var pixel = pixels.GetPixel((int)(position.X * scale), (int)(position.Y * scale));
+            return pixel.Blue - pixel.Red > 55 && pixel.Green - pixel.Red > 25;
+        }
+    }
+
     [AvaloniaFact]
     public async Task DesktopShortLineHitArea_DoesNotExtendPastItsEnds()
     {

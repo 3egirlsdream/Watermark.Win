@@ -104,6 +104,8 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 容器、Logo、横竖分割线和文字侧边的尺寸受父容器限制时，相同的布局复用同一草稿与画布帧。五组回归逐次等待渲染稳定，核对连续越过边界时的渲染计数，以及比例锁定、粗细、锚点和撤销。Windows 200% 实窗以 48 × 3 DIP 和 72 × 6 DIP 两次拖动同一水平分割线的右端，得到相同的长度和选框。与原版 WebView2 比较，位置与长度的最大误差小于 0.014 DIP。原版覆盖框高为 1 DIP，原生布局高为 0.957 DIP，两份 V2 配置的粗细均为 3 像素。原生保存重开后配置哈希、端点和图层归属一致。记录位于 `artifacts/test-results/windows-designer-node-boundaries/validation.json`。
 
+桌面分割线选框、端点和拖动命中区使用原版的 1 DIP 最小覆盖尺寸。Windows 200% 实窗在 12% 画布缩放下测得选框高 1 DIP，预览中的实际线宽对应 0.36 DIP。两版右端接收 14 × 3 DIP 的拖动后，选框坐标误差小于 0.008 DIP，垂直于线身的端点中心坐标仍相差 0.125 DIP。V2 记录 3 像素粗细、Auto 高度和原父容器。实窗验证缩放复用预览、撤销、重做及保存重开，回归覆盖横线、竖线的选框像素与手柄边缘命中。记录位于 `artifacts/test-results/windows-designer-line-overlay/validation.json`。
+
 原生回归还覆盖 Alt 临时隐藏参考线、末次移动与释放坐标不一致时的 64 DIP 限制，以及完整设计器和套用工作台的画布交互。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerGuideDragBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-designer-guide-drag/validation.json`。
 
 200% 缩放实窗对照了横线和竖线靠近纸面中心时的绘制层次与几何。原版 1 DIP 红色参考线沿纸面延伸，相邻的选框边显示 2 DIP 红色标记，四周带 0.5 DIP 半透明白边。Avalonia 将红色标记绘制在蓝色选框和旋转杆之上、白色手柄之下。原生拖拽期间的画布像素采样确认红色主体为 `#FF4D67`，覆盖处手柄中心仍为白色。两个方向都在松手后清除参考线并可撤销。回归还覆盖图层之间的等距提示，实际位移随指针提交。对照数据和渲染帧见 `artifacts/test-results/windows-designer-guide-style/validation.json`。
