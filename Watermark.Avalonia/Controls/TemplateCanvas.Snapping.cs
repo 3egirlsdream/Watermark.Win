@@ -246,8 +246,8 @@ public sealed partial class TemplateCanvas
     private void RefreshSnapGuides()
     {
         if (snapGuides.Count == 0 || gestureBounds is null || frame?.Layers.FirstOrDefault(layer => layer.NodeId == gestureBounds.ControlId) is not { } layer) return;
-        var bounds = flowResize?.Selection.Bounds ?? layer.Bounds;
-        ShowSnapGuides(Rectangle(bounds, World(bounds, useOverlayBounds: flowResize is not null) * ViewMatrix()), feedback: false);
+        var bounds = resizePresentation?.Selection.Bounds ?? layer.Bounds;
+        ShowSnapGuides(Rectangle(bounds, World(bounds, useOverlayBounds: resizePresentation is not null) * ViewMatrix()), feedback: false);
     }
     private void ClearSnapGuides() { snapGuides.Clear(); InvalidateVisual(); }
     private void EndSnapping() { ClearSnapGuides(); snapContext = null; snapStep = null; }

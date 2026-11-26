@@ -17,6 +17,109 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopDesignerNestedResizeTests
 {
     [AvaloniaTheory]
+    [InlineData("e", false)]
+    [InlineData("w", true)]
+    public async Task IndependentTextSideResize_StretchesCachedGlyphsUntilRelease(string handle, bool cancel)
+    {
+        var document = new WMCanvas
+        {
+            Name = "文字实时缩放", LayoutSchemaVersion = 2,
+            ImageProperties = new() { Show = false }, BackgroundColor = "#FFFFFFFF",
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
+            Children = [new WMText
+            {
+                ID = "TEXT", PNode = new(0, "0"), FontFamily = "Arial", FontSize = 4, FontColor = "#E31726FF",
+                EnableBorder = true, BorderPadding = 3, BorderWidth = 2, TextWrap = true,
+                Exifs = [new() { Prefix = "Layout measurement wraps the editable text" }],
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20),
+                    Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(17.355) }
+            }]
+        };
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("TEXT");
+            const double zoom = .319;
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var layer = Assert.Single(canvas.CurrentFrame!.Layers, item => item.NodeId == "TEXT");
+            Assert.True(layer.HasSurface);
+            var bounds = layer.Bounds;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var metrics = renderer.Metrics!;
+            var center = new Point(handle == "e" ? bounds.Width : 0, bounds.Height / 2);
+            var start = canvas.TranslatePoint(center.Transform(Local(bounds) * canvas.ViewTransform), window)!.Value;
+            var end = start + new Vector(handle == "e" ? 32 : -32, 0);
+            var inkArea = new Rect(bounds.X - 40 / zoom, bounds.Y, bounds.Width + 80 / zoom, bounds.Height + 10 / zoom)
+                .TransformToAABB(canvas.ViewTransform);
+            var original = Global.CanvasSerialize(editor.Draft);
+            var startInk = LastInkRow();
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+            Assert.True(editor.IsTransactionActive);
+            var exact = FindBounds(canvas, "TEXT");
+            Assert.True(exact.Height * zoom < bounds.Height * zoom - 10);
+            var live = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
+                .GetMethod("SelectionLayer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(canvas, null)).Bounds;
+            Assert.Equal(bounds.Height, live.Height, 5);
+            Assert.Equal(92, live.Width * zoom, 4);
+            Assert.InRange(LastInkRow(), startInk - 2, startInk + 2);
+            var prepared = renderer.Metrics!;
+            Assert.Equal(metrics.DecodeCount, prepared.DecodeCount);
+            Assert.Equal(metrics.LayoutCount + 1, prepared.LayoutCount);
+            Assert.Equal(metrics.LayerRasterCount + 1, prepared.LayerRasterCount);
+            Assert.Equal(metrics.CompositeCount + 1, prepared.CompositeCount);
+            Assert.Equal(metrics.EncodeCount, prepared.EncodeCount);
+
+            if (cancel) canvas.CancelGesture();
+            else window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+            Assert.Equal(cancel ? 1 : 2, editor.HistoryCount);
+            if (cancel)
+            {
+                Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+                Assert.Equal(startInk, LastInkRow());
+            }
+            else
+            {
+                Assert.True(LastInkRow() < startInk - 20);
+                var released = renderer.Metrics!;
+                Assert.InRange(released.CacheHitCount, prepared.CacheHitCount, prepared.CacheHitCount + 1);
+                Assert.Equal(prepared with { CacheHitCount = released.CacheHitCount }, released);
+            }
+
+            int LastInkRow()
+            {
+                using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));
+                using (var draw = target.CreateDrawingContext())
+                using (draw.PushTransform(Matrix.CreateScale(2, 2)))
+                    canvas.Render(draw);
+                using var bytes = new MemoryStream();
+                target.Save(bytes);
+                bytes.Position = 0;
+                using var rendered = SKBitmap.Decode(bytes);
+                for (var y = (int)(inkArea.Bottom * 2); y >= (int)(inkArea.Top * 2); y--)
+                    for (var x = (int)(inkArea.Left * 2); x <= (int)(inkArea.Right * 2); x++)
+                        if (rendered.GetPixel(x, y) is { Red: > 160, Green: < 90, Blue: < 90 }) return y;
+                throw new InvalidOperationException("画布未显示测试文字");
+            }
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false, "e", 12, 0, 61, 29, false)]
     [InlineData(false, "w", -9, 0, 58, 29, false)]
     [InlineData(true, "s", 0, 12, 49, 41, false)]

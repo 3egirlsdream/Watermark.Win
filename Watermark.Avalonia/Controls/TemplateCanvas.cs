@@ -73,7 +73,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         {
             if (ReferenceEquals(editor, value) || disposed && value is not null) return;
             CancelGesture();
-            ReleaseFlowResizePresentation();
+            ReleaseResizePresentation();
+            SetNativePresentation(null);
             if (editor is not null) editor.DetailedChanged -= EditorChanged;
             editor = value;
             if (editor is not null) editor.DetailedChanged += EditorChanged;
@@ -95,10 +96,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 ? PixelFormat.Bgra8888 : PixelFormat.Rgba8888,
             surface.AlphaType == SkiaSharp.SKAlphaType.Premul ? AlphaFormat.Premul : AlphaFormat.Unpremul,
             surface.GetPixels(), new PixelSize(surface.Width, surface.Height), new Vector(96, 96), surface.RowBytes);
-        if (flowResize is { AwaitingFrame: true }) ReleaseFlowResizePresentation();
-        if (ownsBitmap && !ReferenceEquals(bitmap, flowResize?.Bitmap)) bitmap?.Dispose();
+        if (resizePresentation is { AwaitingFrame: true }) ReleaseResizePresentation();
+        if (ownsBitmap && !ReferenceEquals(bitmap, resizePresentation?.Bitmap)) bitmap?.Dispose();
         bitmap = next;
         ownsBitmap = true;
+        SetNativePresentation(result.TakePresentation());
         presentedEditorRevision = editorRevision;
         SetFrame(result.Frame);
         previewLayout = null;
@@ -114,10 +116,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (disposed) return;
         if (frame is not null && (frame.CanvasWidth != layout.CanvasWidth || frame.CanvasHeight != layout.CanvasHeight)) CancelGesture();
         if (!ownsBitmap && ReferenceEquals(bitmap, preview) && ReferenceEquals(previewLayout, layout) && frame?.Revision == version) return;
-        if (flowResize is { DeferLayout: true, AwaitingFrame: false }) CancelGesture();
-        ReleaseFlowResizePresentation();
+        if (resizePresentation is { DeferLayout: true, AwaitingFrame: false }) CancelGesture();
+        ReleaseResizePresentation();
         if (ownsBitmap) bitmap?.Dispose();
         bitmap = preview; ownsBitmap = false;
+        SetNativePresentation(null);
         presentedEditorRevision = null;
         var layers = layout.Bounds.Select((bounds, index) => new WMDesignSceneLayer(
             bounds.ControlId, bounds.ParentId, bounds.ControlId, bounds.ControlType, index, bounds,
@@ -135,7 +138,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     public void ClearPreview()
     {
-        CancelGesture(); ReleaseFlowResizePresentation();
+        CancelGesture(); ReleaseResizePresentation();
+        SetNativePresentation(null);
         if (ownsBitmap) bitmap?.Dispose();
         bitmap = null; ownsBitmap = false; presentedEditorRevision = null;
         SetFrame(null); previewLayout = null; RefreshDesktopCursor(); InvalidateVisual();
@@ -248,7 +252,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             else owner.CancelTransaction();
         }
-        if (owner is not null) CompleteFlowResizePresentation(commit);
+        if (owner is not null) CompleteResizePresentation(commit);
     }
 
     private void EditorChanged(WMTemplateChangeSet change)
@@ -287,7 +291,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             context.DrawRectangle(Brushes.White, null, surface.TransformToAABB(view), 0, 0, desktopPaperShadow);
         using (context.PushTransform(view))
         {
-            context.DrawImage(flowResize?.Bitmap ?? bitmap, surface);
+            if (resizePresentation is { Artwork: { } artwork } held && held.ArtworkTransform != Matrix.Identity)
+                artwork.Draw(context, surface, held.OriginalLayer.NodeId, held.ArtworkTransform);
+            else context.DrawImage(resizePresentation?.Bitmap ?? bitmap, surface);
         }
         var selected = SelectionLayer();
         var showSelection = !HidesDesktopSelection && selected is not null && IsLayerVisible(selected);
@@ -307,17 +313,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private Matrix World(WMDesignBounds b, bool roundOrigins = false, bool useOverlayBounds = false)
     {
         if (useOverlayBounds) b = DesktopOverlayBounds(b);
-        var t = b.Transform;
         // Moveable measures from integer CSS offsets. Tolerate the float error
         // from converting a layout percentage that lands exactly on a half pixel.
         const double midpointTolerance = 1e-9;
         var x = roundOrigins ? Math.Floor(b.X * zoom + .5 + midpointTolerance) / zoom : b.X;
         var y = roundOrigins ? Math.Floor(b.Y * zoom + .5 + midpointTolerance) / zoom : b.Y;
-        var local = Matrix.CreateTranslation(-b.Width / 2, -b.Height / 2)
-            * Matrix.CreateScale(t.ScaleX, t.ScaleY)
-            * Matrix.CreateRotation(t.Rotation * Math.PI / 180)
-            * Matrix.CreateTranslation(x + b.Width / 2 + t.OffsetXPercent * b.ParentWidth / 100,
-                y + b.Height / 2 + t.OffsetYPercent * b.ParentHeight / 100);
+        var local = LayerLocalTransform(b, x, y);
         var scene = useOverlayBounds ? PresentationFrame : frame;
         var parent = scene?.Layers.FirstOrDefault(layer => layer.NodeId == b.ParentId);
         return parent is null ? local : local * World(parent.Bounds, roundOrigins, useOverlayBounds);
@@ -376,7 +377,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var inheritFocusOutline = inheritDesktopOutlineOnPress;
         inheritDesktopOutlineOnPress = false;
         base.OnPointerPressed(e);
-        if (disposed || !IsEffectivelyEnabled || frame is null || Editor is null || flowResize is { AwaitingFrame: true }) return;
+        if (disposed || !IsEffectivelyEnabled || frame is null || Editor is null || resizePresentation is { AwaitingFrame: true }) return;
         CommitKeyboardMove();
         var point = e.GetPosition(this);
         if (e.Pointer.Type == PointerType.Touch)
@@ -471,7 +472,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         try
         {
             BeginSnapping(hit.Bounds);
-            BeginFlowResizePresentation(hit);
+            BeginResizePresentation(hit);
             if (handle == "rotate")
             {
                 var bounds = DesktopOverlayBounds(hit.Bounds);
@@ -497,7 +498,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     }
 
     private WMDesignSceneLayer? HitLayer(Point point, bool touch) =>
-        (DesktopDesignerViewport && !MobileStyle ? flowResize?.HitOrder ?? desktopHitOrder : frame?.Layers.Reverse())
+        (DesktopDesignerViewport && !MobileStyle ? resizePresentation?.HitOrder ?? desktopHitOrder : frame?.Layers.Reverse())
         ?.FirstOrDefault(layer => IsLayerVisible(layer) && Hit(layer.Bounds, point, touch));
 
     private bool Hit(WMDesignBounds bounds, Point point, bool touch)
@@ -608,7 +609,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             t.OffsetYPercent + delta.Y / b.ParentHeight * 100, t.ScaleX, t.ScaleY, rotation);
         var resizeViewportScale = DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
             ? zoom : 0;
-        if (flowResize is { DeferLayout: true } borrowed && handle is { } resizeHandle)
+        if (resizePresentation is { DeferLayout: true } borrowed && handle is { } resizeHandle)
         {
             var resize = ResolveResize(resizeHandle);
             var resized = UpdateFlowResizeSelection(borrowed, resize, resizeViewportScale);
@@ -644,13 +645,18 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
-                if (flowResize is { } held)
+                if (resizePresentation is { LayerPresentation: not null } text)
+                {
+                    UpdateTextWidthPresentation(text, resized, applied);
+                    resized = text.Selection.Bounds;
+                }
+                else if (resizePresentation is { } held)
                     resized = UpdateFlowResizeSelection(held, resize, resizeViewportScale);
-                ShowSnapGuides(Rectangle(resized, World(resized, useOverlayBounds: flowResize is not null) * view), feedback: false);
+                ShowSnapGuides(Rectangle(resized, World(resized, useOverlayBounds: resizePresentation is not null) * view), feedback: false);
             }
         }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
         finally { applyingGesture = false; }
-        if (flowResize is { } presentation && owner.CurrentRevision != beforeRevision)
+        if (resizePresentation is { } presentation && owner.CurrentRevision != beforeRevision)
             presentation.DraftRevision = owner.CurrentRevision;
         if (handle is null && pendingNestedHit is null)
             ShowSnapGuides(Rectangle(b with { Transform = control.Style.Transform }, World(b with { Transform = control.Style.Transform }) * view), feedback: true);

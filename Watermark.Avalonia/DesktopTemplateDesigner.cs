@@ -241,7 +241,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     {
         editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null);
         presentedVersion = -1;
-        renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
+        renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()),
+            retainNativePresentation: instancePreview is null);
         canvas.Editor = editor;
         canvas.ClearPreview();
         editor.Changed += RefreshToolbar;

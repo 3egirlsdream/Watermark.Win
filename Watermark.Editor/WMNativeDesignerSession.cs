@@ -5,11 +5,22 @@ namespace Watermark.Editor;
 
 public sealed record WMNativeDesignFrame(long Version, WMDesignSceneFrame Frame, SKBitmap Surface) : IDisposable
 {
-    public void Dispose() => Surface.Dispose();
+    private WMNativeScenePresentation? presentation;
+
+    internal WMNativeDesignFrame(long version, WMDesignSceneFrame frame, SKBitmap surface, WMNativeScenePresentation? presentation)
+        : this(version, frame, surface) => this.presentation = presentation;
+
+    public WMNativeScenePresentation? TakePresentation() => Interlocked.Exchange(ref presentation, null);
+
+    public void Dispose()
+    {
+        TakePresentation()?.Dispose();
+        Surface.Dispose();
+    }
 }
 
 /// <summary>Native adapter; all decoding, layout, painting and export stay in the shared scene.</summary>
-public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer) : IAsyncDisposable
+public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, bool retainNativePresentation = false) : IAsyncDisposable
 {
     private readonly object sync = new();
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -59,25 +70,36 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer) : I
                     nodes = pendingAllNodes ? [] : pendingNodes.ToArray();
                 }
                 if (scene is null)
-                    scene = await renderer.OpenSessionAsync(snapshot, cancellationToken: request.Token).ConfigureAwait(false);
+                    scene = renderer is IWMDesignSceneRendererWithOptions configured && retainNativePresentation
+                        ? await configured.OpenSessionAsync(snapshot, null,
+                            WMDesignSceneSessionOptions.Default with { RetainNativePresentation = true }, request.Token).ConfigureAwait(false)
+                        : await renderer.OpenSessionAsync(snapshot, cancellationToken: request.Token).ConfigureAwait(false);
                 else
                     await scene.UpdateAsync(snapshot, change with { Kind = kind, NodeIds = nodes },
                         WMDesignSceneQuality.Exact, request.Token).ConfigureAwait(false);
                 if (scene is not IWMDesignSceneSurfaceSession native)
                     throw new NotSupportedException("场景渲染器未提供原生表面。");
-                var surface = await native.CopySurfaceAsync(request.Token).ConfigureAwait(false);
-                lock (sync)
+                SKBitmap? surface = await native.CopySurfaceAsync(request.Token).ConfigureAwait(false);
+                WMNativeScenePresentation? presentation = null;
+                try
                 {
-                    if (disposed || requested != version || request.IsCancellationRequested)
+                    var frame = scene.CurrentFrame;
+                    if (retainNativePresentation && scene is IWMNativeScenePresentationSession source
+                        && frame.Layers.Any(layer => layer.HasSurface && layer.ControlType == nameof(WMText)))
+                        presentation = await source.CapturePresentationAsync(frame.Revision, request.Token).ConfigureAwait(false);
+                    lock (sync)
                     {
-                        surface.Dispose();
-                        return null;
+                        if (disposed || requested != version || request.IsCancellationRequested) return null;
+                        var result = new WMNativeDesignFrame(requested, frame, surface, presentation);
+                        surface = null;
+                        presentation = null;
+                        pending = WMTemplateChangeKind.None;
+                        pendingNodes.Clear();
+                        pendingAllNodes = false;
+                        return result;
                     }
-                    pending = WMTemplateChangeKind.None;
-                    pendingNodes.Clear();
-                    pendingAllNodes = false;
-                    return new WMNativeDesignFrame(requested, scene.CurrentFrame, surface);
                 }
+                finally { surface?.Dispose(); presentation?.Dispose(); }
             }
             catch (OperationCanceledException) when (request.IsCancellationRequested) { return null; }
             finally
