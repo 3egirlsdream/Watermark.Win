@@ -23,6 +23,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private bool ownsBitmap;
     private WMTemplateLayoutSnapshot? previewLayout;
     private WMDesignSceneFrame? frame;
+    private IReadOnlyList<WMDesignSceneLayer> desktopHitOrder = [];
     private WMTemplateEditorState? editor;
     private WMDesignBounds? gestureBounds;
     private Point origin;
@@ -96,7 +97,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (ownsBitmap) bitmap?.Dispose();
         bitmap = next;
         ownsBitmap = true;
-        frame = result.Frame;
+        SetFrame(result.Frame);
         previewLayout = null;
         FitInitialViewport(Bounds.Size);
         RefreshSnapGuides();
@@ -117,8 +118,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             new WMDesignSceneRect(bounds.X, bounds.Y, bounds.Width, bounds.Height), null,
             WMOverflow.Visible, bounds.IsVisible, bounds.IsLocked, WMDesignSceneCompositeMode.Normal,
             0, 0, "", version, null)).ToArray();
-        frame = new WMDesignSceneFrame(version, layout.CanvasWidth, layout.CanvasHeight,
-            layout.ContentViewport, null, "", version, [], layers, true);
+        SetFrame(new WMDesignSceneFrame(version, layout.CanvasWidth, layout.CanvasHeight,
+            layout.ContentViewport, null, "", version, [], layers, true));
         previewLayout = layout;
         if (fitPending) InvalidateArrange();
         RefreshSnapGuides();
@@ -129,7 +130,33 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     public void ClearPreview()
     {
         CancelGesture(); if (ownsBitmap) bitmap?.Dispose(); bitmap = null; ownsBitmap = false;
-        frame = null; previewLayout = null; RefreshDesktopCursor(); InvalidateVisual();
+        SetFrame(null); previewLayout = null; RefreshDesktopCursor(); InvalidateVisual();
+    }
+
+    private void SetFrame(WMDesignSceneFrame? next)
+    {
+        frame = next;
+        desktopHitOrder = [];
+        if (!DesktopDesignerViewport || MobileStyle || next is null) return;
+
+        // The original overlays nest under their parents. A child's Z index
+        // orders siblings within that branch; it cannot move the branch forward.
+        var ids = next.Layers.Select(layer => layer.NodeId).ToHashSet(StringComparer.Ordinal);
+        var siblings = next.Layers.Reverse().ToLookup(
+            layer => layer.ParentId is { } parent && ids.Contains(parent) ? parent : null,
+            StringComparer.Ordinal);
+        var ordered = new List<WMDesignSceneLayer>(next.Layers.Count);
+        AddBranch(null);
+        desktopHitOrder = ordered;
+
+        void AddBranch(string? parentId)
+        {
+            foreach (var layer in siblings[parentId])
+            {
+                AddBranch(layer.NodeId);
+                ordered.Add(layer);
+            }
+        }
     }
 
     public const double MinimumZoom = .1;
@@ -451,7 +478,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     }
 
     private WMDesignSceneLayer? HitLayer(Point point, bool touch) =>
-        frame?.Layers.Reverse().FirstOrDefault(layer => IsLayerVisible(layer) && Hit(layer.Bounds, point, touch));
+        (DesktopDesignerViewport && !MobileStyle ? desktopHitOrder : frame?.Layers.Reverse())
+        ?.FirstOrDefault(layer => IsLayerVisible(layer) && Hit(layer.Bounds, point, touch));
 
     private bool Hit(WMDesignBounds bounds, Point point, bool touch)
     {

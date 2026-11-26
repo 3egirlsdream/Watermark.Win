@@ -115,6 +115,18 @@
                 }]
             });
         }
+        else if (Shape == "overlapping-layers")
+        {
+            var back = OverlapNode("BACK", "0", 0, -2, "#F8D083FF", 20, 24, 44, 53);
+            back.Controls =
+            [
+                OverlapNode("BACK_CHILD", back.ID, 0, 8, "#F2933FFF", 10, 15, 86, 57),
+                OverlapNode("ESCAPE", back.ID, 1, 4, "#67C2A8FF", -12, 70, 20, 24)
+            ];
+            var front = OverlapNode("FRONT", "0", 1, 2, "#5588DDFF", 36, 32, 48, 44);
+            front.Controls = [OverlapNode("FRONT_CHILD", front.ID, 0, -5, "#F37174FF", 52, 40, 34, 43)];
+            document.Children.AddRange([back, front]);
+        }
         else if (Shape is "flow-resize-row" or "flow-resize-column")
         {
             document.Children.Add(new WMContainer
@@ -163,6 +175,18 @@
             Style = new()
             {
                 Position = WMPosition.Static, Flex = WMFlex.None,
+                Width = WMStyleLength.Percent(width), Height = WMStyleLength.Percent(height)
+            }
+        };
+
+    private static WMContainer OverlapNode(string id, string parent, int sequence, int zIndex, string color,
+        double x, double y, double width, double height) => new()
+        {
+            ID = id, Name = id, PNode = new(sequence, parent), BackgroundColor = color,
+            Style = new()
+            {
+                Position = WMPosition.Absolute, ZIndex = zIndex, Overflow = WMOverflow.Visible,
+                Left = WMStyleLength.Percent(x), Top = WMStyleLength.Percent(y),
                 Width = WMStyleLength.Percent(width), Height = WMStyleLength.Percent(height)
             }
         };
