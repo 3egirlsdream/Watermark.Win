@@ -23,13 +23,17 @@ internal sealed class DesktopBackdropBlur : Control
 
     public DesktopBackdropBlur() => IsHitTestVisible = false;
     protected override Size MeasureOverride(Size availableSize) => default;
-    public override void Render(DrawingContext context)
+    public override void Render(DrawingContext context) =>
+        Draw(context, Bounds.Size, Sigma, Radius, MirrorEdges, this);
+
+    internal static void Draw(DrawingContext context, Size size, double sigma, double radius, bool mirrorEdges,
+        DesktopBackdropBlur? owner = null)
     {
-        if (Bounds.Width > 0 && Bounds.Height > 0 && Sigma > 0)
-            context.Custom(new BackdropOperation(new Rect(Bounds.Size), Sigma, Radius, MirrorEdges, this));
+        if (size.Width > 0 && size.Height > 0 && sigma > 0)
+            context.Custom(new BackdropOperation(new Rect(size), sigma, radius, mirrorEdges, owner));
     }
 
-    private sealed class BackdropOperation(Rect bounds, double sigma, double radius, bool mirrorEdges, DesktopBackdropBlur owner) : ICustomDrawOperation
+    private sealed class BackdropOperation(Rect bounds, double sigma, double radius, bool mirrorEdges, DesktopBackdropBlur? owner) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
         public bool HitTest(Point p) => false;
@@ -54,7 +58,7 @@ internal sealed class DesktopBackdropBlur : Control
             var area = new SKRectI(Math.Max(available.Left, (int)Math.Floor(source.Left)), Math.Max(available.Top, (int)Math.Floor(source.Top)),
                 Math.Min(available.Right, (int)Math.Ceiling(source.Right)), Math.Min(available.Bottom, (int)Math.Ceiling(source.Bottom)));
             if (area.Width <= 0 || area.Height <= 0) return;
-            var started = Stopwatch.GetTimestamp();
+            var started = owner is null ? 0 : Stopwatch.GetTimestamp();
             using var pixels = surface.Snapshot(area);
             if (pixels is null) return;
             var tileMode = mirrorEdges ? SKShaderTileMode.Mirror : SKShaderTileMode.Clamp;
@@ -74,9 +78,12 @@ internal sealed class DesktopBackdropBlur : Control
                 canvas.DrawImage(pixels, area.Left, area.Top, paint);
             }
             finally { canvas.RestoreToCount(count); }
-            Interlocked.Increment(ref owner.frames);
-            Interlocked.Add(ref owner.sampledPixels, (long)area.Width * area.Height);
-            Interlocked.Add(ref owner.elapsedTicks, Stopwatch.GetTimestamp() - started);
+            if (owner is not null)
+            {
+                Interlocked.Increment(ref owner.frames);
+                Interlocked.Add(ref owner.sampledPixels, (long)area.Width * area.Height);
+                Interlocked.Add(ref owner.elapsedTicks, Stopwatch.GetTimestamp() - started);
+            }
         }
     }
 }

@@ -17,11 +17,14 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopDesignerNestedResizeTests
 {
     [AvaloniaTheory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task TextCornerResize_ShowsTheLiveBoxOverTheOriginalSceneUntilRelease(bool isolated, bool cancel)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    public async Task TextCornerResize_ShowsTheLiveBoxOverTheOriginalSceneUntilRelease(
+        bool isolated, bool cancel, bool withBackdrop)
     {
         var text = new WMText
         {
@@ -43,6 +46,24 @@ public sealed class DesktopDesignerNestedResizeTests
                     Height = WMStyleLength.Percent(55), Overflow = WMOverflow.Hidden }
             }] : [text]
         };
+        if (withBackdrop)
+        {
+            document.BackgroundColor = "#FFFFFFFF";
+            document.Children.Add(new WMContainer
+            {
+                ID = "GLASS", PNode = new(1, "0"), BackgroundColor = "#DFF0FF40",
+                ContainerProperties = new() { EnableGaussianBlur = true, GaussianDeep = 13, EnableRadius = true, CornerRadius = 12 },
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24),
+                    Top = WMStyleLength.Percent(37), Width = WMStyleLength.Percent(32),
+                    Height = WMStyleLength.Percent(18), ZIndex = 1 }
+            });
+            document.Children.Add(new WMContainer
+            {
+                ID = "STRIPE", PNode = new(2, "0"), BackgroundColor = "#000000FF",
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(38),
+                    Top = WMStyleLength.Percent(35), Width = WMStyleLength.Percent(2), Height = WMStyleLength.Percent(25) }
+            });
+        }
         var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
@@ -58,6 +79,12 @@ public sealed class DesktopDesignerNestedResizeTests
             var layer = Assert.Single(frame.Layers, item => item.NodeId == "TEXT");
             Assert.Equal(!isolated, layer.HasSurface);
             if (isolated) Assert.True(frame.Layers.Single(item => item.NodeId == "PARENT").HasSurface);
+            if (withBackdrop)
+            {
+                var glass = Assert.Single(frame.Layers, item => item.NodeId == "GLASS");
+                Assert.True(glass.HasSurface);
+                Assert.Equal(WMDesignSceneCompositeMode.Backdrop, glass.CompositeMode);
+            }
             var bounds = layer.Bounds;
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var startMetrics = renderer.Metrics!;
@@ -92,6 +119,24 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.Equal(isolated ? 1 : expectedWidth / bounds.Width, matrix.M11, 5);
             Assert.Equal(isolated ? 1 : expectedHeight / bounds.Height, matrix.M22, 5);
             Assert.Equal(!isolated, held.GetType().GetProperty("Artwork")!.GetValue(held) is not null);
+            if (withBackdrop)
+            {
+                // The stripe remains solid outside the glass, while the part
+                // already drawn under it is sampled by the live rounded mask.
+                using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));
+                using (var draw = target.CreateDrawingContext())
+                using (draw.PushTransform(Matrix.CreateScale(2, 2)))
+                    canvas.Render(draw);
+                using var bytes = new MemoryStream();
+                target.Save(bytes);
+                bytes.Position = 0;
+                using var pixels = SKBitmap.Decode(bytes);
+                var inside = canvas.ViewTransform.Transform(new Point(frame.CanvasWidth * .39, frame.CanvasHeight * .50));
+                var outside = canvas.ViewTransform.Transform(new Point(frame.CanvasWidth * .39, frame.CanvasHeight * .58));
+                byte Sample(Point point) => pixels.GetPixel((int)(point.X * 2), (int)(point.Y * 2)).Red;
+                Assert.InRange(Sample(inside), 105, 235);
+                Assert.InRange(Sample(outside), 0, 5);
+            }
             var preparedFrame = canvas.CurrentFrame;
             var prepared = renderer.Metrics!;
             Assert.Equal(startMetrics.DecodeCount, prepared.DecodeCount);

@@ -17,8 +17,7 @@ public sealed partial class TemplateCanvas
             .ToLookup(layer => layer.ParentId, StringComparer.Ordinal);
 
         public static bool Supports(WMNativeScenePresentation source) =>
-            !source.Frame.Layers.Any(layer => layer.IsVisible && layer.CompositeMode == WMDesignSceneCompositeMode.Backdrop)
-            && HasNativePixels(source.Background) && source.Layers.Values.All(HasNativePixels);
+            HasNativePixels(source.Background) && source.Layers.Values.All(HasNativePixels);
 
         private static bool HasNativePixels(SKImage image) => image.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888;
 
@@ -72,6 +71,13 @@ public sealed partial class TemplateCanvas
                 {
                     if (pixels.TryGetValue(layer.NodeId, out var bitmap))
                     {
+                        if (layer.CompositeMode == WMDesignSceneCompositeMode.Backdrop)
+                        {
+                            var backdrop = layer.Bounds;
+                            using var backdropPosition = context.PushTransform(LayerLocalTransform(backdrop, backdrop.X, backdrop.Y));
+                            DesktopBackdropBlur.Draw(context, new Size(backdrop.Width, backdrop.Height),
+                                layer.BackdropBlurRadius, layer.CornerRadius, mirrorEdges: true);
+                        }
                         var bounds = layer.SurfaceBounds;
                         var rectangle = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
                         if (layer.NodeId == selectedId)
