@@ -798,13 +798,20 @@ public sealed class DesktopDesignerGuideDragTests
     [InlineData(5)]
     [InlineData(6)]
     [InlineData(7)]
-    public async Task DesktopLineResize_CommitsTheOriginalSnappedViewportStep(int index)
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
+    public async Task DesktopLineResize_CommitsTheOriginalViewportStep(int index)
     {
         using var baseline = Baseline();
         var sample = baseline.RootElement.GetProperty("rootLineResize")[index];
         var direction = sample.GetProperty("handle").GetString();
         var vertical = direction is "n" or "s";
         var leading = direction is "n" or "w";
+        var showsGuides = !sample.TryGetProperty("guides", out var guides) || guides.GetBoolean();
+        var holdAlt = sample.TryGetProperty("alt", out var alt) && alt.GetBoolean();
         await using var scene = await Scene.OpenAsync(vertical);
         scene.Canvas.SetZoom(sample.GetProperty("zoom").GetDouble());
         var first = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
@@ -817,10 +824,16 @@ public sealed class DesktopDesignerGuideDragTests
         var before = scene.Renderer.Metrics!;
 
         scene.Window.MouseDown(start, MouseButton.Left);
+        if (holdAlt) scene.Window.KeyPressQwerty(PhysicalKey.AltLeft, RawInputModifiers.Alt);
+        scene.Window.MouseMove(start + (vertical ? new Vector(2, 0) : new Vector(0, 2)));
+        await scene.SettleAsync();
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(before, scene.Renderer.Metrics);
         scene.Window.MouseMove(end);
         await scene.SettleAsync();
         var preparedFrame = scene.Canvas.CurrentFrame;
-        Assert.Equal(vertical ? "y" : "x", Assert.Single(scene.Guides()).Axis);
+        if (showsGuides) Assert.Equal(vertical ? "y" : "x", Assert.Single(scene.Guides()).Axis);
+        else Assert.Empty(scene.Guides());
         AssertResize();
         var prepared = scene.Renderer.Metrics!;
         Assert.Equal(before.DecodeCount, prepared.DecodeCount);
@@ -829,15 +842,16 @@ public sealed class DesktopDesignerGuideDragTests
         Assert.Equal(before.CompositeCount + 1, prepared.CompositeCount);
         Assert.Equal(before.EncodeCount, prepared.EncodeCount);
 
-        // The pointer can move inside the same snap range without making a new draft or frame.
+        // Travel within the snap range or perpendicular to the line retains the same draft and frame.
         var snapped = Global.CanvasSerialize(scene.Editor.Draft);
-        end += vertical ? new Vector(0, 1) : new Vector(1, 0);
+        end += vertical == showsGuides ? new Vector(0, 1) : new Vector(1, 0);
         scene.Window.MouseMove(end);
         await scene.SettleAsync();
         Assert.Equal(snapped, Global.CanvasSerialize(scene.Editor.Draft));
         Assert.Same(preparedFrame, scene.Canvas.CurrentFrame);
         Assert.Equal(prepared, scene.Renderer.Metrics);
         scene.Window.MouseUp(end, MouseButton.Left);
+        if (holdAlt) scene.Window.KeyReleaseQwerty(PhysicalKey.AltLeft, RawInputModifiers.None);
         await scene.SettleAsync();
         Assert.Empty(scene.Guides());
         Assert.Equal(2, scene.Editor.HistoryCount);

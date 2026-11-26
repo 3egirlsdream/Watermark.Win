@@ -132,7 +132,9 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 画纸直属分割线吸附时，先按浏览器的整数布局起点和参考线计算尺寸，再将结果按 1 DIP 取整，最后用原始布局坐标固定对侧锚点。Windows 200% 实窗在 31.9% 画布缩放下验证横线右、左端及竖线下、上端，保存长度分别为 103、207、26 和 206 DIP。四组与原版配置的最大字段误差小于 `1e-11` 个百分点。22% 缩放的四个原版样本也纳入回归。每次拖动只新增一次布局、栅格化和合成，吸附范围内继续移动、松手与保存复用当前结果。四组实窗均完成撤销、重做和 V2 保存重开。记录位于 `artifacts/test-results/windows-designer-root-line-snap/validation.json`。
 
-远离参考线时，横线右端和竖线下端的实际保存长度仍分别相差 0.192 DIP 和 0.356 DIP。两组原版和原生拖拽均没有参考线，对侧坐标一致。记录位于 `artifacts/test-results/windows-designer-root-line-snap/unsnapped/comparison.json`。
+画纸直属分割线在自由拖拽和按 Alt 临时关闭吸附时也按 1 DIP 取整。Windows 200% 实窗在 31.9% 画布缩放下，对照了横线右、左端及竖线下、上端的自由拖拽。保存长度分别为 165、127、126 和 92 DIP，四组的 V2 长度与锚点均与原版一致。每次拖拽只新增一次布局、栅格化和合成，松手及保存复用已有结果。Alt 的原生指针与键盘回归核对了 107 DIP 的序列化长度，与原版保存值一致。回归还覆盖拖前的垂直轴抖动、松手和撤销重做。记录位于 `artifacts/test-results/windows-designer-root-line-free/validation.json`。
+
+嵌套分割线自由拖拽仍有差异。以相同的 24 DIP 指针行程缩短竖线时，原版长度为 31 DIP，原生因吸附父容器中心保存为 28.71 DIP。横线样本的保存长度相差 0.128 DIP。记录位于 `artifacts/test-results/windows-designer-root-line-free/nested/comparison.json`。
 
 ## 画布指针
 

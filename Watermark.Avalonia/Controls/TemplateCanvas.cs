@@ -757,7 +757,16 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         var requestedWidth = width;
         var requestedHeight = height;
-        (width, height) = SnapResize(bounds, width, height, minimumSize, ratioLocked, inset, alt);
+        var desktopRootLine = SnappingEnabled && resizeViewportScale > 0
+            && bounds.ParentId is null && control is WMLine { Style.Position: WMPosition.Absolute };
+        (width, height) = SnapResize(bounds, width, height, minimumSize, ratioLocked, inset, alt, desktopRootLine: desktopRootLine);
+        if (desktopRootLine)
+        {
+            // The viewport size advances in whole DIPs during both free and
+            // guided resize. Cross-axis movement keeps a stationary length.
+            if (directionX != 0) width = StepLength(width, bounds.Width);
+            if (directionY != 0) height = StepLength(height, bounds.Height);
+        }
         if (resizeViewportScale > 0 && corner && bounds.ParentId is not null
             && control is WMContainer { Style.Position: WMPosition.Absolute }
             && MacCanvasResize.FindSteppedCornerCorrection(bounds, interaction with { Width = width, Height = height },
@@ -769,6 +778,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 Math.Max(minimumSize.Height, requestedHeight + correction.Height), minimumSize, ratioLocked, inset, alt);
         }
         return (width, height, GreaterResizeRatio((width - inset) / contentWidth, (height - inset) / contentHeight));
+
+        double StepLength(double length, double initial) => Math.Abs(length - initial) * resizeViewportScale <= .000001
+            ? initial
+            : Math.Max(minimum, Math.Floor(length * resizeViewportScale + .5 + 1e-9) / resizeViewportScale);
     }
 
     private (double Width, double Height, double Ratio) DesktopTextCornerDimensions(WMDesignBounds bounds, Point delta, int directionX, int directionY)

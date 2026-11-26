@@ -164,15 +164,14 @@ public sealed partial class TemplateCanvas
         return Rectangle(resized, Matrix.CreateTranslation(x, y) * resizeView);
     }
 
-    private (double Width, double Height) SnapResize(WMDesignBounds bounds, double width, double height, Size minimumSize, bool ratioLocked, double inset, bool alt, bool attract = true)
+    private (double Width, double Height) SnapResize(WMDesignBounds bounds, double width, double height,
+        Size minimumSize, bool ratioLocked, double inset, bool alt, bool attract = true, bool desktopRootLine = false)
     {
         snapStep = null;
         if (!CanSnap || alt) { ClearSnapGuides(); return (width, height); }
         var changesWidth = handle!.Contains('w') || handle.Contains('e'); var changesHeight = handle.Contains('n') || handle.Contains('s');
-        var desktopRootLine = DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
-            && bounds.ParentId is null && LiveControl(bounds.ControlId) is WMLine { Style.Position: WMPosition.Absolute };
-        // Moveable computes the snapped size from the browser layout offsets and
-        // writes the size back against the original, unrounded fixed anchor.
+        // Moveable measures from integer layout offsets while persistence uses
+        // the original fixed anchor.
         var resizeView = desktopRootLine ? World(bounds, roundOrigins: true) * view : gestureWorldView;
         var rect = ResizeRectangle(bounds, width, height, resizeView);
         var widthProbe = ResizeRectangle(bounds, width + 1, height, resizeView);
@@ -212,15 +211,11 @@ public sealed partial class TemplateCanvas
             // Normalize far below a physical pixel before persistence. Screen
             // finite differences otherwise leave pointer-dependent ulps and
             // invalidate the shared scene while the snapped size is unchanged.
-            width = changesWidth ? Math.Max(minimumSize.Width, NormalizeLength(width + correction.X)) : width;
-            height = ratioLocked ? (width - inset) * ratio + inset : changesHeight ? Math.Max(minimumSize.Height, NormalizeLength(height + correction.Y)) : height;
+            width = changesWidth ? Math.Max(minimumSize.Width, Math.Round(width + correction.X, 9)) : width;
+            height = ratioLocked ? (width - inset) * ratio + inset : changesHeight ? Math.Max(minimumSize.Height, Math.Round(height + correction.Y, 9)) : height;
             return (width, height);
         }
         return (width, height);
-
-        double NormalizeLength(double length) => desktopRootLine
-            ? Math.Floor(length * zoom + .5 + 1e-9) / zoom
-            : Math.Round(length, 9);
 
         void CorrectOne()
         {

@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2321 项（原生 1560、Razor 564、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-designer-root-line-snap/release-gate/e5eb912f94a34b2a9b0dd87be6c14aa5/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2326 项（原生 1565、Razor 564、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-designer-root-line-free/release-gate/a15cdc80d97e4d6b9f17fa6ea2fb7c04/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -117,6 +117,8 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 尺寸手柄吸附时显示画纸或图层参考线，并按原版在邻近的选框边叠加标记。Windows 200% 实窗对照横竖分割线及两组嵌套容器角点，确认松手清除参考线，撤销恢复原配置。三组单轴样本完成重做及 V2 保存重开，保存前后的渲染计数一致。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
 
 直属分割线吸附后按原版的 1 DIP 尺寸步长写入 V2。Windows 200% 实窗对照四个端点的实际保存文件，长度、位置与对侧锚点一致。回归覆盖 31.9% 和 22% 缩放，并确认吸附范围内继续移动和松手均复用当前画布结果。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
+
+直属分割线自由拖拽也采用 1 DIP 尺寸步长。Windows 实窗验证四个端点的 V2 保存重开、撤销和重做。Alt 临时关闭吸附时的长度由原版保存文件和原生键盘回归共同验证。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
 
 桌面旋转手柄的 40 DIP 旋转杆垂直于屏幕选框上沿，按屏幕坐标计算转角。Windows 实窗对照旧版的两次拖拽，最终角度相差不到 0.0003°。V2 保存重开后的角度、父级和配置哈希一致。回归覆盖 Shift 的 15° 吸附及同一档内复用预览。详见 [画布指针](windows-designer-shell.md#画布指针)。
 
