@@ -47,6 +47,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly DesktopFeatureRail featureRail = new();
     private IReadOnlyDictionary<WMWorkspaceMode, Button> modeButtons => featureRail.ModeButtons;
     private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
+    private readonly HashSet<string> installedTemplateIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<string,bool,IWMPhotoPicker> photoPickers;
     private bool pickingPhotoFiles;
     private bool importingTemplate;
@@ -198,8 +199,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         };
         this.marketplace = marketplace ?? new WMTemplateMarketplaceService(new APIHelper(), templateLibrary.Store, templateLibrary.Library,
             this.accounts, ConfirmOnUiAsync, () => this.accounts.RefreshAsync());
-        marketPage = new TemplateMarketControls(this.marketplace, id => templateLibrary.Library.Templates.Any(item => string.Equals(item.ID, id, StringComparison.OrdinalIgnoreCase)),
-            () => adminService.IsAuthorized);
+        marketPage = new TemplateMarketControls(this.marketplace, installedTemplateIds.Contains, () => adminService.IsAuthorized);
         marketPage.Notice += ShowToast; marketPage.LoginRequested += async () => await RunAsync(() => OpenAccountAsync(NativeAccountMode.Login));
         marketPage.Downloaded += async () =>
         {
@@ -776,6 +776,13 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private void RefreshLibrary()
     {
         var items = templateLibrary.Library.Templates;
+        var ids = items.Select(item => item.ID);
+        if (!installedTemplateIds.SetEquals(ids))
+        {
+            installedTemplateIds.Clear();
+            installedTemplateIds.UnionWith(ids);
+            marketPage.RefreshDownloads();
+        }
         var active = items.Select(item => item.Src).Where(url => !string.IsNullOrEmpty(url)).ToHashSet(StringComparer.Ordinal);
         var retired=templateBitmaps.Where(pair=>!active.Contains(pair.Key)).ToArray();
         if(retired.Length>0)

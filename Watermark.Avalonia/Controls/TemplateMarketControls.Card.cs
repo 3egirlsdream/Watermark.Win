@@ -107,7 +107,7 @@ public sealed partial class TemplateMarketControls
             };
             if (count.Parent is Control downloads) ToolTip.SetTip(downloads, "下载量 " + current.DownloadTimes);
 
-            var downloaded = owner.isDownloaded(current.WatermarkId) || owner.feeds.IsDownloaded(current.WatermarkId);
+            var downloaded = owner.IsDownloaded(current.WatermarkId);
             var downloadLabel = owner.downloading == current.WatermarkId ? "下载中" : downloaded ? "已添加" : "下载";
             if (downloadedState != downloaded)
             {

@@ -44,7 +44,6 @@ public sealed partial class PhotoWorkspaceWindow
                 RefreshLibrary();
                 break;
             case DesktopAuxiliarySection.Market:
-                marketPage.RefreshDownloads();
                 await marketPage.ShowFeedAsync();
                 break;
             case DesktopAuxiliarySection.Resources: await resourcesPage.ActivateAsync(); break;

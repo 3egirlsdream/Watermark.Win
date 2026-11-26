@@ -393,6 +393,113 @@ public sealed partial class NativeAccountMarketTests
     }
 
     [AvaloniaFact]
+    public async Task Workbench_FavoritesReflectLocalDeleteUndoAndRedownloadWithoutReloadingPreview()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-market-local-state", Guid.NewGuid().ToString("N"));
+        var library = Path.Combine(root, "library");
+        var templates = Path.Combine(library, "Templates");
+        var document = new WMCanvas
+        {
+            ID = "MARKET-LOCAL", Name = "测试市场模板", LayoutSchemaVersion = 2,
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 120, ReferenceHeight = 90 },
+            ImageProperties = new() { Show = false }, BackgroundColor = "#FF005B91"
+        };
+        using var pixels = new SkiaSharp.SKBitmap(120, 90);
+        pixels.Erase(SkiaSharp.SKColors.Coral);
+        using var png = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        var item = new WMZipedTemplate
+        {
+            WatermarkId = document.ID, Name = document.Name, Visible = true,
+            Src = "data:image/png;base64," + Convert.ToBase64String(png.ToArray())
+        };
+        var config = Path.Combine(templates, document.ID, "config.json");
+        var service = new Market
+        {
+            Search = (_, _) => Task.FromResult(new WMTemplateMarketplacePageResult(WMTemplateMarketplaceStatus.Succeeded, [item])),
+            FavoriteResult = new(WMTemplateMarketplaceStatus.Succeeded, [item]),
+            Download = async (_, _) =>
+            {
+                await new WMTemplateStore().SaveAsync(document, templates);
+                return new(WMTemplateMarketplaceStatus.Succeeded);
+            }
+        };
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "workbench"), libraryRoot: library,
+            marketplace: service, accounts: new Accounts());
+        window.Show();
+        try
+        {
+            var view = window.GetVisualDescendants().OfType<TemplateMarketControls>().Single();
+            var initialized = typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await WaitAsync(() => (bool)initialized.GetValue(window)!);
+            Click(window, "模板市场");
+            await WaitAsync(() => DownloadButtons(view).Length == 1);
+            var original = Assert.Single(DownloadButtons(view));
+            Click(view, "下载模板 " + document.Name);
+            await WaitAsync(() => File.Exists(config) && DownloadLabel(original) == "已添加");
+            var bytes = await File.ReadAllBytesAsync(config);
+            await WaitAsync(() => MarketPreview() is not null);
+            var thumbnail = MarketPreview();
+
+            await DeleteFromLocalLibrary();
+            OpenFavoritesFromWorkbench();
+            var restored = Assert.Single(DownloadButtons(view));
+            Assert.True(restored.IsEnabled);
+            Assert.Same(thumbnail, MarketPreview());
+            Assert.Single(service.Queries);
+
+            Click(window, "撤销删除");
+            await WaitAsync(() => File.Exists(config) && DownloadLabel(restored) == "已添加");
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(config));
+            Assert.Same(restored, Assert.Single(DownloadButtons(view)));
+            Assert.Same(thumbnail, MarketPreview());
+            restored.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, service.DownloadCalls);
+
+            await DeleteFromLocalLibrary();
+            OpenFavoritesFromWorkbench();
+            Click(view, "下载模板 " + document.Name);
+            await WaitAsync(() => service.DownloadCalls == 2 && File.Exists(config) && DownloadButtons(view).Any(button => DownloadLabel(button) == "已添加"));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(config));
+            Assert.Same(thumbnail, MarketPreview());
+            Assert.Single(service.Queries);
+
+            object? MarketPreview() => view.GetVisualDescendants().OfType<Image>().SingleOrDefault(image => image.Source is not null)?.Source;
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close(false);
+            window.Close();
+            await WaitAsync(() => !window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+
+        static string? DownloadLabel(Button button) => ((StackPanel)button.Content!).Children.OfType<TextBlock>().Single().Text;
+
+        async Task DeleteFromLocalLibrary()
+        {
+            Click(window, "返回工作台");
+            Click(window, "我的模板");
+            await WaitAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyEnabled && button.IsEffectivelyVisible
+                && AutomationProperties.GetName(button) == "删除模板 " + document.Name));
+            Click(window, "删除模板 " + document.Name);
+            var dialog = Assert.Single(window.OwnedWindows, candidate => candidate.Title == "删除模板");
+            var confirm = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "确定");
+            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(() => !File.Exists(config) && window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible
+                && AutomationProperties.GetName(button) == "撤销删除"));
+        }
+
+        void OpenFavoritesFromWorkbench()
+        {
+            Click(window, "返回工作台");
+            var more = (ContextMenu)typeof(PhotoWorkspaceWindow).GetField("moreMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            var workbench = Assert.Single(more.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "工作台");
+            var favorites = Assert.Single(workbench.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "模板收藏");
+            favorites.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Workbench_MarketUploadConfirmationStaysAboveUploadAndCancelReturnsToSubmit()
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-market-confirm", Guid.NewGuid().ToString("N"));
