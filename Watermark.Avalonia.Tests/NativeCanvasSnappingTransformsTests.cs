@@ -243,6 +243,65 @@ public sealed partial class NativeCanvasSnappingTests
     }
 
     [AvaloniaTheory]
+    [InlineData(true, .319, "e", 17, 3, 129, 66.99, 0, -.005)]
+    [InlineData(true, .319, "n", 3, -9, 111.65, 76, -.175, -9.01)]
+    [InlineData(false, .319, "se", 20, -18, 132, 49, 0, 0)]
+    [InlineData(false, .319, "se", 0, 16, 112, 83, 0, 0)]
+    [InlineData(false, .319, "se", -115, -60, 8, 8, 0, 0)]
+    [InlineData(false, .22, "e", 11, 0, 88, 46.2, 0, .1)]
+    public async Task DesktopFreeLogoHandles_UseWebViewPixelStepsAndKeepTheirAnchor(
+        bool locked, double zoom, string handle, int dx, int dy,
+        double expectedWidth, double expectedHeight, double expectedX, double expectedY)
+    {
+        await using var f = await CreateAsync(desktop: true, configure: document =>
+        {
+            document.CanvasSizing.ReferenceWidth = 1080;
+            document.CanvasSizing.ReferenceHeight = 810;
+            document.Children[0] = new WMLogo
+            {
+                ID = "NODE", Percent = 20,
+                Style = new()
+                {
+                    Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24), Top = WMStyleLength.Percent(31),
+                    Width = WMStyleLength.Percent(350d / 1080 * 100), Height = WMStyleLength.Percent(210d / 810 * 100)
+                }
+            };
+        });
+        var original = Global.CanvasSerialize(f.Editor.Draft);
+        f.Editor.SetLogoAspectRatioLocked("NODE", locked);
+        Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
+        f.Canvas.SetZoom(zoom);
+        f.Canvas.SnappingEnabled = false;
+        using var pointer = NewPointer(false);
+        var initial = ScreenRect(f, Bounds(f));
+        var start = handle switch
+        {
+            "e" => new Point(initial.Right, initial.Center.Y),
+            "n" => new Point(initial.Center.X, initial.Top),
+            _ => initial.BottomRight
+        };
+        var end = start + new Vector(dx, dy);
+
+        Send(f, pointer, start, InputElement.PointerPressedEvent);
+        Send(f, pointer, end, InputElement.PointerMovedEvent);
+        var resizedDraft = Global.CanvasSerialize(f.Editor.Draft);
+        Send(f, pointer, end, InputElement.PointerReleasedEvent);
+
+        Assert.Equal(resizedDraft, Global.CanvasSerialize(f.Editor.Draft));
+        using var result = await f.Renderer.RenderAsync(f.Editor.Draft, WMTemplateChangeSet.Initial());
+        f.Canvas.Present(result!);
+        var resized = ScreenRect(f, Bounds(f));
+        Assert.Equal(expectedWidth, resized.Width, 6);
+        Assert.Equal(expectedHeight, resized.Height, 6);
+        Assert.Equal(expectedX, resized.X - initial.X, 6);
+        Assert.Equal(expectedY, resized.Y - initial.Y, 6);
+        Assert.Equal(locked, f.Editor.IsLogoAspectRatioLocked("NODE"));
+        Assert.Equal(2, f.Editor.HistoryCount);
+        Assert.True(f.Editor.Undo());
+        Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
     [InlineData("logo", false)] [InlineData("logo", true)] [InlineData("text", false)] [InlineData("text", true)]
     public async Task CornerResize_RetainsLogoAndTextRatiosAndFixedTextBorderInsets(string kind, bool border)
     {

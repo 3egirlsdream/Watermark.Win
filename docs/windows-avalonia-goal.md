@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2199 项（原生 1440、Razor 564、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集哈希一致，六份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-nested-container-resize/release-gate/f034244723ae43a09a4e11eebc7a8b3e/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2205 项（原生 1446、Razor 564、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集哈希一致，六份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-logo-resize/release-gate/77d359468e394394aa25669825c65d9e/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -97,6 +97,8 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 尺寸和旋转手柄遵循原版的鼠标命中边界。实窗对照容器角点旁的移动、角点内的缩放及旋转手柄外圈的点击。移动保留宽高，缩放可一次撤销，外圈点击仅取消选中。直属绝对定位容器的尺寸手柄也采用原版的 1 DIP 步进。Windows 200% 实窗的七次拖拽在两档画布缩放下与原版相差至多 0.0072 DIP，保存后的容器 V2 位置和尺寸字段一致。详见 [画布指针](windows-designer-shell.md#画布指针)。
 
 嵌套绝对定位容器沿用同样的 1 DIP 步进。Windows 实窗核对两档缩放、带旋转和非等比缩放的父子容器、边界限制、撤销和保存重开。原版随中间指针事件变化，选定的旋转越界样本高度仍相差 0.69 DIP。Avalonia 的对角位置保持稳定。记录见 [画布指针](windows-designer-shell.md#画布指针)。
+
+绝对定位 Logo 的边手柄、解锁角点及 8 DIP 下限与原版 WebView2 的测量一致。Windows 200% 实窗验证完整属性中的比例开关、素材填满图框、撤销及移走外部源图后重新打开。Avalonia 的锁比例角点保持当前宽高比，原版桌面实测角点可自由改变比例。记录见 [画布指针](windows-designer-shell.md#画布指针)。
 
 完整设计器在 900 DIP 客户区从画布或图层列表选中分割线时，默认显示原版的方向、粗细、长度和颜色。原生使用现有「分割线」类型标记切换完整属性，位置、间距和变换仍可编辑。套用模板继续直接展示完整属性面板。Windows 200% 实窗对照了类型标记、属性分组、方向按钮及颜色输入框，验证展开、收回、键入坐标和撤销。实窗记录位于 `artifacts/test-results/windows-designer-line-selection/validation.json`。
 

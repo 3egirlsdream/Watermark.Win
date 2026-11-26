@@ -30,6 +30,30 @@
             BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false },
             CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = width, ReferenceHeight = height }
         };
+        if (Shape == "logo-resize")
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"watermark-reference-{document.ID}.png");
+            await File.WriteAllBytesAsync(path, ReferencePosterAssets.Preview);
+            try
+            {
+                document.Children.Add(new WMLogo
+                {
+                    ID = "NODE", Name = "图标缩放测试", PNode = new(0, "0"), Path = path, Percent = 20,
+                    Style = new()
+                    {
+                        Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24), Top = WMStyleLength.Percent(31),
+                        Width = WMStyleLength.Percent(350d / 1080 * 100), Height = WMStyleLength.Percent(210d / 810 * 100)
+                    }
+                });
+                await TemplateLibrary.SaveDesignerAsync(document);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+            templateId = document.ID;
+            return;
+        }
         if (Shape is "text-resize" or "text-resize-overflow" or "text-resize-nested")
         {
             var text = new WMText

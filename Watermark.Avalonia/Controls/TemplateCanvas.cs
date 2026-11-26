@@ -564,7 +564,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
                     directionX * (width - b.Width) * t.ScaleX / 2,
                     directionY * (height - b.Height) * t.ScaleY / 2));
-                var containerViewportScale = DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
+                var resizeViewportScale = DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
                     ? zoom : 0;
                 double? textCornerInset = DesktopDesignerViewport && control is WMText && directionX != 0 && directionY != 0
                     ? gestureTextInset : null;
@@ -574,7 +574,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     CenterDeltaX = centerDelta.X, CenterDeltaY = centerDelta.Y,
                     KeepAspectRatio = Editor.IsLogoAspectRatioLocked(b.ControlId),
                     ResizeRatio = ratio
-                }, textCornerInset, normalizeParentLimit: DesktopDesignerViewport, containerViewportScale);
+                }, textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
                 ShowSnapGuides(Rectangle(resized, World(resized) * view), feedback: false);

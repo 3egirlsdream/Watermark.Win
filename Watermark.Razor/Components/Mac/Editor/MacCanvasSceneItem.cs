@@ -710,7 +710,7 @@ public static class MacCanvasResize
         MacCanvasInteraction interaction,
         double? textCornerInset,
         bool normalizeParentLimit,
-        double containerViewportScale = 0)
+        double resizeViewportScale = 0)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(bounds);
@@ -739,12 +739,14 @@ public static class MacCanvasResize
 
         var stationaryWidth = false;
         var stationaryHeight = false;
-        if (containerViewportScale > 0 && control is WMContainer && control.Style.Position == WMPosition.Absolute)
+        var lockedLogoCorner = interaction.KeepAspectRatio && changesWidth && changesHeight;
+        if (resizeViewportScale > 0 && control.Style.Position == WMPosition.Absolute
+            && (control is WMContainer || control is WMLogo && !lockedLogoCorner))
         {
-            stationaryWidth = Math.Abs((requestedWidth - bounds.Width) * containerViewportScale) < .000001;
-            stationaryHeight = Math.Abs((requestedHeight - bounds.Height) * containerViewportScale) < .000001;
-            var pixelWidth = Math.Floor(requestedWidth * containerViewportScale + .5) / containerViewportScale;
-            var pixelHeight = Math.Floor(requestedHeight * containerViewportScale + .5) / containerViewportScale;
+            stationaryWidth = Math.Abs((requestedWidth - bounds.Width) * resizeViewportScale) < .000001;
+            stationaryHeight = Math.Abs((requestedHeight - bounds.Height) * resizeViewportScale) < .000001;
+            var pixelWidth = Math.Floor(requestedWidth * resizeViewportScale + .5) / resizeViewportScale;
+            var pixelHeight = Math.Floor(requestedHeight * resizeViewportScale + .5) / resizeViewportScale;
             if (changesWidth) requestedWidth = pixelWidth;
             if (changesHeight) requestedHeight = pixelHeight;
 
