@@ -12,6 +12,13 @@ public sealed partial class TemplateCanvas
     private static readonly BoxShadows desktopGuideHalo = BoxShadows.Parse("0 0 0 0.5 #B8FFFFFF");
     private bool HasDesktopAlignmentGuides => DesktopDesignerViewport && !MobileStyle && snapGuides.Count != 0 && CanSnap;
 
+    private double DesktopGuidePosition(SnapCandidate candidate)
+    {
+        // Moveable stores guideline coordinates in tenths of a DIP from the paper.
+        var origin = Anchor(snapContext!.Canvas, candidate.Vertical, 0);
+        return origin + Math.Floor((candidate.Position - origin) * 10 + .5) / 10;
+    }
+
     private void DrawSnapGuides(DrawingContext context)
     {
         if (!CanSnap) return;
@@ -73,8 +80,7 @@ public sealed partial class TemplateCanvas
             var start = Anchor(span, !vertical, 0);
             var length = Anchor(span, !vertical, 2) - start;
             if (candidate.Target is null) length = Math.Round(length, MidpointRounding.AwayFromZero);
-            var origin = Anchor(paper, vertical, 0);
-            var center = origin + Math.Floor((candidate.Position - origin) * 10 + .5) / 10;
+            var center = DesktopGuidePosition(candidate);
             var thickness = handle is not null && candidate.Target is not null ? 2 : 1;
             DrawGuide(vertical, center, start, length, thickness);
         }

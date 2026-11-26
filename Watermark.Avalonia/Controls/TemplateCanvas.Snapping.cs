@@ -114,16 +114,17 @@ public sealed partial class TemplateCanvas
         }
     }
 
-    private static SnapMatch? Nearest(Rect rect, IReadOnlyList<SnapCandidate> candidates, bool vertical, bool[] allowed)
+    private SnapMatch? Nearest(Rect rect, IReadOnlyList<SnapCandidate> candidates, bool vertical, bool[] allowed, bool usePaperSteps = false)
     {
         SnapMatch? nearest = null;
         foreach (var candidate in candidates)
         {
             if (candidate.Vertical != vertical) continue;
+            var position = usePaperSteps && candidate.Target is null ? DesktopGuidePosition(candidate) : candidate.Position;
             for (var anchor = 0; anchor < 3; anchor++)
             {
                 if (!allowed[anchor] || candidate.Anchor >= 0 && candidate.Anchor != anchor) continue;
-                var offset = candidate.Position - Anchor(rect, vertical, anchor);
+                var offset = position - Anchor(rect, vertical, anchor);
                 if (Math.Abs(offset) <= SnapDistance + .000001 && (nearest is null || Math.Abs(offset) < Math.Abs(nearest.Offset) - .000001))
                     nearest = new(candidate, anchor, offset);
             }
@@ -155,12 +156,12 @@ public sealed partial class TemplateCanvas
         return snappedOffset.Transform(inverse) - new Point().Transform(inverse);
     }
 
-    private Rect ResizeRectangle(WMDesignBounds bounds, double width, double height)
+    private Rect ResizeRectangle(WMDesignBounds bounds, double width, double height, Matrix resizeView)
     {
         var x = handle!.Contains('w') ? bounds.Width - width : 0;
         var y = handle.Contains('n') ? bounds.Height - height : 0;
         var resized = bounds with { Width = width, Height = height };
-        return Rectangle(resized, Matrix.CreateTranslation(x, y) * gestureWorldView);
+        return Rectangle(resized, Matrix.CreateTranslation(x, y) * resizeView);
     }
 
     private (double Width, double Height) SnapResize(WMDesignBounds bounds, double width, double height, Size minimumSize, bool ratioLocked, double inset, bool alt, bool attract = true)
@@ -168,20 +169,28 @@ public sealed partial class TemplateCanvas
         snapStep = null;
         if (!CanSnap || alt) { ClearSnapGuides(); return (width, height); }
         var changesWidth = handle!.Contains('w') || handle.Contains('e'); var changesHeight = handle.Contains('n') || handle.Contains('s');
-        var rect = ResizeRectangle(bounds, width, height);
-        var widthProbe = ResizeRectangle(bounds, width + 1, height); var heightProbe = ResizeRectangle(bounds, width, height + 1);
+        var desktopRootLine = DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
+            && bounds.ParentId is null && LiveControl(bounds.ControlId) is WMLine { Style.Position: WMPosition.Absolute };
+        // Moveable computes the snapped size from the browser layout offsets and
+        // writes the size back against the original, unrounded fixed anchor.
+        var resizeView = desktopRootLine ? World(bounds, roundOrigins: true) * view : gestureWorldView;
+        var rect = ResizeRectangle(bounds, width, height, resizeView);
+        var widthProbe = ResizeRectangle(bounds, width + 1, height, resizeView);
+        var heightProbe = ResizeRectangle(bounds, width, height + 1, resizeView);
         Vector Coefficients(bool vertical, int anchor) => new(changesWidth ? Anchor(widthProbe, vertical, anchor) - Anchor(rect, vertical, anchor) : 0,
             changesHeight ? Anchor(heightProbe, vertical, anchor) - Anchor(rect, vertical, anchor) : 0);
         var ratio = ratioLocked ? Math.Max(.01, bounds.Height - inset) / Math.Max(.01, bounds.Width - inset) : 0;
         bool CanChange(Vector coefficients) => ratioLocked ? Math.Abs(coefficients.X + coefficients.Y * ratio) > .000001 : coefficients.Length > .000001;
-        var xAllowed = Enumerable.Range(0, 3).Select(anchor => CanChange(Coefficients(true, anchor))).ToArray();
-        var yAllowed = Enumerable.Range(0, 3).Select(anchor => CanChange(Coefficients(false, anchor))).ToArray();
-        var candidates = SnapCandidates(rect, edgeTargetsOnly: desktopContainerCornerView.HasValue);
+        var anchors = desktopRootLine ? edgeSnapAnchors : allSnapAnchors;
+        var xAllowed = Enumerable.Range(0, 3).Select(anchor => anchors[anchor] && CanChange(Coefficients(true, anchor))).ToArray();
+        var yAllowed = Enumerable.Range(0, 3).Select(anchor => anchors[anchor] && CanChange(Coefficients(false, anchor))).ToArray();
+        var candidates = SnapCandidates(rect, edgeTargetsOnly: desktopContainerCornerView.HasValue || desktopRootLine);
         snapStep = new(candidates, xAllowed, yAllowed);
         if (!attract) return (width, height);
         if (desktopContainerCornerView is { } cornerView)
             return SnapDesktopContainerCorner(bounds, width, height, minimumSize, cornerView, candidates);
-        var x = Nearest(rect, candidates, true, xAllowed); var y = Nearest(rect, candidates, false, yAllowed);
+        var x = Nearest(rect, candidates, true, xAllowed, usePaperSteps: desktopRootLine);
+        var y = Nearest(rect, candidates, false, yAllowed, usePaperSteps: desktopRootLine);
         var correction = new Vector(); var attracted = false;
         if (!ratioLocked && changesWidth && changesHeight && x is not null && y is not null)
         {
@@ -203,11 +212,15 @@ public sealed partial class TemplateCanvas
             // Normalize far below a physical pixel before persistence. Screen
             // finite differences otherwise leave pointer-dependent ulps and
             // invalidate the shared scene while the snapped size is unchanged.
-            width = changesWidth ? Math.Max(minimumSize.Width, Math.Round(width + correction.X, 9)) : width;
-            height = ratioLocked ? (width - inset) * ratio + inset : changesHeight ? Math.Max(minimumSize.Height, Math.Round(height + correction.Y, 9)) : height;
+            width = changesWidth ? Math.Max(minimumSize.Width, NormalizeLength(width + correction.X)) : width;
+            height = ratioLocked ? (width - inset) * ratio + inset : changesHeight ? Math.Max(minimumSize.Height, NormalizeLength(height + correction.Y)) : height;
             return (width, height);
         }
         return (width, height);
+
+        double NormalizeLength(double length) => desktopRootLine
+            ? Math.Floor(length * zoom + .5 + 1e-9) / zoom
+            : Math.Round(length, 9);
 
         void CorrectOne()
         {
@@ -240,7 +253,6 @@ public sealed partial class TemplateCanvas
         var inverseOrigin = new Point().Transform(inverse);
         var widthChange = 0d;
         var heightChange = 0d;
-        var paper = snapContext!.Canvas;
         ConsiderCorner(directionX, directionY);
         ConsiderCorner(directionX, 0);
         ConsiderCorner(0, directionY);
@@ -265,9 +277,7 @@ public sealed partial class TemplateCanvas
             var nearestY = double.PositiveInfinity;
             foreach (var candidate in candidates)
             {
-                var origin = candidate.Vertical ? paper.Left : paper.Top;
-                // The WebView guideline is stored in tenths of a DIP relative to the paper.
-                var coordinate = Math.Floor((candidate.Position - origin) * 10 + .5) / 10 + origin;
+                var coordinate = DesktopGuidePosition(candidate);
                 var distance = coordinate - (candidate.Vertical ? point.X : point.Y);
                 if (Math.Abs(distance) > SnapDistance) continue;
                 if (candidate.Vertical && Math.Abs(distance) < nearestX)

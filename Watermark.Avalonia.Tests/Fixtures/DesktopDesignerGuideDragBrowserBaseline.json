@@ -113,6 +113,16 @@
       }
     ]
   },
+  "rootLineResize": [
+    { "zoom": 0.319, "handle": "e", "pointerDelta": [-35, 0], "lengthDip": 103, "lengthPercent": 29.896667827702313, "leftPercent": 20, "topPercent": 40 },
+    { "zoom": 0.319, "handle": "s", "pointerDelta": [0, -77], "lengthDip": 26, "lengthPercent": 10.06230891288363, "leftPercent": 20, "topPercent": 40 },
+    { "zoom": 0.319, "handle": "w", "pointerDelta": [-69, 0], "lengthDip": 207, "lengthPercent": 60.08359456635319, "leftPercent": -0.08359456635318978, "topPercent": 40 },
+    { "zoom": 0.319, "handle": "n", "pointerDelta": [0, -103], "lengthDip": 206, "lengthPercent": 79.72444754053949, "leftPercent": 20, "topPercent": 0.2755524594605094 },
+    { "zoom": 0.22, "handle": "e", "pointerDelta": [-24, 0], "lengthDip": 71, "lengthPercent": 29.882154882154882, "leftPercent": 20, "topPercent": 40 },
+    { "zoom": 0.22, "handle": "s", "pointerDelta": [0, -53], "lengthDip": 18, "lengthPercent": 10.101010101010102, "leftPercent": 20, "topPercent": 40 },
+    { "zoom": 0.22, "handle": "w", "pointerDelta": [-48, 0], "lengthDip": 143, "lengthPercent": 60.18518518518518, "leftPercent": -0.18518518518518334, "topPercent": 40 },
+    { "zoom": 0.22, "handle": "n", "pointerDelta": [0, -71], "lengthDip": 142, "lengthPercent": 79.68574635241302, "leftPercent": 20, "topPercent": 0.3142536475869804 }
+  ],
   "guideStyle": {
     "sourceCaptureSha256": "7fd80cad3e6c37798d863c9e059566ec0c4b0dba2efba3129212313c32a9ab7b",
     "color": "#FF4D67",

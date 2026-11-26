@@ -792,6 +792,86 @@ public sealed class DesktopDesignerGuideDragTests
     [AvaloniaTheory]
     [InlineData(0)]
     [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public async Task DesktopLineResize_CommitsTheOriginalSnappedViewportStep(int index)
+    {
+        using var baseline = Baseline();
+        var sample = baseline.RootElement.GetProperty("rootLineResize")[index];
+        var direction = sample.GetProperty("handle").GetString();
+        var vertical = direction is "n" or "s";
+        var leading = direction is "n" or "w";
+        await using var scene = await Scene.OpenAsync(vertical);
+        scene.Canvas.SetZoom(sample.GetProperty("zoom").GetDouble());
+        var first = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+        var scale = scene.Canvas.Zoom;
+        var half = (vertical ? first.Height : first.Width) * scale / 2 * (leading ? -1 : 1);
+        var start = scene.LineCenter() + (vertical ? new Vector(0, half) : new Vector(half, 0));
+        var delta = sample.GetProperty("pointerDelta");
+        var end = start + new Vector(delta[0].GetDouble(), delta[1].GetDouble());
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var before = scene.Renderer.Metrics!;
+
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseMove(end);
+        await scene.SettleAsync();
+        var preparedFrame = scene.Canvas.CurrentFrame;
+        Assert.Equal(vertical ? "y" : "x", Assert.Single(scene.Guides()).Axis);
+        AssertResize();
+        var prepared = scene.Renderer.Metrics!;
+        Assert.Equal(before.DecodeCount, prepared.DecodeCount);
+        Assert.Equal(before.LayoutCount + 1, prepared.LayoutCount);
+        Assert.Equal(before.LayerRasterCount + 1, prepared.LayerRasterCount);
+        Assert.Equal(before.CompositeCount + 1, prepared.CompositeCount);
+        Assert.Equal(before.EncodeCount, prepared.EncodeCount);
+
+        // The pointer can move inside the same snap range without making a new draft or frame.
+        var snapped = Global.CanvasSerialize(scene.Editor.Draft);
+        end += vertical ? new Vector(0, 1) : new Vector(1, 0);
+        scene.Window.MouseMove(end);
+        await scene.SettleAsync();
+        Assert.Equal(snapped, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Same(preparedFrame, scene.Canvas.CurrentFrame);
+        Assert.Equal(prepared, scene.Renderer.Metrics);
+        scene.Window.MouseUp(end, MouseButton.Left);
+        await scene.SettleAsync();
+        Assert.Empty(scene.Guides());
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        Assert.Equal(snapped, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(prepared.CompositeCount, scene.Renderer.Metrics!.CompositeCount);
+        Assert.True(scene.Editor.Undo());
+        await scene.SettleAsync();
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.True(scene.Editor.Redo());
+        await scene.SettleAsync();
+        AssertResize();
+        Assert.Equal(snapped, Global.CanvasSerialize(scene.Editor.Draft));
+
+        void AssertResize()
+        {
+            var bounds = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+            var line = Assert.IsType<WMLine>(WMControlTree.Find(scene.Editor.Draft, "LINE"));
+            Assert.Equal(sample.GetProperty("lengthDip").GetDouble(), (vertical ? bounds.Height : bounds.Width) * scale, 6);
+            Assert.Equal(sample.GetProperty("lengthPercent").GetDouble(), line.LengthPercent, 8);
+            Assert.Equal(sample.GetProperty("leftPercent").GetDouble(), line.Style.Left!.Value, 8);
+            Assert.Equal(sample.GetProperty("topPercent").GetDouble(), line.Style.Top!.Value, 8);
+            Assert.Equal(2, line.Thickness);
+            Assert.True((vertical ? line.Style.Width : line.Style.Height).IsAuto);
+            Assert.Equal(vertical ? first.X : first.Y, vertical ? bounds.X : bounds.Y, 8);
+            Assert.Equal(vertical ? first.Width : first.Height, vertical ? bounds.Width : bounds.Height, 8);
+            var fixedBefore = vertical ? first.Y + (leading ? first.Height : 0) : first.X + (leading ? first.Width : 0);
+            var fixedAfter = vertical ? bounds.Y + (leading ? bounds.Height : 0) : bounds.X + (leading ? bounds.Width : 0);
+            Assert.Equal(fixedBefore, fixedAfter, 8);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
     public async Task DesktopLineResize_DrawsThePaperGuideWithTheOriginalAntialiasedEdges(int index)
     {
         using var baseline = Baseline();

@@ -130,7 +130,9 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 拖动尺寸手柄时，画纸参考线为 1 DIP，图层参考线和吸附标记为 2 DIP。红线盖过蓝色选框，白色尺寸手柄保持在上方。标记从手柄关联的角点和整数祖先布局坐标计算，叠加顺序与 WebView2 一致。Windows 200% 实窗验证了横线右端、竖线下端、容器角点吸附画纸中线及容器角点双向吸附父级边界。前三组完成撤销、重做和 V2 保存重开，双向吸附组撤销后恢复原配置。每次拖动只新增一次布局、图层栅格化和合成，松手和保存复用已有画布结果。四个分割线边缘取样的最大 RGB 通道差为 2，容器加粗标记下侧的一处混色仍相差 29。记录位于 `artifacts/test-results/windows-designer-guide-paint/resize-final-proof/rounded/validation.json`。
 
-画纸直属分割线吸附后的配置取整仍有差异。四个端点的原版及原生 V2 保存样本中，长度最大相差 0.712 DIP，出现在竖线上端向画纸顶部拖动时。对应长度分别为 206 DIP 和 206.712 DIP。两版保持线条粗细和对侧锚点。字段对照位于 `artifacts/test-results/windows-designer-guide-paint/resize-final-proof/rounded/root-line-config-comparison.json`。
+画纸直属分割线吸附时，先按浏览器的整数布局起点和参考线计算尺寸，再将结果按 1 DIP 取整，最后用原始布局坐标固定对侧锚点。Windows 200% 实窗在 31.9% 画布缩放下验证横线右、左端及竖线下、上端，保存长度分别为 103、207、26 和 206 DIP。四组与原版配置的最大字段误差小于 `1e-11` 个百分点。22% 缩放的四个原版样本也纳入回归。每次拖动只新增一次布局、栅格化和合成，吸附范围内继续移动、松手与保存复用当前结果。四组实窗均完成撤销、重做和 V2 保存重开。记录位于 `artifacts/test-results/windows-designer-root-line-snap/validation.json`。
+
+远离参考线时，横线右端和竖线下端的实际保存长度仍分别相差 0.192 DIP 和 0.356 DIP。两组原版和原生拖拽均没有参考线，对侧坐标一致。记录位于 `artifacts/test-results/windows-designer-root-line-snap/unsnapped/comparison.json`。
 
 ## 画布指针
 
