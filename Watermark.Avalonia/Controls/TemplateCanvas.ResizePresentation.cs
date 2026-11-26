@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
+using Watermark.Editor;
 using Watermark.Razor.Components.Mac.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -11,7 +12,23 @@ public sealed partial class TemplateCanvas
 {
     private ResizePresentation? resizePresentation;
     private long? presentedEditorRevision;
-    private WMNativeScenePresentation? nativePresentation;
+    private LayeredCanvasPresentation? nativePresentation;
+
+    private sealed class LayeredCanvasPresentation(WMNativeScenePresentation source) : IDisposable
+    {
+        private readonly Lazy<ResizeSceneArtwork?> artwork = new(() => ResizeSceneArtwork.Create(source));
+
+        public WMDesignSceneFrame Frame { get; } = source.Frame;
+        public bool HasLayersAboveSelection { get; } = source.Frame.Layers.Any(WMNativeDesignerSession.IsAboveDesktopSelection);
+        public ResizeSceneArtwork? Artwork => artwork.IsValueCreated ? artwork.Value : null;
+        public ResizeSceneArtwork? PrepareArtwork() => artwork.Value;
+
+        public void Dispose()
+        {
+            Artwork?.Dispose();
+            source.Dispose();
+        }
+    }
 
     private sealed class ResizePresentation(Bitmap bitmap, WMDesignSceneFrame frame,
         IReadOnlyList<WMDesignSceneLayer> hitOrder, WMDesignSceneLayer layer, bool deferLayout = false)
@@ -21,8 +38,8 @@ public sealed partial class TemplateCanvas
         public IReadOnlyList<WMDesignSceneLayer> HitOrder { get; } = hitOrder;
         public WMDesignSceneLayer OriginalLayer { get; } = layer;
         public WMDesignSceneLayer Selection { get; set; } = layer;
-        public WMNativeScenePresentation? LayerPresentation { get; init; }
-        public ResizeSceneArtwork? Artwork { get; set; }
+        public LayeredCanvasPresentation? LayerPresentation { get; init; }
+        public ResizeSceneArtwork? Artwork => LayerPresentation?.Artwork;
         public Matrix ArtworkTransform { get; set; } = Matrix.Identity;
         public bool DeferLayout { get; } = deferLayout;
         public MacCanvasInteraction? DeferredResize { get; set; }
@@ -46,9 +63,8 @@ public sealed partial class TemplateCanvas
 
         var control = LiveControl(layer.NodeId);
         var leafResize = control is WMText or WMLogo or WMLine;
-        if (ownsBitmap && layer.HasSurface && leafResize
-            && nativePresentation is { } native && ReferenceEquals(native.Frame, scene)
-            && ResizeSceneArtwork.Supports(native))
+        var native = nativePresentation;
+        if (ownsBitmap && layer.HasSurface && leafResize && native is not null && ReferenceEquals(native.Frame, scene))
         {
             resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer) { LayerPresentation = native };
             return;
@@ -72,7 +88,7 @@ public sealed partial class TemplateCanvas
         {
             if (parent.HasSurface)
             {
-                resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer);
+                resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer) { LayerPresentation = native };
                 return;
             }
             parentId = parent.ParentId;
@@ -117,7 +133,6 @@ public sealed partial class TemplateCanvas
     {
         var held = resizePresentation;
         resizePresentation = null;
-        held?.Artwork?.Dispose();
         if (held?.LayerPresentation is { } source && !ReferenceEquals(nativePresentation, source)) source.Dispose();
         if (held is { DeferLayout: false } && !ReferenceEquals(bitmap, held.Bitmap)) held.Bitmap.Dispose();
     }
@@ -125,15 +140,14 @@ public sealed partial class TemplateCanvas
     private void SetNativePresentation(WMNativeScenePresentation? presentation)
     {
         if (!ReferenceEquals(nativePresentation, resizePresentation?.LayerPresentation)) nativePresentation?.Dispose();
-        nativePresentation = presentation;
+        nativePresentation = presentation is null ? null : new LayeredCanvasPresentation(presentation);
     }
 
     private static void UpdateLayerResizePresentation(ResizePresentation held, WMDesignBounds resized)
     {
         var layer = held.OriginalLayer;
         held.Selection = layer with { Bounds = resized with { Transform = layer.Bounds.Transform } };
-        if (held.LayerPresentation is not { } source) return;
-        held.Artwork ??= ResizeSceneArtwork.Create(source);
+        if (!layer.HasSurface || held.LayerPresentation?.PrepareArtwork() is null) return;
         var cropped = layer.SurfaceBounds;
         var centerX = cropped.X + cropped.Width / 2;
         var centerY = cropped.Y + cropped.Height / 2;

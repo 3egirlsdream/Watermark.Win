@@ -254,6 +254,126 @@ public sealed class DesktopDesignerNestedResizeTests
     }
 
     [AvaloniaTheory]
+    [InlineData(2, null, false, true)]
+    [InlineData(3, null, false, false)]
+    [InlineData(3, 1, false, true)]
+    [InlineData(1, 3, false, false)]
+    [InlineData(3, null, true, false)]
+    public async Task DesktopSelection_UsesRootLayerOrderAtRestDuringResizeAndAfterRelease(
+        int coverZ, int? groupZ, bool opaque, bool outlineInFront)
+    {
+        IWMControl selection = opaque
+            ? new WMContainer { BackgroundColor = "#FAFAFAFF" }
+            : new WMText
+            {
+                FontFamily = "Arial", FontSize = 4, EnableBorder = true, BorderPadding = 3, BorderWidth = 2,
+                Exifs = [new() { Prefix = "Watermark V2" }]
+            };
+        selection.ID = "SELECTED";
+        selection.PNode = new(0, "0");
+        selection.Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20),
+            Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(48),
+            Height = opaque ? WMStyleLength.Percent(10) : WMStyleLength.Auto() };
+        var cover = new WMContainer
+        {
+            ID = "COVER", PNode = new(groupZ is null ? 1 : 0, groupZ is null ? "0" : "GROUP"),
+            BackgroundColor = opaque ? "#FFFFFFFF" : "#FFFFFF32",
+            ContainerProperties = new() { EnableGaussianBlur = !opaque, GaussianDeep = 13, EnableRadius = true, CornerRadius = 9 },
+            Style = new() { Position = WMPosition.Absolute, ZIndex = coverZ, Left = WMStyleLength.Percent(24),
+                Top = WMStyleLength.Percent(36), Width = WMStyleLength.Percent(32), Height = WMStyleLength.Percent(20) }
+        };
+        var document = new WMCanvas
+        {
+            Name = "选框叠放验收", LayoutSchemaVersion = 2, ImageProperties = new() { Show = false },
+            BackgroundColor = "#FFFFFFFF",
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
+            Children = groupZ is null ? [selection, cover] : [selection, new WMContainer
+            {
+                ID = "GROUP", PNode = new(1, "0"), Controls = [cover],
+                Style = new() { Position = WMPosition.Absolute, ZIndex = groupZ.Value, Width = WMStyleLength.Percent(100),
+                    Height = WMStyleLength.Percent(100), Overflow = WMOverflow.Visible }
+            }]
+        };
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            canvas.SetZoom(.319);
+            canvas.SnappingEnabled = false;
+            editor.Select(selection.ID);
+            var frame = canvas.CurrentFrame!;
+            var bounds = FindBounds(canvas, selection.ID);
+            if (groupZ is not null)
+                Assert.Equal(WMDesignSceneCompositeMode.LogicalGroup, frame.Layers.Single(layer => layer.NodeId == "GROUP").CompositeMode);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var original = renderer.Metrics!;
+            AssertOutline("idle");
+            Assert.Equal(original, renderer.Metrics);
+
+            var start = canvas.TranslatePoint(new Point(bounds.Width, bounds.Height)
+                .Transform(Local(bounds) * canvas.ViewTransform), window)!.Value;
+            var end = start + new Vector(0, 34);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+            Assert.True(editor.IsTransactionActive);
+            var held = renderer.Metrics!;
+            AssertOutline("held");
+            Assert.Equal(held, renderer.Metrics);
+
+            window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+            Assert.Equal(2, editor.HistoryCount);
+            AssertOutline("release");
+            var released = renderer.Metrics!;
+            Assert.Equal(original.DecodeCount, released.DecodeCount);
+            Assert.Equal(original.EncodeCount, released.EncodeCount);
+            Assert.Equal(held.LayoutCount, released.LayoutCount);
+            Assert.Equal(held.LayerRasterCount, released.LayerRasterCount);
+            Assert.Equal(held.CompositeCount, released.CompositeCount);
+
+            void AssertOutline(string phase)
+            {
+                const double scale = 2;
+                using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, scale));
+                using (var context = target.CreateDrawingContext())
+                using (context.PushTransform(Matrix.CreateScale(scale, scale)))
+                    canvas.Render(context);
+                using var bytes = new MemoryStream();
+                target.Save(bytes);
+                using var pixels = SKBitmap.Decode(bytes.ToArray());
+                var inside = BluePixels(.30, .43);
+                var outside = BluePixels(.57, .64);
+                Assert.True(outside > 20, $"{phase}: {outside} outside pixels");
+                Assert.True(outlineInFront ? inside > 50 : inside < 5, $"{phase}: {inside} inside pixels");
+
+                int BluePixels(double startX, double endX)
+                {
+                    var top = new Point(frame.CanvasWidth * startX, bounds.Y).Transform(canvas.ViewTransform);
+                    var right = new Point(frame.CanvasWidth * endX, bounds.Y).Transform(canvas.ViewTransform);
+                    var count = 0;
+                    for (var y = (int)((top.Y - 1.25) * scale); y <= (int)((top.Y + 1.25) * scale); y++)
+                        for (var x = (int)(top.X * scale); x < (int)(right.X * scale); x++)
+                        {
+                            var pixel = pixels.GetPixel(x, y);
+                            if (pixel is { Red: < 45, Green: > 85 and < 125, Blue: > 200 }) count++;
+                        }
+                    return count;
+                }
+            }
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]

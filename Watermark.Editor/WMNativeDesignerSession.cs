@@ -35,6 +35,10 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, boo
     public WMDesignSceneMetricsSnapshot? Metrics => scene?.Metrics;
     public long LatestVersion { get { lock (sync) return version; } }
 
+    // Match the original canvas overlay at z-index 2. Descendants share their root's stacking order.
+    public static bool IsAboveDesktopSelection(WMDesignSceneLayer layer) =>
+        layer.IsVisible && layer.ParentId is null && layer.ZIndex > 2;
+
     public Task<WMNativeDesignFrame?> RenderAsync(WMCanvas canvas, WMTemplateChangeSet change,
         CancellationToken cancellationToken = default)
     {
@@ -85,7 +89,7 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, boo
                 {
                     var frame = scene.CurrentFrame;
                     if (retainNativePresentation && scene is IWMNativeScenePresentationSession source
-                        && frame.Layers.Any(layer => layer.HasSurface
+                        && frame.Layers.Any(layer => IsAboveDesktopSelection(layer) || layer.HasSurface
                             && layer.ControlType is nameof(WMText) or nameof(WMLogo) or nameof(WMLine)))
                         presentation = await source.CapturePresentationAsync(frame.Revision, request.Token).ConfigureAwait(false);
                     lock (sync)

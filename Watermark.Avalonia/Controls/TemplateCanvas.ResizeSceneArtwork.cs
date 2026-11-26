@@ -3,6 +3,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using SkiaSharp;
+using Watermark.Editor;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -16,13 +17,11 @@ public sealed partial class TemplateCanvas
             .Where(layer => layer.IsVisible)
             .ToLookup(layer => layer.ParentId, StringComparer.Ordinal);
 
-        public static bool Supports(WMNativeScenePresentation source) =>
-            HasNativePixels(source.Background) && source.Layers.Values.All(HasNativePixels);
-
         private static bool HasNativePixels(SKImage image) => image.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888;
 
         public static ResizeSceneArtwork? Create(WMNativeScenePresentation source)
         {
+            if (!HasNativePixels(source.Background) || !source.Layers.Values.All(HasNativePixels)) return null;
             var background = CopyPixels(source.Background);
             if (background is null) return null;
             var layers = new Dictionary<string, Bitmap>(StringComparer.Ordinal);
@@ -58,46 +57,53 @@ public sealed partial class TemplateCanvas
                 data.GetPixels(), new PixelSize(data.Width, data.Height), new Vector(96, 96), data.RowBytes);
         }
 
-        public void Draw(DrawingContext context, Rect surface, string selectedId, Matrix transform)
+        public void Draw(DrawingContext context, Rect surface, Matrix view, string? selectedId, Matrix transform, Action? drawSelection)
         {
-            using var clip = context.PushClip(surface);
-            context.DrawImage(background, surface);
-            using var content = context.PushTransform(Matrix.CreateTranslation(frame.ContentViewport.X, frame.ContentViewport.Y));
-            DrawChildren(null);
-
-            void DrawChildren(string? parentId)
+            DrawRootLayers(aboveSelection: false);
+            if (drawSelection is not null)
             {
-                foreach (var layer in children[parentId])
+                drawSelection();
+                DrawRootLayers(aboveSelection: true);
+            }
+
+            void DrawRootLayers(bool aboveSelection)
+            {
+                using var viewport = context.PushTransform(view);
+                using var clip = context.PushClip(surface);
+                if (!aboveSelection) context.DrawImage(background, surface);
+                using var content = context.PushTransform(Matrix.CreateTranslation(frame.ContentViewport.X, frame.ContentViewport.Y));
+                foreach (var layer in children[null])
+                    if (drawSelection is null || WMNativeDesignerSession.IsAboveDesktopSelection(layer) == aboveSelection)
+                        DrawLayer(layer);
+            }
+
+            void DrawLayer(WMDesignSceneLayer layer)
+            {
+                if (pixels.TryGetValue(layer.NodeId, out var bitmap))
                 {
-                    if (pixels.TryGetValue(layer.NodeId, out var bitmap))
+                    if (layer.CompositeMode == WMDesignSceneCompositeMode.Backdrop)
                     {
-                        if (layer.CompositeMode == WMDesignSceneCompositeMode.Backdrop)
-                        {
-                            var backdrop = layer.Bounds;
-                            using var backdropPosition = context.PushTransform(LayerLocalTransform(backdrop, backdrop.X, backdrop.Y));
-                            DesktopBackdropBlur.Draw(context, new Size(backdrop.Width, backdrop.Height),
-                                layer.BackdropBlurRadius, layer.CornerRadius, mirrorEdges: true);
-                        }
-                        var bounds = layer.SurfaceBounds;
-                        var rectangle = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-                        if (layer.NodeId == selectedId)
-                        {
-                            using var motion = context.PushTransform(transform);
-                            context.DrawImage(bitmap, rectangle);
-                        }
-                        else context.DrawImage(bitmap, rectangle);
-                        continue;
+                        var backdrop = layer.Bounds;
+                        using var backdropPosition = context.PushTransform(LayerLocalTransform(backdrop, backdrop.X, backdrop.Y));
+                        DesktopBackdropBlur.Draw(context, new Size(backdrop.Width, backdrop.Height),
+                            layer.BackdropBlurRadius, layer.CornerRadius, mirrorEdges: true);
                     }
-                    if (layer.CompositeMode != WMDesignSceneCompositeMode.LogicalGroup) continue;
-                    var group = layer.Bounds;
-                    using var position = context.PushTransform(LayerLocalTransform(group, group.X, group.Y));
-                    if (layer.Overflow == WMOverflow.Hidden)
+                    var bounds = layer.SurfaceBounds;
+                    var rectangle = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+                    if (layer.NodeId == selectedId && transform != Matrix.Identity)
                     {
-                        using var groupClip = context.PushClip(new Rect(0, 0, group.Width, group.Height));
-                        DrawChildren(layer.NodeId);
+                        using var motion = context.PushTransform(transform);
+                        context.DrawImage(bitmap, rectangle);
                     }
-                    else DrawChildren(layer.NodeId);
+                    else context.DrawImage(bitmap, rectangle);
+                    return;
                 }
+                if (layer.CompositeMode != WMDesignSceneCompositeMode.LogicalGroup) return;
+                var group = layer.Bounds;
+                using var position = context.PushTransform(LayerLocalTransform(group, group.X, group.Y));
+                using var groupClip = layer.Overflow == WMOverflow.Hidden
+                    ? context.PushClip(new Rect(0, 0, group.Width, group.Height)) : default;
+                foreach (var child in children[layer.NodeId]) DrawLayer(child);
             }
         }
 

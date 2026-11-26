@@ -289,24 +289,35 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var surface = new Rect(0, 0, frame.CanvasWidth, frame.CanvasHeight);
         if (DesktopDesignerViewport)
             context.DrawRectangle(Brushes.White, null, surface.TransformToAABB(view), 0, 0, desktopPaperShadow);
-        using (context.PushTransform(view))
-        {
-            if (resizePresentation is { Artwork: { } artwork } held && held.ArtworkTransform != Matrix.Identity)
-                artwork.Draw(context, surface, held.OriginalLayer.NodeId, held.ArtworkTransform);
-            else context.DrawImage(resizePresentation?.Bitmap ?? bitmap, surface);
-        }
         var selected = SelectionLayer();
         var showSelection = !HidesDesktopSelection && selected is not null && IsLayerVisible(selected);
-        if (UsesDesktopSelectionShadow && showSelection)
+        var held = resizePresentation;
+        var source = held is null ? nativePresentation : held.LayerPresentation;
+        var splitOverlay = UsesDesktopSelectionShadow && source is { HasLayersAboveSelection: true }
+            && (showSelection || hoveredDesktopLayer is not null || snapGuides.Count > 0);
+        var motion = held?.ArtworkTransform ?? Matrix.Identity;
+        var artwork = splitOverlay ? source!.PrepareArtwork() : motion != Matrix.Identity ? held?.Artwork : null;
+        if (artwork is not null)
         {
-            DrawDesktopHoveredLayers(context, selected!.NodeId);
-            DrawDesktopSelection(context, selected);
+            artwork.Draw(context, surface, view, held?.OriginalLayer.NodeId, motion, splitOverlay ? DrawOverlay : null);
+            if (splitOverlay) return;
         }
-        else
+        else using (context.PushTransform(view)) context.DrawImage(held?.Bitmap ?? bitmap, surface);
+        DrawOverlay();
+
+        void DrawOverlay()
         {
-            DrawSnapGuides(context);
-            DrawDesktopHoveredLayers(context, selected?.NodeId);
-            if (showSelection) DrawSelection(context, selected!);
+            if (UsesDesktopSelectionShadow && showSelection)
+            {
+                DrawDesktopHoveredLayers(context, selected!.NodeId);
+                DrawDesktopSelection(context, selected);
+            }
+            else
+            {
+                DrawSnapGuides(context);
+                DrawDesktopHoveredLayers(context, selected?.NodeId);
+                if (showSelection) DrawSelection(context, selected!);
+            }
         }
     }
 
