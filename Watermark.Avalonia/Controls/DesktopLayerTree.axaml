@@ -1,13 +1,14 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <Style Selector="Button.desktop-layer-action, Button.desktop-layer-add">
+  <Style Selector="Button.desktop-layer-action">
     <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="Button.desktop-layer-action:pointerover">
     <Setter Property="Background" Value="#215C6B80" />
   </Style>
-  <Style Selector="Button.desktop-layer-add:pointerover">
-    <Setter Property="Background" Value="#0A263241" />
+  <Style Selector="Button.desktop-layer-add">
+    <Setter Property="Theme" Value="{StaticResource WorkspaceToolbarButtonTheme}" />
+    <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="TextBox.desktop-layer-name">
     <Setter Property="Background" Value="White" />

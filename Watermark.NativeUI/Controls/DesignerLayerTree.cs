@@ -42,6 +42,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         RowDefinitions = new RowDefinitions(mobileStyle ? "52,*" : "48,*"); Background = Brush("#F8F9FB"); Focusable = true;
         if (!MobileStyle)
         {
+            IsTabStop = false;
             UseLayoutRounding = false;
             TextElement.SetFontFamily(this, DesktopColorTypography.Family);
         }
@@ -157,13 +158,20 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         var id = node.ID; var selected = editor!.SelectedControlId == id;
         var row = new Border { Height = MobileStyle ? 44 : 32, Padding = new Thickness(3 + depth * 14, 0, 3, 0), CornerRadius = new CornerRadius(5),
             Background = Brush(selected ? "#DFEAFA" : "#00FFFFFF"), Focusable = true };
+        if (!MobileStyle) SetDesktopRowFocusStyle(row);
         AutomationProperties.SetAutomationId(row, "layer-row-" + id); AutomationProperties.SetName(row, DisplayName(node));
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(MobileStyle ? "28,22,24,*,Auto" : "18,16,18,*,Auto"), ColumnSpacing = 3 };
         Button? toggle = null;
         if (node is WMContainer)
         {
-            toggle = Icon(collapsed.Contains(id) ? "caret-right" : "caret-down", "折叠或展开容器", "collapse-" + id, () => ToggleCollapsed(id), MobileStyle ? 28 : 18);
-            if (!MobileStyle) StyleDesktopRowButton(toggle, selected ? "#164F9B" : "#3D4959");
+            var isCollapsed = collapsed.Contains(id);
+            var label = MobileStyle ? "折叠或展开容器" : isCollapsed ? "展开容器" : "收起容器";
+            toggle = Icon(isCollapsed ? "caret-right" : "caret-down", label, "collapse-" + id, () => ToggleCollapsed(id), MobileStyle ? 28 : 18);
+            if (!MobileStyle)
+            {
+                StyleDesktopRowButton(toggle, selected ? "#164F9B" : "#3D4959");
+                ToolTip.SetTip(toggle, isCollapsed ? "展开" : "收起");
+            }
             grid.Children.Add(toggle);
         }
         var gripSize = MobileStyle ? 14 : 11;
@@ -222,7 +230,11 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         {
             if ((e.Pointer.Type == PointerType.Touch || e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) && e.Source is Control source
                 && !source.GetSelfAndVisualAncestors().Any(v => v is Button or TextBox || ReferenceEquals(v, drag)))
-            { editor?.Select(id); if (rows.TryGetValue(id, out var current)) current.View.Focus(); }
+            {
+                editor?.Select(id);
+                if (rows.TryGetValue(id, out var current))
+                    current.View.Focus(MobileStyle ? NavigationMethod.Unspecified : NavigationMethod.Pointer);
+            }
         };
         row.KeyDown += async (_, e) =>
         {
@@ -249,7 +261,15 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     }
 
     private void SetCollapsed(string id, bool value)
-    { if (value) collapsed.Add(id); else collapsed.Remove(id); Refresh(true); if (rows.TryGetValue(id, out var row)) row.View.Focus(); }
+    {
+        var changed = value ? collapsed.Add(id) : collapsed.Remove(id);
+        if (MobileStyle)
+        {
+            Refresh(true);
+            if (rows.TryGetValue(id, out var row)) row.View.Focus();
+        }
+        else if (changed) RefreshDesktopCollapse(id);
+    }
     private void ToggleCollapsed(string id) => SetCollapsed(id, !collapsed.Contains(id));
 
     public void BeginRename(string id)

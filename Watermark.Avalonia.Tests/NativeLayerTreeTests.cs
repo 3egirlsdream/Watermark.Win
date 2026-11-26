@@ -612,6 +612,190 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    public async Task DesktopLayerRow_ShowsAnInsetOutlineOnlyForKeyboardFocus()
+    {
+        var window = new MainWindow(BrowserLayerDocument());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var metrics = renderer.Metrics;
+            var row = Row(tree, "TARGET");
+            var origin = row.TranslatePoint(default, window)!.Value;
+            var caret = Button(tree, "collapse-TARGET").TranslatePoint(default, row);
+            var outline = new SKColor(45, 108, 223);
+
+            Assert.False(tree.IsTabStop);
+            var add = ByName(window, "添加图层");
+            Assert.True(add.Focus(NavigationMethod.Tab));
+            Assert.Null(add.FocusAdorner);
+            var tint = Assert.Single(add.GetVisualDescendants().OfType<Border>(), border => border.Name == "PART_InteractionTint");
+            await Until(() => Math.Abs(tint.Opacity - .12) < .001);
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            Assert.True(row.IsFocused);
+            Assert.Contains(":focus-visible", row.Classes);
+            Assert.Equal(outline, ReadPixel(0));
+            Assert.Equal(outline, ReadPixel(1));
+            Assert.NotEqual(outline, ReadPixel(2));
+            Assert.Equal(caret, Button(tree, "collapse-TARGET").TranslatePoint(default, row));
+
+            Button(tree, "collapse-TARGET").Focus(NavigationMethod.Tab);
+            var caretOrigin = Button(tree, "collapse-TARGET").TranslatePoint(default, window)!.Value;
+            Assert.Equal(new SKColor(16, 16, 16), PixelAt((int)caretOrigin.X + 9, (int)caretOrigin.Y - 1));
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            var copy = Button(tree, "copy-TARGET");
+            Assert.True(copy.IsFocused);
+            var copyOrigin = copy.TranslatePoint(default, window)!.Value;
+            Assert.Equal(new SKColor(16, 16, 16), PixelAt((int)copyOrigin.X + 12, (int)copyOrigin.Y - 1));
+            var name = row.TranslatePoint(new Point(94, 16), window)!.Value;
+            window.MouseDown(name, MouseButton.Left);
+            window.MouseUp(name, MouseButton.Left);
+
+            Assert.True(row.IsFocused);
+            Assert.Equal("TARGET", editor.SelectedControlId);
+            Assert.DoesNotContain(":focus-visible", row.Classes);
+            Assert.Equal(new SKColor(223, 234, 250), ReadPixel(0));
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(metrics, renderer.Metrics);
+
+            SKColor ReadPixel(int y) => PixelAt((int)origin.X + 90, (int)origin.Y + y);
+
+            SKColor PixelAt(int x, int y)
+            {
+                DrainLayout(window);
+                using var captured = window.CaptureRenderedFrame()!;
+                using var bytes = new MemoryStream();
+                captured.Save(bytes);
+                using var bitmap = SKBitmap.Decode(bytes.ToArray());
+                return bitmap.GetPixel(x, y);
+            }
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopCollapseAndExpand_KeepFocusOnTheRowOrTheCaretThatActed()
+    {
+        var window = new MainWindow(BrowserLayerDocument());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var metrics = renderer.Metrics;
+            var row = Row(tree, "TARGET");
+            Assert.True(row.Focus(NavigationMethod.Tab));
+            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            Assert.Same(row, Row(tree, "TARGET"));
+
+            window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+            Assert.DoesNotContain(tree.GetVisualDescendants().OfType<Border>(), item => AutomationProperties.GetAutomationId(item) == "layer-row-CHILD");
+            row = Row(tree, "TARGET");
+            Assert.True(row.IsFocused);
+            Assert.Contains(":focus-visible", row.Classes);
+            Assert.Equal("展开容器", AutomationProperties.GetName(Button(tree, "collapse-TARGET")));
+
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            Assert.True(Button(tree, "collapse-TARGET").IsFocused);
+            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            var caret = Button(tree, "collapse-TARGET");
+            Assert.True(caret.IsFocused);
+            Assert.Contains(":focus-visible", caret.Classes);
+            Assert.Equal("收起容器", AutomationProperties.GetName(caret));
+            Assert.NotNull(Row(tree, "CHILD"));
+
+            var area = caret.TranslatePoint(new Point(9, 12), window)!.Value;
+            window.MouseDown(area, MouseButton.Left);
+            window.MouseUp(area, MouseButton.Left);
+            caret = Button(tree, "collapse-TARGET");
+            Assert.True(caret.IsFocused);
+            Assert.Contains(":focus-visible", caret.Classes);
+            Assert.Equal("展开容器", AutomationProperties.GetName(caret));
+
+            Row(tree, "TARGET").Focus(NavigationMethod.Tab);
+            area = caret.TranslatePoint(new Point(9, 12), window)!.Value;
+            window.MouseDown(area, MouseButton.Left);
+            window.MouseUp(area, MouseButton.Left);
+            caret = Button(tree, "collapse-TARGET");
+            Assert.True(caret.IsFocused);
+            Assert.DoesNotContain(":focus-visible", caret.Classes);
+            Assert.Equal("收起容器", AutomationProperties.GetName(caret));
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(1, editor.HistoryCount);
+            Assert.Equal(metrics, renderer.Metrics);
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopScrollDrag_ReparentsToAnInitiallyOffscreenContainerAndSavesItsOrder()
+    {
+        var document = BrowserLayerDocument();
+        document.ID = Guid.NewGuid().ToString("N");
+        for (var index = 0; index < 22; index++)
+            document.Children.Add(new WMLine { ID = $"FILLER-{index}", Thickness = 1, Enabled = false,
+                Style = new() { Position = WMPosition.Absolute } });
+        document.Children.Add(new WMContainer { ID = "BOTTOM", Style = new()
+        {
+            Position = WMPosition.Absolute, Width = WMStyleLength.Percent(100), Height = WMStyleLength.Percent(100)
+        }});
+        var output = Path.Combine(Path.GetTempPath(), "watermark-desktop-scroll-drag", document.ID);
+        var window = new MainWindow(document, defaultTemplatesRoot: output) { Height = 640 };
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var initial = Global.CanvasSerialize(editor.Draft);
+            var metrics = renderer.Metrics!;
+            var viewport = tree.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var lastRow = Row(tree, "BOTTOM");
+            Assert.True(lastRow.TranslatePoint(default, viewport)!.Value.Y > viewport.Viewport.Height);
+            Assert.True(Row(tree, "TARGET").Focus(NavigationMethod.Tab));
+            var edge = viewport.TranslatePoint(new Point(105, viewport.Bounds.Height - 2), window)!.Value;
+            StartDrag(tree, window, "SOURCE", edge);
+            await Until(() => lastRow.TranslatePoint(new Point(0, lastRow.Bounds.Height), viewport)!.Value.Y < viewport.Viewport.Height);
+            var drop = lastRow.TranslatePoint(new Point(105, 16), window)!.Value;
+            window.MouseMove(drop);
+            window.MouseUp(drop, MouseButton.Left);
+            await Settled(window, renderer);
+
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.Equal("BOTTOM", WMControlTree.FindParent(editor.Draft, "SOURCE")?.ID);
+            Assert.Equal(0, WMControlTree.Find(editor.Draft, "SOURCE")!.PNode.SEQ);
+            Assert.Equal(metrics.CompositeCount + 1, renderer.Metrics!.CompositeCount);
+            Assert.Equal(metrics.DecodeCount, renderer.Metrics.DecodeCount);
+            Assert.Equal(metrics.EncodeCount, renderer.Metrics.EncodeCount);
+            var edited = Global.CanvasSerialize(editor.Draft);
+            Assert.True(editor.Undo());
+            Assert.Equal(initial, Global.CanvasSerialize(editor.Draft));
+            Assert.True(editor.Redo());
+            Assert.Equal(edited, Global.CanvasSerialize(editor.Draft));
+
+            var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.TemplateSaved += id => saved.TrySetResult(id);
+            window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+            Assert.Equal(document.ID, await saved.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            var config = await File.ReadAllTextAsync(Path.Combine(output, document.ID, "config.json"));
+            var reopened = Global.ReadConfig(config);
+            Assert.Equal(2, reopened.LayoutSchemaVersion);
+            Assert.Equal(editor.Draft.Children.Select(node => node.ID), reopened.Children.Select(node => node.ID));
+            var moved = Assert.Single(WMControlTree.FindParent(reopened, "SOURCE")!.Controls);
+            Assert.Equal("BOTTOM", moved.PNode.PID);
+            Assert.Equal(0, moved.PNode.SEQ);
+            Assert.Equal(WMPosition.Absolute, moved.Style.Position);
+        }
+        finally
+        {
+            await Close(window);
+            if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task SelectingStableRows_PreservesKeyboardFocusAndDoubleClickRename()
     {
         var window = new MainWindow(Document()); window.Show();

@@ -8,6 +8,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -19,12 +20,41 @@ public sealed partial class DesignerLayerTree
     private ContextMenu? desktopAddMenu;
     private ContextMenu? desktopContextMenu;
 
+    private static void SetDesktopRowFocusStyle(Border row) => row.FocusAdorner = new FuncTemplate<Control>(() => new Border
+    {
+        BorderBrush = Brush("#2D6CDF"), BorderThickness = new Thickness(2), CornerRadius = row.CornerRadius, IsHitTestVisible = false
+    });
+
+    private void RefreshDesktopCollapse(string id)
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        var focusId = focused is not null && rows.TryGetValue(id, out var previous)
+            && focused.GetSelfAndVisualAncestors().Contains(previous.View)
+                ? AutomationProperties.GetAutomationId(focused) : null;
+        var navigation = focused?.Classes.Contains(":focus-visible") == true ? NavigationMethod.Tab : NavigationMethod.Pointer;
+        Refresh(true);
+        if (focusId is null || !rows.TryGetValue(id, out var current)) return;
+        var replacement = current.View.GetSelfAndVisualDescendants().OfType<Control>()
+            .FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == focusId);
+        replacement?.Focus(navigation);
+    }
+
     private static void StyleDesktopRowButton(Button button, string color)
     {
         button.Classes.Add("desktop-layer-action");
         button.Foreground = Brush(color);
         button.CornerRadius = new CornerRadius(4);
         button.VerticalAlignment = VerticalAlignment.Center;
+        button.FocusAdorner = new FuncTemplate<Control>(() =>
+        {
+            var outline = new Border
+            {
+                BorderBrush = Brush("#101010"), BorderThickness = new Thickness(1), Margin = new Thickness(-1),
+                CornerRadius = new CornerRadius(5), IsHitTestVisible = false
+            };
+            outline.SetValue(AdornerLayer.IsClipEnabledProperty, false);
+            return outline;
+        });
     }
 
     private void ConfigureDesktopAdd(Button button, IEnumerable<MenuItem> entries)
