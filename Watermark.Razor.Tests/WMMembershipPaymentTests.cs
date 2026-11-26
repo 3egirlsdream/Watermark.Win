@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Enums;
 using Watermark.Shared.Models;
@@ -337,6 +340,83 @@ public sealed class WMMembershipPaymentTests : IDisposable
         pending.SetResult(PaidQuery());
         Assert.Equal(WMMembershipPaymentState.Cancelled, (await query).State);
         Assert.Equal(0, accounts.RefreshCount);
+    }
+
+    [Fact]
+    public async Task WindowsQuery_CancellationReleasesMembershipBeforeTheHttpResponseArrives()
+    {
+        Global.DeviceType = DeviceType.Win;
+        const string newOrder = "new & order";
+        const string paymentUrl = "https://pay.example.test/new";
+        var originalHost = APIHelper.HOST;
+        using var cancellation = new CancellationTokenSource();
+        var queryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseResponse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var responseSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var app = builder.Build();
+        app.MapGet("/api/Watermark/QueryPay", async (HttpContext context) =>
+        {
+            var order = context.Request.Query["outTradeNo"].ToString();
+            if (order != OrderId)
+            {
+                Assert.Equal(newOrder, order);
+                await context.Response.WriteAsJsonAsync(new API<DesktopPayStatus>
+                {
+                    success = true, data = new DesktopPayStatus { Status = "WAIT_BUYER_PAY", OutTradeNo = newOrder }
+                });
+                return;
+            }
+            context.Response.OnCompleted(() => { responseSent.TrySetResult(); return Task.CompletedTask; });
+            queryStarted.TrySetResult();
+            await releaseResponse.Task;
+            await context.Response.WriteAsJsonAsync(PaidQuery());
+        });
+        app.MapGet("/api/Watermark/CreateDesktopPay", (HttpContext context) =>
+        {
+            Assert.Equal("18", context.Request.Query["cost"].ToString());
+            Assert.Equal("季度会员", context.Request.Query["vip"].ToString());
+            Assert.Equal(UserId, context.Request.Query["userId"].ToString());
+            return Results.Json(new API<DesktopPayOrder>
+            {
+                success = true, data = new DesktopPayOrder { OutTradeNo = newOrder, PayUrl = paymentUrl }
+            });
+        });
+
+        try
+        {
+            await app.StartAsync();
+            APIHelper.HOST = app.Urls.Single();
+            var accounts = AuthenticatedAccount();
+            var external = new FakeExternalActionService();
+            var service = new WMMembershipService(new WMMembershipPaymentGateway(new APIHelper()), new FakeLauncher(),
+                new MemoryPendingStore(), new FakeClock(), accounts, external);
+            var deadline = TimeSpan.FromSeconds(5);
+            var oldQuery = service.RefreshAsync(OrderId, cancellation.Token);
+            await queryStarted.Task.WaitAsync(deadline);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => oldQuery.WaitAsync(deadline));
+            Assert.False(responseSent.Task.IsCompleted);
+
+            var purchase = await service.PurchaseAsync("quarter").WaitAsync(deadline);
+            Assert.Equal(WMMembershipPaymentState.Pending, purchase.State);
+            Assert.Equal(newOrder, purchase.OrderId);
+            Assert.Equal(paymentUrl, external.LastOpenedUrl);
+
+            accounts.Replace(accounts.State with { UserId = "another-account" });
+            releaseResponse.TrySetResult();
+            await responseSent.Task.WaitAsync(deadline);
+            var currentQuery = await service.RefreshAsync(newOrder).WaitAsync(deadline);
+            Assert.Equal(WMMembershipPaymentState.Pending, currentQuery.State);
+            Assert.Equal(0, accounts.RefreshCount);
+        }
+        finally
+        {
+            releaseResponse.TrySetResult();
+            APIHelper.HOST = originalHost;
+            await app.StopAsync();
+        }
     }
 
     [Fact]

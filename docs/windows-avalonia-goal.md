@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2337 项（原生 1576、Razor 564、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-membership-recover-checkout/release-gate/085a496e2a8c41ab8a69145056a21e9a/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2338 项（原生 1576、Razor 565、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-membership-cancel-slow-read/release-gate/53e97f4e08864b848435983d2b0aba63/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -244,7 +244,9 @@ Windows 启动更新沿用旧版按本地年内日序检查的规则，仅在日
 
 开通和续费会员使用原版 720 DIP 客户区弹窗。原版 Windows WebView2 的初始、选中、创建中、待支付、窄窗和短窗六组实测覆盖套餐、按钮、图标、文字居中和订单信息。窄窗的滚动区域按原版卡片宽度显示，覆盖原版外框右侧 20 DIP 的内容。短窗可滚动至会员协议，协议链接的点击范围覆盖整行行高。Windows 实窗在 200% 缩放下从账户菜单进入，使用离线服务验证季度套餐只创建一笔合成订单、创建期间关闭保护、支付协议、重新打开支付页、轮询成功、底部 Toast 和轻影账号续费入口更新。浏览器打开失败时保留已创建的订单和支付链接，账号切换后丢弃旧请求结果。验证使用隔离服务，实际支付服务的集成验收仍待进行。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopMembershipBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-membership-workbench/session.json`。
 
-支付页打开失败时，桌面弹窗显示已创建的订单。重新打开同一订单后自动恢复状态查询，已结束的订单仍保留终态。Windows 200% 实窗通过共享支付服务和本机 HTTP 响应验证了创建、查询及会员状态刷新。其中两次打开失败均复用同一订单，成功打开后自动查询两次并刷新账号一次，弹窗关闭，账号菜单显示「续费会员」。请求参数及记录位于 `artifacts/test-results/windows-membership-recover-checkout/validation.json`。另外复现了关闭弹窗后，在途 HTTP 查询会阻塞再次进入会员页面，回执返回后入口恢复。记录位于 `artifacts/test-results/windows-membership-recover-checkout/slow-query/`。
+支付页打开失败时，桌面弹窗显示已创建的订单。重新打开同一订单后自动恢复状态查询，已结束的订单仍保留终态。Windows 200% 实窗通过共享支付服务和本机 HTTP 响应验证了创建、查询及会员状态刷新。其中两次打开失败均复用同一订单，成功打开后自动查询两次并刷新账号一次，弹窗关闭，账号菜单显示「续费会员」。请求参数及记录位于 `artifacts/test-results/windows-membership-recover-checkout/validation.json`。
+
+关闭 Windows 会员弹窗会取消应用对订单状态查询的等待。Windows 200% 实窗在旧查询延迟近 46 秒时关闭弹窗，从账号菜单重新打开并创建、查询新模拟订单。旧订单成功回执到达后，新弹窗继续显示等待支付，账号刷新次数为 0。连接上的旧只读请求可自行结束。回归使用共享支付网关和本机 HTTP 服务，核对重新打开前后的订单及账号状态。记录位于 `artifacts/test-results/windows-membership-cancel-slow-read/validation.json`。
 
 运营看板使用原版的固定页头和单一主滚动区，980 DIP 及以下展示两列数据卡片，981 DIP 起展示四列。原版 Windows WebView2 的十二组回归覆盖日期输入、Phosphor 图标、图表、首屏加载、错误和刷新中布局。Windows 200% 缩放实窗使用离线数据验证近七天、自定义日期、页头刷新、返回时取消查询及热门模板表横向滚动。概览、流量、内容和商业四个模块复用同一份查询结果。两个授权账号之间切换会立即清除旧数据并取消在途请求。停用隐藏的设置、多帧和看板进度动画后，滚动停稳的 2 秒内没有新增页头模糊绘制。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopAdminDashboardBrowserBaseline.json`，实窗和计时记录位于 `artifacts/test-results/windows-admin-workbench/`。
 

@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Text.Json;
+using Watermark.Shared.Enums;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
@@ -259,7 +260,10 @@ public sealed class WMMembershipPaymentGateway(APIHelper api) : IWMMembershipPay
         CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        var result = await api.QueryPay(outTradeNo).ConfigureAwait(false);
+        var request = api.QueryPay(outTradeNo);
+        // The legacy status endpoint is read-only. Closing the Windows dialog
+        // can stop waiting for it without holding the membership service open.
+        var result = await (Global.DeviceType == DeviceType.Win ? request.WaitAsync(token) : request).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return result;
     }
