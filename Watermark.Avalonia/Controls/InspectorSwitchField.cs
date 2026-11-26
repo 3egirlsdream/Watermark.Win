@@ -21,12 +21,17 @@ public sealed class InspectorSwitchField : Border
             BorderThickness = new Thickness(1); CornerRadius = new CornerRadius(9);
             Padding = mobile ? new Thickness(10, 6, 8, 6) : new Thickness(9, 5, 7, 5);
         }
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4, UseLayoutRounding = false };
-        Caption = new TextBlock { Text = caption ?? label, FontSize = card ? 10 : 11, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#4A5768")),
-            TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = mobile ? 4 : 0, UseLayoutRounding = false };
+        var captionSize = card ? 10 : 11;
+        Caption = mobile
+            ? new TextBlock { Text = caption ?? label, FontSize = captionSize, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#4A5768")) }
+            : DesktopColorTypography.Text(caption ?? label, captionSize, captionSize * 1.5, "#4A5768", 700);
+        Caption.TextWrapping = TextWrapping.Wrap;
+        Caption.VerticalAlignment = VerticalAlignment.Center;
         Toggle = new ToggleSwitch { IsChecked = value, MinWidth = 0, MinHeight = 0, Width = 44, Height = 22, OnContent = null, OffContent = null,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center, Classes = { "inspector-inset-switch" } };
+        if (!mobile) Toggle.Margin = new Thickness(0, 0, 2, 0);
         AutomationProperties.SetName(Toggle, label); ToolTip.SetTip(Toggle, label);
         row.Children.Add(Caption); Grid.SetColumn(Toggle, 1); row.Children.Add(Toggle); Child = row;
     }

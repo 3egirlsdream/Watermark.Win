@@ -1,4 +1,10 @@
 using System.Reflection;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
@@ -15,5 +21,18 @@ internal static class NativeDesignerTestAccess
     {
         var target = Target(context);
         target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);
+    }
+
+    public static void OpenFullProperties(Control designer)
+    {
+        Dispatcher.UIThread.RunJobs();
+        var button = Assert.Single(designer.GetVisualDescendants().OfType<Button>(), control =>
+            control.IsEffectivelyVisible &&
+            AutomationProperties.GetAutomationId(control)?.EndsWith("-properties-toggle", StringComparison.Ordinal) == true);
+        if (AutomationProperties.GetName(button)?.EndsWith("显示基础属性", StringComparison.Ordinal) == true)
+            return;
+
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
     }
 }

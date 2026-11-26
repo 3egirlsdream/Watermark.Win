@@ -153,3 +153,11 @@ Windows 实窗通过方向键将宽度改为 1601，再输入 1800，并按 Tab 
 字体标签使用原版 15 DIP 行高，选择框与「导入」之间留 8 DIP。「导入」复用原版 28 DIP 文本按钮几何和 12% 键盘焦点底色。300 DIP Windows 实窗以 200% 缩放与原版 WebView2 对照，字体行、选择框、按钮及文字框的坐标最大差值为 0.010 DIP。回归比较 265、300、340 DIP 属性栏及锁定状态，基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopInspectorFontBrowserBaseline.json`。
 
 实窗验证了选择已安装字体、取消导入、导入并应用字体、撤销和重做。导入文件与源文件哈希一致，应用只新增一条历史和一次预览合成。首次选择保存目录时按 Esc 保留草稿。确认目录后写入 V2 `config.json`，再次保存继续使用该目录。两次保存复用当前预览，新进程从保存文件重开后使用同一字体。实窗记录位于 `artifacts/test-results/windows-designer-font/validation.json`。
+
+## 图层默认属性
+
+完整设计器在新增或选中容器、文字、图标时，分别显示「容器」「字体」「图标」基础分组。每类图层都可通过名称旁的类型标签展开完整属性。再次激活标签可收回，选中其他图层后恢复基础视图。原键盘操作测试通过类型标签进入完整属性，原断言保留。
+
+Windows 200% 缩放下，从原版 WebView2 和 Avalonia 的「添加」菜单创建这三类图层。900 × 640 DIP 客户区中，三个分组分别为 147.5、271.5 和 144.5 DIP 高。核对按钮、色值框、滑轨中心、开关轨道和手柄等 33 处几何值，最大差值约 0.010 DIP。图标卡片使用 15 DIP 行高，标签分别折成两行、一行和两行。实窗使用本地字体样本完成字体控件测量。
+
+实窗切换完整属性时，配置哈希、历史游标、预览帧和渲染计数一致。「白色转透明」的撤销与重做分别恢复原始和修改后的配置哈希，全程复用原解码资源。共享渲染回归使用同一张含白色和红色像素的 Logo，验证普通文件与模板包素材都能正确转透明、恢复原预览，并保留另一处引用的原始像素。浏览器基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerNodePropertiesBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-designer-node-properties/validation.json`。

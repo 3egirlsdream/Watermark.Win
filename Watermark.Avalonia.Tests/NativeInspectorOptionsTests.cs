@@ -77,7 +77,7 @@ public sealed class NativeInspectorOptionsTests
         }
         try
         {
-            await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); Pump();
+            await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); NativeDesignerTestAccess.OpenFullProperties(window); Pump();
             var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single(); var group = Group(inspector, "排列方向");
             group.BringIntoView(); Pump(); var button = group.GetVisualDescendants().OfType<RadioButton>().Last();
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");

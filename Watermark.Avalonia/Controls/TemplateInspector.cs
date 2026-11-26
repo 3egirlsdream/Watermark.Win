@@ -32,14 +32,14 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private bool keepTransformRatio = true;
     private IWMControl? displayedNode;
     private bool displayedNodeLocked;
-    private string? expandedLinePropertiesId;
+    private string? expandedPropertiesId;
     private (WMCanvas Draft, string? Selection)? preserveColorPalettes;
     private readonly List<INativeNumericPresentation> numericFields = [];
     private readonly List<InspectorColorField> colorFields = [];
     private readonly List<Action> inputCommits = [];
     private readonly List<TextBlock> inputErrors = [];
     public bool MobileStyle { get; init; }
-    public bool CompactDesktopLineProperties { get; init; }
+    public bool CompactDesktopLayerProperties { get; init; }
     public Func<NativeNumericRequest, INativeNumericPresentation>? NumericFactory { get; init; }
     private WMTemplateMobileInspectorSection? sectionFilter;
     public WMTemplateMobileInspectorSection? SectionFilter
@@ -113,7 +113,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         if (editor is not null) editor.DetailedChanged -= OnChanged;
         editor = state;
         displayedNode = null;
-        expandedLinePropertiesId = null;
+        expandedPropertiesId = null;
         preserveColorPalettes = null;
         editor.DetailedChanged += OnChanged;
         Refresh();
@@ -123,14 +123,14 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     {
         EndNumber(true);
         if (editor is not null) editor.DetailedChanged -= OnChanged;
-        editor = null!; displayedNode = null; expandedLinePropertiesId = null; preserveColorPalettes = null; DisposeFields();
-        nameInput = null; linePropertiesToggle = null; header.Children.Clear(); body.Children.Clear();
+        editor = null!; displayedNode = null; expandedPropertiesId = null; preserveColorPalettes = null; DisposeFields();
+        nameInput = null; propertiesToggle = null; header.Children.Clear(); body.Children.Clear();
     }
 
     private void OnChanged(WMTemplateChangeSet change)
     {
-        if (expandedLinePropertiesId is { } expanded && editor.SelectedControlId != expanded)
-            expandedLinePropertiesId = null;
+        if (expandedPropertiesId is { } expanded && editor.SelectedControlId != expanded)
+            expandedPropertiesId = null;
         if (!applying && change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)
             RefreshLater();
     }
@@ -170,14 +170,15 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             if (node is null) BuildCanvas();
             else
             {
+                var compact = UsesCompactLayerProperties(node) && expandedPropertiesId != node.ID;
                 switch (node)
                 {
-                    case WMContainer container: BuildContainer(container); break;
-                    case WMText text: BuildText(text); break;
-                    case WMLogo logo: BuildLogo(logo); break;
+                    case WMContainer container: BuildContainer(container, compact); break;
+                    case WMText text: BuildText(text, compact); break;
+                    case WMLogo logo: BuildLogo(logo, compact); break;
                     case WMLine line: BuildLine(line); break;
                 }
-                if (!UsesCompactLineProperties(node) || expandedLinePropertiesId == node.ID)
+                if (!compact)
                 {
                     BuildStyle(node);
                     if (!MobileStyle && node is WMContainer effectContainer) BuildContainerEffects(effectContainer);
@@ -197,7 +198,8 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         if (focusedOption is { } focus) RestoreOptionFocus(focus);
     }
 
-    private bool UsesCompactLineProperties(IWMControl? node) => CompactDesktopLineProperties && !MobileStyle && node is WMLine;
+    private bool UsesCompactLayerProperties(IWMControl? node) => CompactDesktopLayerProperties && !MobileStyle
+        && node is WMContainer or WMText or WMLogo or WMLine;
 
     private (string Group, string Option, NavigationMethod Navigation)? CaptureOptionFocus()
     {

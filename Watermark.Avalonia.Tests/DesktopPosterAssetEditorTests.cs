@@ -32,6 +32,7 @@ public sealed class DesktopPosterAssetEditorTests
             var layers = Assert.Single(window.GetVisualDescendants().OfType<DesignerLayerTree>());
             var editor = canvas.Editor!;
             editor.Select("TARGET");
+            NativeDesignerTestAccess.OpenFullProperties(window);
             await Settled(window);
             var frame = canvas.CurrentFrame;
             var zoom = canvas.Zoom;
@@ -86,6 +87,7 @@ public sealed class DesktopPosterAssetEditorTests
             var template = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
             var editor = template.Editor!;
             editor.Select("TARGET");
+            NativeDesignerTestAccess.OpenFullProperties(window);
             await Settled(window);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var initialMetrics = renderer.Metrics!;
@@ -185,6 +187,7 @@ public sealed class DesktopPosterAssetEditorTests
         {
             var editor = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>()).Editor!;
             editor.Select("TARGET");
+            NativeDesignerTestAccess.OpenFullProperties(window);
             var original = Global.CanvasSerialize(editor.Draft);
             var history = editor.HistoryCount;
             Click(window, "选择图片素材");
@@ -224,6 +227,7 @@ public sealed class DesktopPosterAssetEditorTests
         {
             var editor = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>()).Editor!;
             editor.Select("TARGET");
+            NativeDesignerTestAccess.OpenFullProperties(window);
             var original = Global.CanvasSerialize(editor.Draft);
             Click(window, "选择图片素材");
             var panel = Assert.Single(window.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
@@ -290,6 +294,7 @@ public sealed class DesktopPosterAssetEditorTests
                     Assert.True(WMControlTree.Move(editor.Draft, background.ID, parentId: null, index: 0));
                 });
                 editor.Select(background.ID);
+                NativeDesignerTestAccess.OpenFullProperties(window);
                 Click(window, "选择背景图片");
                 var panel = Assert.Single(window.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
                 Click(panel, "选择素材 Blue.png");

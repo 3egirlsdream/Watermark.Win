@@ -106,6 +106,7 @@ public sealed class NativeTextContentTests
             var surface = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>()); await Until(() => surface.CurrentFrame is not null);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             await Settled(window); var editor = surface.Editor!; editor.Select("TEXT");
+            NativeDesignerTestAccess.OpenFullProperties(window);
             await Until(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑文字内容"));
             var before = renderer.Metrics!; var history = editor.HistoryCount; window.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="编辑文字内容").Focus(); Click(window, "编辑文字内容");
             await Until(() => window.GetVisualDescendants().OfType<DesktopTextContentDialog>().Any()); var dialog = Assert.Single(window.GetVisualDescendants().OfType<DesktopTextContentDialog>());
@@ -174,6 +175,7 @@ public sealed class NativeTextContentTests
             var editor = canvas.Editor!;
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             editor.Select("TEXT");
+            NativeDesignerTestAccess.OpenFullProperties(window);
             await Until(() => window.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "编辑文字内容"));
             await Settled(window);
             var incoming = await renderer.FlushAsync();

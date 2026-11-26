@@ -15,7 +15,7 @@ namespace Watermark.Avalonia.Controls;
 public sealed partial class TemplateInspector
 {
     private TextBox? nameInput;
-    private Button? linePropertiesToggle;
+    private Button? propertiesToggle;
     public Action? CloseRequested { get; set; }
 
     private void BuildHeader(IWMControl? node)
@@ -47,8 +47,8 @@ public sealed partial class TemplateInspector
             type.VerticalAlignment = VerticalAlignment.Center;
         }
         AutomationProperties.SetName(badge, "类型");
-        linePropertiesToggle = UsesCompactLineProperties(node) ? CreateLinePropertiesToggle(node!, badge) : null;
-        Control typeControl = linePropertiesToggle is { } toggle ? toggle : badge;
+        propertiesToggle = UsesCompactLayerProperties(node) ? CreatePropertiesToggle(node!, badge) : null;
+        Control typeControl = propertiesToggle is { } toggle ? toggle : badge;
         Grid.SetColumn(typeControl, 1); row.Children.Add(typeControl); header.Children.Add(row);
         var breadcrumb = new TextBlock { Text = HeaderBreadcrumb(node), FontSize = 10, Foreground = Brush("#8994A2"),
             TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = !MobileStyle, Height = 15, LineHeight = 15 };
@@ -92,9 +92,9 @@ public sealed partial class TemplateInspector
         header.Children.Add(commands);
     }
 
-    private Button CreateLinePropertiesToggle(IWMControl line, Border badge)
+    private Button CreatePropertiesToggle(IWMControl node, Border badge)
     {
-        var expanded = expandedLinePropertiesId == line.ID;
+        var expanded = expandedPropertiesId == node.ID;
         var command = expanded ? "显示基础属性" : "显示完整属性";
         var button = new Button
         {
@@ -107,8 +107,9 @@ public sealed partial class TemplateInspector
                 Margin = new Thickness(-2), IsHitTestVisible = false
             })
         };
-        AutomationProperties.SetName(button, $"分割线，{command}");
-        AutomationProperties.SetAutomationId(button, "desktop-line-properties-toggle");
+        var layerType = node switch { WMContainer => "container", WMText => "text", WMLogo => "logo", _ => "line" };
+        AutomationProperties.SetName(button, $"{HeaderTypeName(node)}，{command}");
+        AutomationProperties.SetAutomationId(button, $"desktop-{layerType}-properties-toggle");
         ToolTip.SetTip(button, command);
         var current = CurrentContext();
         button.Click += (_, _) =>
@@ -116,10 +117,10 @@ public sealed partial class TemplateInspector
             if (!current() || TopLevel.GetTopLevel(button) is null || !CommitPendingInputs() || !current()) return;
             var navigation = button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
             CloseEditors();
-            expandedLinePropertiesId = expanded ? null : line.ID;
+            expandedPropertiesId = expanded ? null : node.ID;
             Refresh();
             contentScroll.Offset = default;
-            linePropertiesToggle?.Focus(navigation);
+            propertiesToggle?.Focus(navigation);
         };
         return button;
     }

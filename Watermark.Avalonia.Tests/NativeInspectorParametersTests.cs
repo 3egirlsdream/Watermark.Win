@@ -36,7 +36,7 @@ public sealed class NativeInspectorParametersTests
         }
         try
         {
-            await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); Pump(); var original = Global.CanvasSerialize(editor.Draft);
+            await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); NativeDesignerTestAccess.OpenFullProperties(window); Pump(); var original = Global.CanvasSerialize(editor.Draft);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer"); var before = renderer.Metrics!;
             var button = window.GetVisualDescendants().OfType<ToggleButton>().Single(control => AutomationProperties.GetName(control) == label); button.BringIntoView(); Pump();
             var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;

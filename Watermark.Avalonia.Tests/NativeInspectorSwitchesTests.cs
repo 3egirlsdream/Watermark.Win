@@ -33,7 +33,7 @@ public sealed class NativeInspectorSwitchesTests
         }
         try
         {
-            await Settled(); canvas.Editor!.Select("NODE"); Pump(); var beforeJson = Global.CanvasSerialize(canvas.Editor.Draft);
+            await Settled(); canvas.Editor!.Select("NODE"); NativeDesignerTestAccess.OpenFullProperties(window); Pump(); var beforeJson = Global.CanvasSerialize(canvas.Editor.Draft);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer"); var before = renderer.Metrics!;
             var toggle = Toggle(window, "自动换行"); toggle.BringIntoView(); Pump(); var p = toggle.TranslatePoint(Center(toggle), window)!.Value;
             window.MouseDown(p, MouseButton.Left); window.MouseUp(p, MouseButton.Left); await Settled(); Assert.True(Assert.IsType<WMText>(canvas.Editor.Draft.Children[0]).TextWrap);

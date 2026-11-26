@@ -1,0 +1,35 @@
+{
+  "source": "Original Windows WebView2 full WMTemplateDesigner after adding each layer via the Add menu at 200% scaling",
+  "sourceCaptureSha256": "c7af5bb050f9cbb06037579498a64a543abea1e99d01c74d33a150068682defd",
+  "switchCaptureSha256": "9ec108199b37598f215cfffe29d6910d606a0fa906fd3ab3e89cba27b03b3a8b",
+  "clientSize": [900, 640],
+  "badge": [858, 61.5, 30, 21],
+  "container": {
+    "heading": "容器",
+    "section": [630, 149, 259, 147.5],
+    "switches": [
+      { "card": [642, 187.5, 235, 30], "track": [831, 191.5, 44, 22], "thumb": [834, 193.5, 18, 18], "lines": 1 }
+    ],
+    "colorSwatch": [642, 247.5, 34, 34],
+    "colorInput": [682, 247.5, 159, 34]
+  },
+  "text": {
+    "heading": "字体",
+    "section": [630, 149, 259, 271.5],
+    "font": [642, 207.5, 174.90625, 32],
+    "import": [824.90625, 211.5, 52.09375, 28],
+    "sizeTrack": [684, 253.5, 107, 30],
+    "spacingTrack": [684, 304.5, 107, 30],
+    "colorSwatch": [642, 371.5, 34, 34],
+    "colorInput": [682, 371.5, 159, 34]
+  },
+  "logo": {
+    "heading": "图标",
+    "section": [630, 149, 259, 144.5],
+    "switches": [
+      { "card": [642, 187.5, 114, 42], "track": [702, 197.5, 44, 22], "thumb": [705, 199.5, 18, 18], "lines": 2 },
+      { "card": [763, 187.5, 114, 42], "track": [823, 197.5, 44, 22], "thumb": [826, 199.5, 18, 18], "lines": 1 },
+      { "card": [642, 236.5, 114, 42], "track": [702, 246.5, 44, 22], "thumb": [705, 248.5, 18, 18], "lines": 2 }
+    ]
+  }
+}

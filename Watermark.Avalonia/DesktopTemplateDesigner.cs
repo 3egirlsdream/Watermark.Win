@@ -18,7 +18,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 {
     private readonly TemplateCanvas canvas = new() { DesktopDesignerViewport = true };
     private readonly DesignerLayerTree layers = new();
-    private readonly TemplateInspector inspector = new() { CompactDesktopLineProperties = true };
+    private readonly TemplateInspector inspector = new() { CompactDesktopLayerProperties = true };
     private readonly DesignerToolbar toolbar;
     private readonly Grid editorWorkspace;
     private readonly Grid overlayRoot, editorRoot;
@@ -313,6 +313,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         Edit("添加图层", () =>
         {
             added = WMControlTree.Add(editor.Draft, type, parent);
+            // The reader supplies this compatibility default when restoring a snapshot.
+            added.EnsureTransform();
             added.Name = type == typeof(WMContainer) ? "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
         });
         editor.Select(added?.ID);

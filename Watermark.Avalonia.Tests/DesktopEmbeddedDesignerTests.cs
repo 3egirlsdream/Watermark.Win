@@ -190,6 +190,7 @@ public sealed class DesktopEmbeddedDesignerTests
         await using var scene = new Scene(); await scene.Settled();
         scene.Editor.Mutate("加入文字",()=>scene.Editor.Draft.Children.Add(new WMText{ID="TEXT",Exifs=[new(){Prefix="BEFORE",SeparatorAfter=""}],Style=new(){Position=WMPosition.Absolute,Width=WMStyleLength.Percent(80)}}));
         scene.Editor.Select("TEXT");await scene.Settled();
+        NativeDesignerTestAccess.OpenFullProperties(scene.Designer);
         var original=Global.CanvasSerialize(scene.Editor.Draft);var history=scene.Editor.HistoryCount;var metrics=scene.Renderer.Metrics;
         Click(scene.Designer.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="编辑文字内容"));Pump(scene.Window);
         var textDialog=Assert.Single(scene.Designer.GetVisualDescendants().OfType<DesktopTextContentDialog>());
