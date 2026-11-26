@@ -45,16 +45,17 @@ public sealed partial class TemplateCanvas
             || handle is null or "rotate" || bitmap is not { } image || frame is not { } scene) return;
 
         var control = LiveControl(layer.NodeId);
-        if (ownsBitmap && layer.HasSurface && control is WMText && handle is "e" or "w"
+        var textResize = control is WMText;
+        if (ownsBitmap && layer.HasSurface && textResize
             && nativePresentation is { } native && ReferenceEquals(native.Frame, scene)
             && ResizeSceneArtwork.Supports(native))
         {
             resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer) { LayerPresentation = native };
             return;
         }
-        if (layer.HasSurface || control is not WMContainer { Style.Position: WMPosition.Static }) return;
+        if (layer.HasSurface || !textResize && control is not WMContainer { Style.Position: WMPosition.Static }) return;
 
-        if (previewLayout is not null)
+        if (previewLayout is not null && !textResize)
         {
             // The workspace already supplies a flat preview. Keep borrowing it
             // while the pointer drives the box, then request one new preview.
@@ -126,17 +127,18 @@ public sealed partial class TemplateCanvas
         nativePresentation = presentation;
     }
 
-    private static void UpdateTextWidthPresentation(ResizePresentation held, WMDesignBounds resized, MacCanvasInteraction resize)
+    private static void UpdateTextResizePresentation(ResizePresentation held, WMDesignBounds resized, MacCanvasInteraction resize)
     {
         var layer = held.OriginalLayer;
         held.Selection = layer with { Bounds = resized with { Transform = layer.Bounds.Transform } };
-        if (held.Artwork is null && held.LayerPresentation is { } source)
-            held.Artwork = ResizeSceneArtwork.Create(source);
+        if (held.LayerPresentation is not { } source) return;
+        held.Artwork ??= ResizeSceneArtwork.Create(source);
         var cropped = layer.SurfaceBounds;
         var centerX = cropped.X + cropped.Width / 2;
         var centerY = cropped.Y + cropped.Height / 2;
         held.ArtworkTransform = Matrix.CreateTranslation(-centerX, -centerY)
-            * Matrix.CreateScale(resized.Width / layer.Bounds.Width, 1)
+            * Matrix.CreateScale(resized.Width / Math.Max(.000001, layer.Bounds.Width),
+                resized.Height / Math.Max(.000001, layer.Bounds.Height))
             * Matrix.CreateTranslation(centerX + resize.CenterDeltaX, centerY + resize.CenterDeltaY);
     }
 

@@ -645,9 +645,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
-                if (resizePresentation is { LayerPresentation: not null } text)
+                if (resizePresentation is { } text && control is WMText)
                 {
-                    UpdateTextWidthPresentation(text, resized, applied);
+                    UpdateTextResizePresentation(text, resized, applied);
                     resized = text.Selection.Bounds;
                 }
                 else if (resizePresentation is { } held)

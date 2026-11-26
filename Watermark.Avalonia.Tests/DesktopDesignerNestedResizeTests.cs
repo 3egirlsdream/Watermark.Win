@@ -17,6 +17,118 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopDesignerNestedResizeTests
 {
     [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TextCornerResize_ShowsTheLiveBoxOverTheOriginalSceneUntilRelease(bool isolated, bool cancel)
+    {
+        var text = new WMText
+        {
+            ID = "TEXT", PNode = new(0, isolated ? "PARENT" : "0"), FontFamily = "Arial", FontSize = 4,
+            EnableBorder = true, BorderPadding = 3, BorderWidth = 2,
+            Exifs = [new() { Prefix = "Watermark V2" }],
+            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20),
+                Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(48) }
+        };
+        var document = new WMCanvas
+        {
+            Name = "文字角点实时缩放", LayoutSchemaVersion = 2, ImageProperties = new() { Show = false },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
+            Children = isolated ? [new WMContainer
+            {
+                ID = "PARENT", PNode = new(0, "0"), BackgroundColor = "#DFF0FFFF", Controls = [text],
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(15),
+                    Top = WMStyleLength.Percent(20), Width = WMStyleLength.Percent(70),
+                    Height = WMStyleLength.Percent(55), Overflow = WMOverflow.Hidden }
+            }] : [text]
+        };
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("TEXT");
+            const double zoom = .319;
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var frame = canvas.CurrentFrame!;
+            var layer = Assert.Single(frame.Layers, item => item.NodeId == "TEXT");
+            Assert.Equal(!isolated, layer.HasSurface);
+            if (isolated) Assert.True(frame.Layers.Single(item => item.NodeId == "PARENT").HasSurface);
+            var bounds = layer.Bounds;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var startMetrics = renderer.Metrics!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var parent = isolated ? Local(FindBounds(canvas, "PARENT")) : Matrix.Identity;
+            var corner = cancel ? default : new Point(bounds.Width, bounds.Height);
+            var start = canvas.TranslatePoint(corner.Transform(Local(bounds) * parent * canvas.ViewTransform), window)!.Value;
+            var travel = cancel ? 27 : 34;
+            var inset = 2d * (text.BorderWidth + text.BorderPadding) * frame.CanvasWidth / 1080;
+            var diagonal = new Vector(bounds.Width - inset, bounds.Height - inset).Length;
+            var ratio = 1 + (cancel ? -1 : 1) * travel / (zoom * diagonal);
+            var expectedWidth = inset + (bounds.Width - inset) * ratio;
+            var expectedHeight = inset + (bounds.Height - inset) * ratio;
+            var end = start + new Vector(0, travel);
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+            var shown = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
+                .GetMethod("SelectionLayer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(canvas, null)).Bounds;
+            Assert.Equal(expectedWidth * zoom, shown.Width * zoom, 4);
+            Assert.Equal(expectedHeight * zoom, shown.Height * zoom, 4);
+            var fixedCorner = new Point(bounds.X + (cancel ? bounds.Width : 0), bounds.Y + (cancel ? bounds.Height : 0));
+            var shownFixedCorner = new Point(shown.X + (cancel ? shown.Width : 0), shown.Y + (cancel ? shown.Height : 0));
+            Assert.InRange(((Vector)(shownFixedCorner - fixedCorner)).Length * zoom, 0, .00005);
+            Assert.True(editor.IsTransactionActive);
+            Assert.Equal(1, editor.HistoryCount);
+
+            var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
+            var matrix = Assert.IsType<Matrix>(held.GetType().GetProperty("ArtworkTransform")!.GetValue(held));
+            Assert.Equal(isolated ? 1 : expectedWidth / bounds.Width, matrix.M11, 5);
+            Assert.Equal(isolated ? 1 : expectedHeight / bounds.Height, matrix.M22, 5);
+            Assert.Equal(!isolated, held.GetType().GetProperty("Artwork")!.GetValue(held) is not null);
+            var preparedFrame = canvas.CurrentFrame;
+            var prepared = renderer.Metrics!;
+            Assert.Equal(startMetrics.DecodeCount, prepared.DecodeCount);
+            Assert.Equal(startMetrics.LayoutCount + 1, prepared.LayoutCount);
+            Assert.Equal(startMetrics.LayerRasterCount + 1, prepared.LayerRasterCount);
+            Assert.Equal(startMetrics.CompositeCount + 1, prepared.CompositeCount);
+            Assert.Equal(startMetrics.EncodeCount, prepared.EncodeCount);
+
+            if (cancel) canvas.CancelGesture();
+            else window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+            Assert.False(editor.IsTransactionActive);
+            Assert.Equal(cancel ? 1 : 2, editor.HistoryCount);
+            var settledText = Assert.IsType<WMText>(WMControlTree.Find(editor.Draft, "TEXT"));
+            Assert.Equal(cancel ? 4 : 4 * ratio, settledText.FontSize, 5);
+            Assert.True(settledText.Style.Height.IsAuto);
+            Assert.Equal((1d, 1d), (settledText.Style.Transform.ScaleX, settledText.Style.Transform.ScaleY));
+            if (!cancel)
+            {
+                Assert.Equal(preparedFrame!.Layers.Single(item => item.NodeId == "TEXT").Bounds.Height, FindBounds(canvas, "TEXT").Height);
+                var released = renderer.Metrics!;
+                Assert.InRange(released.CacheHitCount, prepared.CacheHitCount, prepared.CacheHitCount + 1);
+                Assert.Equal(prepared with { CacheHitCount = released.CacheHitCount }, released);
+                Assert.True(editor.Undo());
+                await Settled(window);
+            }
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("e", false)]
     [InlineData("w", true)]
     public async Task IndependentTextSideResize_StretchesCachedGlyphsUntilRelease(string handle, bool cancel)
