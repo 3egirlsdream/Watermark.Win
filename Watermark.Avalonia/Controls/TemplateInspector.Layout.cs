@@ -110,7 +110,7 @@ public sealed partial class TemplateInspector
         var root = editor.Draft.Children.Contains(node);
         Options("定位方式", style.Position,
             new[] { (WMPosition.Static, "流式布局"), (WMPosition.Absolute, "自由定位") },
-            value => style.Position = root ? WMPosition.Absolute : value, enabled: !root);
+            value => style.Position = value, enabled: !root || !MobileStyle, fixedSelection: root);
         if (style.Position == WMPosition.Absolute)
         {
             if (!MobileStyle) LayoutHeading("定位边距（相对父内容区）");

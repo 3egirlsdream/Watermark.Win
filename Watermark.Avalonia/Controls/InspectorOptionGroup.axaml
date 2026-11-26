@@ -3,11 +3,15 @@
     <ControlTheme x:Key="InspectorOptionTheme" TargetType="RadioButton">
       <Setter Property="Template">
         <ControlTemplate>
-          <Border Name="PART_Surface" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
-            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                              Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
-          </Border>
+          <Grid ClipToBounds="False">
+            <Border Name="PART_Surface" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+            <Border Name="PART_KeyboardOutline" Margin="-4" BorderBrush="#4C82C6" BorderThickness="2" CornerRadius="14"
+                    IsVisible="False" IsHitTestVisible="False" />
+          </Grid>
         </ControlTemplate>
       </Setter>
     </ControlTheme>
@@ -33,9 +37,19 @@
   <Style Selector="RadioButton.inspector-option:checked /template/ Border#PART_Surface">
     <Setter Property="BoxShadow" Value="0 4 10 0 #1A141923, 0 1 2 0 #12141923" />
   </Style>
-  <Style Selector="RadioButton.inspector-option:focus-visible /template/ Border#PART_Surface">
+  <Style Selector="RadioButton.inspector-option:not(.desktop-inspector-option):focus-visible /template/ Border#PART_Surface">
     <Setter Property="BorderBrush" Value="#4C82C6" />
     <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="RadioButton.desktop-inspector-option">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="ClipToBounds" Value="False" />
+  </Style>
+  <Style Selector="RadioButton.desktop-inspector-option:focus-visible">
+    <Setter Property="ZIndex" Value="1" />
+  </Style>
+  <Style Selector="RadioButton.desktop-inspector-option:focus-visible /template/ Border#PART_KeyboardOutline">
+    <Setter Property="IsVisible" Value="True" />
   </Style>
   <Style Selector="RadioButton.inspector-option:disabled">
     <Setter Property="Opacity" Value="0.46" />

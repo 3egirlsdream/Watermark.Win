@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2029 项，零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包使用同一份控件及工作台程序集。结果见 `artifacts/test-results/windows-nested-layer-drag/windows-net10-verified/64cd358101d64807a82b3fa1c514c81a/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2033 项，零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包使用同一份控件及工作台程序集。结果见 `artifacts/test-results/windows-inspector-segments/release-gate/b9f6f971bb4a46dbbdd18767c67fe824/summary.json`。
 
 全量门禁发现两处 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数。原有的关闭、文件、预览及处理计数断言均保留。
 
@@ -29,6 +29,8 @@ Windows 测试入口：
 当前桌面设计器的已验证范围与待修差异见 [属性面板核对记录](windows-designer-inspector.md)；局部组件通过不改变上述整版完成标准。
 
 V2 数值滑轨、数字框、单位与标题按 Windows WebView2 实测对齐。Windows 200% 实窗验证拖动及 0.01 步长键盘调整各新增一条历史，比例锁定同步另一轴，撤销和 Esc 可恢复原模板。四组测量和测试范围见 [数值滑轨与撤销](windows-designer-inspector.md#数值滑轨输入框和撤销)。
+
+属性面板的分段按钮恢复了原版 16.5 DIP 文字行和 2 DIP 键盘焦点外描边。Windows 200% 实窗核对按钮、Phosphor 图标和文字框坐标，以及直属节点的定位规则、子容器切换和撤销后的焦点。详见 [定位方式和分段按钮](windows-designer-inspector.md#定位方式和分段按钮)。
 
 属性面板标题、名称框、图层路径、Phosphor 图标和文字编辑摘要按原版 Windows WebView2 实测对齐。实窗核对包含 11 DIP 固定滚动槽、画布拖拽、锁定、重命名以及撤销恢复原配置。实窗汇总位于 `artifacts/test-results/windows-inspector-header/validation.json`。
 

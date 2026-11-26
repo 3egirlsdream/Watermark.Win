@@ -144,6 +144,123 @@ public sealed class NativeInspectorOptionsTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public void DesktopRootPosition_IsInteractiveButKeepsTheCanonicalAbsoluteSelection()
+    {
+        var editor = Editor("container");
+        using var inspector = new TemplateInspector();
+        inspector.Display(editor);
+        var window = new Window { Width = 300, Height = 850, Content = inspector };
+        window.Show();
+        try
+        {
+            var group = Group(inspector, "定位方式");
+            group.BringIntoView(); Pump(); window.UpdateLayout();
+            var (flow, absolute) = PositionButtons(inspector);
+            Assert.True(flow.IsEffectivelyEnabled);
+            Assert.True(absolute.IsEffectivelyEnabled);
+            var original = Global.CanvasSerialize(editor.Draft);
+            var point = flow.TranslatePoint(new Point(flow.Bounds.Width / 2, flow.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); Pump();
+            CheckPosition();
+
+            absolute.Focus(NavigationMethod.Tab);
+            window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None); Pump();
+            Assert.True(flow.IsFocused);
+            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None); Pump();
+            CheckPosition();
+
+            void CheckPosition()
+            {
+                Assert.Same(flow, PositionButtons(inspector).Flow);
+                Assert.False(flow.IsChecked);
+                Assert.True(absolute.IsChecked);
+                Assert.Equal(WMPosition.Absolute, editor.Draft.Children[0].Style.Position);
+                Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+                Assert.Equal(1, editor.HistoryCount);
+                Assert.False(editor.IsDirty);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DesktopNestedPosition_PreservesKeyboardFocusWhenThePropertyRowsChange()
+    {
+        var editor = Editor("flow");
+        using var inspector = new TemplateInspector();
+        inspector.Display(editor);
+        var window = new Window { Width = 300, Height = 850, Content = inspector };
+        window.Show();
+        try
+        {
+            var original = Global.CanvasSerialize(editor.Draft);
+            var group = Group(inspector, "定位方式");
+            group.BringIntoView(); Pump(); window.UpdateLayout();
+            Assert.True(PositionButtons(inspector).Flow.Focus(NavigationMethod.Tab));
+
+            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); Pump(); window.UpdateLayout();
+            var current = PositionButtons(inspector);
+            Assert.True(current.Absolute.IsChecked);
+            Assert.True(current.Absolute.IsFocused);
+            Assert.Equal(WMPosition.Absolute, WMControlTree.Find(editor.Draft, "NODE")!.Style.Position);
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.True(editor.Undo()); Pump(); window.UpdateLayout();
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            current = PositionButtons(inspector);
+            Assert.True(current.Flow.IsChecked);
+            Assert.True(current.Absolute.IsFocused);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(265)] [InlineData(300)]
+    public void DesktopSegmentFocus_UsesAnOutsideOutlineAndDoesNotMoveTheContent(int width)
+    {
+        var group = new InspectorOptionGroup<int>("排列方向", 0,
+            [new(0, "横向", "rows"), new(1, "纵向", "columns")], _ => { }, desktopTypography: true);
+        var window = new Window { Width = width, Height = 140, Content = new Border { Padding = new(12), Child = group } };
+        window.Show();
+        try
+        {
+            Pump(); window.UpdateLayout();
+            var buttons = group.GetVisualDescendants().OfType<RadioButton>().ToArray();
+            foreach (var button in buttons)
+            {
+                var content = Assert.IsType<StackPanel>(button.Content);
+                var before = new Rect(content.TranslatePoint(default, button)!.Value, content.Bounds.Size);
+                Assert.True(button.Focus(NavigationMethod.Tab)); Pump(); window.UpdateLayout();
+                var outline = Assert.Single(button.GetVisualDescendants().OfType<Border>(), part => part.Name == "PART_KeyboardOutline");
+                Assert.True(outline.IsVisible);
+                Assert.Equal(new Thickness(2), outline.BorderThickness);
+                Assert.Equal(Color.Parse("#4C82C6"), Assert.IsAssignableFrom<ISolidColorBrush>(outline.BorderBrush).Color);
+                Assert.Equal(new Rect(-4, -4, button.Bounds.Width + 8, button.Bounds.Height + 8),
+                    new Rect(outline.TranslatePoint(default, button)!.Value, outline.Bounds.Size));
+                Assert.Equal(before, new Rect(content.TranslatePoint(default, button)!.Value, content.Bounds.Size));
+                Assert.Equal(new Size(16, 16), content.Children.OfType<PhosphorIcon>().Single().Bounds.Size);
+                var label = content.Children.OfType<TextBlock>().Single();
+                Assert.Equal(16.5, label.Bounds.Height);
+                Assert.Equal(6.75, label.TranslatePoint(default, button)!.Value.Y);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Pump();
+                using var frame = window.CaptureRenderedFrame()!;
+                using var bytes = new MemoryStream(); frame.Save(bytes);
+                using var bitmap = SKBitmap.Decode(bytes.ToArray());
+                CheckOutlinePixel(1);
+                CheckOutlinePixel(outline.Bounds.Height - 1);
+
+                void CheckOutlinePixel(double y)
+                {
+                    var point = outline.TranslatePoint(new Point(outline.Bounds.Width / 2, y), window)!.Value;
+                    Assert.Equal(new SKColor(76, 130, 198), bitmap.GetPixel((int)point.X, (int)point.Y));
+                }
+            }
+            Assert.False(buttons[0].GetVisualDescendants().OfType<Border>().Single(part => part.Name == "PART_KeyboardOutline").IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)] [InlineData(true)]
     public void Segments_KeepTheOriginalSelectionColorsAndDisabledStateAtNarrowWidths(bool mobile)
@@ -165,6 +282,11 @@ public sealed class NativeInspectorOptionsTests
 
     private static Control Group(TemplateInspector inspector, string name) => Assert.Single(inspector.GetVisualDescendants().OfType<Control>(),
         control => AutomationProperties.GetName(control) == name && control.GetVisualDescendants().OfType<RadioButton>().Any());
+    private static (RadioButton Flow, RadioButton Absolute) PositionButtons(TemplateInspector inspector)
+    {
+        var buttons = Group(inspector, "定位方式").GetVisualDescendants().OfType<RadioButton>().ToArray();
+        return (buttons[0], buttons[1]);
+    }
     private static WMTemplateEditorState Editor(string kind)
     {
         var doc = new WMCanvas { LayoutSchemaVersion = 2, Name = "分段选项验收", CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false } };

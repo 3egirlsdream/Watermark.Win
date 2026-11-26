@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -147,6 +148,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             body.Margin = new Thickness(0, 0, 0, 18);
         }
         var node = Selected;
+        var focusedOption = !MobileStyle && node?.ID == displayedNode?.ID ? CaptureOptionFocus() : null;
         var locked = node?.IsLocked == true;
         var lockChanged = !MobileStyle && node is not null && ReferenceEquals(node, displayedNode) && locked != displayedNodeLocked;
         var restoreAfterCancel = preserveColorPalettes is { } restored && ReferenceEquals(restored.Draft, editor.Draft) && restored.Selection == editor.SelectedControlId;
@@ -183,6 +185,27 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             displayedNodeLocked = locked;
         }
         finally { building = false; }
+        if (focusedOption is { } focus) RestoreOptionFocus(focus);
+    }
+
+    private (string Group, string Option, NavigationMethod Navigation)? CaptureOptionFocus()
+    {
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not RadioButton button
+            || !button.Classes.Contains("desktop-inspector-option")
+            || !body.IsVisualAncestorOf(button)) return null;
+        var owner = button.GetVisualAncestors().OfType<Control>().FirstOrDefault(control => control.Classes.Contains("inspector-options"));
+        return owner is not null && AutomationProperties.GetName(owner) is { } groupName
+            && AutomationProperties.GetName(button) is { } optionName
+            ? (groupName, optionName, button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer)
+            : null;
+    }
+
+    private void RestoreOptionFocus((string Group, string Option, NavigationMethod Navigation) focus)
+    {
+        var owner = body.GetVisualDescendants().OfType<Control>().FirstOrDefault(control =>
+            control.Classes.Contains("inspector-options") && AutomationProperties.GetName(control) == focus.Group);
+        owner?.GetVisualDescendants().OfType<RadioButton>().FirstOrDefault(button =>
+            button.IsEffectivelyEnabled && AutomationProperties.GetName(button) == focus.Option)?.Focus(focus.Navigation);
     }
 
     private void Write(string label, Action mutation, WMTemplateChangeKind kind = LayoutPaint,
@@ -310,13 +333,14 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
 
     private sealed record Choice<T>(T Value, string Label) { public override string ToString() => Label; }
     private void Options<T>(string label, T value, IEnumerable<(T Value, string Label)> values,
-        Action<T> set, WMTemplateChangeKind kind = LayoutPaint, bool enabled = true)
+        Action<T> set, WMTemplateChangeKind kind = LayoutPaint, bool enabled = true, bool fixedSelection = false)
     {
         if (typeof(T).IsEnum)
         {
             var segmentContext = CurrentContext();
             var segments = new InspectorOptionGroup<T>(label, value, InspectorOptions(values),
-                next => { if (segmentContext()) Write(label, () => set(next), kind, true); }, desktopTypography: !MobileStyle) { IsEnabled = enabled };
+                next => { if (segmentContext()) Write(label, () => set(next), kind, true); },
+                desktopTypography: !MobileStyle, fixedSelection: fixedSelection) { IsEnabled = enabled };
             AddField(segments, label); return;
         }
         var choices = values.Select(pair => new Choice<T>(pair.Value, pair.Label)).ToArray();
