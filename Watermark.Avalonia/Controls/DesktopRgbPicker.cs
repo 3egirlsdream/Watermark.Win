@@ -283,11 +283,14 @@ internal sealed class DesktopRgbPicker : ColorView
         var colors = new[] { Colors.Red, Colors.Magenta, Colors.Blue, Colors.Cyan, Colors.Lime, Colors.Yellow, Colors.Red };
         for (var index = 0; index < colors.Length; index++) gradient.GradientStops.Add(new GradientStop(colors[index], index / 6d));
         var channel = new Border { Background = gradient, Height = 12, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new(3), IsHitTestVisible = false };
+        // Slider handles track presses and releases through these named template parts.
+        var decrease = TrackButton("PART_DecreaseButton");
+        var increase = TrackButton("PART_IncreaseButton");
         var track = new Track
         {
             Name = "PART_Track", Orientation = Orientation.Horizontal, Minimum = slider.Minimum, Maximum = slider.Maximum, IsDirectionReversed = true,
             Margin = new(-7, 0, -7, 0),
-            DecreaseButton = TrackButton(), IncreaseButton = TrackButton(),
+            DecreaseButton = decrease, IncreaseButton = increase,
             Thumb = new Thumb
             {
                 Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center,
@@ -296,12 +299,17 @@ internal sealed class DesktopRgbPicker : ColorView
         };
         track[!Track.ValueProperty] = new TemplateBinding(RangeBase.ValueProperty) { Mode = BindingMode.TwoWay };
         scope.Register(track.Name, track);
+        scope.Register(decrease.Name!, decrease);
+        scope.Register(increase.Name!, increase);
         return new Grid { Background = Brushes.Transparent, Children = { channel, track } };
     });
 
-    private static RepeatButton TrackButton() => new()
+    private static RepeatButton TrackButton(string name) => new()
     {
+        Name = name,
         Focusable = false,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch,
         Template = new FuncControlTemplate<RepeatButton>((_, _) => new Border { Background = Brushes.Transparent })
     };
 }

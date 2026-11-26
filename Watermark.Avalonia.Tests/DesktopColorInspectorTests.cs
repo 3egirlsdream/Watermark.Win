@@ -66,6 +66,33 @@ public sealed class DesktopColorInspectorTests
         finally{window.Close();}
     }
     [AvaloniaFact]
+    public void ColorInspector_ExposureTrackUsesPointerPosition()
+    {
+        var view = new ColorGradeControls();
+        view.Present(DesktopColorInspectorSamples.Create("basic"), true, null);
+        var changes = new List<WMColorRecipe>();
+        view.RecipeChanged += changes.Add;
+        var window = new Window { Content = view, Width = 340, Height = 820 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var exposure = view.GetVisualDescendants().OfType<Slider>().Single(slider => AutomationProperties.GetName(slider) == "曝光");
+            Point At(double fraction) => exposure.TranslatePoint(new Point(exposure.Bounds.Width * fraction, exposure.Bounds.Height / 2), window)!.Value;
+
+            window.MouseDown(At(.75), MouseButton.Left);
+            Assert.InRange(Assert.Single(changes).Grade.Exposure, 2.5f, 2.7f);
+            window.MouseMove(At(.25), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(At(.25), MouseButton.Left);
+            Assert.InRange(changes[^1].Grade.Exposure, -2.7f, -2.5f);
+            var count = changes.Count;
+            window.MouseMove(At(.9));
+            Assert.Equal(count, changes.Count);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void ColorInspector_BorrowedReferenceAndCurrentPresetCommandsSurviveRefresh()
     {
         using var bitmap=Picture();var state=DesktopColorInspectorSamples.Create("auto");var view=new ColorGradeControls();view.Present(state,true,bitmap);var window=new Window{Content=view,Width=340,Height=820};window.Show();window.UpdateLayout();var changes=new List<WMColorRecipe>();view.RecipeChanged+=changes.Add;var selected=new List<string>();view.PresetSelected+=selected.Add;

@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2093 项（原生 1350、Razor 548、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁与发布包的共享程序集哈希一致，Windows x64 桌面宿主的托管代码和资源也与门禁一致。结果见 `artifacts/test-results/windows-recovery-history/release-gate/97012f785b4d4918a048129cf37b468f/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2097 项（原生 1354、Razor 548、共享 195），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主和控件程序集哈希一致，两份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-rgb-hue-track/final-gate/e9eaed2663dd48848657ec950e675cd6/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -29,6 +29,8 @@ Windows 测试入口：
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
 当前桌面设计器的已验证范围与待修差异见 [属性面板核对记录](windows-designer-inspector.md)；局部组件通过不改变上述整版完成标准。
+
+模板色相、透明度及工作台调色滑轨恢复了按下即定位和继续拖动的原版操作。Windows 200% 缩放实窗验证 RGBA 保留、Esc 取消、保存 V2 配置、模板单次撤销及工作台曝光应用和撤销。详见 [任意颜色浮层](windows-designer-inspector.md#任意颜色浮层)。
 
 V2 数值滑轨、数字框、单位与标题按 Windows WebView2 实测对齐。Windows 200% 实窗验证拖动及 0.01 步长键盘调整各新增一条历史，比例锁定同步另一轴，撤销和 Esc 可恢复原模板。四组测量和测试范围见 [数值滑轨与撤销](windows-designer-inspector.md#数值滑轨输入框和撤销)。
 

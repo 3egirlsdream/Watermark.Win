@@ -200,6 +200,31 @@ public sealed class DesktopInspectorColorTests
         if(!cancel){Assert.True(f.Editor.Undo());Pump();}Assert.Equal(original,Global.CanvasSerialize(f.Editor.Draft));
     }
 
+    [AvaloniaFact]
+    public void AlphaTrack_ClickAndDragCommitOneTemplateEdit()
+    {
+        using var fixture = new Fixture();
+        var before = Global.CanvasSerialize(fixture.Editor.Draft);
+        Tap(fixture.Field.Swatch);
+        Pump();
+        var slider = Named<Slider>(fixture.Field, "透明度");
+        fixture.Window.UpdateLayout();
+        Point At(double fraction) => slider.TranslatePoint(new Point(slider.Bounds.Width * fraction, slider.Bounds.Height / 2), fixture.Window)!.Value;
+
+        fixture.Window.MouseDown(At(.25), MouseButton.Left);
+        Assert.InRange(slider.Value, 22, 25);
+        Assert.True(fixture.Editor.IsTransactionActive);
+        fixture.Window.MouseMove(At(.75), RawInputModifiers.LeftMouseButton);
+        fixture.Window.MouseUp(At(.75), MouseButton.Left);
+
+        Assert.InRange(slider.Value, 75, 78);
+        Assert.Equal($"#204060{(byte)Math.Round(slider.Value / 100 * 255):X2}", fixture.Container.BackgroundColor);
+        Assert.False(fixture.Editor.IsTransactionActive);
+        Assert.Equal(2, fixture.Editor.HistoryCount);
+        Assert.True(fixture.Editor.Undo());
+        Assert.Equal(before, Global.CanvasSerialize(fixture.Editor.Draft));
+    }
+
     [AvaloniaTheory]
     [InlineData("abcdef","#abcdef")][InlineData(" #AABBCC80 ","#AABBCC80")][InlineData("01020304","#01020304")]
     public void TextColor_UsesTheOriginalSixOrEightDigitContractAndRestoresThroughUndo(string input,string expected)
@@ -264,6 +289,40 @@ public sealed class DesktopInspectorColorTests
         Assert.Equal(expected, fixture.Container.BackgroundColor);
         Assert.Equal(1, fixture.Editor.HistoryCount);
         Assert.True(fixture.Editor.IsTransactionActive);
+        field.ClosePalette();
+        Pump();
+        Assert.Equal(2, fixture.Editor.HistoryCount);
+        Assert.True(fixture.Editor.Undo());
+        Assert.Equal(original, Global.CanvasSerialize(fixture.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(.25, 270, "#40206080")]
+    [InlineData(.75, 90, "#40602080")]
+    public void DesktopPicker_HueTrackJumpsAndDragsWithinOneColorEdit(double fraction, double initialHue, string initialColor)
+    {
+        using var fixture = new Fixture();
+        var original = Global.CanvasSerialize(fixture.Editor.Draft);
+        var field = fixture.Field;
+        Tap(field.Swatch);
+        Tap(Named<Button>(field, "选择背景颜色"));
+        Pump();
+        var hue = Assert.IsType<Slider>(Id(field.Palette, "desktop-rgb-hue"));
+        var popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(hue));
+        popup.UpdateLayout();
+        Point At(double fraction) => hue.TranslatePoint(new Point(hue.Bounds.Width * fraction, hue.Bounds.Height / 2), popup)!.Value;
+
+        popup.MouseDown(At(fraction), MouseButton.Left);
+        Near(initialHue, hue.Value);
+        Assert.Equal(initialColor, fixture.Container.BackgroundColor);
+        popup.MouseMove(At(.5), RawInputModifiers.LeftMouseButton);
+        popup.MouseUp(At(.5), MouseButton.Left);
+        Near(180, hue.Value);
+        Assert.Equal("#20606080", fixture.Container.BackgroundColor);
+        Assert.Equal(1, fixture.Editor.HistoryCount);
+
+        popup.MouseMove(At(.75));
+        Near(180, hue.Value);
         field.ClosePalette();
         Pump();
         Assert.Equal(2, fixture.Editor.HistoryCount);

@@ -46,6 +46,10 @@ Windows WebView2 已采集 265px、320px、全透明及展开后锁定四组原�
 
 Windows 吸管由用户启动后接收一次选点，只在选点时读取可见像素。释放、取消或关闭浮层会交还鼠标；取色保留原透明度。实窗对照使用原 WebView2 颜色浮层和隔离模板。报告位于 `artifacts/test-results/windows-desktop-rgb-picker-validation.json`。
 
+色相条两侧的点按区使用 Avalonia 滑轨的模板部件，鼠标按下即移动到对应色相，并可按住继续拖动。Windows 200% 缩放实窗验证从轨道空白处点击和拖动，RGBA 的透明度保持原值。退出浮层只提交一条撤销记录。保存复用当前预览，解码、布局、合成及编码计数保持一致。一次撤销后模板 JSON 与编辑前完全相同，保存的两份配置均通过产品读取器读回。两个原生指针回归覆盖滑块左右两侧和释放后停止跟随。实窗证据位于 `artifacts/test-results/windows-rgb-hue-track/validation.json`。
+
+同一套鼠标交互也用于模板透明度与工作台调色滑轨。200% 缩放实窗在轨道空白处按下并拖到 76% 透明度，松手提交一次，撤销恢复 50% 及编辑前的配置。工作台曝光从 0 EV 点按到 +2.65 EV，再拖到 −2.65 EV。拖动期间更新 GPU 预览，解码、重放和编码计数一致。应用仅新增一条工作台历史及各一次解码、重放和编码，撤销恢复 0 EV 并复用已有处理结果。
+
 最新证据：`artifacts/test-results/windows-inspector-color-validation.json`；本机渲染图在 `artifacts/test-results/inspector-color-render/1x/` 和 `2x-manual/`。
 
 ## 桌面文字片段样式卡片
