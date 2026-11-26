@@ -979,6 +979,90 @@ public sealed class DesktopDesignerGuideDragTests
         Assert.All(ReadGuideColors(scene.Canvas, scale, samples), color => Assert.NotEqual(new SKColor(255, 77, 103), color));
     }
 
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task DesktopNestedLineResize_MatchesOriginalFreeEndpoints(int index)
+    {
+        using var baseline = Baseline();
+        var sample = baseline.RootElement.GetProperty("nestedLineResize")[index];
+        var direction = sample.GetProperty("handle").GetString();
+        var vertical = direction is "n" or "s";
+        var leading = direction is "n" or "w";
+        await using var scene = await Scene.OpenAsync(vertical, configure: document =>
+        {
+            var line = Assert.IsType<WMLine>(document.Children.Single());
+            line.PNode = new(0, "PARENT");
+            line.Thickness = 3;
+            line.Style.Left = WMStyleLength.Percent((vertical ? 25d : 15d) / 340 * 100);
+            line.Style.Top = WMStyleLength.Percent((vertical ? 15d : 25d) / 210 * 100);
+            line.LengthPercent = (vertical ? 172d / 210 : 288d / 340) * 100;
+            document.Children = [new WMContainer
+            {
+                ID = "PARENT", PNode = new(0, "0"), Controls = [line], Style = new()
+                {
+                    Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24), Top = WMStyleLength.Percent(31),
+                    Width = WMStyleLength.Percent(340d / 1080 * 100), Height = WMStyleLength.Percent(210d / 810 * 100)
+                }
+            }];
+        });
+        var parent = scene.Canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "PARENT").Bounds;
+        var first = Bounds();
+        var endpoint = vertical ? new Point(first.Width / 2, leading ? 0 : first.Height)
+            : new Point(leading ? 0 : first.Width, first.Height / 2);
+        var paperPoint = endpoint + new Vector(parent.X + first.X, parent.Y + first.Y);
+        var start = scene.Canvas.TranslatePoint(paperPoint.Transform(scene.Canvas.ViewTransform), scene.Window)!.Value;
+        var delta = sample.GetProperty("pointerDelta");
+        var end = start + new Vector(delta[0].GetDouble(), delta[1].GetDouble());
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var before = scene.Renderer.Metrics!;
+
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseMove(end);
+        await scene.SettleAsync();
+        Assert.Empty(scene.Guides());
+        var current = Bounds();
+        var line = Assert.IsType<WMLine>(WMControlTree.Find(scene.Editor.Draft, "LINE"));
+        Assert.Equal(sample.GetProperty("lengthDip").GetDouble(), (vertical ? current.Height : current.Width) * scene.Canvas.Zoom, 6);
+        Assert.Equal(sample.GetProperty("lengthPercent").GetDouble(), line.LengthPercent, 8);
+        Assert.Equal(sample.GetProperty("leftPercent").GetDouble(), line.Style.Left!.Value, 8);
+        Assert.Equal(sample.GetProperty("topPercent").GetDouble(), line.Style.Top!.Value, 8);
+        Assert.Equal("PARENT", current.ParentId);
+        Assert.Equal(3, line.Thickness);
+        Assert.Equal(vertical ? first.Width : first.Height, vertical ? current.Width : current.Height, 8);
+        Assert.Equal(FixedEnd(first), FixedEnd(current), 8);
+
+        var live = Global.CanvasSerialize(scene.Editor.Draft);
+        var prepared = scene.Renderer.Metrics!;
+        Assert.Equal(before.DecodeCount, prepared.DecodeCount);
+        Assert.Equal(before.LayoutCount + 1, prepared.LayoutCount);
+        Assert.Equal(before.LayerRasterCount + 1, prepared.LayerRasterCount);
+        Assert.Equal(before.CompositeCount + 1, prepared.CompositeCount);
+        Assert.Equal(before.EncodeCount, prepared.EncodeCount);
+        end += vertical ? new Vector(2, 0) : new Vector(0, 2);
+        scene.Window.MouseMove(end);
+        await scene.SettleAsync();
+        Assert.Equal(prepared, scene.Renderer.Metrics);
+        scene.Window.MouseUp(end, MouseButton.Left);
+        await scene.SettleAsync();
+        Assert.Equal(prepared.CompositeCount, scene.Renderer.Metrics!.CompositeCount);
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        Assert.Equal(live, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.True(scene.Editor.Undo());
+        await scene.SettleAsync();
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.True(scene.Editor.Redo());
+        await scene.SettleAsync();
+        Assert.Equal(live, Global.CanvasSerialize(scene.Editor.Draft));
+
+        WMDesignBounds Bounds() => scene.Canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "LINE").Bounds;
+        double FixedEnd(WMDesignBounds b) => vertical
+            ? b.Y + (leading ? b.Height : 0)
+            : b.X + (leading ? b.Width : 0);
+    }
+
     private static SKColor[] ReadGuideColors(TemplateCanvas canvas, int scale, JsonElement samples)
     {
         var paper = canvas.ViewTransform.Transform(default(Point));

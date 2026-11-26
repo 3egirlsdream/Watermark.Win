@@ -134,7 +134,9 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 画纸直属分割线在自由拖拽和按 Alt 临时关闭吸附时也按 1 DIP 取整。Windows 200% 实窗在 31.9% 画布缩放下，对照了横线右、左端及竖线下、上端的自由拖拽。保存长度分别为 165、127、126 和 92 DIP，四组的 V2 长度与锚点均与原版一致。每次拖拽只新增一次布局、栅格化和合成，松手及保存复用已有结果。Alt 的原生指针与键盘回归核对了 107 DIP 的序列化长度，与原版保存值一致。回归还覆盖拖前的垂直轴抖动、松手和撤销重做。记录位于 `artifacts/test-results/windows-designer-root-line-free/validation.json`。
 
-嵌套分割线自由拖拽仍有差异。以相同的 24 DIP 指针行程缩短竖线时，原版长度为 31 DIP，原生因吸附父容器中心保存为 28.71 DIP。横线样本的保存长度相差 0.128 DIP。记录位于 `artifacts/test-results/windows-designer-root-line-free/nested/comparison.json`。
+嵌套的绝对定位分割线端点吸附图层边缘和显式画纸参考线，自由拖拽使用 1 DIP 尺寸步长。Windows 200% 实窗在 31.9% 画布缩放下对照横线右、左端和竖线下、上端，保存长度分别为 68、71、31 和 38 DIP。四组均保留对侧锚点、3 像素粗细及父容器，完成撤销、重做和 V2 保存重开。每组拖拽只新增一次布局、栅格化和合成，松手和保存复用渲染结果。横线右端和竖线下端各拖动 70 DIP 越过父容器边界，最终长度分别为 103.6750319 和 62 DIP。六组样本的 V2 字段与原版最大相差不到 `1e-11` 个百分点。记录位于 `artifacts/test-results/windows-designer-nested-line-resize/validation.json`。
+
+靠近父容器边缘的水平样本仍有差异。右端移动 11 DIP 时，Avalonia 提交 103 DIP。原版收到一次移动时保留初始长度，收到第二次同坐标的移动后提交约 103.675 DIP。竖线下端移动 7 DIP 时，两版都提交 62 DIP，拖拽中参考线的数量仍有差异。记录位于 `artifacts/test-results/windows-designer-nested-line-resize/near-boundary/`。
 
 ## 画布指针
 

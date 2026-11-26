@@ -165,14 +165,14 @@ public sealed partial class TemplateCanvas
     }
 
     private (double Width, double Height) SnapResize(WMDesignBounds bounds, double width, double height,
-        Size minimumSize, bool ratioLocked, double inset, bool alt, bool attract = true, bool desktopRootLine = false)
+        Size minimumSize, bool ratioLocked, double inset, bool alt, bool attract = true, bool desktopLine = false)
     {
         snapStep = null;
         if (!CanSnap || alt) { ClearSnapGuides(); return (width, height); }
         var changesWidth = handle!.Contains('w') || handle.Contains('e'); var changesHeight = handle.Contains('n') || handle.Contains('s');
         // Moveable measures from integer layout offsets while persistence uses
         // the original fixed anchor.
-        var resizeView = desktopRootLine ? World(bounds, roundOrigins: true) * view : gestureWorldView;
+        var resizeView = desktopLine ? World(bounds, roundOrigins: true) * view : gestureWorldView;
         var rect = ResizeRectangle(bounds, width, height, resizeView);
         var widthProbe = ResizeRectangle(bounds, width + 1, height, resizeView);
         var heightProbe = ResizeRectangle(bounds, width, height + 1, resizeView);
@@ -180,16 +180,18 @@ public sealed partial class TemplateCanvas
             changesHeight ? Anchor(heightProbe, vertical, anchor) - Anchor(rect, vertical, anchor) : 0);
         var ratio = ratioLocked ? Math.Max(.01, bounds.Height - inset) / Math.Max(.01, bounds.Width - inset) : 0;
         bool CanChange(Vector coefficients) => ratioLocked ? Math.Abs(coefficients.X + coefficients.Y * ratio) > .000001 : coefficients.Length > .000001;
-        var anchors = desktopRootLine ? edgeSnapAnchors : allSnapAnchors;
+        // The line's active endpoint can align with layout edges and the
+        // explicit paper guides. Element centers do not attract its endpoint.
+        var anchors = desktopLine ? edgeSnapAnchors : allSnapAnchors;
         var xAllowed = Enumerable.Range(0, 3).Select(anchor => anchors[anchor] && CanChange(Coefficients(true, anchor))).ToArray();
         var yAllowed = Enumerable.Range(0, 3).Select(anchor => anchors[anchor] && CanChange(Coefficients(false, anchor))).ToArray();
-        var candidates = SnapCandidates(rect, edgeTargetsOnly: desktopContainerCornerView.HasValue || desktopRootLine);
+        var candidates = SnapCandidates(rect, edgeTargetsOnly: desktopContainerCornerView.HasValue || desktopLine);
         snapStep = new(candidates, xAllowed, yAllowed);
         if (!attract) return (width, height);
         if (desktopContainerCornerView is { } cornerView)
             return SnapDesktopContainerCorner(bounds, width, height, minimumSize, cornerView, candidates);
-        var x = Nearest(rect, candidates, true, xAllowed, usePaperSteps: desktopRootLine);
-        var y = Nearest(rect, candidates, false, yAllowed, usePaperSteps: desktopRootLine);
+        var x = Nearest(rect, candidates, true, xAllowed, usePaperSteps: desktopLine);
+        var y = Nearest(rect, candidates, false, yAllowed, usePaperSteps: desktopLine);
         var correction = new Vector(); var attracted = false;
         if (!ratioLocked && changesWidth && changesHeight && x is not null && y is not null)
         {
