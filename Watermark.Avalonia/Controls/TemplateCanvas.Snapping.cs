@@ -41,6 +41,8 @@ public sealed partial class TemplateCanvas
         ClearSnapGuides(); snapStep = null;
         var parent = frame!.Layers.FirstOrDefault(layer => layer.NodeId == bounds.ParentId);
         gestureParentView = (parent is null ? Matrix.Identity : World(parent.Bounds)) * view;
+        // The original fallback for a covered parent follows the pointer directly.
+        if (pendingNestedHit is not null) return;
         gestureWorldView = World(bounds) * view;
         var byId = frame.Layers.ToDictionary(layer => layer.NodeId, StringComparer.Ordinal);
         bool MovesWithSelection(WMDesignSceneLayer layer)

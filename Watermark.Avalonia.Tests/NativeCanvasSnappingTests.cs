@@ -99,6 +99,68 @@ public sealed partial class NativeCanvasSnappingTests
         Send(f, pointer, end, InputElement.PointerReleasedEvent);
     }
 
+    [AvaloniaTheory]
+    [InlineData("tap")]
+    [InlineData("drag")]
+    [InlineData("return-to-child")]
+    [InlineData("escape")]
+    [InlineData("capture-lost")]
+    public async Task DesktopCanvas_DistinguishesASubLayerTapFromASelectedContainerDrag(string action)
+    {
+        await using var f = await CreateAsync(descendant: true, desktop: true, configure: document =>
+        {
+            var parent = Assert.IsType<WMContainer>(Assert.Single(document.Children));
+            var child = Assert.IsType<WMContainer>(Assert.Single(parent.Controls));
+            child.Style.Left = child.Style.Top = WMStyleLength.Percent(0);
+            child.Style.Width = child.Style.Height = WMStyleLength.Percent(100);
+        });
+        using var pointer = NewPointer(false);
+        var start = Center(f);
+        var original = Global.CanvasSerialize(f.Editor.Draft);
+        var childBefore = WMControlTree.Find(f.Editor.Draft, "CHILD")!.Style.Transform.OffsetXPercent;
+        var history = f.Editor.HistoryCount;
+        var revision = f.Editor.CurrentRevision;
+
+        Send(f, pointer, start, InputElement.PointerPressedEvent);
+        Send(f, pointer, start + new Vector(3, 4), InputElement.PointerMovedEvent);
+        Assert.Equal("NODE", f.Editor.SelectedControlId);
+        Assert.False(f.Editor.IsTransactionActive);
+        Assert.Equal(revision, f.Editor.CurrentRevision);
+
+        if (action != "tap")
+        {
+            Send(f, pointer, start + new Vector(6, 0), InputElement.PointerMovedEvent);
+            Assert.True(f.Editor.IsTransactionActive);
+            Assert.Equal(6, (CurrentRect(f).X - Bounds(f).X) * f.Canvas.ViewTransform.M11, 4);
+            Assert.Equal(childBefore, WMControlTree.Find(f.Editor.Draft, "CHILD")!.Style.Transform.OffsetXPercent);
+        }
+
+        if (action == "escape")
+            f.Canvas.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        if (action == "capture-lost")
+            pointer.Capture(null);
+        var bounds = Bounds(f);
+        var scale = f.Canvas.ViewTransform.M11;
+        var nearCenter = (bounds.ParentHeight / 2 - bounds.Y - bounds.Height / 2) * scale + 3;
+        var displacement = action is "tap" or "return-to-child" ? new Vector(5, 0) : new Vector(18, nearCenter);
+        if (action == "drag")
+            Send(f, pointer, start + displacement - new Vector(12, 3), InputElement.PointerMovedEvent);
+        Send(f, pointer, start + displacement, InputElement.PointerReleasedEvent);
+
+        Assert.False(f.Canvas.IsInteracting);
+        Assert.False(f.Editor.IsTransactionActive);
+        Assert.Equal(action is "tap" or "return-to-child" ? "CHILD" : "NODE", f.Editor.SelectedControlId);
+        Assert.Equal(history + (action == "drag" ? 1 : 0), f.Editor.HistoryCount);
+        if (action == "drag")
+        {
+            Assert.Equal(displacement.X, (CurrentRect(f).X - bounds.X) * scale, 4);
+            Assert.Equal(displacement.Y, (CurrentRect(f).Y - bounds.Y) * scale, 4);
+            Assert.Equal(childBefore, WMControlTree.Find(f.Editor.Draft, "CHILD")!.Style.Transform.OffsetXPercent);
+            Assert.True(f.Editor.Undo());
+        }
+        Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
+    }
+
     private static WMDesignBounds Bounds(Fixture f) => f.Canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "NODE").Bounds;
     private static IWMControl Node(Fixture f) => WMControlTree.Find(f.Editor.Draft, "NODE")!;
     private static Rect CurrentRect(Fixture f)
@@ -114,7 +176,7 @@ public sealed partial class NativeCanvasSnappingTests
             : released ? new PointerReleasedEventArgs(f.Canvas, pointer, f.Window, point, 1, properties, modifiers, MouseButton.Left)
             : new PointerEventArgs(routed, f.Canvas, pointer, f.Window, point, 1, properties, modifiers));
     }
-    private static async Task<Fixture> CreateAsync(bool target = false, bool hidden = false, bool hiddenParent = false, bool descendant = false, Action<WMCanvas>? configure = null)
+    private static async Task<Fixture> CreateAsync(bool target = false, bool hidden = false, bool hiddenParent = false, bool descendant = false, Action<WMCanvas>? configure = null, bool desktop = false)
     {
         var document = new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false }, BackgroundColor = "#FFFFFFFF" };
         var node = new WMContainer { ID = "NODE", BackgroundColor = "#4318FFFF", Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(25), Width = WMStyleLength.Percent(10), Height = WMStyleLength.Percent(15) } };
@@ -128,7 +190,7 @@ public sealed partial class NativeCanvasSnappingTests
         }
         configure?.Invoke(document);
         var editor = WMTemplateEditorState.Create(document); editor.Select("NODE"); var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
-        using var frame = await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()); var canvas = new TemplateCanvas { Editor = editor }; canvas.Present(frame!);
+        using var frame = await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()); var canvas = new TemplateCanvas { Editor = editor, DesktopDesignerViewport = desktop }; canvas.Present(frame!);
         var window = new Window { Width = 800, Height = 600, Content = canvas }; window.Show(); window.UpdateLayout(); return new(window, canvas, editor, renderer);
     }
     private sealed record Fixture(Window Window, TemplateCanvas Canvas, WMTemplateEditorState Editor, WMNativeDesignerSession Renderer) : IAsyncDisposable

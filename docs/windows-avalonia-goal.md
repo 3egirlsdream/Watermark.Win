@@ -20,7 +20,9 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2024 项，零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包使用同一份控件及工作台程序集。结果见 `artifacts/test-results/windows-template-selection/final-gate/2af69bae4729483988a37366dc63fd5a/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2029 项，零失败、零跳过。Windows x64 自包含发布成功，实窗、门禁与发布包使用同一份控件及工作台程序集。结果见 `artifacts/test-results/windows-nested-layer-drag/windows-net10-verified/64cd358101d64807a82b3fa1c514c81a/summary.json`。
+
+全量门禁发现两处 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数。原有的关闭、文件、预览及处理计数断言均保留。
 
 完成标准仍是 Windows 桌面全部现有功能和界面通过实际验收；文件存在、组件测试或成功发布不能单独证明目标完成。
 
@@ -49,6 +51,8 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 图层列表和属性栏按原版显示删除容器确认。Windows 实窗核对 280 DIP 弹层、长标题换行、按钮居中、取消焦点及撤销恢复。核对记录见 [删除带子图层的容器](windows-designer-shell.md#删除带子图层的容器)。
 
 图层列表、重命名框、新增菜单和右键菜单按原版 Windows WebView2 实测对齐。实窗核对通过菜单新增图层、回车重命名、拖拽换父及撤销恢复原配置。长列表溢出时使用原版 11 DIP 滚动槽。实窗汇总位于 `artifacts/test-results/windows-layer-tree-geometry/validation.json`。
+
+画布中子图层覆盖已选容器时，轻微移动后松手选中子图层，拖动达到 6 DIP 则移动父容器。完整设计器和套用模板工作台均已通过 Windows 200% 实窗验证，并核对一次撤销和提交复用预览。记录见 [从子图层拖动已选容器](windows-designer-shell.md#从子图层拖动已选容器)。
 
 完整设计器的画布按原版预览像素比例缩放，适合窗口恢复居中，双轴滚轮平移与 Ctrl 滚轮缩放复用当前渲染帧。实窗对照三种尺寸和横向模板的缩放、平移与适配位置，拖拽和撤销继续调用现有模板编辑入口。记录位于 `artifacts/test-results/windows-designer-canvas/validation.json`。
 

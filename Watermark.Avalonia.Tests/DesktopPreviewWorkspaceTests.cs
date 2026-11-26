@@ -434,7 +434,10 @@ public sealed partial class DesktopPreviewWorkspaceTests
     [AvaloniaFact]
     public async Task RealWorkbench_ExifViewerUsesExistingMetadataAndNeverRendersOrDecodes()
     {
-        await using var fixture = await Fixture.Open(); var window = fixture.Window; var before = fixture.Host.Metrics.Snapshot(); var cache = Field<NativePreviewBitmapCache>(window, "previewPixels"); var decodes = cache.DecodeCount;
+        await using var fixture = await Fixture.Open(); var window = fixture.Window;
+        var preview = Assert.IsType<string>(fixture.Host.Controller.State.PreviewUrl);
+        await Until(() => Field<string?>(window, "displayedUrl") == preview && Field<Bitmap?>(window, "displayed") is not null);
+        var before = fixture.Host.Metrics.Snapshot(); var cache = Field<NativePreviewBitmapCache>(window, "previewPixels"); var decodes = cache.DecodeCount;
         Button(window, "查看 EXIF").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
         await Until(() => window.OwnedWindows.OfType<PhotoMetadataWindow>().Any()); var dialog = window.OwnedWindows.OfType<PhotoMetadataWindow>().Single();
         Assert.All(dialog.GetVisualDescendants().OfType<TextBox>(), field => Assert.True(field.IsReadOnly));

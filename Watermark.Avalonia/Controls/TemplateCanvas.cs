@@ -34,6 +34,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private bool panning, applyingGesture, disposed;
     private IPointer? activePointer;
     private WMTemplateEditorState? gestureEditor;
+    private string? pendingNestedHit;
+    private Point? lastNestedDragPoint;
+    private const double NestedTapDistance = 6, MaximumReleaseTravel = 64;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
     private ViewportGesture? pinch;
     public bool IsInteracting => activePointer is not null || touches.Count > 0 || keyboardEditor is not null;
@@ -186,6 +189,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var rotated = handle == "rotate";
         EndSnapping();
         gestureEditor = null; gestureBounds = null; handle = null;
+        pendingNestedHit = null; lastNestedDragPoint = null;
         if (owner?.IsTransactionActive == true)
         {
             if (commit) owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None); else owner.CancelTransaction();
@@ -199,7 +203,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (change.IsSelectionOnly && Editor?.SelectedControlId != keyboardControlId) CommitKeyboardMove();
             else if (change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel) FinishKeyboardMove(false);
         }
-        if (!applyingGesture && gestureEditor is not null
+        if (!applyingGesture && (gestureEditor is not null || pendingNestedHit is not null)
             && (change.IsSelectionOnly || change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)) CancelGesture();
         InvalidateVisual();
     }
@@ -352,16 +356,42 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         var hit = handle is not null ? selected : frame.Layers.Reverse().FirstOrDefault(layer =>
             IsLayerVisible(layer) && Hit(layer.Bounds, point, pointer.Type == PointerType.Touch));
+        if (DesktopDesignerViewport && handle is null && selected is not null && hit is not null
+            && IsLayerVisible(selected) && IsSceneDescendant(hit, selected.NodeId))
+        {
+            // A child can cover the whole selected container. Keep the parent
+            // selected until this becomes a drag or the pointer releases as a tap.
+            pendingNestedHit = hit.NodeId;
+            return;
+        }
         Editor.Select(hit?.NodeId); InvalidateVisual();
         if (disposed || !IsEffectivelyEnabled || !ReferenceEquals(Editor, expectedEditor)
             || !ReferenceEquals(frame, expectedFrame) || !ReferenceEquals(activePointer, pointer)) { CancelGesture(); return; }
         if (hit is null) { panning = pointer.Type == PointerType.Touch; return; }
-        if (IsLocked(hit) || Editor.IsTransactionActive) return;
+        BeginLayerGesture(hit);
+    }
+
+    private bool IsSceneDescendant(WMDesignSceneLayer layer, string ancestorId)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { layer.NodeId };
+        var parentId = layer.ParentId;
+        while (parentId is not null && visited.Add(parentId))
+        {
+            if (parentId == ancestorId) return true;
+            parentId = frame?.Layers.FirstOrDefault(parent => parent.NodeId == parentId)?.ParentId;
+        }
+        return false;
+    }
+
+    private void BeginLayerGesture(WMDesignSceneLayer hit)
+    {
+        if (Editor is not { IsTransactionActive: false } owner || frame is null || IsLocked(hit)) return;
         gestureBounds = hit.Bounds;
-        gestureFontSize = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText text ? text.FontSize : 0;
-        gestureTextInset = WMControlTree.Find(Editor.Draft, hit.NodeId) is WMText { EnableBorder: true } bordered
-            ? 2d * (bordered.BorderWidth + bordered.BorderPadding) * frame.CanvasWidth / 1080d : 0;
-        gestureEditor = Editor; applyingGesture = true;
+        var text = LiveControl(hit.NodeId) as WMText;
+        gestureFontSize = text?.FontSize ?? 0;
+        gestureTextInset = text is { EnableBorder: true }
+            ? 2d * (text.BorderWidth + text.BorderPadding) * frame.CanvasWidth / 1080d : 0;
+        gestureEditor = owner; applyingGesture = true;
         try
         {
             BeginSnapping(hit.Bounds);
@@ -371,10 +401,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 var inverse = gestureParentView.Invert();
                 rotationCenter = new Point(bounds.X + bounds.Width / 2 + transform.OffsetXPercent * bounds.ParentWidth / 100,
                     bounds.Y + bounds.Height / 2 + transform.OffsetYPercent * bounds.ParentHeight / 100);
-                var radial = point.Transform(inverse) - rotationCenter;
+                var radial = origin.Transform(inverse) - rotationCenter;
                 rotationPreviousAngle = Math.Atan2(radial.Y, radial.X); rotationDelta = 0;
             }
-            Editor.BeginTransaction(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸",
+            owner.BeginTransaction(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸",
                 handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]);
         }
         finally { applyingGesture = false; }
@@ -421,14 +451,34 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             InvalidateVisual(); e.Handled = true;
             return;
         }
+        if (pendingNestedHit is not null)
+        {
+            e.Handled = true;
+            if (gestureEditor is null)
+            {
+                if (((Vector)(point - origin)).Length < NestedTapDistance
+                    || frame?.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId) is not { } target
+                    || !IsLayerVisible(target)) return;
+                BeginLayerGesture(target);
+            }
+            lastNestedDragPoint = point;
+        }
+        if (gestureBounds is null) return;
+        UpdateLayerGesture(point, e.KeyModifiers);
+        e.Handled = true;
+    }
+
+    private void UpdateLayerGesture(Point point, KeyModifiers modifiers)
+    {
         if (gestureBounds is not { } b || Editor is null) return;
         var control = WMControlTree.Find(Editor.Draft, b.ControlId);
         if (control is null) return;
         var inverse = gestureParentView.Invert();
         var delta = point.Transform(inverse) - origin.Transform(inverse);
-        if (handle is null && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        if (handle is null && modifiers.HasFlag(KeyModifiers.Shift))
             delta = new Point(Math.Floor(delta.X / 10 + .5) * 10, Math.Floor(delta.Y / 10 + .5) * 10);
-        if (handle is null) delta = SnapTranslation(b, delta, e.KeyModifiers.HasFlag(KeyModifiers.Alt));
+        if (handle is null && pendingNestedHit is null)
+            delta = SnapTranslation(b, delta, modifiers.HasFlag(KeyModifiers.Alt));
         var t = b.Transform;
         var rotation = t.Rotation;
         if (handle == "rotate")
@@ -440,7 +490,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             else if (difference < -Math.PI) difference += Math.Tau;
             rotationDelta += difference * 180 / Math.PI; rotationPreviousAngle = angle;
             rotation += rotationDelta;
-            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) rotation = Math.Floor(rotation / 15 + .5) * 15;
+            if (modifiers.HasFlag(KeyModifiers.Shift)) rotation = Math.Floor(rotation / 15 + .5) * 15;
         }
         var interaction = new MacCanvasInteraction(b.ControlId, handle is null ? "drag" : handle == "rotate" ? "rotate" : "resize",
             t.OffsetXPercent + delta.X / b.ParentWidth * 100,
@@ -475,7 +525,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     height = (b.Height - inset) * ratio + inset;
                 }
                 var ratioLocked = handle.Length == 2 && (control is WMText || control is WMLogo && Editor.IsLogoAspectRatioLocked(b.ControlId));
-                (width, height) = SnapResize(b, width, height, ratioLocked, inset, e.KeyModifiers.HasFlag(KeyModifiers.Alt));
+                (width, height) = SnapResize(b, width, height, ratioLocked, inset, modifiers.HasFlag(KeyModifiers.Alt));
                 ratio = Math.Abs((width - inset) / Math.Max(.01, b.Width - inset) - 1) > Math.Abs((height - inset) / Math.Max(.01, b.Height - inset) - 1)
                     ? (width - inset) / Math.Max(.01, b.Width - inset) : (height - inset) / Math.Max(.01, b.Height - inset);
                 // Every pointer update is relative to pointer-down, not the previous update.
@@ -496,9 +546,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
         }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
         finally { applyingGesture = false; }
-        if (handle is null) ShowSnapGuides(Rectangle(b with { Transform = control.Style.Transform }, World(b with { Transform = control.Style.Transform }) * view), feedback: true);
+        if (handle is null && pendingNestedHit is null)
+            ShowSnapGuides(Rectangle(b with { Transform = control.Style.Transform }, World(b with { Transform = control.Style.Transform }) * view), feedback: true);
         else if (handle != "rotate" && snapGuides.Count > 0) ShowSnapGuides(snapGuides[0].Moving, feedback: true);
-        e.Handled = true;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -519,7 +569,21 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         else if (ReferenceEquals(activePointer, e.Pointer))
         {
-            activePointer = null; panning = false; FinishLayerGesture(true);
+            activePointer = null; panning = false;
+            var point = e.GetPosition(this);
+            if (pendingNestedHit is { } child && ((Vector)(point - origin)).Length < NestedTapDistance)
+            {
+                var owner = Editor;
+                FinishLayerGesture(false);
+                if (ReferenceEquals(Editor, owner) && frame?.Layers.FirstOrDefault(layer => layer.NodeId == child) is { } layer
+                    && IsLayerVisible(layer)) owner?.Select(child);
+            }
+            else
+            {
+                if (lastNestedDragPoint is { } last && last != point && ((Vector)(point - last)).Length <= MaximumReleaseTravel)
+                    UpdateLayerGesture(point, e.KeyModifiers);
+                FinishLayerGesture(true);
+            }
         }
         if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
         e.Handled = true;

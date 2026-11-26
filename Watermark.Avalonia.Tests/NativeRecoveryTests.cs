@@ -277,6 +277,7 @@ public sealed class NativeRecoveryTests : IDisposable
             Assert.False(await host.OpenAsync(id));
             var recovery = window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Single();
             await WaitAsync(() => recovery.IsVisible);
+            window.UpdateLayout();
             Click(Button(recovery, "放弃这个会话"));
             await WaitAsync(() => window.OwnedWindows.Any());
             host.Controller.Changed += CloseAsSessionIsCleared;
