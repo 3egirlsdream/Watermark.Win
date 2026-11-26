@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2295 项（原生 1534、Razor 564、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-designer-rotated-resize-commit/release-gate/28f57c65ab124211abfd5592196250b0/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2298 项（原生 1537、Razor 564、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-designer-negative-root/release-gate/c607b030639643a19d82ee731d316cf3/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -29,6 +29,10 @@ Windows 测试入口：
 属性面板回归先把指针移动到目标图层，再点击并逐次核对选中 ID。重新选中图层后显示基础属性的断言，以及配置、历史和渲染计数断言均保留。
 
 图层自动滚动回归等待列表滚到底并完成布局，再使用底部容器的坐标松手。保留拖拽前目标不可见，以及换父、顺序、撤销重做和保存配置的原断言。
+
+更改导出目录后，重试回归等待「仅重试失败的 1 张」按钮显示并可用，再验证现有导出结果与新目录。保留结果顺序、原文件内容及解码、重放和编码计数断言。
+
+工作台模板卡片回归等待可见的选中状态随预览更新，再核对取消和切换照片后的预览、历史及缩略图缓存。
 
 旋转容器选框这轮的首测遇到 C 盘可用空间低于现有的 2 GB 要求，影响 TIFF 16、高精度导出和多帧用例。复测仅将测试进程的临时目录设在 D 盘，保留原有磁盘能力检查和测试断言。
 
@@ -120,7 +124,7 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 
 透明分组内的背景模糊层在静止、拖动和导出时都能采样已绘制的根级纹理。Windows 200% 实窗同一内部取样区中，松手后的亮度标准差从 84.1 降为 17.0，原版为 15.5，重开后导出的 JPEG 为 16.6。回归验证下层变色只重绘变化的图层，模糊层的独立缓存继续复用。以合成主图核对 sRGB 和线性半精度导出，两个路径只在模糊区域内柔化边缘。记录位于 `artifacts/test-results/windows-designer-nested-backdrop/validation.json`。
 
-负层级根级纹理仍有画布显示差异。原版 WebView 底图覆盖纹理，Avalonia 将纹理绘制在底图上。用同一 V2 配置核对原版共享渲染器和当前渲染器，两份 1600 × 1200 导出的负层级纹理区域中，2538 个 RGBA 像素逐字节相同。导出记录位于 `artifacts/test-results/windows-designer-rotated-resize-origin/negative-z-export-comparison.json`。原版画布截图见 `artifacts/test-results/windows-designer-absolute-live-layers/current/backdrop-baseline.json`。
+设计器按原版将根级负层级图层绘制在画布底图下。Windows 200% 实窗核对不透明和半透明底图，拖动前、拖动中和松手后的七处采样 RGB 均与原版 WebView2 一致。被底图覆盖的图层仍可选中，JPEG 导出仍保留纹理，松手复用拖动期间已准备的画布帧。原版与 Windows 版共享导出渲染器的 1600 × 1200 PNG 对照中，纹理区域的 2538 个 RGBA 像素一致。实窗记录位于 `artifacts/test-results/windows-designer-negative-root/validation.json`，PNG 对照位于 `artifacts/test-results/windows-designer-rotated-resize-origin/negative-z-export-comparison.json`。
 
 绝对定位 Logo 的边手柄、解锁角点及 8 DIP 下限与原版 WebView2 的测量一致。Windows 200% 实窗验证完整属性中的比例开关、素材填满图框、撤销及移走外部源图后重新打开。Avalonia 的锁比例角点保持当前宽高比，原版桌面实测角点可自由改变比例。记录见 [画布指针](windows-designer-shell.md#画布指针)。
 

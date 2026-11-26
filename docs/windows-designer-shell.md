@@ -48,6 +48,8 @@ Windows 200% 缩放下使用同一份隔离 V2 模板对照 WebView2 和 Avaloni
 
 画布悬停和点击先按同级容器顺序查找，再检查容器的子图层。子图层的层级只影响同一父级内的顺序。Windows 200% 实窗在 31.9% 画布缩放下，与原版 WebView2 在相同位置选中前方容器、负层级子图层，以及伸出父容器的编辑框。三个点击点的预览像素颜色一致，其中第三处显示白色背景。三次点选复用同一帧、模板和历史。回归还覆盖同层级容器的顺序，以及套用模板工作台借用预览时的点击。
 
+根级负层级分支在画布底图下绘制，子图层随其所属分支叠放。Windows 200% 实窗在不透明及半透明底图上对照原版，三个阶段的七处取样 RGB 均一致。点选覆在底图下的图层不触发重新渲染，拖动松手复用已准备的画布帧。共享 JPEG 导出保留负层级纹理，并复用当前渲染产物，只增加一次编码。记录位于 `artifacts/test-results/windows-designer-negative-root/validation.json`。
+
 从重叠区域拖动 15 × 9 DIP 时，只提交前方容器的位移，其子图层随父级移动。两版五个图层的框位置与尺寸最大相差 0.010 DIP。拖拽新增一条撤销历史和一次合成，松手和保存复用预览。撤销、重做和保存重开验证了 V2 层级、位置和配置哈希。记录位于 `artifacts/test-results/windows-designer-layer-stacking/validation.json`。
 
 小图层的悬停、选择和尺寸手柄沿用原版的 1 DIP 最小编辑框。Windows 200% 缩放下，用 2 × 2 布局像素的容器对照 31.9%、22% 和 12% 画布缩放。原版点击样本覆盖框内和框外，Avalonia 实窗验证了框外点击，选中态由同一个原生控件预置后测量。两版命中框的原点最大差为 0.0074 DIP，三个选框相对画纸的位置相同，画布像素继续使用原始布局尺寸。回归覆盖四档缩放和带旋转、非等比缩放的父容器，悬停和选择复用同一帧、配置和处理计数。记录位于 `artifacts/test-results/windows-designer-tiny-layer/validation.json`。
@@ -112,7 +114,7 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 容器、Logo、横竖分割线和文字侧边的尺寸受父容器限制时，相同的布局复用同一草稿与画布帧。五组回归逐次等待渲染稳定，核对连续越过边界时的渲染计数，以及比例锁定、粗细、锚点和撤销。Windows 200% 实窗以 48 × 3 DIP 和 72 × 6 DIP 两次拖动同一水平分割线的右端，得到相同的长度和选框。与原版 WebView2 比较，位置与长度的最大误差小于 0.014 DIP。原版覆盖框高为 1 DIP，原生布局高为 0.957 DIP，两份 V2 配置的粗细均为 3 像素。原生保存重开后配置哈希、端点和图层归属一致。记录位于 `artifacts/test-results/windows-designer-node-boundaries/validation.json`。
 
-桌面分割线选框、端点和拖动命中区使用原版的 1 DIP 最小覆盖尺寸。Windows 200% 实窗在 12% 画布缩放下测得选框高 1 DIP，预览中的实际线宽对应 0.36 DIP。两版右端接收 14 × 3 DIP 的拖动后，选框坐标误差小于 0.008 DIP，垂直于线身的端点中心坐标仍相差 0.125 DIP。V2 记录 3 像素粗细、Auto 高度和原父容器。实窗验证缩放复用预览、撤销、重做及保存重开，回归覆盖横线、竖线的选框像素与手柄边缘命中。记录位于 `artifacts/test-results/windows-designer-line-overlay/validation.json`。
+桌面分割线选框、端点和拖动命中区使用原版的 1 DIP 最小覆盖尺寸。Windows 200% 实窗在 12% 画布缩放下测得选框高 1 DIP，预览中的实际线宽对应 0.36 DIP。两版右端接收 14 × 3 DIP 的拖动后，选框坐标误差小于 0.008 DIP。使用绘制和命中检测共用的坐标复测后，确认拖动前、松手和保存重开的可见端点中心与原版相差小于 0.000013 DIP。V2 记录 3 像素粗细、Auto 高度和原父容器。实窗验证缩放复用预览、撤销、重做及保存重开，回归覆盖横线、竖线的选框像素与手柄边缘命中。记录位于 `artifacts/test-results/windows-designer-line-overlay/validation.json` 和 `artifacts/test-results/windows-designer-line-handle-recheck/validation.json`。
 
 选框取整对照覆盖 Windows 200% 实窗下的 31.9%、22% 和 12% 画布缩放。水平、垂直嵌套分割线的选框沿用原版逐层取整的偏移，初始手柄中心最大误差小于 0.00002 DIP。回归验证手柄可见边缘内外的命中及原地点击，包含半 DIP 取整样本。初始手柄及边界拖动的测量位于 `artifacts/test-results/windows-designer-thin-grips/validation.json`。
 
@@ -149,6 +151,10 @@ Windows 200% 实窗在 31.9% 和 22% 画布缩放下，对照非等比父容器�
 旋转或非等比缩放的父容器会将拖动选框的原点位移投影到父容器坐标系。达到父容器边界时，选框继续使用边界计算出的锚点。Windows 200% 实窗对照 31.9% 与 22% 缩放下的右侧、顶部和右下角手柄，四组拖动中选框的局部坐标误差小于 0.001 DIP，画布包围盒误差小于 0.013 DIP。另在 67 × 17 DIP 的透明分组样本中核对了拖动时的子文字边界，两版测量一致。拖动预览记录位于 `artifacts/test-results/windows-designer-rotated-resize-origin/validation.json`。
 
 边手柄松手时提交已投影的原点，维持垂直于操作轴的原有尺寸。Windows 实窗对照顶部和两组右侧手柄，最终局部坐标与原版相差小于 0.00051 DIP。实窗也验证了左侧和底部手柄，松手复用已准备的画布帧，撤销恢复原模板，顶部手柄保存重开后配置哈希及几何一致。右下角按既有回归固定对角锚点，样本的松手位置与原版相差 0.764 DIP。记录位于 `artifacts/test-results/windows-designer-rotated-resize-commit/validation.json`。
+
+后续实窗采样覆盖四个角点、两档缩放及父容器边界。原版未变换样本的对角位置变化小于 0.02 DIP。旋转父容器内，原版左下角样本的对角位置在纵轴移动了 5.566 DIP。在按住 Alt 关闭原版吸附后，Avalonia 有五个样本的拖动中局部坐标与原版最终坐标相差小于 0.001 DIP，松手后左下样本的局部坐标差达 5.396 DIP。右上和越界样本还存在尺寸差异。记录位于 `artifacts/test-results/windows-designer-container-corner-audit/validation.json`。
+
+两个边界样本的原版重算复用了同一个鼠标事件。当首轮约束尺寸与请求相差超过 3 DIP 时，Moveable 用尺寸差修正该轴的未取整请求，再进行一次取整和约束。按此顺序调用原版约束函数，两例最终局部坐标相差小于 0.000082 DIP。记录位于 `artifacts/test-results/windows-designer-container-corner-audit/parent-boundary-feedback-validation.json`。
 
 旋转的透明分组使用画布已绘制的内容计算子容器背景模糊。Windows 200% 实窗中，纹理在松手后保持模糊。相同取样区的亮度标准差为 17.0，原版为 15.5，重开后导出的 1080 × 810 JPEG 为 16.6。实窗核对撤销、重做和保存重开的 V2 配置哈希。导出只新增一次编码。记录位于 `artifacts/test-results/windows-designer-nested-backdrop/validation.json`。
 

@@ -254,6 +254,111 @@ public sealed class DesktopDesignerNestedResizeTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task NegativeRootLayer_DrawsUnderTheDesktopBaseAndRemainsInTheExport(
+        bool transparentBase, bool logicalGroup)
+    {
+        var negative = new WMContainer
+        {
+            ID = "NEGATIVE", PNode = new(0, "0"),
+            BackgroundColor = logicalGroup ? null : "#FF0000FF",
+            Style = new() { Position = WMPosition.Absolute, ZIndex = -1,
+                Left = WMStyleLength.Percent(25), Top = WMStyleLength.Percent(25),
+                Width = WMStyleLength.Percent(30), Height = WMStyleLength.Percent(35) }
+        };
+        if (logicalGroup)
+            negative.Controls.Add(new WMContainer
+            {
+                ID = "CHILD", PNode = new(0, negative.ID), BackgroundColor = "#FF0000FF",
+                Style = new() { Position = WMPosition.Absolute, ZIndex = 3,
+                    Width = WMStyleLength.Percent(100), Height = WMStyleLength.Percent(100) }
+            });
+        var positive = new WMContainer
+        {
+            ID = "POSITIVE", PNode = new(1, "0"), BackgroundColor = "#00AA00FF",
+            Style = new() { Position = WMPosition.Absolute, ZIndex = 4,
+                Left = WMStyleLength.Percent(45), Top = WMStyleLength.Percent(25),
+                Width = WMStyleLength.Percent(35), Height = WMStyleLength.Percent(35) }
+        };
+        var document = new WMCanvas
+        {
+            Name = "画布底图层叠", LayoutSchemaVersion = 2, ImageProperties = new() { Show = false },
+            BackgroundColor = transparentBase ? "#0000FF80" : "#FFFFFFFF",
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 800, ReferenceHeight = 600 },
+            Children = [negative, positive]
+        };
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            canvas.SetZoom(.319);
+            var frame = canvas.CurrentFrame!;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var metrics = renderer.Metrics!;
+            AssertPixels();
+            var point = canvas.TranslatePoint(InCanvas(.35, .45), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Assert.Equal(logicalGroup ? "CHILD" : "NEGATIVE", editor.SelectedControlId);
+            AssertPixels();
+            Assert.Equal(metrics, renderer.Metrics);
+            Assert.Equal(1, editor.HistoryCount);
+            Assert.False(editor.IsDirty);
+
+            var exported = Assert.IsType<WMDesignRenderResult>(await renderer.FlushAsync());
+            using var exportedPixels = SKBitmap.Decode(exported.ImageBytes);
+            var exportPixel = exportedPixels.GetPixel((int)(exported.CanvasWidth * .35), (int)(exported.CanvasHeight * .45));
+            Assert.InRange(exportPixel.Red, (byte)250, (byte)255);
+            Assert.InRange(exportPixel.Green, (byte)0, (byte)5);
+            Assert.InRange(exportPixel.Blue, (byte)0, (byte)5);
+            var afterExport = renderer.Metrics!;
+            Assert.Equal(metrics with { EncodeCount = metrics.EncodeCount + 1,
+                EncodeElapsedMilliseconds = afterExport.EncodeElapsedMilliseconds }, afterExport);
+
+            Point InCanvas(double x, double y) =>
+                new Point(frame.CanvasWidth * x, frame.CanvasHeight * y).Transform(canvas.ViewTransform);
+
+            void AssertPixels()
+            {
+                using var target = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, 2));
+                using (var context = target.CreateDrawingContext())
+                using (context.PushTransform(Matrix.CreateScale(2, 2)))
+                    canvas.Render(context);
+                using var bytes = new MemoryStream();
+                target.Save(bytes);
+                using var pixels = SKBitmap.Decode(bytes.ToArray());
+                var beneath = PixelAt(.35, .45);
+                if (transparentBase)
+                {
+                    Assert.InRange(beneath.Red, (byte)126, (byte)128);
+                    Assert.Equal(0, beneath.Green);
+                    Assert.InRange(beneath.Blue, (byte)127, (byte)129);
+                }
+                else
+                    Assert.Equal(SKColors.White, beneath);
+                Assert.Equal(new SKColor(0, 170, 0), PixelAt(.50, .45));
+
+                SKColor PixelAt(double x, double y)
+                {
+                    var point = InCanvas(x, y);
+                    return pixels.GetPixel((int)(point.X * 2), (int)(point.Y * 2));
+                }
+            }
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(2, null, false, true)]
     [InlineData(3, null, false, false)]
     [InlineData(3, 1, false, true)]

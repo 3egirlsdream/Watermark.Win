@@ -709,11 +709,12 @@ public sealed partial class DesktopPreviewWorkspaceTests
         await host.Controller.SelectMediaAsync(media[0].Id);
 
         Click(firstButton);
-        await Until(() => host.Controller.State.TemplateId == first.ID && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        await Until(() => host.Controller.State.TemplateId == first.ID
+            && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady && Active(firstCard));
         Assert.True(Active(firstCard));
         var pendingHistory = host.Controller.State.History.Count;
         Click(Button(window, "取消预览"));
-        await Until(() => !host.Controller.State.HasTransientEdits && overview.IsEffectivelyVisible);
+        await Until(() => !host.Controller.State.HasTransientEdits && overview.IsEffectivelyVisible && !Active(firstCard));
         Assert.Null(host.Controller.State.TemplateId);
         Assert.False(Active(firstCard));
         Assert.Equal(pendingHistory, host.Controller.State.History.Count);

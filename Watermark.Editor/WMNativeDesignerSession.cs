@@ -39,6 +39,9 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, boo
     public static bool IsAboveDesktopSelection(WMDesignSceneLayer layer) =>
         layer.IsVisible && layer.ParentId is null && layer.ZIndex > 2;
 
+    public static bool IsBelowDesktopCanvasBase(WMDesignSceneLayer layer) =>
+        layer.IsVisible && layer.ParentId is null && layer.ZIndex < 0;
+
     public Task<WMNativeDesignFrame?> RenderAsync(WMCanvas canvas, WMTemplateChangeSet change,
         CancellationToken cancellationToken = default)
     {
@@ -89,7 +92,7 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, boo
                 {
                     var frame = scene.CurrentFrame;
                     if (retainNativePresentation && scene is IWMNativeScenePresentationSession source
-                        && frame.Layers.Any(layer => IsAboveDesktopSelection(layer) || layer.HasSurface
+                        && frame.Layers.Any(layer => IsAboveDesktopSelection(layer) || IsBelowDesktopCanvasBase(layer) || layer.HasSurface
                             && layer.ControlType is nameof(WMText) or nameof(WMLogo) or nameof(WMLine)
                             || layer.ControlType == nameof(WMContainer)
                             && (layer.HasSurface || layer.CompositeMode == WMDesignSceneCompositeMode.LogicalGroup)))

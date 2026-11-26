@@ -275,6 +275,8 @@ public sealed partial class DesktopExportPanelTests
         fixture.Sink.BeforeSave = async token => { started.TrySetResult(); await release.Task.WaitAsync(token); };
         var before = fixture.Host.Metrics.Snapshot();
         await controller.UpdateExportDraftAsync(controller.State.ExportTool.Draft with { DestinationDirectory = retryDirectory });
+        await Until(() => fixture.View.GetVisualDescendants().OfType<Button>().Any(button =>
+            button.IsEffectivelyVisible && button.IsEffectivelyEnabled && Matches(button, "仅重试失败的 1 张")));
         Click(ByName(fixture.View, "仅重试失败的 1 张"));
         try
         {

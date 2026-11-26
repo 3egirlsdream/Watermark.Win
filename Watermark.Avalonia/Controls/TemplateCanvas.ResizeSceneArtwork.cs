@@ -70,10 +70,19 @@ public sealed partial class TemplateCanvas
             {
                 using var viewport = context.PushTransform(view);
                 using var clip = context.PushClip(surface);
-                if (!aboveSelection) context.DrawImage(background, surface);
-                using var content = context.PushTransform(Matrix.CreateTranslation(frame.ContentViewport.X, frame.ContentViewport.Y));
+                var origin = frame.ContentViewport;
+                using var content = context.PushTransform(Matrix.CreateTranslation(origin.X, origin.Y));
+                if (!aboveSelection)
+                {
+                    // The desktop canvas paints negative root branches below the base image.
+                    // Descendants retain their order within each branch.
+                    foreach (var layer in children[null])
+                        if (layer.ZIndex < 0)
+                            DrawLayer(layer);
+                    context.DrawImage(background, new Rect(surface.X - origin.X, surface.Y - origin.Y, surface.Width, surface.Height));
+                }
                 foreach (var layer in children[null])
-                    if (drawSelection is null || WMNativeDesignerSession.IsAboveDesktopSelection(layer) == aboveSelection)
+                    if (layer.ZIndex >= 0 && (drawSelection is null || WMNativeDesignerSession.IsAboveDesktopSelection(layer) == aboveSelection))
                         DrawLayer(layer);
             }
 

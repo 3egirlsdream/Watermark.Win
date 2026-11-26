@@ -20,6 +20,7 @@ public sealed partial class TemplateCanvas
 
         public WMDesignSceneFrame Frame { get; } = source.Frame;
         public bool HasLayersAboveSelection { get; } = source.Frame.Layers.Any(WMNativeDesignerSession.IsAboveDesktopSelection);
+        public bool HasLayersBelowBase { get; } = source.Frame.Layers.Any(WMNativeDesignerSession.IsBelowDesktopCanvasBase);
         public ResizeSceneArtwork? Artwork => artwork.IsValueCreated ? artwork.Value : null;
         public ResizeSceneArtwork? PrepareArtwork() => artwork.Value;
 
