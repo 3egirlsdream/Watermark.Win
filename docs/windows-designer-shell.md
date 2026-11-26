@@ -98,6 +98,10 @@ Windows WebView2 的 `/responsive-designer` 在原版全屏弹层中加载 `WMTe
 
 Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选中的分割线发送按下和松手两个事件。两版均提交 34 × 23 DIP 的位移。原生只增加一条历史和一次合成，沿用已解码的资源及布局。原位点击不产生历史或合成，已有移动事件后的 64 DIP 跳变限制仍由回归验证。实际工具栏撤销、重做及保存后，新进程读回相同的位移、V2 父级、锚点、长度和粗细。保存复用当前预览帧，配置哈希与重开时一致。记录位于 `artifacts/test-results/windows-designer-release-position/validation.json`。
 
+尺寸手柄沿用原版的 8 DIP 布局下限，并随视口缩放换算写入 V2 长度或尺寸。原版 WebView2 在 31.9% 和 22% 两档缩放分别测量左右手柄，分割线长度全部停在 8 DIP，固定端最大漂移为 0.0078125 DIP。Windows 200% 实窗拖动右端至下限，撤销后切到 22% 再拖左端，固定端与垂直位置均保持。保存、关闭、重开及回到同一缩放后长度、粗细和配置 SHA-256 一致，缩放与保存复用既有预览。回归覆盖横竖分割线、自由容器和锁定比例的 Logo，松手提交复用拖动中的相同渲染结果。记录位于 `artifacts/test-results/windows-designer-resize-minimum/validation.json`。
+
+8 DIP 分割线的中点拖动仍有差异。原版在该处命中线身并移动 30 × 18 DIP，原生实窗则命中左端长度手柄并停在下限。两次交互的原始记录位于 `artifacts/test-results/windows-designer-resize-minimum/webview-minimum-center-drag.json` 和 `artifacts/test-results/windows-designer-resize-minimum/native-minimum-center-drag.jsonl`。
+
 原生回归还覆盖 Alt 临时隐藏参考线、末次移动与释放坐标不一致时的 64 DIP 限制，以及完整设计器和套用工作台的画布交互。基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopDesignerGuideDragBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-designer-guide-drag/validation.json`。
 
 200% 缩放实窗对照了横线和竖线靠近纸面中心时的绘制层次与几何。原版 1 DIP 红色参考线沿纸面延伸，相邻的选框边显示 2 DIP 红色标记，四周带 0.5 DIP 半透明白边。Avalonia 将红色标记绘制在蓝色选框和旋转杆之上、白色手柄之下。原生拖拽期间的画布像素采样确认红色主体为 `#FF4D67`，覆盖处手柄中心仍为白色。两个方向都在松手后清除参考线并可撤销。回归还覆盖图层之间的等距提示，实际位移随指针提交。对照数据和渲染帧见 `artifacts/test-results/windows-designer-guide-style/validation.json`。

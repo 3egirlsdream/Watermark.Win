@@ -142,6 +142,78 @@ public sealed class DesktopDesignerGuideDragTests
         Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, false, 0.319)]
+    [InlineData(false, true, 0.319)]
+    [InlineData(false, false, 0.22)]
+    [InlineData(false, true, 0.22)]
+    [InlineData(true, false, 0.319)]
+    [InlineData(true, true, 0.22)]
+    public async Task DesktopLineResize_ClampsTheLengthWithoutMovingTheOppositeEnd(bool vertical, bool leading, double zoom)
+    {
+        using var baseline = Baseline();
+        var sample = baseline.RootElement.GetProperty("resizeMinimum").EnumerateArray().Single(item =>
+            item.GetProperty("zoom").GetDouble() == zoom && item.GetProperty("handle").GetString() == (leading ? "w" : "e"));
+        var minimum = sample.GetProperty("length").GetDouble();
+        var referenceAnchorDelta = sample.GetProperty("fixedEndDelta").GetDouble();
+        await using var scene = await Scene.OpenAsync(vertical);
+        scene.Canvas.SetZoom(zoom);
+        var line = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var length = (vertical ? line.Height : line.Width) * zoom;
+        var sign = leading ? -1 : 1;
+        var handleOffset = length / 2 * sign;
+        var start = scene.LineCenter() + (vertical ? new Vector(0, handleOffset) : new Vector(handleOffset, 0));
+        var inward = (length - 2) * -sign;
+        var end = start + (vertical ? new Vector(9, inward) : new Vector(inward, 9));
+
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseMove(end);
+        await scene.SettleAsync();
+        AssertSize();
+        Assert.Equal(1, scene.Editor.HistoryCount);
+        var previewMetrics = scene.Renderer.Metrics!;
+        scene.Window.MouseUp(end, MouseButton.Left);
+        await scene.SettleAsync();
+        AssertSize();
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        var committedMetrics = scene.Renderer.Metrics!;
+        Assert.Equal(previewMetrics.DecodeCount, committedMetrics.DecodeCount);
+        Assert.Equal(previewMetrics.LayoutCount, committedMetrics.LayoutCount);
+        Assert.Equal(previewMetrics.LayerRasterCount, committedMetrics.LayerRasterCount);
+        Assert.Equal(previewMetrics.CompositeCount, committedMetrics.CompositeCount);
+        Assert.Equal(previewMetrics.EncodeCount, committedMetrics.EncodeCount);
+        Assert.True(scene.Editor.Undo());
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+
+        void AssertSize()
+        {
+            var resized = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+            Assert.Equal(minimum, (vertical ? resized.Height : resized.Width) * zoom, 5);
+            double fixedEndDelta;
+            if (vertical)
+            {
+                Assert.Equal(line.X, resized.X, 5);
+                Assert.Equal(line.Width, resized.Width, 5);
+                Assert.Equal(leading ? line.Y + line.Height : line.Y, leading ? resized.Y + resized.Height : resized.Y, 5);
+                fixedEndDelta = resized.Y - line.Y + (leading ? resized.Height - line.Height : 0);
+            }
+            else
+            {
+                Assert.Equal(line.Y, resized.Y, 5);
+                Assert.Equal(line.Height, resized.Height, 5);
+                Assert.Equal(leading ? line.X + line.Width : line.X, leading ? resized.X + resized.Width : resized.X, 5);
+                fixedEndDelta = resized.X - line.X + (leading ? resized.Width - line.Width : 0);
+            }
+            Assert.InRange(Math.Abs(fixedEndDelta * zoom - referenceAnchorDelta), 0, .01);
+            var model = Assert.IsType<WMLine>(WMControlTree.Find(scene.Editor.Draft, "LINE"));
+            Assert.Equal(2, model.Thickness);
+            Assert.True((vertical ? model.Style.Width : model.Style.Height).IsAuto);
+            Assert.Equal(1, model.Style.Transform.ScaleX);
+            Assert.Equal(1, model.Style.Transform.ScaleY);
+        }
+    }
+
     [AvaloniaFact]
     public async Task DesktopDrag_PreservesTheBetweenLayersSpacingGuideWithoutAttractingTheLayer()
     {

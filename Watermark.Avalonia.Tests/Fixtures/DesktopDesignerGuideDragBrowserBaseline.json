@@ -18,6 +18,12 @@
     "pointerDelta": [34, 23],
     "layerDelta": [34, 23]
   },
+  "resizeMinimum": [
+    { "handle": "e", "zoom": 0.319, "length": 8, "fixedEndDelta": 0, "sourceCaptureSha256": "402113f4b2e748d9ad5af23f67f1b05bc47efedabe37957657b322e0feedbb8c" },
+    { "handle": "w", "zoom": 0.319, "length": 8, "fixedEndDelta": 0.0078125, "sourceCaptureSha256": "4887d32c0bbc6aa7854a7fc9db4ee45f66126466000bded71a310864006e9ea5" },
+    { "handle": "e", "zoom": 0.22, "length": 8, "fixedEndDelta": 0, "sourceCaptureSha256": "4ca7b8c6b09401ac655a8ac6d073eb008b3923fa070d51e81ac2addaf746c176" },
+    { "handle": "w", "zoom": 0.22, "length": 8, "fixedEndDelta": 0, "sourceCaptureSha256": "8134ea997fd707c408ed334a1b5ae46f6b590a36223433ed91bcbcc2bfe6a48c" }
+  ],
   "scenarios": [
     {
       "pointerDelta": [

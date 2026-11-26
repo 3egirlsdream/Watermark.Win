@@ -45,6 +45,38 @@ public sealed partial class NativeCanvasSnappingTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DesktopCornerResize_UsesBothViewportMinimumsForLockedLogoOrFreeContainer(bool logo)
+    {
+        await using var f = await CreateAsync(desktop: true, configure: doc =>
+        {
+            var style = doc.Children[0].Style;
+            style.Width = WMStyleLength.Percent(40);
+            style.Height = WMStyleLength.Percent(10);
+            if (logo) doc.Children[0] = new WMLogo { ID = "NODE", Style = style };
+        });
+        using var pointer = NewPointer(false);
+        var b = Bounds(f);
+        var initial = ScreenRect(f, b);
+        var start = initial.BottomRight;
+        var end = initial.TopLeft + new Vector(2, 2);
+        Send(f, pointer, start, InputElement.PointerPressedEvent);
+        Send(f, pointer, end, InputElement.PointerMovedEvent);
+        Send(f, pointer, end, InputElement.PointerReleasedEvent);
+        using var result = await f.Renderer.RenderAsync(f.Editor.Draft, WMTemplateChangeSet.Initial());
+        f.Canvas.Present(result!);
+        var resized = ScreenRect(f, Bounds(f));
+        Assert.Equal(initial.Left, resized.Left, 5);
+        Assert.Equal(initial.Top, resized.Top, 5);
+        Assert.Equal(8, resized.Height, 5);
+        Assert.Equal(logo ? 8 * initial.Width / initial.Height : 8, resized.Width, 5);
+        Assert.Equal(2, f.Editor.HistoryCount);
+        Assert.Equal(1, Node(f).Style.Transform.ScaleX);
+        Assert.Equal(1, Node(f).Style.Transform.ScaleY);
+    }
+
+    [AvaloniaTheory]
     [InlineData("logo", false)] [InlineData("logo", true)] [InlineData("text", false)] [InlineData("text", true)]
     public async Task CornerResize_RetainsLogoAndTextRatiosAndFixedTextBorderInsets(string kind, bool border)
     {

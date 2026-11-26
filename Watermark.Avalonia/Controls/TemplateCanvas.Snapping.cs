@@ -156,7 +156,7 @@ public sealed partial class TemplateCanvas
         return Rectangle(resized, Matrix.CreateTranslation(x, y) * gestureWorldView);
     }
 
-    private (double Width, double Height) SnapResize(WMDesignBounds bounds, double width, double height, bool ratioLocked, double inset, bool alt)
+    private (double Width, double Height) SnapResize(WMDesignBounds bounds, double width, double height, Size minimumSize, bool ratioLocked, double inset, bool alt)
     {
         snapStep = null;
         if (!CanSnap || alt) { ClearSnapGuides(); return (width, height); }
@@ -193,11 +193,11 @@ public sealed partial class TemplateCanvas
             // Normalize far below a physical pixel before persistence. Screen
             // finite differences otherwise leave pointer-dependent ulps and
             // invalidate the shared scene while the snapped size is unchanged.
-            width = changesWidth ? Math.Max(1, Math.Round(width + correction.X, 9)) : width;
-            height = ratioLocked ? (width - inset) * ratio + inset : changesHeight ? Math.Max(1, Math.Round(height + correction.Y, 9)) : height;
+            width = changesWidth ? Math.Max(minimumSize.Width, Math.Round(width + correction.X, 9)) : width;
+            height = ratioLocked ? (width - inset) * ratio + inset : changesHeight ? Math.Max(minimumSize.Height, Math.Round(height + correction.Y, 9)) : height;
             return (width, height);
         }
-        return (Math.Max(1, width + correction.X), Math.Max(1, height + correction.Y));
+        return (width, height);
 
         void CorrectOne()
         {

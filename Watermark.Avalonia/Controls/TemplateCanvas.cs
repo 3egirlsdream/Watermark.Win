@@ -37,6 +37,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private string? pendingNestedHit;
     private Point? lastDragPoint;
     private const double NestedTapDistance = 6, MaximumReleaseTravel = 64;
+    private const double DesktopMinimumResizeDip = 8;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
     private ViewportGesture? pinch;
     public bool IsInteracting => activePointer is not null || touches.Count > 0 || keyboardEditor is not null;
@@ -529,26 +530,38 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 var localDelta = Matrix.CreateRotation(-t.Rotation * Math.PI / 180).Transform(delta);
                 var dx = localDelta.X / Math.Max(.1, t.ScaleX);
                 var dy = localDelta.Y / Math.Max(.1, t.ScaleY);
-                var width = Math.Max(1, b.Width + (handle.Contains('w') ? -dx : handle.Contains('e') ? dx : 0));
-                var height = Math.Max(1, b.Height + (handle.Contains('n') ? -dy : handle.Contains('s') ? dy : 0));
+                var directionX = handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0;
+                var directionY = handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0;
+                var textCorner = handle.Length == 2 && control is WMText;
+                var lockedLogoCorner = handle.Length == 2 && control is WMLogo && Editor.IsLogoAspectRatioLocked(b.ControlId);
+                var ratioLocked = textCorner || lockedLogoCorner;
+                var minimum = DesktopDesignerViewport && !textCorner ? DesktopMinimumResizeDip / zoom : 1;
+                var minimumSize = new Size(minimum, minimum);
+                if (DesktopDesignerViewport && lockedLogoCorner)
+                {
+                    // A locked corner must keep both layout axes above the viewport minimum.
+                    var scale = minimum / Math.Max(.01, Math.Min(b.Width, b.Height));
+                    minimumSize = new Size(b.Width * scale, b.Height * scale);
+                }
+                var width = directionX == 0 ? b.Width : Math.Max(minimumSize.Width, b.Width + directionX * dx);
+                var height = directionY == 0 ? b.Height : Math.Max(minimumSize.Height, b.Height + directionY * dy);
                 var inset = control is WMText ? gestureTextInset : 0;
                 var ratioX = Math.Max(.01, width - inset) / Math.Max(.01, b.Width - inset);
                 var ratioY = Math.Max(.01, height - inset) / Math.Max(.01, b.Height - inset);
                 var ratio = Math.Abs(ratioX - 1) > Math.Abs(ratioY - 1) ? ratioX : ratioY;
-                if (handle.Length == 2 && (control is WMText || control is WMLogo && Editor.IsLogoAspectRatioLocked(b.ControlId)))
+                if (ratioLocked)
                 {
                     width = (b.Width - inset) * ratio + inset;
                     height = (b.Height - inset) * ratio + inset;
                 }
-                var ratioLocked = handle.Length == 2 && (control is WMText || control is WMLogo && Editor.IsLogoAspectRatioLocked(b.ControlId));
-                (width, height) = SnapResize(b, width, height, ratioLocked, inset, modifiers.HasFlag(KeyModifiers.Alt));
+                (width, height) = SnapResize(b, width, height, minimumSize, ratioLocked, inset, modifiers.HasFlag(KeyModifiers.Alt));
                 ratio = Math.Abs((width - inset) / Math.Max(.01, b.Width - inset) - 1) > Math.Abs((height - inset) / Math.Max(.01, b.Height - inset) - 1)
                     ? (width - inset) / Math.Max(.01, b.Width - inset) : (height - inset) / Math.Max(.01, b.Height - inset);
                 // Every pointer update is relative to pointer-down, not the previous update.
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
                 var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
-                    (handle.Contains('w') ? -1 : handle.Contains('e') ? 1 : 0) * (width - b.Width) * t.ScaleX / 2,
-                    (handle.Contains('n') ? -1 : handle.Contains('s') ? 1 : 0) * (height - b.Height) * t.ScaleY / 2));
+                    directionX * (width - b.Width) * t.ScaleX / 2,
+                    directionY * (height - b.Height) * t.ScaleY / 2));
                 var applied = MacCanvasResize.Apply(control, b, interaction with
                 {
                     Width = width, Height = height, Handle = handle,
