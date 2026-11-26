@@ -45,17 +45,18 @@ public sealed partial class TemplateCanvas
             || handle is null or "rotate" || bitmap is not { } image || frame is not { } scene) return;
 
         var control = LiveControl(layer.NodeId);
-        var textResize = control is WMText;
-        if (ownsBitmap && layer.HasSurface && textResize
+        var leafResize = control is WMText or WMLogo;
+        if (ownsBitmap && layer.HasSurface && leafResize
             && nativePresentation is { } native && ReferenceEquals(native.Frame, scene)
             && ResizeSceneArtwork.Supports(native))
         {
             resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer) { LayerPresentation = native };
             return;
         }
-        if (layer.HasSurface || !textResize && control is not WMContainer { Style.Position: WMPosition.Static }) return;
+        var flowResize = control is WMContainer { Style.Position: WMPosition.Static };
+        if (layer.HasSurface || !leafResize && !flowResize) return;
 
-        if (previewLayout is not null && !textResize)
+        if (previewLayout is not null && flowResize)
         {
             // The workspace already supplies a flat preview. Keep borrowing it
             // while the pointer drives the box, then request one new preview.
@@ -80,7 +81,7 @@ public sealed partial class TemplateCanvas
 
     private WMDesignBounds UpdateFlowResizeSelection(ResizePresentation held, MacCanvasInteraction resize, double viewportScale)
     {
-        var resized = MacCanvasResize.PreviewFlowContainerResize(
+        var resized = MacCanvasResize.PreviewSteppedResize(
             held.OriginalLayer.Bounds, resize, viewportScale, DesktopMinimumResizeDip);
         held.Selection = held.OriginalLayer with { Bounds = resized };
         return resized;
@@ -127,7 +128,7 @@ public sealed partial class TemplateCanvas
         nativePresentation = presentation;
     }
 
-    private static void UpdateTextResizePresentation(ResizePresentation held, WMDesignBounds resized, MacCanvasInteraction resize)
+    private static void UpdateLayerResizePresentation(ResizePresentation held, WMDesignBounds resized)
     {
         var layer = held.OriginalLayer;
         held.Selection = layer with { Bounds = resized with { Transform = layer.Bounds.Transform } };
@@ -136,10 +137,12 @@ public sealed partial class TemplateCanvas
         var cropped = layer.SurfaceBounds;
         var centerX = cropped.X + cropped.Width / 2;
         var centerY = cropped.Y + cropped.Height / 2;
+        var deltaX = resized.X - layer.Bounds.X + (resized.Width - layer.Bounds.Width) / 2;
+        var deltaY = resized.Y - layer.Bounds.Y + (resized.Height - layer.Bounds.Height) / 2;
         held.ArtworkTransform = Matrix.CreateTranslation(-centerX, -centerY)
             * Matrix.CreateScale(resized.Width / Math.Max(.000001, layer.Bounds.Width),
                 resized.Height / Math.Max(.000001, layer.Bounds.Height))
-            * Matrix.CreateTranslation(centerX + resize.CenterDeltaX, centerY + resize.CenterDeltaY);
+            * Matrix.CreateTranslation(centerX + deltaX, centerY + deltaY);
     }
 
     public void EndFailedPresentation()

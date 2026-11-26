@@ -645,10 +645,17 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
-                if (resizePresentation is { } text && control is WMText)
+                if (resizePresentation is { } leaf && control is WMText or WMLogo)
                 {
-                    UpdateTextResizePresentation(text, resized, applied);
-                    resized = text.Selection.Bounds;
+                    if (control is WMLogo && (!resize.KeepAspectRatio || handle.Length == 1))
+                    {
+                        // The pointer box rounds the stationary axis as well.
+                        // Apply still saves only the axis owned by the handle.
+                        resized = MacCanvasResize.PreviewSteppedResize(b, resize, resizeViewportScale,
+                            DesktopMinimumResizeDip, constrainPosition: control.Style.Position == WMPosition.Absolute);
+                    }
+                    UpdateLayerResizePresentation(leaf, resized);
+                    resized = leaf.Selection.Bounds;
                 }
                 else if (resizePresentation is { } held)
                     resized = UpdateFlowResizeSelection(held, resize, resizeViewportScale);

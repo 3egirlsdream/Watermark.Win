@@ -85,7 +85,7 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, boo
                 {
                     var frame = scene.CurrentFrame;
                     if (retainNativePresentation && scene is IWMNativeScenePresentationSession source
-                        && frame.Layers.Any(layer => layer.HasSurface && layer.ControlType == nameof(WMText)))
+                        && frame.Layers.Any(layer => layer.HasSurface && layer.ControlType is nameof(WMText) or nameof(WMLogo)))
                         presentation = await source.CapturePresentationAsync(frame.Revision, request.Token).ConfigureAwait(false);
                     lock (sync)
                     {

@@ -17,6 +17,130 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopDesignerNestedResizeTests
 {
     [AvaloniaTheory]
+    [InlineData("se", 20, -18, false, false, false)]
+    [InlineData("e", 17, 3, false, false, true)]
+    [InlineData("n", 3, -9, false, false, false)]
+    [InlineData("se", 20, 0, true, false, false)]
+    [InlineData("se", 20, -18, false, true, false)]
+    public async Task LogoResize_ShowsTheOriginalRasterUntilRelease(
+        string handle, int dx, int dy, bool locked, bool isolated, bool cancel)
+    {
+        var imagePath = CreateLogo();
+        var logo = new WMLogo
+        {
+            ID = "LOGO", PNode = new(0, isolated ? "PARENT" : "0"), Path = imagePath,
+            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(24),
+                Top = WMStyleLength.Percent(31), Width = WMStyleLength.Percent(350d / 1080 * 100),
+                Height = WMStyleLength.Percent(210d / 810 * 100) }
+        };
+        var document = new WMCanvas
+        {
+            Name = "Logo 实时缩放", LayoutSchemaVersion = 2, ImageProperties = new() { Show = false },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
+            Children = isolated ? [new WMContainer
+            {
+                ID = "PARENT", PNode = new(0, "0"), BackgroundColor = "#DFF0FFFF", Controls = [logo],
+                Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(100),
+                    Height = WMStyleLength.Percent(100), Overflow = WMOverflow.Hidden }
+            }] : [logo]
+        };
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("LOGO");
+            editor.SetLogoAspectRatioLocked("LOGO", locked);
+            const double zoom = .319;
+            canvas.SetZoom(zoom);
+            canvas.SnappingEnabled = false;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var initialFrame = canvas.CurrentFrame!;
+            var layer = Assert.Single(initialFrame.Layers, item => item.NodeId == "LOGO");
+            Assert.Equal(!isolated, layer.HasSurface);
+            var bounds = layer.Bounds;
+            var grip = handle switch
+            {
+                "e" => new Point(bounds.Width, bounds.Height / 2),
+                "n" => new Point(bounds.Width / 2, 0),
+                _ => new Point(bounds.Width, bounds.Height)
+            };
+            var parent = isolated ? Local(FindBounds(canvas, "PARENT")) : Matrix.Identity;
+            var start = canvas.TranslatePoint(grip.Transform(Local(bounds) * parent * canvas.ViewTransform), window)!.Value;
+            var end = start + new Vector(dx, dy);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var initialMetrics = renderer.Metrics!;
+
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            await Settled(window);
+
+            var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
+            Assert.NotNull(held);
+            var originalLayer = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("OriginalLayer")!.GetValue(held));
+            Assert.Same(layer, originalLayer);
+            var shown = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("Selection")!.GetValue(held)).Bounds;
+            var matrix = Assert.IsType<Matrix>(held.GetType().GetProperty("ArtworkTransform")!.GetValue(held));
+            var exact = FindBounds(canvas, "LOGO");
+            Assert.Equal(!isolated, held.GetType().GetProperty("Artwork")!.GetValue(held) is not null);
+            Assert.Same(initialFrame, held.GetType().GetProperty("Frame")!.GetValue(held));
+            Assert.NotSame(initialFrame, canvas.CurrentFrame);
+            Assert.Equal(isolated ? 1 : shown.Width / bounds.Width, matrix.M11, 6);
+            Assert.Equal(isolated ? 1 : shown.Height / bounds.Height, matrix.M22, 6);
+            switch (handle)
+            {
+                case "e":
+                    Assert.Equal((129d, 67d), (Math.Round(shown.Width * zoom, 5), Math.Round(shown.Height * zoom, 5)));
+                    Assert.Equal(bounds.Height, exact.Height, 7);
+                    Assert.Equal(bounds.Y + bounds.Height / 2, shown.Y + shown.Height / 2, 7);
+                    break;
+                case "n":
+                    Assert.Equal((112d, 76d), (Math.Round(shown.Width * zoom, 5), Math.Round(shown.Height * zoom, 5)));
+                    Assert.Equal(bounds.Width, exact.Width, 7);
+                    Assert.Equal(bounds.X + bounds.Width / 2, shown.X + shown.Width / 2, 7);
+                    break;
+                default:
+                    if (locked) Assert.Equal(bounds.Width / bounds.Height, shown.Width / shown.Height, 7);
+                    else Assert.Equal((132d, 49d), (Math.Round(shown.Width * zoom, 5), Math.Round(shown.Height * zoom, 5)));
+                    break;
+            }
+            Assert.True(editor.IsTransactionActive);
+            Assert.Equal(1, editor.HistoryCount);
+            var prepared = renderer.Metrics!;
+            Assert.Equal(initialMetrics.DecodeCount, prepared.DecodeCount);
+            Assert.Equal(initialMetrics.LayoutCount + 1, prepared.LayoutCount);
+            Assert.Equal(initialMetrics.LayerRasterCount + 1, prepared.LayerRasterCount);
+            Assert.Equal(initialMetrics.CompositeCount + 1, prepared.CompositeCount);
+            Assert.Equal(initialMetrics.EncodeCount, prepared.EncodeCount);
+
+            if (cancel) canvas.CancelGesture();
+            else window.MouseUp(end, MouseButton.Left);
+            await Settled(window);
+            Assert.False(editor.IsTransactionActive);
+            Assert.Equal(cancel ? 1 : 2, editor.HistoryCount);
+            if (!cancel)
+            {
+                Assert.Equal(exact, FindBounds(canvas, "LOGO"));
+                var released = renderer.Metrics!;
+                Assert.InRange(released.CacheHitCount, prepared.CacheHitCount, prepared.CacheHitCount + 1);
+                Assert.Equal(prepared with { CacheHitCount = released.CacheHitCount }, released);
+                Assert.True(editor.Undo());
+                await Settled(window);
+            }
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+            File.Delete(imagePath);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]
