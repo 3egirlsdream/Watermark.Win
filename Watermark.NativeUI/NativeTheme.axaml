@@ -120,10 +120,10 @@
     <Style Selector="Border.workspace-toolbar-export:disabled">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
-    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action, Button.designer-asset-command">
+    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action, Button.designer-asset-command, Button.native-toast-action">
       <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
     </Style>
-    <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed, Button.color-action:pressed:not(.text-composer-token)">
+    <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed, Button.color-action:pressed:not(.text-composer-token), Button.native-toast-action:pressed">
       <Setter Property="Opacity" Value="0.8" />
     </Style>
     <Style Selector="Button.crop-tile:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.crop-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.color-action:focus-visible:not(.text-composer-token):not(.settings-command):not(.dashboard-calendar-action) /template/ ContentPresenter#PART_ContentPresenter">

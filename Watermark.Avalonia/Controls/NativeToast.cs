@@ -9,20 +9,38 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>The same compact, single bottom notice used by the desktop workspace.</summary>
 public sealed class NativeToast : Border, IDisposable
 {
+    private static readonly Thickness MessagePadding = new(13, 9);
+    private static readonly Thickness TrailingGutter = new(0, 0, 5, 0);
+    private static readonly IBrush NoticeBackground = DesktopColorTypography.Brush("#263447");
+    private static readonly IBrush ErrorBackground = DesktopColorTypography.Brush("#B34434");
+    private static readonly IBrush ActionForeground = DesktopColorTypography.Brush("#DCEAFF");
     private static WeakReference<NativeToast>? active;
-    private readonly TextBlock text = new() { Foreground = Brushes.White, FontSize = 11, LineHeight = 16, TextWrapping = TextWrapping.Wrap };
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly NativeCssTextBlock text = new()
+    {
+        FontFamily = DesktopColorTypography.Family, Foreground = Brushes.White,
+        FontSize = 11, LineHeight = 16, TextWrapping = TextWrapping.Wrap, Margin = MessagePadding
+    };
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(5) };
     private Action? onAction;
     private long version;
+
     public NativeToast()
     {
-        Child = text; IsVisible = false; CornerRadius = new CornerRadius(7); Padding = new Thickness(13, 9); MinHeight = 34;
+        Child = text;
+        IsVisible = false;
+        CornerRadius = new CornerRadius(7);
+        MinHeight = 34;
+        UseLayoutRounding = false;
+        Padding = TrailingGutter;
         Margin = new Thickness(16, 0, 16, 18);
         BoxShadow = new BoxShadows(new BoxShadow { Blur = 28, OffsetY = 10, Color = Color.Parse("#331F2937") });
-        HorizontalAlignment = HorizontalAlignment.Center; VerticalAlignment = VerticalAlignment.Bottom;
+        HorizontalAlignment = HorizontalAlignment.Center;
+        VerticalAlignment = VerticalAlignment.Bottom;
         timer.Tick += (_, _) => Hide();
     }
-    public void Show(string message, bool error = false) => Show(message,error,null,null);
+
+    public void Show(string message, bool error = false) => Show(message, error, null, null);
+
     public void Show(string message, bool error, string? actionLabel, Action? action)
     {
         if (active?.TryGetTarget(out var previous) == true && !ReferenceEquals(previous, this)) previous.Hide();
@@ -33,29 +51,69 @@ public sealed class NativeToast : Border, IDisposable
         if (text.Parent is Grid oldRow) oldRow.Children.Remove(text);
         if (action is not null && !string.IsNullOrWhiteSpace(actionLabel))
         {
-            // Match wm-toast.css: only the message owns 9px vertical padding;
-            // the 28px action is centered beside the resulting 34px message row.
-            Padding = new Thickness(0);
-            text.Margin = new Thickness(13, 9);
-            var link = new Button { Content = actionLabel, FontSize = 11, FontWeight = FontWeight.Medium,
-                Foreground = new SolidColorBrush(Color.Parse("#DCEAFF")), Background = Brushes.Transparent,
-                MinHeight = 0, Height = 28, Padding = new Thickness(8, 0), Margin = new Thickness(0, 0, 5, 0),
+            // Masa's button label reserves one additional letter space at the leading edge.
+            const double letterSpacing = 11d * 1.25 / 14;
+            var label = new NativeCssTextBlock
+            {
+                Text = actionLabel, FontFamily = DesktopColorTypography.Family,
+                FontSize = 11, LineHeight = 14.5, FontWeight = FontWeight.Medium,
+                LetterSpacing = letterSpacing, Padding = new Thickness(letterSpacing, 0, 0, 0),
+                Foreground = ActionForeground, IsHitTestVisible = false
+            };
+            var link = new Button
+            {
+                Content = label, FontSize = label.FontSize, FontWeight = label.FontWeight,
+                Foreground = ActionForeground, Background = Brushes.Transparent,
+                MinWidth = 0, MinHeight = 0, Height = 28, Padding = new Thickness(8, 0),
+                CornerRadius = new CornerRadius(4), BorderThickness = default, FocusAdorner = null,
                 VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-                HorizontalContentAlignment = HorizontalAlignment.Center, Classes = { "tool", "color-action" } };
+                HorizontalContentAlignment = HorizontalAlignment.Center, Classes = { "native-toast-action" }
+            };
             global::Avalonia.Automation.AutomationProperties.SetName(link, actionLabel);
-            link.Click += (_, _) => { if (!IsVisible || requested != version) return; var invoke = onAction; Hide(); invoke?.Invoke(); };
+            link.Click += (_, _) =>
+            {
+                if (!IsVisible || requested != version) return;
+                var invoke = onAction;
+                Hide();
+                invoke?.Invoke();
+            };
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            row.Children.Add(text); Grid.SetColumn(link, 1); row.Children.Add(link); Child = row;
+            row.Children.Add(text);
+            Grid.SetColumn(link, 1);
+            row.Children.Add(link);
+            Child = row;
         }
         else
         {
-            Padding = new Thickness(13, 9);
-            text.Margin = new Thickness(0);
             Child = text;
         }
-        text.Text = message; Background = new SolidColorBrush(Color.Parse(error ? "#B34434" : "#263447"));
-        IsVisible = true; timer.Stop(); timer.Start();
+        text.Text = message;
+        Background = error ? ErrorBackground : NoticeBackground;
+        IsVisible = true;
+        timer.Stop();
+        timer.Start();
     }
-    private void Hide() { IsVisible = false; timer.Stop(); onAction=null;version++; }
-    public void Dispose() { Hide(); if (active?.TryGetTarget(out var previous) == true && ReferenceEquals(previous, this)) active = null; }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var size = base.MeasureOverride(availableSize);
+        // A wrapped message uses the full viewport allowance, even if its longest line ends early.
+        return double.IsFinite(availableSize.Width) && text.TextLayout.TextLines.Count > 1
+            ? size.WithWidth(availableSize.Width)
+            : size;
+    }
+
+    private void Hide()
+    {
+        IsVisible = false;
+        timer.Stop();
+        onAction = null;
+        version++;
+    }
+
+    public void Dispose()
+    {
+        Hide();
+        if (active?.TryGetTarget(out var previous) == true && ReferenceEquals(previous, this)) active = null;
+    }
 }

@@ -16,16 +16,11 @@ dotnet run --project scripts/Watermark.Interactive.Reference/Watermark.Interacti
 
 在浏览器打开 `http://127.0.0.1:5128/inspector-compare`，等待七组完成，再执行 `python scripts/capture-inspector-resource-baseline.py`。每个 iframe 使用 1280px 桌面视口，组件本身宽 300px，避免小 iframe 触发触摸媒体查询。基准只读取原版浏览器数据和原源码哈希，不读取原生控件的测量。参照进程使用独立空字体目录，不打开用户照片、不联系市场服务。
 
-这些结果只证明上述资源行和交互，未证明整个设计器视觉一致。继续核对：
+资源行和交互的证据位于 `artifacts/test-results/windows-inspector-resource-validation.json`。后续的展开色盘、任意颜色浮层、属性标题、文字摘要和字体栏核对见本文相应章节。
 
-- 颜色控件的最新实现和验证范围见下文；展开色盘的原浏览器几何、Windows 实窗及任意色选择器的完整视觉对照仍待补齐。
-- 文字片段样式卡片已按原 `CompactFontStyleEditor` 恢复，验证范围见下文；完整对话框外围、原浏览器实测和 Windows 实窗视觉对照仍待补齐。
-- 素材槽、容器效果顺序和 V2 内部小标题、分组、尺寸行、变换标题已恢复，见下文；原生滑轨与原输入元素的 1px 边框位置差异和完整字形像素仍待继续核对。
-- 属性标题、文字摘要和滚动条槽的原版实测见下文。其他数值和文本字段仍需核对。
-- 原版完整桌面编辑器嵌在工作台弹层中，原生编辑器当前使用独立窗口并带底部状态栏；整页结构和返回流程尚未完成对照。
-- 完整设计器的素材替换、裁剪、模板文件打开、预览导出、字体导入和首次保存时的目录选择均已实测。
+工作台内嵌设计器和返回流程已在 Windows 实窗核对。文字弹层和片段卡片的后续浏览器实测记录分别见 [设计器容器](windows-designer-shell.md)、[文字内容弹层](windows-text-content-dialog.md) 和 [字段库](windows-text-field-library.md)。
 
-当前全局范围以 [目标文件](windows-avalonia-goal.md) 为准，整版完成状态仍为未完成。此次证据：`artifacts/test-results/windows-inspector-resource-validation.json`。
+设计器仍需继续核对数值滑轨边界和完整字形像素。整版 Windows 验收范围以 [当前目标](windows-avalonia-goal.md) 为准。
 
 ## 桌面颜色组件
 
