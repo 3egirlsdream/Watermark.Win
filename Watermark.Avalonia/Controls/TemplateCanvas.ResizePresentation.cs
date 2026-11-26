@@ -40,6 +40,7 @@ public sealed partial class TemplateCanvas
         public WMDesignSceneLayer Selection { get; set; } = layer;
         public LayeredCanvasPresentation? LayerPresentation { get; init; }
         public ResizeSceneArtwork? Artwork => LayerPresentation?.Artwork;
+        public bool TransformArtwork { get; init; }
         public Matrix ArtworkTransform { get; set; } = Matrix.Identity;
         public bool DeferLayout { get; } = deferLayout;
         public MacCanvasInteraction? DeferredResize { get; set; }
@@ -63,14 +64,14 @@ public sealed partial class TemplateCanvas
 
         var control = LiveControl(layer.NodeId);
         var leafResize = control is WMText or WMLogo or WMLine;
-        var native = nativePresentation;
-        if (ownsBitmap && layer.HasSurface && leafResize && native is not null && ReferenceEquals(native.Frame, scene))
+        var flowResize = control is WMContainer { Style.Position: WMPosition.Static };
+        var native = nativePresentation is { } candidate && ReferenceEquals(candidate.Frame, scene) ? candidate : null;
+        if (layer.HasSurface)
         {
-            resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer) { LayerPresentation = native };
+            if (ownsBitmap && native is not null && (leafResize || flowResize)) HoldIndependentLayer();
             return;
         }
-        var flowResize = control is WMContainer { Style.Position: WMPosition.Static };
-        if (layer.HasSurface || !leafResize && !flowResize) return;
+        if (!leafResize && !flowResize) return;
 
         if (previewLayout is not null && flowResize)
         {
@@ -93,13 +94,21 @@ public sealed partial class TemplateCanvas
             }
             parentId = parent.ParentId;
         }
+
+        if (flowResize && native is not null && layer.CompositeMode == WMDesignSceneCompositeMode.LogicalGroup)
+            HoldIndependentLayer();
+
+        void HoldIndependentLayer() => resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer)
+        {
+            LayerPresentation = native, TransformArtwork = true
+        };
     }
 
     private WMDesignBounds UpdateFlowResizeSelection(ResizePresentation held, MacCanvasInteraction resize, double viewportScale)
     {
         var resized = MacCanvasResize.PreviewSteppedResize(
             held.OriginalLayer.Bounds, resize, viewportScale, DesktopMinimumResizeDip);
-        held.Selection = held.OriginalLayer with { Bounds = resized };
+        UpdateLayerResizePresentation(held, resized);
         return resized;
     }
 
@@ -147,10 +156,10 @@ public sealed partial class TemplateCanvas
     {
         var layer = held.OriginalLayer;
         held.Selection = layer with { Bounds = resized with { Transform = layer.Bounds.Transform } };
-        if (!layer.HasSurface || held.LayerPresentation?.PrepareArtwork() is null) return;
+        if (!held.TransformArtwork || held.LayerPresentation?.PrepareArtwork() is null) return;
         var cropped = layer.SurfaceBounds;
-        var centerX = cropped.X + cropped.Width / 2;
-        var centerY = cropped.Y + cropped.Height / 2;
+        var centerX = layer.HasSurface ? cropped.X + cropped.Width / 2 : layer.Bounds.X + layer.Bounds.Width / 2;
+        var centerY = layer.HasSurface ? cropped.Y + cropped.Height / 2 : layer.Bounds.Y + layer.Bounds.Height / 2;
         var deltaX = resized.X - layer.Bounds.X + (resized.Width - layer.Bounds.Width) / 2;
         var deltaY = resized.Y - layer.Bounds.Y + (resized.Height - layer.Bounds.Height) / 2;
         held.ArtworkTransform = Matrix.CreateTranslation(-centerX, -centerY)

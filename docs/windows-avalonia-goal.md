@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2281 项（原生 1521、Razor 564、共享 196），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集哈希一致，六份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-text-backdrop/stacking/release-gate/e0950775a00540bba1653174578e7c7c/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2285 项（原生 1525、Razor 564、共享 196），零失败、零跳过。Windows x64 自包含发布成功。实窗与门禁的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集哈希一致，六份程序集的托管方法与资源也和 x64 发布包一致。结果见 `artifacts/test-results/windows-designer-flow-live-layers/release-gate/56cdb34e9379498390a641cb610a4283/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -112,13 +112,15 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 
 嵌套绝对定位容器沿用同样的 1 DIP 步进。Windows 实窗核对两档缩放、带旋转和非等比缩放的父子容器、边界限制、撤销和保存重开。原版随中间指针事件变化，选定的旋转越界样本高度仍相差 0.69 DIP。Avalonia 的对角位置保持稳定。记录见 [画布指针](windows-designer-shell.md#画布指针)。
 
+带旋转与非等比缩放的绝对定位容器仍有拖动预览差异。Windows 200% 实窗中，原版在按住时拉伸当前画面中的文字，Avalonia 已显示重新排版的字形。有背景容器与透明分组均复现，三阶段截图和原版变换矩阵见 `artifacts/test-results/windows-designer-absolute-live-layers/baseline.json`。
+
 绝对定位 Logo 的边手柄、解锁角点及 8 DIP 下限与原版 WebView2 的测量一致。Windows 200% 实窗验证完整属性中的比例开关、素材填满图框、撤销及移走外部源图后重新打开。Avalonia 的锁比例角点保持当前宽高比，原版桌面实测角点可自由改变比例。记录见 [画布指针](windows-designer-shell.md#画布指针)。
 
 Logo 在拖动中保留原位图，按选框的两轴倍率变换，松手后显示已准备好的新尺寸。Windows 200% 实窗对照右下角和右侧手柄，两组拖动及提交的选框坐标均与原版一致，图案色带分界差小于 0.51 DIP。侧边的实时框按原版取整，最终配置保留垂直轴尺寸。撤销、重做和移走源图后重开验证了同一嵌入资源和 V2 配置。记录见 [画布指针](windows-designer-shell.md#画布指针)。
 
 直属横线和竖线现在在拖动中保留原位图，选框长度按原版 1 DIP 步进。提交保留现有长度精度和原回归断言。Windows 实窗的两个拖动样本提交长度仍分别与原版相差 0.192 和 0.356 DIP。12% 画布缩放复测确认两版的拖动选框均为 64 DIP，松手时 Avalonia 保留回归要求的 63.84 DIP。详见 [画布指针](windows-designer-shell.md#画布指针)。
 
-横向和纵向连续布局的子容器采用同样的尺寸步进。Windows 实窗核对内边距、间距、同级重排、撤销和保存重开。六次拖拽与原版的最终布局坐标差小于 0.0001 DIP。完整设计器在父容器合成子树的样本中，拖动期间选框与原版相差小于 0.00005 DIP，同级像素在松手后更新，布局和合成复用已准备好的结果。独立绘制的子容器和透明逻辑分组仍会在 Avalonia 松手前重排后方图层，原版在这两类样本中只缩放所选分支。实窗基线位于 `artifacts/test-results/windows-designer-flow-live-layers/baseline.json`。记录见 [画布指针](windows-designer-shell.md#画布指针)。
+横向和纵向连续布局的子容器采用同样的尺寸步进。Windows 实窗核对内边距、间距、同级重排、撤销和保存重开。六次拖拽与原版的最终布局坐标差小于 0.0001 DIP。父容器统一合成时，拖动期间保留原画布；独立位图和透明分组只缩放所选分支。Windows 实窗核对独立图层的实时变换，两组后方色块均在松手后移动 10.5 DIP，双方各阶段的色块右边缘相差小于 0.003 DIP。松手与保存复用已准备的布局和合成。详见 [画布指针](windows-designer-shell.md#画布指针)。
 
 完整设计器在 900 DIP 客户区从画布或图层列表选中分割线时，默认显示原版的方向、粗细、长度和颜色。原生使用现有「分割线」类型标记切换完整属性，位置、间距和变换仍可编辑。套用模板继续直接展示完整属性面板。Windows 200% 实窗对照了类型标记、属性分组、方向按钮及颜色输入框，验证展开、收回、键入坐标和撤销。实窗记录位于 `artifacts/test-results/windows-designer-line-selection/validation.json`。
 

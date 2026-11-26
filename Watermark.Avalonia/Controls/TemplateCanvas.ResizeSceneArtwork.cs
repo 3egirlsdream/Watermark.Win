@@ -79,27 +79,30 @@ public sealed partial class TemplateCanvas
 
             void DrawLayer(WMDesignSceneLayer layer)
             {
+                var isMoving = layer.NodeId == selectedId && transform != Matrix.Identity;
                 if (pixels.TryGetValue(layer.NodeId, out var bitmap))
                 {
+                    var bounds = layer.SurfaceBounds;
                     if (layer.CompositeMode == WMDesignSceneCompositeMode.Backdrop)
                     {
                         var backdrop = layer.Bounds;
+                        // The filter uses the layout box as its transform origin, even when the layer raster is cropped.
+                        var shiftX = backdrop.X + backdrop.Width / 2 - (bounds.X + bounds.Width / 2);
+                        var shiftY = backdrop.Y + backdrop.Height / 2 - (bounds.Y + bounds.Height / 2);
+                        using var backdropMotion = isMoving ? context.PushTransform(
+                            Matrix.CreateTranslation(-shiftX, -shiftY) * transform * Matrix.CreateTranslation(shiftX, shiftY)) : default;
                         using var backdropPosition = context.PushTransform(LayerLocalTransform(backdrop, backdrop.X, backdrop.Y));
                         DesktopBackdropBlur.Draw(context, new Size(backdrop.Width, backdrop.Height),
                             layer.BackdropBlurRadius, layer.CornerRadius, mirrorEdges: true);
                     }
-                    var bounds = layer.SurfaceBounds;
                     var rectangle = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-                    if (layer.NodeId == selectedId && transform != Matrix.Identity)
-                    {
-                        using var motion = context.PushTransform(transform);
-                        context.DrawImage(bitmap, rectangle);
-                    }
-                    else context.DrawImage(bitmap, rectangle);
+                    using var motion = isMoving ? context.PushTransform(transform) : default;
+                    context.DrawImage(bitmap, rectangle);
                     return;
                 }
                 if (layer.CompositeMode != WMDesignSceneCompositeMode.LogicalGroup) return;
                 var group = layer.Bounds;
+                using var groupMotion = isMoving ? context.PushTransform(transform) : default;
                 using var position = context.PushTransform(LayerLocalTransform(group, group.X, group.Y));
                 using var groupClip = layer.Overflow == WMOverflow.Hidden
                     ? context.PushClip(new Rect(0, 0, group.Width, group.Height)) : default;
