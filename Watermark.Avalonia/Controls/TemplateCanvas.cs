@@ -116,7 +116,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (disposed) return;
         if (frame is not null && (frame.CanvasWidth != layout.CanvasWidth || frame.CanvasHeight != layout.CanvasHeight)) CancelGesture();
         if (!ownsBitmap && ReferenceEquals(bitmap, preview) && ReferenceEquals(previewLayout, layout) && frame?.Revision == version) return;
-        if (resizePresentation is { DeferLayout: true, AwaitingFrame: false }) CancelGesture();
+        if (HoldsWorkspaceResizePreview) CancelGesture();
         ReleaseResizePresentation();
         if (ownsBitmap) bitmap?.Dispose();
         bitmap = preview; ownsBitmap = false;

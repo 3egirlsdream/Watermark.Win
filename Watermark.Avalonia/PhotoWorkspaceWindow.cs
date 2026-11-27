@@ -176,7 +176,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         gpuPreview.FrameChanged += () => { if (!closed && !closing) Refresh(); };
         diagnosticsPage = new DiagnosticsControls(diagnosticsServices ?? new(host.Diagnostics, host.Traces, new NativeDiagnosticReportExporter(this)));
         diagnosticsPage.Notice += ShowToast; diagnosticsPage.ReturnRequested += ShowPreferencesAsync;
-        appliedSession = new WMNativeAppliedTemplateSession(host.Controller);
+        appliedSession = new WMNativeAppliedTemplateSession(host.Controller, () => appliedCanvas.HoldsWorkspaceResizePreview);
         appliedSession.Changed += () => OnStateChanged(host.Controller.State);
         appliedSession.Failed += error => Dispatcher.UIThread.Post(() =>
         {

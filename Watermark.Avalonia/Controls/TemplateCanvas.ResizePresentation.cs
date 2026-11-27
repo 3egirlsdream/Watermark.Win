@@ -34,7 +34,7 @@ public sealed partial class TemplateCanvas
     }
 
     private sealed class ResizePresentation(Bitmap bitmap, WMDesignSceneFrame frame,
-        IReadOnlyList<WMDesignSceneLayer> hitOrder, WMDesignSceneLayer layer, bool deferLayout = false)
+        IReadOnlyList<WMDesignSceneLayer> hitOrder, WMDesignSceneLayer layer)
     {
         public Bitmap Bitmap { get; } = bitmap;
         public WMDesignSceneFrame Frame { get; } = frame;
@@ -45,13 +45,15 @@ public sealed partial class TemplateCanvas
         public ResizeSceneArtwork? Artwork => LayerPresentation?.Artwork;
         public bool TransformArtwork { get; init; }
         public Matrix ArtworkTransform { get; set; } = Matrix.Identity;
-        public bool DeferLayout { get; } = deferLayout;
+        public bool BorrowsBitmap { get; init; }
+        public bool DeferLayout { get; init; }
         public MacCanvasInteraction? DeferredResize { get; set; }
         public long? DraftRevision { get; set; }
         public bool AwaitingFrame { get; set; }
     }
 
     private WMDesignSceneFrame? PresentationFrame => resizePresentation?.Frame ?? frame;
+    public bool HoldsWorkspaceResizePreview => resizePresentation is { BorrowsBitmap: true, AwaitingFrame: false };
 
     private WMDesignSceneLayer? SelectionLayer()
     {
@@ -76,11 +78,15 @@ public sealed partial class TemplateCanvas
         }
         if (!leafResize && !containerResize) return;
 
-        if (previewLayout is not null && control is WMContainer { Style.Position: WMPosition.Static })
+        if (previewLayout is not null)
         {
             // The workspace already supplies a flat preview. Keep borrowing it
             // while the pointer drives the box, then request one new preview.
-            resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer, deferLayout: true);
+            resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer)
+            {
+                BorrowsBitmap = true,
+                DeferLayout = control is WMContainer { Style.Position: WMPosition.Static }
+            };
             return;
         }
         if (!ownsBitmap) return;
@@ -156,7 +162,7 @@ public sealed partial class TemplateCanvas
         var held = resizePresentation;
         resizePresentation = null;
         if (held?.LayerPresentation is { } source && !ReferenceEquals(nativePresentation, source)) source.Dispose();
-        if (held is { DeferLayout: false } && !ReferenceEquals(bitmap, held.Bitmap)) held.Bitmap.Dispose();
+        if (held is { BorrowsBitmap: false } && !ReferenceEquals(bitmap, held.Bitmap)) held.Bitmap.Dispose();
     }
 
     private void SetNativePresentation(WMNativeScenePresentation? presentation)

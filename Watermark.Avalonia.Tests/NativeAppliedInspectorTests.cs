@@ -535,6 +535,76 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         };
     }
 
+    [AvaloniaTheory]
+    [InlineData("logo", false)]
+    [InlineData("line", false)]
+    [InlineData("text", false)]
+    [InlineData("logo", true)]
+    public async Task AppliedCanvas_LeafResizeKeepsTheBorrowedPreviewUntilRelease(string kind, bool cancel)
+    {
+        await using var context = await OpenAsync(document =>
+        {
+            IWMControl node = kind switch
+            {
+                "logo" => document.Children.OfType<WMLogo>().Single(),
+                "line" => new WMLine { Thickness = 2, LengthPercent = 25 },
+                _ => new WMText { FontSize = 6, Exifs = [new() { Prefix = "文字预览" }] }
+            };
+            document.Children.Clear();
+            node.ID = "NODE";
+            node.Name = "尺寸调整";
+            node.PNode = new(0, "0");
+            node.Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(35),
+                Width = WMStyleLength.Percent(25), Height = kind == "logo" ? WMStyleLength.Percent(24) : WMStyleLength.Auto() };
+            document.Children.Add(node);
+        });
+        await context.SelectAsync("NODE");
+        var canvas = context.Surface;
+        canvas.SnappingEnabled = false;
+        canvas.SetZoom(.55);
+        context.Window.UpdateLayout();
+        var frame = canvas.CurrentFrame!;
+        var initial = context.Host.Metrics.Snapshot();
+        var preview = context.Host.Controller.State.PreviewUrl;
+        var draft = Global.CanvasSerialize(context.Editor.Draft);
+        var bounds = Assert.Single(frame.Layers, layer => layer.NodeId == "NODE").Bounds;
+        var edge = new Point(bounds.X + bounds.Width, bounds.Y + bounds.Height / 2);
+        var from = canvas.TranslatePoint(edge.Transform(canvas.ViewTransform), context.Window)!.Value;
+
+        context.Window.MouseDown(from, MouseButton.Left);
+        foreach (var offset in new[] { 12, 24 })
+        {
+            context.Window.MouseMove(from + new Vector(offset, 0));
+            await context.Session.WaitForPreviewAsync();
+            Assert.True(context.Editor.IsTransactionActive);
+            Assert.Same(frame, canvas.CurrentFrame);
+            Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
+            AssertStages(initial, context.Host.Metrics.Snapshot(), 0);
+            var selection = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
+                .GetMethod("SelectionLayer", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(canvas, null));
+            Assert.True(selection.Bounds.Width > bounds.Width);
+        }
+
+        if (cancel) canvas.CancelGesture();
+        else context.Window.MouseUp(from + new Vector(24, 0), MouseButton.Left);
+        await context.Session.WaitForPreviewAsync();
+        Assert.False(context.Editor.IsTransactionActive);
+        Assert.Equal(cancel ? 1 : 2, context.Editor.HistoryCount);
+        AssertStages(initial, context.Host.Metrics.Snapshot(), cancel ? 0 : 1);
+        if (cancel)
+        {
+            Assert.Same(frame, canvas.CurrentFrame);
+            Assert.Equal(draft, Global.CanvasSerialize(context.Editor.Draft));
+            return;
+        }
+
+        await Until(() => !ReferenceEquals(frame, canvas.CurrentFrame));
+        Assert.True(Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "NODE").Bounds.Width > bounds.Width);
+        var settled = context.Host.Metrics.Snapshot();
+        await context.Session.CommitAsync();
+        AssertStages(settled, context.Host.Metrics.Snapshot(), 0);
+    }
+
     private async Task<Context> OpenAsync(Action<WMCanvas>? configure = null)
     {
         Directory.CreateDirectory(root);
