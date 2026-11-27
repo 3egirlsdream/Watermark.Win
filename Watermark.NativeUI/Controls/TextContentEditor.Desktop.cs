@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -75,6 +76,21 @@ public sealed partial class TextContentEditor
             if (position.Y < 0 || position.Y + target.Bounds.Height > height)
                 scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + position.Y + (target.Bounds.Height - height) / 2);
         };
+    }
+
+    private void HandleDesktopChoiceTab(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Tab || (args.KeyModifiers & ~KeyModifiers.Shift) != 0 || args.Source is not Control current)
+            return;
+
+        var direction = args.KeyModifiers == KeyModifiers.Shift ? NavigationDirection.Previous : NavigationDirection.Next;
+        // The option rows live in an overlay outside the form's visual tab order.
+        foreach (var choice in this.GetVisualDescendants().OfType<NativeSelect>())
+        {
+            if (!choice.TryMoveThroughOpenOptions(current, direction)) continue;
+            args.Handled = true;
+            break;
+        }
     }
 
     private static void DesktopHeaderCommand(Button button,bool primary)

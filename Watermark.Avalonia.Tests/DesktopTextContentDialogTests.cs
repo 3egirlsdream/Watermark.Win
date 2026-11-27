@@ -138,6 +138,62 @@ public sealed class DesktopTextContentDialogTests
     }
 
     [AvaloniaTheory]
+    [InlineData(625)]
+    [InlineData(480)]
+    public async Task OpenSeparatorChoice_UsesTabOrderBeforeContinuingToSearch(double height)
+    {
+        await using var scene = new Scene(982, height, includeModel: true);
+        var choice = scene.Dialog.Form.GetVisualDescendants().OfType<NativeSelect>()
+            .Single(control => AutomationProperties.GetName(control) == "片段后");
+        for (var i = 0; i < 10; i++) PressTab(scene);
+        var trigger = PressTab(scene);
+        Assert.Equal("片段后", AutomationProperties.GetName(trigger));
+
+        Press(PhysicalKey.Space);
+        Assert.True(choice.IsDropDownOpen);
+        var first = PressTab(scene);
+        Assert.Equal("自动空格", AutomationProperties.GetName(first));
+        var optionOutline = Assert.Single(first.GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
+        Assert.True(optionOutline.IsEffectivelyVisible);
+        Assert.Equal(0, optionOutline.Inset);
+        Assert.Equal(new Size(140, 30), first.Bounds.Size);
+        Assert.Same(trigger, PressTab(scene, RawInputModifiers.Shift));
+        Assert.False(optionOutline.IsEffectivelyVisible);
+        Assert.Same(first, PressTab(scene));
+        Assert.Equal("紧密连接", AutomationProperties.GetName(PressTab(scene)));
+        var last = PressTab(scene);
+        Assert.Equal("换行", AutomationProperties.GetName(last));
+        var search = PressTab(scene);
+        Assert.Equal("搜索照片信息", AutomationProperties.GetName(search));
+        Assert.True(choice.IsDropDownOpen);
+        Assert.Equal(" ", scene.Dialog.Form.Entries[0].SeparatorAfter);
+        Assert.Same(last, PressTab(scene, RawInputModifiers.Shift));
+        Press(PhysicalKey.Escape);
+        Assert.True(scene.Dialog.IsOpen);
+        Assert.False(choice.IsDropDownOpen);
+        Assert.True(trigger.IsFocused);
+        Assert.Equal(" ", scene.Dialog.Form.Entries[0].SeparatorAfter);
+
+        Press(PhysicalKey.Space);
+        Assert.Equal("自动空格", AutomationProperties.GetName(PressTab(scene)));
+        Assert.Equal("紧密连接", AutomationProperties.GetName(PressTab(scene)));
+        Assert.Equal("换行", AutomationProperties.GetName(PressTab(scene)));
+        Press(PhysicalKey.Enter);
+        Assert.False(choice.IsDropDownOpen);
+        Assert.True(trigger.IsFocused);
+        Assert.Equal("\n", scene.Dialog.Form.CopyEntries()[0].SeparatorAfter);
+        Assert.Equal("文字参照\nX-T5", scene.Dialog.Form.PreviewText);
+        Assert.Same(search, PressTab(scene));
+
+        void Press(PhysicalKey key)
+        {
+            scene.Window.KeyPressQwerty(key, RawInputModifiers.None);
+            scene.Window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Pump(scene.Window);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false)][InlineData(true)]
     public async Task OwnerCloseOrDetach_CancelsOnceAndRetiredCompletionCannotCommit(bool closeOwner)
     {

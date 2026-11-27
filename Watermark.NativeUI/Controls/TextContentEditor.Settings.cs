@@ -232,7 +232,7 @@ public sealed partial class TextContentEditor
     private NativeSelect CreateChoice<T>(string label, T value, IEnumerable<(T Value, string Label)> options, Action<T> set, bool persistent, bool preserveTriggerWidth = false)
     {
         var items = options.Select(pair => new Item<T>(pair.Value, pair.Label)).ToList();
-        var input = new NativeSelect { ItemsSource = items, SelectedItem = items.FirstOrDefault(item => EqualityComparer<T>.Default.Equals(item.Value, value)),
+        var input = new NativeSelect { UseDesktopOptionOutline = !mobileStyle, ItemsSource = items, SelectedItem = items.FirstOrDefault(item => EqualityComparer<T>.Default.Equals(item.Value, value)),
             TouchStyle = mobileStyle, PlaceholderText = value?.ToString(), VerticalContentAlignment = VerticalAlignment.Center,
             PreserveTriggerWidthWhenTrimmed = preserveTriggerWidth };
         if (!mobileStyle)

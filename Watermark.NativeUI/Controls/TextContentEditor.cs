@@ -144,7 +144,11 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         AutomationProperties.SetName(fieldScroll, "照片信息字段"); Grid.SetRow(fieldScroll, 3); fieldPane.Children.Add(fieldScroll);
         library = new Border { Child = fieldPane, Background = Brushes.White, BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(1, 0, 0, 0) };
         }
-        if (!mobileStyle) PrepareDesktopLayout(header, cancel, done, compose, contentSection, actions);
+        if (!mobileStyle)
+        {
+            PrepareDesktopLayout(header, cancel, done, compose, contentSection, actions);
+            AddHandler(KeyDownEvent, HandleDesktopChoiceTab, RoutingStrategies.Tunnel);
+        }
         Grid.SetColumn(library, 1); panes.Children.Add(library); Grid.SetRow(panes, 1); Children.Add(panes);
         Grid.SetRowSpan(toast, 2); Children.Add(toast);
         SizeChanged += (_, _) => ResizePanes();

@@ -22,6 +22,18 @@ public sealed class NativeSelect : ComboBox
     public bool Dark { get => GetValue(DarkProperty); set => SetValue(DarkProperty,value); }
     public bool ReadOnly { get => GetValue(ReadOnlyProperty); set => SetValue(ReadOnlyProperty,value); }
     public bool TouchStyle { get => GetValue(TouchStyleProperty); set => SetValue(TouchStyleProperty,value); }
+    internal bool UseDesktopOptionOutline
+    {
+        get => useDesktopOptionOutline;
+        init
+        {
+            useDesktopOptionOutline = value;
+            if (!value) return;
+            // Include the padding in the scroll viewport so it can show the first and last rings.
+            options.Margin = surface.Padding;
+            surface.Padding = default;
+        }
+    }
     /// <summary>The original inspector inherits CSS content-box, including its overflowing option rows.</summary>
     public bool ContentBoxLayout { get; init; }
     public bool PreserveTriggerWidthWhenTrimmed
@@ -38,7 +50,7 @@ public sealed class NativeSelect : ComboBox
     private readonly Popup popup = new() { Name = "PART_Popup", Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 5, IsLightDismissEnabled = true, ShouldUseOverlayLayer = true };
     private readonly List<(Button Button, NativeCssTextBlock Label, Grid Layout)> rows = [];
     private int revision;
-    private bool attached,detaching;
+    private bool attached,detaching,useDesktopOptionOutline;
     /// <summary>WmSelect also commits when the user clicks the already selected option.</summary>
     public event EventHandler? SelectionReselected;
     internal Button Trigger => trigger;
@@ -50,6 +62,31 @@ public sealed class NativeSelect : ComboBox
             foreach (var row in rows)
                 yield return row.Button;
     }
+
+    internal bool TryMoveThroughOpenOptions(Control current, NavigationDirection direction)
+    {
+        if (!IsDropDownOpen || !Available || rows.Count == 0) return false;
+
+        var index = rows.FindIndex(row => ReferenceEquals(row.Button, current));
+        var previous = direction == NavigationDirection.Previous;
+        Control? next = null;
+        if (index >= 0)
+        {
+            var candidate = index + (previous ? -1 : 1);
+            if (candidate < 0) next = trigger;
+            else if (candidate < rows.Count) next = rows[candidate].Button;
+            else next = KeyboardNavigationHandler.GetNext(trigger, direction) as Control;
+        }
+        else if (!previous && ReferenceEquals(current, trigger))
+            next = rows[0].Button;
+        else if (previous && ReferenceEquals(KeyboardNavigationHandler.GetNext(current, direction), trigger))
+            next = rows[^1].Button;
+
+        if (next?.Focus(NavigationMethod.Tab) != true) return false;
+        next.BringIntoView();
+        return true;
+    }
+
     public bool TryHandleBack()
     {
         if(!IsDropDownOpen)return false;
@@ -112,7 +149,7 @@ public sealed class NativeSelect : ComboBox
             var next=e.Key switch { Key.Home=>0,Key.End=>rows.Count-1,Key.Up=>current<0?rows.Count-1:Math.Max(0,current-1),_=>Math.Min(rows.Count-1,current+1) };
             rows[next].Button.Focus(NavigationMethod.Directional);rows[next].Button.BringIntoView();e.Handled=true;return;
         }
-        if (IsDropDownOpen && e.Key == Key.Tab) return; // Buttons participate in ordinary focus navigation.
+        if (IsDropDownOpen && e.Key == Key.Tab) return; // The focus scope places popup rows after the trigger.
         base.OnKeyDown(e);
     }
     private void Rebuild()
@@ -122,6 +159,11 @@ public sealed class NativeSelect : ComboBox
         for (var i=0;i<Items.Count;i++)
         {
             var index=i; var item=Items[i]; var button=Button("native-select-option"); var label=Label(); label.Text=item?.ToString()??"";
+            if (UseDesktopOptionOutline)
+            {
+                button.Classes.AddRange(["desktop-dialog-button", "desktop-select-option"]);
+                button.ClearValue(ThemeProperty);
+            }
             var layout=new Grid { ColumnDefinitions=new("*,Auto"),ColumnSpacing=10 };layout.Children.Add(label);
             button.Content=layout; button.Padding=new(8,0);button.Height=TouchStyle?42:30;button.CornerRadius=new(5);
             AutomationProperties.SetName(button,label.Text);button.Click+=(_,e)=>
