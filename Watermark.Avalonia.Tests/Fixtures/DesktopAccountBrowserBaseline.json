@@ -11,6 +11,12 @@
     "register": ["关闭", "邮箱", "展示名称", "密码", "确认密码", "验证码", "发送验证码", "同意用户协议和隐私协议", "用户协议", "隐私协议", "注册并登录", "返回登录"],
     "delete": ["关闭", "邮箱", "密码", "验证码", "发送验证码", "我确认永久删除当前账号", "永久删除账号", "返回登录"]
   },
+  "registerViewport": {
+    "source": "Original Windows WebView2 at 982 DIP wide and scale 2. The complete register card remains stationary during wheel input and Tab to the footer.",
+    "625": { "card": [296, 31.25, 390, 583.3984375], "footerButton": [453.5, 578.1484375, 75, 30] },
+    "646": { "card": [296, 32.296875, 390, 583.3984375], "footerButton": [453.5, 579.1953125, 75, 30] },
+    "649": { "card": [296, 32.796875, 390, 583.3984375], "footerButton": [453.5, 579.6953125, 75, 30] }
+  },
   "samples": {
     "login": {
       "dialog": [445.000, 250.297, 390.000, 349.398],

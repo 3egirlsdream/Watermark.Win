@@ -119,17 +119,22 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         foreach(var choice in backgroundContent.GetVisualDescendants().OfType<NativeSelect>())choice.IsDropDownOpen=false;
         foreach(var control in backgroundContent.GetVisualDescendants().OfType<Control>())control.ContextMenu?.Close();
         if(!subscribed){owner.AddHandler(GotFocusEvent,OwnerGotFocus,RoutingStrategies.Bubble,true);owner.AddHandler(KeyDownEvent,OwnerKeyDown,RoutingStrategies.Tunnel);owner.AddHandler(TextInputEvent,OwnerTextInput,RoutingStrategies.Tunnel);owner.Closed+=OwnerClosed;subscribed=true;}
-        ResizeFrame();Dispatcher.UIThread.Post(FocusFrame,DispatcherPriority.Loaded);
+        ResizeFrame(Bounds.Size);Dispatcher.UIThread.Post(FocusFrame,DispatcherPriority.Loaded);
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e){Complete(default);base.OnDetachedFromVisualTree(e);}
-    protected override void OnSizeChanged(SizeChangedEventArgs e){base.OnSizeChanged(e);ResizeFrame();}
-    private void ResizeFrame()
+    protected override void OnSizeChanged(SizeChangedEventArgs e){base.OnSizeChanged(e);ResizeFrame(Bounds.Size);}
+    protected void ResizeFrame(Size viewport)
     {
         if(frame is null)return;
-        if(FrameSizeForViewport(Bounds.Size) is { } size){frame.Width=Math.Max(0,size.Width);frame.Height=frame.MaxHeight=Math.Max(0,size.Height);}
-        else if(fullscreen){frame.Width=Math.Max(0,Bounds.Width);frame.Height=frame.MaxHeight=Math.Max(0,Bounds.Height);}
-        else{frame.Width=Math.Min(width,Math.Max(0,Bounds.Width-2*HorizontalViewportInset));frame.MaxHeight=Math.Max(0,Bounds.Height*.9);}
+        if(FrameSizeForViewport(viewport) is { } size){frame.Width=Math.Max(0,size.Width);frame.Height=frame.MaxHeight=Math.Max(0,size.Height);}
+        else if(fullscreen){frame.Width=Math.Max(0,viewport.Width);frame.Height=frame.MaxHeight=Math.Max(0,viewport.Height);}
+        else
+        {
+            frame.Width = Math.Min(width, Math.Max(0, viewport.Width - 2 * HorizontalViewportInset));
+            LimitFrameHeight(viewport.Height);
+        }
     }
+    protected virtual void LimitFrameHeight(double viewportHeight) => frame.MaxHeight = Math.Max(0, viewportHeight * .9);
     private void Unsubscribe(){if(!subscribed)return;owner.RemoveHandler(GotFocusEvent,OwnerGotFocus);owner.RemoveHandler(KeyDownEvent,OwnerKeyDown);owner.RemoveHandler(TextInputEvent,OwnerTextInput);owner.Closed-=OwnerClosed;subscribed=false;}
     public async ValueTask DisposeAsync(){Complete(default);await pendingDisposal();}
 }

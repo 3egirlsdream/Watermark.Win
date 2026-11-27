@@ -243,6 +243,75 @@ public sealed partial class NativeAccountMarketTests
     }
 
     [AvaloniaTheory]
+    [InlineData(625)]
+    [InlineData(646)]
+    [InlineData(649)]
+    public async Task DesktopAccount_KeepsTheCompleteRegisterCardStationaryWhenItFitsTheClient(int height)
+    {
+        var background = new Border();
+        var root = new Grid { Children = { background } };
+        var window = new Window { Width = 982, Height = height, Content = root };
+        window.Show();
+        using var form = new DesktopAccountForm(new Accounts(), (_, _) => Task.FromResult(false), _ => Task.CompletedTask);
+        await using var modal = new DesktopAccountDialog(window, background, form);
+        root.Children.Add(modal);
+        try
+        {
+            var field = form.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == "注册账号");
+            Click(field);
+            Assert.Equal(NativeAccountMode.Register, form.Mode);
+            var footer = form.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == "返回登录");
+            var scroll = Assert.Single(modal.GetVisualDescendants().OfType<ScrollViewer>(), viewer => ReferenceEquals(viewer.Content, form));
+            using var stream = typeof(NativeAccountMarketTests).Assembly.GetManifestResourceStream(
+                "Watermark.Avalonia.Tests.Fixtures.DesktopAccountBrowserBaseline.json");
+            using var baseline = JsonDocument.Parse(stream!);
+            var sample = baseline.RootElement.GetProperty("registerViewport").GetProperty(height.ToString());
+            AssertBounds(form, sample.GetProperty("card"));
+            AssertBounds(footer, sample.GetProperty("footerButton"));
+
+            window.MouseWheel(new Point(512, height / 2), new Vector(0, -8));
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
+            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
+            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Arrange();
+            Assert.True(footer.IsFocused);
+            Assert.Equal(0, scroll.Offset.Y);
+            AssertBounds(form, sample.GetProperty("card"));
+            AssertBounds(footer, sample.GetProperty("footerButton"));
+
+            Click(footer);
+            Assert.Equal(NativeAccountMode.Login, form.Mode);
+        }
+        finally { window.Close(); }
+
+        void Arrange()
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+
+        void Click(Button button)
+        {
+            Arrange();
+            var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), root)!.Value;
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            Arrange();
+        }
+
+        void AssertBounds(Control control, JsonElement bounds)
+        {
+            var origin = control.TranslatePoint(default, root)!.Value;
+            double[] actual = [origin.X, origin.Y, control.Bounds.Width, control.Bounds.Height];
+            for (var axis = 0; axis < actual.Length; axis++)
+                Assert.InRange(Math.Abs(actual[axis] - bounds[axis].GetDouble()), 0, .025);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("login", NativeAccountMode.Login, 625)]
     [InlineData("recover", NativeAccountMode.Recover, 625)]
     [InlineData("register", NativeAccountMode.Register, 625)]
@@ -267,7 +336,7 @@ public sealed partial class NativeAccountMarketTests
             using var baseline = JsonDocument.Parse(stream!);
             var expected = baseline.RootElement.GetProperty("keyboard").GetProperty(scenario).EnumerateArray()
                 .Select(name => name.GetString()!).ToArray();
-            var buttons = form.GetVisualDescendants().OfType<Button>().Where(button => button is not CheckBox).ToDictionary(
+            var buttons = form.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("account-command")).ToDictionary(
                 button => AutomationProperties.GetName(button)!,
                 button => button.GetVisualDescendants().OfType<Control>()
                     .Where(control => control is PhosphorIcon or TextBlock).Append(button).Select(Measure).ToArray());

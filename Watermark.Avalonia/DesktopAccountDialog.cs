@@ -25,10 +25,39 @@ public sealed class DesktopAccountDialog : DesktopModalDialog<bool>
         Frame.CornerRadius = new CornerRadius(11);
         Frame.BoxShadow = new(new BoxShadow { OffsetY = 20, Blur = 58, Color = Color.Parse("#3D18202C") });
         CycleFocus(() => Form.GetVisualDescendants().OfType<Control>()
-            .Where(control => control is Button or TextBox && control.Focusable
-                && control.IsEffectivelyEnabled && control.IsEffectivelyVisible && KeyboardNavigation.GetIsTabStop(control))
+            .Where(control => (control.Classes.Contains("account-command") || control.Classes.Contains("account-field")
+                    || control.Classes.Contains("account-agreement"))
+                && control.Focusable && control.IsEffectivelyEnabled && control.IsEffectivelyVisible
+                && KeyboardNavigation.GetIsTabStop(control))
             .ToArray());
         form.Finished += Complete;
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (double.IsFinite(availableSize.Width) && double.IsFinite(availableSize.Height))
+            ResizeFrame(availableSize);
+        return base.MeasureOverride(availableSize);
+    }
+
+    protected override void LimitFrameHeight(double viewportHeight)
+    {
+        if (viewportHeight > 0 && Frame.Width > 0)
+        {
+            Form.Measure(new Size(Frame.Width, double.PositiveInfinity));
+            var contentHeight = Form.DesiredSize.Height;
+            // The original centers a dialog box up to 90% of the viewport, and allows the card to paint below it.
+            var overflow = contentHeight - viewportHeight * .9;
+            if (overflow > 0 && contentHeight <= viewportHeight * .95)
+            {
+                Frame.MaxHeight = contentHeight;
+                Frame.Margin = new Thickness(0, overflow, 0, 0);
+                return;
+            }
+        }
+
+        base.LimitFrameHeight(viewportHeight);
+        Frame.Margin = default;
     }
 
     public void KeepFocus()
