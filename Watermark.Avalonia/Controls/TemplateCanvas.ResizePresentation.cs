@@ -149,7 +149,7 @@ public sealed partial class TemplateCanvas
         if (owner.CurrentRevision != revision) held.DraftRevision = owner.CurrentRevision;
     }
 
-    private void CompleteResizePresentation(bool commit)
+    private void CompleteResizePresentation(bool commit, long editorRevision)
     {
         if (resizePresentation is not { } held) return;
         if (!commit)
@@ -157,9 +157,11 @@ public sealed partial class TemplateCanvas
             held.Selection = held.OriginalLayer;
             held.ArtworkTransform = Matrix.Identity;
         }
-        var waiting = commit
+        // A final frame can be published from the transaction event before we
+        // get here. The last update frame also suffices for a committed gesture.
+        var waiting = presentedEditorRevision != editorRevision && (commit
             ? held.DraftRevision is { } revision && presentedEditorRevision != revision
-            : !ReferenceEquals(bitmap, held.Bitmap);
+            : !ReferenceEquals(bitmap, held.Bitmap));
         if (waiting) held.AwaitingFrame = true;
         else ReleaseResizePresentation();
         InvalidateVisual();

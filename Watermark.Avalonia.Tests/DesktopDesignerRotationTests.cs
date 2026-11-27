@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
+using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
 
@@ -256,6 +257,62 @@ public sealed class DesktopDesignerRotationTests
             editor.MarkSaved();
             await window.RequestCloseAsync();
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DragCanRestartWhenTheFinalFrameIsPublishedDuringTransactionEnd(bool returnToStart)
+    {
+        var editor = WMTemplateEditorState.Create(AbsoluteRedLayerDesign());
+        await using var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()),
+            retainNativePresentation: true);
+        using var canvas = new TemplateCanvas { Editor = editor, DesktopDesignerViewport = true, SnappingEnabled = false };
+        var window = new global::Avalonia.Controls.Window { Width = 620, Height = 550, Content = canvas };
+        window.Show();
+        try
+        {
+            using var initial = Assert.IsType<WMNativeDesignFrame>(
+                await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()));
+            canvas.Present(initial, editor.CurrentRevision);
+            canvas.SetZoom(.319);
+            editor.Select("NODE");
+            var bounds = Assert.Single(initial.Frame.Layers).Bounds;
+            var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+            var start = canvas.TranslatePoint(center.Transform(canvas.ViewTransform), window)!.Value;
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(start + new Vector(24, 0));
+            Assert.True(canvas.DefersLayerTransformRender);
+
+            using var middle = Assert.IsType<WMNativeDesignFrame>(
+                await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()));
+            canvas.Present(middle, editor.CurrentRevision);
+            var end = returnToStart ? start : start + new Vector(48, 0);
+            window.MouseMove(end);
+
+            // Stage the render result, then publish it inside the transaction-end
+            // event to exercise completion without relying on worker timing.
+            using var final = Assert.IsType<WMNativeDesignFrame>(
+                await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()));
+            void PublishFinalFrame(WMTemplateChangeSet change)
+            {
+                Assert.Equal(returnToStart ? WMTemplateChangePhase.Cancel : WMTemplateChangePhase.Commit, change.Phase);
+                canvas.Present(final, change.Revision);
+            }
+
+            editor.DetailedChanged += PublishFinalFrame;
+            try { window.MouseUp(end, MouseButton.Left); }
+            finally { editor.DetailedChanged -= PublishFinalFrame; }
+            Assert.Same(final.Frame, canvas.CurrentFrame);
+            Assert.Equal(returnToStart ? 1 : 2, editor.HistoryCount);
+            Assert.False(editor.IsTransactionActive);
+
+            window.MouseDown(end, MouseButton.Left);
+            Assert.True(editor.IsTransactionActive);
+            window.MouseUp(end, MouseButton.Left);
+            Assert.False(editor.IsTransactionActive);
+        }
+        finally { window.Close(); }
     }
 
     private static WMCanvas AbsoluteRedLayerDesign()

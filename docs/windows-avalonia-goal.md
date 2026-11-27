@@ -19,7 +19,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2489 项（原生 1721、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2487 项用例，新增两项独立设计器拖回起点的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-transform-return/final-release-gate/798d51981196477da46dac8cba1a56eb/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-transform-return/case-names.json` 和 `artifacts/test-results/windows-designer-transform-return/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2491 项（原生 1723、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2489 项用例，新增两项最终预览提前发布时可继续拖动的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-final-frame-order/final-release-gate/d9633555e5f045e09d829c022c94a829/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-final-frame-order/case-names.json` 和 `artifacts/test-results/windows-designer-final-frame-order/publish-validation.json`。
 
 GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -134,6 +134,8 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 独立设计器移动和旋转时，图层像素及选框立即跟随指针。移动仍可提前准备一次合成，后续位置使用同一份缓存，松手只补齐最新位置。旋转在松手时才执行一次合成。Windows 200% 实窗在渲染器等待期间核对了 24 和 48 DIP 的移动，选框位移与 WebView2 一致，拖动中色块中心的最大偏差小于 1.04 DIP。旋转样本最大角度差小于 0.38°。原版移动样本的松手截图仍显示临时平移，持久选框与 Avalonia 均为 48 DIP。Avalonia 保存并读回 V2 配置，验证了撤销、重做以及保存复用渲染结果。工作台的「完整编辑」回归还验证 Logo 移动和尺寸调整在松手前保持同一照片预览及指针捕获，应用时复用最终预览。实窗记录位于 `artifacts/test-results/windows-designer-live-transforms/validation.json`。
 
 独立设计器把图层拖回起点并松手时，已发布的中间帧会恢复，排队中的中间帧会取消。Windows 200% 实窗覆盖两种时序，配置和撤销历史均保持原样。中间帧已显示时只合成一次以恢复起点，中间帧在等待时复用原帧。两种情况均未增加解码、排版、图层栅格化或编码。随后可继续拖动 24 DIP，保存并读回相同的 V2 配置，再撤销和重做。记录位于 `artifacts/test-results/windows-designer-transform-return/native-published.json` 和 `artifacts/test-results/windows-designer-transform-return/native-pending.json`。
+
+设计器在手势结束时核对已发布帧的编辑器版本。最终帧在松手事件中提前到达时，画布立即接收下一次按下。Windows 200% 实窗在这一时序下分别验证了拖回起点和松手提交，均可立即再拖 12 DIP。两条路径分别保留 0 和 48 DIP 的首次位移，读回的 V2 配置分别保存了累计 12 和 60 DIP 的位移。两次手势均未增加解码或编码，保存复用最终预览，之后可撤销和重做。记录位于 `artifacts/test-results/windows-designer-final-frame-order/native-return.json` 和 `artifacts/test-results/windows-designer-final-frame-order/native-commit.json`。
 
 尺寸和旋转手柄遵循原版的鼠标命中边界。实窗对照容器角点旁的移动、角点内的缩放及旋转手柄外圈的点击。移动保留宽高，缩放可一次撤销，外圈点击仅取消选中。直属绝对定位容器的尺寸手柄也采用原版的 1 DIP 步进。Windows 200% 实窗的七次拖拽在两档画布缩放下与原版相差至多 0.0072 DIP，保存后的容器 V2 位置和尺寸字段一致。详见 [画布指针](windows-designer-shell.md#画布指针)。
 

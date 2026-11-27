@@ -256,7 +256,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             else owner.CancelTransaction();
         }
-        if (owner is not null) CompleteResizePresentation(committed);
+        if (owner is not null) CompleteResizePresentation(committed, owner.CurrentRevision);
     }
 
     private void EditorChanged(WMTemplateChangeSet change)
