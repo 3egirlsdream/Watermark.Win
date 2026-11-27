@@ -70,11 +70,8 @@ public sealed partial class TextContentEditor
 
             var viewport = target.GetVisualAncestors().OfType<ScrollContentPresenter>()
                 .FirstOrDefault(presenter => ReferenceEquals(presenter.TemplatedParent, scroll));
-            if (viewport is null || target.TranslatePoint(default, viewport) is not { } position) return;
-            var height = viewport.Bounds.Height;
-            // The browser centers a newly focused control only when it extends outside the viewport.
-            if (position.Y < 0 || position.Y + target.Bounds.Height > height)
-                scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + position.Y + (target.Bounds.Height - height) / 2);
+            if (viewport is not null && target.TranslatePoint(default, viewport) is { } position)
+                RevealDesktopFocus(scroll, position.Y, target.Bounds.Height, viewport.Bounds.Height);
         };
     }
 
@@ -85,7 +82,7 @@ public sealed partial class TextContentEditor
 
         var direction = args.KeyModifiers == KeyModifiers.Shift ? NavigationDirection.Previous : NavigationDirection.Next;
         // The option rows live in an overlay outside the form's visual tab order.
-        foreach (var choice in this.GetVisualDescendants().OfType<NativeSelect>())
+        foreach (var choice in openDesktopChoices)
         {
             if (!choice.TryMoveThroughOpenOptions(current, direction)) continue;
             args.Handled = true;

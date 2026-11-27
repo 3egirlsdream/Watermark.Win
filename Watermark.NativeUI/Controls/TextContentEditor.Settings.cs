@@ -135,7 +135,7 @@ public sealed partial class TextContentEditor
             desktopStyles = grid;
             foreach (var (name, style) in new[] { ("字段值", entry.ValueStyle), ("前缀", entry.PrefixStyle), ("后缀", entry.SuffixStyle) })
             {
-                var card = new DesktopFontStyleEditor(name, style, fonts, () => !disposed && version == settingsVersion && ReferenceEquals(entry, selected), Changed, compact);
+                var card = new DesktopFontStyleEditor(name, style, fonts, () => !disposed && version == settingsVersion && ReferenceEquals(entry, selected), Changed, compact, ConfigureDesktopChoicePopup);
                 settingEditors.Add(card); grid.Children.Add(card);
             }
             section.Children.Add(grid);
@@ -241,6 +241,7 @@ public sealed partial class TextContentEditor
             input.Trigger.Classes.AddRange(["desktop-dialog-button", "desktop-select-outline"]);
             input.Trigger.ClearValue(ThemeProperty);
             input.Trigger.FocusAdorner = null;
+            ConfigureDesktopChoicePopup(input);
         }
         if(persistent) persistentChoices.Add(input); else settingChoices.Add(input);
         var version=settingsVersion;var entry=selected;

@@ -194,6 +194,119 @@ public sealed class DesktopTextContentDialogTests
     }
 
     [AvaloniaTheory]
+    [InlineData(982, 625, 563.25, 558.75, 489.75, 489.75)]
+    [InlineData(982, 480, 423, 421, 352, 352)]
+    [InlineData(720, 480, 259, 259, 259, 249)]
+    public async Task SeparatorPopup_StaysBelowItsAnchorAndScrollsLikeOriginal(
+        double width, double height, double openedTop, double firstOptionTop, double secondOptionTop, double lastOptionTop)
+    {
+        await using var scene = new Scene(width, height, includeModel: true);
+        var form = scene.Dialog.Form;
+        var scroll = form.GetVisualDescendants().OfType<ScrollViewer>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "text-content-compose");
+        var choice = form.GetVisualDescendants().OfType<NativeSelect>()
+            .Single(control => AutomationProperties.GetName(control) == "片段后");
+        Control trigger;
+        var tabs = 0;
+        do { trigger = PressTab(scene); }
+        while (AutomationProperties.GetName(trigger) != "片段后" && ++tabs < 20);
+        Assert.Equal("片段后", AutomationProperties.GetName(trigger));
+        var closedExtent = scroll.Extent.Height;
+        var initialOffset = scroll.Offset.Y;
+        var popup = choice.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.Popup>().Single();
+        var body = Assert.IsType<Border>(popup.Child);
+
+        scene.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        scene.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        Pump(scene.Window);
+        Assert.Equal(openedTop, PopupTop(), 3);
+        Assert.Equal(width > 760 ? 580 : closedExtent, scroll.Extent.Height, 3);
+        Assert.Equal(initialOffset, scroll.Offset.Y, 3);
+        Assert.IsType<RectangleGeometry>(body.Clip);
+
+        Assert.Equal("自动空格", AutomationProperties.GetName(PressTab(scene)));
+        Assert.Equal(firstOptionTop, PopupTop(), 3);
+        Assert.Equal("紧密连接", AutomationProperties.GetName(PressTab(scene)));
+        Assert.Equal(secondOptionTop, PopupTop(), 3);
+        Assert.Equal("换行", AutomationProperties.GetName(PressTab(scene)));
+        Assert.Equal(lastOptionTop, PopupTop(), 3);
+
+        var offsetBeforeClose = scroll.Offset.Y;
+        scene.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        scene.Window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Pump(scene.Window);
+        Assert.True(trigger.IsFocused);
+        Assert.False(choice.IsDropDownOpen);
+        Assert.Null(body.Clip);
+        Assert.Equal(closedExtent, scroll.Extent.Height, 3);
+        Assert.Equal(Math.Min(offsetBeforeClose, closedExtent - scroll.Viewport.Height), scroll.Offset.Y, 3);
+
+        double PopupTop()
+        {
+            var anchor = trigger.TranslatePoint(default, scene.Window)!.Value;
+            var position = body.TranslatePoint(default, scene.Window)!.Value;
+            Assert.Equal(anchor.X, position.X, 3);
+            Assert.Equal(anchor.Y + trigger.Bounds.Height + 5, position.Y, 3);
+            return position.Y;
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpenSeparatorPopup_MouseWheelAndClickUseTheVisibleRows(bool resize)
+    {
+        await using var scene = new Scene(982, 480, includeModel: true);
+        var form = scene.Dialog.Form;
+        var scroll = form.GetVisualDescendants().OfType<ScrollViewer>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "text-content-compose");
+        var choice = form.GetVisualDescendants().OfType<NativeSelect>()
+            .Single(control => AutomationProperties.GetName(control) == "片段后");
+        for (var i = 0; i < 11; i++) PressTab(scene);
+        var trigger = Assert.IsType<Button>(scene.Window.FocusManager!.GetFocusedElement());
+        Click(trigger.TranslatePoint(new Rect(trigger.Bounds.Size).Center, scene.Window)!.Value);
+        Assert.True(choice.IsDropDownOpen);
+        var popup = choice.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.Popup>().Single();
+        var body = Assert.IsType<Border>(popup.Child);
+
+        if (resize)
+        {
+            scene.Window.Width = 720;
+            Pump(scene.Window);
+            Pump(scene.Window);
+        }
+        var anchor = trigger.TranslatePoint(new Point(0, trigger.Bounds.Height + 5), scene.Window)!.Value;
+        var popupPosition = body.TranslatePoint(default, scene.Window)!.Value;
+        Assert.Equal(anchor.X, popupPosition.X, 3);
+        Assert.Equal(anchor.Y, popupPosition.Y, 3);
+        var offset = scroll.Offset.Y;
+        scene.Window.MouseWheel(scroll.TranslatePoint(new Point(32, 40), scene.Window)!.Value, new Vector(0, -6));
+        Pump(scene.Window);
+        Assert.True(choice.IsDropDownOpen);
+        Assert.True(scroll.Offset.Y > offset,
+            $"Scroll started at {offset} and ended at {scroll.Offset.Y} of {scroll.Extent.Height - scroll.Viewport.Height}. Popup at {body.TranslatePoint(default, scene.Window)}.");
+        Assert.Equal(trigger.TranslatePoint(new Point(0, trigger.Bounds.Height + 5), scene.Window),
+            body.TranslatePoint(default, scene.Window));
+
+        var row = body.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == "换行");
+        var center = row.TranslatePoint(new Rect(row.Bounds.Size).Center, body)!.Value;
+        Assert.True(Assert.IsType<RectangleGeometry>(body.Clip).Rect.Contains(center));
+        Click(row.TranslatePoint(new Rect(row.Bounds.Size).Center, scene.Window)!.Value);
+        Assert.False(choice.IsDropDownOpen);
+        Assert.Null(body.Clip);
+        Assert.Equal("\n", form.Entries[0].SeparatorAfter);
+        Assert.True(scene.Dialog.IsOpen);
+
+        void Click(Point point)
+        {
+            scene.Window.MouseDown(point, MouseButton.Left);
+            scene.Window.MouseUp(point, MouseButton.Left);
+            Pump(scene.Window);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false)][InlineData(true)]
     public async Task OwnerCloseOrDetach_CancelsOnceAndRetiredCompletionCannotCommit(bool closeOwner)
     {

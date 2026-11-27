@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2372 项（原生 1605、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-text-separator-keyboard/release-gate-final/8eba34cef596453a99638f9a4e9d3b08/summary.json`，发布核对结果位于 `artifacts/test-results/windows-text-separator-keyboard/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2377 项（原生 1610、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-text-choice-placement/release-gate/aadadd0da7804cf1b62c1387c458fbf4/summary.json`，发布核对结果位于 `artifacts/test-results/windows-text-choice-placement/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -280,7 +280,11 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 
 文字内容编辑弹窗从「取消」「完成」进入原有 Tab 顺序，Shift+Tab 在弹窗内循环。短窗将被遮挡的控件滚入可见区域，480 DIP 高时首次聚焦「下移片段」的滚动距离与原版同为 133 DIP。按钮焦点环独立于内容布局，保持原标题按钮宽度、文字选区配色和 Phosphor 图标居中。Windows 200% 缩放实窗对照了两个宽窗的 32 个焦点位置，最大控件坐标差小于 0.01 DIP，字形边缘仍有差异。720 × 480 DIP 实窗另验证打开紧凑字段库、Tab 进入分类、Esc 返回。两次取消不产生合成和历史，确认增加一次合成及一条历史，均不新增解码和编码。保存后读回 V2 固定文字及 Model 片段，用两组机型与缺失 EXIF 渲染 1080 × 720 预览。严格校验副本移除三个旧版节点字段并包含字体资源，在各组元数据下均与应用保存配置的输出字节一致。记录位于 `artifacts/test-results/windows-text-content-keyboard/validation.json`。
 
-「片段后」展开时，Tab 依次进入「自动空格」「紧密连接」「换行」和搜索，Shift+Tab 可返回选项。Esc 关闭下拉框并恢复按钮焦点，回车提交草稿选项。Windows 200% 缩放实窗在 625 和 480 DIP 高度核对选项、文字和 Phosphor 勾选图标，相对坐标差小于 0.003 DIP，深色描边保留了滚动区顶部留白。用键盘选中「紧密连接」后取消时不写入历史或重绘，选中「换行」后确认时增加一条历史及一次合成，均不新增解码或编码。保存后读回 V2 换行和 Model 片段，两组机型与缺失 EXIF 均产生预期的 1080 × 720 预览。独立严格校验副本在三组元数据下与应用保存配置的渲染字节一致。两种窗口高度仍有弹层位置差异，原版始终向下展开并随焦点滚动，原生当前向上翻转以容纳全部选项。记录位于 `artifacts/test-results/windows-text-separator-keyboard/validation.json`。
+「片段后」展开时，Tab 依次进入「自动空格」「紧密连接」「换行」和搜索，Shift+Tab 可返回选项。Esc 关闭下拉框并恢复按钮焦点，回车提交草稿选项。Windows 200% 缩放实窗在 625 和 480 DIP 高度核对选项、文字和 Phosphor 勾选图标，相对坐标差小于 0.003 DIP，深色描边保留了滚动区顶部留白。用键盘选中「紧密连接」后取消时不写入历史或重绘，选中「换行」后确认时增加一条历史及一次合成，均不新增解码或编码。保存后读回 V2 换行和 Model 片段，两组机型与缺失 EXIF 均产生预期的 1080 × 720 预览。独立严格校验副本在三组元数据下与应用保存配置的渲染字节一致。记录位于 `artifacts/test-results/windows-text-separator-keyboard/validation.json`。
+
+文字编辑器的下拉框始终在触发按钮下方 5 DIP 展开，并随编辑区滚动和裁切。部分可见的焦点字段滚到最近边缘，完全不可见时滚向视区中央。Windows 200% 缩放实窗对照 982 × 625、982 × 480、720 × 480 DIP，三个窗口各检查五个焦点位置，弹层、控件、文字和勾选图标的最大绝对坐标差小于 0.002 DIP。实测展开期间在 982 与 720 DIP 之间调整宽度，滚轮让编辑区从 2.5 滚到 73.5 DIP，再点击「紧密连接」。取消不产生历史或合成，键盘选中「换行」并确认时增加一次合成及一条历史。保存读回和三组 EXIF 预览通过，独立严格校验副本与同组原始配置的输出字节一致。记录位于 `artifacts/test-results/windows-text-choice-placement/validation.json`。
+
+多帧高级设置的「对齐」和「合成算法」仍需补齐下拉选项的 Tab 导航。340 × 480 DIP、200% 缩放实窗中，空格可以展开列表，Tab 会直接跳到下一个字段，五次 Tab 均未进入选项，配置修改次数为零。记录位于 `artifacts/test-results/windows-text-choice-placement/multiframe-native-audit.json`。
 
 工作台「更多」菜单按原版对齐 192.633 DIP 内容宽度、40 DIP 行、左侧标签、右侧 24 DIP Phosphor 图标、分隔线及三层阴影。菜单溢出时单独预留 11 DIP 滚动条，底部保留已有工作台命令。安卓版二维码使用 300 DIP 工作台客户区弹窗，短窗保留原版 90% 高度上限和滚动条。Windows 200% 实窗加载正式 400 × 400 像素二维码。常规窗口和短窗中，两组二维码截图区域的 RGB 像素均与原版相同。短窗滚动 75 DIP 前后使用同一位图，Esc 和点击遮罩均将焦点还给「更多」。关闭时取消加载并释放位图，关闭工作台前等待迟到的加载结果。参照截图、DOM 坐标、像素对照和实窗记录位于 `artifacts/test-results/windows-common-image/`。
 

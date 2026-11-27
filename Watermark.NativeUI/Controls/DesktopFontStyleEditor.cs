@@ -21,6 +21,7 @@ public sealed class DesktopFontStyleEditor : Border, IDisposable
     private readonly string[] fonts;
     private readonly Func<bool> current;
     private readonly Action changed;
+    private readonly Action<NativeSelect>? configureFontChoice;
     private readonly StackPanel layout = new() { Spacing = 0 };
     private readonly Border header;
     private readonly TextBlock title, summary;
@@ -42,8 +43,13 @@ public sealed class DesktopFontStyleEditor : Border, IDisposable
     }
 
     public DesktopFontStyleEditor(string label, WMFontStyle style, IEnumerable<string> fonts, Func<bool> current, Action changed, bool compact = false)
+        : this(label, style, fonts, current, changed, compact, null) { }
+
+    internal DesktopFontStyleEditor(string label, WMFontStyle style, IEnumerable<string> fonts, Func<bool> current, Action changed, bool compact,
+        Action<NativeSelect>? configureFontChoice)
     {
         this.label = label; this.style = style; this.fonts = fonts.ToArray(); this.current = current; this.changed = changed; this.compact = compact;
+        this.configureFontChoice = configureFontChoice;
         BorderThickness = new(1); CornerRadius = new(9); MinWidth = 0; UseLayoutRounding = false; Child = layout;
         var heading = new Grid { ColumnDefinitions = new("*,38"), ColumnSpacing = 10 };
         var copy = new StackPanel { Spacing = 2, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
@@ -113,6 +119,7 @@ public sealed class DesktopFontStyleEditor : Border, IDisposable
             if (!string.IsNullOrWhiteSpace(style.FontFamily) && !fonts.Contains(style.FontFamily, StringComparer.Ordinal)) options.Add(new(style.FontFamily, Path.GetFileNameWithoutExtension(style.FontFamily)));
             options.AddRange(fonts.Select(font => new FontChoice(font, Path.GetFileNameWithoutExtension(font))));
             fontSelect = new NativeSelect { ItemsSource = options, SelectedItem = options.First(option => option.Value == (style.FontFamily ?? "")), MinWidth = 0 };
+            configureFontChoice?.Invoke(fontSelect);
             AutomationProperties.SetName(fontSelect, label + "字体");
             void SelectFont() { if (CanEdit(version) && fontSelect.SelectedItem is FontChoice choice) { style.FontFamily = choice.Value; changed(); } }
             fontSelect.SelectionChanged += (_, _) => SelectFont(); fontSelect.SelectionReselected += (_, _) => SelectFont(); fontField.Children.Add(fontSelect); fields.Children.Add(fontField);
