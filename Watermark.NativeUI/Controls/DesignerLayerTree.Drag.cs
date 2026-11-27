@@ -25,30 +25,41 @@ public sealed partial class DesignerLayerTree
     private DropCandidate? candidate;
     private sealed record DropCandidate(Control View, string? Parent, int Index, string? IntoContainer, bool After);
 
-    public bool MoveLayer(string controlId, string? parentId, int rawIndex)
+    public bool MoveLayer(string controlId, string? parentId, int rawIndex) =>
+        MoveLayer(controlId, parentId, rawIndex, expandDestination: true);
+
+    private bool MoveLayer(string controlId, string? parentId, int rawIndex, bool expandDestination)
     {
-        if (!CanEdit || !ValidateDrop(controlId, parentId, rawIndex, out var index) || GetFrame() is not { } frame) return false;
+        if (!CanEdit || !ValidateDrop(controlId, parentId, rawIndex, out var index, out var changesOrder)
+            || !changesOrder || GetFrame() is not { } frame) return false;
         try
         {
             var moved = false;
             editor!.Mutate("移动图层", () => moved = WMControlTree.MovePreservingVisualBounds(editor.Draft, controlId, parentId, index,
                 frame.Layers.Select(layer => layer.Bounds).ToArray(), frame.CanvasWidth, frame.CanvasHeight),
                 WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order, [controlId]);
-            if (moved) { if (parentId is not null) collapsed.Remove(parentId); editor.Select(controlId); Refresh(true); }
+            if (moved)
+            {
+                if (expandDestination && parentId is not null) collapsed.Remove(parentId);
+                editor.Select(controlId);
+                Refresh(true);
+            }
             return moved;
         }
         catch (Exception ex) { Failed?.Invoke(ex.Message); return false; }
     }
 
-    private bool ValidateDrop(string id, string? parent, int rawIndex, out int index)
+    private bool ValidateDrop(string id, string? parent, int rawIndex, out int index, out bool changesOrder)
     {
         index = rawIndex;
+        changesOrder = false;
         if (editor is null || Find(id) is not { IsLocked: false } node || !WMControlTree.CanMove(editor.Draft, id, parent, out _)) return false;
         var target = parent is null ? editor.Draft.Children : ((WMContainer)Find(parent)!).Controls;
         if (rawIndex < 0 || rawIndex > target.Count) return false;
         var sourceIndex = target.IndexOf(node);
         if (sourceIndex >= 0 && sourceIndex < rawIndex) index--;
-        return sourceIndex != index;
+        changesOrder = sourceIndex != index;
+        return true;
     }
 
     private void StartDrag(string id, Border grip, PointerPressedEventArgs e)
@@ -78,15 +89,22 @@ public sealed partial class DesignerLayerTree
     {
         if (ReferenceEquals(dragPointer, e.Pointer))
         {
-            var id = draggedId; var drop = dragging ? Locate(e.GetPosition(this)) : null;
+            var id = draggedId;
+            // WebView uses the last indicated target if the release has no hit and no intervening move cleared it.
+            var drop = dragging ? Locate(e.GetPosition(this)) ?? (UsesWindowsDesktopStyle ? candidate : null) : null;
             EndDrag();
-            if (id is not null && drop is not null)
+            if (id is not null && drop is not null && CanEdit
+                && ValidateDrop(id, drop.Parent, drop.Index, out _, out var changesOrder))
             {
-                // Settle a rename only when this gesture can commit a move. Its history precedes the move.
-                if (UsesWindowsDesktopStyle && renameBox is not null && CanEdit
-                    && ValidateDrop(id, drop.Parent, drop.Index, out _) && GetFrame() is not null)
-                    CommitPendingRename();
-                PreserveWindowsLayerFocus(() => MoveLayer(id, drop.Parent, drop.Index));
+                if (changesOrder)
+                {
+                    // Commit a pending name before the move. On Windows only the hover timer expands the destination.
+                    if (UsesWindowsDesktopStyle && renameBox is not null && GetFrame() is not null)
+                        CommitPendingRename();
+                    PreserveWindowsLayerFocus(() => MoveLayer(id, drop.Parent, drop.Index, expandDestination: !UsesWindowsDesktopStyle));
+                }
+                else if (UsesWindowsDesktopStyle)
+                    PreserveWindowsLayerFocus(() => editor!.Select(id));
             }
             e.Handled = true;
         }
@@ -137,7 +155,9 @@ public sealed partial class DesignerLayerTree
     private void UpdateCandidate(Point point)
     {
         var next = CanEdit ? Locate(point) : null;
-        if (next is not null && (draggedId is null || !ValidateDrop(draggedId, next.Parent, next.Index, out _))) next = null;
+        if (next is not null && (draggedId is null
+            || !ValidateDrop(draggedId, next.Parent, next.Index, out _, out var changesOrder)
+            || (!changesOrder && !UsesWindowsDesktopStyle))) next = null;
         if (Equals(next, candidate)) return;
         ClearCandidate(); candidate = next;
         if (next?.View is Border border)

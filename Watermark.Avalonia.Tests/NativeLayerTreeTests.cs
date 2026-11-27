@@ -993,6 +993,122 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    public async Task WindowsLayerQuickDropPreservesTheCollapsedDestination()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var window = new MainWindow(BrowserLayerDocument());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var before = Global.CanvasSerialize(editor.Draft);
+            var history = editor.HistoryCount;
+            var metrics = renderer.Metrics!;
+            Click(Button(tree, "collapse-TARGET"));
+            DrainLayout(window);
+            var toggle = Button(tree, "collapse-TARGET");
+            Assert.True(toggle.Focus(NavigationMethod.Tab));
+            var center = Row(tree, "TARGET").TranslatePoint(new Point(100, 16), window)!.Value;
+
+            StartDrag(tree, window, "SOURCE", center);
+            var cue = Row(tree, "TARGET").BoxShadow;
+            Assert.Equal(1, cue.Count);
+            Assert.Equal(Color.Parse("#6D9DE0"), cue[0].Color);
+            window.MouseUp(center, MouseButton.Left);
+            DrainLayout(window);
+
+            Assert.Equal("SOURCE", editor.SelectedControlId);
+            Assert.Equal("TARGET", WMControlTree.FindParent(editor.Draft, "SOURCE")?.ID);
+            Assert.Equal(new[] { "CHILD", "SOURCE" }, ((WMContainer)editor.Draft.Children[0]).Controls.Select(node => node.ID));
+            Assert.Equal(history + 1, editor.HistoryCount);
+            await Settled(window, renderer);
+            Assert.Equal(metrics.CompositeCount + 1, renderer.Metrics!.CompositeCount);
+            Assert.Equal(metrics.DecodeCount, renderer.Metrics.DecodeCount);
+            Assert.Equal(metrics.EncodeCount, renderer.Metrics.EncodeCount);
+            Assert.DoesNotContain(tree.GetVisualDescendants(), control => AutomationProperties.GetAutomationId(control) == "layer-row-SOURCE");
+            Assert.DoesNotContain(tree.GetVisualDescendants(), control => AutomationProperties.GetAutomationId(control) == "layer-row-CHILD");
+            toggle = Button(tree, "collapse-TARGET");
+            Assert.Equal("展开容器", AutomationProperties.GetName(toggle));
+            Assert.True(toggle.IsFocused);
+
+            var committed = renderer.Metrics;
+            Click(toggle);
+            DrainLayout(window);
+            Assert.True(Row(tree, "SOURCE").Bounds.Height > 0);
+            Assert.Equal(committed, renderer.Metrics);
+            Assert.True(editor.Undo());
+            Assert.Equal(before, Global.CanvasSerialize(editor.Draft));
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("same")]
+    [InlineData("fallback")]
+    [InlineData("blank")]
+    [InlineData("different")]
+    public async Task WindowsLayerReleaseUsesTheCurrentOrLastIndicatedDestination(string scenario)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var window = new MainWindow(BrowserLayerDocument());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            editor.Select("TARGET");
+            DrainLayout(window);
+            var before = Global.CanvasSerialize(editor.Draft);
+            var history = editor.HistoryCount;
+            var metrics = renderer.Metrics!;
+            var slot = Assert.Single(tree.GetVisualDescendants().OfType<Border>(),
+                item => AutomationProperties.GetAutomationId(item) == "layer-drop-slot-root-1");
+            var slotCenter = slot.TranslatePoint(new Rect(slot.Bounds.Size).Center, window)!.Value;
+            var center = Row(tree, "TARGET").TranslatePoint(new Point(100, 16), window)!.Value;
+            var blank = tree.TranslatePoint(new Point(tree.Bounds.Width + 30, center.Y), window)!.Value;
+            var different = Row(tree, "LAST").TranslatePoint(new Point(100, 28), window)!.Value;
+
+            StartDrag(tree, window, "SOURCE", scenario == "same" ? slotCenter : center);
+            if (scenario == "same")
+                Assert.Equal(Color.Parse("#2F73CF"), Assert.IsType<SolidColorBrush>(Assert.IsType<Border>(slot.Child).Background).Color);
+            else
+                Assert.Equal(1, Row(tree, "TARGET").BoxShadow.Count);
+            if (scenario == "blank")
+            {
+                window.MouseMove(blank);
+                Assert.Equal(0, Row(tree, "TARGET").BoxShadow.Count);
+            }
+
+            window.MouseUp(scenario == "same" ? slotCenter : scenario == "different" ? different : blank, MouseButton.Left);
+            DrainLayout(window);
+            await Settled(window, renderer);
+
+            Assert.Equal(0, Row(tree, "TARGET").BoxShadow.Count);
+            Assert.Equal(scenario == "blank" ? "TARGET" : "SOURCE", editor.SelectedControlId);
+            Assert.Equal(scenario == "fallback" ? "TARGET" : null, WMControlTree.FindParent(editor.Draft, "SOURCE")?.ID);
+            if (scenario is "same" or "blank")
+            {
+                Assert.Equal(before, Global.CanvasSerialize(editor.Draft));
+                Assert.Equal(history, editor.HistoryCount);
+                Assert.Equal(metrics, renderer.Metrics);
+            }
+            else
+            {
+                if (scenario == "different")
+                    Assert.Equal(new[] { "TARGET", "LAST", "SOURCE" }, editor.Draft.Children.Select(node => node.ID));
+                Assert.Equal(history + 1, editor.HistoryCount);
+                Assert.Equal(metrics.CompositeCount + 1, renderer.Metrics!.CompositeCount);
+                Assert.Equal(metrics.DecodeCount, renderer.Metrics.DecodeCount);
+                Assert.Equal(metrics.EncodeCount, renderer.Metrics.EncodeCount);
+            }
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
     public async Task DragAfterAnInlineRenameCommitsBothEditsInOrderWithoutASecondDrag()
     {
         var window = new MainWindow(Document());

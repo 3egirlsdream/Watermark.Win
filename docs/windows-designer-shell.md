@@ -86,6 +86,10 @@ Windows 重命名框按文字完整宽度计算滚动范围，并用内容坐标
 
 实窗使用鼠标滚轮滚出名称框，继续输入后拖入容器并点击保存。读回 V2 配置核对了名称、父容器和子图层顺序。最终新增重命名和移动两条历史，换父增加一次布局、图层光栅化和合成，解码与编码计数保持一致。严格校验通过的归一化配置与保存原件生成的预览逐字节一致。证据位于 `artifacts/test-results/windows-layer-viewport/comparison.json`、`artifacts/test-results/windows-layer-viewport/workflow.json` 和 `artifacts/test-results/windows-layer-viewport/readback.json`。
 
+桌面图层快速落入折叠容器时保存父子关系和同级顺序，容器保持折叠。悬停满 600 毫秒才展开容器。拖回原位时显示插入线，松手后选中被拖图层，配置、历史和预览保持一致。松手优先使用当前位置的落点。若松手的位置没有落点，则沿用上次显示的落点。已移动到空白区域时清除落点提示，随后在空白松手会取消。
+
+Windows 200% 缩放实窗对照 WebView2 的六组操作，核对提示、行可见性、选中、父级和顺序共 24 个状态。换父或重新排序各新增一条历史和一次合成，解码与编码计数保持一致。折叠状态下点击保存，读回的 V2 配置保留父容器和子图层顺序，展开时复用现有画布。已验证撤销和重做。严格校验通过的归一化配置与原始文件生成的预览逐字节一致。证据位于 `artifacts/test-results/windows-layer-drop-settlement/comparison.json` 和 `artifacts/test-results/windows-layer-drop-settlement/readback.json`。
+
 ## 未保存退出确认
 
 独立设计器和工作台内设计器共用 420 DIP 客户区弹层，提供「保存并退出」「放弃更改」「继续编辑」。保存失败或取消选择目录时保留草稿和同一弹层。等待写入期间禁用三个按钮，避免重复提交或中途关闭。Tab 和 Shift+Tab 在弹层内循环，继续编辑后恢复原控件的焦点。原回归通过客户区弹层定位按钮，仍检查输入提交、草稿保留、保存次数和关闭结果。
