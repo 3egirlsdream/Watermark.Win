@@ -2754,12 +2754,28 @@ public sealed partial class WMWorkspaceController
     public Task SetHistoryCursorAsync(
         int cursor,
         CancellationToken cancellationToken = default) =>
+        SetHistoryCursorCoreAsync(cursor, null, null, cancellationToken);
+
+    public Task RestoreHistoryEntryAsync(WMWorkspaceState expected, WMWorkspaceHistoryItem entry, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(entry);
+        return SetHistoryCursorCoreAsync(entry.Cursor, expected, entry.TransactionId, cancellationToken);
+    }
+
+    private Task SetHistoryCursorCoreAsync(int cursor, WMWorkspaceState? expected, string? transactionId, CancellationToken cancellationToken) =>
         RunDurableCommandAsync(async context =>
         {
             var target = Math.Clamp(cursor, 0, context.Session.Transactions.Count);
-            if (target == context.Session.HistoryCursor && !State.HasTransientEdits) return;
-            draftColorRecipe = null;
-            draftTemplateEdit = null;
+            bool OwnsSelection() => expected is null || epoch == expected.SessionGeneration
+                && session?.CurrentMediaId == expected.CurrentMediaId && state.Mode == expected.Mode
+                && state.TransientEditMode == expected.TransientEditMode
+                && (state.TransientEditMode != WMWorkspaceMode.Template || ReferenceEquals(state.TemplateEdit, expected.TemplateEdit))
+                && state.History.Any(entry => entry.Cursor == cursor && entry.TransactionId == transactionId);
+            lock (gate)
+            {
+                if (!OwnsSelection() || target == context.Session.HistoryCursor && !state.HasTransientEdits) return;
+            }
             var updated = MaterializeAtCursor(context.Session, target);
             var previousCursor = context.Session.HistoryCursor;
             if (target > previousCursor)
@@ -2777,6 +2793,7 @@ public sealed partial class WMWorkspaceController
                     };
             }
             updated = NextRevision(updated);
+            var needsPreview = updated.Mode != WMWorkspaceMode.TemplateDesign && updated.Media.Count > 0;
             var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
             {
                 Media = WMWorkspaceProjection.Media(updated),
@@ -2788,10 +2805,15 @@ public sealed partial class WMWorkspaceController
                 CropTool = CreateCropToolState(updated, updated.CurrentMediaId),
                 HasTransientEdits = false,
                 TransientEditMode = null,
-                IsComparingOriginal = false
+                IsComparingOriginal = false,
+                Activity = needsPreview ? WMWorkspaceActivity.Previewing : value.Activity
+            }, publicationToken: context.Token, beforePublish: () =>
+            {
+                if (!OwnsSelection()) throw new OperationCanceledException("历史记录已变更。", context.Token);
+                draftTemplateEdit = null;
             });
             await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
-        }, cancellationToken);
+        }, cancellationToken, nameof(SetHistoryCursorAsync));
 
     public Task SetCompareOriginalAsync(bool comparing, CancellationToken cancellationToken = default)
     {

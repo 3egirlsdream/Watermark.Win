@@ -103,7 +103,7 @@ public sealed partial class PhotoWorkspaceWindow
             : Task.CompletedTask;
     }
 
-    private bool CanSelectHistory(WMWorkspaceState state) => initialized && !closed && !closing && !recovering && !editingApplied
+    private bool CanSelectHistory(WMWorkspaceState state) => initialized && !closed && !closing && !leavingWorkspace && !recovering && !editingApplied
         && state.Recovery is null && state.History.Count > 0 && state.Activity != WMWorkspaceActivity.Loading
         && state.TransientEditMode != WMWorkspaceMode.Crop && !appliedSession.IsBusy
         && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy && !state.ExportTool.IsBusy;
@@ -157,18 +157,13 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task SelectHistoryAsync(WMWorkspaceState snapshot, WMWorkspaceHistoryItem entry)
     {
-        bool Current()
-        {
-            var state = host.Controller.State;
-            return CanSelectHistory(state) && state.SessionGeneration == snapshot.SessionGeneration && state.SessionId == snapshot.SessionId
-                && state.History.Any(value => value.TransactionId == entry.TransactionId && value.Cursor == entry.Cursor);
-        }
-        if (!Current()) return;
+        var controller = host.Controller;
+        var origin = controller.State;
+        if (!CanSelectHistory(origin) || origin.SessionGeneration != snapshot.SessionGeneration || origin.SessionId != snapshot.SessionId
+            || !origin.History.Any(value => value.TransactionId == entry.TransactionId && value.Cursor == entry.Cursor)) return;
         // Drain the same inline editor preview before moving the durable cursor;
         // a late template draft must never overwrite the selected history state.
         await appliedSession.StopPendingPreviewAsync();
-        if (!Current()) return;
-        appliedSession.Reset();
-        await host.Controller.SetHistoryCursorAsync(entry.Cursor);
+        if (CanSelectHistory(controller.State)) await controller.RestoreHistoryEntryAsync(origin, entry);
     }
 }

@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2453 项（原生 1686、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2448 项用例，新增五项模板预览与导出面板交接回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-export-panel/final-release-gate/39d3fd42670847a4b27408bb094da038/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-export-panel/case-names.json` 和 `artifacts/test-results/windows-applied-export-panel/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2456 项（原生 1689、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2453 项用例，新增三项历史菜单与模板预览交接回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-template-history-owner/final-release-gate/819140f73fe14d8b8efd01a055196601/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-template-history-owner/case-names.json` 和 `artifacts/test-results/windows-template-history-owner/publish-validation.json`。
 
 GitHub 接口确认远端 `master` 指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，本地 `origin/master` 与其一致，且该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -315,6 +315,8 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 工作台「更多」菜单按原版对齐 192.633 DIP 内容宽度、40 DIP 行、左侧标签、右侧 24 DIP Phosphor 图标、分隔线及三层阴影。菜单溢出时单独预留 11 DIP 滚动条，底部保留已有工作台命令。安卓版二维码使用 300 DIP 工作台客户区弹窗，短窗保留原版 90% 高度上限和滚动条。Windows 200% 实窗加载正式 400 × 400 像素二维码。常规窗口和短窗中，两组二维码截图区域的 RGB 像素均与原版相同。短窗滚动 75 DIP 前后使用同一位图，Esc 和点击遮罩均将焦点还给「更多」。关闭时取消加载并释放位图，关闭工作台前等待迟到的加载结果。参照截图、DOM 坐标、像素对照和实窗记录位于 `artifacts/test-results/windows-common-image/`。
 
 工作台「历史」菜单按原版 Windows WebView2 对齐 220 DIP 内容宽度、50 DIP 行高、24 DIP Phosphor 图标、两行文字和阴影。菜单从各自工具栏「历史」按钮左沿展开。工具栏校正后，982 DIP 客户区中的菜单左沿均位于 678 DIP。两边菜单均从客户区纵坐标 36 DIP 展开，长列表增加 11 DIP 滚动条。原生滚动区限定在实际可见客户区，360 DIP 高的窗口滚到底可完整看到最早记录及其时间。Windows 200% 实窗用合成照片验证了方向键和回车恢复裁剪、Esc 还原焦点、拖动滚动条、点击最早记录及重开保留滚动位置。打开、浏览和滚动期间预览 URL 与处理计数一致，切换已缓存的记录不新增解码、重放或编码。原版 DOM、实窗记录和逐行坐标对照位于 `artifacts/test-results/windows-desktop-history/`。
+
+「历史」菜单恢复记录时核对发起时的工作台、照片、模式、历史记录和模板预览。Windows 200% 缩放实窗按回车选择历史记录，并分别在等待模板预览和工作台命令期间替换同一照片的模板。两条旧请求均保留新预览及草稿，历史游标保持原位。再次选择历史后，工作台先标记预览处理中，再恢复已缓存的裁切像素，源图哈希和解码、重放、编码次数保持一致。历史行保留 220 × 50 DIP。记录位于 `artifacts/test-results/windows-template-history-owner/comparison.json`。
 
 主工作台工具栏使用原版 44 DIP 外壳、28 DIP 按钮、16 DIP 单图标及 18 DIP 图文按钮图标。导出回到原版紫色、圆角和三层阴影。Windows WebView2 和原生实窗在 200% 缩放下对照了 900、982、1280 DIP 客户区宽度及空工作台、匿名、登录、调色和多帧五组状态。按钮和图标的坐标一致。模式标题行的坐标误差至多 0.235 DIP，「登录」文字框的横坐标误差为 0.531 DIP。固定对比及移除选中图片位于「更多 → 工作台」，取消任务在可取消时出现，右侧按钮坐标保持一致。实际鼠标点击子菜单可切换裁剪预览与原图，解码、重放和编码计数一致。回归通过共享控制器验证移除后的撤销和取消导出后的再次导出。坐标和实窗序列位于 `artifacts/test-results/windows-workspace-toolbar/`。
 

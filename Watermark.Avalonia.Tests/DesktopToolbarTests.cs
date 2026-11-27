@@ -379,6 +379,112 @@ public sealed class DesktopToolbarTests
         await fixture.SelectAsync(current, current.History[0]); Assert.Equal(current.HistoryCursor, fixture.Host.Controller.State.HistoryCursor);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HistoryMenu_DoesNotDismissAReplacementPreviewOfTheSamePhoto(bool waitInDurableQueue)
+    {
+        await using var fixture = await HistoryFixture.OpenAsync();
+        var host = fixture.Host;
+        var controller = host.Controller;
+        var applied = fixture.Field<WMNativeAppliedTemplateSession>("appliedSession");
+        var initial = WMWorkspaceTemplateEdit.FromCanvas(Document("旧预览", "#AA2121FF"));
+        await controller.PreviewTemplateAsync(initial, WMApplyScope.Current);
+        await UntilAsync(() => applied.Editor?.Draft.Name == "旧预览");
+        var origin = controller.State;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? blockingCommand = null;
+        if (waitInDurableQueue)
+        {
+            var queue = Field<WMDurableCommandQueue>(controller, "durableCommands");
+            blockingCommand = queue.RunAsync(() => release.Task);
+        }
+        else
+        {
+            lock (Field<object>(applied, "gate")) Field<HashSet<Task>>(applied, "pending").Add(release.Task);
+        }
+
+        var restoring = fixture.SelectAsync(origin, origin.History[^2]);
+        try
+        {
+            Assert.False(restoring.IsCompleted);
+            var replacement = WMWorkspaceTemplateEdit.FromCanvas(Document("新预览", "#296E39FF"));
+            await controller.PreviewTemplateAsync(replacement, WMApplyScope.Current);
+            await UntilAsync(() => applied.Editor?.Draft.Name == "新预览");
+            var current = controller.State;
+            var editor = applied.Editor;
+            var pixels = Preview(host);
+            var metrics = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
+            Assert.Equal(origin.CurrentMediaId, current.CurrentMediaId);
+            Assert.Equal(origin.TemplateId, current.TemplateId);
+            Assert.Equal(origin.History, current.History);
+            release.TrySetResult();
+            await restoring;
+            Assert.Same(current, controller.State);
+            Assert.Same(editor, applied.Editor);
+            Assert.Equal(pixels, Preview(host));
+            Assert.Equal(metrics, host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+        }
+        finally
+        {
+            release.TrySetResult();
+            if (blockingCommand is not null) await blockingCommand;
+            await restoring;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task HistoryMenu_ResolvesTheCurrentDraftToACachedWorkspaceEntry()
+    {
+        await using var fixture = await HistoryFixture.OpenAsync();
+        var host = fixture.Host;
+        var controller = host.Controller;
+        await controller.UndoAsync();
+        var restored = controller.State;
+        var croppedPixels = Preview(host);
+        await controller.RedoAsync();
+        await controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(Document("待应用", "#AA2121FF")), WMApplyScope.Current);
+        await UntilAsync(() => fixture.Field<WMNativeAppliedTemplateSession>("appliedSession").Editor is not null);
+        var origin = controller.State;
+        var metrics = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
+
+        var publication = new TaskCompletionSource<WMWorkspaceState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        controller.Changed += ObserveHistory;
+        try
+        {
+            var history = ByName(fixture.Window, "历史");
+            Click(history);
+            Click(history.ContextMenu!.Items.OfType<MenuItem>().ElementAt(1));
+            Assert.Equal(WMWorkspaceActivity.Previewing, (await publication.Task.WaitAsync(TimeSpan.FromSeconds(15))).Activity);
+            await UntilAsync(() => controller.State.HistoryCursor == restored.HistoryCursor && controller.State.Activity == WMWorkspaceActivity.PreviewReady
+                && fixture.Field<WMNativeAppliedTemplateSession>("appliedSession").Editor is null);
+        }
+        finally { controller.Changed -= ObserveHistory; }
+        Assert.False(controller.State.HasTransientEdits);
+        Assert.Equal(origin.History.Select(entry => entry.TransactionId), controller.State.History.Select(entry => entry.TransactionId));
+        Assert.Equal(croppedPixels, Preview(host));
+        Assert.Equal(metrics.Where(pair => pair.Key is WMWorkspaceMetricStage.Decode or WMWorkspaceMetricStage.Replay or WMWorkspaceMetricStage.Encode),
+            host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).Where(pair => pair.Key is WMWorkspaceMetricStage.Decode or WMWorkspaceMetricStage.Replay or WMWorkspaceMetricStage.Encode));
+
+        void ObserveHistory(WMWorkspaceState state)
+        {
+            if (state.HistoryCursor == restored.HistoryCursor && !state.HasTransientEdits) publication.TrySetResult(state);
+        }
+    }
+
+    private static WMCanvas Document(string name, string background) => new()
+    {
+        ID = "WORKSPACE-HISTORY-TEMPLATE", Name = name, BackgroundColor = background, LayoutSchemaVersion = 2,
+        CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 240, ReferenceHeight = 180 },
+        ImageProperties = new() { Show = false }
+    };
+
+    private static byte[] Preview(WMNativeWorkspaceHost host) => host.Surfaces.TryGet(host.Controller.State.PreviewUrl!, out var pixels)
+        ? pixels.ToArray() : throw new InvalidOperationException("Missing preview");
+
+    private static T Field<T>(object owner, string field) =>
+        (T)owner.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
+
     private static void Click(Control control) => control.RaiseEvent(new RoutedEventArgs(control is MenuItem ? MenuItem.ClickEvent : Button.ClickEvent));
     private static async Task UntilAsync(Func<bool> ready)
     {
@@ -417,6 +523,7 @@ public sealed class DesktopToolbarTests
         }
         public Task SelectAsync(WMWorkspaceState snapshot, WMWorkspaceHistoryItem item)
             => (Task)typeof(PhotoWorkspaceWindow).GetMethod("SelectHistoryAsync", Private)!.Invoke(Window, [snapshot, item])!;
+        public T Field<T>(string name) => DesktopToolbarTests.Field<T>(Window, name);
         public async ValueTask DisposeAsync()
         {
             if (Window is not null) { Window.Close(); await UntilAsync(() => !Window.IsVisible); }
