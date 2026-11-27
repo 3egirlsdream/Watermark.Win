@@ -119,6 +119,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         }
         compose.Children.Add(contentSection); compose.Children.Add(settings);
         composeScroll = new ScrollViewer { Content = compose, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        if (!mobileStyle) ConfigureDesktopFocusScroll(composeScroll);
         panes.Children.Add(composeScroll);
 
         if(!mobileStyle)library=DesktopFieldLibrary();

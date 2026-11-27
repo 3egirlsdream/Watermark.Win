@@ -11,6 +11,7 @@ using Watermark.Avalonia.Controls;
 using Watermark.Shared.Models;
 using Xunit;
 using System.Text.Json;
+using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 
@@ -75,6 +76,68 @@ public sealed class DesktopTextContentDialogTests
     }
 
     [AvaloniaTheory]
+    [InlineData(982, 625)]
+    [InlineData(982, 480)]
+    [InlineData(720, 480)]
+    public async Task TabFromFrame_EntersHeaderAndComposerAndWrapsWithoutLeavingDialog(double width, double height)
+    {
+        await using var scene = new Scene(width, height);
+        Assert.True(scene.Frame.IsFocused);
+
+        var cancel = Tab();
+        Assert.Equal("取消", AutomationProperties.GetName(cancel));
+        Assert.True(Outline(cancel).IsEffectivelyVisible);
+        var last = Tab(RawInputModifiers.Shift);
+        Assert.NotSame(scene.Frame, last);
+        Assert.Contains(scene.Frame, last.GetVisualAncestors());
+        Assert.Equal("取消", AutomationProperties.GetName(Tab()));
+        var done = Assert.IsType<Button>(Tab());
+        Assert.Equal("完成", AutomationProperties.GetName(done));
+        Assert.True(Outline(done).IsEffectivelyVisible);
+        Assert.False(Outline(cancel).IsEffectivelyVisible);
+        if (width > 760) Assert.Equal(42, done.Bounds.Width, 3);
+
+        var literal = Assert.IsType<TextBox>(Tab());
+        Assert.Equal("自定义文字", AutomationProperties.GetName(literal));
+        Assert.Equal(Color.Parse("#3266D1"), Assert.IsAssignableFrom<ISolidColorBrush>(literal.SelectionBrush).Color);
+        Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(literal.SelectionForegroundBrush).Color);
+        scene.Window.KeyTextInput("PHOTO");
+        Pump(scene.Window);
+        Assert.Equal("PHOTO", scene.Dialog.Form.PreviewText);
+        Assert.Equal("PHOTO", scene.Dialog.Form.CopyEntries()[0].Prefix);
+        Assert.Same(done, Tab(RawInputModifiers.Shift));
+        scene.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        scene.Window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Pump(scene.Window);
+        Assert.True(await scene.Dialog.Result.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.True(scene.Prior.IsFocused);
+
+        Control Tab(RawInputModifiers modifiers = RawInputModifiers.None) => PressTab(scene, modifiers);
+    }
+
+    [AvaloniaFact]
+    public async Task TabToClippedSegmentCommand_ScrollsToOriginalPositionAndRevealsOutline()
+    {
+        await using var scene = new Scene(982, 480, includeModel: true);
+        var scroll = scene.Dialog.Form.GetVisualDescendants().OfType<ScrollViewer>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "text-content-compose");
+        for (var i = 0; i < 7; i++) PressTab(scene);
+        Assert.Equal(0, scroll.Offset.Y);
+
+        var down = PressTab(scene);
+        Assert.Equal("下移片段", AutomationProperties.GetName(down));
+        Assert.Equal(133, scroll.Offset.Y, 3);
+        var position = down.TranslatePoint(default, scroll)!.Value;
+        Assert.True(position.Y >= 4);
+        Assert.True(position.Y + down.Bounds.Height + 4 < scroll.Viewport.Height);
+        var ring = Outline(down);
+        Assert.True(ring.IsEffectivelyVisible);
+        Assert.Equal(2, ring.BorderThickness.Left);
+        Assert.Equal(new Point(-4, -4), ring.TranslatePoint(default, down));
+        Assert.Equal(new Size(14, 14), Assert.IsType<PhosphorIcon>(Assert.IsType<Button>(down).Content).Bounds.Size);
+    }
+
+    [AvaloniaTheory]
     [InlineData(false)][InlineData(true)]
     public async Task OwnerCloseOrDetach_CancelsOnceAndRetiredCompletionCannotCommit(bool closeOwner)
     {
@@ -85,16 +148,29 @@ public sealed class DesktopTextContentDialogTests
         Assert.False(await scene.Dialog.Result);Assert.True(scene.Background.IsHitTestVisible);
     }
 
+    private static Border Outline(Control target) => target.GetVisualDescendants().OfType<Border>()
+        .Single(border => border.Name == "SelectFocusOutline");
+
+    private static Control PressTab(Scene scene, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        scene.Window.KeyPressQwerty(PhysicalKey.Tab, modifiers);
+        scene.Window.KeyReleaseQwerty(PhysicalKey.Tab, modifiers);
+        Pump(scene.Window);
+        return Assert.IsAssignableFrom<Control>(scene.Window.FocusManager!.GetFocusedElement());
+    }
+
     private static void Pump(Window window){Dispatcher.UIThread.RunJobs();window.UpdateLayout();AvaloniaHeadlessPlatform.ForceRenderTimerTick();Dispatcher.UIThread.RunJobs();window.UpdateLayout();}
     private sealed class Scene:IAsyncDisposable
     {
         public Window Window{get;}public Grid Root{get;}public Grid Background{get;}public Button Prior{get;}public DesktopTextContentDialog Dialog{get;}public int Clicks;
         public Control Frame=>Dialog.GetVisualDescendants().OfType<Control>().Single(c=>AutomationProperties.GetAutomationId(c)=="desktop-text-content-frame");
-        public Scene(double width=1100,double height=850,bool pump=true)
+        public Scene(double width=1100,double height=850,bool pump=true,bool includeModel=false)
         {
             Prior=new Button{Content="背景"};Prior.Click+=(_,_)=>Clicks++;
-            Background=new Grid{Children={Prior}};Root=new Grid{Children={Background}};Window=new Window{Width=width,Height=height,Content=Root,UseLayoutRounding=false};Window.Show();Prior.Focus();
-            Dialog=new(Window,Background,new TextContentEditor(new WMText{Exifs=[new(){Prefix="文字",SeparatorAfter=""}]},fontNames:[]));Root.Children.Add(Dialog);Window.UpdateLayout();if(pump)Pump(Window);
+            Background=new Grid{Children={Prior}};Root=new Grid{Children={Background},Focusable=true};Window=new Window{Width=width,Height=height,Content=Root,UseLayoutRounding=false};Window.Show();Prior.Focus();
+            var text = new WMText { Exifs = [new() { Prefix = includeModel ? "文字参照" : "文字", SeparatorAfter = includeModel ? " " : "" }] };
+            if (includeModel) text.Exifs.Add(new() { Key = "Model", Value = "CAMERA", SeparatorAfter = "" });
+            Dialog=new(Window,Background,new TextContentEditor(text,fontNames:[]));Root.Children.Add(Dialog);Window.UpdateLayout();if(pump)Pump(Window);
         }
         public async ValueTask DisposeAsync(){await Dialog.DisposeAsync();Window.Close();}
     }

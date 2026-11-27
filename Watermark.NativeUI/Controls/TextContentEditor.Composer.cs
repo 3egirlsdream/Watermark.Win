@@ -71,7 +71,9 @@ public sealed partial class TextContentEditor
         var color = accent ? "#105FAE" : "#4D5B6E";
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         content.Children.Add(new PhosphorIcon(icon) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center });
-        content.Children.Add(DesktopCopy(name, 10, 15, color, 700));
+        var caption = DesktopCopy(name, 10, 15, color, 700);
+        caption.FontFamily = NativeCssSystemFonts.Resolve(caption.FontFamily, caption.FontWeight);
+        content.Children.Add(caption);
         var button = FieldCommand(name, content, action);
         button.MinHeight = 32;
         button.Padding = new(10, 0);
@@ -139,11 +141,14 @@ public sealed partial class TextContentEditor
         {
             Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center
         });
-        content.Children.Add(DesktopCopy(isBreak ? "换行" : WMTextContentFields.Name(entry.Key), 10, 15,
-            isBreak ? "#718094" : "#28628F", 660));
+        var label = DesktopCopy(isBreak ? "换行" : WMTextContentFields.Name(entry.Key), 10, 15,
+            isBreak ? "#718094" : "#28628F", 660);
+        label.FontFamily = NativeCssSystemFonts.Resolve(label.FontFamily, label.FontWeight);
+        content.Children.Add(label);
         if (!isBreak)
         {
             var value = DesktopCopy(SegmentValue(entry), 10, 15, "#21619C", 790);
+            value.FontFamily = NativeCssSystemFonts.Resolve(value.FontFamily, value.FontWeight);
             value.MaxWidth = 180;
             value.TextTrimming = TextTrimming.CharacterEllipsis;
             content.Children.Add(value);
@@ -153,6 +158,7 @@ public sealed partial class TextContentEditor
             if (tokens.TryGetValue(entry, out var token) && ReferenceEquals(button, token)) Select(entry);
         });
         button.MinHeight = 30;
+        button.Classes.Remove("text-editor-command");
         button.Classes.Add("text-composer-token");
         if (isBreak) button.Classes.Add("line-break");
         button.ClearValue(Button.BackgroundProperty);
@@ -234,6 +240,7 @@ public sealed partial class TextContentEditor
         button.Background = Brush("#F4F6F8");
         button.Foreground = Brush("#718095");
         button.CornerRadius = new(6);
+        button.Classes.Add("text-segment-action");
         button.PointerEntered += (_, _) =>
         {
             button.Background = Brush(danger ? "#FFF0ED" : "#E9EDF2");

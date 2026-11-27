@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Watermark.Avalonia.Controls;
 
@@ -16,6 +17,10 @@ public sealed class DesktopTextContentDialog : DesktopModalDialog<bool>
     {
         Form = form;
         form.CloseOnEscape = false;
+        // Keep the focused frame inside the tab cycle so it enters the form before the window's other controls.
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+        KeyboardNavigation.SetTabNavigation(Frame, KeyboardNavigationMode.Continue);
+        KeyboardNavigation.SetIsTabStop(Frame, false);
         Frame.ClipToBounds = true;
         Frame.CornerRadius = new(4);
         Frame.BoxShadow = new BoxShadows(new BoxShadow { OffsetY=11,Blur=15,Spread=-7,Color=Color.Parse("#33000000") },

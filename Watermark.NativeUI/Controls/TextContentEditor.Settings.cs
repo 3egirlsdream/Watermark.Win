@@ -235,6 +235,13 @@ public sealed partial class TextContentEditor
         var input = new NativeSelect { ItemsSource = items, SelectedItem = items.FirstOrDefault(item => EqualityComparer<T>.Default.Equals(item.Value, value)),
             TouchStyle = mobileStyle, PlaceholderText = value?.ToString(), VerticalContentAlignment = VerticalAlignment.Center,
             PreserveTriggerWidthWhenTrimmed = preserveTriggerWidth };
+        if (!mobileStyle)
+        {
+            input.ClipToBounds = false;
+            input.Trigger.Classes.AddRange(["desktop-dialog-button", "desktop-select-outline"]);
+            input.Trigger.ClearValue(ThemeProperty);
+            input.Trigger.FocusAdorner = null;
+        }
         if(persistent) persistentChoices.Add(input); else settingChoices.Add(input);
         var version=settingsVersion;var entry=selected;
         AutomationProperties.SetName(input, label);

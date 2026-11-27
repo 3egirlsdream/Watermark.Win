@@ -1,11 +1,12 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -28,6 +29,8 @@ public sealed partial class TextContentEditor
         var face = NativeCssFontWeight.SystemTypeface(DesktopColorTypography.Family, FontWeight.Normal);
         input.FontFamily = face.FontFamily;
         input.FontWeight = face.Weight;
+        input.SelectionBrush = Brush("#3266D1");
+        input.SelectionForegroundBrush = Brushes.White;
     }
 
     private static Grid DesktopOutlinedControl(Control control)
@@ -41,7 +44,7 @@ public sealed partial class TextContentEditor
         var frame = new Grid { Children = { control, outline } };
         if (control is Button button)
         {
-            // The outline extends beyond the button but stays inside the scroll view.
+            // The token outline follows the composition rows and stays inside the scroll view.
             button.FocusAdorner = null;
             outline.IsVisible = false;
             outline.CornerRadius = new(11);
@@ -52,16 +55,37 @@ public sealed partial class TextContentEditor
         return frame;
     }
 
+    private static void ConfigureDesktopFocusScroll(ScrollViewer scroll)
+    {
+        scroll.BringIntoViewOnFocusChange = false;
+        scroll.GotFocus += (_, args) =>
+        {
+            if (args.Source is not Control target || target == scroll) return;
+            if (args.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional))
+            {
+                target.BringIntoView();
+                return;
+            }
+
+            var viewport = target.GetVisualAncestors().OfType<ScrollContentPresenter>()
+                .FirstOrDefault(presenter => ReferenceEquals(presenter.TemplatedParent, scroll));
+            if (viewport is null || target.TranslatePoint(default, viewport) is not { } position) return;
+            var height = viewport.Bounds.Height;
+            // The browser centers a newly focused control only when it extends outside the viewport.
+            if (position.Y < 0 || position.Y + target.Bounds.Height > height)
+                scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + position.Y + (target.Bounds.Height - height) / 2);
+        };
+    }
+
     private static void DesktopHeaderCommand(Button button,bool primary)
     {
         var text=DesktopCopy(primary?"完成":"取消",12,18,primary?"#176FD1":"#627085",primary?780:680);
         button.Content=text;button.Height=button.MinHeight=34;button.Padding=new(9,0);button.CornerRadius=new(7);button.BorderThickness=new(0);
-        button.Classes.Remove("tool");button.Classes.Add("color-action");
+        button.Classes.Remove("tool");button.Classes.AddRange(["color-action", "desktop-dialog-button", "text-editor-command"]);
         ToolTip.SetTip(button,null);
         button.Styles.Add(new Style(s=>s.OfType<Button>()){Setters={new Setter(Button.BackgroundProperty,Brushes.Transparent)}});
         button.Styles.Add(new Style(s=>s.OfType<Button>().Class(":pointerover")){Setters={new Setter(Button.BackgroundProperty,Brush("#F0F3F6"))}});
         if(!primary){button.PointerEntered+=(_,_)=>text.Foreground=Brush("#344256");button.PointerExited+=(_,_)=>text.Foreground=Brush("#627085");}
-        button.FocusAdorner=new FuncTemplate<Control>(()=>new Border{BorderBrush=Brush("#61176FD1"),BorderThickness=new(2),CornerRadius=new(11),Margin=new(-4),IsHitTestVisible=false});
     }
 
     private static Control DesktopSectionHeading(string name,string detail)

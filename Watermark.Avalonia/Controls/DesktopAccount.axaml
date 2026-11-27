@@ -34,7 +34,7 @@
     </ControlTheme>
   </Styles.Resources>
 
-  <Style Selector="Button.account-command, Button.desktop-browser-outline, Button.desktop-select-outline">
+  <Style Selector="Button.account-command, Button.desktop-browser-outline, Button.desktop-select-outline, Button.text-editor-command">
     <Setter Property="ClipToBounds" Value="False" />
     <Setter Property="FocusAdorner" Value="{x:Null}" />
     <Setter Property="Template">
@@ -61,7 +61,7 @@
   <Style Selector="Button.desktop-browser-outline /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline">
     <Setter Property="Inset" Value="1" />
   </Style>
-  <Style Selector="Button.desktop-select-outline:focus-visible /template/ Border#SelectFocusOutline">
+  <Style Selector="Button.desktop-select-outline:focus-visible /template/ Border#SelectFocusOutline, Button.text-editor-command:focus-visible /template/ Border#SelectFocusOutline">
     <Setter Property="IsVisible" Value="True" />
   </Style>
   <Style Selector="CheckBox.account-agreement">

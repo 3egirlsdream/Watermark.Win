@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
-using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -22,9 +21,8 @@ public sealed partial class TextContentEditor
 
     private Button FieldCommand(string name,Control content,Action action)
     {
-        var button=new Button{Content=content,Classes={"color-action"},MinWidth=0,MinHeight=0,Padding=new(0),Background=Brushes.Transparent,BorderThickness=new(0),CornerRadius=new(7),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
+        var button=new Button{Content=content,Classes={"color-action","desktop-dialog-button","text-editor-command"},MinWidth=0,MinHeight=0,Padding=new(0),Background=Brushes.Transparent,BorderThickness=new(0),CornerRadius=new(7),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
         AutomationProperties.SetName(button,name);
-        button.FocusAdorner=new FuncTemplate<Control>(()=>new Border{BorderThickness=new(2),BorderBrush=Brush("#61176FD1"),CornerRadius=new(11),Margin=new(-4),IsHitTestVisible=false});
         button.Click+=(_,_)=>{if(!disposed&&button.IsEffectivelyEnabled&&button.IsEffectivelyVisible&&button.GetVisualRoot()is not null)action();};return button;
     }
 
@@ -65,6 +63,7 @@ public sealed partial class TextContentEditor
         var categoryFrame=new Border{Child=categoryScroll,MinHeight=39,BorderBrush=Brush("#EDF0F4"),BorderThickness=new(0,0,0,1)};AutomationProperties.SetAutomationId(categoryFrame,"text-field-categories");Grid.SetRow(categoryFrame,2);pane.Children.Add(categoryFrame);
         fieldList.Spacing=0;fieldList.Margin=new(9,4,19,15);
         var scroll=new ScrollViewer{Content=fieldList,HorizontalScrollBarVisibility=global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};AutomationProperties.SetName(scroll,"照片信息字段");Grid.SetRow(scroll,3);pane.Children.Add(scroll);
+        ConfigureDesktopFocusScroll(scroll);
         desktopFieldHeading=heading;desktopFieldTitle=title;desktopFieldHeader=header;desktopFieldSearch=searchFrame;desktopFieldCategories=categoryFrame;
         return new Border{Child=pane,Background=Brush("#FBFCFD"),BorderBrush=Brush("#DDE3EA"),BorderThickness=new(1,0,0,0)};
     }

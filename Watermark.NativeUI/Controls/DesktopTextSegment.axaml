@@ -1,4 +1,12 @@
 <Styles xmlns="https://github.com/avaloniaui">
+  <Style Selector="Button.text-editor-command /template/ Border#SelectFocusOutline">
+    <Setter Property="BorderBrush" Value="#61176FD1" />
+    <Setter Property="CornerRadius" Value="11" />
+  </Style>
+  <Style Selector="Button.text-segment-action /template/ Border#SelectFocusOutline">
+    <Setter Property="CornerRadius" Value="10" />
+  </Style>
+
   <Style Selector="Border.text-composer-surface">
     <Setter Property="BorderBrush" Value="#CFD7E1" />
   </Style>
