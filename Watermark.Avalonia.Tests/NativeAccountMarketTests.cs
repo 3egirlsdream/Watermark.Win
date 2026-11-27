@@ -667,7 +667,7 @@ public sealed partial class NativeAccountMarketTests
         public Task<WMAccountResult> RecoverPasswordAsync(WMRecoverPasswordRequest request, CancellationToken token) => Result(request);
         public Task<WMAccountResult> ChangePasswordAsync(WMChangePasswordRequest request, CancellationToken token) => Result(request);
         public Task<WMAccountResult> DeleteAccountAsync(WMDeleteAccountRequest request, CancellationToken token) => Result(request);
-        public Task<WMAccountResult> SendVerificationCodeAsync(string email, CancellationToken token) { CodeCalls++; return Task.FromResult(new WMAccountResult(true)); }
+        public Task<WMAccountResult> SendVerificationCodeAsync(string email, CancellationToken token) { CodeCalls++; return Pending?.Task ?? Task.FromResult(new WMAccountResult(true)); }
         public Task SignOutAsync() => Task.CompletedTask;
     }
     private sealed class Market : IWMTemplateMarketplaceService

@@ -10,6 +10,7 @@ internal sealed class ReferenceSettings : IWMAccountService, IWMAppSettingsServi
     private WMAppSettingsState preferences = new(true, 2, 4, true);
     public WMAccountState Account { get; private set; } = new(false, null, "轻影用户", null, null, false, 0, null);
     public WMUpdateState Update { get; private set; } = new("1.2.26");
+    public bool MeasureAccountInteraction { get; set; }
     WMAccountState IWMAccountService.State => Account;
     WMUpdateState IWMAppUpdateService.State => Update;
     event Action? IWMAccountService.Changed { add { } remove { } }
@@ -40,18 +41,25 @@ internal sealed class ReferenceSettings : IWMAccountService, IWMAppSettingsServi
     public Task RefreshAsync(CancellationToken token = default) => Task.CompletedTask;
 
     public Task SignOutAsync() => throw Unsupported();
-    public Task<WMAccountResult> LoginAsync(WMLoginRequest request, CancellationToken token) => throw Unsupported();
+    public Task<WMAccountResult> LoginAsync(WMLoginRequest request, CancellationToken token) => AccountInteractionAsync(false, token);
     public Task<WMAccountResult> RegisterAsync(WMRegisterRequest request, CancellationToken token) => throw Unsupported();
     public Task<WMAccountResult> RecoverPasswordAsync(WMRecoverPasswordRequest request, CancellationToken token) => throw Unsupported();
     public Task<WMAccountResult> ChangePasswordAsync(WMChangePasswordRequest request, CancellationToken token) => throw Unsupported();
     public Task<WMAccountResult> DeleteAccountAsync(WMDeleteAccountRequest request, CancellationToken token) => throw Unsupported();
-    public Task<WMAccountResult> SendVerificationCodeAsync(string email, CancellationToken token) => throw Unsupported();
+    public Task<WMAccountResult> SendVerificationCodeAsync(string email, CancellationToken token) => AccountInteractionAsync(true, token);
     public Task SetPrivacyConsentAsync(bool accepted, CancellationToken token = default) => throw Unsupported();
     public Task RevokePrivacyConsentAsync(CancellationToken token = default) => throw Unsupported();
     public Task<WMCacheResult> ClearAsync(WMCacheArea area, CancellationToken token = default) => throw Unsupported();
     public Task<WMResourceResult> StartUpdateAsync(CancellationToken token = default) => throw Unsupported();
     public Task OpenUrlAsync(string url) => throw Unsupported();
     public Task CopyTextAsync(string text) => throw Unsupported();
+
+    private async Task<WMAccountResult> AccountInteractionAsync(bool verificationCode, CancellationToken token)
+    {
+        if (!MeasureAccountInteraction) throw Unsupported();
+        await Task.Delay(TimeSpan.FromSeconds(4), token);
+        return new WMAccountResult(verificationCode, verificationCode ? "模拟验证码已发送。" : "模拟登录验证失败。");
+    }
 
     private static NotSupportedException Unsupported() => new("The desktop settings reference uses synthetic state only.");
 }

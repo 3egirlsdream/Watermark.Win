@@ -138,7 +138,7 @@
       <Setter Property="BorderBrush" Value="#2878E5" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
-    <Style Selector="Button.color-action:disabled:not(.template-upload-primary)">
+    <Style Selector="Button.color-action:disabled:not(.template-upload-primary):not(.account-submit):not(.account-send-code)">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
     <Style Selector="Button.preview-compare, Button.preview-exif">

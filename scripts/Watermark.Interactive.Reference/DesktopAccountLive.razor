@@ -20,6 +20,7 @@
 
 @code {
     [SupplyParameterFromQuery] public string? Mode { get; set; }
+    [SupplyParameterFromQuery] public bool Interaction { get; set; }
     private string mode = "login";
     private bool opened = true;
 
@@ -27,6 +28,7 @@
     {
         mode = Mode ?? "login";
         Fixture.Initialize(mode is "change-password" or "delete", false);
+        Fixture.MeasureAccountInteraction = Interaction;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

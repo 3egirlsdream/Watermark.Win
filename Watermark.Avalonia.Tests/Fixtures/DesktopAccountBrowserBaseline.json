@@ -1,5 +1,10 @@
 {
   "source": "Original Windows WebView2 WMDesktopAccountDialog in the 390px desktop MDialog. Coordinates use browser viewport CSS pixels and were measured after opening at device scale 2.",
+  "interaction": {
+    "source": "Original Windows WebView2 at 982x625 CSS pixels and scale 2, with delayed synthetic login and verification requests.",
+    "submit": { "opacity": 0.55, "background": "#1769D2", "fontSize": 11, "lineHeight": 16.5, "captionCenterOffsetY": 0 },
+    "sendCode": { "opacity": 1, "background": "#EDF4FD", "fontSize": 10, "lineHeight": 15, "captionCenterOffsetY": -0.25 }
+  },
   "samples": {
     "login": {
       "dialog": [445.000, 250.297, 390.000, 349.398],

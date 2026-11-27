@@ -175,4 +175,70 @@ public sealed partial class NativeAccountMarketTests
             window.KeyReleaseQwerty(key, RawInputModifiers.None);
         }
     }
+
+    [AvaloniaTheory]
+    [InlineData(NativeAccountMode.Login)]
+    [InlineData(NativeAccountMode.Recover)]
+    public async Task DesktopAccount_PendingButtonsMatchOriginalColorsAndKeepTheirCaptionsCentered(NativeAccountMode mode)
+    {
+        var response = new TaskCompletionSource<WMAccountResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var accounts = new Accounts { Pending = response };
+        var background = new Border();
+        var root = new Grid { Children = { background } };
+        var window = new Window { Width = 982, Height = 625, Content = root };
+        using var form = new DesktopAccountForm(accounts, (_, _) => Task.FromResult(false), _ => Task.CompletedTask, mode);
+        await using var modal = new DesktopAccountDialog(window, background, form);
+        root.Children.Add(modal);
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var email = Field(form, "邮箱");
+            email.Text = "fixture@example.test";
+            Field(form, "密码").Text = "fixture";
+            Assert.True(email.Focus());
+            var signingIn = mode == NativeAccountMode.Login;
+            var submit = FindButton(form, signingIn ? "登录" : "重置密码");
+            var sendCode = signingIn ? null : FindButton(form, "发送验证码");
+            Click(form, signingIn ? "登录" : "发送验证码");
+            await WaitAsync(() => form.IsBusy);
+            window.UpdateLayout();
+
+            using var stream = typeof(NativeAccountMarketTests).Assembly.GetManifestResourceStream(
+                "Watermark.Avalonia.Tests.Fixtures.DesktopAccountBrowserBaseline.json");
+            using var baseline = JsonDocument.Parse(stream!);
+            var interaction = baseline.RootElement.GetProperty("interaction");
+            Assert.False(email.IsEffectivelyEnabled);
+            AssertButton(submit, interaction.GetProperty("submit"), "正在处理…");
+            Assert.True(RenderOptions.GetRequiresFullOpacityHandling(submit));
+            if (sendCode is not null) AssertButton(sendCode, interaction.GetProperty("sendCode"), "发送验证码");
+
+            response.SetResult(new WMAccountResult(!signingIn));
+            await WaitAsync(() => !form.IsBusy);
+            window.UpdateLayout();
+            Assert.True(email.IsEffectivelyEnabled);
+            Assert.True(submit.IsEffectivelyEnabled);
+            Assert.Equal(1, submit.Opacity);
+            Assert.Equal(signingIn ? 1 : 0, accounts.Calls);
+            Assert.Equal(signingIn ? 0 : 1, accounts.CodeCalls);
+            if (sendCode is not null) AssertButton(sendCode, interaction.GetProperty("sendCode"), "60s");
+        }
+        finally { response.TrySetResult(new(false)); window.Close(); }
+
+        static void AssertButton(Button button, JsonElement expected, string expectedCaption)
+        {
+            Assert.False(button.IsEffectivelyEnabled);
+            Assert.Equal(expected.GetProperty("opacity").GetDouble(), button.Opacity);
+            var content = Assert.Single(button.GetVisualDescendants().OfType<ContentPresenter>());
+            Assert.Equal(Color.Parse(expected.GetProperty("background").GetString()!),
+                Assert.IsAssignableFrom<ISolidColorBrush>(content.Background).Color);
+            var caption = Assert.Single(content.GetVisualDescendants().OfType<TextBlock>());
+            Assert.Equal(expectedCaption, caption.Text);
+            Assert.Equal(expected.GetProperty("fontSize").GetDouble(), caption.FontSize);
+            Assert.Equal(expected.GetProperty("lineHeight").GetDouble(), caption.LineHeight);
+            var center = caption.TranslatePoint(new Point(caption.Bounds.Width / 2, caption.Bounds.Height / 2), button)!.Value;
+            Assert.Equal(button.Bounds.Width / 2, center.X, 4);
+            Assert.Equal(button.Bounds.Height / 2 + expected.GetProperty("captionCenterOffsetY").GetDouble(), center.Y, 4);
+        }
+    }
 }

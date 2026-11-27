@@ -46,4 +46,7 @@
   <Style Selector="Button.account-close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="#EEF2F6" />
   </Style>
+  <Style Selector="Button.account-submit:disabled">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
 </Styles>

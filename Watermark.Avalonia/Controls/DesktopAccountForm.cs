@@ -36,6 +36,8 @@ public sealed class DesktopAccountForm : Border, IDisposable
     private readonly Button submit = Action("登录");
     private readonly Button sendCode = Action("发送验证码");
     private readonly Button close = Action("关闭");
+    private readonly NativeCssTextBlock submitCaption = Text("登录", 11, 16.5, "#FFFFFF", 760);
+    private readonly NativeCssTextBlock sendCodeCaption = Text("发送验证码", 10, 15, "#1769D2", 720);
     private readonly TaskCompletionSource disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool busy;
     private bool finished;
@@ -84,6 +86,12 @@ public sealed class DesktopAccountForm : Border, IDisposable
         Id(this, "account-card"); Id(headerFrame, "account-header"); Id(formFrame, "account-form"); Id(footerFrame, "account-footer");
         Id(symbol, "account-symbol"); Id(heading, "account-title"); Id(description, "account-description");
         Id(close, "account-close"); Id(submit, "account-submit"); Id(sendCode, "account-send-code"); Id(validationFrame, "account-validation");
+        submit.Content = submitCaption;
+        submit.Classes.Add("account-submit");
+        RenderOptions.SetRequiresFullOpacityHandling(submit, true);
+        sendCode.Content = sendCodeCaption;
+        sendCode.Classes.Add("account-send-code");
+        sendCodeCaption.RenderTransform = new TranslateTransform(0, -.25);
         submit.Click += async (_, _) => await SubmitAsync(); sendCode.Click += async (_, _) => await SendCodeAsync();
         countdownTimer.Tick += (_, _) => { countdown = Math.Max(0, (int)Math.Ceiling((codeAvailableAt - DateTimeOffset.UtcNow).TotalSeconds)); UpdateBusy(); if (countdown == 0) countdownTimer.Stop(); };
         AddHandler(KeyDownEvent, async (_, args) =>
@@ -173,7 +181,8 @@ public sealed class DesktopAccountForm : Border, IDisposable
         {
             Watermark = watermark, PasswordChar = secret ? '●' : '\0', Height = 38, FontSize = 12, LineHeight = 18,
             Padding = new Thickness(10, 0), VerticalContentAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(7),
-            FontFamily = Typeface, Foreground = Brush("#263244"), Classes = { "account-field" }, FocusAdorner = null
+            FontFamily = NativeCssSystemFonts.Resolve(Typeface, FontWeight.Normal),
+            Foreground = Brush("#263244"), Classes = { "account-field" }, FocusAdorner = null
         };
         AutomationProperties.SetName(field, label);
         return field;
@@ -239,11 +248,13 @@ public sealed class DesktopAccountForm : Border, IDisposable
     {
         foreach (var control in new Control[] { email, displayName, password, oldPassword, confirmPassword, code, agreement, deleteConfirmed, footer }) control.IsEnabled = !busy;
         close.IsEnabled = !busy;
-        sendCode.IsEnabled = !busy && countdown == 0; sendCode.Content = countdown > 0 ? $"{countdown}s" : "发送验证码";
-        sendCode.FontSize = 10; sendCode.FontWeight = (FontWeight)720;
-        submit.IsEnabled = !busy; submit.Content = busy ? "正在处理…" : Mode switch { NativeAccountMode.Register => "注册并登录", NativeAccountMode.Recover => "重置密码", NativeAccountMode.ChangePassword => "修改密码", NativeAccountMode.Delete => "永久删除账号", _ => "登录" };
-        submit.FontWeight = (FontWeight)760;
-        AutomationProperties.SetName(submit, submit.Content.ToString()); submit.Background = Brush(Mode == NativeAccountMode.Delete ? "#B44839" : "#1769D2"); submit.Foreground = Brushes.White;
+        sendCode.IsEnabled = !busy && countdown == 0;
+        sendCodeCaption.Text = countdown > 0 ? $"{countdown}s" : "发送验证码";
+        submit.IsEnabled = !busy;
+        submitCaption.Text = busy ? "正在处理…" : Mode switch { NativeAccountMode.Register => "注册并登录", NativeAccountMode.Recover => "重置密码", NativeAccountMode.ChangePassword => "修改密码", NativeAccountMode.Delete => "永久删除账号", _ => "登录" };
+        AutomationProperties.SetName(submit, submitCaption.Text);
+        submit.Background = Brush(Mode == NativeAccountMode.Delete ? "#B44839" : "#1769D2");
+        submit.Foreground = Brushes.White;
     }
     private async Task SendCodeAsync()
     {
