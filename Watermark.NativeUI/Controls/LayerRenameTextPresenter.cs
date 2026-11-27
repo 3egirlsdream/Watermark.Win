@@ -34,6 +34,7 @@ public sealed class LayerRenameTextPresenter : TextPresenter
         else if (right > offset) offset = Math.Ceiling(right * scaling) / scaling;
 
         scroll.SetCurrentValue(ScrollViewer.OffsetProperty, new Vector(offset, scroll.Offset.Y));
+        this.FindAncestorOfType<DesignerLayerTree>()?.RevealRenameCaret(this, e.TargetRect, scaling);
         e.Handled = true;
     }
 }

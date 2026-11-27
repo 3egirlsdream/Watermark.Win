@@ -278,6 +278,91 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    public async Task WindowsLayerRenameRevealsATextCaretScrolledOutOfTheLayerList()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var document = BrowserLayerDocument();
+        for (var index = 0; index < 34; index++)
+            document.Children.Add(new WMLine { ID = $"LINE-{index}", Name = $"分割线 {index}", Style = new() { Position = WMPosition.Absolute } });
+        var window = new MainWindow(document) { Height = 640 };
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var history = editor.HistoryCount;
+            var metrics = renderer.Metrics;
+            var scroll = tree.Children.OfType<ScrollViewer>().Single();
+
+            var input = Begin("SOURCE");
+            var top = input.TranslatePoint(default, scroll)!.Value.Y + scroll.Offset.Y;
+            ScrollTo(top + 110);
+            Assert.True(input.TranslatePoint(default, scroll)!.Value.Y < -input.Bounds.Height);
+            window.KeyPressQwerty(PhysicalKey.Home, RawInputModifiers.None);
+            DrainLayout(window);
+            Assert.Equal(-4, input.TranslatePoint(default, scroll)!.Value.Y, 6);
+            Assert.Equal(0, input.CaretIndex);
+
+            ScrollTo(top + 10);
+            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            DrainLayout(window);
+            Assert.Equal(-4, input.TranslatePoint(default, scroll)!.Value.Y, 6);
+            Assert.Equal(1, input.CaretIndex);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            DrainLayout(window);
+
+            input = Begin("LINE-30");
+            var bottom = input.TranslatePoint(new Point(0, input.Bounds.Height), scroll)!.Value.Y + scroll.Offset.Y;
+            ScrollTo(bottom - scroll.Viewport.Height - 100);
+            Assert.True(input.TranslatePoint(default, scroll)!.Value.Y > scroll.Viewport.Height);
+            window.KeyTextInput("字");
+            DrainLayout(window);
+            Assert.Equal(4, input.TranslatePoint(new Point(0, input.Bounds.Height), scroll)!.Value.Y - scroll.Viewport.Height, 6);
+            Assert.Equal("分割线 30字", input.Text);
+            Assert.True(input.IsFocused);
+
+            ScrollTo(0);
+            var grip = Row(tree, "SOURCE").GetVisualDescendants().OfType<Border>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == "drag-SOURCE");
+            var pointer = grip.TranslatePoint(new Point(8, 5), window)!.Value;
+            window.MouseDown(pointer, MouseButton.Left);
+            Assert.NotNull(tree.Cursor);
+            window.KeyPressQwerty(PhysicalKey.Home, RawInputModifiers.None);
+            DrainLayout(window);
+            Assert.Equal(0, scroll.Offset.Y);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.MouseUp(pointer, MouseButton.Left);
+            Assert.True(input.IsFocused);
+            window.KeyPressQwerty(PhysicalKey.End, RawInputModifiers.None);
+            DrainLayout(window);
+            Assert.Equal(4, input.TranslatePoint(new Point(0, input.Bounds.Height), scroll)!.Value.Y - scroll.Viewport.Height, 6);
+
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(history, editor.HistoryCount);
+            Assert.Equal(metrics, renderer.Metrics);
+
+            TextBox Begin(string id)
+            {
+                tree.BeginRename(id);
+                DrainLayout(window);
+                var field = Row(tree, id).GetVisualDescendants().OfType<TextBox>().Single();
+                Assert.True(field.IsFocused);
+                return field;
+            }
+
+            void ScrollTo(double offset)
+            {
+                scroll.Offset = new Vector(0, offset);
+                DrainLayout(window);
+            }
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
     public async Task WindowsLayerGripUsesTheCenteredHitAreaAndRestoresTheCursorOnCancellation()
     {
         if (!OperatingSystem.IsWindows()) return;

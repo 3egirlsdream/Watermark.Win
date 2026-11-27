@@ -61,6 +61,26 @@ public sealed partial class DesignerLayerTree
         catch (TimeoutException) { }
     }
 
+    internal void RevealRenameCaret(LayerRenameTextPresenter presenter, Rect caret, double scaling)
+    {
+        if (dragPointer is not null || renameBox is not { IsFocused: true } input
+            || !ReferenceEquals(presenter.FindAncestorOfType<TextBox>(), input)
+            || scroll.Viewport.Height <= 0
+            || presenter.TranslatePoint(caret.TopLeft, body) is not { } position)
+            return;
+
+        // The WebView reveals the caret line inside the field, with one DIP at either end.
+        // Measure from the list body so repeated requests are independent of pending scroll layout.
+        const double caretInset = 1;
+        var top = body.Margin.Top + position.Y + caretInset;
+        var bottom = top + Math.Max(0, caret.Height - 2 * caretInset);
+        var offset = scroll.Offset;
+        if (top < offset.Y)
+            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, offset.WithY(Math.Floor(top * scaling) / scaling));
+        else if (bottom > offset.Y + scroll.Viewport.Height)
+            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, offset.WithY(Math.Ceiling((bottom - scroll.Viewport.Height) * scaling) / scaling));
+    }
+
     private void ConfigureWindowsLayerGrip(Border row, Border grip, string id, bool locked)
     {
         grip.Height = 10;

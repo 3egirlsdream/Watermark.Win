@@ -82,6 +82,10 @@ Windows 重命名框按文字完整宽度计算滚动范围，并用内容坐标
 
 在重命名框内右键打开图层菜单，保留草稿及选区。实窗核对了与原版相同的菜单位置和 126 × 106 DIP 尺寸。菜单打开期间接收键盘输入，关闭后焦点回到重命名框。只打开并关闭菜单时，配置、历史和预览计数一致。选择复制会依次提交改名和复制，两条记录可分别撤销。实窗重新保存的 V2 配置与上一轮逐字节一致。记录位于 `artifacts/test-results/windows-layer-caret/comparison.json` 和 `artifacts/test-results/windows-layer-caret/readback.json`。
 
+长图层列表在重命名输入框部分或完全滚出视口后，使用方向键、Home、End 或继续输入会把光标带回可见区。Windows 200% 缩放使用 38 行列表，与原版对照顶部及底部共十种状态，滚动位移、光标索引和文字一致。当前正在拖拽图层时，重命名光标保留草稿和焦点，由拖拽手势继续控制列表滚动。
+
+实窗使用鼠标滚轮滚出名称框，继续输入后拖入容器并点击保存。读回 V2 配置核对了名称、父容器和子图层顺序。最终新增重命名和移动两条历史，换父增加一次布局、图层光栅化和合成，解码与编码计数保持一致。严格校验通过的归一化配置与保存原件生成的预览逐字节一致。证据位于 `artifacts/test-results/windows-layer-viewport/comparison.json`、`artifacts/test-results/windows-layer-viewport/workflow.json` 和 `artifacts/test-results/windows-layer-viewport/readback.json`。
+
 ## 未保存退出确认
 
 独立设计器和工作台内设计器共用 420 DIP 客户区弹层，提供「保存并退出」「放弃更改」「继续编辑」。保存失败或取消选择目录时保留草稿和同一弹层。等待写入期间禁用三个按钮，避免重复提交或中途关闭。Tab 和 Shift+Tab 在弹层内循环，继续编辑后恢复原控件的焦点。原回归通过客户区弹层定位按钮，仍检查输入提交、草稿保留、保存次数和关闭结果。

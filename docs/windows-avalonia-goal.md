@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2409 项（原生 1642、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2407 项用例，新增重命名框光标滚动和图层右键菜单草稿保留回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-layer-caret/final-release-gate/dddc2217208c487daae330bc2fdde655/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-layer-caret/case-names.json` 和 `artifacts/test-results/windows-layer-caret/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2410 项（原生 1643、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2409 项用例，新增长图层列表重命名光标回到视口的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-layer-viewport/final-release-gate/aaa366432d964732b8af82f5f2ee86a3/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-layer-viewport/case-names.json` 和 `artifacts/test-results/windows-layer-viewport/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
