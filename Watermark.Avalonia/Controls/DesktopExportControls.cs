@@ -116,7 +116,19 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             var markText = OptionText(mark, 8, Brush("#5B687A"), 850); markText.TextAlignment = TextAlignment.Center; markText.LetterSpacing = .32;
             var markBox = new Border { Child = markText, Width = 31, Height = 25, CornerRadius = new CornerRadius(8), Background = Brush("#E8EDF4"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
             markText.VerticalAlignment = VerticalAlignment.Center;
-            var copy = new StackPanel { Spacing = 2 }; var name = OptionText(label, 11, Brush("#26364C"), 700); name.LineHeight = 12.65; copy.Children.Add(name); var small = Text(subtitle, 8, Brush("#7D8999")); small.LineHeight = 10; copy.Children.Add(small);
+            var copy = new StackPanel { Spacing = 2 };
+            var name = OptionText(label, 11, Brush("#26364C"), 700);
+            name.LineHeight = 12.65;
+            var small = Text(subtitle, 8, Brush("#7D8999"));
+            small.LineHeight = 10;
+            if (OperatingSystem.IsWindows())
+            {
+                // Match the original Windows glyph baselines within the measured CSS line boxes.
+                name.RenderTransform = new TranslateTransform(0, -1);
+                small.RenderTransform = new TranslateTransform(0, -.5);
+            }
+            copy.Children.Add(name);
+            copy.Children.Add(small);
             var content = new FormatCopyLayout(markBox, copy);
             var surface = new Grid(); surface.Children.Add(content); var check = Check(); check.HorizontalAlignment = HorizontalAlignment.Right; check.VerticalAlignment = VerticalAlignment.Top; check.Margin = new Thickness(-2, -3, -2, 0);
             check.IsVisible = true;

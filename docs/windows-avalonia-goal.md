@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2469 项（原生 1701、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2468 项用例，新增一项渲染前取消回归，并在原取消重试用例中加入会话结算期间的断言。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-cancellation-settlement/final-release-gate/10834041584f4ec3a60450fcebaf6b55/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-export-cancellation-settlement/case-names.json` 和 `artifacts/test-results/windows-export-cancellation-settlement/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2471 项（原生 1703、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2469 项用例，新增两项导出格式卡片文字绘制回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-caption-alignment/final-release-gate/666ed620f7c949a5b769a5b84c6d083f/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-export-caption-alignment/case-names.json` 和 `artifacts/test-results/windows-export-caption-alignment/publish-validation.json`。
 
 GitHub 接口确认远端 `master` 指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，本地 `origin/master` 与其一致，且该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -346,7 +346,9 @@ Windows 200% 缩放实窗逐项对照了主工具栏七个按钮的 Tab 焦点�
 
 导出页脚主按钮沿用原版的焦点、按下和禁用样式。「取消导出」仅键盘聚焦时保持深色且无阴影，鼠标悬停时变蓝。键盘焦点与悬停上移 1 DIP，按住时回到原位，两个状态均移除额外描边。Windows 启用动画时，背景、阴影和位置采用 140 毫秒过渡。Windows 200% 缩放实窗对照 310 和 340 DIP 两档侧栏的 36 个状态，按钮、24 DIP Phosphor 图标和文字中心最大相差 0.25 DIP，文字中心横向最大相差 0.00391 DIP。按钮内侧采样一致，底部阴影采样的 RGB 通道最大相差 2，字形和圆角仍有抗锯齿差异。工作台实窗验证按住空格期间等待，松开时各触发一次导出和取消。取消保留已保存的 JPEG，后续仅重试剩余失败项，原图、历史和重试前后的处理计数一致。对照图及实窗记录位于 `artifacts/test-results/windows-export-primary/`。
 
-文件格式、输出尺寸和保存位置卡片使用原版的键盘焦点边框、按下亮度和文字字重。文件格式卡片含 140 毫秒边框、底色、阴影与位移过渡，选中勾标采用 130 毫秒渐显与缩放。选中 JPEG 悬停时使用 34% 蓝色边框。不可用的格式整体按 45% 不透明度合成，并显示原因。Windows 200% 缩放下，两档侧栏与原版对照 76 个状态，卡片横坐标和尺寸最大相差 0.006 DIP，内部颜色采样一致。部分字形边缘仍有抗锯齿差异，样本标题基线相差 1 至 2 个物理像素。
+文件格式、输出尺寸和保存位置卡片使用原版的键盘焦点边框、按下亮度和文字字重。文件格式卡片含 140 毫秒边框、底色、阴影与位移过渡，选中勾标采用 130 毫秒渐显与缩放。选中 JPEG 悬停时使用 34% 蓝色边框。不可用的格式整体按 45% 不透明度合成，并显示原因。Windows 200% 缩放下，两档侧栏与原版对照 76 个状态，卡片横坐标和尺寸最大相差 0.006 DIP，内部颜色采样一致。
+
+校正格式卡片的文字绘制位置后，Windows 200% 缩放实窗在 310 和 340 DIP 侧栏对照原版 WebView2。JPEG、PNG 16 和 TIFF 16 的标题与说明在常态、键盘聚焦、悬停和按下共 24 组样本中从相同的物理像素行开始绘制。全部 76 组卡片的坐标、尺寸和交互状态保持一致，字形边缘仍有抗锯齿差异。通过键盘和鼠标实际选择并导出三种格式后，核对了文件位深、尺寸、保存位置和源图哈希。对照截图和验证记录位于 `artifacts/test-results/windows-export-caption-alignment/`。
 
 工作台实窗使用键盘、鼠标和自定义像素字段完成三次导出。PNG 16 为 1234 × 740，写入所选目录。JPEG 为 1920 × 1152，写入默认目录。TIFF 16 保留 2500 × 1500 原尺寸，沿用导出前选择目录的规则。逐个核对输出文件的位深、目录和 SHA-256。重复点按选择位置只打开一次待处理的选择器，切换配置期间的预览处理计数一致。另在真实 Windows 系统目录对话框中验证取消后保留默认设置，以及确认后 JPEG 写入所选目录。对照图和实窗记录位于 `artifacts/test-results/windows-export-options/`。
 

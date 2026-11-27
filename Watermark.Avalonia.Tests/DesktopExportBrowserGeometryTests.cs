@@ -1120,6 +1120,57 @@ public sealed class DesktopExportBrowserGeometryTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(310, 95, 123)]
+    [InlineData(340, 105, 133)]
+    public void DesktopExport_FormatCaptionGlyphsMatchOriginalRows(int width, int titleRow, int descriptionRow)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var view = new DesktopExportControls();
+        view.Present(State("default"), true, true);
+        var window = new Window { Width = width, Height = 820, Content = view };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var options = view.GetVisualDescendants().OfType<Button>().Where(button =>
+                AutomationProperties.GetName(button) is "PNG 16" or "TIFF 16").ToArray();
+            Assert.Equal(2, options.Length);
+            using var frame = new RenderTargetBitmap(new PixelSize(width * 2, 1640), new Vector(192, 192));
+            frame.Render(view);
+            using var png = new MemoryStream();
+            frame.Save(png);
+            using var pixels = SKBitmap.Decode(png.ToArray());
+
+            // The first ink rows are measured relative to each WebView2 card at 200% DPI.
+            foreach (var button in options)
+            {
+                Assert.Equal(titleRow, FirstInkRow(button, titleRow));
+                Assert.Equal(descriptionRow, FirstInkRow(button, descriptionRow));
+            }
+
+            int FirstInkRow(Button button, int expectedRow)
+            {
+                var origin = button.TranslatePoint(default, view)!.Value;
+                var left = (int)Math.Round(origin.X * 2);
+                var top = (int)Math.Round(origin.Y * 2);
+                var right = left + (int)(button.Bounds.Width * 2) - 18;
+                for (var offset = expectedRow - 4; offset <= expectedRow + 4; offset++)
+                {
+                    var ink = 0;
+                    for (var x = left + 20; x < right; x++)
+                    {
+                        var color = pixels.GetPixel(x, top + offset);
+                        if (color is { Red: < 170, Green: < 177, Blue: < 192 } && ++ink >= 2)
+                            return offset;
+                    }
+                }
+                throw new InvalidOperationException($"{AutomationProperties.GetName(button)} at {origin} had no visible ink near {expectedRow}.");
+            }
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void DesktopExport_PrimaryActionMatchesOriginalKeyboardAndPointerStates()
     {
