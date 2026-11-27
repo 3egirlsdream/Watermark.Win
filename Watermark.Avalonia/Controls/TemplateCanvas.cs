@@ -116,7 +116,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (disposed) return;
         if (frame is not null && (frame.CanvasWidth != layout.CanvasWidth || frame.CanvasHeight != layout.CanvasHeight)) CancelGesture();
         if (!ownsBitmap && ReferenceEquals(bitmap, preview) && ReferenceEquals(previewLayout, layout) && frame?.Revision == version) return;
-        if (HoldsWorkspaceResizePreview) CancelGesture();
+        if (HoldsWorkspaceGesturePreview) CancelGesture();
         ReleaseResizePresentation();
         if (ownsBitmap) bitmap?.Dispose();
         bitmap = preview; ownsBitmap = false;
@@ -243,16 +243,17 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         gestureEditor = null; gestureBounds = null; handle = null;
         pendingNestedHit = null; lastDragPoint = null;
         if (UsesDesktopSelectionShadow && owner is not null) InvalidateVisual();
+        var committed = false;
         if (owner?.IsTransactionActive == true)
         {
             if (commit)
             {
                 ApplyDeferredFlowResize(owner);
-                owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None);
+                committed = owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None);
             }
             else owner.CancelTransaction();
         }
-        if (owner is not null) CompleteResizePresentation(commit);
+        if (owner is not null) CompleteResizePresentation(committed);
     }
 
     private void EditorChanged(WMTemplateChangeSet change)
@@ -486,7 +487,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         try
         {
             BeginSnapping(hit.Bounds);
-            BeginResizePresentation(hit);
+            BeginGesturePresentation(hit);
             if (handle == "rotate")
             {
                 var bounds = DesktopOverlayBounds(hit.Bounds);
@@ -693,7 +694,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
         finally { applyingGesture = false; }
         if (resizePresentation is { } presentation && owner.CurrentRevision != beforeRevision)
+        {
             presentation.DraftRevision = owner.CurrentRevision;
+            if (presentation.BorrowsBitmap && handle is null or "rotate")
+            {
+                presentation.Selection = presentation.OriginalLayer with { Bounds = b with { Transform = control.Style.Transform } };
+                InvalidateVisual();
+            }
+        }
         if (handle is null && pendingNestedHit is null)
             ShowSnapGuides(Rectangle(b with { Transform = control.Style.Transform }, World(b with { Transform = control.Style.Transform }) * view), feedback: true);
         else if (handle != "rotate" && snapGuides.Count > 0) ShowSnapGuides(snapGuides[0].Moving, feedback: true);

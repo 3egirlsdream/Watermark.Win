@@ -20,9 +20,9 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2477 项（原生 1709、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2473 项用例，新增四项工作台图层尺寸预览与取消回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-leaf-resize/final-release-gate/b88335d51b17487da5d1e0e343d9d984/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-leaf-resize/case-names.json` 和 `artifacts/test-results/windows-applied-leaf-resize/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2482 项（原生 1714、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2477 项用例，新增五项工作台图层移动、旋转、取消与回到起点的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-transform-gestures/final-release-gate/f55f2403c46c4c2599e867025632a2c3/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-transform-gestures/case-names.json` 和 `artifacts/test-results/windows-applied-transform-gestures/publish-validation.json`。
 
-GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`。本地 `origin/master` 与其一致，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
+远端 `master` 最近一次经 GitHub 接口确认的提交是 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，已包含于当前重构历史。本轮 Git 直连在 TLS 握手时失败，GitHub 接口未返回新结果。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -195,6 +195,8 @@ Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗�
 套用工作台的连续布局子容器在拖动中更新选框，松手再写入草稿并重排同级。Windows 200% 实窗在 72.9% 画布缩放下，分别横向和纵向拖动 16 DIP，与原版 WebView2 的选框相差小于 0.016 DIP，最终子容器和后方图层坐标相差小于 0.00003 DIP。实窗截图核对同级像素在松手后更新。拖动期间复用原预览，松手后只解码、重放和编码一次，应用时复用同一预览并写入一条工作台历史。回归覆盖取消恢复。记录位于 `artifacts/test-results/windows-applied-flow-release/validation.json`。
 
 套用工作台的 Logo、文字和分割线使用尺寸手柄时，选框随指针更新，画布继续显示拖动前的预览。Windows 200% 实窗在 72.9% 画布缩放下向右拖两步，三类图层的实时选框宽度与原版 WebView2 同为 95 和 103 DIP。松手各执行一次解码、重放和编码，应用模板复用该结果并保存 V2 配置。Logo 和文字提交后的宽度与原版一致，分割线保留原有提交精度，样本提交宽度比原版长 0.48 DIP，粗细保持 4 像素。取消 Logo 拖动恢复原配置及预览，三个样本的源图和 Logo 资源哈希保持一致。记录位于 `artifacts/test-results/windows-applied-leaf-resize/validation.json`。
+
+套用工作台移动和旋转图层时，选框实时更新，照片预览保留到松手。Windows 200% 实窗与原版 WebView2 对照，绝对定位和连续布局的两份 Logo 分别移动 8 和 16 DIP，位移一致。连续布局保留父级、同级顺序和同级位置。旋转样本的最大角度差为 0.22°。松手各执行一次解码、重放和编码，应用复用该预览并保存 V2 图层变换。取消旋转或移动后回到起点均恢复原配置、历史和预览，可立即开始下一次拖动。记录位于 `artifacts/test-results/windows-applied-transform-gestures/validation.json`。
 
 打开完整编辑时核对当前照片和已发布的预览，按同一个版本匹配模板配置与默认主图路径。Windows 200% 缩放实窗在打开请求等待期间替换同一照片的预览，验证旧请求被取消。再次按回车打开新草稿，在完整编辑中改名并放弃后，焦点回到「完整编辑」按钮。预览像素、源照片、撤销记录和解码、重放、编码计数保持一致。记录位于 `artifacts/test-results/windows-applied-editor-handoff/native.json`。
 

@@ -605,6 +605,115 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         AssertStages(settled, context.Host.Metrics.Snapshot(), 0);
     }
 
+    [AvaloniaTheory]
+    [InlineData("absolute", "commit")]
+    [InlineData("flow", "commit")]
+    [InlineData("rotate", "commit")]
+    [InlineData("rotate", "cancel")]
+    [InlineData("absolute", "return")]
+    public async Task AppliedCanvas_TransformMovesTheSelectionAndKeepsThePreviewUntilRelease(string gesture, string outcome)
+    {
+        var flow = gesture == "flow";
+        var rotate = gesture == "rotate";
+        await using var context = await OpenAsync(document =>
+        {
+            var logo = document.Children.OfType<WMLogo>().Single();
+            document.Children.Clear();
+            logo.ID = "NODE";
+            logo.Name = "图标变换";
+            logo.Style = new() { Position = flow ? WMPosition.Static : WMPosition.Absolute, Left = WMStyleLength.Percent(20),
+                Top = WMStyleLength.Percent(35), Width = WMStyleLength.Percent(25), Height = WMStyleLength.Percent(24) };
+            logo.PNode = new(0, flow ? "PARENT" : "0");
+            if (flow)
+            {
+                document.Children.Add(new WMContainer
+                {
+                    ID = "PARENT", PNode = new(0, "0"), BackgroundColor = "#DFF0FFFF",
+                    Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(10), Top = WMStyleLength.Percent(25),
+                        Width = WMStyleLength.Percent(70), Height = WMStyleLength.Percent(70), Gap = 5 },
+                    Controls = [logo, new WMContainer { ID = "AFTER", PNode = new(1, "PARENT"),
+                        Style = new() { Width = WMStyleLength.Percent(25), Height = WMStyleLength.Percent(25) } }]
+                });
+            }
+            else document.Children.Add(logo);
+        });
+        await context.SelectAsync("NODE");
+        var canvas = context.Surface;
+        canvas.SnappingEnabled = false;
+        canvas.SetZoom(.6);
+        context.Window.UpdateLayout();
+        var frame = canvas.CurrentFrame!;
+        var bounds = Bounds(frame, "NODE");
+        var parentOffset = flow ? new Vector(Bounds(frame, "PARENT").X, Bounds(frame, "PARENT").Y) : default;
+        var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2) + parentOffset;
+        var centerInWindow = canvas.TranslatePoint(center.Transform(canvas.ViewTransform), context.Window)!.Value;
+        var from = rotate ? centerInWindow - new Vector(0, bounds.Height * canvas.Zoom / 2 + 40) : centerInWindow;
+        var before = Global.CanvasSerialize(context.Editor.Draft);
+        var preview = context.Host.Controller.State.PreviewUrl;
+        var metrics = context.Host.Metrics.Snapshot();
+
+        context.Window.MouseDown(from, MouseButton.Left);
+        var destination = from;
+        foreach (var offset in new[] { 8, 16 })
+        {
+            destination = rotate
+                ? centerInWindow + (Vector)Matrix.CreateRotation(offset * Math.PI / 48).Transform((Point)(from - centerInWindow))
+                : from + new Vector(offset, 0);
+            context.Window.MouseMove(destination);
+            await context.Session.WaitForPreviewAsync();
+            Assert.True(context.Editor.IsTransactionActive);
+            Assert.Same(frame, canvas.CurrentFrame);
+            Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
+            AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
+            var selection = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
+                .GetMethod("SelectionLayer", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(canvas, null));
+            Verify(selection.Bounds, offset);
+        }
+
+        if (outcome == "cancel") canvas.CancelGesture();
+        else
+        {
+            if (outcome == "return") context.Window.MouseMove(destination = from);
+            context.Window.MouseUp(destination, MouseButton.Left);
+        }
+        await context.Session.WaitForPreviewAsync();
+        var committed = outcome == "commit";
+        Assert.False(context.Editor.IsTransactionActive);
+        Assert.Equal(committed ? 2 : 1, context.Editor.HistoryCount);
+        AssertStages(metrics, context.Host.Metrics.Snapshot(), committed ? 1 : 0);
+        if (committed)
+        {
+            await Until(() => !ReferenceEquals(frame, canvas.CurrentFrame));
+            Verify(Bounds(canvas.CurrentFrame!, "NODE"), 16);
+            if (flow)
+            {
+                var sibling = Bounds(frame, "AFTER");
+                var finalSibling = Bounds(canvas.CurrentFrame!, "AFTER");
+                Assert.Equal((sibling.X, sibling.Y, sibling.Width, sibling.Height),
+                    (finalSibling.X, finalSibling.Y, finalSibling.Width, finalSibling.Height));
+            }
+            var settled = context.Host.Metrics.Snapshot();
+            await context.Session.CommitAsync();
+            AssertStages(settled, context.Host.Metrics.Snapshot(), 0);
+        }
+        else
+        {
+            Assert.Equal(before, Global.CanvasSerialize(context.Editor.Draft));
+            Assert.Same(frame, canvas.CurrentFrame);
+            context.Window.MouseDown(from, MouseButton.Left);
+            Assert.True(context.Editor.IsTransactionActive);
+            context.Window.MouseUp(from, MouseButton.Left);
+        }
+
+        void Verify(WMDesignBounds geometry, int offset)
+        {
+            if (rotate) Assert.InRange(geometry.Transform.Rotation, offset * 3.75 - 1, offset * 3.75 + 1);
+            else Assert.Equal(offset, geometry.Transform.OffsetXPercent * bounds.ParentWidth / 100 * canvas.Zoom, 4);
+        }
+
+        static WMDesignBounds Bounds(WMDesignSceneFrame scene, string id) => Assert.Single(scene.Layers, layer => layer.NodeId == id).Bounds;
+    }
+
     private async Task<Context> OpenAsync(Action<WMCanvas>? configure = null)
     {
         Directory.CreateDirectory(root);

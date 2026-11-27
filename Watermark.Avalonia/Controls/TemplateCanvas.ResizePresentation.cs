@@ -53,7 +53,7 @@ public sealed partial class TemplateCanvas
     }
 
     private WMDesignSceneFrame? PresentationFrame => resizePresentation?.Frame ?? frame;
-    public bool HoldsWorkspaceResizePreview => resizePresentation is { BorrowsBitmap: true, AwaitingFrame: false };
+    public bool HoldsWorkspaceGesturePreview => resizePresentation is { BorrowsBitmap: true, AwaitingFrame: false };
 
     private WMDesignSceneLayer? SelectionLayer()
     {
@@ -62,22 +62,16 @@ public sealed partial class TemplateCanvas
         return PresentationFrame?.Layers.FirstOrDefault(layer => layer.NodeId == selectedId);
     }
 
-    private void BeginResizePresentation(WMDesignSceneLayer layer)
+    private void BeginGesturePresentation(WMDesignSceneLayer layer)
     {
         if (!UsesDesktopSelectionShadow || activePointer is not { Type: not PointerType.Touch }
-            || handle is null or "rotate" || bitmap is not { } image || frame is not { } scene) return;
+            || bitmap is not { } image || frame is not { } scene) return;
 
         var control = LiveControl(layer.NodeId);
         var leafResize = control is WMText or WMLogo or WMLine;
         var containerResize = control is WMContainer;
-        var native = nativePresentation is { } candidate && ReferenceEquals(candidate.Frame, scene) ? candidate : null;
-        if (layer.HasSurface)
-        {
-            if (ownsBitmap && native is not null && (leafResize || containerResize)) HoldIndependentLayer();
-            return;
-        }
         if (!leafResize && !containerResize) return;
-
+        var resizing = handle is not (null or "rotate");
         if (previewLayout is not null)
         {
             // The workspace already supplies a flat preview. Keep borrowing it
@@ -85,11 +79,17 @@ public sealed partial class TemplateCanvas
             resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer)
             {
                 BorrowsBitmap = true,
-                DeferLayout = control is WMContainer { Style.Position: WMPosition.Static }
+                DeferLayout = resizing && control is WMContainer { Style.Position: WMPosition.Static }
             };
             return;
         }
-        if (!ownsBitmap) return;
+        if (!resizing || !ownsBitmap) return;
+        var native = nativePresentation is { } candidate && ReferenceEquals(candidate.Frame, scene) ? candidate : null;
+        if (layer.HasSurface)
+        {
+            if (native is not null) HoldIndependentLayer();
+            return;
+        }
 
         // An ancestor owns this composite. The original shows the live box over
         // that composite until release. Keep its existing bitmap for the gesture.
