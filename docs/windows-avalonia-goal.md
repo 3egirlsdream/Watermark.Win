@@ -1,10 +1,9 @@
-# 当前目标：优先完成 Windows 桌面版
+# 当前目标：Windows 桌面 Avalonia + .NET 10 重构
 
-本阶段集中完成 Windows 桌面 Avalonia + .NET 10 版本。移动端开发暂缓，验收仅运行 .NET 10。
+本阶段只推进 Windows 桌面版的功能、界面和运行验收。移动端开发暂停，Windows 验收仅运行 .NET 10。
 
 以最新上游代码为基线，使用 Avalonia + .NET 10 完整重构 Windows 桌面版本。现有功能全部实现，包括模板设计、拖拽与配置、图片/EXIF、预览和批量导出、素材分配、模板管理及其余桌面入口。保持模板编辑兼容与原模板测试断言，界面严格对照当前版本，尤其核对 Phosphor Regular/Light 图标、按钮和文本框的水平/垂直居中。
 
-- 全力优先完成 Windows 桌面功能、视觉和运行验收，再考虑移动端。
 - 暂停移动端专用开发、Android/iOS 构建、设备与模拟器验收；已完成的改动保留，不继续扩展移动端需求。
 - 只验证 .NET 10，不再运行 .NET 8 测试或跨 .NET 8/10 的对等门禁。保留已有 .NET 8 项目/测试定义，不删除或降低原断言。
 - Windows 验收包括原生桌面/共享控件、原 Razor 模板与共享业务的 .NET 10 测试；不运行原生移动页面专用测试。不得用筛除 Windows 功能测试或跳过失败用例来取得通过。
@@ -20,7 +19,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2487 项（原生 1719、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2482 项用例，新增五项设计器缓存图层变换和「完整编辑」手势回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-live-transforms/final-release-gate/5b00304087ed4a7e999c11e215e0c1a5/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-live-transforms/case-names.json` 和 `artifacts/test-results/windows-designer-live-transforms/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2489 项（原生 1721、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2487 项用例，新增两项独立设计器拖回起点的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-transform-return/final-release-gate/798d51981196477da46dac8cba1a56eb/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-transform-return/case-names.json` 和 `artifacts/test-results/windows-designer-transform-return/publish-validation.json`。
 
 GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -133,6 +132,8 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 桌面旋转手柄的 40 DIP 旋转杆垂直于屏幕选框上沿，按屏幕坐标计算转角。Windows 实窗对照旧版的两次拖拽，最终角度相差不到 0.0003°。V2 保存重开后的角度、父级和配置哈希一致。回归覆盖 Shift 的 15° 吸附及同一档内复用预览。详见 [画布指针](windows-designer-shell.md#画布指针)。
 
 独立设计器移动和旋转时，图层像素及选框立即跟随指针。移动仍可提前准备一次合成，后续位置使用同一份缓存，松手只补齐最新位置。旋转在松手时才执行一次合成。Windows 200% 实窗在渲染器等待期间核对了 24 和 48 DIP 的移动，选框位移与 WebView2 一致，拖动中色块中心的最大偏差小于 1.04 DIP。旋转样本最大角度差小于 0.38°。原版移动样本的松手截图仍显示临时平移，持久选框与 Avalonia 均为 48 DIP。Avalonia 保存并读回 V2 配置，验证了撤销、重做以及保存复用渲染结果。工作台的「完整编辑」回归还验证 Logo 移动和尺寸调整在松手前保持同一照片预览及指针捕获，应用时复用最终预览。实窗记录位于 `artifacts/test-results/windows-designer-live-transforms/validation.json`。
+
+独立设计器把图层拖回起点并松手时，已发布的中间帧会恢复，排队中的中间帧会取消。Windows 200% 实窗覆盖两种时序，配置和撤销历史均保持原样。中间帧已显示时只合成一次以恢复起点，中间帧在等待时复用原帧。两种情况均未增加解码、排版、图层栅格化或编码。随后可继续拖动 24 DIP，保存并读回相同的 V2 配置，再撤销和重做。记录位于 `artifacts/test-results/windows-designer-transform-return/native-published.json` 和 `artifacts/test-results/windows-designer-transform-return/native-pending.json`。
 
 尺寸和旋转手柄遵循原版的鼠标命中边界。实窗对照容器角点旁的移动、角点内的缩放及旋转手柄外圈的点击。移动保留宽高，缩放可一次撤销，外圈点击仅取消选中。直属绝对定位容器的尺寸手柄也采用原版的 1 DIP 步进。Windows 200% 实窗的七次拖拽在两档画布缩放下与原版相差至多 0.0072 DIP，保存后的容器 V2 位置和尺寸字段一致。详见 [画布指针](windows-designer-shell.md#画布指针)。
 

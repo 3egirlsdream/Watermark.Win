@@ -239,6 +239,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         var owner = gestureEditor;
         var rotated = handle == "rotate";
+        var preparedTranslation = handle is null
+            && resizePresentation is { IsTransformGesture: true, DraftRevision: not null };
         EndSnapping();
         gestureEditor = null; gestureBounds = null; handle = null;
         pendingNestedHit = null; lastDragPoint = null;
@@ -249,7 +251,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (commit)
             {
                 ApplyDeferredFlowResize(owner);
-                committed = owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None);
+                committed = owner.CommitTransaction(rotated ? WMTemplateChangeKind.Paint : WMTemplateChangeKind.None,
+                    publishUnchangedAsCanceled: preparedTranslation);
             }
             else owner.CancelTransaction();
         }

@@ -186,7 +186,8 @@ public sealed class WMTemplateEditorState
     }
 
     public bool CommitTransaction(
-        WMTemplateChangeKind additionalKind = WMTemplateChangeKind.None)
+        WMTemplateChangeKind additionalKind = WMTemplateChangeKind.None,
+        bool publishUnchangedAsCanceled = false)
     {
         if (transactionStart == null) return false;
 
@@ -198,10 +199,11 @@ public sealed class WMTemplateEditorState
         ResetTransactionDetails();
         if (start.Matches(Draft))
         {
-            // BeginTransaction publishes the active transaction state to the
-            // workspace toolbar. A no-op commit still has to publish that the
-            // transaction ended, but must not schedule a scene update.
-            Changed?.Invoke();
+            // Some previews can still have an intermediate update in flight.
+            // Report cancellation so that update is superseded without adding history.
+            if (publishUnchangedAsCanceled)
+                PublishChange(WMTemplateChangePhase.Cancel, kind, nodeIds, label, incrementRevision: false);
+            else Changed?.Invoke();
             return false;
         }
 

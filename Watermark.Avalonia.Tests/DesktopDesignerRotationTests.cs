@@ -94,15 +94,7 @@ public sealed class DesktopDesignerRotationTests
     [InlineData(false, true)]
     public async Task TransformGestureMovesCachedArtworkBeforeAuthoritativeRender(bool rotate, bool cancel)
     {
-        const string layerColor = "#FA120DFF";
-        var document = Design(false);
-        document.Children = [new WMContainer
-        {
-            ID = "NODE", PNode = new(0, "0"), BackgroundColor = layerColor,
-            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(22), Top = WMStyleLength.Percent(36),
-                Width = WMStyleLength.Percent(28), Height = WMStyleLength.Percent(11) }
-        }];
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = new MainWindow(AbsoluteRedLayerDesign()) { Width = 900, Height = 640, MinWidth = 900 };
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -192,6 +184,90 @@ public sealed class DesktopDesignerRotationTests
             editor.MarkSaved();
             await window.RequestCloseAsync();
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DragBackToStartRestoresAuthoritativeFrameAndAllowsAnotherDrag(bool intermediatePublished)
+    {
+        var window = new MainWindow(AbsoluteRedLayerDesign()) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            canvas.SetZoom(.319);
+            canvas.SnappingEnabled = false;
+            editor.Select("NODE");
+
+            var bounds = Assert.Single(canvas.CurrentFrame!.Layers).Bounds;
+            var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+            var start = canvas.TranslatePoint(center.Transform(canvas.ViewTransform), window)!.Value;
+            var moved = start + new Vector(24, 0);
+            var original = Global.CanvasSerialize(editor.Draft);
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var metrics = renderer.Metrics!;
+            var gate = (SemaphoreSlim)NativeDesignerTestAccess.Field(renderer, "gate");
+            if (!intermediatePublished) await gate.WaitAsync();
+            try
+            {
+                window.MouseDown(start, MouseButton.Left);
+                window.MouseMove(moved);
+                Assert.NotEqual(original, Global.CanvasSerialize(editor.Draft));
+                if (intermediatePublished)
+                {
+                    await Settled(window);
+                    Assert.True(Assert.Single(canvas.CurrentFrame!.Layers).Bounds.Transform.OffsetXPercent
+                        > bounds.Transform.OffsetXPercent);
+                }
+                window.MouseMove(start);
+                window.MouseUp(start, MouseButton.Left);
+            }
+            finally
+            {
+                if (!intermediatePublished) gate.Release();
+            }
+
+            Assert.False(editor.IsTransactionActive);
+            Assert.Equal(1, editor.HistoryCount);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            await Settled(window);
+            Assert.True(canvas.CurrentFrame!.IsExact);
+            var restored = Assert.Single(canvas.CurrentFrame.Layers).Bounds;
+            Assert.Equal(bounds.Transform.OffsetXPercent, restored.Transform.OffsetXPercent);
+            Assert.Equal(bounds.Transform.OffsetYPercent, restored.Transform.OffsetYPercent);
+            Assert.Equal(metrics.DecodeCount, renderer.Metrics!.DecodeCount);
+            Assert.Equal(metrics.EncodeCount, renderer.Metrics.EncodeCount);
+
+            window.MouseDown(start, MouseButton.Left);
+            Assert.True(editor.IsTransactionActive);
+            window.MouseMove(moved);
+            window.MouseUp(moved, MouseButton.Left);
+            await Settled(window);
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.True(Assert.Single(canvas.CurrentFrame!.Layers).Bounds.Transform.OffsetXPercent
+                > bounds.Transform.OffsetXPercent);
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    private static WMCanvas AbsoluteRedLayerDesign()
+    {
+        var document = Design(false);
+        document.Children = [new WMContainer
+        {
+            ID = "NODE", PNode = new(0, "0"), BackgroundColor = "#FA120DFF",
+            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(22), Top = WMStyleLength.Percent(36),
+                Width = WMStyleLength.Percent(28), Height = WMStyleLength.Percent(11) }
+        }];
+        return document;
     }
 
     private static Rect RedArtwork(TemplateCanvas canvas)
