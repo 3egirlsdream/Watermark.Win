@@ -88,9 +88,19 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         AutomationProperties.SetAutomationId(headingFrame, "desktop-export-heading");
         var title = new StackPanel(); title.Children.Add(Text("EXPORT STUDIO", 11, Brush("#7B8492"), 760));
         title.Children.Add(new NativeCssTextBlock { Text = "输出作品", FontSize = 15, FontWeight = (FontWeight)760, LineHeight = 18.75, Foreground = Brush("#182131"), Margin = new Thickness(0, 3, 0, 0) }); heading.Children.Add(title);
-        var close = Command("关闭导出设置", Text("关闭", 12, Brush("#1F2937"), 500), 28, 4);
-        close.Width = 50; close.VerticalAlignment = VerticalAlignment.Center;
-        close.Padding = new Thickness(0); close.Background = Brushes.Transparent; close.Click += (_, _) => { if (!disposed) CloseRequested?.Invoke(); };
+        var closeForeground = Brush("#1F2937");
+        var closeCaption = OptionText("关闭", 12, closeForeground, 500);
+        closeCaption.LineHeight = 16;
+        var close = new DesktopRippleButton
+        {
+            Content = closeCaption, Width = 50, Height = 28, MinWidth = 0, MinHeight = 0,
+            Background = Brushes.Transparent, Foreground = closeForeground, CornerRadius = new CornerRadius(4),
+            BorderThickness = default, Padding = default, Cursor = handCursor,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-toolbar-button" }
+        };
+        AutomationProperties.SetName(close, "关闭导出设置");
+        close.Click += (_, _) => { if (!disposed) CloseRequested?.Invoke(); };
         Grid.SetColumn(close, 1); heading.Children.Add(close); body.Children.Add(headingFrame);
         var pendingCopy = new StackPanel { Spacing = 5 }; pendingCopy.Children.Add(Text("当前画面尚未应用", 13, Brush("#203148"), 700));
         pendingCopy.Children.Add(Text("先应用或取消正在编辑的效果，再导出稳定版本。", 12, Brush("#34465D")));
@@ -281,6 +291,12 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         Content = new Border { BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(1, 0, 0, 0), Child = layout };
         Quality.GotFocus += (_, _) => layout.RevealAboveFooter(Quality);
         customSize.GotFocus += (_, _) => layout.RevealAboveFooter(custom);
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property != IsVisibleProperty || IsVisible) return;
+            scroll.ScrollToHome();
+            resultScroll.ScrollToHome();
+        };
         foreach (var button in formats.Values.Select(item => item.Button).Concat(sizes.Values).Concat(destinations.Values.Select(item => item.Button)).Append(run))
         {
             button.PropertyChanged += (_, change) => { if (change.Property == IsPointerOverProperty || change.Property == IsEnabledProperty) RefreshInteractionStyles(); };

@@ -287,6 +287,85 @@ public sealed class DesktopExportBrowserGeometryTests
     }
 
     [AvaloniaFact]
+    public void DesktopExport_CloseUsesOriginalFeedbackAndReopensAtTheTop()
+    {
+        using var view = new DesktopExportControls();
+        view.Present(State("results"), true, true);
+        var requests = 0;
+        var closeOnRequest = false;
+        view.CloseRequested += () =>
+        {
+            requests++;
+            if (closeOnRequest) view.IsVisible = false;
+        };
+        var window = new Window { Width = 340, Height = 480, Content = view };
+        window.Show();
+        try
+        {
+            Update();
+            var close = Assert.Single(view.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetName(button) == "关闭导出设置");
+            var tint = Assert.Single(close.GetVisualDescendants().OfType<Border>(),
+                border => border.Name == "PART_InteractionTint");
+            var layers = Assert.Single(close.GetVisualDescendants().OfType<Grid>(),
+                grid => grid.Name == "PART_InteractionLayers");
+            var caption = Assert.Single(close.GetVisualDescendants().OfType<TextBlock>());
+            var scroll = Assert.Single(view.GetVisualDescendants().OfType<ScrollViewer>(),
+                item => AutomationProperties.GetAutomationId(item) == "desktop-export-scroll");
+            tint.Transitions = null;
+            Assert.Equal(new Size(50, 28), close.Bounds.Size);
+            Assert.Equal(new CornerRadius(4), tint.CornerRadius);
+            Assert.Null(close.FocusAdorner);
+            Assert.Equal(3, layers.Children.Count);
+            Assert.Equal(Color.Parse("#1F2937"), Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
+            Assert.Equal(16, caption.Bounds.Height);
+            var captionOrigin = caption.TranslatePoint(default, close)!.Value;
+            Assert.Equal(close.Bounds.Width, 2 * captionOrigin.X + caption.Bounds.Width, 6);
+            Assert.Equal(close.Bounds.Height, 2 * captionOrigin.Y + caption.Bounds.Height, 6);
+            Assert.Equal(0, tint.Opacity);
+
+            close.Focus(NavigationMethod.Tab);
+            Assert.Equal(.12, tint.Opacity);
+            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Assert.Contains(":pressed", close.Classes);
+            Assert.Equal(.12, tint.Opacity);
+            Assert.Equal(1, close.Opacity);
+            Assert.Equal(0, requests);
+            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Assert.Equal(1, requests);
+
+            var point = close.TranslatePoint(new Point(close.Bounds.Width / 2, close.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            Assert.Equal(.04, tint.Opacity);
+            window.MouseDown(point, MouseButton.Left);
+            Assert.Equal(1, close.Opacity);
+            Assert.Equal(1, requests);
+            window.MouseUp(point, MouseButton.Left);
+            Assert.Equal(2, requests);
+
+            scroll.ScrollToEnd();
+            Update();
+            Assert.True(scroll.Offset.Y > 0);
+            closeOnRequest = true;
+            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Update();
+            Assert.Equal(3, requests);
+            Assert.False(view.IsVisible || close.IsFocused);
+            view.IsVisible = true;
+            Update();
+            Assert.Equal(0, scroll.Offset.Y);
+        }
+        finally { window.Close(); }
+
+        void Update()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public void DesktopExport_NumericFieldsFollowOriginalFocusAndEditTiming()
     {
         using var view = new DesktopExportControls();
