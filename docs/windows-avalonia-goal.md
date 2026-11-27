@@ -20,9 +20,9 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2482 项（原生 1714、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2477 项用例，新增五项工作台图层移动、旋转、取消与回到起点的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-transform-gestures/final-release-gate/f55f2403c46c4c2599e867025632a2c3/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-transform-gestures/case-names.json` 和 `artifacts/test-results/windows-applied-transform-gestures/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2487 项（原生 1719、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2482 项用例，新增五项设计器缓存图层变换和「完整编辑」手势回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-live-transforms/final-release-gate/5b00304087ed4a7e999c11e215e0c1a5/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-live-transforms/case-names.json` 和 `artifacts/test-results/windows-designer-live-transforms/publish-validation.json`。
 
-远端 `master` 最近一次经 GitHub 接口确认的提交是 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，已包含于当前重构历史。本轮 Git 直连在 TLS 握手时失败，GitHub 接口未返回新结果。
+GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -131,6 +131,8 @@ Windows 200% 实窗从 8 DIP 分割线中点拖动 30 × 18 DIP，位移与原�
 嵌套的绝对定位分割线沿用 1 DIP 尺寸步长，端点匹配图层边缘和显式画纸参考线。Windows 200% 实窗对照了自由拖拽和贴边吸附的四个端点，以及横竖各一组拖过父容器边界后的 V2 配置。贴边的四组均完成撤销、重做和保存重开，横竖参考线的实测像素最大通道差为 2。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
 
 桌面旋转手柄的 40 DIP 旋转杆垂直于屏幕选框上沿，按屏幕坐标计算转角。Windows 实窗对照旧版的两次拖拽，最终角度相差不到 0.0003°。V2 保存重开后的角度、父级和配置哈希一致。回归覆盖 Shift 的 15° 吸附及同一档内复用预览。详见 [画布指针](windows-designer-shell.md#画布指针)。
+
+独立设计器移动和旋转时，图层像素及选框立即跟随指针。移动仍可提前准备一次合成，后续位置使用同一份缓存，松手只补齐最新位置。旋转在松手时才执行一次合成。Windows 200% 实窗在渲染器等待期间核对了 24 和 48 DIP 的移动，选框位移与 WebView2 一致，拖动中色块中心的最大偏差小于 1.04 DIP。旋转样本最大角度差小于 0.38°。原版移动样本的松手截图仍显示临时平移，持久选框与 Avalonia 均为 48 DIP。Avalonia 保存并读回 V2 配置，验证了撤销、重做以及保存复用渲染结果。工作台的「完整编辑」回归还验证 Logo 移动和尺寸调整在松手前保持同一照片预览及指针捕获，应用时复用最终预览。实窗记录位于 `artifacts/test-results/windows-designer-live-transforms/validation.json`。
 
 尺寸和旋转手柄遵循原版的鼠标命中边界。实窗对照容器角点旁的移动、角点内的缩放及旋转手柄外圈的点击。移动保留宽高，缩放可一次撤销，外圈点击仅取消选中。直属绝对定位容器的尺寸手柄也采用原版的 1 DIP 步进。Windows 200% 实窗的七次拖拽在两档画布缩放下与原版相差至多 0.0072 DIP，保存后的容器 V2 位置和尺寸字段一致。详见 [画布指针](windows-designer-shell.md#画布指针)。
 

@@ -263,7 +263,9 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             canvas.InvalidateVisual();
             if (change.Phase != WMTemplateChangePhase.Update && change.Phase != WMTemplateChangePhase.Begin)
                 RebuildPanels();
-            if (!change.IsSelectionOnly && change.Phase != WMTemplateChangePhase.Begin)
+            var holdingGesture = change.Phase == WMTemplateChangePhase.Update
+                && (canvas.HoldsWorkspaceGesturePreview || canvas.DefersLayerTransformRender);
+            if (!change.IsSelectionOnly && change.Phase != WMTemplateChangePhase.Begin && !holdingGesture)
                 renderTask = RenderAsync(change);
         };
         RebuildPanels();

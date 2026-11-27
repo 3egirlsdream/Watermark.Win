@@ -46,6 +46,7 @@ public sealed partial class TemplateCanvas
         public bool TransformArtwork { get; init; }
         public Matrix ArtworkTransform { get; set; } = Matrix.Identity;
         public bool BorrowsBitmap { get; init; }
+        public bool IsTransformGesture { get; init; }
         public bool DeferLayout { get; init; }
         public MacCanvasInteraction? DeferredResize { get; set; }
         public long? DraftRevision { get; set; }
@@ -54,6 +55,9 @@ public sealed partial class TemplateCanvas
 
     private WMDesignSceneFrame? PresentationFrame => resizePresentation?.Frame ?? frame;
     public bool HoldsWorkspaceGesturePreview => resizePresentation is { BorrowsBitmap: true, AwaitingFrame: false };
+    // Translation can prepare one geometry-only frame early. Rotation defers the repaint.
+    public bool DefersLayerTransformRender => resizePresentation is { IsTransformGesture: true, AwaitingFrame: false } held
+        && (handle == "rotate" || held.DraftRevision is not null);
 
     private WMDesignSceneLayer? SelectionLayer()
     {
@@ -83,8 +87,9 @@ public sealed partial class TemplateCanvas
             };
             return;
         }
-        if (!resizing || !ownsBitmap) return;
+        if (!ownsBitmap) return;
         var native = nativePresentation is { } candidate && ReferenceEquals(candidate.Frame, scene) ? candidate : null;
+        if (!resizing && native is null) return;
         if (layer.HasSurface)
         {
             if (native is not null) HoldIndependentLayer();
@@ -98,7 +103,10 @@ public sealed partial class TemplateCanvas
         {
             if (parent.HasSurface)
             {
-                resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer) { LayerPresentation = native };
+                resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer)
+                {
+                    LayerPresentation = native, IsTransformGesture = !resizing
+                };
                 return;
             }
             parentId = parent.ParentId;
@@ -109,7 +117,7 @@ public sealed partial class TemplateCanvas
 
         void HoldIndependentLayer() => resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer)
         {
-            LayerPresentation = native, TransformArtwork = true
+            LayerPresentation = native, TransformArtwork = true, IsTransformGesture = !resizing
         };
     }
 
@@ -185,6 +193,26 @@ public sealed partial class TemplateCanvas
             * Matrix.CreateScale(resized.Width / Math.Max(.000001, layer.Bounds.Width),
                 resized.Height / Math.Max(.000001, layer.Bounds.Height))
             * Matrix.CreateTranslation(centerX + deltaX, centerY + deltaY);
+    }
+
+    private static void UpdateLayerTransformPresentation(ResizePresentation held, WMDesignBounds transformed)
+    {
+        var layer = held.OriginalLayer;
+        held.Selection = layer with { Bounds = transformed };
+        if (!held.TransformArtwork || held.LayerPresentation?.PrepareArtwork() is null) return;
+
+        var bounds = layer.Bounds;
+        var initial = bounds.Transform;
+        var current = transformed.Transform;
+        var center = layer.HasSurface
+            ? new Point(layer.SurfaceBounds.X + layer.SurfaceBounds.Width / 2, layer.SurfaceBounds.Y + layer.SurfaceBounds.Height / 2)
+            : new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        var dx = (current.OffsetXPercent - initial.OffsetXPercent) * bounds.ParentWidth / 100;
+        var dy = (current.OffsetYPercent - initial.OffsetYPercent) * bounds.ParentHeight / 100;
+        held.ArtworkTransform = Matrix.CreateTranslation(-center.X, -center.Y)
+            * Matrix.CreateScale(current.ScaleX / initial.ScaleX, current.ScaleY / initial.ScaleY)
+            * Matrix.CreateRotation((current.Rotation - initial.Rotation) * Math.PI / 180)
+            * Matrix.CreateTranslation(center.X + dx, center.Y + dy);
     }
 
     public void EndFailedPresentation()

@@ -319,6 +319,66 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FullInstanceEditor_KeepsABorrowedFrameWhileDraggingAnAppliedLogo(bool resize)
+    {
+        await using var context = await OpenAsync();
+        var initialState = context.Host.Controller.State;
+        Click(context.Window, "完整编辑");
+        await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
+        var designer = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+        var editor = Field<WMTemplateEditorState>(designer, "editor");
+        var canvas = Field<TemplateCanvas>(designer, "canvas");
+        try
+        {
+            await Until(() => Field<Task>(designer, "renderTask").IsCompleted && canvas.CurrentFrame is not null);
+            editor.Select("LOGO");
+            canvas.SnappingEnabled = false;
+            canvas.SetZoom(.55);
+            context.Window.UpdateLayout();
+            var before = canvas.CurrentFrame!;
+            var logo = Assert.Single(before.Layers, layer => layer.NodeId == "LOGO").Bounds;
+            var local = new Point(logo.X + (resize ? 0 : logo.Width / 2), logo.Y + logo.Height / 2);
+            var start = canvas.TranslatePoint(local.Transform(canvas.ViewTransform), context.Window)!.Value;
+            var metrics = context.Host.Metrics.Snapshot();
+            context.Window.MouseDown(start, MouseButton.Left);
+            Assert.True(canvas.IsInteracting);
+            foreach (var offset in new[] { 12, 24 })
+            {
+                context.Window.MouseMove(start - new Vector(offset, 0));
+                await Field<Task>(designer, "renderTask").WaitAsync(TimeSpan.FromSeconds(15));
+                Assert.True(editor.IsTransactionActive);
+                Assert.True(canvas.IsInteracting);
+                Assert.Same(before, canvas.CurrentFrame);
+                AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
+            }
+
+            context.Window.MouseUp(start - new Vector(24, 0), MouseButton.Left);
+            await Field<Task>(designer, "renderTask").WaitAsync(TimeSpan.FromSeconds(15));
+            var finalLogo = Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "LOGO").Bounds;
+            Assert.Equal(2, editor.HistoryCount);
+            if (resize) Assert.True(finalLogo.Width > logo.Width);
+            else Assert.True(finalLogo.Transform.OffsetXPercent < logo.Transform.OffsetXPercent);
+            AssertStages(metrics, context.Host.Metrics.Snapshot(), 1);
+            var settled = context.Host.Metrics.Snapshot();
+            Click(designer, "应用到工作台");
+            await Until(() => !designer.IsVisible);
+            Assert.Equal(initialState.History.Count + 1, context.Host.Controller.State.History.Count);
+            AssertStages(settled, context.Host.Metrics.Snapshot(), 0);
+        }
+        finally
+        {
+            if (designer.IsVisible)
+            {
+                canvas.CancelGesture();
+                editor.MarkSaved();
+                await designer.RequestCloseAsync();
+            }
+        }
+    }
+
     [AvaloniaFact]
     public async Task FullInstanceEditor_DoesNotAttachAnOlderDraftToAReplacementPreview()
     {

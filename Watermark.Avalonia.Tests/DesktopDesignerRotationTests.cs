@@ -88,6 +88,137 @@ public sealed class DesktopDesignerRotationTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task TransformGestureMovesCachedArtworkBeforeAuthoritativeRender(bool rotate, bool cancel)
+    {
+        const string layerColor = "#FA120DFF";
+        var document = Design(false);
+        document.Children = [new WMContainer
+        {
+            ID = "NODE", PNode = new(0, "0"), BackgroundColor = layerColor,
+            Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(22), Top = WMStyleLength.Percent(36),
+                Width = WMStyleLength.Percent(28), Height = WMStyleLength.Percent(11) }
+        }];
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            canvas.SetZoom(.319);
+            canvas.SnappingEnabled = false;
+            editor.Select(null);
+            window.MouseMove(default);
+            var unselectedArtwork = RedArtwork(canvas);
+            editor.Select("NODE");
+            var initial = canvas.CurrentFrame!;
+            var bounds = Assert.Single(initial.Layers).Bounds;
+            var preview = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var metrics = preview.Metrics!;
+            var config = Global.CanvasSerialize(editor.Draft);
+            var artwork = RedArtwork(canvas);
+            var center = ToWindow(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
+            var from = rotate ? center - new Vector(0, bounds.Height * canvas.Zoom / 2 + 40) : center;
+            window.MouseDown(from, MouseButton.Left);
+            Assert.True(editor.IsTransactionActive);
+            var destination = from;
+            var preparedFrame = initial;
+            var preparedMetrics = metrics;
+            var renderGate = (SemaphoreSlim)NativeDesignerTestAccess.Field(preview, "gate");
+            foreach (var step in new[] { .5, 1 })
+            {
+                destination = rotate
+                    ? center + (Vector)Matrix.CreateRotation(step * Math.PI / 2).Transform((Point)(from - center))
+                    : from + new Vector(step * 48, 0);
+                await renderGate.WaitAsync();
+                try
+                {
+                    window.MouseMove(destination);
+                    Assert.Same(preparedFrame, canvas.CurrentFrame);
+                    Assert.Equal(1, editor.HistoryCount);
+                    var moved = RedArtwork(canvas);
+                    if (rotate)
+                    {
+                        Assert.True(moved.Height > artwork.Height);
+                        Assert.InRange(((Vector)(moved.Center - artwork.Center)).Length, 0, 2);
+                    }
+                    else
+                    {
+                        Assert.InRange(moved.X - artwork.X, step * 48 - 1, step * 48 + 1);
+                        Assert.InRange(moved.Center.Y - artwork.Center.Y, -1, 1);
+                        Assert.Equal(0, Assert.Single(editor.Draft.Children).Style.Transform.OffsetYPercent, 6);
+                    }
+                }
+                finally { renderGate.Release(); }
+                await Settled(window);
+                if (!rotate && step == .5)
+                {
+                    preparedFrame = canvas.CurrentFrame!;
+                    preparedMetrics = preview.Metrics!;
+                    Assert.Equal(metrics.CompositeCount + 1, preparedMetrics.CompositeCount);
+                }
+                Assert.Same(preparedFrame, canvas.CurrentFrame);
+                Assert.Equal(preparedMetrics, preview.Metrics);
+            }
+
+            if (cancel) canvas.CancelGesture();
+            else window.MouseUp(destination, MouseButton.Left);
+            await Settled(window);
+            Assert.False(editor.IsTransactionActive);
+            Assert.Equal(cancel ? 1 : 2, editor.HistoryCount);
+            Assert.Equal(preparedMetrics.CompositeCount + 1, preview.Metrics!.CompositeCount);
+            Assert.Equal(metrics.DecodeCount, preview.Metrics.DecodeCount);
+            Assert.Equal(metrics.EncodeCount, preview.Metrics.EncodeCount);
+            if (!cancel)
+            {
+                Assert.NotSame(initial, canvas.CurrentFrame);
+                Assert.True(editor.Undo());
+                await Settled(window);
+            }
+            Assert.Equal(config, Global.CanvasSerialize(editor.Draft));
+            editor.Select(null);
+            window.MouseMove(default);
+            Assert.Equal(unselectedArtwork, RedArtwork(canvas));
+
+            Point ToWindow(Point p) => canvas.TranslatePoint(p.Transform(canvas.ViewTransform), window)!.Value;
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    private static Rect RedArtwork(TemplateCanvas canvas)
+    {
+        const double scale = 2;
+        using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, scale));
+        using (var context = bitmap.CreateDrawingContext())
+        using (context.PushTransform(Matrix.CreateScale(scale, scale))) canvas.Render(context);
+        using var data = new MemoryStream();
+        bitmap.Save(data);
+        data.Position = 0;
+        using var pixels = SKBitmap.Decode(data);
+        var left = pixels.Width;
+        var top = pixels.Height;
+        var right = -1;
+        var bottom = -1;
+        for (var y = 0; y < pixels.Height; y++)
+        for (var x = 0; x < pixels.Width; x++)
+        {
+            if (pixels.GetPixel(x, y) is not { Red: > 220, Green: < 44, Blue: < 42 }) continue;
+            left = Math.Min(left, x); top = Math.Min(top, y);
+            right = Math.Max(right, x); bottom = Math.Max(bottom, y);
+        }
+        Assert.True(right >= left && bottom >= top);
+        return new Rect(left / scale, top / scale, (right - left + 1) / scale, (bottom - top + 1) / scale);
+    }
+
     private static void AssertGripColor(TemplateCanvas canvas, Point clientGrip, MainWindow window)
     {
         var grip = window.TranslatePoint(clientGrip, canvas)!.Value;

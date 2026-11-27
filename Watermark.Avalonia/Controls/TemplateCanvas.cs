@@ -696,9 +696,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (resizePresentation is { } presentation && owner.CurrentRevision != beforeRevision)
         {
             presentation.DraftRevision = owner.CurrentRevision;
-            if (presentation.BorrowsBitmap && handle is null or "rotate")
+            if (handle is null or "rotate")
             {
-                presentation.Selection = presentation.OriginalLayer with { Bounds = b with { Transform = control.Style.Transform } };
+                UpdateLayerTransformPresentation(presentation, b with { Transform = control.Style.Transform });
                 InvalidateVisual();
             }
         }
