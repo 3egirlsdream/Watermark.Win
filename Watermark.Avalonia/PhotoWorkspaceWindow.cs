@@ -284,7 +284,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         modeSidebar.FrameToggled += async id => await RunAsync(() => ToggleSidebarFrameAsync(id));
         workspacePage.Children.Add(At(sidebar, 1));
         mediaScroll = mediaPane.Scroller;
-        mediaPane.Selected += async id => await RunAsync(() => host.Controller.SelectMediaAsync(id));
+        mediaPane.Selected += async id => await RunAsync(() => SelectWorkspacePhotoAsync(id));
         mediaPane.Toggled += async id => await RunAsync(() => host.Controller.ToggleMediaSelectionAsync(id));
         var stage = new Grid { Background = Brush("#EDF0F4"), ClipToBounds = true };
         previewPane = new DesktopPreviewControls(preview, gpuPreview, appliedCanvas); emptyPreview = previewPane.EmptyImportButton; caption = previewPane.EmptyCaption;
@@ -537,17 +537,25 @@ public sealed partial class PhotoWorkspaceWindow : Window
         if (mode == WMWorkspaceMode.Crop)
         {
             if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用、保存或取消当前调整"); return; }
+            templateApplicationVersion++;
             await host.Controller.BeginCropEditAsync(); cropCanvas.Focus(); return;
         }
         if (host.Controller.State.TransientEditMode == WMWorkspaceMode.Crop)
         { ShowToast("请先应用或取消裁切"); return; }
         if (host.Controller.State.TransientEditMode == WMWorkspaceMode.Template)
         { ShowToast("请先应用或取消模板预览"); return; }
+        if (host.Controller.State.Mode != mode) templateApplicationVersion++;
         if (host.Controller.State.TransientEditMode == WMWorkspaceMode.MultiFrame) await host.Controller.CommitMultiFrameDraftAsync();
         if (host.Controller.State.TransientEditMode == WMWorkspaceMode.Collage) await host.Controller.CommitCollageDraftAsync();
         await host.Controller.SetDesktopModeAsync(mode);
         if (mode == WMWorkspaceMode.ColorGrade) host.Controller.SetApplyScope(WMApplyScope.Current);
         ShowLibrary(false);
+    }
+
+    private Task SelectWorkspacePhotoAsync(string id)
+    {
+        if (host.Controller.State.CurrentMediaId != id) templateApplicationVersion++;
+        return host.Controller.SelectMediaAsync(id);
     }
 
     private void ConfigureLibrary(TemplateLibraryControls control)
@@ -1530,12 +1538,16 @@ public sealed partial class PhotoWorkspaceWindow : Window
         var initial = host.Controller.State;
         if (!initialized || recovering || initial.Recovery is not null || posterRun is { IsCompleted: false }) return;
         var version = ++templateApplicationVersion;
-        bool IsCurrentApplication() => version == templateApplicationVersion && IsWorkspaceContextCurrent(initial)
-            && host.Controller.State.CurrentMediaId == initial.CurrentMediaId;
+        bool IsCurrentApplication(WMWorkspaceMode mode, bool requireSamePhoto = true)
+        {
+            var current = host.Controller.State;
+            return version == templateApplicationVersion && IsWorkspaceContextCurrent(initial) && current.Mode == mode
+                && (!requireSamePhoto || current.CurrentMediaId == initial.CurrentMediaId);
+        }
         if (requested is not null)
         {
             var refreshed = await templateLibrary.Library.RefreshTemplateAsync(requested.Path);
-            if (!IsCurrentApplication()) return;
+            if (!IsCurrentApplication(initial.Mode)) return;
             if (refreshed is null || !string.Equals(refreshed.ID, requested.ID, StringComparison.Ordinal))
             {
                 ShowToast("模板已更换或无法读取，请重新选择。", true);
@@ -1552,41 +1564,44 @@ public sealed partial class PhotoWorkspaceWindow : Window
         template ??= templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == initial.TemplateId)?.Canvas;
         if (template is null) { ShowToast("请先选择模板"); return; }
         await appliedSession.StopPendingPreviewAsync();
-        if (!IsCurrentApplication()) return;
+        if (!IsCurrentApplication(initial.Mode)) return;
         var edit = WMWorkspaceTemplateEdit.FromCanvas(template, template.Path);
         await host.Controller.SetModeAsync(WMWorkspaceMode.Template);
-        if (!IsCurrentApplication()) return;
-        if (host.Controller.State.Media.Count > 0)
+        if (!IsCurrentApplication(WMWorkspaceMode.Template)) return;
+        var currentState = host.Controller.State;
+        if (currentState.Media.Count > 0 && template.HasPrimaryImage)
         {
-            if (template.HasPrimaryImage)
-            {
-                if (!host.Controller.State.Media.Any(media => ApplyScope == WMApplyScope.Current
-                        ? media.Id == host.Controller.State.CurrentMediaId : media.IsSelected))
-                { ShowToast("请先选择图片"); return; }
-                showingExport = false;
-                await host.Controller.PreviewTemplateAsync(edit, ApplyScope,
-                    requiredGeneration: initial.SessionGeneration, requiredMediaId: initial.CurrentMediaId);
-            }
-            else
-            {
-                if (!await StartPosterAsync(edit, [], imagesFirst: true)) return;
-                showingExport = true;
-            }
+            var applyScope = currentState.ApplyScope;
+            if (!currentState.Media.Any(media => applyScope == WMApplyScope.Current
+                    ? media.Id == currentState.CurrentMediaId : media.IsSelected))
+            { ShowToast("请先选择图片"); return; }
+            showingExport = false;
+            await host.Controller.PreviewTemplateAsync(edit, applyScope,
+                requiredGeneration: initial.SessionGeneration, requiredMediaId: initial.CurrentMediaId);
+            if (!IsCurrentApplication(WMWorkspaceMode.Template) || !ReferenceEquals(host.Controller.State.TemplateEdit, edit)) return;
+            ThrowWorkspaceError(); Refresh();
+            return;
+        }
+
+        if (currentState.Media.Count > 0)
+        {
+            if (!await StartPosterAsync(edit, [], imagesFirst: true)) return;
         }
         else
         {
             var slots = WMPosterAssetSlots.OrderedPhotoSlots(template).Count;
-            var expected=host.Controller.State;
-            await using var selection = slots>0?await PickWorkspacePhotosAsync("选择海报照片",true):new WMNativePhotoSelection([]);
-            if(selection is null||!IsWorkspaceContextCurrent(expected)||slots>0&&selection.Sources.Count==0)return;
+            await using var selection = slots > 0 ? await PickWorkspacePhotosAsync("选择海报照片", true) : new WMNativePhotoSelection([]);
+            if (selection is null || !IsCurrentApplication(WMWorkspaceMode.Template) || slots > 0 && selection.Sources.Count == 0) return;
             if (slots > 1 && selection.Sources.Count > slots)
             { ShowToast($"该海报最多选择 {slots} 张照片。", true); return; }
             if (slots > 1 && selection.Sources.Count > 0
-                && !await ConfirmPosterPhotoOrderAsync(selection,slots)) return;
-            if(!IsWorkspaceContextCurrent(expected))return;
+                && !await ConfirmPosterPhotoOrderAsync(selection, slots)) return;
+            if (!IsCurrentApplication(WMWorkspaceMode.Template)) return;
             if (!await StartPosterAsync(edit, selection.Sources, imagesFirst: false)) return;
-            showingExport = true;
         }
+        // A successful poster changes the current photo to the generated output.
+        if (!IsCurrentApplication(WMWorkspaceMode.Template, requireSamePhoto: false)) return;
+        showingExport = true;
         ThrowWorkspaceError(); Refresh();
         if (!host.Controller.State.HasTransientEdits) ShowToast("海报已生成");
     }

@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2443 项（原生 1676、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2441 项用例，新增两项完整编辑交接和模板配置与主图路径版本匹配的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-editor-handoff/final-release-gate/bfb85629604043448313bae960dba5ea/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-editor-handoff/case-names.json` 和 `artifacts/test-results/windows-applied-editor-handoff/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2448 项（原生 1681、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2443 项用例，新增五项模板卡片和海报确认回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-template-launch-owner/final-release-gate/c28b3669909f45039444206bdab143fc/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-template-launch-owner/case-names.json` 和 `artifacts/test-results/windows-template-launch-owner/publish-validation.json`。
 
 GitHub 接口确认远端 `master` 指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，本地 `origin/master` 与其一致，且该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -235,6 +235,8 @@ Windows 系统照片选择器恢复「照片与 RAW」「普通照片」「RAW �
 市场卡片悬停和下载淡入淡出使用原版 140ms 曲线。推荐和下载按钮按原版的 8 DIP 模糊采样，采样边界镜像延拓。Windows 200% 缩放实窗验证鼠标进入、退出和键盘焦点，始终使用同一缩略图位图。原版五个时间点、两档缩放的像素回归及实窗采样计数见 `artifacts/test-results/windows-template-market-motion-validation.json`。[CSS 背景滤镜边界](https://drafts.fxtf.org/filter-effects-2/#BackdropFilterProperty)
 
 照片分配弹窗按原版 Windows WebView2 的四组视口实测校正列表留白、长列表 11 DIP 滚动条、Phosphor 手柄和页脚按钮。窄窗空间不足时可以滚动至「生成海报」。Windows 实窗用合成照片验证整行和手柄拖拽、替换、取消与确认。取消时源图读取、渲染和新增历史均为零。确认只渲染和编码一次海报，读取两张最终选定的照片各一次。生成图像左、中、右三区依次为蓝、绿和空槽背景白。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopPosterAssignmentBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-poster-assignment-window/session.json`。此次 Windows .NET 10 门禁 1828 项通过，零失败、零跳过，win-x64 自包含发布成功。
+
+模板卡片读取期间切换工作模式或照片会结束原请求，切回原照片或原模式后也需重新选择模板。卡片预览读取当前应用范围。同一工作台在海报选图确认期间导入照片后，旧确认只释放两份选图句柄，预览、历史和处理计数保持一致。Windows 200% 缩放实窗使用侧栏卡片、工作模式按钮、照片缩略图和「生成海报」验证。重新发起生成后，两张合成照片各读一次，重放和编码各新增一次，新增一条历史，成片与修改前的正常流程哈希一致。记录位于 `artifacts/test-results/windows-template-launch-owner/comparison.json`。
 
 照片分配后的海报生成支持取消、失败后重试和关闭时等待任务退出。任务取消写入会话，迟到的成片不会进入素材列表或编辑历史。空产物与缺失文件保存为失败。已提交的成片完成落盘后可重开、撤销和重做。Windows 200% 缩放实窗通过真实渲染器验证点击「取消任务」和关闭窗口两条路径，临时照片清理后新进程重开同一会话，无需恢复操作。重试从两张合成照片生成绿、蓝、白三个区域和一条历史，撤销与重做复用成片，解码、重放和编码计数保持一致。记录位于 `artifacts/test-results/windows-poster-job-settlement/validation.json`。
 

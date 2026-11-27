@@ -293,11 +293,169 @@ public sealed partial class DesktopPreviewWorkspaceTests
         }
         finally{Field<DesktopPosterPhotoAssignmentDialog?>(fixture.Window,"posterAssignmentDialog")?.RequestClose();await applying;}
     }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RealWorkbench_DeferredTemplateCardKeepsTheNewWorkMode(bool returnToTemplate)
+    {
+        await using var fixture = await Fixture.Open();
+        var controller = fixture.Host.Controller;
+        var window = fixture.Window;
+        var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
+        await QueuePhotoPoster(fixture);
+        var refreshLock = Field<SemaphoreSlim>(library.Library, "refreshLock");
+        await refreshLock.WaitAsync();
+        Task applying;
+        WMWorkspaceState switched;
+        WMWorkspaceMetricSnapshot metrics;
+        try
+        {
+            applying = PhotoCommand(window, "ApplyTemplateAsync");
+            Assert.False(applying.IsCompleted);
+            var rail = Field<DesktopFeatureRail>(window, "featureRail");
+            await Until(() => rail.ModeButtons[WMWorkspaceMode.MultiFrame].IsEffectivelyEnabled);
+            rail.ModeButtons[WMWorkspaceMode.MultiFrame].RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            await Until(() => controller.State.Mode == WMWorkspaceMode.MultiFrame);
+            if (returnToTemplate)
+            {
+                rail.ModeButtons[WMWorkspaceMode.Template].RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+                await Until(() => controller.State.Mode == WMWorkspaceMode.Template);
+            }
+            switched = controller.State;
+            metrics = fixture.Host.Metrics.Snapshot();
+        }
+        finally { refreshLock.Release(); }
+
+        await applying;
+        Assert.Equal(returnToTemplate ? WMWorkspaceMode.Template : WMWorkspaceMode.MultiFrame, controller.State.Mode);
+        Assert.Null(controller.State.TemplateEdit);
+        Assert.Equal(switched.History, controller.State.History);
+        Assert.Equal(switched.PreviewUrl, controller.State.PreviewUrl);
+        Assert.Equal(metrics.Calls.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_DeferredTemplateCardStaysCanceledAfterReturningToTheSamePhoto()
+    {
+        await using var fixture = await Fixture.Open();
+        var controller = fixture.Host.Controller;
+        var window = fixture.Window;
+        var original = Assert.Single(controller.State.Media, media => media.Id == controller.State.CurrentMediaId);
+        var next = Assert.Single(controller.State.Media, media => media.Id != original.Id);
+        var strip = Field<DesktopMediaStrip>(window, "mediaPane");
+        var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
+        await QueuePhotoPoster(fixture);
+        var refreshLock = Field<SemaphoreSlim>(library.Library, "refreshLock");
+        await refreshLock.WaitAsync();
+        Task applying;
+        WMWorkspaceState returned;
+        WMWorkspaceMetricSnapshot metrics;
+        try
+        {
+            applying = PhotoCommand(window, "ApplyTemplateAsync");
+            Assert.False(applying.IsCompleted);
+            await Choose(next);
+            await Choose(original);
+            returned = controller.State;
+            metrics = fixture.Host.Metrics.Snapshot();
+        }
+        finally { refreshLock.Release(); }
+
+        await applying;
+        Assert.Equal(original.Id, controller.State.CurrentMediaId);
+        Assert.Null(controller.State.TemplateEdit);
+        Assert.Equal(returned.History, controller.State.History);
+        Assert.Equal(returned.PreviewUrl, controller.State.PreviewUrl);
+        Assert.Equal(metrics.Calls.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+
+        async Task Choose(WMWorkspaceMedia media)
+        {
+            Button(strip, media.DisplayName).RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            await Until(() => controller.State.CurrentMediaId == media.Id && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_TemplateCardUsesTheCurrentScopeBeforeTheViewRefreshes()
+    {
+        await using var fixture = await Fixture.Open();
+        var controller = fixture.Host.Controller;
+        var window = fixture.Window;
+        await QueuePhotoPoster(fixture);
+        controller.SetApplyScope(WMApplyScope.Current);
+        foreach (var media in controller.State.Media.Where(media => media.IsSelected).ToArray())
+            await controller.ToggleMediaSelectionAsync(media.Id);
+        Assert.DoesNotContain(controller.State.Media, media => media.IsSelected);
+        var scope = Field<ComboBox>(window, "scope");
+        await Until(() => scope.SelectedIndex == 1 && Field<int>(window, "refreshQueued") == 0);
+        var refresh = typeof(PhotoWorkspaceWindow).GetField("refreshQueued", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var metrics = fixture.Host.Metrics.Snapshot();
+        var before = controller.State;
+        refresh.SetValue(window, 1);
+        try
+        {
+            controller.SetApplyScope(WMApplyScope.Selected);
+            Assert.Equal(1, scope.SelectedIndex);
+            await PhotoCommand(window, "ApplyTemplateAsync");
+            Assert.Equal(WMApplyScope.Selected, controller.State.ApplyScope);
+            Assert.Null(controller.State.TemplateEdit);
+            Assert.Equal(before.PreviewUrl, controller.State.PreviewUrl);
+            Assert.Equal(before.History, controller.State.History);
+            Assert.Equal(metrics.Calls.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+        }
+        finally { refresh.SetValue(window, 0); }
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_PosterConfirmationCannotApplyPickedFilesAfterPhotosArriveInTheSameSession()
+    {
+        var picker = new WorkspacePicker();
+        await using var fixture = await Fixture.Open(photoPickerFactory: (_, _) => picker);
+        await PreparePhotoPoster(fixture);
+        var controller = fixture.Host.Controller;
+        var photo = Path.Combine(fixture.Root, "source-0.png");
+        var picked = new[] { NativePhotoPickerLifetimeTests.File("first.png"), NativePhotoPickerLifetimeTests.File("second.png") };
+        foreach (var file in picked) file.State.Open = () => Task.FromResult<Stream>(File.OpenRead(photo));
+        picker.Pick = _ => Task.FromResult(NativePhotoPicker.FromFiles(picked.Select(file => file.File).ToArray()));
+        var applying = PhotoCommand(fixture.Window, "ApplyTemplateAsync");
+        await Until(() => Field<DesktopPosterPhotoAssignmentDialog?>(fixture.Window, "posterAssignmentDialog") is { IsOpen: true });
+        var session = controller.State.SessionId;
+        try
+        {
+            await controller.ImportMediaAsync([new WMPhotoImportSource("during-confirmation.png", _ => Task.FromResult<Stream>(File.OpenRead(photo)))]);
+            Assert.Equal(session, controller.State.SessionId);
+            var imported = controller.State;
+            var pixels = Read(fixture.Host);
+            var before = fixture.Host.Metrics.Snapshot();
+            var dialog = Field<DesktopPosterPhotoAssignmentDialog>(fixture.Window, "posterAssignmentDialog");
+            Button(dialog, "生成海报").RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            await applying;
+            Assert.Equal(imported.CurrentMediaId, controller.State.CurrentMediaId);
+            Assert.Equal(imported.History, controller.State.History);
+            Assert.Equal(imported.PreviewUrl, controller.State.PreviewUrl);
+            Assert.Equal(pixels, Read(fixture.Host));
+            Assert.Equal(before.Calls.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+            Assert.All(picked, file => { Assert.Equal(0, file.State.Opens); Assert.Equal(1, file.State.Disposals); });
+        }
+        finally
+        {
+            Field<DesktopPosterPhotoAssignmentDialog?>(fixture.Window, "posterAssignmentDialog")?.RequestClose();
+            await applying;
+        }
+    }
+
     private static async Task PreparePhotoPoster(Fixture fixture)
+    {
+        await QueuePhotoPoster(fixture);
+        await fixture.Host.CreateAsync();
+    }
+
+    private static async Task QueuePhotoPoster(Fixture fixture)
     {
         var library=Field<WMNativeTemplateLibraryHost>(fixture.Window,"templateLibrary");var canvas=new WMCanvas{ID="PICKER-POSTER",Name="选图海报",LayoutSchemaVersion=2,Path=Path.Combine(fixture.Root,"source-0.png"),ImageProperties=new(){Show=true},CanvasSizing=new(){Mode=WMCanvasSizingMode.Fixed,ReferenceWidth=400,ReferenceHeight=300}};WMPosterAssetSlots.EnsurePrimary(canvas);
         var second=new WMContainer{ID="SECOND",Path=canvas.Path,PNode=new(0,"0"),Style=new(){Position=WMPosition.Absolute,Width=WMStyleLength.Percent(50),Height=WMStyleLength.Percent(100)}};canvas.Children.Add(second);WMPosterAssetSlots.Ensure(canvas,second).Purpose=WMPosterAssetPurpose.Photo;await library.Store.SaveAsync(canvas,library.TemplatesRoot);await library.Library.RefreshChangedAsync();
-        typeof(PhotoWorkspaceWindow).GetField("selectedTemplate",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(fixture.Window,library.Library.Templates.Single(item=>item.ID==canvas.ID));await fixture.Host.CreateAsync();
+        typeof(PhotoWorkspaceWindow).GetField("selectedTemplate",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(fixture.Window,library.Library.Templates.Single(item=>item.ID==canvas.ID));
     }
     private static Task PhotoCommand(PhotoWorkspaceWindow window,string method,object argument)=>(Task)typeof(PhotoWorkspaceWindow).GetMethod(method,BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,[argument])!;
     private static Task PhotoCommand(PhotoWorkspaceWindow window,string method)=>(Task)typeof(PhotoWorkspaceWindow).GetMethod(method,BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null)!;
