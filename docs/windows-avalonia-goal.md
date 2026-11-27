@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2387 项（原生 1620、Razor 570、共享 197），零失败、零跳过。保留上一轮通过的全部用例，新增多帧进度条的运行、隐藏和阶段文字更新回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-progress/final-release-gate/48366463c5094ba59f6333d6a32ec4c0/summary.json`，发布核对结果位于 `artifacts/test-results/windows-multiframe-progress/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2388 项（原生 1621、Razor 570、共享 197），零失败、零跳过。保留上一轮通过的全部用例，新增批量导出进度条的轨道像素、配色和百分比回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-progress/final-release-gate/a2792c032c964465945b53dacb3af2af/summary.json`，发布核对结果位于 `artifacts/test-results/windows-export-progress/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -322,7 +322,9 @@ Windows 200% 缩放实窗逐项对照了主工具栏七个按钮的 Tab 焦点�
 
 导出面板的 12 组原版浏览器坐标回归覆盖常规、窄窗、滚动、自定义尺寸、目录、待应用、进度和结果。Windows 200% 缩放实窗用真实保存服务批量写出 JPEG、PNG 16 和 TIFF 16。测试文件保持原图尺寸，两个高精度格式的位深从文件头验证。系统文件夹选择器取消时未创建任务或文件，重新选择后写入指定目录。相同设置下重复导出 JPEG 和 PNG 使用重名后缀，文件哈希一致，解码、重放和编码计数保持一致。回归覆盖排队时连击只启动一次、渲染前取消并保存已取消的任务记录，以及切换会话后忽略迟到的目录错误。实窗记录位于 `artifacts/test-results/windows-workspace-export/validation.json`。
 
-批量导出「正在生成照片」的原版视觉仍待对齐。Windows 200% 缩放下对照两档宽度和 0%、40%、100% 三个进度。原版可见轨道占约 3 DIP，带灰边和蓝边，原生轨道填满 6 DIP 布局高度，采用 Fluent 灰底和实色蓝填充。两边的取消按钮文字中心均向右偏 17 DIP，垂直居中。对照图和采样记录位于 `artifacts/test-results/windows-export-progress-audit/`。
+批量导出「正在生成照片」保留 6 DIP 布局高度，居中绘制原版的 3 DIP 可见轨道和半透明描边。百分比使用原版 8 DIP 字号及 12 DIP 行高，沿面板右边对齐。Windows 200% 缩放下对照 310 和 340 DIP 两档侧栏，从 0% 到 100% 共 20 组。各组的填充像素范围及稳定采样色一致，进度卡、轨道、取消图标和按钮的坐标最大差值为 0.25 DIP，字形和圆角边缘仍有抗锯齿差异。实窗使用三张合成照片和真实 JPEG 保存验证：首次模拟两个保存错误，重试到 50% 时取消，保留已保存照片，随后只重试仍失败的照片。解码、重放和编码计数未增加。对照图和实窗记录位于 `artifacts/test-results/windows-export-progress/`。
+
+两档短窗中，重试按钮被滚动页脚部分覆盖时，命中顺序与原版一致。Tab 仍能聚焦重试按钮，滚到底部后可点击整行。工作台实窗验证空格只启动一次重试。键盘聚焦样式仍待对齐，原版为 2 DIP 深色描边和外侧白边，原生为 1 DIP 蓝色内描边，文字字重也有差异。对照位于 `artifacts/test-results/windows-export-actions-audit/`。
 
 导出取消后，工作台先恢复导出按钮，再显示取消 Toast。原回归继续验证渲染开始前取消时记录落盘、无文件写入和无新增渲染，以及从同一面板立即再次导出。
 

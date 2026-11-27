@@ -38,8 +38,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private readonly TextBlock runText = Text("导出 0 张照片", 12, Brushes.White, 800);
     private readonly TextBlock hint = Text("完成后保存到设备默认图片目录", 8, Brush("#6F7B8F"));
     private readonly Border progressBox;
-    private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 1, Height = 6, MinHeight = 0, Foreground = Accent };
-    private readonly TextBlock progressValue = Text("0%", 10, Brush("#0E57C5"), 800);
+    private readonly ExportProgressBar progress = new() { Maximum = 1, Height = 6, Foreground = Accent };
+    private readonly TextBlock progressValue = Text("0%", 8, Brush("#0E57C5"), 800);
     private readonly StackPanel results = new() { Spacing = 6 };
     private readonly ScrollViewer resultScroll;
     private WMExportDraft draft = WMExportDraft.Default;
@@ -133,10 +133,18 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         sections.Children.Add(Section("保存位置", "决定每次导出后的保存方式", destinationBody));
         retry = Command("仅重试失败的 0 张", ActionRow("arrows-clockwise", "仅重试失败的 0 张", 11, Brush("#0E57C5")), 46, 13); retry.Background = Brush("#EAF2FF"); retry.IsVisible = false;
         retry.Click += (_, _) => { if (!disposed && !busy && failed > 0) RetryRequested?.Invoke(); }; sections.Children.Add(retry);
-        var progressContent = new StackPanel { Spacing = 9 }; var progressHeading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; progressHeading.Children.Add(Text("正在生成照片", 10, Brush("#172033"), 700)); Grid.SetColumn(progressValue, 1); progressHeading.Children.Add(progressValue); progressContent.Children.Add(progressHeading); progressContent.Children.Add(progress);
+        var progressLabel = Text("正在生成照片", 10, Brush("#172033"), 700);
+        progressLabel.FontFamily = NativeCssSystemFonts.Resolve(FontFamily, progressLabel.FontWeight);
+        progressLabel.HorizontalAlignment = HorizontalAlignment.Left;
+        progressValue.FontFamily = NativeCssSystemFonts.Resolve(FontFamily, progressValue.FontWeight);
+        progressValue.VerticalAlignment = VerticalAlignment.Top;
+        var progressHeading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        progressHeading.Children.Add(progressLabel);
+        Grid.SetColumn(progressValue, 1);
+        progressHeading.Children.Add(progressValue);
+        var progressContent = new StackPanel { Spacing = 9, Children = { progressHeading, progress } };
         progressBox = new Border { Child = progressContent, Padding = new Thickness(12), Background = Brush("#EDF4FF"), BorderBrush = Brush("#1F1769E0"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), IsVisible = false }; sections.Children.Add(progressBox);
         AutomationProperties.SetAutomationId(progressBox, "desktop-export-progress");
-        progressValue.FontSize = 10d * 5 / 6; progressValue.LineHeight = 12.5;
         resultScroll = new ScrollViewer { Content = results, MaxHeight = 144, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, IsVisible = false }; sections.Children.Add(resultScroll);
         var footer = new StackPanel { Spacing = 7 };
         runContent = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,24"), ColumnSpacing = 10 }; runContent.Children.Add(Icon("export", 24, Brushes.White)); runText.TextAlignment = TextAlignment.Center; runText.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(runText, 1); runContent.Children.Add(runText); runArrow = Icon("arrow-right", 24, Brushes.White); Grid.SetColumn(runArrow, 2); runContent.Children.Add(runArrow);
@@ -254,6 +262,35 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             RefreshInteractionStyles();
         }
         finally { syncing = false; }
+    }
+
+    private sealed class ExportProgressBar : ProgressBar
+    {
+        private static readonly IBrush Track = Brush("#EFEFEF");
+        private static readonly IPen TrackBorder = new Pen(Brush("#7F757575"));
+
+        static ExportProgressBar() => AffectsRender<ExportProgressBar>(ValueProperty, ForegroundProperty);
+
+        public override void Render(DrawingContext context)
+        {
+            var track = new Rect(0, Bounds.Height / 4, Bounds.Width, Bounds.Height / 2);
+            var radius = track.Height / 2;
+            context.DrawRectangle(Track, null, track, radius, radius);
+            using var clip = context.PushClip(new RoundedRect(track, radius));
+
+            // The WebView track truncates the fill to whole device pixels.
+            var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+            var pixels = Math.Floor(track.Width * scale * Value);
+            if (pixels > 0)
+            {
+                var filled = new Rect(track.X, track.Y, Math.Max(2, pixels) / scale, track.Height);
+                context.DrawRectangle(Foreground, null, filled);
+            }
+
+            // The same translucent outline crosses the filled and empty portions.
+            var border = track.Deflate(.5);
+            context.DrawRectangle(null, TrackBorder, border, radius - .5, radius - .5);
+        }
     }
     public void Dispose() { disposed = true; Quality.Dispose(); }
 

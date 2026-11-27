@@ -5,7 +5,9 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -16,6 +18,64 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopExportBrowserGeometryTests
 {
+    [AvaloniaFact]
+    public void DesktopExport_ProgressPaintsTheOriginalThinTrackAndPercentage()
+    {
+        using var view = new DesktopExportControls();
+        var state = State("busy");
+        view.Present(state, true, true);
+        var window = new Window { Width = 340, Height = 820, Content = view };
+        window.Show();
+        try
+        {
+            var panel = view.GetVisualDescendants().OfType<Border>()
+                .Single(border => AutomationProperties.GetAutomationId(border) == "desktop-export-progress");
+            var bar = Assert.Single(panel.GetVisualDescendants().OfType<ProgressBar>());
+            var caption = panel.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text != "正在生成照片");
+            window.UpdateLayout();
+            Assert.Equal(8, caption.FontSize);
+            Assert.Equal(12, caption.LineHeight);
+            Assert.Equal(6, bar.Bounds.Height);
+            Assert.Equal(255, bar.Bounds.Width);
+
+            var empty = new SKColor(239, 239, 239);
+            var accent = new SKColor(23, 105, 224);
+            var emptyEdge = new SKColor(178, 178, 178);
+            var accentEdge = new SKColor(70, 111, 171);
+            CheckFrame(0, empty, emptyEdge, empty, emptyEdge);
+            CheckFrame(40, accent, accentEdge, empty, emptyEdge);
+            CheckFrame(100, accent, accentEdge, accent, accentEdge);
+
+            void CheckFrame(int percent, SKColor left, SKColor leftEdge, SKColor right, SKColor rightEdge)
+            {
+                view.Present(state with { ActiveJob = state.ActiveJob with { Progress = percent } }, true, true);
+                window.UpdateLayout();
+                Assert.Equal(percent / 100d, bar.Value);
+                Assert.Equal((percent / 100d).ToString("P0"), caption.Text);
+                using var frame = new RenderTargetBitmap(new PixelSize(510, 12), new Vector(192, 192));
+                frame.Render(bar);
+                using var stream = new MemoryStream();
+                frame.Save(stream);
+                using var pixels = SKBitmap.Decode(stream.ToArray());
+                Assert.Equal(0, pixels.GetPixel(40, 2).Alpha);
+                Assert.Equal(0, pixels.GetPixel(40, 9).Alpha);
+                Assert.Equal(left, pixels.GetPixel(40, 6));
+                Assert.Equal(right, pixels.GetPixel(360, 6));
+                AssertColor(leftEdge, pixels.GetPixel(40, 4));
+                AssertColor(rightEdge, pixels.GetPixel(360, 7));
+            }
+        }
+        finally { window.Close(); }
+
+        static void AssertColor(SKColor expected, SKColor actual)
+        {
+            Assert.Equal(expected.Alpha, actual.Alpha);
+            Assert.InRange(Math.Abs(expected.Red - actual.Red), 0, 1);
+            Assert.InRange(Math.Abs(expected.Green - actual.Green), 0, 1);
+            Assert.InRange(Math.Abs(expected.Blue - actual.Blue), 0, 1);
+        }
+    }
+
     [AvaloniaFact]
     public void DesktopExport_HoverUsesOriginalBordersBackgroundsAndButtonLiftWithoutChangingTheDraft()
     {
