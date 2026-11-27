@@ -229,7 +229,11 @@ public sealed class NativeSelect : ComboBox
             surface.Padding = default;
             options.Margin = ContentBoxLayout ? new Thickness(4, 4, 0, 4) : new Thickness(4);
         }
-        if (PreserveOptionHorizontalOffset) scroll.BringIntoViewOnFocusChange = false;
+        if (PreserveOptionHorizontalOffset)
+        {
+            scroll.BringIntoViewOnFocusChange = false;
+            scroll.Classes.Add("desktop-thin-scroll");
+        }
         scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Auto;
         options.Width=ContentBoxLayout?Math.Max(0,surface.Width+6):double.NaN;
         double minimum=0;

@@ -5,7 +5,6 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Color = Avalonia.Media.Color;
@@ -46,7 +45,7 @@ public sealed class MultiFrameControls : UserControl
         capabilityCard=Card(capabilityBody,0);capabilityCard.Padding=new Thickness(12,10);capabilityCard.Background=Brush("#EEF5FF");capabilityCard.BorderBrush=Brush("#C9DFFB");capabilityCard.Margin=new Thickness(0,14,0,0);capabilityCard.IsVisible=false;workspace.Children.Add(capabilityCard);
         var modes=new StackPanel{Spacing=10};starTrail=Mode("星轨","Maximum · 不对齐",WMStackMode.StarTrail);staticSky=Mode("银河堆栈","星点配准 · Sigma",WMStackMode.StaticSky);modes.Children.Add(starTrail);modes.Children.Add(staticSky);var modeLayout=new Border{Child=modes,Padding=new Thickness(0,12)};workspace.Children.Add(modeLayout);
         var summaryLayout=new Border{Child=summary,Padding=new Thickness(0,0,0,12)};workspace.Children.Add(summaryLayout);
-        var frameScroll=new ScrollViewer{Content=frames,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AllowAutoHide=false};ThinScroll(frameScroll,11);
+        var frameScroll=new ScrollViewer{Content=frames,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AllowAutoHide=false,Classes={"desktop-webview-scroll","frame-list-scroll"}};
         var frameList=Card(frameScroll,0);frameList.MinHeight=96;frameList.MaxHeight=310;workspace.Children.Add(frameList);
         alignment.ItemsSource=new[]{new Option<WMAlignmentMode>(WMAlignmentMode.None,"不对齐"),new Option<WMAlignmentMode>(WMAlignmentMode.Stars,"星点配准")};
         reduction.ItemsSource=new[]{new Option<WMReductionMode>(WMReductionMode.Maximum,"最大值 Maximum"),new Option<WMReductionMode>(WMReductionMode.Lighten,"变亮 Lighten"),new Option<WMReductionMode>(WMReductionMode.WinsorizedMean,"Winsorized Mean"),new Option<WMReductionMode>(WMReductionMode.SigmaClippedMean,"Sigma-Clipped Mean")};
@@ -75,7 +74,7 @@ public sealed class MultiFrameControls : UserControl
         preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),false);apply=ActionButton("应用合成",()=>ApplyRequested?.Invoke(),true);
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};actions.Children.Add(preview);actions.Children.Add(new Border{Child=apply,CornerRadius=new(4),BoxShadow=new BoxShadows(new BoxShadow{OffsetY=3,Blur=1,Spread=-2,Color=Color.Parse("#33000000")},[new BoxShadow{OffsetY=2,Blur=2,Color=Color.Parse("#24000000")},new BoxShadow{OffsetY=1,Blur=5,Color=Color.Parse("#1F000000")}])});
         var footer=new Border{Child=actions,Padding=new Thickness(0,14),BorderBrush=Brush("#2464748B"),BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,16,0,0)};workspace.Children.Add(footer);content.Children.Add(workspace);
-        var scroll=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,AllowAutoHide=false};ThinScroll(scroll);
+        var scroll=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,AllowAutoHide=false,Classes={"desktop-thin-scroll"}};
         var choicePopups = new DesktopChoicePopupHost(this, scroll);
         choicePopups.Track(alignment);
         choicePopups.Track(reduction);
@@ -177,7 +176,6 @@ public sealed class MultiFrameControls : UserControl
     private static void Selected(Button b,bool selected,bool mode=false){b.Tag=selected;b.Background=Brush(selected?mode?"#EDF5FF":"#2F81FF":mode?"#FFFFFF":"#F2F5F9");b.Foreground=Brush(selected&&!mode?"#FFFFFF":selected?"#155FCF":"#263244");b.BorderBrush=Brush(selected?"#2F81FF":"#2E64748B");if(b.Content is TextBlock t)t.Foreground=selected?Brushes.White:Brush("#64748B");else if(b.Content is StackPanel p&&p.Children[0] is TextBlock title)title.Foreground=selected?Brush("#155FCF"):Brush("#263244");}
     private static NativeCssTextBlock Text(string value,double size,double line,string color,int weight=400)=>new(){Text=value,FontFamily=weight==700?NativeCssSystemFonts.Resolve(Families,FontWeight.Bold):Families,FontSize=size,LineHeight=line,Foreground=Brush(color),FontWeight=(FontWeight)weight};
     private static Border Card(Control child,double padding)=>new(){Child=child,Padding=new(padding),Background=Brushes.White,BorderBrush=Brush("#2964748B"),BorderThickness=new(1),CornerRadius=new(8)};
-    private static void ThinScroll(ScrollViewer s,double width=10)=>s.Styles.Add(new Style(x=>x.OfType<ScrollBar>()){Setters={new Setter(WidthProperty,width),new Setter(MinWidthProperty,0d),new Setter(MaxWidthProperty,width)}});
     private static WMMultiFrameDraft Copy(WMMultiFrameDraft d)=>d with{Roles=new Dictionary<string,WMFrameRole?>(d.Roles,StringComparer.Ordinal)};
     private static IBrush Brush(string c)=>new SolidColorBrush(Color.Parse(c));
     private static string FormatBytes(long n)=>n>=1024L*1024*1024?$"{n/1024d/1024d/1024d:0.0} GB":$"{n/1024d/1024d:0} MB";

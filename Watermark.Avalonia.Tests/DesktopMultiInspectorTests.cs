@@ -210,5 +210,96 @@ public sealed class DesktopMultiInspectorTests
         }
     }
 
+    [AvaloniaFact]
+    public void MultiInspector_ThinScrollbarsPreserveArrowDragAndNestedWheelInput()
+    {
+        var view = new MultiFrameControls();
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        var changes = new List<WMMultiFrameDraft>();
+        view.DraftChanged += changes.Add;
+        view.Present(State("many"));
+        window.Show();
+        try
+        {
+            Pump();
+            view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "高级设置")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            var pane = view.GetVisualDescendants().OfType<ScrollViewer>().Single(s => AutomationProperties.GetAutomationId(s) == "multi-scroll");
+            var frameList = view.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "multi-frames");
+            var frames = frameList.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var paneBar = Bar(pane);
+            var frameBar = Bar(frames);
+            Assert.Equal(10, paneBar.Bounds.Width);
+            Assert.Equal(11, frameBar.Bounds.Width);
+            Assert.Equal(6, Fill(paneBar).Bounds.Width);
+            Assert.Equal(7, Fill(frameBar).Bounds.Width);
+            Assert.False(Arrow(frameBar, "PART_LineDownButton").IsEffectivelyVisible);
+
+            pane.Offset = new Vector(0, 300);
+            Pump();
+            var wheelPoint = frameList.TranslatePoint(new Point(80, 60), window)!.Value;
+            window.MouseWheel(wheelPoint, new Vector(0, -1));
+            Pump();
+            Assert.True(frames.Offset.Y > 0);
+            Assert.Equal(300, pane.Offset.Y);
+            var frameOffset = frames.Offset.Y;
+            var down = Center(Arrow(paneBar, "PART_LineDownButton"));
+            window.MouseDown(down, MouseButton.Left);
+            Assert.Equal(340, pane.Offset.Y);
+            window.MouseUp(down, MouseButton.Left);
+            Drag(Thumb(paneBar), new Vector(0, 35));
+            Assert.True(pane.Offset.Y > 340);
+            Assert.Equal(frameOffset, frames.Offset.Y);
+
+            var choice = view.GetVisualDescendants().OfType<NativeSelect>().Single(c => AutomationProperties.GetName(c) == "多帧合成算法");
+            pane.Offset = new Vector(0, 730);
+            Pump();
+            choice.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "native-select-trigger")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            var popup = choice.GetVisualDescendants().OfType<Popup>().Single();
+            var list = popup.Child!.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var horizontal = list.GetVisualDescendants().OfType<ScrollBar>().Single(b => b.Orientation == global::Avalonia.Layout.Orientation.Horizontal);
+            Assert.Equal(10, horizontal.Bounds.Height);
+            Assert.Equal(6, Fill(horizontal).Bounds.Height);
+            Assert.Equal(new CornerRadius(3), Fill(horizontal).CornerRadius);
+            Assert.Equal(global::Avalonia.Media.Color.Parse("#FCFCFC"), Assert.IsAssignableFrom<ISolidColorBrush>(horizontal.Background).Color);
+            var right = Center(Arrow(horizontal, "PART_LineDownButton"));
+            window.MouseDown(right, MouseButton.Left);
+            Assert.Equal(12, list.Offset.X);
+            window.MouseUp(right, MouseButton.Left);
+            Drag(Thumb(horizontal), new Vector(-20, 0));
+            Assert.Equal(0, list.Offset.X);
+            Assert.Equal(730, pane.Offset.Y);
+            Assert.True(choice.IsDropDownOpen);
+            Assert.Empty(changes);
+        }
+        finally { window.Close(); }
+
+        static ScrollBar Bar(ScrollViewer scroll) => scroll.GetVisualDescendants().OfType<ScrollBar>()
+            .Single(b => b.TemplatedParent == scroll && b.Orientation == global::Avalonia.Layout.Orientation.Vertical);
+        static Thumb Thumb(ScrollBar bar) => bar.GetVisualDescendants().OfType<Thumb>().Single();
+        static Border Fill(ScrollBar bar) => bar.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ThumbFill");
+        static RepeatButton Arrow(ScrollBar bar, string name) => bar.GetVisualDescendants().OfType<RepeatButton>().Single(b => b.Name == name);
+        Point Center(Control control) => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        void Drag(Control control, Vector delta)
+        {
+            var start = Center(control);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(start + delta, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(start + delta, MouseButton.Left);
+            Pump();
+        }
+        void Pump()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
     private static string Root()=>Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../.."));
 }

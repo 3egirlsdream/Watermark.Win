@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2379 项（原生 1612、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-choices/release-gate-final/342044791b9a4b6eb37668200e3f0d31/summary.json`，发布核对结果位于 `artifacts/test-results/windows-multiframe-choices/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2380 项（原生 1613、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-scrollbars/release-gate/ecc7564a4f4b48d9937deab8cdd182e5/summary.json`，发布核对结果位于 `artifacts/test-results/windows-multiframe-scrollbars/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -286,7 +286,11 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 
 多帧高级设置的「对齐」和「合成算法」复用文字编辑器的弹层定位与焦点滚动。Tab 和 Shift+Tab 按原版顺序遍历选项与下一个字段。列表在按钮下方 5 DIP 展开，随侧栏滚动并裁切。键盘焦点保留手动设置的横向滚动位置，重开列表时恢复到左端。Windows 200% 缩放实窗在 340 × 820、340 × 480、310 × 400 DIP 下对照触发按钮、弹层、选项、文字与勾选图标，最大坐标差为 0.046875 DIP。三档均验证展开期间缩窗、滚轮后点击选项。原生 Esc 关闭列表并恢复触发按钮焦点，键盘浏览和取消不会修改配置。
 
-再次选择当前算法会跟随原版关闭自动算法。Windows 工作台实窗用键盘选中「变亮」，保存后从会话清单读回手动配置，图像历史和处理计数均未变。弹层和侧栏滚动条仍有外观差异，原版水平滚动条是圆角滑块与实心三角按钮。实窗记录与对照图位于 `artifacts/test-results/windows-multiframe-choices/`，滚动条像素和指针采样位于同一目录的 `scrollbar-style-audit.json`。
+再次选择当前算法会跟随原版关闭自动算法。Windows 工作台实窗用键盘选中「变亮」，保存后从会话清单读回手动配置，图像历史和处理计数均未变。实窗记录与对照图位于 `artifacts/test-results/windows-multiframe-choices/`。
+
+多帧下拉与侧栏沿用原版 10 DIP 滚动条、6 DIP 圆角滑块和实心箭头。素材列表沿用 11 DIP 无箭头滚动条和 7 DIP 浅灰滑块。绘制按设备像素对齐，保留原生拖动命中范围。340 × 480 DIP、200% 缩放实窗中，三处滚动条采样区域分别有 98.8%、99.3%、98.8% 的 RGB 像素一致，箭头和圆角边缘仍有渲染差异。下拉箭头与拖动经过相同的 0 → 12 → 0 DIP 滚动位置，侧栏向下箭头按下时滚动 40 DIP。滚轮可单独滚动素材列表。三档窗口的下拉键盘遍历、选项坐标与保存读回均已复测。记录位于 `artifacts/test-results/windows-multiframe-scrollbars/scrollbar-validation.json`。
+
+同次核对发现，多帧素材角色的 Light 和 Dark 按钮在原版由一层带圆角的外框裁切，两段接缝是直角。原生当前各段都有自己的圆角，活动按钮首个文字像素行低了 2 DIP。Tab、空格改选角色和设置参考照片均可用。Windows 实窗记录位于 `artifacts/test-results/windows-multiframe-role-audit/validation.json`。
 
 工作台「更多」菜单按原版对齐 192.633 DIP 内容宽度、40 DIP 行、左侧标签、右侧 24 DIP Phosphor 图标、分隔线及三层阴影。菜单溢出时单独预留 11 DIP 滚动条，底部保留已有工作台命令。安卓版二维码使用 300 DIP 工作台客户区弹窗，短窗保留原版 90% 高度上限和滚动条。Windows 200% 实窗加载正式 400 × 400 像素二维码。常规窗口和短窗中，两组二维码截图区域的 RGB 像素均与原版相同。短窗滚动 75 DIP 前后使用同一位图，Esc 和点击遮罩均将焦点还给「更多」。关闭时取消加载并释放位图，关闭工作台前等待迟到的加载结果。参照截图、DOM 坐标、像素对照和实窗记录位于 `artifacts/test-results/windows-common-image/`。
 
