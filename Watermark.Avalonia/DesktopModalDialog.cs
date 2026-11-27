@@ -44,12 +44,16 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         KeyDown+=(_,e)=>{if(e.Key==Key.Escape&&!e.Handled){Escape();e.Handled=true;}};
     }
     protected void CycleButtonFocus(IReadOnlyList<Button> commands)
+        => CycleFocus(() => commands[0].IsEffectivelyEnabled ? commands : []);
+
+    protected void CycleFocus(Func<IReadOnlyList<Control>> focusOrder)
     {
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (nestedOpen || e.Key != Key.Tab || (e.KeyModifiers & ~KeyModifiers.Shift) != 0) return;
             e.Handled = true;
-            if (!commands[0].IsEffectivelyEnabled) return;
+            var commands = focusOrder();
+            if (commands.Count == 0) return;
 
             var reverse = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
             var focused = reverse ? 0 : -1;
@@ -60,7 +64,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
                 break;
             }
             var next = (focused + (reverse ? -1 : 1) + commands.Count) % commands.Count;
-            commands[next].Focus(NavigationMethod.Tab);
+            if (commands[next].Focus(NavigationMethod.Tab)) commands[next].BringIntoView();
         }, RoutingStrategies.Tunnel);
     }
     internal async Task<T?> ShowNestedAsync(Func<Control, DesktopModalDialog<T>> create)

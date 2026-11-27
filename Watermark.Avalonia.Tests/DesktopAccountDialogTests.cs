@@ -241,4 +241,85 @@ public sealed partial class NativeAccountMarketTests
             Assert.Equal(button.Bounds.Height / 2 + expected.GetProperty("captionCenterOffsetY").GetDouble(), center.Y, 4);
         }
     }
+
+    [AvaloniaTheory]
+    [InlineData("login", NativeAccountMode.Login, 625)]
+    [InlineData("recover", NativeAccountMode.Recover, 625)]
+    [InlineData("register", NativeAccountMode.Register, 625)]
+    [InlineData("register", NativeAccountMode.Register, 480)]
+    [InlineData("delete", NativeAccountMode.Delete, 625)]
+    public async Task DesktopAccount_TabStartsAtCloseAndPreservesButtonAndIconGeometry(string scenario, NativeAccountMode mode, int height)
+    {
+        var trigger = new Button { Content = "账号入口" };
+        var root = new Grid { Children = { trigger } };
+        var window = new Window { Width = 982, Height = height, Content = root };
+        window.Show();
+        Assert.True(trigger.Focus());
+        using var form = new DesktopAccountForm(new Accounts(), (_, _) => Task.FromResult(false), _ => Task.CompletedTask, mode);
+        await using var modal = new DesktopAccountDialog(window, trigger, form);
+        root.Children.Add(modal);
+        try
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            using var stream = typeof(NativeAccountMarketTests).Assembly.GetManifestResourceStream(
+                "Watermark.Avalonia.Tests.Fixtures.DesktopAccountBrowserBaseline.json");
+            using var baseline = JsonDocument.Parse(stream!);
+            var expected = baseline.RootElement.GetProperty("keyboard").GetProperty(scenario).EnumerateArray()
+                .Select(name => name.GetString()!).ToArray();
+            var buttons = form.GetVisualDescendants().OfType<Button>().Where(button => button is not CheckBox).ToDictionary(
+                button => AutomationProperties.GetName(button)!,
+                button => button.GetVisualDescendants().OfType<Control>()
+                    .Where(control => control is PhosphorIcon or TextBlock).Append(button).Select(Measure).ToArray());
+
+            var scroll = Assert.IsType<ScrollViewer>(modal.GetVisualDescendants().OfType<Border>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == "desktop-account-dialog-frame").Child);
+            var scrolled = false;
+            foreach (var name in expected.Append(expected[0]))
+            {
+                Press(PhysicalKey.Tab);
+                var focused = Assert.IsAssignableFrom<Control>(window.FocusManager?.GetFocusedElement());
+                Assert.Equal(name, AutomationProperties.GetName(focused));
+                Assert.Contains(":focus-visible", focused.Classes);
+                window.UpdateLayout();
+                scrolled |= scroll.Offset.Y > 0;
+                if (focused is CheckBox check)
+                {
+                    var outline = Assert.Single(check.GetVisualDescendants().OfType<DesktopAccountFocusOutline>(),
+                        control => control.Name == "AccountCheckFocusOutline");
+                    Assert.True(outline.IsEffectivelyVisible);
+                    var mark = Assert.Single(check.GetVisualDescendants().OfType<Border>(), control => control.Name == "mark");
+                    Assert.Equal(Measure(mark).Inflate(4), Measure(outline));
+                }
+                else if (focused is Button button)
+                {
+                    var presenter = Assert.Single(button.GetVisualDescendants().OfType<ContentPresenter>());
+                    Assert.Equal(default, presenter.BorderThickness);
+                    Assert.Equal(buttons[name], button.GetVisualDescendants().OfType<Control>()
+                        .Where(control => control is PhosphorIcon or TextBlock).Append(button).Select(Measure).ToArray());
+                    var outline = Assert.Single(button.GetVisualDescendants().OfType<Control>(), control => control.Name == "AccountFocusOutline");
+                    Assert.True(outline.IsEffectivelyVisible);
+                    Assert.Equal(Measure(button).Inflate(2), Measure(outline));
+                    Assert.False(outline.IsHitTestVisible);
+                    Assert.Null(button.FocusAdorner);
+                }
+            }
+            if (height == 480) Assert.True(scrolled);
+
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.Equal(expected[^1], AutomationProperties.GetName(Assert.IsAssignableFrom<Control>(window.FocusManager?.GetFocusedElement())));
+            Press(PhysicalKey.Escape);
+            Assert.False(await modal.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(trigger.IsFocused);
+        }
+        finally { window.Close(); }
+
+        Rect Measure(Control item) => new(item.TranslatePoint(default, form)!.Value, item.Bounds.Size);
+
+        void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+        }
+    }
 }

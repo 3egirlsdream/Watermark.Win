@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2349 项（原生 1582、Razor 570、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-template-open-owner/release-gate/153e5a1752eb4b8c88e089e15b245d1a/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2354 项（原生 1587、Razor 570、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-account-focus/release-gate/6d41c34eecec431694c750437d607846/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -249,6 +249,8 @@ Windows 启动更新沿用旧版按本地年内日序检查的规则，仅在日
 登录、注册、找回密码、改密和注销账号使用原版 390 DIP 客户区弹窗。原版 WebView2 五种表单和短窗注册页的尺寸、字段对齐、按钮及 Phosphor 图标位置纳入回归。独立账号窗口和工作台弹窗复用同一表单，继续通过共享服务处理凭据、验证码与注销确认。Windows 实窗在 200% 缩放下验证入口、模式切换、短窗滚动、密码遮蔽、回车提交、底部 Toast 和 Esc 返回。账号请求使用隔离替身。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopAccountBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-account-workbench/session.json`。
 
 账号提交期间，按钮整体按原版 55% 不透明度合成，文字笔画保留白色。验证码发送中和倒计时期间保持原版的浅蓝底与蓝色文字，按钮禁用。两类按钮使用原版行高和文字居中方式。Windows 200% 缩放实窗对照登录与找回密码的初始、聚焦和等待状态，按钮、关闭图标及邮箱框的 108 个坐标值最大相差 0.0047 DIP。分别预载 400、500、700 字重后，邮箱输入均使用原版的 MiSans Regular，实测样本文字宽度稳定在 114.3 DIP。实窗另验证倒计时及失败后恢复操作。字形边缘仍有像素差异，操作结果沿用底部 Toast。参照入口为 `/desktop-account?interaction=true`，验证使用模拟响应。记录位于 `artifacts/test-results/windows-account-interaction/validation.json`。
+
+账号弹窗的 Tab 从关闭按钮开始，按原版顺序经过字段、协议和操作按钮，Shift+Tab 可反向循环。按钮和复选框使用 2 DIP 深色描边与 1 DIP 白色外缘，描边独立于按钮内容布局。Windows 200% 缩放实窗对照五种表单的 41 个焦点位置，控件和图标相对于关闭按钮的最大坐标差为 0.003125 DIP。窗口高度为 625 DIP 时，注册页末项聚焦会把原生滚动区向上移动约 20.9 DIP，以便完整显示末项。描边的水平边缘仍有亚像素差异。480 DIP 高的注册页实窗也已验证自动滚动和 Esc 关闭，桌面回归另验证 Esc 把焦点还给弹窗入口。记录位于 `artifacts/test-results/windows-account-focus/validation.json`。
 
 开通和续费会员使用原版 720 DIP 客户区弹窗。原版 Windows WebView2 的初始、选中、创建中、待支付、窄窗和短窗六组实测覆盖套餐、按钮、图标、文字居中和订单信息。窄窗的滚动区域按原版卡片宽度显示，覆盖原版外框右侧 20 DIP 的内容。短窗可滚动至会员协议，协议链接的点击范围覆盖整行行高。Windows 实窗在 200% 缩放下从账户菜单进入，使用离线服务验证季度套餐只创建一笔合成订单、创建期间关闭保护、支付协议、重新打开支付页、轮询成功、底部 Toast 和轻影账号续费入口更新。浏览器打开失败时保留已创建的订单和支付链接，账号切换后丢弃旧请求结果。验证使用隔离服务，实际支付服务的集成验收仍待进行。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopMembershipBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-membership-workbench/session.json`。
 

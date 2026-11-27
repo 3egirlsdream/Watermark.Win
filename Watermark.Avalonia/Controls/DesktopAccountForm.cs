@@ -192,7 +192,7 @@ public sealed class DesktopAccountForm : Border, IDisposable
         var button = new Button
         {
             Content = label, Height = 38, MinHeight = 0, MinWidth = 0, FontSize = 11, FontFamily = Typeface,
-            Classes = { "color-action" }, HorizontalContentAlignment = HorizontalAlignment.Center,
+            Classes = { "color-action", "account-command" }, HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch,
             CornerRadius = new CornerRadius(7), BorderThickness = default
         };
