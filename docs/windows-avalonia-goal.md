@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2448 项（原生 1681、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2443 项用例，新增五项模板卡片和海报确认回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-template-launch-owner/final-release-gate/c28b3669909f45039444206bdab143fc/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-template-launch-owner/case-names.json` 和 `artifacts/test-results/windows-template-launch-owner/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2453 项（原生 1686、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2448 项用例，新增五项模板预览与导出面板交接回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-export-panel/final-release-gate/39d3fd42670847a4b27408bb094da038/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-export-panel/case-names.json` 和 `artifacts/test-results/windows-applied-export-panel/publish-validation.json`。
 
 GitHub 接口确认远端 `master` 指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，本地 `origin/master` 与其一致，且该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -353,6 +353,8 @@ Windows 200% 缩放实窗逐项对照了主工具栏七个按钮的 Tab 焦点�
 导出摘要的渐变延伸至半透明边框下方，圆角内侧使用完整底色，阴影延伸到卡片外侧。Windows 200% 缩放实窗对照 310 与 340 DIP 侧栏的四组状态。摘要图标位置一致，格式标记和文字行框的最大坐标差为 0.007 DIP。窄栏提示正文换成两行，宽栏保持单行。圆角边界和文字着墨位置最多相差一个物理像素，边缘仍有抗锯齿差异。
 
 裁切未应用时，工具栏「导出」可以打开侧栏。侧栏显示「当前画面尚未应用」并禁用保存。关闭侧栏后可继续裁切，取消或应用后重开的导出按钮恢复可用。Windows 实际工作台通过键盘验证两条路径，取消保留预览，应用旋转后导出 240 × 360 与 420 × 280 两张 JPEG，原图哈希一致。打开侧栏和取消草稿期间的图像处理计数一致。对照截图与实窗记录位于 `artifacts/test-results/windows-export-overview/`。
+
+套用模板时，属性和三个预览操作继续占用原右栏。工具栏保留导出面板的开关状态，应用或取消预览后按该状态恢复导出侧栏。Windows 200% 缩放实窗对照原版 `MainViewOSX` 在 WebView2 中的五条路径，包含已有导出侧栏、一次或两次切换、应用和取消。两版在各自切换前后均保留右栏、页脚及「完整编辑」按钮坐标。原生预览仍使用同一地址和像素，解码、重放、编码及位图读取次数均保持一致。原生使用回车切换后保留工具栏焦点，恢复后的导出面板写出 240 × 160 JPEG，原图哈希一致。截图和记录位于 `artifacts/test-results/windows-applied-export-panel/`。
 
 导出外层复用原版细滚动条样式，槽宽 10 DIP，滚动块宽 6 DIP。滚轮遵循 Windows 滚动行数设置，默认每格 100 DIP。箭头每步 40 DIP，点击槽和 Page Up、Page Down 每步滚动视口高度的 87.5%。点击槽时保留原有按钮焦点，空白处可接收滚动键盘操作。Windows 开启动画时，箭头使用 200 毫秒平滑过渡。快速连点累计目标距离，过渡中关闭侧栏会清除未完成的滚动。点击槽后，滚动块移到静止指针下时立即采用悬停色。
 

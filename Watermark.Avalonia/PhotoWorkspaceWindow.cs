@@ -1016,7 +1016,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
         normalSettings.IsVisible = !showingExport && !cropping && !coloring && !stacking && !collaging;
         collageControls.IsVisible = !showingExport && collaging;
         cropSettings.IsVisible = !showingExport && cropping; colorControls.IsVisible = !showingExport && coloring; multiFrameControls.IsVisible = !showingExport && stacking;
-        exportSettings.IsVisible = showingExport;
         templateSidebar.UpdateSidebarSelection(state.TemplateId);
         normalSettings.Present(templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == state.TemplateId)?.Canvas.Name
             ?? (state.TemplateId is null ? null : "已应用模板"), getTemplate is not null || state.TemplateId is not null);
@@ -1334,7 +1333,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
         appliedCanvas.IsHitTestVisible = !editingApplied && !appliedSession.IsBusy && (state.TemplateLayout is not null || editor?.IsTransactionActive == true);
         appliedSettings.IsEnabled = !editingApplied;
         appliedInspector.IsEnabled = !appliedSession.IsBusy;
-        appliedSettings.IsVisible = active && !showingExport;
+        appliedSettings.IsVisible = active;
+        // The original workbench keeps the requested export panel behind the applied-template editor.
+        exportSettings.IsVisible = showingExport && !active;
         if (active)
         {
             undo.IsEnabled = !editingApplied && !appliedSession.IsBusy && editor is { IsTransactionActive: false, CanUndo: true };
@@ -1575,7 +1576,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (!currentState.Media.Any(media => applyScope == WMApplyScope.Current
                     ? media.Id == currentState.CurrentMediaId : media.IsSelected))
             { ShowToast("请先选择图片"); return; }
-            showingExport = false;
             await host.Controller.PreviewTemplateAsync(edit, applyScope,
                 requiredGeneration: initial.SessionGeneration, requiredMediaId: initial.CurrentMediaId);
             if (!IsCurrentApplication(WMWorkspaceMode.Template) || !ReferenceEquals(host.Controller.State.TemplateEdit, edit)) return;

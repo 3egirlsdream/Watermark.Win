@@ -72,6 +72,79 @@ public sealed partial class DesktopExportPanelTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false, 1, false, true)]
+    [InlineData(false, 1, true, true)]
+    [InlineData(false, 2, false, false)]
+    [InlineData(true, 0, false, true)]
+    [InlineData(true, 0, true, true)]
+    public async Task TemplateDraft_KeepsItsInspectorAndRestoresTheRequestedExportPanel(
+        bool exportOpenBeforePreview, int exportTogglesDuringPreview, bool applyTemplate, bool exportOpenAfterPreview)
+    {
+        await using var fixture = await ExportFixture.CreateAsync();
+        var window = fixture.Window;
+        var controller = fixture.Host.Controller;
+        var toolbarExport = ByName(window, "导出");
+        if (!exportOpenBeforePreview) Click(ByName(fixture.View, "关闭导出设置"));
+
+        T Field<T>(string name) => (T)typeof(PhotoWorkspaceWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        var templateLibrary = Field<WMNativeTemplateLibraryHost>("templateLibrary");
+        var document = new WMCanvas
+        {
+            ID = "WORKSPACE-EXPORT-TEMPLATE", Name = "交接预览", LayoutSchemaVersion = 2,
+            Path = Path.Combine(fixture.Root, "source-0.png"), ImageProperties = new() { Show = true },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }
+        };
+        WMPosterAssetSlots.EnsurePrimary(document);
+        await templateLibrary.Store.SaveAsync(document, templateLibrary.TemplatesRoot);
+        await templateLibrary.Library.RefreshChangedAsync();
+        var sidebar = Field<TemplateLibraryControls>("templateSidebar");
+        await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && Matches(button, "应用模板 交接预览")));
+        Click(ByName(sidebar, "应用模板 交接预览"));
+        var overlay = Field<Border>("appliedSettings");
+        var canvas = Field<TemplateCanvas>("appliedCanvas");
+        await Until(() => overlay.IsEffectivelyVisible && canvas.CurrentFrame is not null && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        Assert.False(fixture.View.IsEffectivelyVisible);
+
+        var preview = controller.State;
+        var draft = Field<WMNativeAppliedTemplateSession>("appliedSession").Editor;
+        var bitmap = canvas.CurrentFrame;
+        var metrics = fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
+        var bitmapCache = Field<NativePreviewBitmapCache>("previewPixels");
+        var imageReads = bitmapCache.DecodeCount;
+        window.UpdateLayout();
+        var inspector = Bounds(overlay, window);
+        for (var i = 0; i < exportTogglesDuringPreview; i++)
+        {
+            Assert.True(toolbarExport.Focus(NavigationMethod.Tab));
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.True(toolbarExport.IsFocused);
+            Assert.True(overlay.IsEffectivelyVisible);
+            Assert.False(fixture.View.IsEffectivelyVisible);
+            Assert.True(ByName(overlay, "完整编辑").IsEffectivelyEnabled);
+        }
+
+        Assert.Equal(inspector, Bounds(overlay, window));
+        Assert.Same(preview, controller.State);
+        Assert.Same(draft, Field<WMNativeAppliedTemplateSession>("appliedSession").Editor);
+        Assert.Same(bitmap, canvas.CurrentFrame);
+        Assert.Equal(imageReads, bitmapCache.DecodeCount);
+        Assert.Equal(metrics, fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+        Assert.Empty(fixture.Sink.Attempts);
+
+        Click(ByName(overlay, applyTemplate ? "应用模板" : "取消预览"));
+        await Until(() => !controller.State.HasTransientEdits && !overlay.IsEffectivelyVisible
+            && fixture.View.IsEffectivelyVisible == exportOpenAfterPreview);
+        Assert.Equal(preview.History.Count + (applyTemplate ? 1 : 0), controller.State.History.Count);
+        if (exportOpenAfterPreview)
+        {
+            var save = ByName(fixture.View, "导出选中图片");
+            Assert.True(save.IsEffectivelyEnabled);
+            Assert.Empty(fixture.Sink.Attempts);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(280, 600)]
     [InlineData(300, 740)]
     [InlineData(320, 900)]
