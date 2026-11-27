@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -24,6 +25,113 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopExportBrowserGeometryTests
 {
+    [AvaloniaFact]
+    public void DesktopExport_OverflowingResultsScrollIndependentlyAndRetainSavedNames()
+    {
+        var media = Enumerable.Range(0, 8).Select(index => new WMWorkspaceMedia
+        {
+            Id = $"media-{index}", DisplayName = $"source-{index}.jpg", OriginalReference = $"source-{index}.jpg",
+            Artifact = new WMImageArtifact { Id = $"media-{index}", FilePath = $"source-{index}.jpg" }
+        }).ToArray();
+        const string longTitle = "长文件名-original-camera-file-name-more-than-one-row-example.jpg";
+        var items = media.Select((item, index) => new WMExportItemResult(item.Id, WMExportItemStatus.Failed,
+            null, index == 3 ? longTitle : item.DisplayName, null, "模拟导出错误：目标文件夹不可写，请检查权限后重试。")).ToArray();
+        items[0] = Saved(items[0], "source-0 (2).jpg");
+        var state = new WMWorkspaceState { Media = media, ExportTool = new(WMExportDraft.Default, items, false) };
+        using var view = new DesktopExportControls();
+        view.Present(state, true, true);
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        window.Show();
+        try
+        {
+            Update();
+            var outer = view.GetVisualDescendants().OfType<ScrollViewer>().Single(s => AutomationProperties.GetAutomationId(s) == "desktop-export-scroll");
+            var list = view.GetVisualDescendants().OfType<ScrollViewer>().Single(s => AutomationProperties.GetName(s) == "导出结果");
+            outer.ScrollToEnd();
+            Update();
+            Assert.Equal(new Size(270, 144), list.Viewport);
+            Assert.Equal(430, list.Extent.Height);
+            Assert.True(list.Focusable);
+            var thumb = Assert.Single(list.GetVisualDescendants().OfType<ScrollBar>(), bar =>
+                bar.IsEffectivelyVisible && bar.Orientation == global::Avalonia.Layout.Orientation.Vertical);
+            Assert.Equal(11, thumb.Bounds.Width);
+
+            var rows = Rows();
+            Assert.Equal(8, rows.Length);
+            Assert.All(rows, row => Assert.Equal(270, row.Bounds.Width));
+            Assert.Equal("source-0 (2).jpg", Labels(rows[0])[0].Text);
+            Assert.Equal("已保存", Labels(rows[0])[1].Text);
+            Assert.True(Labels(rows[3])[0].TextLayout.TextLines.Single().HasCollapsed);
+            Assert.All(rows, row => Assert.Equal(Color.Parse("#172033"),
+                Assert.IsAssignableFrom<ISolidColorBrush>(TextElement.GetForeground(Assert.Single(row.GetVisualDescendants().OfType<PhosphorIcon>()))).Color));
+
+            var outerOffset = outer.Offset.Y;
+            var center = list.TranslatePoint(new Point(list.Bounds.Width / 2, list.Bounds.Height / 2), window)!.Value;
+            window.MouseWheel(center, new Vector(0, -1));
+            Update();
+            Assert.True(list.Offset.Y > 0);
+            Assert.Equal(outerOffset, outer.Offset.Y);
+            list.Offset = default;
+            Button("仅重试失败的 7 张").Focus(NavigationMethod.Tab);
+            Key(PhysicalKey.Tab);
+            Assert.True(list.IsFocused);
+            var outline = view.GetVisualDescendants().OfType<DesktopAccountFocusOutline>().Single(c => c.Name == "ExportResultsFocusOutline");
+            Assert.True(outline.IsEffectivelyVisible);
+            Key(PhysicalKey.ArrowDown);
+            Assert.Equal(40, list.Offset.Y);
+            Key(PhysicalKey.PageDown);
+            Assert.Equal(166, list.Offset.Y);
+            Key(PhysicalKey.End);
+            Assert.Equal(286, list.Offset.Y);
+            Key(PhysicalKey.Home);
+            Assert.Equal(0, list.Offset.Y);
+            Key(PhysicalKey.ArrowDown);
+
+            var retried = items.ToArray();
+            retried[3] = Saved(items[3], "saved-after-retry.jpg");
+            view.Present(state with { ExportTool = state.ExportTool with { Results = retried } }, true, true);
+            Update();
+            Assert.Equal(40, list.Offset.Y);
+            Assert.Equal("saved-after-retry.jpg", Labels(Rows()[3])[0].Text);
+            Assert.Equal("已保存", Labels(Rows()[3])[1].Text);
+            Assert.Equal(items[2].ErrorMessage, Labels(Rows()[2])[1].Text);
+            Key(PhysicalKey.Tab);
+            Assert.True(Button("导出选中图片").IsFocused);
+            Assert.False(outline.IsEffectivelyVisible);
+
+            view.Present(state with { ExportTool = state.ExportTool with { Results = items[..2] } }, true, true);
+            Update();
+            Assert.False(list.Focusable);
+            Assert.Equal(281, list.Viewport.Width);
+            Assert.Equal(0, list.Offset.Y);
+            Button("仅重试失败的 1 张").Focus(NavigationMethod.Tab);
+            Key(PhysicalKey.Tab);
+            Assert.True(Button("导出选中图片").IsFocused);
+        }
+        finally { window.Close(); }
+
+        static WMExportItemResult Saved(WMExportItemResult item, string name) => item with
+        {
+            Status = WMExportItemStatus.Succeeded, DestinationHandle = Path.Combine(Path.GetTempPath(), name), ErrorMessage = null
+        };
+        Control[] Rows() => view.GetVisualDescendants().OfType<Control>().Where(c =>
+            AutomationProperties.GetAutomationId(c)?.StartsWith("desktop-export-result-", StringComparison.Ordinal) == true).ToArray();
+        static TextBlock[] Labels(Control row) => row.GetVisualDescendants().OfType<TextBlock>().ToArray();
+        Button Button(string name) => view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
+        void Key(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Update();
+        }
+        void Update()
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
     [AvaloniaFact]
     public void DesktopExport_RetryKeepsCenteredContentAndOriginalKeyboardFocus()
     {

@@ -44,6 +44,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private readonly TextBlock progressValue = Text("0%", 8, Brush("#0E57C5"), 800);
     private readonly StackPanel results = new() { Spacing = 6 };
     private readonly ScrollViewer resultScroll;
+    private readonly Grid resultArea;
     private WMExportDraft draft = WMExportDraft.Default;
     private bool syncing, busy, transient, disposed;
     private int selected, failed;
@@ -162,7 +163,24 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         var progressContent = new StackPanel { Spacing = 9, Children = { progressHeading, progress } };
         progressBox = new Border { Child = progressContent, Padding = new Thickness(12), Background = Brush("#EDF4FF"), BorderBrush = Brush("#1F1769E0"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), IsVisible = false }; sections.Children.Add(progressBox);
         AutomationProperties.SetAutomationId(progressBox, "desktop-export-progress");
-        resultScroll = new ScrollViewer { Content = results, MaxHeight = 144, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, IsVisible = false }; sections.Children.Add(resultScroll);
+        resultScroll = new ExportResultScrollViewer
+        {
+            Content = results,
+            MaxHeight = 144,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            AllowAutoHide = false,
+            Classes = { "desktop-webview-scroll", "export-result-scroll" },
+            FocusAdorner = null
+        };
+        AutomationProperties.SetName(resultScroll, "导出结果");
+        var resultOutline = new DesktopAccountFocusOutline
+        {
+            Name = "ExportResultsFocusOutline", Margin = new Thickness(-2), IsHitTestVisible = false, IsVisible = false
+        };
+        resultScroll.Classes.CollectionChanged += (_, _) => resultOutline.IsVisible = resultScroll.Classes.Contains(":focus-visible");
+        resultArea = new Grid { IsVisible = false, Children = { resultScroll, resultOutline } };
+        sections.Children.Add(resultArea);
         var footer = new StackPanel { Spacing = 7 };
         runContent = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,24"), ColumnSpacing = 10 }; runContent.Children.Add(Icon("export", 24, Brushes.White)); runText.TextAlignment = TextAlignment.Center; runText.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(runText, 1); runContent.Children.Add(runText); runArrow = Icon("arrow-right", 24, Brushes.White); Grid.SetColumn(runArrow, 2); runContent.Children.Add(runArrow);
         run = Command("导出 0 张照片", runContent, 54, 15); run.HorizontalContentAlignment = HorizontalAlignment.Stretch; run.Padding = new Thickness(15, 0); run.Background = Accent; run.Foreground = Brushes.White;
@@ -175,8 +193,12 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         var panelBody = new StackPanel(); panelBody.Children.Add(sections); panelBody.Children.Add(footerSpace);
         var panel = new Border { Child = panelBody, Margin = new Thickness(0, 4, 0, 0), Background = Brush("#F6F8FB"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), ClipToBounds = true };
         AutomationProperties.SetAutomationId(panel, "desktop-export-panel"); body.Children.Add(panel);
-        var scroll = new ScrollViewer { Content = new Border { Child = body, Padding = new Thickness(14, 14, 12, 18) }, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AllowAutoHide = false };
-        scroll.Styles.Add(new Style(selector => selector.OfType<ScrollBar>().PropertyEquals(ScrollBar.OrientationProperty, Orientation.Vertical)) { Setters = { new Setter(WidthProperty, 10d), new Setter(MinWidthProperty, 10d), new Setter(MaxWidthProperty, 10d) } });
+        var scroll = new ScrollViewer { Content = new Border { Child = body, Padding = new Thickness(14, 14, 12, 18) }, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AllowAutoHide = false, Classes = { "export-inspector-scroll" } };
+        scroll.Styles.Add(new Style(selector => selector.OfType<ScrollViewer>().Class("export-inspector-scroll").Template()
+            .OfType<ScrollBar>().PropertyEquals(ScrollBar.OrientationProperty, Orientation.Vertical))
+        {
+            Setters = { new Setter(WidthProperty, 10d), new Setter(MinWidthProperty, 10d), new Setter(MaxWidthProperty, 10d) }
+        });
         AutomationProperties.SetAutomationId(scroll, "desktop-export-scroll");
         Content = new Border { BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(1, 0, 0, 0), Child = new ExportLayout(scroll, footerFrame, footerSpace, panel) };
         foreach (var button in formats.Values.Select(item => item.Button).Concat(sizes.Values).Concat(destinations.Values.Select(item => item.Button)).Append(run))
@@ -249,17 +271,19 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             retryText.Text = retryLabel;
             AutomationProperties.SetName(retry, retryLabel);
             progressBox.IsVisible = busy; progress.Value = Math.Clamp(state.ActiveJob.Progress / 100, 0, 1); progressValue.Text = progress.Value.ToString("P0");
-            resultScroll.IsVisible = state.ExportTool.Results.Count > 0;
+            resultArea.IsVisible = state.ExportTool.Results.Count > 0;
             results.Children.Clear(); foreach (var item in state.ExportTool.Results)
             {
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*"), ColumnSpacing = 8 };
-                row.Children.Add(Icon(item.Status == WMExportItemStatus.Succeeded ? "check-circle" : "warning-circle", 24, Brush(item.Status == WMExportItemStatus.Succeeded ? "#168260" : "#C53A45")));
+                var resultForeground = Brush("#172033");
+                row.Children.Add(Icon(item.Status == WMExportItemStatus.Succeeded ? "check-circle" : "warning-circle", 24, resultForeground));
                 var fileName = item.SuggestedFileName;
                 if (item.Status == WMExportItemStatus.Succeeded && item.DestinationHandle is { Length: > 0 } path
                     && Path.IsPathFullyQualified(path) && Path.GetFileName(path) is { Length: > 0 } savedFileName)
                     fileName = savedFileName;
                 var copy = new StackPanel();
-                var name = Text(fileName, 10, Brush("#172033"), 700);
+                var name = Text(fileName, 10, resultForeground, 700);
+                name.FontFamily = NativeCssSystemFonts.Resolve(FontFamily, name.FontWeight);
                 name.TextTrimming = TextTrimming.CharacterEllipsis;
                 name.TextWrapping = TextWrapping.NoWrap;
                 copy.Children.Add(name);
@@ -269,7 +293,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 copy.Children.Add(detail);
                 Grid.SetColumn(copy, 1);
                 row.Children.Add(copy);
-                var frame = new Border { Child = row, Padding = new Thickness(9), Background = Brushes.White, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12) };
+                var frame = new Border { Child = row, Padding = new Thickness(9), Background = Brushes.White,
+                    BackgroundSizing = BackgroundSizing.OuterBorderEdge, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12) };
                 AutomationProperties.SetAutomationId(frame, "desktop-export-result-" + results.Children.Count); results.Children.Add(frame);
             }
             runText.Text = busy ? "取消导出" : $"导出 {selected} 张照片";
@@ -284,6 +309,42 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             RefreshInteractionStyles();
         }
         finally { syncing = false; }
+    }
+
+    private sealed class ExportResultScrollViewer : ScrollViewer
+    {
+        protected override Type StyleKeyOverride => typeof(ScrollViewer);
+
+        protected override void OnScrollChanged(ScrollChangedEventArgs e)
+        {
+            Focusable = ScrollBarMaximum.Y > 0;
+            base.OnScrollChanged(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (IsFocused && ScrollBarMaximum.Y > 0 && e.KeyModifiers == KeyModifiers.None)
+            {
+                // Match the original list's 40 DIP line step and overlapping pages.
+                var pageStep = Math.Round(Viewport.Height * .875);
+                double? position = e.Key switch
+                {
+                    Key.Up => Offset.Y - 40,
+                    Key.Down => Offset.Y + 40,
+                    Key.PageUp => Offset.Y - pageStep,
+                    Key.PageDown => Offset.Y + pageStep,
+                    Key.Home => 0,
+                    Key.End => ScrollBarMaximum.Y,
+                    _ => null
+                };
+                if (position is { } y)
+                {
+                    SetCurrentValue(OffsetProperty, new Vector(Offset.X, y));
+                    e.Handled = true;
+                }
+            }
+            if (!e.Handled) base.OnKeyDown(e);
+        }
     }
 
     private sealed class ExportProgressBar : ProgressBar

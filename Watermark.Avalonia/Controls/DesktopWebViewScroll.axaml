@@ -36,7 +36,7 @@
     <Setter Property="Opacity" Value="0" />
     <Setter Property="IsHitTestVisible" Value="False" />
   </Style>
-  <Style Selector="ScrollViewer.desktop-webview-scroll.frame-list-scroll /template/ ScrollBar:vertical">
+  <Style Selector="ScrollViewer.desktop-webview-scroll.frame-list-scroll /template/ ScrollBar:vertical, ScrollViewer.desktop-webview-scroll.export-result-scroll /template/ ScrollBar:vertical">
     <Style Selector="^ /template/ Track">
       <Setter Property="Margin" Value="0" />
     </Style>
