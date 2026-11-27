@@ -320,6 +320,74 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task FullInstanceEditor_DoesNotAttachAnOlderDraftToAReplacementPreview()
+    {
+        await using var context = await OpenAsync();
+        var controller = context.Host.Controller;
+        var original = controller.State;
+        var oldEditor = context.Editor;
+        var footer = Field<DesktopAppliedTemplateFooter>(context.Window, "appliedFooter");
+        var button = ByName<Button>(footer, "完整编辑");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (Field<object>(context.Session, "gate")) Field<HashSet<Task>>(context.Session, "pending").Add(release.Task);
+        Assert.True(button.Focus(NavigationMethod.Tab));
+        Click(footer, "完整编辑");
+        Assert.True(Field<bool>(context.Window, "openingDesigner"));
+
+        // Publish a new preview before the queued UI refresh can replace the original editor.
+        await Until(() => Field<int>(context.Window, "refreshQueued") == 0);
+        var queued = typeof(PhotoWorkspaceWindow).GetField("refreshQueued", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        queued.SetValue(context.Window, 1);
+        DesktopTemplateDesignerDialog? openedFromStaleRequest;
+        try
+        {
+            var replacement = Global.ReadConfig(original.TemplateEdit!.CanvasJson!);
+            replacement.Name = "同照片的新模板预览";
+            replacement.BorderThickness.Bottom = 23;
+            await controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(replacement), original.ApplyScope);
+            Assert.Same(oldEditor, context.Editor);
+            var state = controller.State;
+            var metrics = context.Host.Metrics.Snapshot();
+
+            release.TrySetResult();
+            await Until(() => !Field<bool>(context.Window, "openingDesigner"));
+            openedFromStaleRequest = Field<DesktopTemplateDesignerDialog?>(context.Window, "designerDialog");
+            Assert.Same(state, controller.State);
+            AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
+        }
+        finally
+        {
+            release.TrySetResult();
+            queued.SetValue(context.Window, 0);
+            if (Field<DesktopTemplateDesignerDialog?>(context.Window, "designerDialog") is { IsOpen: true } unintended)
+            {
+                Field<WMTemplateEditorState>(unintended.Designer, "editor").MarkSaved();
+                await unintended.Designer.RequestCloseAsync();
+            }
+            typeof(PhotoWorkspaceWindow).GetMethod("Refresh", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(context.Window, null);
+        }
+
+        Assert.Null(openedFromStaleRequest);
+        Assert.Equal("同照片的新模板预览", context.Editor.Draft.Name);
+        var ready = controller.State;
+        var readyPixels = Preview(context.Host);
+        var readyMetrics = context.Host.Metrics.Snapshot();
+        Assert.True(button.Focus(NavigationMethod.Tab));
+        Click(footer, "完整编辑");
+        await Until(() => Field<DesktopTemplateDesignerDialog?>(context.Window, "designerDialog") is { IsOpen: true });
+        var current = Field<DesktopTemplateDesignerDialog>(context.Window, "designerDialog").Designer;
+        await Until(() => Field<TemplateCanvas>(current, "canvas").CurrentFrame is not null);
+        Assert.Equal("同照片的新模板预览", Field<WMTemplateEditorState>(current, "editor").Draft.Name);
+
+        Click(current, "返回上一页");
+        await Until(() => !current.IsVisible && button.IsFocused);
+        Assert.Same(ready, controller.State);
+        Assert.Equal(original.History.Count, controller.State.History.Count);
+        Assert.Equal(readyPixels, Preview(context.Host));
+        AssertStages(readyMetrics, context.Host.Metrics.Snapshot(), 0);
+    }
+
+    [AvaloniaFact]
     public async Task AppliedCanvas_EnterFocusesTheSelectedNameAndCtrlSReusesThePreview()
     {
         await using var context = await OpenAsync();

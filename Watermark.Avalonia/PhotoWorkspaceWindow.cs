@@ -1283,7 +1283,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             var expectedEditor = appliedSession.Editor;
             await appliedSession.WaitForPreviewAsync();
             if (closed || closing || !CanEditApplied || appliedSession.Editor is not { } editor || !ReferenceEquals(expectedEditor,editor)) return;
-            var instance = new NativeTemplateInstancePresenter(host.Controller.BeginTemplateInstanceDesign(),previewPixels);
+            var instance = new NativeTemplateInstancePresenter(appliedSession.BeginInstanceDesign(editor), previewPixels);
             try
             {
                 OpenDesigner(new DesktopTemplateDesigner(WMTemplateEditorState.Create(editor.Draft).Draft, applyInstance: async draft =>

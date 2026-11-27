@@ -319,6 +319,42 @@ public sealed class NativeAppliedTemplateTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Presentation_ReplacesTheEditorWhenTheConfigAndPrimaryPathAreFromDifferentDrafts()
+    {
+        await using var host = await HostAsync();
+        var template = Template();
+        template.Path = Photo("first-primary.png", SKColors.LimeGreen);
+        var initial = WMWorkspaceTemplateEdit.FromCanvas(template);
+        await host.Controller.PreviewTemplateAsync(initial, WMApplyScope.Current);
+        await using var session = new WMNativeAppliedTemplateSession(host.Controller);
+        Assert.True(session.Present(host.Controller.State));
+        var oldEditor = session.Editor!;
+        var replacementPath = Photo("second-primary.png", SKColors.CornflowerBlue);
+
+        oldEditor.Mutate("旧草稿内的主图和名称", () =>
+        {
+            oldEditor.Draft.Name = "未提交的名称";
+            oldEditor.Draft.Path = replacementPath;
+        });
+        await session.StopPendingPreviewAsync();
+        var replacement = initial with { DefaultPrimaryPath = replacementPath };
+        await host.Controller.PreviewTemplateAsync(replacement, WMApplyScope.Current);
+        var history = host.Controller.State.History.Count;
+        var metrics = host.Metrics.Snapshot();
+
+        Assert.True(session.Present(host.Controller.State));
+        var editor = Assert.IsType<WMTemplateEditorState>(session.Editor);
+        Assert.NotSame(oldEditor, editor);
+        Assert.Equal(template.Name, editor.Draft.Name);
+        Assert.Equal(replacementPath, editor.Draft.Path);
+        Assert.Equal(1, editor.HistoryCount);
+        await session.WaitForPreviewAsync();
+        Assert.Equal(history, host.Controller.State.History.Count);
+        Assert.Same(replacement, host.Controller.State.TemplateEdit);
+        AssertStages(metrics, host.Metrics.Snapshot(), 0);
+    }
+
     private static async Task UntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(15);

@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2441 项（原生 1674、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2432 项用例，新增九项套用模板的预览归属和等待状态回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-command-owner/final-release-gate/632eaabce8e248beadea5c63fe12b4e7/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-command-owner/case-names.json` 和 `artifacts/test-results/windows-applied-command-owner/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2443 项（原生 1676、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2441 项用例，新增两项完整编辑交接和模板配置与主图路径版本匹配的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-editor-handoff/final-release-gate/bfb85629604043448313bae960dba5ea/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-editor-handoff/case-names.json` 和 `artifacts/test-results/windows-applied-editor-handoff/publish-validation.json`。
 
 GitHub 接口确认远端 `master` 指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，本地 `origin/master` 与其一致，且该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -191,6 +191,8 @@ Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗�
 工作台「应用模板」和「取消预览」绑定发起时的工作台、当前照片和模板预览。即使照片与模板 ID 相同，只要预览已被替换，旧命令也无法发布历史或清除新预览。取消与应用等待期间，三个 36 DIP 操作按钮按原版禁用，作用范围仍可勾选。Windows 200% 缩放实窗验证普通取消、同 ID 替换时的旧取消，以及按 Ctrl+S 后换到新 ID 时拒绝旧应用。重新点击应用后，两张选中照片共写入一条工作台历史，读回会话确认两张照片均保存了新 V2 模板。拒绝旧命令、应用、撤销和重做均复用已生成的预览，源照片哈希一致。证据位于 `artifacts/test-results/windows-applied-command-owner/comparison.json`。
 
 套用工作台的连续布局子容器在拖动中更新选框，松手再写入草稿并重排同级。Windows 200% 实窗在 72.9% 画布缩放下，分别横向和纵向拖动 16 DIP，与原版 WebView2 的选框相差小于 0.016 DIP，最终子容器和后方图层坐标相差小于 0.00003 DIP。实窗截图核对同级像素在松手后更新。拖动期间复用原预览，松手后只解码、重放和编码一次，应用时复用同一预览并写入一条工作台历史。回归覆盖取消恢复。记录位于 `artifacts/test-results/windows-applied-flow-release/validation.json`。
+
+打开完整编辑时核对当前照片和已发布的预览，按同一个版本匹配模板配置与默认主图路径。Windows 200% 缩放实窗在打开请求等待期间替换同一照片的预览，验证旧请求被取消。再次按回车打开新草稿，在完整编辑中改名并放弃后，焦点回到「完整编辑」按钮。预览像素、源照片、撤销记录和解码、重放、编码计数保持一致。记录位于 `artifacts/test-results/windows-applied-editor-handoff/native.json`。
 
 完整编辑应用时核对当前照片、模板草稿和已生成的预览。Windows 实窗验证同一照片获得更新草稿后，旧设计器不能覆盖新草稿。返回恢复预览和焦点，重新打开并改名后，仅对当前照片写入一条历史。记录见 [完整编辑返回工作台](windows-designer-shell.md#完整编辑返回工作台)。
 

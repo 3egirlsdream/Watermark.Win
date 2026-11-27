@@ -38,10 +38,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
             && state.TemplateEdit is { TemplateId.Length: > 0, CanvasJson.Length: > 0 };
         if (!active) { Detach(); return false; }
         var edit = state.TemplateEdit!;
-        if (Editor is null || owner != nextOwner || templateId != edit.TemplateId
-            || loadedJson != edit.CanvasJson && requestedJson != edit.CanvasJson && submittedJson != edit.CanvasJson
-            || !SamePrimaryPath(loadedPrimaryPath, edit.DefaultPrimaryPath) && !SamePrimaryPath(requestedPrimaryPath, edit.DefaultPrimaryPath)
-                && !(submittedJson is not null && SamePrimaryPath(submittedPrimaryPath, edit.DefaultPrimaryPath)))
+        if (Editor is null || owner != nextOwner || !OwnsEdit(edit))
         {
             Detach(); owner = nextOwner; templateId = edit.TemplateId; loadedJson = requestedJson = edit.CanvasJson;
             loadedPrimaryPath = requestedPrimaryPath = edit.DefaultPrimaryPath;
@@ -105,17 +102,29 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     { latest?.Cancel(); await WaitForPreviewAsync(); }
     public void Reset() => Detach();
 
+    public WMTemplateInstanceDesignerSession BeginInstanceDesign(WMTemplateEditorState expectedEditor)
+    {
+        var expected = owner;
+        if (IsBusy || !ReferenceEquals(Editor, expectedEditor) || expectedEditor.IsTransactionActive)
+            throw new OperationCanceledException("模板编辑会话已切换。");
+        var preview = RequireOwnedPreview(expected, CancellationToken.None);
+        return controller.BeginTemplateInstanceDesign(preview, expected!.Generation, expected.MediaId);
+    }
+
     private WMWorkspaceTemplateEdit RequireOwnedPreview(Owner? expected, CancellationToken token)
     {
         var state = controller.State;
-        if (!Matches(expected) || state.TemplateEdit is not { } edit || edit.TemplateId != templateId
+        if (!Matches(expected) || state.TemplateEdit is not { } edit || !OwnsEdit(edit)
             || (!includeCommitted && !state.HasTransientEdits)
-            || (state.HasTransientEdits && state.TransientEditMode != WMWorkspaceMode.Template)
-            || !MatchesEdit(loadedJson, loadedPrimaryPath) && !MatchesEdit(requestedJson, requestedPrimaryPath)
-                && !MatchesEdit(submittedJson, submittedPrimaryPath))
+            || (state.HasTransientEdits && state.TransientEditMode != WMWorkspaceMode.Template))
             throw new OperationCanceledException("模板编辑会话已切换。", token);
         return edit;
+    }
 
+    private bool OwnsEdit(WMWorkspaceTemplateEdit edit)
+    {
+        return edit.TemplateId == templateId && (MatchesEdit(loadedJson, loadedPrimaryPath)
+            || MatchesEdit(requestedJson, requestedPrimaryPath) || MatchesEdit(submittedJson, submittedPrimaryPath));
         bool MatchesEdit(string? json, string? primaryPath) =>
             edit.CanvasJson == json && SamePrimaryPath(edit.DefaultPrimaryPath, primaryPath);
     }

@@ -16,16 +16,22 @@ public sealed partial class WMWorkspaceController
     }
 
     /// <summary>Isolated instance editing shares the workspace compiler and preview cache without publishing draft state.</summary>
-    public WMTemplateInstanceDesignerSession BeginTemplateInstanceDesign()
+    public WMTemplateInstanceDesignerSession BeginTemplateInstanceDesign() =>
+        BeginTemplateInstanceDesign(preview: null, generation: null, mediaId: null);
+
+    internal WMTemplateInstanceDesignerSession BeginTemplateInstanceDesign(
+        WMWorkspaceTemplateEdit? preview, long? generation, string? mediaId)
     {
         WMWorkspaceSession snapshot;
         WMWorkspaceTemplateEdit sourceEdit;
         WMWorkspaceMode? transientMode;
-        long generation;
+        long ownerGeneration;
         WMApplyScope scope;
         CancellationToken ownerToken;
         lock (gate)
         {
+            if (preview is not null && (generation != epoch || session?.CurrentMediaId != mediaId || !OwnsAppliedPreview(preview)))
+                throw new OperationCanceledException("模板编辑会话已切换。");
             if (closed || session is null || epochCancellation is null || state.Mode != WMWorkspaceMode.Template
                 || state.CurrentMedia is null || state.CurrentMedia.Artifact.SourceOperation == WMImageOperationKind.Template
                 || state.TemplateEdit is not { TemplateId.Length: > 0, CanvasJson.Length: > 0 } edit)
@@ -33,21 +39,22 @@ public sealed partial class WMWorkspaceController
             snapshot = session;
             sourceEdit = edit;
             transientMode = state.TransientEditMode;
-            generation = epoch;
+            ownerGeneration = epoch;
             scope = state.ApplyScope;
             ownerToken = epochCancellation.Token;
         }
         bool Matches()
         {
-            lock (gate) return !closed && epoch == generation && session?.CurrentMediaId == snapshot.CurrentMediaId
+            lock (gate) return !closed && epoch == ownerGeneration && session?.CurrentMediaId == snapshot.CurrentMediaId
                 && session?.Revision == snapshot.Revision && state.Mode == WMWorkspaceMode.Template
-                && state.ApplyScope == scope && state.TransientEditMode == transientMode && state.TemplateEdit == sourceEdit;
+                && state.ApplyScope == scope && state.TransientEditMode == transientMode
+                && (preview is null ? state.TemplateEdit == sourceEdit : OwnsAppliedPreview(sourceEdit));
         }
         var artifact = ResolveArtifact(snapshot, snapshot.Media.First(item => item.Id == snapshot.CurrentMediaId));
         var geometry = WMCropPlanner.CreatePlan(GetEffectiveCropSettings(snapshot, snapshot.CurrentMediaId), artifact.Width, artifact.Height);
         return new WMTemplateInstanceDesignerSession(this, Matches,
             (edit, version, token) => RenderInstancePreviewAsync(edit, version, token),
-            (edit, accepted, token) => CommitTemplateCoreAsync(edit, scope, token, generation, snapshot.CurrentMediaId, snapshot.Revision,
+            (edit, accepted, token) => CommitTemplateCoreAsync(edit, scope, token, ownerGeneration, snapshot.CurrentMediaId, snapshot.Revision,
                 ownsInstance: Matches, onInstanceAccepted: accepted),
             ownerToken, (geometry.OutputWidth, geometry.OutputHeight));
 
