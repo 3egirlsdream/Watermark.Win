@@ -140,7 +140,14 @@ public sealed class MultiFrameControls : UserControl
         void Role(WMFrameRole? role){if(Current())Change(draft with{Roles=new Dictionary<string,WMFrameRole?>(draft.Roles,StringComparer.Ordinal){[id]=role}});}
         var name=Text("",16,24,"#263244",700);name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
         var light=RoleButton("Light",()=>Role(WMFrameRole.Light));var dark=RoleButton("Dark",()=>Role(WMFrameRole.Dark));var reference=RoleButton("参考",()=>{if(Current())Change(draft with{Advanced=Advanced with{ReferenceMediaId=Advanced.ReferenceMediaId==id?null:id}});});reference.MinWidth=39;reference.CornerRadius=new(7);
-        var roles=new StackPanel{Orientation=Orientation.Horizontal};roles.Children.Add(light);roles.Children.Add(dark);var roleFrame=Card(roles,0);roleFrame.CornerRadius=new(7);
+        var roles = new StackPanel { Orientation = Orientation.Horizontal, Children = { light, dark } };
+        // Keep the segmented fill and focus rings inside the one-DIP border.
+        var roleClip = new RectangleGeometry(default, 6, 6);
+        roles.Clip = roleClip;
+        roles.SizeChanged += (_, e) => roleClip.Rect = new Rect(e.NewSize);
+        var roleFrame = Card(roles, 0);
+        roleFrame.CornerRadius = new CornerRadius(7);
+        roleFrame.BorderBrush = Brush("#2E64748B");
         var grid=new Grid{ColumnDefinitions=new("*,Auto,Auto"),ColumnSpacing=5,Margin=new Thickness(7,6)};grid.Children.Add(name);Grid.SetColumn(roleFrame,1);grid.Children.Add(roleFrame);Grid.SetColumn(reference,2);grid.Children.Add(reference);reference.VerticalAlignment=VerticalAlignment.Center;
         var root=new Border{Child=grid,BorderBrush=Brush("#1A64748B")};var exclude=Menu("排除",()=>Role(null));root.ContextMenu=new ContextMenu{ItemsSource=new[]{exclude}};row=new(root,name,light,dark,reference,exclude);
         Id(root,"multi-frame-row");Id(name,"multi-frame-name");Id(roleFrame,"multi-role-toggle");Id(light,"multi-role-button");Id(dark,"multi-role-button");Id(reference,"multi-reference-button");return row;
@@ -153,7 +160,19 @@ public sealed class MultiFrameControls : UserControl
         button.PointerExited+=(_,_)=>Selected(button,button.Tag is true,true);
         Id(button,"multi-mode-card");Id(title,"multi-mode-title");Id(note,"multi-mode-detail");return button;
     }
-    private static Button RoleButton(string label,Action action){var b=Button(label,action);b.Content=Text(label,11,11,"#64748B");b.Padding=new Thickness(7,5);b.Height=25;b.HorizontalContentAlignment=HorizontalAlignment.Center;return b;}
+    private static Button RoleButton(string label, Action action)
+    {
+        var button = Button(label, action);
+        button.Classes.Add("multi-frame-role");
+        var text = Text(label, 11, 14.5, "#64748B");
+        text.RenderTransform = new TranslateTransform(0, -.25);
+        button.Content = text;
+        button.CornerRadius = default;
+        button.Padding = new Thickness(7, 5);
+        button.Height = 25;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        return button;
+    }
     private static Button ActionButton(string label,Action action,bool primary){var b=Button(label,action);var text=Text(label,14,21,primary?"#FFFFFF":"#1F2937",500);text.Padding=new Thickness(1.25,0,0,0);b.Content=text;b.Padding=new Thickness(16,0);b.Height=36;b.Background=primary?Brush("#4318FF"):Brushes.Transparent;b.CornerRadius=new(4);b.HorizontalContentAlignment=HorizontalAlignment.Center;return b;}
     private static Button Button(string name,Action action){var b=new Button{MinWidth=0,MinHeight=0,Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,HorizontalContentAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,Classes={"multi-button"}};AutomationProperties.SetName(b,name);b.Click+=(_,_)=>{if(b.IsEffectivelyVisible&&b.IsEffectivelyEnabled)action();};return b;}
     private MenuItem Menu(string label,Action action){var m=new MenuItem{Header=label};AutomationProperties.SetName(m,label);m.Click+=(_,_)=>{if(m.IsEnabled&&IsEffectivelyVisible&&IsEffectivelyEnabled)action();};return m;}

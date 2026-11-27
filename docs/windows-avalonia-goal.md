@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2380 项（原生 1613、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-scrollbars/release-gate/ecc7564a4f4b48d9937deab8cdd182e5/summary.json`，发布核对结果位于 `artifacts/test-results/windows-multiframe-scrollbars/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2381 项（原生 1614、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-roles/release-gate/e59797039ce64689b1ac8a91f93d560e/summary.json`，发布核对结果位于 `artifacts/test-results/windows-multiframe-roles/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -290,7 +290,9 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 
 多帧下拉与侧栏沿用原版 10 DIP 滚动条、6 DIP 圆角滑块和实心箭头。素材列表沿用 11 DIP 无箭头滚动条和 7 DIP 浅灰滑块。绘制按设备像素对齐，保留原生拖动命中范围。340 × 480 DIP、200% 缩放实窗中，三处滚动条采样区域分别有 98.8%、99.3%、98.8% 的 RGB 像素一致，箭头和圆角边缘仍有渲染差异。下拉箭头与拖动经过相同的 0 → 12 → 0 DIP 滚动位置，侧栏向下箭头按下时滚动 40 DIP。滚轮可单独滚动素材列表。三档窗口的下拉键盘遍历、选项坐标与保存读回均已复测。记录位于 `artifacts/test-results/windows-multiframe-scrollbars/scrollbar-validation.json`。
 
-同次核对发现，多帧素材角色的 Light 和 Dark 按钮在原版由一层带圆角的外框裁切，两段接缝是直角。原生当前各段都有自己的圆角，活动按钮首个文字像素行低了 2 DIP。Tab、空格改选角色和设置参考照片均可用。Windows 实窗记录位于 `artifacts/test-results/windows-multiframe-role-audit/validation.json`。
+多帧素材角色的 Light 和 Dark 共用圆角外框，内侧接缝保持直角，焦点描边在组内裁切。「参考」独立使用原版 7 DIP 圆角和焦点描边。三种窗口尺寸的 Windows 200% 实窗对照检测了九个键盘和鼠标状态，行、按钮和文字框的最大坐标差为 0.0083125 DIP，选中文字的首尾像素行一致。圆角和描边边缘仍有渲染差异。工作台用三张测试照片验证 Tab、空格改选 Dark 和设置参考照片，保存后从会话清单读回相同角色，再取消一次未保存的 Light 改动。全过程复用当前预览，解码、编码、位图读取和图像历史计数一致。记录位于 `artifacts/test-results/windows-multiframe-roles/role-validation.json`。
+
+多帧高级数值框仍需对齐焦点样式与输入提交时机。Windows 200% 实窗中，原版在聚焦 Sigma Low 时绘制深色外描边。输入 2.4 并按回车后，原版在离开字段时提交一次，原生在输入过程中提交两次。Sigma High 输入 9.2 后离开时，原版保留上限 8，原生恢复原值 3。原版和原生的等价按键记录位于 `artifacts/test-results/windows-multiframe-number-audit/validation.json`。
 
 工作台「更多」菜单按原版对齐 192.633 DIP 内容宽度、40 DIP 行、左侧标签、右侧 24 DIP Phosphor 图标、分隔线及三层阴影。菜单溢出时单独预留 11 DIP 滚动条，底部保留已有工作台命令。安卓版二维码使用 300 DIP 工作台客户区弹窗，短窗保留原版 90% 高度上限和滚动条。Windows 200% 实窗加载正式 400 × 400 像素二维码。常规窗口和短窗中，两组二维码截图区域的 RGB 像素均与原版相同。短窗滚动 75 DIP 前后使用同一位图，Esc 和点击遮罩均将焦点还给「更多」。关闭时取消加载并释放位图，关闭工作台前等待迟到的加载结果。参照截图、DOM 坐标、像素对照和实窗记录位于 `artifacts/test-results/windows-common-image/`。
 

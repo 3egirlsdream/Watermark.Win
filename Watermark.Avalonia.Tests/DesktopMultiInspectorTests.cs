@@ -72,6 +72,93 @@ public sealed class DesktopMultiInspectorTests
         }
         finally{window.Close();}
     }
+
+    [AvaloniaFact]
+    public void MultiInspector_RoleButtonsShareTheFrameClipAndKeepCenteredLabelsDuringInput()
+    {
+        var state = State("many");
+        var view = new MultiFrameControls();
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        var changes = new List<WMMultiFrameDraft>();
+        view.DraftChanged += value =>
+        {
+            changes.Add(value);
+            state = state with { MultiFrameTool = state.MultiFrameTool with { Draft = value } };
+            view.Present(state);
+        };
+        view.Present(state);
+        window.Show();
+        try
+        {
+            Update();
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(s => AutomationProperties.GetAutomationId(s) == "multi-scroll");
+            scroll.Offset = new Vector(0, 300);
+            Update();
+            var light = Button("camera-0.jpg Light");
+            var dark = Button("camera-0.jpg Dark");
+            var reference = Button("camera-0.jpg 参考");
+            var segments = Assert.IsType<StackPanel>(light.GetVisualParent());
+            Assert.Same(segments, dark.GetVisualParent());
+            var clip = Assert.IsType<RectangleGeometry>(segments.Clip);
+            Assert.Equal(6, clip.RadiusX);
+            Assert.Equal(6, clip.RadiusY);
+            Assert.Equal(new Rect(segments.Bounds.Size), clip.Rect);
+            Assert.Equal(default(CornerRadius), light.CornerRadius);
+            Assert.Equal(default(CornerRadius), dark.CornerRadius);
+            Assert.Equal(new CornerRadius(7), reference.CornerRadius);
+            Assert.Equal(light.Bounds.Right, dark.Bounds.Left, 6);
+
+            foreach (var button in new[] { light, dark, reference })
+            {
+                var label = Assert.IsType<NativeCssTextBlock>(button.Content);
+                Assert.Equal(14.5, label.Bounds.Height);
+                var offset = label.TranslatePoint(default, button)!.Value;
+                Assert.Equal(5, offset.Y, 6);
+                Assert.Equal(button.Bounds.Width, 2 * offset.X + label.Bounds.Width, 6);
+            }
+
+            light.Focus(NavigationMethod.Tab);
+            Update();
+            Assert.True(Outline(light).IsVisible);
+            Key(PhysicalKey.Tab);
+            Assert.True(dark.IsFocused && Outline(dark).IsVisible);
+            Assert.False(Outline(light).IsVisible);
+            Assert.Empty(changes);
+            Key(PhysicalKey.Space);
+            Assert.Equal(WMFrameRole.Dark, Assert.Single(changes).Roles["media-0"]);
+            Key(PhysicalKey.Tab);
+            Assert.True(reference.IsFocused && Outline(reference).IsVisible);
+            Key(PhysicalKey.Space);
+            Assert.Equal("media-0", changes[^1].Advanced!.ReferenceMediaId);
+
+            var point = light.TranslatePoint(new Point(light.Bounds.Width / 2, light.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            Update();
+            Assert.Equal(1, light.Opacity);
+            Assert.Equal(2, changes.Count);
+            window.MouseUp(point, MouseButton.Left);
+            Update();
+            Assert.Equal(3, changes.Count);
+            Assert.Equal(WMFrameRole.Light, changes[^1].Roles["media-0"]);
+            Assert.Equal(300, scroll.Offset.Y);
+        }
+        finally { window.Close(); }
+
+        Button Button(string name) => view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
+        static DesktopAccountFocusOutline Outline(Button button) => button.GetVisualDescendants().OfType<DesktopAccountFocusOutline>().Single();
+        void Key(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Update();
+        }
+        void Update()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
     [AvaloniaFact]
     public void MultiInspector_AdvancedValuesAndConfigurationCommandsRemainExplicit()
     {
