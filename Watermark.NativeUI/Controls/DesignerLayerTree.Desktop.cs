@@ -6,6 +6,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -20,10 +21,41 @@ public sealed partial class DesignerLayerTree
     private static readonly Thickness MenuShadowInsets = new(16, 12, 16, 36);
     private readonly DesktopHandCursors desktopHandCursors = new();
     private Border? activeDesktopGrip;
+    private FontFamily? windowsLayerNameFont;
     private ContextMenu? desktopAddMenu;
     private ContextMenu? desktopContextMenu;
 
     private bool UsesWindowsDesktopStyle => !MobileStyle && OperatingSystem.IsWindows();
+    private FontFamily WindowsLayerNameFont => windowsLayerNameFont ??=
+        NativeCssSystemFonts.Resolve(DesktopColorTypography.Family, FontWeight.Normal);
+
+    private static string SingleLineLayerName(string name) => name.Replace("\r", "").Replace("\n", "");
+
+    private static string FlattenInsertedLayerName(string text) =>
+        text.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
+
+    private void ConfigureWindowsLayerNameBox(TextBox input)
+    {
+        input.FontFamily = WindowsLayerNameFont;
+        input.AddHandler(TextInputEvent, (_, e) =>
+        {
+            if (e.Text is { } text) e.Text = FlattenInsertedLayerName(text);
+        }, RoutingStrategies.Tunnel);
+        input.PastingFromClipboard += PasteWindowsLayerName;
+    }
+
+    private async void PasteWindowsLayerName(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not TextBox input || TopLevel.GetTopLevel(input)?.Clipboard is not { } clipboard) return;
+        e.Handled = true;
+        try
+        {
+            var text = await clipboard.TryGetTextAsync();
+            if (!string.IsNullOrEmpty(text) && ReferenceEquals(renameBox, input) && CanEdit)
+                input.SelectedText = FlattenInsertedLayerName(text);
+        }
+        catch (TimeoutException) { }
+    }
 
     private void ConfigureWindowsLayerGrip(Border row, Border grip, string id, bool locked)
     {

@@ -86,6 +86,88 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    public async Task WindowsLayerNamesRenderAndEditOnOneLineWithoutLosingLegacyWhitespace()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        const string sourceName = "AB \t\r\n CD";
+        const string childName = "  子图 \t\t 层名\n跨行  ";
+        const string targetName = "原图\u00A0\u00A0底座";
+        var document = BrowserLayerDocument();
+        WMControlTree.Find(document, "SOURCE")!.Name = sourceName;
+        WMControlTree.Find(document, "CHILD")!.Name = childName;
+        WMControlTree.Find(document, "TARGET")!.Name = targetName;
+        WMControlTree.Find(document, "LAST")!.Name = "Canon R5 ＋ 御花园 Nikon Z8 🙂 长名称";
+        var window = new MainWindow(Global.ReadConfig(Global.CanvasSerialize(document)));
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var history = editor.HistoryCount;
+            var metrics = renderer.Metrics;
+            DrainLayout(window);
+
+            var caption = Caption("SOURCE");
+            Assert.Equal("AB CD", caption.Text);
+            Assert.Equal(sourceName, ToolTip.GetTip(caption));
+            Assert.Equal(childName, ToolTip.GetTip(Caption("CHILD")));
+            Assert.Equal("子图 层名 跨行", Caption("CHILD").Text);
+            Assert.Equal(targetName, Caption("TARGET").Text);
+            Assert.True(Assert.Single(Caption("LAST").TextLayout.TextLines).HasCollapsed);
+
+            var input = BeginKeyboardRename("SOURCE");
+            Assert.Equal("AB \t CD", input.Text);
+            Assert.Equal(caption.FontFamily, input.FontFamily);
+            Assert.Equal("AB \t CD".Length, input.CaretIndex);
+            window.KeyPressQwerty(PhysicalKey.Home, RawInputModifiers.None);
+            Assert.Equal(0, input.CaretIndex);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+
+            BeginKeyboardRename("SOURCE");
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(history, editor.HistoryCount);
+
+            var updatedName = BeginKeyboardRename("LAST");
+            var previousName = updatedName.Text;
+            updatedName.SelectAll();
+            window.KeyTextInput("原图\r\n底座\n校准 ");
+            Assert.Equal("原图 底座 校准 ", updatedName.Text);
+            window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+            Assert.Equal(previousName, updatedName.Text);
+            updatedName.SelectAll();
+            await window.Clipboard!.SetTextAsync("  优先 \r\n焦点 ＋ Canon  ");
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+            await Until(() => updatedName.Text == "  优先  焦点 ＋ Canon  ");
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Equal("优先 焦点 ＋ Canon", Caption("LAST").Text);
+            var restored = Global.ReadConfig(Global.CanvasSerialize(editor.Draft));
+            Assert.Equal("优先  焦点 ＋ Canon", WMControlTree.Find(restored, "LAST")?.Name);
+            Assert.Equal(sourceName, WMControlTree.Find(restored, "SOURCE")?.Name);
+            Assert.Equal("TARGET", WMControlTree.FindParent(restored, "CHILD")?.ID);
+            Assert.Equal(history + 1, editor.HistoryCount);
+            Assert.Equal(metrics, renderer.Metrics);
+
+            TextBlock Caption(string id) => Row(tree, id).GetVisualDescendants().OfType<TextBlock>().Single();
+
+            TextBox BeginKeyboardRename(string id)
+            {
+                var row = Row(tree, id);
+                Assert.True(row.Focus(NavigationMethod.Tab));
+                window.KeyPressQwerty(PhysicalKey.F2, RawInputModifiers.None);
+                DrainLayout(window);
+                var field = Row(tree, id).GetVisualDescendants().OfType<TextBox>().Single();
+                Assert.True(field.IsFocused);
+                return field;
+            }
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
     public async Task WindowsLayerGripUsesTheCenteredHitAreaAndRestoresTheCursorOnCancellation()
     {
         if (!OperatingSystem.IsWindows()) return;

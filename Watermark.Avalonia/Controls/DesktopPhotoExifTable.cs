@@ -21,7 +21,6 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
     private static readonly FontFamily Families = new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
     private static readonly IBrush SecondaryInk = new SolidColorBrush(Color.Parse("#99000000"));
     private static readonly IBrush DividerInk = new SolidColorBrush(Color.Parse("#1F000000"));
-    private static readonly Regex CollapsibleWhitespace = new("[\u0009\u000A\u000C\u000D ]+", RegexOptions.Compiled);
     private static readonly Regex IdentifierHyphen = new(@"(?<=[\p{L}\p{N}])-(?=[0-9])", RegexOptions.Compiled);
     private readonly TableViewport surface;
 
@@ -65,7 +64,7 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
             SetHorizontalScrollBarVisibility(valueBox, ScrollBarVisibility.Disabled);
             SetVerticalScrollBarVisibility(valueBox, ScrollBarVisibility.Disabled);
             AutomationProperties.SetName(valueBox, key);
-            rows.Children.Add(Row(Text(CollapseWhitespace(key), normal, 14, 21, FontWeight.Normal, Brushes.Black),
+            rows.Children.Add(Row(Text(NativeCssTextBlock.CollapseWhitespace(key), normal, 14, 21, FontWeight.Normal, Brushes.Black),
                 valueBox, index, index + 1 < values.Length));
         }
         if (values.Length == 0)
@@ -106,7 +105,7 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
 
     private static (double Min, double Max) Measure(string value, FontFamily font, FontWeight weight, double size)
     {
-        var text = CollapseWhitespace(value);
+        var text = NativeCssTextBlock.CollapseWhitespace(value);
         var typeface = new Typeface(font, weight: weight);
         using var longestLine = new TextLayout(text, typeface, size, Brushes.Black);
         // Chromium permits a break before an identifier's numeric suffix after a hyphen.
@@ -117,8 +116,6 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
         return (2 * CellPadding + longestSegment.Width, 2 * CellPadding + longestLine.Width);
     }
 
-    private static string CollapseWhitespace(string value) => CollapsibleWhitespace.Replace(value, " ").Trim(' ');
-
     private sealed class ExifValueBox : TextBox
     {
         private static readonly FuncValueConverter<string?, string> VisibleCopy = new(value =>
@@ -126,7 +123,7 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
             if (string.IsNullOrEmpty(value)) return "";
             // Keep UTF-16 offsets identical to the EXIF value so selection and copy
             // operate on the original bytes of whitespace while the cell wraps like HTML.
-            return CollapsibleWhitespace.Replace(value, match =>
+            return NativeCssTextBlock.CollapsibleWhitespace.Replace(value, match =>
             {
                 var interior = match.Index > 0 && match.Index + match.Length < value.Length;
                 return interior ? " " + new string('\u2060', match.Length - 1) : new string('\u2060', match.Length);

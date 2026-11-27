@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -8,6 +9,10 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Retains the fractional line boxes and glyph advances used by the original CSS.</summary>
 public sealed class NativeCssTextBlock : TextBlock
 {
+    internal static readonly Regex CollapsibleWhitespace = new("[\u0009\u000A\u000C\u000D ]+", RegexOptions.Compiled);
+
+    internal static string CollapseWhitespace(string value) => CollapsibleWhitespace.Replace(value, " ").Trim(' ');
+
     private double measuredHeight;
     public bool KeepCollapsedLineWidth { get; set; }
     public bool PreserveLastLineAtNaturalHeight { get; set; }

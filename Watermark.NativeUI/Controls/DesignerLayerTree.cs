@@ -156,10 +156,11 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     private void AddRow(IWMControl node, string? parent, int index, int depth)
     {
         var id = node.ID; var selected = editor!.SelectedControlId == id;
+        var displayName = DisplayName(node);
         var row = new Border { Height = MobileStyle ? 44 : 32, Padding = new Thickness(3 + depth * 14, 0, 3, 0), CornerRadius = new CornerRadius(5),
             Background = Brush(selected ? "#DFEAFA" : "#00FFFFFF"), Focusable = true };
         if (!MobileStyle) SetDesktopRowFocusStyle(row);
-        AutomationProperties.SetAutomationId(row, "layer-row-" + id); AutomationProperties.SetName(row, DisplayName(node));
+        AutomationProperties.SetAutomationId(row, "layer-row-" + id); AutomationProperties.SetName(row, displayName);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(MobileStyle ? "28,22,24,*,Auto" : "18,16,18,*,Auto"), ColumnSpacing = 3 };
         Button? toggle = null;
         if (node is WMContainer)
@@ -191,14 +192,14 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         TextBlock? caption = null;
         if (editingId == id)
         {
-            renameBox = new TextBox { Text = DisplayName(node), Height = MobileStyle ? 40 : 24, MinHeight = MobileStyle ? 40 : 24, Padding = new Thickness(5, 0), FontSize = 12,
+            renameBox = new TextBox { Text = UsesWindowsDesktopStyle ? SingleLineLayerName(displayName) : displayName,
+                Height = MobileStyle ? 40 : 24, MinHeight = MobileStyle ? 40 : 24, Padding = new Thickness(5, 0), FontSize = 12,
                 VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, BorderBrush = Brush("#4F83CC") };
             if (!MobileStyle)
             {
                 renameBox.MinWidth = 0;
                 renameBox.LineHeight = 18;
-                if (UsesWindowsDesktopStyle)
-                    renameBox.FontFamily = NativeCssSystemFonts.Resolve(DesktopColorTypography.Family, FontWeight.Normal);
+                if (UsesWindowsDesktopStyle) ConfigureWindowsLayerNameBox(renameBox);
                 renameBox.Classes.Add("desktop-layer-name");
             }
             AutomationProperties.SetName(renameBox, "图层名称");
@@ -211,10 +212,12 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         }
         else
         {
-            var name = caption = new TextBlock { Text = DisplayName(node), FontSize = MobileStyle ? 13 : 12, Foreground = Brush(selected ? "#164F9B" : "#3D4959"),
+            var name = caption = new TextBlock { Text = UsesWindowsDesktopStyle ? NativeCssTextBlock.CollapseWhitespace(displayName) : displayName,
+                FontSize = MobileStyle ? 13 : 12, Foreground = Brush(selected ? "#164F9B" : "#3D4959"),
                 VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = node.Enabled ? 1 : .48 };
             if (!MobileStyle) name.Height = name.LineHeight = 18;
-            ToolTip.SetTip(name, DisplayName(node)); name.DoubleTapped += (_, e) => { BeginRename(id); e.Handled = true; }; Grid.SetColumn(name, 3); grid.Children.Add(name);
+            if (UsesWindowsDesktopStyle) name.FontFamily = WindowsLayerNameFont;
+            ToolTip.SetTip(name, displayName); name.DoubleTapped += (_, e) => { BeginRename(id); e.Handled = true; }; Grid.SetColumn(name, 3); grid.Children.Add(name);
         }
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var copy = Icon("copy", "复制图层", "copy-" + id, () => Duplicate(id));
@@ -308,6 +311,13 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     private void CommitRename(string id, string? text)
     {
         if (editingId != id) return; editingId = null;
+        if (UsesWindowsDesktopStyle && Find(id) is { } node)
+        {
+            var originalName = DisplayName(node);
+            // The single-line editor strips CR and LF from its display. Keep the original
+            // value when the displayed name has not been edited.
+            if (text == SingleLineLayerName(originalName)) text = originalName;
+        }
         var value = text?.Trim(); if (!string.IsNullOrWhiteSpace(value)) Mutate(id, "重命名图层", n => n.Name = value, WMTemplateChangeKind.Selection);
         Refresh();
     }
