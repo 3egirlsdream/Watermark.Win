@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2432 项（原生 1665、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2422 项用例，新增十项已保存数值和控件回填回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-inspector-stored-values/final-release-gate/07a17f4a6fa349d1a5f68ebf17975a8d/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-inspector-stored-values/case-names.json` 和 `artifacts/test-results/windows-inspector-stored-values/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2441 项（原生 1674、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2432 项用例，新增九项套用模板的预览归属和等待状态回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-command-owner/final-release-gate/632eaabce8e248beadea5c63fe12b4e7/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-command-owner/case-names.json` 和 `artifacts/test-results/windows-applied-command-owner/publish-validation.json`。
 
 GitHub 接口确认远端 `master` 指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，本地 `origin/master` 与其一致，且该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -187,6 +187,8 @@ Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗�
 套用模板时的操作区按旧版 WebView2 对齐画布外框、素材栏、分隔线、属性栏和两行页脚。Windows 200% 缩放实窗覆盖 900、1040、1280 DIP 三种宽度，以及当前图片、两张选中和选中范围为空三种状态。已比较的控件和文字框坐标最大差异为 0.014 DIP。原版 28 DIP 等待指示器和 2 DIP 进度线由浏览器坐标回归覆盖。实窗拖动 V2 图层写入一条草稿历史，解码、重放和编码各增加一次。切换作用范围、把素材栏从 126 拖到 180 DIP、提交到两张照片均复用同一预览，提交新增一条工作台历史。完整编辑返回后仍可取消预览。位置与交互记录位于 `artifacts/test-results/windows-applied-template-panel/validation.json`。
 
 套用画布复用完整设计器的居中、阴影和适合窗口计算，横纵轴各预留 64 DIP。Windows 200% 缩放实窗对照 900、1040、1280 DIP 三档宽度，画纸矩形各项的最大差异为 0.010 DIP。普通滚轮保持画布位置，Ctrl 或 Meta 加滚轮缩放。调整窗宽保留倍率，Ctrl+0 按当前尺寸重新适配。回归覆盖 Enter 聚焦选中图层名称、Backspace 删除和 Ctrl+S 提交。实窗放大、复位均复用原预览。放大后拖动图层 50 × 25 DIP 新增一条草稿历史，解码、重放、编码分别新增一次。Ctrl+S 将同一份 V2 位移配置套用到两张照片，复用当前预览并写入一条工作台历史。浏览器坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopAppliedViewportBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-applied-template-viewport/validation.json`。
+
+工作台「应用模板」和「取消预览」绑定发起时的工作台、当前照片和模板预览。即使照片与模板 ID 相同，只要预览已被替换，旧命令也无法发布历史或清除新预览。取消与应用等待期间，三个 36 DIP 操作按钮按原版禁用，作用范围仍可勾选。Windows 200% 缩放实窗验证普通取消、同 ID 替换时的旧取消，以及按 Ctrl+S 后换到新 ID 时拒绝旧应用。重新点击应用后，两张选中照片共写入一条工作台历史，读回会话确认两张照片均保存了新 V2 模板。拒绝旧命令、应用、撤销和重做均复用已生成的预览，源照片哈希一致。证据位于 `artifacts/test-results/windows-applied-command-owner/comparison.json`。
 
 套用工作台的连续布局子容器在拖动中更新选框，松手再写入草稿并重排同级。Windows 200% 实窗在 72.9% 画布缩放下，分别横向和纵向拖动 16 DIP，与原版 WebView2 的选框相差小于 0.016 DIP，最终子容器和后方图层坐标相差小于 0.00003 DIP。实窗截图核对同级像素在松手后更新。拖动期间复用原预览，松手后只解码、重放和编码一次，应用时复用同一预览并写入一条工作台历史。回归覆盖取消恢复。记录位于 `artifacts/test-results/windows-applied-flow-release/validation.json`。
 

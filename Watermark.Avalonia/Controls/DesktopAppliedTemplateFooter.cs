@@ -71,7 +71,7 @@ public sealed class DesktopAppliedTemplateFooter : Border
         Present(WMApplyScope.Current, 0, false, false);
     }
 
-    public void Present(WMApplyScope selection, int selectedCount, bool ready, bool busy)
+    public void Present(WMApplyScope selection, int selectedCount, bool ready, bool busy, bool allowScopeChangeWhileBusy = false)
     {
         presenting = true;
         scope.IsChecked = selection == WMApplyScope.Selected;
@@ -81,7 +81,8 @@ public sealed class DesktopAppliedTemplateFooter : Border
         applyLabel.Text = selection == WMApplyScope.Selected && selectedCount > 0
             ? $"应用模板到 {selectedCount} 张图片"
             : "应用模板到当前图片";
-        scope.IsEnabled = cancel.IsEnabled = !busy;
+        scope.IsEnabled = !busy || allowScopeChangeWhileBusy;
+        cancel.IsEnabled = !busy;
         fullEditor.IsEnabled = apply.IsEnabled = ready && !busy;
     }
 

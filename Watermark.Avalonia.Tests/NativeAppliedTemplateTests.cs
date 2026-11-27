@@ -237,6 +237,88 @@ public sealed class NativeAppliedTemplateTests : IDisposable
         Assert.Equal(before.SessionGeneration, host.Controller.State.SessionGeneration); Assert.Equal(before.CurrentMediaId, host.Controller.State.CurrentMediaId); Assert.Equal(before.HistoryCursor, host.Controller.State.HistoryCursor); Assert.Equal(before.TemplateEdit, host.Controller.State.TemplateEdit); AssertStages(metrics, host.Metrics.Snapshot(), 0);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AnOlderAppliedEditorCannotSettleAnotherPreviewOfTheSamePhoto(bool commit, bool reuseTemplateId)
+    {
+        await using var host = await HostAsync();
+        var template = Template();
+        var initial = WMWorkspaceTemplateEdit.FromCanvas(template);
+        await host.Controller.PreviewTemplateAsync(initial, WMApplyScope.Current);
+        await using var session = new WMNativeAppliedTemplateSession(host.Controller);
+        Assert.True(session.Present(host.Controller.State));
+
+        var replacement = Template();
+        if (reuseTemplateId) replacement.ID = template.ID;
+        ((WMLine)replacement.Children.Single()).Color = "#00FF00FF";
+        var next = WMWorkspaceTemplateEdit.FromCanvas(replacement);
+        await host.Controller.PreviewTemplateAsync(next, WMApplyScope.Current);
+        var before = host.Controller.State;
+        var bytes = ReadPreview(host);
+        var metrics = host.Metrics.Snapshot();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => commit ? session.CommitAsync() : session.DiscardAsync());
+        Assert.Same(before, host.Controller.State);
+        Assert.Equal(bytes, ReadPreview(host));
+        AssertStages(metrics, host.Metrics.Snapshot(), 0);
+        Assert.True(host.Controller.State.HasTransientEdits);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AReplacementPublishedWhileAnAppliedCommandWaitsKeepsItsPreview(bool commit, bool refreshView)
+    {
+        await using var host = await HostAsync();
+        var document = Template();
+        await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(document), WMApplyScope.Current);
+        await using var session = new WMNativeAppliedTemplateSession(host.Controller);
+        Assert.True(session.Present(host.Controller.State));
+        var originalEditor = session.Editor!;
+        var history = host.Controller.State.History.Count;
+        var completing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = (HashSet<Task>)NativeDesignerTestAccess.Field(session, "pending");
+        lock (NativeDesignerTestAccess.Field(session, "gate")) pending.Add(completing.Task);
+        var settlement = commit ? session.CommitAsync() : session.DiscardAsync();
+        try
+        {
+            Assert.False(settlement.IsCompleted);
+
+            ((WMLine)document.Children.Single()).Color = "#00FF00FF";
+            var replacement = WMWorkspaceTemplateEdit.FromCanvas(document);
+            await host.Controller.PreviewTemplateAsync(replacement, WMApplyScope.Current);
+            if (refreshView)
+            {
+                Assert.True(session.Present(host.Controller.State));
+                Assert.NotSame(originalEditor, session.Editor);
+            }
+            var replacementEditor = session.Editor;
+            var pixels = ReadPreview(host);
+            var metrics = host.Metrics.Snapshot();
+            completing.TrySetResult();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => settlement);
+            Assert.Same(replacementEditor, session.Editor);
+            Assert.Equal(replacement, host.Controller.State.TemplateEdit);
+            Assert.Equal(history, host.Controller.State.History.Count);
+            Assert.True(host.Controller.State.HasTransientEdits);
+            Assert.NotNull(host.Controller.State.TemplateLayout);
+            Assert.Equal(pixels, ReadPreview(host));
+            AssertStages(metrics, host.Metrics.Snapshot(), 0);
+        }
+        finally
+        {
+            completing.TrySetResult();
+            try { await settlement; }
+            catch (OperationCanceledException) { }
+        }
+    }
+
     private static async Task UntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(15);
@@ -279,5 +361,6 @@ public sealed class NativeAppliedTemplateTests : IDisposable
         public ValueTask<Stream> OpenReadAsync(CancellationToken token) => ValueTask.FromResult<Stream>(new MemoryStream());
         public ValueTask DisposeAsync() { Disposes++; return ValueTask.CompletedTask; }
     }
+
     public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
 }

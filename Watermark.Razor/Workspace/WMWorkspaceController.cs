@@ -1107,6 +1107,7 @@ public sealed partial class WMWorkspaceController
         long intent;
         lock (gate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (requiredGeneration.HasValue && requiredGeneration != epoch || requiredMediaId is not null && requiredMediaId != session?.CurrentMediaId) throw new OperationCanceledException("模板编辑会话已切换。", cancellationToken);
             if (closed || session is null || epochCancellation is null)
                 throw new InvalidOperationException("工作台会话尚未打开。");
@@ -1174,6 +1175,18 @@ public sealed partial class WMWorkspaceController
         CancellationToken cancellationToken = default,
         long? requiredGeneration = null, string? requiredMediaId = null, long? requiredRevision = null) =>
         CommitTemplateCoreAsync(edit, scope, cancellationToken, requiredGeneration, requiredMediaId, requiredRevision, null, null);
+
+    internal Task CommitAppliedTemplateAsync(WMWorkspaceTemplateEdit edit, WMApplyScope scope, WMWorkspaceTemplateEdit preview,
+        long generation, string? mediaId, CancellationToken token) =>
+        CommitTemplateCoreAsync(edit, scope, token, generation, mediaId, requiredRevision: null,
+            ownsInstance: () =>
+            {
+                lock (gate) return OwnsAppliedPreview(preview);
+            }, onInstanceAccepted: null);
+
+    // The controller gate must be held when verifying ownership of the published preview.
+    private bool OwnsAppliedPreview(WMWorkspaceTemplateEdit preview) =>
+        state.Mode == WMWorkspaceMode.Template && ReferenceEquals(state.TemplateEdit, preview);
 
     private Task CommitTemplateCoreAsync(
         WMWorkspaceTemplateEdit edit, WMApplyScope scope, CancellationToken cancellationToken,
@@ -1246,7 +1259,11 @@ public sealed partial class WMWorkspaceController
             }
         }, cancellationToken, nameof(CommitTemplateAsync));
 
-    public Task DiscardTransientEditsAsync(CancellationToken cancellationToken = default, long? requiredGeneration = null, string? requiredMediaId = null)
+    public Task DiscardTransientEditsAsync(CancellationToken cancellationToken = default, long? requiredGeneration = null, string? requiredMediaId = null) =>
+        DiscardTransientEditsAsync(cancellationToken, requiredGeneration, requiredMediaId, preview: null);
+
+    internal Task DiscardTransientEditsAsync(CancellationToken cancellationToken, long? requiredGeneration, string? requiredMediaId,
+        WMWorkspaceTemplateEdit? preview)
     {
         cancellationToken.ThrowIfCancellationRequested();
         WMWorkspaceSession current;
@@ -1255,7 +1272,10 @@ public sealed partial class WMWorkspaceController
         long intent;
         lock (gate)
         {
-            if (requiredGeneration.HasValue && requiredGeneration != epoch || requiredMediaId is not null && requiredMediaId != session?.CurrentMediaId) throw new OperationCanceledException("模板编辑会话已切换。", cancellationToken);
+            if (requiredGeneration.HasValue && requiredGeneration != epoch
+                || requiredMediaId is not null && requiredMediaId != session?.CurrentMediaId
+                || preview is not null && !OwnsAppliedPreview(preview))
+                throw new OperationCanceledException("模板编辑会话已切换。", cancellationToken);
             if (closed || session is null || epochCancellation is null) return Task.CompletedTask;
             transientPreviews.Cancel(); gpuPreviews.Cancel();
             colorReferenceRevision++; colorReferences.Cancel();

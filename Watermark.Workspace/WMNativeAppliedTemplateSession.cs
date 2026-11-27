@@ -16,13 +16,14 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     private string? loadedJson;
     private string? submittedJson;
     private string? requestedPrimaryPath, loadedPrimaryPath, submittedPrimaryPath;
-    private bool disposed, includeCommitted;
+    private bool disposed, includeCommitted, discarding;
     private Owner? owner;
     private sealed record Owner(string? SessionId, long Generation, string? MediaId);
     private static Owner Identity(WMWorkspaceState state) => new(state.SessionId, state.SessionGeneration, state.CurrentMediaId);
     private bool Matches(Owner? expected) => !disposed && expected is not null && expected == Identity(controller.State) && controller.State.Mode == WMWorkspaceMode.Template;
     public WMTemplateEditorState? Editor { get; private set; }
     public bool IsCommitting { get; private set; }
+    public bool IsBusy => IsCommitting || discarding;
     public bool HasEdits => Editor is { } editor && (editor.IsDirty || editor.CanUndo || editor.CanRedo || editor.IsTransactionActive);
     public event Action? Changed;
     public event Action<string>? Failed;
@@ -57,7 +58,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
 
     private void OnEditorChanged(WMTemplateChangeSet change)
     {
-        if (disposed || IsCommitting || Editor is null || templateId is null || !Matches(owner)) return;
+        if (disposed || IsBusy || Editor is null || templateId is null || !Matches(owner)) return;
         Changed?.Invoke();
         var json = Global.CanvasSerialize(Editor.Draft);
         if (requestedJson == json && SamePrimaryPath(requestedPrimaryPath, Editor.Draft.Path) && !change.Kind.HasFlag(WMTemplateChangeKind.Resource)) return;
@@ -103,22 +104,41 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     public async Task StopPendingPreviewAsync()
     { latest?.Cancel(); await WaitForPreviewAsync(); }
     public void Reset() => Detach();
+
+    private WMWorkspaceTemplateEdit RequireOwnedPreview(Owner? expected, CancellationToken token)
+    {
+        var state = controller.State;
+        if (!Matches(expected) || state.TemplateEdit is not { } edit || edit.TemplateId != templateId
+            || (!includeCommitted && !state.HasTransientEdits)
+            || (state.HasTransientEdits && state.TransientEditMode != WMWorkspaceMode.Template)
+            || !MatchesEdit(loadedJson, loadedPrimaryPath) && !MatchesEdit(requestedJson, requestedPrimaryPath)
+                && !MatchesEdit(submittedJson, submittedPrimaryPath))
+            throw new OperationCanceledException("模板编辑会话已切换。", token);
+        return edit;
+
+        bool MatchesEdit(string? json, string? primaryPath) =>
+            edit.CanvasJson == json && SamePrimaryPath(edit.DefaultPrimaryPath, primaryPath);
+    }
+
     public async Task CommitAsync(CancellationToken token = default)
     {
-        if (Editor is null || templateId is null || IsCommitting || disposed) return;
+        if (Editor is null || templateId is null || IsBusy || disposed) return;
         token.ThrowIfCancellationRequested();
-        if (!Matches(owner)) throw new OperationCanceledException("模板编辑会话已切换。", token);
         var expected = owner; var editor = Editor;
-        if (editor.IsTransactionActive) editor.CommitTransaction();
-        IsCommitting = true; Changed?.Invoke(); latest?.Cancel();
-        var edit = new WMWorkspaceTemplateEdit(templateId, Global.CanvasSerialize(editor.Draft), editor.Draft.Path);
-        var scope = controller.State.ApplyScope;
+        latest?.Cancel();
+        var preview = RequireOwnedPreview(expected, token);
+        IsCommitting = true;
         try
         {
+            if (editor.IsTransactionActive) editor.CommitTransaction();
+            var edit = new WMWorkspaceTemplateEdit(preview.TemplateId, Global.CanvasSerialize(editor.Draft), editor.Draft.Path);
+            var scope = controller.State.ApplyScope;
+            Changed?.Invoke();
             await WaitForPreviewAsync();
             token.ThrowIfCancellationRequested();
-            if (!Matches(expected)) throw new OperationCanceledException("模板编辑会话已切换。", token);
-            await controller.CommitTemplateAsync(edit, scope, token, expected!.Generation, expected.MediaId);
+            if (!Matches(expected) || !ReferenceEquals(Editor, editor))
+                throw new OperationCanceledException("模板编辑会话已切换。", token);
+            await controller.CommitAppliedTemplateAsync(edit, scope, preview, expected!.Generation, expected.MediaId, token);
             if (controller.State.ErrorMessage is { Length: > 0 } error) throw new InvalidOperationException(error);
             if (Matches(expected) && ReferenceEquals(Editor, editor)) { Detach(); editor.MarkSaved(); }
         }
@@ -126,13 +146,23 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     }
     public async Task DiscardAsync(CancellationToken token = default)
     {
-        if (IsCommitting || disposed) return;
-        token.ThrowIfCancellationRequested(); var expected = owner;
-        await StopPendingPreviewAsync();
+        if (IsBusy || disposed) return;
         token.ThrowIfCancellationRequested();
-        if (!Matches(expected)) throw new OperationCanceledException("模板编辑会话已切换。", token);
-        Detach();
-        await controller.DiscardTransientEditsAsync(token, expected!.Generation, expected.MediaId);
+        var expected = owner; var editor = Editor;
+        latest?.Cancel();
+        var preview = RequireOwnedPreview(expected, token);
+        discarding = true;
+        try
+        {
+            Changed?.Invoke();
+            await WaitForPreviewAsync();
+            token.ThrowIfCancellationRequested();
+            if (!Matches(expected) || !ReferenceEquals(Editor, editor))
+                throw new OperationCanceledException("模板编辑会话已切换。", token);
+            await controller.DiscardTransientEditsAsync(token, expected!.Generation, expected.MediaId, preview);
+            if (ReferenceEquals(Editor, editor)) Detach();
+        }
+        finally { discarding = false; if (!disposed) Changed?.Invoke(); }
     }
     private void Detach()
     {

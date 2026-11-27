@@ -199,6 +199,42 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task WorkbenchCancelDisablesAppliedActionsUntilPendingPreviewFinishes()
+    {
+        await using var context = await OpenAsync();
+        var state = context.Host.Controller.State;
+        var history = state.History.Count;
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var footer = context.Window.GetVisualDescendants().OfType<DesktopAppliedTemplateFooter>().Single();
+        var commands = footer.GetVisualDescendants().OfType<Button>()
+            .Where(command => AutomationProperties.GetAutomationId(command) is "applied-cancel" or "applied-full-editor" or "applied-apply").ToArray();
+        Assert.Equal(3, commands.Length);
+        Assert.All(commands, command => Assert.True(command.IsEffectivelyEnabled));
+        var pending = Field<HashSet<Task>>(context.Session, "pending");
+        lock (Field<object>(context.Session, "gate")) pending.Add(settled.Task);
+        try
+        {
+            Click(footer, "取消预览");
+            await Until(() => commands.All(command => !command.IsEffectivelyEnabled));
+            var scope = footer.GetVisualDescendants().OfType<CheckBox>().Single();
+            Assert.True(scope.IsEffectivelyEnabled);
+            scope.IsChecked = scope.IsChecked != true;
+            Assert.Equal(scope.IsChecked == true ? WMApplyScope.Selected : WMApplyScope.Current,
+                context.Host.Controller.State.ApplyScope);
+            Assert.True(context.Host.Controller.State.HasTransientEdits);
+            Assert.Equal(history, context.Host.Controller.State.History.Count);
+            // A click already queued before disabling the footer must not apply the cancelled draft.
+            commands.Single(command => AutomationProperties.GetAutomationId(command) == "applied-apply")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(state.TemplateEdit, context.Host.Controller.State.TemplateEdit);
+        }
+        finally { settled.TrySetResult(); }
+        await Until(() => !context.Host.Controller.State.HasTransientEdits);
+        Assert.Equal(history, context.Host.Controller.State.History.Count);
+        Assert.Null(context.Host.Controller.State.TemplateId);
+    }
+
+    [AvaloniaFact]
     public async Task FullInstanceEditor_BorrowsTheWorkspaceBitmapAndExactLayout_AndAppliesItsCachedArtifact()
     {
         await using var context=await OpenAsync(); var state=context.Host.Controller.State; var metrics=context.Host.Metrics.Snapshot();

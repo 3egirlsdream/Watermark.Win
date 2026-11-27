@@ -9,7 +9,7 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var state = host.Controller.State;
         return initialized && !closing && !closed && !leavingWorkspace && !recovering && state.Recovery is null && state.Mode == mode
-            && !appliedSession.IsCommitting && multiFrameCancellation is null && collageCancellation is null
+            && !appliedSession.IsBusy && multiFrameCancellation is null && collageCancellation is null
             && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy
             && (mode != WMWorkspaceMode.ColorGrade || host.ColorEngine.Capability.IsAvailable);
     }

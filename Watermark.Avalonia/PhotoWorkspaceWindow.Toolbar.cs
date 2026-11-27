@@ -84,7 +84,7 @@ public sealed partial class PhotoWorkspaceWindow
     private bool CanUseMediaCommands(WMWorkspaceState state) =>
         initialized && !closed && !closing && !recovering && !editingApplied && state.Recovery is null
         && state.CurrentMediaId is not null && state.TransientEditMode != WMWorkspaceMode.Crop
-        && !appliedSession.IsCommitting && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
+        && !appliedSession.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
 
     private async Task TogglePinnedComparisonAsync()
     {
@@ -105,7 +105,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private bool CanSelectHistory(WMWorkspaceState state) => initialized && !closed && !closing && !recovering && !editingApplied
         && state.Recovery is null && state.History.Count > 0 && state.Activity != WMWorkspaceActivity.Loading
-        && state.TransientEditMode != WMWorkspaceMode.Crop && !appliedSession.IsCommitting
+        && state.TransientEditMode != WMWorkspaceMode.Crop && !appliedSession.IsBusy
         && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy && !state.ExportTool.IsBusy;
 
     private void RefreshHistory(WMWorkspaceState state)

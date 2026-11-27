@@ -531,7 +531,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task ChangeModeAsync(WMWorkspaceMode mode)
     {
-        if (!initialized || recovering || host.Controller.State.Recovery is not null || appliedSession.IsCommitting
+        if (!initialized || recovering || host.Controller.State.Recovery is not null || appliedSession.IsBusy
             || multiFrameCancellation is not null || collageCancellation is not null
             || host.Controller.State.MultiFrameTool.IsBusy || host.Controller.State.CollageTool.IsBusy) return;
         if (mode == WMWorkspaceMode.Crop)
@@ -958,7 +958,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private void RefreshModeSidebar(WMWorkspaceState state)
     {
         var mode = state.TransientEditMode == WMWorkspaceMode.Crop ? WMWorkspaceMode.Crop : state.Mode;
-        featureRail.Present(mode, host.ColorEngine.Capability.IsAvailable, !appliedSession.IsCommitting && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy);
+        featureRail.Present(mode, host.ColorEngine.Capability.IsAvailable, !appliedSession.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy);
         modeTitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "调色工作台", WMWorkspaceMode.MultiFrame => "多帧合成", WMWorkspaceMode.Collage => "拼接图片", _ => "模板预设" };
         modeSubtitle.Text = mode switch { WMWorkspaceMode.ColorGrade => "参考风格与精细调色", WMWorkspaceMode.MultiFrame => "星轨 · 降噪 · 静态星空", WMWorkspaceMode.Collage => "照片排序与横纵拼接", _ => "统一海报模板" };
         templateSidebar.IsVisible = mode == WMWorkspaceMode.Template; modeSidebar.IsVisible = !templateSidebar.IsVisible;
@@ -1027,7 +1027,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             referenceBitmap?.Dispose(); referenceBitmap = bitmap; referenceUrl = state.ColorGradeTool.Reference.PreviewUrl;
         }
         colorControls.Present(state, host.ColorEngine.Capability.IsAvailable, referenceBitmap);
-        modeSidebar.Present(state, referenceBitmap, MediaThumbnail, initialized && !closing && !closed && !recovering && state.Recovery is null && !appliedSession.IsCommitting && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy && (state.Mode != WMWorkspaceMode.ColorGrade || host.ColorEngine.Capability.IsAvailable));
+        modeSidebar.Present(state, referenceBitmap, MediaThumbnail, initialized && !closing && !closed && !recovering && state.Recovery is null && !appliedSession.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy && (state.Mode != WMWorkspaceMode.ColorGrade || host.ColorEngine.Capability.IsAvailable));
         multiFrameControls.Present(state);
         preview.IsVisible = !cropping; cropCanvas.IsVisible = cropping; mediaScroll.IsEnabled = !cropping;
         foreach (var control in blockedWhileCropping) control.IsEnabled = !cropping;
@@ -1050,7 +1050,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         removeMedia.IsEnabled = compare.IsEnabled && state.Media.Any(media => media.IsSelected);
         undo.IsEnabled = !cropping && state.CanUndo; redo.IsEnabled = !cropping && state.CanRedo; cancel.IsEnabled = state.CanCancel;
         RefreshHistory(state);
-        var processing = appliedSession.IsCommitting || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy;
+        var processing = appliedSession.IsBusy || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy;
         // Crop drafts can open export settings to explain why exporting is unavailable.
         exportFrame.IsEnabled = !processing;
         if (processing)
@@ -1086,7 +1086,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         previewPane.Present($"{state.SessionId}:{state.SessionGeneration}:{state.CurrentMediaId}", state.PreviewUrl is not null || state.PreviewPresentation.BaseUrl is not null || state.PreviewPresentation.StableUrl is not null,
             state.Mode switch { WMWorkspaceMode.Crop => "裁切", WMWorkspaceMode.ColorGrade => "调色预览", WMWorkspaceMode.MultiFrame => "星轨预览", WMWorkspaceMode.Collage => "拼图预览", _ => "模板预览" },
             state.Activity is WMWorkspaceActivity.Previewing or WMWorkspaceActivity.Exporting || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy,
-            state.IsComparingOriginal, previewPane.IsVisible && !appliedSession.IsCommitting && !editingApplied && state.CurrentMediaId is not null,
+            state.IsComparingOriginal, previewPane.IsVisible && !appliedSession.IsBusy && !editingApplied && state.CurrentMediaId is not null,
             appliedLayoutActive, !appliedLayoutActive || state.TemplateLayout is not null && displayed is not null,
             state.Activity == WMWorkspaceActivity.Previewing);
         var signature = state.SessionId + ":" + appliedLayoutActive + string.Join('|', state.Media.Select(media =>
@@ -1195,7 +1195,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         finally { editingApplied = false; if (!closed) Refresh(); }
     }
 
-    private bool CanEditApplied => !closed && !closing && !editingApplied && !appliedSession.IsCommitting
+    private bool CanEditApplied => !closed && !closing && !editingApplied && !appliedSession.IsBusy
         && appliedSession.Editor is { IsTransactionActive: false };
 
     private void DuplicateAppliedLayer(string id)
@@ -1215,7 +1215,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         {
             await TemplateLayerCommands.DeleteAsync(origin, id,
                 (name, count) => DesktopLayerDeleteDialog.ConfirmAsync(this, overlayRoot, applicationContent, name, count, fromInspector: true),
-                () => !closed && !closing && !appliedSession.IsCommitting && ReferenceEquals(appliedSession.Editor, origin));
+                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(appliedSession.Editor, origin));
         }
         finally
         {
@@ -1238,7 +1238,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         try
         {
             await NativeTextContentDialog.EditAsync(this, overlayRoot, applicationContent, origin, id,
-                () => !closed && !closing && !appliedSession.IsCommitting && ReferenceEquals(appliedSession.Editor, origin));
+                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(appliedSession.Editor, origin));
         }
         finally
         {
@@ -1249,7 +1249,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private Task MoveHistoryAsync(bool forward)
     {
-        if (closed || closing || editingApplied || appliedSession.IsCommitting) return Task.CompletedTask;
+        if (closed || closing || editingApplied || appliedSession.IsBusy) return Task.CompletedTask;
         if (appliedSession.Editor is { } editor)
         {
             if (!editor.IsTransactionActive) { if (forward) editor.Redo(); else editor.Undo(); }
@@ -1262,7 +1262,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         if (e.Handled || e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
-        if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsCommitting
+        if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy
             || designerDialog is { IsOpen: true } || newTemplateDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
             || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
             || confirmationDialog is { IsOpen: true } || commonImageDialog is { IsOpen: true }) return;
@@ -1296,7 +1296,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task CommitAppliedTemplateAsync()
     {
-        if (appliedSession.Editor is null || appliedSession.IsCommitting) return;
+        if (appliedSession.Editor is null || appliedSession.IsBusy) return;
         await appliedSession.CommitAsync();
         ShowToast("模板已应用");
     }
@@ -1323,13 +1323,14 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (editor is null) appliedInspector.Clear(); else appliedInspector.Display(editor);
         }
         appliedCanvas.IsVisible = active && !state.IsComparingOriginal;
-        appliedCanvas.IsHitTestVisible = !editingApplied && !appliedSession.IsCommitting && (state.TemplateLayout is not null || editor?.IsTransactionActive == true);
-        appliedSettings.IsEnabled = !editingApplied && !appliedSession.IsCommitting;
+        appliedCanvas.IsHitTestVisible = !editingApplied && !appliedSession.IsBusy && (state.TemplateLayout is not null || editor?.IsTransactionActive == true);
+        appliedSettings.IsEnabled = !editingApplied;
+        appliedInspector.IsEnabled = !appliedSession.IsBusy;
         appliedSettings.IsVisible = active && !showingExport;
         if (active)
         {
-            undo.IsEnabled = !editingApplied && !appliedSession.IsCommitting && editor is { IsTransactionActive: false, CanUndo: true };
-            redo.IsEnabled = !editingApplied && !appliedSession.IsCommitting && editor is { IsTransactionActive: false, CanRedo: true };
+            undo.IsEnabled = !editingApplied && !appliedSession.IsBusy && editor is { IsTransactionActive: false, CanUndo: true };
+            redo.IsEnabled = !editingApplied && !appliedSession.IsBusy && editor is { IsTransactionActive: false, CanRedo: true };
             normalSettings.IsVisible = false;
             preview.IsVisible = state.IsComparingOriginal;
             emptyPreview.IsVisible = false;
@@ -1340,7 +1341,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 appliedCanvas.EndFailedPresentation();
             appliedCanvas.InvalidateVisual();
             appliedFooter.Present(state.ApplyScope, state.Media.Count(media => media.IsSelected), editor is not null,
-                editingApplied || appliedSession.IsCommitting);
+                editingApplied || appliedSession.IsBusy, allowScopeChangeWhileBusy: true);
         }
     }
 
@@ -1470,7 +1471,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     {
         var state = host.Controller.State;
         return initialized && !closed && !closing && !leavingWorkspace && !recovering && !editingApplied
-            && !appliedSession.IsCommitting && !pickingPhotoFiles && !importingDroppedPhotos && multiFrameCancellation is null && collageCancellation is null
+            && !appliedSession.IsBusy && !pickingPhotoFiles && !importingDroppedPhotos && multiFrameCancellation is null && collageCancellation is null
             && state.SessionId is not null && state.Recovery is null && state.Activity != WMWorkspaceActivity.Loading
             && state.TransientEditMode != WMWorkspaceMode.Crop
             && !state.ExportTool.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
