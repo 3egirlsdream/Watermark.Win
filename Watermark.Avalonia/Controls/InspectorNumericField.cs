@@ -16,6 +16,8 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
     private readonly Action begin;
     private readonly Action end;
     private readonly Action cancel;
+    private readonly double rangeMaximum;
+    private readonly GradientStops? rangeGradient;
     public Control View => this;
     public void CloseEditor() => End();
     public void Dispose() => End();
@@ -39,6 +41,8 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         var decimalPoint = stepText.IndexOf('.');
         var precision = decimalPoint < 0 ? 0 : stepText.Length - decimalPoint - 1;
         var format = precision == 0 ? "0" : "0." + new string('#', precision);
+        var windowsRange = desktopInspector && OperatingSystem.IsWindows();
+        rangeMaximum = windowsRange ? WebViewRangeMaximum(min, max, step, precision) : max;
         ColumnDefinitions = new ColumnDefinitions(showLabel ? "Auto,*,76" : "*,76");
         ColumnSpacing = 10; MinHeight = desktopInspector ? 42 : 38; UseLayoutRounding = false;
         Classes.Add("inspector-number");
@@ -49,11 +53,10 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         caption.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(caption);
         Track = new Slider { Minimum = min, Maximum = max, TickFrequency = step,
-            IsSnapToTickEnabled = true, Value = Math.Clamp(value, min, max), MinWidth = 70,
+            IsSnapToTickEnabled = true, Value = Math.Clamp(value, min, rangeMaximum), MinWidth = 70,
             VerticalAlignment = VerticalAlignment.Center, MinHeight = 0, Height = 30 };
         Grid.SetColumn(Track, showLabel ? 1 : 0); Children.Add(Track);
         Track.Classes.Add("inspector-range");
-        GradientStops? gradient = null;
         if (desktopInspector)
         {
             Track.Classes.Add("template-inspector-range");
@@ -61,7 +64,7 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
             Track.LargeChange = Math.Max(step, (max - min) / 10);
             Track.ZIndex = 1;
             Track.FocusAdorner = null;
-            gradient =
+            rangeGradient =
             [
                 new GradientStop(Color.Parse("#2878E5"), 0),
                 new GradientStop(Color.Parse("#216FD3"), 0),
@@ -69,8 +72,8 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
                 new GradientStop(Color.Parse("#DBE3EE"), 1)
             ];
             Track.Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, .5, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(1, .5, RelativeUnit.Relative), GradientStops = gradient };
-            UpdateRail();
+                EndPoint = new RelativePoint(1, .5, RelativeUnit.Relative), GradientStops = rangeGradient };
+            UpdateRail(Math.Clamp(value, min, max));
         }
         Number = number ?? new NumericUpDown();
         Number.Minimum = (decimal)min;
@@ -110,9 +113,8 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         global::Avalonia.Automation.AutomationProperties.SetName(Number, label);
         Track.PropertyChanged += (_, e) =>
         {
-            if (e.Property != Slider.ValueProperty) return;
-            UpdateRail();
-            if (!syncing) Apply(Track.Value);
+            if (e.Property == Slider.ValueProperty && !syncing)
+                Apply(Track.Value, previousTrackValue: e.OldValue as double?);
         };
         Number.ValueChanged += (_, _) =>
         {
@@ -132,27 +134,47 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         }, RoutingStrategies.Tunnel);
         Track.KeyUp += (_, _) => End();
 
-        void Apply(double next)
+        void Apply(double next, double? previousTrackValue = null)
         {
             if (desktopInspector)
             {
                 var snapped = min + Math.Round((next - min) / step, MidpointRounding.AwayFromZero) * step;
-                next = Math.Clamp(Math.Round(snapped, precision, MidpointRounding.AwayFromZero), min, max);
+                next = Math.Clamp(Math.Round(snapped, precision, MidpointRounding.AwayFromZero), min,
+                    previousTrackValue.HasValue ? rangeMaximum : max);
             }
+            if (windowsRange && previousTrackValue == next)
+            {
+                // At the last tick, a rightward action leaves even a typed numeric maximum intact.
+                syncing = true;
+                try { Track.SetCurrentValue(Slider.ValueProperty, next); }
+                finally { syncing = false; }
+                return;
+            }
+
             Begin();
-            syncing = true;
-            try { Track.Value = next; Number.Value = (decimal)next; }
-            finally { syncing = false; }
+            SetValue(next);
             changed(next);
         }
+    }
 
-        void UpdateRail()
-        {
-            if (gradient is null) return;
-            var fraction = max > min ? Math.Clamp((Track.Value - min) / (max - min), 0, 1) : 0;
-            gradient[1].Offset = fraction;
-            gradient[2].Offset = fraction;
-        }
+    private static double WebViewRangeMaximum(double minimum, double maximum, double step, int precision)
+    {
+        // MacSlider writes G17 attributes. WebView2 uses their decimal values to find the last in-range step.
+        static decimal Attribute(double value) =>
+            decimal.Parse(value.ToString("G17", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+        var min = Attribute(minimum);
+        var interval = Attribute(step);
+        var last = min + decimal.Floor((Attribute(maximum) - min) / interval) * interval;
+        return Math.Clamp((double)decimal.Round(last, precision, MidpointRounding.AwayFromZero), minimum, maximum);
+    }
+
+    private void UpdateRail(double value)
+    {
+        if (rangeGradient is null) return;
+        var range = Track.Maximum - Track.Minimum;
+        var fraction = range > 0 ? Math.Clamp((value - Track.Minimum) / range, 0, 1) : 0;
+        rangeGradient[1].Offset = fraction;
+        rangeGradient[2].Offset = fraction;
     }
 
     private void Begin() { if (active) return; active = true; begin(); }
@@ -161,7 +183,12 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
     public void SetValue(double value)
     {
         syncing = true;
-        try { Track.Value = value; Number.Value = (decimal)value; }
+        try
+        {
+            Track.SetCurrentValue(Slider.ValueProperty, Math.Min(value, rangeMaximum));
+            Number.Value = (decimal)value;
+            UpdateRail(value);
+        }
         finally { syncing = false; }
     }
 }

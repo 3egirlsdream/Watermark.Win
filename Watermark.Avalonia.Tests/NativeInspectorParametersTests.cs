@@ -188,6 +188,70 @@ public sealed class NativeInspectorParametersTests
     }
 
     [AvaloniaTheory]
+    [InlineData(.1, 4, .01, 1.2, 1.59, 3.99, 3.59)]
+    [InlineData(-100, 100, .1, 2, 22, 99.9, 79.8)]
+    [InlineData(.1, 25, .1, 2, 4.5, 24.9, 22.3)]
+    [InlineData(-1, 3, .05, 0, .4, 2.95, 2.5)]
+    [InlineData(-180, 179.9, .1, 0, 36, 179.8, 143.7)]
+    [InlineData(1, 100, 1, 40, 50, 100, 89)]
+    [InlineData(0, 1, .25, .5, .75, 1, .5)]
+    public void WindowsInspectorRange_KeepsWebViewKeyboardStepsAndFullNumericMaximum(
+        double minimum, double maximum, double step, double initial, double pageUp, double end, double pageDownFromEnd)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var values = new List<double>();
+        var ended = 0;
+        var field = new InspectorNumericField("数值", initial, minimum, maximum, step, values.Add,
+            () => { }, () => ended++, () => { }, desktopInspector: true);
+        var window = new Window { Width = 300, Height = 180, Content = field };
+        window.Show();
+        try
+        {
+            Pump();
+            Assert.True(field.Track.Focus(NavigationMethod.Tab));
+            Press(PhysicalKey.PageUp, pageUp);
+            Press(PhysicalKey.PageDown, initial);
+            Press(PhysicalKey.Home, minimum);
+            Press(PhysicalKey.ArrowRight, minimum + step);
+            Press(PhysicalKey.End, end);
+            Assert.Equal(5, ended);
+            Press(PhysicalKey.ArrowRight, end);
+            Press(PhysicalKey.End, end);
+            Assert.Equal(5, values.Count);
+            Assert.Equal(5, ended);
+            Press(PhysicalKey.ArrowLeft, end - step);
+            Press(PhysicalKey.PageDown, pageDownFromEnd);
+            Press(PhysicalKey.PageUp, end - step);
+            Assert.Equal(8, values.Count);
+            Assert.Equal(8, ended);
+
+            field.Number.Value = (decimal)maximum;
+            Assert.Equal(maximum, values[^1], 8);
+            Assert.Equal(end, field.Track.Value, 8);
+            Assert.Equal((decimal)maximum, field.Number.Value);
+            var gradient = Assert.IsType<LinearGradientBrush>(field.Track.Background);
+            Assert.Equal(1, gradient.GradientStops[1].Offset);
+
+            Press(PhysicalKey.ArrowRight, end, expectedNumber: maximum);
+            Assert.Equal(9, values.Count);
+            Press(PhysicalKey.ArrowLeft, end - step);
+            Assert.Equal(10, values.Count);
+        }
+        finally { window.Close(); }
+
+        void Press(PhysicalKey key, double expected, double? expectedNumber = null)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Pump();
+            Assert.True(field.Track.IsFocused);
+            Assert.Equal(expected, field.Track.Value, 8);
+            Assert.Equal(expectedNumber ?? expected, (double)field.Number.Value!.Value, 8);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false)] [InlineData(true)]
     public void TextFormatting_UsesOriginalIndependentIconButtonsAndOneUndo(bool mobile)
     {

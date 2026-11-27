@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2415 项（原生 1648、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2410 项用例，新增五项图层放置回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-layer-drop-settlement/final-release-gate/65227da148584c64900c3ea5aeb50a1d/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-layer-drop-settlement/case-names.json` 和 `artifacts/test-results/windows-layer-drop-settlement/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2422 项（原生 1655、Razor 570、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2415 项用例，新增七项属性滑轨数值上限回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-inspector-range-keys/final-release-gate/ff8946562bcb4c5f9752f4b6e36f33e5/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-inspector-range-keys/case-names.json` 和 `artifacts/test-results/windows-inspector-range-keys/publish-validation.json`。
 
 GitHub 接口确认远端 `master` 指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，本地 `origin/master` 与其一致，且该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
