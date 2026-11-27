@@ -1,4 +1,7 @@
+using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -18,6 +21,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 {
     private static readonly IBrush Accent = Brush("#1769E0");
     private static readonly IBrush Edge = Brush("#1C26344A");
+    private static readonly IBrush RunHighlight = Brush("#0E57C5");
+    private static readonly IBrush CancelFill = Brush("#263448");
+    private static readonly BoxShadows TransparentRunShadow = BoxShadows.Parse("0 0 0 #001769E0");
     private readonly Dictionary<WMExportFormat, (Button Button, Border Check, Border Mark, TextBlock Text, TextBlock Subtitle)> formats = [];
     private readonly Dictionary<int, Button> sizes = [];
     private readonly Dictionary<WMExportDestinationKind, (Button Button, Border Check, TextBlock Subtitle)> destinations = [];
@@ -36,7 +42,15 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private readonly Button retry;
     private readonly TextBlock retryText;
     private readonly Grid runContent;
+    private readonly PhosphorIcon runIcon;
+    private readonly PhosphorIcon cancelIcon;
     private readonly PhosphorIcon runArrow;
+    private readonly TranslateTransform runLift = new();
+    private readonly Cursor runCursor = new(StandardCursorType.Hand);
+    private readonly Cursor disabledRunCursor = new(StandardCursorType.No);
+    private TopLevel? runWindow;
+    private BoxShadows runShadow = RunElevation(9, 20, 0x3B);
+    private BoxShadows runHighlightShadow = RunElevation(11, 24, 0x4D);
     private readonly TextBlock runText = Text("导出 0 张照片", 12, Brushes.White, 800);
     private readonly TextBlock hint = Text("完成后保存到设备默认图片目录", 8, Brush("#6F7B8F"));
     private readonly Border progressBox;
@@ -182,10 +196,29 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         resultArea = new Grid { IsVisible = false, Children = { resultScroll, resultOutline } };
         sections.Children.Add(resultArea);
         var footer = new StackPanel { Spacing = 7 };
-        runContent = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,24"), ColumnSpacing = 10 }; runContent.Children.Add(Icon("export", 24, Brushes.White)); runText.TextAlignment = TextAlignment.Center; runText.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(runText, 1); runContent.Children.Add(runText); runArrow = Icon("arrow-right", 24, Brushes.White); Grid.SetColumn(runArrow, 2); runContent.Children.Add(runArrow);
-        run = Command("导出 0 张照片", runContent, 54, 15); run.HorizontalContentAlignment = HorizontalAlignment.Stretch; run.Padding = new Thickness(15, 0); run.Background = Accent; run.Foreground = Brushes.White;
+        runContent = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,24"), ColumnSpacing = 10 };
+        runIcon = Icon("export", 24, Brushes.White, Brushes.White);
+        runContent.Children.Add(runIcon);
+        cancelIcon = Icon("stop-circle", 24, Brushes.White);
+        runText.FontFamily = NativeCssSystemFonts.Resolve(FontFamily, runText.FontWeight);
+        runText.LineHeight = 16;
+        runText.TextAlignment = TextAlignment.Center;
+        runText.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(runText, 1);
+        runContent.Children.Add(runText);
+        runArrow = Icon("arrow-right", 24, Brushes.White, Brushes.White);
+        Grid.SetColumn(runArrow, 2);
+        runContent.Children.Add(runArrow);
+        run = Command("导出 0 张照片", runContent, 54, 15, "export-primary");
+        run.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        run.Padding = new Thickness(15, 0);
+        run.Background = Accent;
+        run.Foreground = Brushes.White;
+        run.FocusAdorner = null;
         run.Click += (_, _) => { if (!disposed && (busy || selected > 0 && !transient && Available(draft.Format))) RunOrCancelRequested?.Invoke(); };
-        runSurface = new Border { Child = run, CornerRadius = new CornerRadius(15), Background = Accent }; footer.Children.Add(runSurface);
+        runSurface = new Border { Child = run, CornerRadius = new CornerRadius(15), Background = Accent, RenderTransform = runLift };
+        RenderOptions.SetRequiresFullOpacityHandling(runSurface, true);
+        footer.Children.Add(runSurface);
         hint.TextAlignment = TextAlignment.Center; footer.Children.Add(hint);
         var footerFrame = new Border { Child = footer, Padding = new Thickness(10, 20, 10, 11), Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Absolute), EndPoint = new RelativePoint(0, 16, RelativeUnit.Absolute), GradientStops = [new(Color.Parse("#00F6F8FB"), 0), new(Color.Parse("#F6F8FB"), 1)] } };
         AutomationProperties.SetAutomationId(footerFrame, "desktop-export-actions");
@@ -207,6 +240,45 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             button.Classes.CollectionChanged += (_, _) => RefreshInteractionStyles();
         }
     }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (!OperatingSystem.IsWindows() || TopLevel.GetTopLevel(this) is not { } window
+            || window.TryGetPlatformHandle()?.HandleDescriptor != "HWND")
+            return;
+
+        runWindow = window;
+        window.ScalingChanged += UpdateRunElevation;
+        UpdateRunElevation(window, EventArgs.Empty);
+        const uint getClientAreaAnimation = 0x1042;
+        if (SystemParametersInfo(getClientAreaAnimation, 0, out var enabled, 0) == 0 || enabled == 0)
+            return;
+
+        var duration = TimeSpan.FromMilliseconds(140);
+        var ease = new SplineEasing(.25, .1, .25, 1);
+        runSurface.Transitions =
+        [
+            new BrushTransition { Property = Border.BackgroundProperty, Duration = duration, Easing = ease },
+            new BoxShadowsTransition { Property = Border.BoxShadowProperty, Duration = duration, Easing = ease }
+        ];
+        runLift.Transitions = [new DoubleTransition { Property = TranslateTransform.YProperty, Duration = duration, Easing = ease }];
+        RefreshInteractionStyles();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (runWindow is { } window)
+            window.ScalingChanged -= UpdateRunElevation;
+        runWindow = null;
+        runSurface.Transitions = null;
+        runLift.Transitions = null;
+        UpdateRunElevation(null, EventArgs.Empty);
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern int SystemParametersInfo(uint action, uint param, out int value, uint flags);
 
     private Border Overview()
     {
@@ -301,10 +373,13 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             // Retain the desktop automation action name while the visible label and
             // accessible help describe the current selection, as in WMExportPanel.
             AutomationProperties.SetName(run, busy ? "取消导出" : "导出选中图片"); AutomationProperties.SetHelpText(run, runText.Text);
-            runContent.Children[0] = Icon(busy ? "stop-circle" : "export", 24, Brushes.White);
+            var leadingIcon = busy ? cancelIcon : runIcon;
+            if (runContent.Children[0] != leadingIcon)
+                runContent.Children[0] = leadingIcon;
             if (busy) runContent.Children.Remove(runArrow); else if (runArrow.Parent is null) runContent.Children.Add(runArrow);
             runContent.ColumnDefinitions = new ColumnDefinitions(busy ? "24,*" : "24,*,24");
-            run.IsEnabled = busy || selected > 0 && !transient && Available(draft.Format); run.Opacity = 1; runSurface.Opacity = run.IsEnabled ? 1 : .42;
+            run.IsEnabled = busy || selected > 0 && !transient && Available(draft.Format);
+            runSurface.Opacity = run.IsEnabled ? 1 : .42;
             hint.IsVisible = !busy; hint.Text = draft.Destination == WMExportDestinationKind.PlatformDefault ? "完成后保存到设备默认图片目录" : string.IsNullOrWhiteSpace(draft.DestinationDirectory) ? "请先选择保存文件夹" : "完成后保存到已选文件夹";
             RefreshInteractionStyles();
         }
@@ -396,12 +471,38 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             button.Background = edge == (draft.MaximumLongEdge ?? 0) ? Brushes.White : Highlighted(button) ? Brush("#9EFFFFFF") : Brushes.Transparent;
         foreach (var (destination, view) in destinations)
             view.Button.BorderBrush = Brush(destination == draft.Destination ? "#801769E0" : Highlighted(view.Button) ? "#471769E0" : "#001769E0");
-        var over = Highlighted(run); run.Background = over ? Brush("#0E57C5") : busy ? Brush("#263448") : Accent; runSurface.Background = run.Background;
-        runSurface.BoxShadow = !run.IsEnabled || busy && !over ? default : new BoxShadows(new BoxShadow { OffsetY = over ? 11 : 9, Blur = over ? 24 : 20, Color = Color.Parse(over ? "#4D1769E0" : "#3B1769E0") });
-        Move(runSurface, over && !run.Classes.Contains(":pressed") ? -1 : 0);
+        var highlighted = Highlighted(run);
+        // The cancel state overrides keyboard focus colors, while pointer hover takes precedence.
+        var blueHighlight = run.IsEnabled && (run.IsPointerOver || !busy && highlighted);
+        run.Background = blueHighlight ? RunHighlight : busy ? CancelFill : Accent;
+        runSurface.Background = run.Background;
+        // Avalonia interpolates between shadows with equal counts. A fully transparent
+        // shadow lets the visible elevation fade in and out of the cancel state.
+        var noShadow = runSurface.Transitions is null ? default : TransparentRunShadow;
+        runSurface.BoxShadow = blueHighlight ? runHighlightShadow : run.IsEnabled && !busy ? runShadow : noShadow;
+        runSurface.Cursor = run.IsEnabled ? runCursor : disabledRunCursor;
+        runLift.Y = highlighted && !run.Classes.Contains(":pressed") ? -1 : 0;
+    }
+
+    private void UpdateRunElevation(object? sender, EventArgs e)
+    {
+        // Skia applies this box-shadow offset after the Win32 compositor's DPI transform.
+        var scale = runWindow?.RenderScaling ?? 1;
+        runShadow = RunElevation(9 * scale, 20, 0x3B);
+        runHighlightShadow = RunElevation(11 * scale, 24, 0x4D);
+        RefreshInteractionStyles();
     }
 
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
+
+    private static BoxShadows RunElevation(double offset, double cssBlur, byte opacity) => new(new BoxShadow
+    {
+        OffsetY = offset,
+        // CSS uses half the blur radius as sigma. Match that sigma in Avalonia's Skia backend.
+        Blur = (cssBlur / 2 - .5) / .288675,
+        Color = Color.FromArgb(opacity, 0x17, 0x69, 0xE0)
+    });
+
     private static TextBlock Text(string text, double size, IBrush color, int weight = 400) => new NativeCssTextBlock { Text = text, FontSize = size, LineHeight = size * 1.5, Foreground = color, FontWeight = (FontWeight)weight, TextWrapping = TextWrapping.Wrap };
     private static PhosphorIcon Icon(string name, double size, IBrush color, IBrush? disabledForeground = null)
     {

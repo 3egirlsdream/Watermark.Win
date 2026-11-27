@@ -287,6 +287,89 @@ public sealed class DesktopExportBrowserGeometryTests
     }
 
     [AvaloniaFact]
+    public void DesktopExport_PrimaryActionMatchesOriginalKeyboardAndPointerStates()
+    {
+        using var view = new DesktopExportControls();
+        var state = State("default");
+        var requests = new List<bool>();
+        view.RunOrCancelRequested += () => requests.Add(view.IsShowingCancel);
+        view.Present(state, true, true);
+        var window = new Window { Width = 340, Height = 480, Content = view };
+        window.Show();
+        try
+        {
+            var run = view.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == "导出选中图片");
+            var caption = Assert.Single(((Grid)run.Content!).Children.OfType<TextBlock>());
+            var frame = Assert.IsType<Border>(run.Parent);
+            var presenter = Assert.Single(run.GetVisualDescendants().OfType<ContentPresenter>());
+            var lift = Assert.IsType<TranslateTransform>(frame.RenderTransform);
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == "desktop-export-scroll");
+
+            foreach (var cancel in new[] { false, true })
+            {
+                var initialRequests = requests.Count;
+                var baseColor = cancel ? "#263448" : "#1769E0";
+                var focusColor = cancel ? baseColor : "#0E57C5";
+                window.MouseMove(new Point(4, 5));
+                window.FocusManager!.ClearFocus();
+                view.Present(state with { ExportTool = state.ExportTool with { IsBusy = cancel } }, true, true);
+                scroll.ScrollToEnd();
+                window.UpdateLayout();
+                Assert.Equal(cancel ? "取消导出" : "导出 1 张照片", caption.Text);
+                CheckStyle(baseColor, 0, cancel ? 0 : 9);
+
+                run.Focus(NavigationMethod.Tab);
+                Assert.Contains(":focus-visible", run.Classes);
+                CheckStyle(focusColor, -1, cancel ? 0 : 11);
+                window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                CheckStyle(focusColor, 0, cancel ? 0 : 11);
+                Assert.Equal(initialRequests, requests.Count);
+                window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                CheckStyle(focusColor, -1, cancel ? 0 : 11);
+                Assert.Equal(initialRequests + 1, requests.Count);
+
+                window.FocusManager.ClearFocus();
+                var point = Center();
+                window.MouseMove(point);
+                CheckStyle("#0E57C5", -1, 11);
+                window.MouseDown(point, MouseButton.Left);
+                CheckStyle("#0E57C5", 0, 11);
+                Assert.Equal(initialRequests + 1, requests.Count);
+                window.MouseUp(point, MouseButton.Left);
+                CheckStyle("#0E57C5", -1, 11);
+                Assert.Equal(initialRequests + 2, requests.Count);
+            }
+
+            view.Present(state with { HasTransientEdits = true }, true, true);
+            Assert.False(run.IsEnabled);
+            Assert.Equal(.42, frame.Opacity);
+            Assert.True(RenderOptions.GetRequiresFullOpacityHandling(frame));
+            CheckStyle("#1769E0", 0, 0);
+            var disabledPoint = Center();
+            window.MouseDown(disabledPoint, MouseButton.Left);
+            window.MouseUp(disabledPoint, MouseButton.Left);
+            run.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            Assert.Equal(new[] { false, false, true, true }, requests);
+
+            Point Center() => run.TranslatePoint(new Point(run.Bounds.Width / 2, run.Bounds.Height / 2), window)!.Value;
+
+            void CheckStyle(string color, double offset, double shadowOffset)
+            {
+                Assert.Equal(Color.Parse(color), Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background).Color);
+                Assert.Equal(offset, lift.Y);
+                Assert.Equal(shadowOffset, frame.BoxShadow.Count == 0 ? 0 : frame.BoxShadow[0].OffsetY);
+                Assert.Null(run.FocusAdorner);
+                Assert.Equal(default, presenter.BorderThickness);
+                Assert.Equal(1, run.Opacity);
+                Assert.Equal(run.Bounds.Height / 2, caption.TranslatePoint(new Point(0, caption.Bounds.Height / 2), run)!.Value.Y, 6);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void DesktopExport_HoverUsesOriginalBordersBackgroundsAndButtonLiftWithoutChangingTheDraft()
     {
         using var view = new DesktopExportControls(); var state = State("default"); var edits = 0; view.DraftChanged += _ => edits++;
