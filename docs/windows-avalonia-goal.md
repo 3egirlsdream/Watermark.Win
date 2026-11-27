@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2468 项（原生 1700、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2463 项用例，新增五项目录选择和排队导出回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-claim/final-release-gate/e73f3f5fcb244275a7e1473ac8ef2fee/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-export-claim/case-names.json` 和 `artifacts/test-results/windows-export-claim/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2469 项（原生 1701、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2468 项用例，新增一项渲染前取消回归，并在原取消重试用例中加入会话结算期间的断言。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-cancellation-settlement/final-release-gate/10834041584f4ec3a60450fcebaf6b55/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-export-cancellation-settlement/case-names.json` 和 `artifacts/test-results/windows-export-cancellation-settlement/publish-validation.json`。
 
 GitHub 接口确认远端 `master` 指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，本地 `origin/master` 与其一致，且该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -383,6 +383,8 @@ Windows 工作台实窗导出 8 张照片后复测，结果列表独立处理滚
 导出取消后，工作台先恢复导出按钮，再显示取消 Toast。原回归继续验证渲染开始前取消时记录落盘、无文件写入和无新增渲染，以及从同一面板立即再次导出。
 
 批量导出进度将控制器的百分数转换为进度条比例。取消时，结果列表保留本次已保存的照片，任务记录保存实际写入的素材 ID。取消重试时，已处理的结果替换对应旧结果，保留仍失败的照片。移除失败照片会停用对应重试，撤销移除后可继续重试。Windows 200% 缩放实窗验证三张合成照片，模拟两个保存错误后更改当前勾选，再重试失败项。处理第二张时进度显示 50%。取消后保留两个已经写入的 JPEG，最后一次重试仅写入剩余照片。三个源文件和先前输出的哈希保持一致，重试期间解码、重放和编码计数保持一致。记录位于 `artifacts/test-results/windows-export-cancel-retry/validation.json`。
+
+导出任务从会话登记时即可取消。等待会话结算时，结果列表显示已经保存的照片，取消和重试按钮暂时禁用。Windows 200% 缩放实窗用三张合成照片和真实 JPEG 写入核对了取消结算、后续只重试一张及渲染开始前的取消。已写入文件和源图的哈希保持一致，取消发生在渲染前时没有新文件，解码、重放和编码计数保持一致。实窗记录位于 `artifacts/test-results/windows-export-cancellation-settlement/validation.json`。
 
 重试期间保留原结果行，完成后在原位置更新已重试的行。底部 Toast 只计本次导出，「打开目录」指向本次写入的位置。Windows 200% 缩放实窗使用真实保存服务验证同名文件夹和文件都保持原样，成片顺延命名，结果行显示实际文件名。重试一次只写入失败照片，解码、重放和编码计数没有增加。另一次在第二张照片保存时关闭工作台。重新启动后恢复同一会话和已取消的任务记录，首张成片的哈希一致，第二张未生成文件。回归还覆盖关闭时仍未返回的目录选择器以及并发保存的同名冲突。实窗记录位于 `artifacts/test-results/windows-export-settlement/validation.json`。
 

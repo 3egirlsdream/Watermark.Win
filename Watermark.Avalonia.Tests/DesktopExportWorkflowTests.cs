@@ -353,7 +353,28 @@ public sealed partial class DesktopExportPanelTests
         Click(ByName(fixture.View, "仅重试失败的 2 张"));
         await secondRetrySave.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await Until(() => fixture.View.IsShowingCancel);
-        Click(ByName(fixture.View, "取消导出"));
+        var queue = (WMDurableCommandQueue)typeof(WMWorkspaceController)
+            .GetField("durableCommands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller)!;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holding = queue.RunAsync(() => release.Task);
+        try
+        {
+            Click(ByName(fixture.View, "取消导出"));
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (!(await fixture.Host.Traces.ReadLatestAsync(100, deadline.Token)).Any(trace => trace.EventName == "export-canceled"))
+                await Task.Delay(10, deadline.Token);
+            Assert.True(controller.State.ExportTool.IsBusy);
+            Assert.Equal(WMWorkspaceJobStatus.Running, controller.State.ActiveJob.Status);
+            Assert.Equal(WMExportItemStatus.Succeeded, controller.State.ExportTool.Results[1].Status);
+            fixture.View.Present(controller.State, true, true);
+            Assert.False(ByName(fixture.View, "取消导出").IsEnabled);
+            Assert.False(ByName(fixture.View, "仅重试失败的 1 张").IsEnabled);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await holding;
+        }
         await WaitForCancellationToastAsync(fixture);
 
         var interrupted = controller.State.ExportTool.Results;
@@ -723,6 +744,39 @@ public sealed partial class DesktopExportPanelTests
         {
             gate.Continue.TrySetResult();
             try { await exporting; }
+            finally { trace.SetValue(controller, fixture.Host.Traces); }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task CancelActiveJobBeforeRendering_CancelsTheClaimedExport()
+    {
+        await using var fixture = await ExportFixture.CreateAsync();
+        var controller = fixture.Host.Controller;
+        var photo = Assert.Single(controller.State.Media);
+        var barrier = new ExportClaimBarrier(fixture.Host.Traces);
+        var trace = typeof(WMWorkspaceController).GetField("traceStore", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        trace.SetValue(controller, barrier);
+        var exporting = Task.Run(() => controller.StartExportAsync([photo.Id]));
+        try
+        {
+            await barrier.Accepted.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await controller.CancelActiveJobAsync();
+            barrier.Continue.TrySetResult();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => exporting.WaitAsync(TimeSpan.FromSeconds(15)));
+            Assert.Empty(fixture.Sink.Attempts);
+            Assert.False(controller.State.ExportTool.IsBusy);
+            Assert.Equal(WMWorkspaceJobStatus.Canceled, controller.State.ActiveJob.Status);
+            var persisted = await fixture.Host.Sessions.OpenAsync(controller.State.SessionId!);
+            var checkpoint = Assert.IsType<WMWorkspaceJobCheckpoint>(persisted.Session?.ActiveJobCheckpoint);
+            Assert.Equal(WMWorkspaceJobStatus.Canceled, checkpoint.Status);
+            Assert.Empty(checkpoint.StableArtifactIds);
+        }
+        finally
+        {
+            barrier.Continue.TrySetResult();
+            try { await exporting; }
+            catch (OperationCanceledException) { }
             finally { trace.SetValue(controller, fixture.Host.Traces); }
         }
     }

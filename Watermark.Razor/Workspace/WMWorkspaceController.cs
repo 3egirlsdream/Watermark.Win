@@ -67,6 +67,7 @@ public sealed partial class WMWorkspaceController
     private WMWorkspacePreview? settledPreviewArtifact;
     private IDisposable? colorBaseArtifactLease;
     private CancellationTokenSource? epochCancellation;
+    private CancellationTokenSource? activeExportCancellation;
     private IDisposable? sessionLease;
     private long epoch;
     private long intentRevision;
@@ -3023,6 +3024,8 @@ public sealed partial class WMWorkspaceController
         CancellationToken cancellationToken,
         IReadOnlyList<WMExportItemResult>? previousResults = null)
     {
+        if (stateSnapshot.ExportTool.IsBusy)
+            return Task.FromException(new InvalidOperationException("正在导出图片，请稍候。"));
         var draft = stateSnapshot.ExportTool.Draft;
         if (ExportRequiresColorEngine(targets) && TryGetColorEngineUnavailable(out var reason))
         {
@@ -3063,6 +3066,7 @@ public sealed partial class WMWorkspaceController
         IReadOnlyList<WMExportItemResult>? previousResults,
         CancellationToken cancellationToken)
     {
+        using var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var checkpoint = new WMWorkspaceJobCheckpoint(
             Guid.NewGuid().ToString("N"),
             WMWorkspaceJobKind.Export,
@@ -3097,19 +3101,23 @@ public sealed partial class WMWorkspaceController
                 }, beforePublish: () =>
                 {
                     context.Token.ThrowIfCancellationRequested();
+                    if (state.ExportTool.IsBusy)
+                        throw new InvalidOperationException("正在导出图片，请稍候。");
                     if (state.HasTransientEdits)
                         throw new InvalidOperationException("请先应用或取消当前调整再导出");
+                    activeExportCancellation = jobCancellation;
+                    exportSession = context.Session;
                 });
-                exportSession = context.Session;
                 await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
-            }, cancellationToken).ConfigureAwait(false);
+            }, jobCancellation.Token).ConfigureAwait(false);
 
-            await ExportCoreAsync(request, results, cancellationToken, expectedGeneration, previousResults, exportSession).ConfigureAwait(false);
+            await ExportCoreAsync(request, results, jobCancellation.Token, expectedGeneration, previousResults, exportSession).ConfigureAwait(false);
             await CompleteExportCheckpointAsync(
                 checkpoint,
                 WMWorkspaceJobStatus.Completed,
                 results,
-                errorMessage: null).ConfigureAwait(false);
+                errorMessage: null,
+                previousResults).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -3133,6 +3141,13 @@ public sealed partial class WMWorkspaceController
                     previousResults).ConfigureAwait(false);
             throw;
         }
+        finally
+        {
+            lock (gate)
+            {
+                if (ReferenceEquals(activeExportCancellation, jobCancellation)) activeExportCancellation = null;
+            }
+        }
     }
 
     private Task CompleteExportCheckpointAsync(
@@ -3140,11 +3155,10 @@ public sealed partial class WMWorkspaceController
         WMWorkspaceJobStatus status,
         IReadOnlyList<WMExportItemResult> results,
         string? errorMessage,
-        IReadOnlyList<WMExportItemResult>? previousResults = null) =>
+        IReadOnlyList<WMExportItemResult>? previousResults) =>
         RunDurableCommandAsync(async context =>
         {
             if (context.Session.ActiveJobCheckpoint?.Id != checkpoint.Id) return;
-            var visibleResults = status == WMWorkspaceJobStatus.Completed ? null : MergeExportResults(previousResults, results);
             var completed = checkpoint with
             {
                 Status = status,
@@ -3154,10 +3168,25 @@ public sealed partial class WMWorkspaceController
                 ErrorMessage = errorMessage
             };
             var updated = NextRevision(context.Session with { ActiveJobCheckpoint = completed });
+            var visibleResults = MergeExportResults(previousResults, results);
             CommitPassiveSession(context.Epoch, updated, value => value with
             {
+                Activity = status switch
+                {
+                    WMWorkspaceJobStatus.Canceled => WMWorkspaceActivity.Idle,
+                    WMWorkspaceJobStatus.Failed => WMWorkspaceActivity.Failed,
+                    _ => WMWorkspaceActivity.Completed
+                },
+                Message = status switch
+                {
+                    WMWorkspaceJobStatus.Canceled => "已取消导出",
+                    WMWorkspaceJobStatus.Failed => "处理失败",
+                    _ => value.Message
+                },
+                ErrorMessage = status == WMWorkspaceJobStatus.Failed ? errorMessage : null,
+                CanCancel = false,
                 ActiveJob = WMWorkspaceProjection.Job(completed),
-                ExportTool = value.ExportTool with { IsBusy = false, Results = visibleResults ?? value.ExportTool.Results },
+                ExportTool = value.ExportTool with { IsBusy = false, Results = visibleResults },
                 MultiFrameTool = value.MultiFrameTool with { IsBusy = false },
                 CollageTool = value.CollageTool with { IsBusy = false }
             });
@@ -3234,6 +3263,12 @@ public sealed partial class WMWorkspaceController
 
     public Task CancelActiveJobAsync()
     {
+        lock (gate)
+        {
+            if (state.ActiveJob.Kind == WMWorkspaceJobKind.Export && state.ExportTool.IsBusy
+                && activeExportCancellation is { } exportCancellation)
+                return state.ActiveJob.CanCancel ? exportCancellation.CancelAsync() : Task.CompletedTask;
+        }
         CancelCurrentOperation();
         UpdateCurrent(value => value with
         {
@@ -3413,6 +3448,7 @@ public sealed partial class WMWorkspaceController
         });
 
         using var operation = jobs.Begin(cancellationToken, epochToken);
+        var hasCheckpoint = exportSession is not null;
         try
         {
             for (var index = 0; index < mediaItems.Count; index++)
@@ -3485,14 +3521,14 @@ public sealed partial class WMWorkspaceController
             var visibleResults = MergeExportResults(previousResults, results);
             TryUpdate(currentEpoch, null, value => value with
             {
-                Activity = WMWorkspaceActivity.Completed,
+                Activity = hasCheckpoint ? value.Activity : WMWorkspaceActivity.Completed,
                 Stage = WMOperationStage.Completed,
                 Progress = 100,
                 Message = succeeded == mediaItems.Count
                     ? $"已导出 {succeeded} 张图片"
                     : $"已导出 {succeeded} 张，失败 {mediaItems.Count - succeeded} 张",
                 CanCancel = false,
-                ExportTool = value.ExportTool with { IsBusy = false, Results = visibleResults },
+                ExportTool = value.ExportTool with { IsBusy = hasCheckpoint, Results = visibleResults },
                 ActiveJob = value.ActiveJob with
                 {
                     Stage = WMOperationStage.Completed,
@@ -3510,15 +3546,19 @@ public sealed partial class WMWorkspaceController
         {
             TryUpdate(currentEpoch, null, value => value with
             {
-                Activity = WMWorkspaceActivity.Idle,
+                Activity = hasCheckpoint ? value.Activity : WMWorkspaceActivity.Idle,
                 Message = "已取消导出",
                 CanCancel = false,
-                ExportTool = value.ExportTool with { IsBusy = false },
+                ExportTool = value.ExportTool with
+                {
+                    IsBusy = hasCheckpoint,
+                    Results = hasCheckpoint ? MergeExportResults(previousResults, results) : value.ExportTool.Results
+                },
                 ActiveJob = value.ActiveJob with
                 {
-                    Status = WMWorkspaceJobStatus.Canceled,
+                    Status = hasCheckpoint ? value.ActiveJob.Status : WMWorkspaceJobStatus.Canceled,
                     CanCancel = false,
-                    CanRetry = true,
+                    CanRetry = !hasCheckpoint,
                     Message = "已取消导出"
                 }
             });
@@ -3527,16 +3567,17 @@ public sealed partial class WMWorkspaceController
         }
         catch (Exception ex)
         {
-            Fail(currentEpoch, null, ex);
+            if (!hasCheckpoint) Fail(currentEpoch, null, ex);
             throw;
         }
         finally
         {
             jobs.Complete(operation);
-            TryUpdate(currentEpoch, null, value => value with
-            {
-                ExportTool = value.ExportTool with { IsBusy = false }
-            });
+            if (!hasCheckpoint)
+                TryUpdate(currentEpoch, null, value => value with
+                {
+                    ExportTool = value.ExportTool with { IsBusy = false }
+                });
         }
     }
 

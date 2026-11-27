@@ -541,7 +541,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 runContent.Children[0] = leadingIcon;
             if (busy) runContent.Children.Remove(runArrow); else if (runArrow.Parent is null) runContent.Children.Add(runArrow);
             runContent.ColumnDefinitions = new ColumnDefinitions(busy ? "24,*" : "24,*,24");
-            run.IsEnabled = busy || selected > 0 && !transient && Available(draft.Format);
+            run.IsEnabled = busy
+                ? state.ActiveJob.Kind != WMWorkspaceJobKind.Export || state.ActiveJob.CanCancel
+                : selected > 0 && !transient && Available(draft.Format);
             runSurface.Opacity = run.IsEnabled ? 1 : .42;
             hint.IsVisible = !busy; hint.Text = draft.Destination == WMExportDestinationKind.PlatformDefault ? "完成后保存到设备默认图片目录" : string.IsNullOrWhiteSpace(draft.DestinationDirectory) ? "请先选择保存文件夹" : "完成后保存到已选文件夹";
             RefreshInteractionStyles();
