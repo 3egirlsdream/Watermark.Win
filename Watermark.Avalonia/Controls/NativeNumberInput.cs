@@ -8,31 +8,40 @@ using Avalonia.VisualTree;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>Preserves the draft value until the WebView number field would publish a change.</summary>
-internal sealed class MultiFrameNumberInput : NumericUpDown
+/// <summary>Matches WebView number fields that publish on input or on a committed change.</summary>
+internal sealed class NativeNumberInput : NumericUpDown
 {
     private readonly bool wholeNumbers;
+    private readonly bool updateWhileTyping;
     private TextBox? editor;
 
-    public MultiFrameNumberInput(bool wholeNumbers)
+    public string? EditorClass { get; init; }
+
+    public NativeNumberInput(bool wholeNumbers, bool updateWhileTyping = false)
     {
         this.wholeNumbers = wholeNumbers;
+        this.updateWhileTyping = updateWhileTyping;
         NumberFormat = CultureInfo.InvariantCulture.NumberFormat;
         FormatString = "G29";
         ShowButtonSpinner = false;
-        AllowSpin = false;
-        AddHandler(KeyDownEvent, HandleEditKey, RoutingStrategies.Tunnel);
-        AddHandler(PointerWheelChangedEvent, HandleWheel, RoutingStrategies.Tunnel);
+        AllowSpin = updateWhileTyping;
+        FocusAdorner = null;
+        if (!updateWhileTyping)
+        {
+            AddHandler(KeyDownEvent, HandleEditKey, RoutingStrategies.Tunnel);
+            AddHandler(PointerWheelChangedEvent, HandleWheel, RoutingStrategies.Tunnel);
+        }
     }
 
     protected override Type StyleKeyOverride => typeof(NumericUpDown);
+    public bool FocusEditor(NavigationMethod method) => editor?.Focus(method) == true;
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
         base.OnApplyTemplate(e);
         editor = e.NameScope.Find<TextBox>("PART_TextBox");
         if (editor is null) return;
-        editor.Classes.Add("crop-angle-text");
+        if (EditorClass is { } editorClass) editor.Classes.Add(editorClass);
         editor.Margin = default;
         editor.MinHeight = 0;
         editor.FocusAdorner = null;
@@ -41,7 +50,7 @@ internal sealed class MultiFrameNumberInput : NumericUpDown
 
     protected override void OnTextChanged(string? oldValue, string? newValue)
     {
-        // Keep the editor's text independent of Value while typing.
+        if (updateWhileTyping) base.OnTextChanged(oldValue, newValue);
     }
 
     protected override void OnGotFocus(GotFocusEventArgs e)
@@ -56,6 +65,11 @@ internal sealed class MultiFrameNumberInput : NumericUpDown
 
     protected override void OnLostFocus(RoutedEventArgs e)
     {
+        if (updateWhileTyping)
+        {
+            base.OnLostFocus(e);
+            return;
+        }
         if (IsKeyboardFocusWithin) return;
         var raw = Text;
         var editable = CanEdit;

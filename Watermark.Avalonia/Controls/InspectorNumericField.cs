@@ -21,8 +21,16 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
     public void Dispose() => End();
     public Slider Track { get; }
     public NumericUpDown Number { get; }
+    internal Border NumberFrame { get; }
 
     public InspectorNumericField(string label, double value, double min, double max, double step,
+        Action<double> changed, Action begin, Action end, Action cancel, string unit = "", bool showLabel = true,
+        bool desktopInspector = false)
+        : this(null, label, value, min, max, step, changed, begin, end, cancel, unit, showLabel, desktopInspector)
+    {
+    }
+
+    internal InspectorNumericField(NumericUpDown? number, string label, double value, double min, double max, double step,
         Action<double> changed, Action begin, Action end, Action cancel, string unit = "", bool showLabel = true,
         bool desktopInspector = false)
     {
@@ -64,13 +72,21 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
                 EndPoint = new RelativePoint(1, .5, RelativeUnit.Relative), GradientStops = gradient };
             UpdateRail();
         }
-        Number = new NumericUpDown { Minimum = (decimal)min, Maximum = (decimal)max,
-            Increment = (decimal)step, Value = (decimal)Math.Clamp(value, min, max),
-            ShowButtonSpinner = false, FormatString = desktopInspector ? format : "0.###",
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            FontSize = 12, Height = 30, MinHeight = 30, MinWidth = 0, Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-            Classes = { "inspector-value" } };
+        Number = number ?? new NumericUpDown();
+        Number.Minimum = (decimal)min;
+        Number.Maximum = (decimal)max;
+        Number.Increment = (decimal)step;
+        Number.Value = (decimal)Math.Clamp(value, min, max);
+        Number.ShowButtonSpinner = false;
+        Number.FormatString = desktopInspector ? format : "0.###";
+        Number.HorizontalContentAlignment = HorizontalAlignment.Center;
+        Number.VerticalContentAlignment = Number.VerticalAlignment = VerticalAlignment.Center;
+        Number.FontSize = 12;
+        Number.Height = Number.MinHeight = 30;
+        Number.MinWidth = 0;
+        Number.Padding = Number.BorderThickness = default;
+        Number.Background = Brushes.Transparent;
+        Number.Classes.Add("inspector-value");
         if (desktopInspector)
         {
             Number.Classes.Add("template-inspector-value");
@@ -79,8 +95,8 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         }
         var readout = new Grid { Width = unit.Length > 2 ? 94 : 76, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
             ColumnDefinitions = new ColumnDefinitions("*,Auto"), Classes = { "inspector-readout" } };
-        var border = new Border { Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.Parse("#CFD6DF")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
-        Grid.SetColumnSpan(border, 2); readout.Children.Add(border);
+        NumberFrame = new Border { Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.Parse("#CFD6DF")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
+        Grid.SetColumnSpan(NumberFrame, 2); readout.Children.Add(NumberFrame);
         var inset = desktopInspector ? 9 : 8;
         Number.Margin = new Thickness(inset, 0, unit.Length == 0 ? inset : 0, 0); readout.Children.Add(Number);
         var suffix = desktopInspector ? DesktopColorTypography.Text(unit, 11, 16.5, "#516074")

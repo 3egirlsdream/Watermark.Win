@@ -287,6 +287,118 @@ public sealed class DesktopExportBrowserGeometryTests
     }
 
     [AvaloniaFact]
+    public void DesktopExport_NumericFieldsFollowOriginalFocusAndEditTiming()
+    {
+        using var view = new DesktopExportControls();
+        var state = State("custom");
+        var drafts = new List<WMExportDraft>();
+        view.DraftChanged += draft =>
+        {
+            drafts.Add(draft);
+            state = state with { ExportTool = state.ExportTool with { Draft = draft } };
+            view.Present(state, true, true);
+        };
+        view.Present(state, true, true);
+        var window = new Window { Width = 340, Height = 740, Content = view };
+        window.Show();
+        try
+        {
+            Update();
+            var scroll = Id<ScrollViewer>("desktop-export-scroll");
+            var footer = Id<Border>("desktop-export-actions");
+            var sizeFrame = Id<Border>("desktop-export-custom-number");
+            var label = Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "最长边像素");
+            var size = Editor(view.CustomSize);
+            var quality = Editor(view.Quality.Number);
+            var qualityFrame = Assert.Single(((Grid)view.Quality.Number.Parent!).Children.OfType<Border>());
+            Assert.Equal(16.5, size.Bounds.Height);
+            Assert.Equal(28, quality.Bounds.Height);
+            Assert.Null(size.FocusAdorner);
+            Assert.Null(quality.FocusAdorner);
+            Assert.Equal(Color.Parse("#CFD6DF"), Assert.IsAssignableFrom<ISolidColorBrush>(qualityFrame.BorderBrush).Color);
+            Assert.Same(label, AutomationProperties.GetLabeledBy(view.CustomSize));
+
+            scroll.Offset = new Vector(0, 120);
+            Update();
+            window.MouseDown(Center(label), MouseButton.Left);
+            window.MouseUp(Center(label), MouseButton.Left);
+            Update();
+            Assert.True(size.IsFocused);
+            Assert.Equal(size.SelectionStart, size.SelectionEnd);
+
+            Type(size, "700");
+            Key(PhysicalKey.Enter);
+            Assert.Equal("700", size.Text);
+            Assert.Empty(drafts);
+            Key(PhysicalKey.ArrowUp);
+            Assert.Equal(701, Assert.Single(drafts).CustomMaximumLongEdge);
+
+            window.MouseWheel(Center(size), new Vector(0, 1));
+            Assert.Equal("702", size.Text);
+            Assert.Single(drafts);
+            window.FocusManager!.ClearFocus();
+            Assert.Equal(702, drafts[^1].CustomMaximumLongEdge);
+            Assert.Equal(2, drafts.Count);
+
+            scroll.ScrollToHome();
+            Update();
+            var initialOffset = scroll.Offset.Y;
+            size.Focus(NavigationMethod.Tab);
+            Update();
+            Assert.True(scroll.Offset.Y > initialOffset);
+            Assert.True(sizeFrame.TranslatePoint(new Point(0, sizeFrame.Bounds.Height), window)!.Value.Y
+                <= footer.TranslatePoint(default, window)!.Value.Y + .01);
+            Type(size, "528.5");
+            window.FocusManager.ClearFocus();
+            Assert.Equal("528.5", size.Text);
+            Assert.Equal(2, drafts.Count);
+            size.Focus(NavigationMethod.Tab);
+            Type(size, "319");
+            window.FocusManager.ClearFocus();
+            Assert.Equal(320, drafts[^1].CustomMaximumLongEdge);
+            Assert.Equal(3, drafts.Count);
+
+            quality.Focus(NavigationMethod.Tab);
+            Update();
+            Assert.Equal(Color.Parse("#2878E5"), Assert.IsAssignableFrom<ISolidColorBrush>(qualityFrame.BorderBrush).Color);
+            Assert.Equal(2, qualityFrame.BoxShadow[0].Spread);
+            Type(quality, "84");
+            Assert.True(quality.IsFocused);
+            Assert.Equal(84, drafts[^1].Quality);
+            Assert.Equal(84, view.Quality.Track.Value);
+            Type(quality, "59");
+            Assert.Equal(60, drafts[^1].Quality);
+            Assert.Equal(60, view.Quality.Track.Value);
+            Key(PhysicalKey.ArrowUp);
+            Assert.Equal(61, drafts[^1].Quality);
+            Assert.Equal(6, drafts.Count);
+        }
+        finally { window.Close(); }
+
+        T Id<T>(string name) where T : Control =>
+            view.GetVisualDescendants().OfType<T>().Single(control => AutomationProperties.GetAutomationId(control) == name);
+        static TextBox Editor(NumericUpDown field) => Assert.Single(field.GetVisualDescendants().OfType<TextBox>());
+        Point Center(Control control) => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        void Type(TextBox editor, string input)
+        {
+            editor.SelectAll();
+            window.KeyTextInput(input);
+            Update();
+        }
+        void Key(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Update();
+        }
+        void Update()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public void DesktopExport_OptionCardsKeepOriginalFocusAndCommitOnlyOnce()
     {
         using var view = new DesktopExportControls();

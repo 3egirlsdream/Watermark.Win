@@ -28,7 +28,7 @@ public sealed class MultiFrameControls : UserControl
     private readonly MultiFrameProgressBar progress = new() { Height = 6, CornerRadius = new(4) };
     private readonly Button starTrail,staticSky,preview,apply;
     private readonly NativeSelect alignment=Choice("多帧对齐方式"),reduction=Choice("多帧合成算法");
-    private readonly MultiFrameNumberInput sigmaLow,sigmaHigh,iterations;
+    private readonly NativeNumberInput sigmaLow,sigmaHigh,iterations;
     private readonly CheckBox normalize=Check("曝光归一化"),repair=Check("坏点修复"),crop=Check("有效区域自动裁切");
     private readonly MenuItem save,discard,export,cancel,automatic;
     private WMMultiFrameDraft draft=new(WMStackMode.StarTrail,new Dictionary<string,WMFrameRole?>(),false,true,false);
@@ -280,11 +280,12 @@ public sealed class MultiFrameControls : UserControl
     }
     private static Button Button(string name,Action action){var b=new Button{MinWidth=0,MinHeight=0,Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,HorizontalContentAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,Classes={"multi-button"}};AutomationProperties.SetName(b,name);b.Click+=(_,_)=>{if(b.IsEffectivelyVisible&&b.IsEffectivelyEnabled)action();};return b;}
     private MenuItem Menu(string label,Action action){var m=new MenuItem{Header=label};AutomationProperties.SetName(m,label);m.Click+=(_,_)=>{if(m.IsEnabled&&IsEffectivelyVisible&&IsEffectivelyEnabled)action();};return m;}
-    private MultiFrameNumberInput Number(string label, decimal minimum, decimal maximum, decimal step,
+    private NativeNumberInput Number(string label, decimal minimum, decimal maximum, decimal step,
         Func<decimal, WMMultiFrameAdvancedDraft> update, bool wholeNumbers = false)
     {
-        var input = new MultiFrameNumberInput(wholeNumbers)
+        var input = new NativeNumberInput(wholeNumbers)
         {
+            EditorClass = "crop-angle-text",
             Minimum = minimum, Maximum = maximum, Increment = step, Height = 36, MinHeight = 0, MinWidth = 0,
             Padding = new Thickness(10, 0), BorderThickness = new Thickness(1), BorderBrush = Brush("#3364748B"),
             CornerRadius = new CornerRadius(7), FontSize = 12, Foreground = Brush("#1F2937"),
@@ -310,7 +311,7 @@ public sealed class MultiFrameControls : UserControl
         return choice;
     }
     private static StackPanel ChoiceLabel(string name,Control input){var p=new StackPanel{Spacing=5};var t=Text(name,9,13.5,"#768297",700);p.Children.Add(t);p.Children.Add(input);Id(p,"multi-choice-field");Id(t,"multi-choice-label");return p;}
-    private static StackPanel NumberLabel(string name, MultiFrameNumberInput input)
+    private static StackPanel NumberLabel(string name, NativeNumberInput input)
     {
         var outline = new DesktopAccountFocusOutline
         {

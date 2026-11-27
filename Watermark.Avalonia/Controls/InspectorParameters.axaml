@@ -23,9 +23,23 @@
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="LineHeight" Value="18" />
   </Style>
+  <Style Selector="NumericUpDown.export-quality-value /template/ TextBox#PART_TextBox">
+    <Setter Property="Height" Value="28" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="LineHeight" Value="18" />
+  </Style>
+  <Style Selector="NumericUpDown.export-size-value /template/ TextBox#PART_TextBox">
+    <Setter Property="Height" Value="16.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="LineHeight" Value="16.5" />
+  </Style>
   <Style Selector="NumericUpDown.inspector-value /template/ TextBox#PART_TextBox /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Border.export-quality-frame">
+    <Setter Property="BorderBrush" Value="#CFD6DF" />
+    <Setter Property="BoxShadow" Value="0 0 0 #002878E5" />
   </Style>
   <Style Selector="Grid.inspector-readout:focus-within > Border">
     <Setter Property="BorderBrush" Value="#2878E5" />

@@ -7,9 +7,12 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Color = Avalonia.Media.Color;
@@ -120,8 +123,20 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             Grid.SetColumn(frame, formats.Count); formatGrid.Children.Add(frame); formats[value] = (button, check, markBox, markText, small);
         }
         sections.Children.Add(Section("文件格式", "选择兼容性或高精度工作流", formatGrid));
-        Quality = new InspectorNumericField("JPEG 图片质量", 92, 60, 100, 1, value => Change(draft with { Quality = (int)Math.Round(value) }), () => { }, () => { }, () => { }, showLabel: false);
-        Quality.Number.Margin = new Thickness(9, 0); Quality.Number.Height = Quality.Number.MinHeight = 28; Quality.Number.HorizontalContentAlignment = HorizontalAlignment.Right;
+        var qualityNumber = new NativeNumberInput(wholeNumbers: false, updateWhileTyping: true)
+        {
+            ClipValueToMinMax = true,
+            FontFamily = NativeCssSystemFonts.Resolve(FontFamily, FontWeight.Normal),
+            Foreground = Brush("#253247"),
+            Classes = { "export-quality-value" }
+        };
+        Quality = new InspectorNumericField(qualityNumber, "JPEG 图片质量", 92, 60, 100, 1, value => Change(draft with { Quality = (int)Math.Round(value) }),
+            () => { }, () => { }, () => { }, showLabel: false);
+        qualityNumber.Margin = new Thickness(9, 0);
+        qualityNumber.Height = qualityNumber.MinHeight = 28;
+        qualityNumber.HorizontalContentAlignment = HorizontalAlignment.Right;
+        Quality.NumberFrame.ClearValue(Border.BorderBrushProperty);
+        Quality.NumberFrame.Classes.Add("export-quality-frame");
         var qualityBody = new StackPanel { Spacing = 0 }; qualityBody.Children.Add(Quality);
         var scale = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") }; scale.Children.Add(Text("更小文件", 8, Brush("#929CAB"))); var best = Text("最佳画质", 8, Brush("#929CAB")); best.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(best, 1); scale.Children.Add(best); qualityBody.Children.Add(scale);
         qualitySection = Section("图片质量", "更高质量会生成更大的文件", qualityBody, qualityValue); sections.Children.Add(qualitySection);
@@ -135,11 +150,30 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             var frame = new Border { Child = button, CornerRadius = new CornerRadius(10) }; Grid.SetColumn(frame, sizes.Count); resolutionGrid.Children.Add(frame); sizes[edge] = button;
         }
         var sizeBody = new StackPanel { Spacing = 12 }; sizeBody.Children.Add(new Border { Child = resolutionGrid, Padding = new Thickness(4), CornerRadius = new CornerRadius(13), Background = Brush("#F0F3F7") });
-        CustomSize = new NumericUpDown { Minimum = 320, Maximum = 16384, Increment = 1, Value = 4096, ShowButtonSpinner = false, MinWidth = 0, Width = 70, Margin = new Thickness(8, 0), Height = 30, MinHeight = 0, FontSize = 11, FontWeight = (FontWeight)750, FormatString = "0", BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, Classes = { "inspector-value" } };
-        AutomationProperties.SetName(CustomSize, "最长边像素"); CustomSize.ValueChanged += (_, _) => { if (CustomSize.Value is { } value) Change(draft with { CustomMaximumLongEdge = (int)value }); };
-        CustomSize.HorizontalContentAlignment = HorizontalAlignment.Right;
+        var customSize = new NativeNumberInput(wholeNumbers: true)
+        {
+            Minimum = 320, Maximum = 16384, Increment = 1, Value = 4096,
+            MinWidth = 0, Width = 70, Margin = new Thickness(8, 0), Height = 16.5, MinHeight = 0,
+            FontSize = 11, FontWeight = (FontWeight)750, FontFamily = NativeCssSystemFonts.Resolve(FontFamily, (FontWeight)750),
+            Foreground = Brush("#25354A"), FormatString = "0", BorderThickness = default, Background = Brushes.Transparent,
+            Padding = default, VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Right, Classes = { "inspector-value", "export-size-value" }
+        };
+        CustomSize = customSize;
+        AutomationProperties.SetName(customSize, "最长边像素");
+        customSize.ValueChanged += (_, _) => { if (customSize.Value is { } value) Change(draft with { CustomMaximumLongEdge = (int)value }); };
         var number = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; number.Children.Add(CustomSize); var suffix = Text("px", 9, Brush("#8490A0")); suffix.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(suffix, 1); number.Children.Add(suffix);
-        var custom = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var customLabel = Text("最长边像素", 10, Brush("#526075"), 700); customLabel.VerticalAlignment = VerticalAlignment.Center; custom.Children.Add(customLabel);
+        var custom = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Background = Brushes.Transparent };
+        var customLabel = OptionText("最长边像素", 10, Brush("#526075"), 700);
+        customLabel.VerticalAlignment = VerticalAlignment.Center;
+        custom.Children.Add(customLabel);
+        AutomationProperties.SetLabeledBy(customSize, customLabel);
+        custom.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left || e.Source is not Visual source ||
+                source == customSize || customSize.IsVisualAncestorOf(source)) return;
+            e.Handled = customSize.FocusEditor(NavigationMethod.Pointer);
+        }, RoutingStrategies.Bubble);
         custom.Children.Add(new Border { Child = number, MinHeight = 38, Background = Brush("#F2F5F9"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(0, 0, 9, 0), HorizontalAlignment = HorizontalAlignment.Right }); Grid.SetColumn(custom.Children[1], 1);
         AutomationProperties.SetAutomationId(custom.Children[1], "desktop-export-custom-number");
         customRow = new Border { Child = custom, BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 11, 0, 0), IsVisible = false }; sizeBody.Children.Add(customRow);
@@ -243,7 +277,10 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             Setters = { new Setter(WidthProperty, 10d), new Setter(MinWidthProperty, 10d), new Setter(MaxWidthProperty, 10d) }
         });
         AutomationProperties.SetAutomationId(scroll, "desktop-export-scroll");
-        Content = new Border { BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(1, 0, 0, 0), Child = new ExportLayout(scroll, footerFrame, footerSpace, panel) };
+        var layout = new ExportLayout(scroll, footerFrame, footerSpace, panel);
+        Content = new Border { BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(1, 0, 0, 0), Child = layout };
+        Quality.GotFocus += (_, _) => layout.RevealAboveFooter(Quality);
+        customSize.GotFocus += (_, _) => layout.RevealAboveFooter(custom);
         foreach (var button in formats.Values.Select(item => item.Button).Concat(sizes.Values).Concat(destinations.Values.Select(item => item.Button)).Append(run))
         {
             button.PropertyChanged += (_, change) => { if (change.Property == IsPointerOverProperty || change.Property == IsEnabledProperty) RefreshInteractionStyles(); };
@@ -267,6 +304,12 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
         var duration = TimeSpan.FromMilliseconds(140);
         var ease = new SplineEasing(.25, .1, .25, 1);
+        var fieldDuration = TimeSpan.FromMilliseconds(100);
+        Quality.NumberFrame.Transitions =
+        [
+            new BrushTransition { Property = Border.BorderBrushProperty, Duration = fieldDuration, Easing = ease },
+            new BoxShadowsTransition { Property = Border.BoxShadowProperty, Duration = fieldDuration, Easing = ease }
+        ];
         runSurface.Transitions =
         [
             new BrushTransition { Property = Border.BackgroundProperty, Duration = duration, Easing = ease },
@@ -298,6 +341,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         if (desktopWindow is { } window)
             window.ScalingChanged -= UpdateElevations;
         desktopWindow = null;
+        Quality.NumberFrame.Transitions = null;
         runSurface.Transitions = null;
         runLift.Transitions = null;
         foreach (var (button, check, _, _, _) in formats.Values)
@@ -611,6 +655,19 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         {
             this.scroll = scroll; this.footer = footer; this.footerSpace = footerSpace; this.panel = panel;
             Children.Add(scroll); Children.Add(footer); scroll.ScrollChanged += (_, _) => InvalidateArrange();
+        }
+
+        public void RevealAboveFooter(Control field)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!field.IsEffectivelyVisible || !field.IsKeyboardFocusWithin ||
+                    field.TranslatePoint(new Point(0, field.Bounds.Height), this) is not { } bottom)
+                    return;
+                var overlap = bottom.Y - footer.Bounds.Top;
+                if (overlap > 0)
+                    scroll.Offset += new Vector(0, overlap);
+            }, DispatcherPriority.Loaded);
         }
         protected override Size MeasureOverride(Size availableSize)
         {
