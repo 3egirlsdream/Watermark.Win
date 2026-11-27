@@ -10,6 +10,9 @@
               <Path Name="tick" Width="10" Height="8" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Data="M 0,4 L 4,8 L 10,0" Stroke="#4318FF" StrokeThickness="1.5" IsVisible="False" />
             </Border>
+            <Border Name="consentFocus" Width="40" Height="40" CornerRadius="20" Margin="0,-10"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Background="#1F000000"
+                    IsHitTestVisible="False" IsVisible="False" />
             <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" VerticalAlignment="Center" />
           </Grid>
         </ControlTemplate>
@@ -20,8 +23,11 @@
       <Style Selector="^:checked /template/ Path#tick">
         <Setter Property="IsVisible" Value="True" />
       </Style>
-      <Style Selector="^:focus-visible /template/ Border#mark">
-        <Setter Property="BoxShadow" Value="0 0 0 2 #FFFFFF, 0 0 0 3 #101010" />
+      <Style Selector="^:focus-visible /template/ Border#consentFocus">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:checked:focus-visible /template/ Border#consentFocus">
+        <Setter Property="Background" Value="#1F4318FF" />
       </Style>
     </ControlTheme>
   </Styles.Resources>
@@ -39,6 +45,15 @@
     <Setter Property="TextAlignment" Value="Left" />
     <Setter Property="FocusAdorner" Value="{x:Null}" />
     <Setter Property="Foreground" Value="Black" />
+  </Style>
+  <Style Selector="Button.template-upload-button">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector="Button.template-upload-button:focus-visible:not(.template-upload-primary) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1B000000" />
+  </Style>
+  <Style Selector="Button.template-upload-primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#5A34FF" />
   </Style>
   <Style Selector="Button.template-upload-button:not(.template-upload-primary):pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="#0A000000" />

@@ -28,10 +28,8 @@ public sealed class DesktopAccountDialog : DesktopModalDialog<bool>
         Frame.CornerRadius = new CornerRadius(11);
         Frame.BoxShadow = new(new BoxShadow { OffsetY = 20, Blur = 58, Color = Color.Parse("#3D18202C") });
         CycleFocus(() => Form.GetVisualDescendants().OfType<Control>()
-            .Where(control => (control.Classes.Contains("account-command") || control.Classes.Contains("account-field")
-                    || control.Classes.Contains("account-agreement"))
-                && control.Focusable && control.IsEffectivelyEnabled && control.IsEffectivelyVisible
-                && KeyboardNavigation.GetIsTabStop(control))
+            .Where(control => control.Classes.Contains("account-command") || control.Classes.Contains("account-field")
+                || control.Classes.Contains("account-agreement"))
             .ToArray());
         form.Finished += Complete;
     }

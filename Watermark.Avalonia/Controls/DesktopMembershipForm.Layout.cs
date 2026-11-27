@@ -46,12 +46,13 @@ public sealed partial class DesktopMembershipForm
         Content = new PhosphorIcon("x") { Width = 24, Height = 24 }, Width = 28, Height = 28,
         MinWidth = 0, MinHeight = 0, Padding = default, BorderThickness = default, CornerRadius = new(14),
         VerticalAlignment = VerticalAlignment.Top, Background = Brushes.Transparent, Foreground = Brush("#172033"),
-        Classes = { "color-action", "membership-close" }
+        Classes = { "color-action", "membership-close", "desktop-dialog-button" }
     };
     private readonly DispatcherTimer animation = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch animationClock = new();
     private (bool Creating, bool Polling) animationState;
     private bool narrow;
+    public IReadOnlyList<Control> KeyboardOrder { get; private set; } = [];
 
     private void Build()
     {
@@ -105,11 +106,12 @@ public sealed partial class DesktopMembershipForm
 
         var agreementLink = new Button
         {
-            Content = Text("《会员服务协议》", 11.52, 16.704, "#155FCF", 720), Classes = { "color-action", "membership-agreement" },
+            Content = Text("《会员服务协议》", 11.52, 16.704, "#155FCF", 720), Classes = { "color-action", "membership-agreement", "desktop-dialog-button" },
             Background = Brushes.Transparent, BorderThickness = default, Padding = new Thickness(1, 0), MinHeight = 0,
             Height = 16.704, VerticalContentAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(agreementLink, "《会员服务协议》");
+        KeyboardOrder = [close, .. planGrid.Children, reopen, refresh, primary, agreementLink];
         agreementLink.Click += (_, _) => Track(OpenAgreementAsync());
         var agreement = new Border
         {
@@ -166,7 +168,7 @@ public sealed partial class DesktopMembershipForm
             var button = new Button
             {
                 Content = card, MinHeight = 118, Padding = new Thickness(13), CornerRadius = new CornerRadius(9),
-                BorderThickness = new Thickness(1), Classes = { "color-action", "membership-plan" },
+                BorderThickness = new Thickness(1), Classes = { "color-action", "membership-plan", "desktop-dialog-button" },
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center
             };
             AutomationProperties.SetName(button, "会员套餐 " + plan.Name); button.Click += (_, _) => SelectPlan(plan);
@@ -289,7 +291,7 @@ public sealed partial class DesktopMembershipForm
             Content = body, Height = 36, Padding = new Thickness(12, 0, 16, 0), BorderThickness = default,
             CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Foreground = Brush("#172033"),
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
-            Classes = { "color-action", "membership-action" }
+            Classes = { "color-action", "membership-action", "desktop-dialog-button" }
         };
         SetActionLabel(button, label);
         return button;

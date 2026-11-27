@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Color = Avalonia.Media.Color;
@@ -45,6 +46,9 @@ public sealed class DesktopTemplateUploadForm : Border, IDisposable
     public event Action<bool>? Finished;
     public Task PendingDisposal => disposal.Task;
     public bool IsBusy => busy;
+
+    public IReadOnlyList<Control> GetKeyboardOrder() =>
+        [close, name, description, (Control?)coins.FindDescendantOfType<TextBox>() ?? coins, tags, agreement, cancel, upload];
 
     public DesktopTemplateUploadForm(IWMTemplateMarketplaceService marketplace, WMTemplateList template)
     {
@@ -218,7 +222,7 @@ public sealed class DesktopTemplateUploadForm : Border, IDisposable
             Width = width, Height = height, MinHeight = 0, MinWidth = 0, Padding = default, BorderThickness = default,
             CornerRadius = new CornerRadius(4), Content = name, FontFamily = Typeface, FontSize = 14, Background = Brushes.Transparent,
             Foreground = Brush("#DE000000"), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-            Classes = { "color-action", "template-upload-button" }
+            Classes = { "color-action", "template-upload-button", "desktop-dialog-button" }
         };
         AutomationProperties.SetName(button, name);
         return button;

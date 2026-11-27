@@ -1,20 +1,102 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
+using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 
 public sealed partial class NativeAccountMarketTests
 {
+    [AvaloniaTheory]
+    [InlineData(625)]
+    [InlineData(480)]
+    public async Task TemplateUpload_TabReachesTheEditablePointsFieldAndEnablesSubmitAfterConsent(int height)
+    {
+        var trigger = new Button { Content = "上传入口" };
+        var surface = new Grid { Children = { trigger } };
+        var window = new Window { Width = 982, Height = height, Content = surface };
+        window.Show();
+        Assert.True(trigger.Focus());
+        var service = new Market { Defaults = new("样本名称", "样本描述", 5, "样本") };
+        using var form = new DesktopTemplateUploadForm(service, new WMTemplateList { ID = "KEYBOARD-UPLOAD" });
+        await using var dialog = new DesktopTemplateUploadDialog(window, trigger, form);
+        surface.Children.Add(dialog);
+        try
+        {
+            await WaitAsync(() => Field(form, "模板名称").IsEnabled);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.False(Part(form, "submit").IsEnabled);
+
+            string[] order = ["close", "input0", "input1", "input2", "input3", "consent", "cancel"];
+            foreach (var id in order)
+            {
+                var control = Part(form, id);
+                var icon = control.GetVisualDescendants().OfType<PhosphorIcon>().SingleOrDefault();
+                var iconPosition = icon?.TranslatePoint(default, control);
+                Press(PhysicalKey.Tab);
+                Assert.True(control.IsKeyboardFocusWithin, $"Expected focus on {id}.");
+                Assert.Equal(iconPosition, icon?.TranslatePoint(default, control));
+                if (id == "input2")
+                {
+                    var editor = Assert.IsType<TextBox>(window.FocusManager?.GetFocusedElement());
+                    Assert.Contains(control, editor.GetVisualAncestors());
+                }
+            }
+            Press(PhysicalKey.Tab);
+            Assert.True(Part(form, "close").IsFocused);
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.True(Part(form, "cancel").IsFocused);
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            var consent = Assert.IsType<CheckBox>(Part(form, "consent"));
+            Assert.True(consent.IsFocused);
+            var mark = Assert.Single(consent.GetVisualDescendants().OfType<Border>(), item => item.Name == "mark");
+            var tint = Assert.Single(consent.GetVisualDescendants().OfType<Border>(), item => item.Name == "consentFocus");
+            Assert.True(tint.IsVisible);
+            Assert.Equal(new Size(40, 40), tint.Bounds.Size);
+            Assert.Equal(new Point(mark.Bounds.Width / 2, mark.Bounds.Height / 2),
+                tint.TranslatePoint(new Point(20, 20), mark));
+            Assert.Equal(Color.Parse("#1F000000"), Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
+            Press(PhysicalKey.Space);
+            Assert.True(consent.IsChecked);
+            Assert.Equal(Color.Parse("#1F4318FF"), Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
+            Assert.True(Part(form, "submit").IsEnabled);
+            Press(PhysicalKey.Tab);
+            Press(PhysicalKey.Tab);
+            var submit = Part(form, "submit");
+            Assert.True(submit.IsFocused);
+            var presenter = Assert.Single(submit.GetVisualDescendants().OfType<ContentPresenter>());
+            Assert.Equal(Color.Parse("#5A34FF"), Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
+            Assert.Equal(default, presenter.BorderThickness);
+            Assert.Equal(0, service.UploadCalls);
+
+            var scroll = Assert.Single(dialog.GetVisualDescendants().OfType<ScrollViewer>(), viewer => ReferenceEquals(viewer.Content, form));
+            Assert.Equal(height == 480, scroll.Offset.Y > 0);
+            Press(PhysicalKey.Escape);
+            Assert.False(await dialog.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(trigger.IsFocused);
+        }
+        finally { window.Close(); }
+
+        void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+            window.UpdateLayout();
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(625)]
     [InlineData(365)]

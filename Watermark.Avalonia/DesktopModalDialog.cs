@@ -46,25 +46,26 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     protected void CycleButtonFocus(IReadOnlyList<Button> commands)
         => CycleFocus(() => commands[0].IsEffectivelyEnabled ? commands : []);
 
-    protected void CycleFocus(Func<IReadOnlyList<Control>> focusOrder)
+    protected void CycleFocus(Func<IReadOnlyList<Control>> focusOrder, double revealPadding = 0)
     {
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (nestedOpen || e.Key != Key.Tab || (e.KeyModifiers & ~KeyModifiers.Shift) != 0) return;
             e.Handled = true;
-            var commands = focusOrder();
-            if (commands.Count == 0) return;
+            var commands = focusOrder().Where(control => control.Focusable && control.IsEffectivelyEnabled
+                && control.IsEffectivelyVisible && KeyboardNavigation.GetIsTabStop(control)).ToArray();
+            if (commands.Length == 0) return;
 
             var reverse = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
             var focused = reverse ? 0 : -1;
-            for (var index = 0; index < commands.Count; index++)
+            for (var index = 0; index < commands.Length; index++)
             {
                 if (!commands[index].IsFocused) continue;
                 focused = index;
                 break;
             }
-            var next = (focused + (reverse ? -1 : 1) + commands.Count) % commands.Count;
-            if (commands[next].Focus(NavigationMethod.Tab)) commands[next].BringIntoView();
+            var next = commands[(focused + (reverse ? -1 : 1) + commands.Length) % commands.Length];
+            if (next.Focus(NavigationMethod.Tab)) next.BringIntoView(new Rect(next.Bounds.Size).Inflate(revealPadding));
         }, RoutingStrategies.Tunnel);
     }
     internal async Task<T?> ShowNestedAsync(Func<Control, DesktopModalDialog<T>> create)

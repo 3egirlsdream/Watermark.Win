@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2359 项（原生 1592、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-account-resize-focus/release-gate/6069b9d76fd7467db72bb3d6b48d5273/summary.json`，发布核对结果位于 `artifacts/test-results/windows-account-resize-focus/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2363 项（原生 1596、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-membership-upload-keyboard/release-gate/e15a4e0bc30b4de4a1b2cf7890d7823c/summary.json`，发布核对结果位于 `artifacts/test-results/windows-membership-upload-keyboard/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -274,7 +274,9 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 
 同一 Windows 工作台已连接生产市场验证推荐列表、关键词搜索和缩略图。隔离回归检查生产 HTTP 请求格式、归属错误、预览上传失败、元数据接口错误和 V2 字体、图标回读。记录位于 `artifacts/test-results/windows-market-publication/validation.json`。生产市场写入仍需使用获准发布测试模板的账号验收。
 
-会员与上传弹窗的键盘差异已在 625 和 480 DIP 的 Windows 200% 实窗复现。原版 WebView2 的 Tab 可访问会员套餐、付款和协议，也可访问上传字段、授权与页脚。两种原生弹窗的焦点在连续 12 次 Tab 后仍停在弹窗外框。基准和复现记录位于 `artifacts/test-results/windows-other-modals-tab/validation.json`。
+会员与上传弹窗的 Tab 和 Shift+Tab 现按原版的可用操作顺序循环。短窗随焦点滚动，会员套餐使用 2 DIP 深色内描边，协议链接保留蓝色外描边，上传授权复选框使用 40 DIP 焦点底纹。Windows 200% 缩放实窗对照 625 和 480 DIP 两种高度，所测会员控件相对卡片的最大坐标差为 0.00521 DIP，上传控件的所测矩形坐标一致。滚轮移动已聚焦的会员套餐时，描边随滚动视区裁切。实测回车打开模拟会员协议，键盘输入 7 点并勾选授权后只发出一次模拟上传。原版 Masa 的禁用按钮可取得焦点，原生跳过禁用按钮，操作可用后重新纳入顺序。记录位于 `artifacts/test-results/windows-membership-upload-keyboard/validation.json`。
+
+新建模板和照片顺序弹窗的焦点仍会停在外框。625 和 480 DIP 的 Windows 200% 实窗各按 12 次 Tab 均复现。原版 WebView2 的 Tab 可以进入模板名称、画布策略和选图，也可以访问照片的上下移动、替换及生成操作。对照记录位于 `artifacts/test-results/windows-creation-modals-tab/validation.json`。
 
 工作台「更多」菜单按原版对齐 192.633 DIP 内容宽度、40 DIP 行、左侧标签、右侧 24 DIP Phosphor 图标、分隔线及三层阴影。菜单溢出时单独预留 11 DIP 滚动条，底部保留已有工作台命令。安卓版二维码使用 300 DIP 工作台客户区弹窗，短窗保留原版 90% 高度上限和滚动条。Windows 200% 实窗加载正式 400 × 400 像素二维码。常规窗口和短窗中，两组二维码截图区域的 RGB 像素均与原版相同。短窗滚动 75 DIP 前后使用同一位图，Esc 和点击遮罩均将焦点还给「更多」。关闭时取消加载并释放位图，关闭工作台前等待迟到的加载结果。参照截图、DOM 坐标、像素对照和实窗记录位于 `artifacts/test-results/windows-common-image/`。
 

@@ -1,5 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia.Controls;
@@ -67,6 +69,7 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
             RequestClose();
             return;
         }
+        var restoreKeyboardFocus = primary.IsFocused && primary.Classes.Contains(":focus-visible");
         ClearOrder();
         var planId = selected.Id;
         var context = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -96,6 +99,8 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
             {
                 creating = false;
                 Refresh();
+                if (restoreKeyboardFocus && primary.IsEffectivelyEnabled && !IsKeyboardFocusWithin && this.GetVisualRoot() is not null)
+                    primary.Focus(NavigationMethod.Tab);
             }
         }
     }

@@ -13,6 +13,7 @@ public sealed class DesktopTemplateUploadDialog : DesktopModalDialog<bool>
     {
         Frame.CornerRadius = new CornerRadius(4);
         Frame.BoxShadow = new(new BoxShadow { OffsetY = 18, Blur = 45, Color = Color.Parse("#2E0F172A") });
+        CycleFocus(form.GetKeyboardOrder, revealPadding: 4);
         form.Finished += Complete;
     }
 

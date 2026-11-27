@@ -134,7 +134,7 @@
     <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed, Button.color-action:pressed:not(.text-composer-token), Button.native-toast-action:pressed">
       <Setter Property="Opacity" Value="0.8" />
     </Style>
-    <Style Selector="Button.crop-tile:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.crop-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.color-action:focus-visible:not(.text-composer-token):not(.settings-command):not(.dashboard-calendar-action):not(.account-command) /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.crop-tile:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.crop-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.color-action:focus-visible:not(.text-composer-token):not(.settings-command):not(.dashboard-calendar-action):not(.account-command):not(.desktop-dialog-button) /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="BorderBrush" Value="#2878E5" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>

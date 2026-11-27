@@ -19,6 +19,7 @@ public sealed class DesktopMembershipDialog : DesktopModalDialog<bool>
         }, 720, "desktop-membership-dialog", "开通会员", false, form.Dispose, () => form.PendingDisposal, form.RequestClose)
     {
         Form = form;
+        CycleFocus(() => form.KeyboardOrder, revealPadding: 4);
         form.Finished += Complete;
     }
 
