@@ -107,6 +107,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly CropControls cropControls = new();
     private readonly Border cropSettings;
     private readonly DesktopTemplateOverview normalSettings;
+    private readonly Border exportFrame;
     private readonly DesktopExportControls exportSettings;
     private bool showingExport;
     private bool choosingExportDirectory;
@@ -252,7 +253,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         cancel.Margin = new Thickness(0, 0, 12, 0);
         toolbar.Children.Add(At(cancel, 1));
         var exportButton = ToolbarCommand("export", "导出", () => { ToggleExport(); return Task.CompletedTask; }, primary: true);
-        var exportFrame = new Border
+        exportFrame = new Border
         {
             Child = exportButton, CornerRadius = new CornerRadius(7), Background = Brushes.Transparent,
             Classes = { "workspace-toolbar-export" },
@@ -269,7 +270,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
         toolbar.Children.Add(At(actions, 2));
         workspaceToolbar = new Border { Child = toolbar, Background = Brush("#EBFFFFFF"), UseLayoutRounding = false };
         AutomationProperties.SetAutomationId(workspaceToolbar, "desktop-workspace-toolbar"); root.Children.Add(workspaceToolbar);
-        blockedWhileCropping.AddRange(actions.Children); blockedWhileCropping.Add(leading);
+        blockedWhileCropping.AddRange(actions.Children.Where(control => control != exportFrame));
+        blockedWhileCropping.Add(leading);
         workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("60,300,*,340"), ClipToBounds = true };
         AutomationProperties.SetAutomationId(workspacePage, "desktop-workspace");
         featureRail.ModeRequested += async mode => await RunAsync(() => ChangeModeAsync(mode));
@@ -1048,7 +1050,10 @@ public sealed partial class PhotoWorkspaceWindow : Window
         removeMedia.IsEnabled = compare.IsEnabled && state.Media.Any(media => media.IsSelected);
         undo.IsEnabled = !cropping && state.CanUndo; redo.IsEnabled = !cropping && state.CanRedo; cancel.IsEnabled = state.CanCancel;
         RefreshHistory(state);
-        if (appliedSession.IsCommitting || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy)
+        var processing = appliedSession.IsCommitting || state.MultiFrameTool.IsBusy || state.CollageTool.IsBusy;
+        // Crop drafts can open export settings to explain why exporting is unavailable.
+        exportFrame.IsEnabled = !processing;
+        if (processing)
         {
             foreach (var control in blockedWhileCropping) control.IsEnabled = false;
             undo.IsEnabled = redo.IsEnabled = false; compare.IsEnabled = false; mediaScroll.IsEnabled = false;

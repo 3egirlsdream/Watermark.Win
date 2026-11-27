@@ -3,7 +3,9 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
@@ -17,6 +19,58 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed partial class DesktopExportPanelTests
 {
+    [AvaloniaFact]
+    public async Task CropDraft_OpensExportSettingsAndDisablesSavingUntilTheDraftIsResolved()
+    {
+        await using var fixture = await ExportFixture.CreateAsync();
+        var window = fixture.Window;
+        var controller = fixture.Host.Controller;
+        var toolbarExport = ByName(window, "导出");
+        Click(ByName(fixture.View, "关闭导出设置"));
+        await Until(() => !fixture.View.IsEffectivelyVisible);
+
+        Click(ByName(window, "工作模式 裁切"));
+        await Until(() => controller.State.HasTransientEdits && Visible("旋转"));
+        Click(ByName(window, "旋转"));
+        await Until(() => controller.State.CropTool.Draft.QuarterTurns == 1);
+        var draft = controller.State.CropTool.Draft;
+        var metrics = fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
+        var preview = controller.State.PreviewUrl;
+
+        Assert.True(toolbarExport.IsEffectivelyEnabled);
+        PointerClick(toolbarExport);
+        await Until(() => fixture.View.IsEffectivelyVisible);
+        var note = fixture.View.GetVisualDescendants().OfType<Border>().Single(control =>
+            AutomationProperties.GetAutomationId(control) == "desktop-export-pending");
+        var run = ByName(fixture.View, "导出选中图片");
+        Assert.True(note.IsEffectivelyVisible);
+        Assert.False(run.IsEffectivelyEnabled);
+        PointerClick(run);
+        Assert.Empty(fixture.Sink.Attempts);
+        Assert.Equal(draft, controller.State.CropTool.Draft);
+
+        PointerClick(toolbarExport);
+        await Until(() => !fixture.View.IsEffectivelyVisible && Visible("取消"));
+        Click(ByName(window, "取消"));
+        await Until(() => !controller.State.HasTransientEdits);
+        PointerClick(toolbarExport);
+        await Until(() => fixture.View.IsEffectivelyVisible && run.IsEffectivelyEnabled);
+        Assert.False(note.IsEffectivelyVisible);
+        Assert.Equal(preview, controller.State.PreviewUrl);
+        Assert.Empty(fixture.Sink.Attempts);
+        Assert.Equal(metrics, fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
+
+        bool Visible(string name) => window.GetVisualDescendants().OfType<Button>().Any(button =>
+            button.IsEffectivelyVisible && AutomationProperties.GetName(button) == name);
+        void PointerClick(Button button)
+        {
+            window.UpdateLayout();
+            var target = Bounds(button, window).Center;
+            window.MouseDown(target, MouseButton.Left);
+            window.MouseUp(target, MouseButton.Left);
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(280, 600)]
     [InlineData(300, 740)]

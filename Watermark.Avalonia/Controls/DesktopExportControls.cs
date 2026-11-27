@@ -378,24 +378,75 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
     private Border Overview()
     {
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("42,*,Auto"), ColumnSpacing = 11, Margin = new Thickness(13, 12) };
-        layout.Children.Add(new Border { Child = Icon("images", 24, Brush("#7FB1FF")), Width = 42, Height = 42, Background = Brush("#1CFFFFFF"), BorderBrush = Brush("#1CFFFFFF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(13), VerticalAlignment = VerticalAlignment.Center });
-        var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; copy.Children.Add(Text("本次输出", 10, Brush("#9DAABD"), 700)); copy.Children.Add(overview); overviewDetails.TextTrimming = TextTrimming.CharacterEllipsis; overviewDetails.TextWrapping = TextWrapping.NoWrap; copy.Children.Add(overviewDetails); Grid.SetColumn(copy, 1); layout.Children.Add(copy);
-        var format = new Border { Child = badge, Padding = new Thickness(8, 6), Background = Brushes.White, CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(format, 2); layout.Children.Add(format);
-        AutomationProperties.SetAutomationId(format, "desktop-export-format-badge");
-        var gradient = new LinearGradientBrush { GradientStops = [new(Color.Parse("#111C2C"), 0), new(Color.Parse("#17283D"), 1)] };
-        var surface = new Grid { Background = gradient };
-        var glow = new RadialGradientBrush { Center = new RelativePoint(.92, .08, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.92, .08, RelativeUnit.Relative), GradientStops = [new(Color.Parse("#474491FF"), 0), new(Color.Parse("#004491FF"), 1)] };
-        var layer = new Border { Background = glow, IsHitTestVisible = false }; layer.SizeChanged += (_, _) =>
+        var radius = new CornerRadius(17);
+        var layout = new Grid
         {
-            var width = layer.Bounds.Width; var height = layer.Bounds.Height;
+            ColumnDefinitions = new ColumnDefinitions("42,*,Auto"), ColumnSpacing = 11,
+            Margin = new Thickness(14, 13), ClipToBounds = true
+        };
+        var iconTint = Brush("#1CFFFFFF");
+        layout.Children.Add(new Border
+        {
+            Child = Icon("images", 24, Brush("#7FB1FF")),
+            Width = 42, Height = 42, Background = iconTint, BackgroundSizing = BackgroundSizing.OuterBorderEdge,
+            BorderBrush = iconTint, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(13), VerticalAlignment = VerticalAlignment.Center
+        });
+        var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        copy.Children.Add(Text("本次输出", 10, Brush("#9DAABD"), 700));
+        copy.Children.Add(overview);
+        overviewDetails.TextTrimming = TextTrimming.CharacterEllipsis;
+        overviewDetails.TextWrapping = TextWrapping.NoWrap;
+        copy.Children.Add(overviewDetails);
+        Grid.SetColumn(copy, 1);
+        layout.Children.Add(copy);
+        var format = new Border
+        {
+            Child = badge, Padding = new Thickness(8, 6), Background = Brushes.White,
+            CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(format, 2);
+        layout.Children.Add(format);
+        AutomationProperties.SetAutomationId(format, "desktop-export-format-badge");
+
+        var gradient = new LinearGradientBrush
+        {
+            GradientStops = [new(Color.Parse("#111C2C"), 0), new(Color.Parse("#17283D"), 1)]
+        };
+        var glow = new RadialGradientBrush
+        {
+            GradientStops = [new(Color.Parse("#474491FF"), 0), new(Color.Parse("#004491FF"), 1)]
+        };
+        var glowLayer = new Border { Background = glow, CornerRadius = radius, IsHitTestVisible = false };
+        glowLayer.SizeChanged += (_, _) =>
+        {
+            // CSS positions gradients inside the border and paints them underneath it.
+            var width = Math.Max(0, glowLayer.Bounds.Width - 2);
+            var height = Math.Max(0, glowLayer.Bounds.Height - 2);
             // CSS 135deg keeps a 45-degree vector even in a wide overview card.
-            gradient.StartPoint = new RelativePoint((width - height) / 4, (height - width) / 4, RelativeUnit.Absolute);
-            gradient.EndPoint = new RelativePoint((3 * width + height) / 4, (3 * height + width) / 4, RelativeUnit.Absolute);
-            var radius = Math.Sqrt(Math.Pow(width * .92, 2) + Math.Pow(height * .92, 2)) * .34; glow.RadiusX = glow.RadiusY = new RelativeScalar(radius, RelativeUnit.Absolute);
-        }; surface.Children.Add(layer); surface.Children.Add(layout);
-        var frame = new Border { Child = surface, MinHeight = 82, BorderBrush = Brush("#14FFFFFF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(17), ClipToBounds = true, BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 12, Blur = 26, Color = Color.Parse("#21142234") }) };
-        AutomationProperties.SetAutomationId(frame, "desktop-export-overview"); return frame;
+            gradient.StartPoint = new RelativePoint(1 + (width - height) / 4, 1 + (height - width) / 4, RelativeUnit.Absolute);
+            gradient.EndPoint = new RelativePoint(1 + (3 * width + height) / 4, 1 + (3 * height + width) / 4, RelativeUnit.Absolute);
+            glow.Center = glow.GradientOrigin = new RelativePoint(1 + width * .92, 1 + height * .08, RelativeUnit.Absolute);
+            var glowRadius = Math.Sqrt(Math.Pow(width * .92, 2) + Math.Pow(height * .92, 2)) * .34;
+            glow.RadiusX = glow.RadiusY = new RelativeScalar(glowRadius, RelativeUnit.Absolute);
+        };
+        var surface = new Grid
+        {
+            Children =
+            {
+                new Border { Background = gradient, CornerRadius = radius, IsHitTestVisible = false },
+                glowLayer,
+                new Border { BorderBrush = Brush("#14FFFFFF"), BorderThickness = new Thickness(1), CornerRadius = radius, IsHitTestVisible = false },
+                layout
+            }
+        };
+        var frame = new Border
+        {
+            Child = surface, MinHeight = 82, CornerRadius = radius,
+            BoxShadow = CssElevation(12, 26, Color.Parse("#21142234"))
+        };
+        AutomationProperties.SetAutomationId(frame, "desktop-export-overview");
+        return frame;
     }
 
     private void Change(WMExportDraft next) { if (disposed || syncing || next == draft) return; draft = next; DraftChanged?.Invoke(next); }

@@ -26,6 +26,74 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopExportBrowserGeometryTests
 {
     [AvaloniaFact]
+    public void DesktopExport_OverviewKeepsItsEdgeAndPendingCopyFollowsSidebarWidth()
+    {
+        using var view = new DesktopExportControls();
+        var state = State("default");
+        view.Present(state, true, true);
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        window.Show();
+        try
+        {
+            Layout();
+            var overview = Find("desktop-export-overview");
+            var pending = Find("desktop-export-pending");
+            var run = view.GetVisualDescendants().OfType<Button>().Single(b =>
+                AutomationProperties.GetName(b) == "导出选中图片");
+            var settledY = overview.TranslatePoint(default, view)!.Value.Y;
+            var labels = overview.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            Assert.Equal(new[] { 15d, 22.5, 15d, 13.5 }, labels.Select(label => label.Bounds.Height));
+
+            using var frame = new RenderTargetBitmap(new PixelSize(680, 960), new Vector(192, 192));
+            frame.Render(view);
+            using var png = new MemoryStream();
+            frame.Save(png);
+            using var pixels = SKBitmap.Decode(png.ToArray());
+            var origin = overview.TranslatePoint(default, view)!.Value;
+            var left = (int)Math.Round(origin.X * 2);
+            var middle = (int)Math.Round((origin.Y + overview.Bounds.Height / 2) * 2);
+            var border = pixels.GetPixel(left + 1, middle);
+            var fill = pixels.GetPixel(left + 7, middle);
+            Assert.InRange(border.Red - fill.Red, 10, 50);
+            Assert.InRange(border.Blue, 48, 130);
+            var below = (int)Math.Ceiling((origin.Y + overview.Bounds.Height) * 2) + 5;
+            Assert.InRange(pixels.GetPixel(left + 110, below).Red, 210, 240);
+
+            view.Present(state with { HasTransientEdits = true }, true, true);
+            Layout();
+            Assert.True(pending.IsEffectivelyVisible);
+            Assert.False(run.IsEnabled);
+            var warning = pending.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            Assert.Equal(new[] { 19.5, 18d }, warning.Select(label => label.Bounds.Height));
+            Assert.Single(warning[1].TextLayout.TextLines);
+            Assert.Equal(settledY + 90.5, overview.TranslatePoint(default, view)!.Value.Y);
+
+            window.Width = 310;
+            Layout();
+            Assert.Equal(new[] { 19.5, 36d }, warning.Select(label => label.Bounds.Height));
+            Assert.Equal(2, warning[1].TextLayout.TextLines.Count);
+            Assert.Equal(settledY + 108.5, overview.TranslatePoint(default, view)!.Value.Y);
+            Assert.False(run.IsEnabled);
+
+            view.Present(state, true, true);
+            Layout();
+            Assert.False(pending.IsEffectivelyVisible);
+            Assert.Equal(settledY, overview.TranslatePoint(default, view)!.Value.Y);
+            Assert.True(run.IsEnabled);
+        }
+        finally { window.Close(); }
+
+        Control Find(string id) => view.GetVisualDescendants().OfType<Control>().Single(c =>
+            AutomationProperties.GetAutomationId(c) == id);
+        void Layout()
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public void DesktopExport_OverflowingResultsScrollIndependentlyAndRetainSavedNames()
     {
         var media = Enumerable.Range(0, 8).Select(index => new WMWorkspaceMedia
