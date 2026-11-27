@@ -23,7 +23,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private static readonly IBrush Edge = Brush("#1C26344A");
     private static readonly IBrush RunHighlight = Brush("#0E57C5");
     private static readonly IBrush CancelFill = Brush("#263448");
-    private static readonly BoxShadows TransparentRunShadow = BoxShadows.Parse("0 0 0 #001769E0");
+    private static readonly BoxShadows TransparentAccentShadow = BoxShadows.Parse("0 0 0 #001769E0");
+    private static readonly BoxShadows FormatSelectionRing = BoxShadows.Parse("0 0 0 2 #121769E0");
     private readonly Dictionary<WMExportFormat, (Button Button, Border Check, Border Mark, TextBlock Text, TextBlock Subtitle)> formats = [];
     private readonly Dictionary<int, Button> sizes = [];
     private readonly Dictionary<WMExportDestinationKind, (Button Button, Border Check, TextBlock Subtitle)> destinations = [];
@@ -46,11 +47,12 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private readonly PhosphorIcon cancelIcon;
     private readonly PhosphorIcon runArrow;
     private readonly TranslateTransform runLift = new();
-    private readonly Cursor runCursor = new(StandardCursorType.Hand);
-    private readonly Cursor disabledRunCursor = new(StandardCursorType.No);
-    private TopLevel? runWindow;
-    private BoxShadows runShadow = RunElevation(9, 20, 0x3B);
-    private BoxShadows runHighlightShadow = RunElevation(11, 24, 0x4D);
+    private readonly Cursor handCursor = new(StandardCursorType.Hand);
+    private readonly Cursor blockedCursor = new(StandardCursorType.No);
+    private TopLevel? desktopWindow;
+    private BoxShadows runShadow = CssElevation(9, 20, Color.Parse("#3B1769E0"));
+    private BoxShadows runHighlightShadow = CssElevation(11, 24, Color.Parse("#4D1769E0"));
+    private BoxShadows resolutionShadow = CssElevation(3, 9, Color.Parse("#1A1C2C42"));
     private readonly TextBlock runText = Text("导出 0 张照片", 12, Brushes.White, 800);
     private readonly TextBlock hint = Text("完成后保存到设备默认图片目录", 8, Brush("#6F7B8F"));
     private readonly Border progressBox;
@@ -98,16 +100,24 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         var formatGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 7 };
         foreach (var (value, label, mark, subtitle) in new[] { (WMExportFormat.Jpeg8, "JPEG", "JPG", "通用 · 文件更小"), (WMExportFormat.Png16, "PNG 16", "PNG", "无损 · 保留细节"), (WMExportFormat.Tiff16, "TIFF 16", "TIF", "专业 · 后期流程") })
         {
-            var markText = Text(mark, 8, Brush("#5B687A"), 850); markText.TextAlignment = TextAlignment.Center; markText.LetterSpacing = .32;
+            var markText = OptionText(mark, 8, Brush("#5B687A"), 850); markText.TextAlignment = TextAlignment.Center; markText.LetterSpacing = .32;
             var markBox = new Border { Child = markText, Width = 31, Height = 25, CornerRadius = new CornerRadius(8), Background = Brush("#E8EDF4"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
             markText.VerticalAlignment = VerticalAlignment.Center;
-            var copy = new StackPanel { Spacing = 2 }; var name = Text(label, 11, Brush("#26364C"), 700); name.LineHeight = 12.65; copy.Children.Add(name); var small = Text(subtitle, 8, Brush("#7D8999")); small.LineHeight = 10; copy.Children.Add(small);
+            var copy = new StackPanel { Spacing = 2 }; var name = OptionText(label, 11, Brush("#26364C"), 700); name.LineHeight = 12.65; copy.Children.Add(name); var small = Text(subtitle, 8, Brush("#7D8999")); small.LineHeight = 10; copy.Children.Add(small);
             var content = new FormatCopyLayout(markBox, copy);
-            var surface = new Grid(); surface.Children.Add(content); var check = Check(); check.HorizontalAlignment = HorizontalAlignment.Right; check.VerticalAlignment = VerticalAlignment.Top; check.Margin = new Thickness(-2, -3, -2, 0); surface.Children.Add(check);
-            var button = Command(label, surface, 93, 13); button.Padding = new Thickness(9, 10); button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            var surface = new Grid(); surface.Children.Add(content); var check = Check(); check.HorizontalAlignment = HorizontalAlignment.Right; check.VerticalAlignment = VerticalAlignment.Top; check.Margin = new Thickness(-2, -3, -2, 0);
+            check.IsVisible = true;
+            check.Opacity = 0;
+            check.RenderTransform = new ScaleTransform(.72, .72);
+            surface.Children.Add(check);
+            var button = Command(label, surface, 93, 13, "export-option");
+            button.Classes.Add("export-format");
+            button.Padding = new Thickness(9, 10); button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             button.SizeChanged += (_, _) => content.Height = Math.Max(0, button.Bounds.Height - button.Padding.Top - button.Padding.Bottom - button.BorderThickness.Top - button.BorderThickness.Bottom);
             button.Click += (_, _) => { if (value == WMExportFormat.Jpeg8 || value == WMExportFormat.Png16 && canPng || value == WMExportFormat.Tiff16 && canTiff) Change(draft with { Format = value }); };
-            var frame = new Border { Child = button, CornerRadius = new CornerRadius(13) }; Grid.SetColumn(frame, formats.Count); formatGrid.Children.Add(frame); formats[value] = (button, check, markBox, markText, small);
+            var frame = new Border { Child = button, CornerRadius = new CornerRadius(13), Background = Brushes.Transparent, RenderTransform = new TranslateTransform() };
+            RenderOptions.SetRequiresFullOpacityHandling(frame, true);
+            Grid.SetColumn(frame, formats.Count); formatGrid.Children.Add(frame); formats[value] = (button, check, markBox, markText, small);
         }
         sections.Children.Add(Section("文件格式", "选择兼容性或高精度工作流", formatGrid));
         Quality = new InspectorNumericField("JPEG 图片质量", 92, 60, 100, 1, value => Change(draft with { Quality = (int)Math.Round(value) }), () => { }, () => { }, () => { }, showLabel: false);
@@ -119,9 +129,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         var resolutionGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 4 };
         foreach (var (edge, label, subtitle) in new[] { (0, "原尺寸", "不缩放"), (1920, "1920", "屏幕"), (3840, "3840", "4K"), (-1, "自定义", "精确像素") })
         {
-            var copy = new StackPanel { Spacing = 2 }; var strong = Text(label, 10, Brush("#657186"), 700); strong.TextAlignment = TextAlignment.Center; copy.Children.Add(strong);
+            var copy = new StackPanel { Spacing = 2 }; var strong = OptionText(label, 10, Brush("#657186"), 700); strong.TextAlignment = TextAlignment.Center; copy.Children.Add(strong);
             var small = Text(subtitle, 8, Brush("#8B96A6")); small.TextAlignment = TextAlignment.Center; copy.Children.Add(small);
-            var button = Command(label, copy, 50, 10); button.Padding = new Thickness(3, 6); button.Click += (_, _) => Change(draft with { MaximumLongEdge = edge == 0 ? null : edge });
+            var button = Command(label, copy, 50, 10, "export-option"); button.Cursor = handCursor; button.Padding = new Thickness(3, 6); button.Click += (_, _) => Change(draft with { MaximumLongEdge = edge == 0 ? null : edge });
             var frame = new Border { Child = button, CornerRadius = new CornerRadius(10) }; Grid.SetColumn(frame, sizes.Count); resolutionGrid.Children.Add(frame); sizes[edge] = button;
         }
         var sizeBody = new StackPanel { Spacing = 12 }; sizeBody.Children.Add(new Border { Child = resolutionGrid, Padding = new Thickness(4), CornerRadius = new CornerRadius(13), Background = Brush("#F0F3F7") });
@@ -138,9 +148,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         foreach (var (value, label, icon, subtitle) in new[] { (WMExportDestinationKind.PlatformDefault, "默认目录", "folder-open", "快速保存"), (WMExportDestinationKind.SystemPicker, "选择位置", "magnifying-glass", "点击选择文件夹") })
         {
             var content = new Grid { ColumnDefinitions = new ColumnDefinitions("25,*,18"), ColumnSpacing = 8 };
-            content.Children.Add(Icon(icon, 24, Brush("#657186"))); var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; copy.Children.Add(Text(label, 10, Brush("#2C3B50"), 700)); var small = Text(subtitle, 8, Brush("#8490A0")); copy.Children.Add(small); Grid.SetColumn(copy, 1); content.Children.Add(copy);
+            content.Children.Add(Icon(icon, 24, Brush("#657186"))); var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; copy.Children.Add(OptionText(label, 10, Brush("#2C3B50"), 700)); var small = Text(subtitle, 8, Brush("#8490A0")); copy.Children.Add(small); Grid.SetColumn(copy, 1); content.Children.Add(copy);
             var check = Check(); Grid.SetColumn(check, 2); content.Children.Add(check);
-            var button = Command(label, content, 58, 13); button.Padding = new Thickness(9, 8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.Click += (_, _) => { if (!disposed) DestinationRequested?.Invoke(value); };
+            var button = Command(label, content, 58, 13, "export-option"); button.Cursor = handCursor; button.Padding = new Thickness(9, 8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.Click += (_, _) => { if (!disposed) DestinationRequested?.Invoke(value); };
             Grid.SetColumn(button, destinations.Count); destinationGrid.Children.Add(button); destinations[value] = (button, check, small);
         }
         var destinationBody = new StackPanel { Spacing = 12 }; destinationBody.Children.Add(destinationGrid);
@@ -248,9 +258,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             || window.TryGetPlatformHandle()?.HandleDescriptor != "HWND")
             return;
 
-        runWindow = window;
-        window.ScalingChanged += UpdateRunElevation;
-        UpdateRunElevation(window, EventArgs.Empty);
+        desktopWindow = window;
+        window.ScalingChanged += UpdateElevations;
+        UpdateElevations(window, EventArgs.Empty);
         const uint getClientAreaAnimation = 0x1042;
         if (SystemParametersInfo(getClientAreaAnimation, 0, out var enabled, 0) == 0 || enabled == 0)
             return;
@@ -263,17 +273,43 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             new BoxShadowsTransition { Property = Border.BoxShadowProperty, Duration = duration, Easing = ease }
         ];
         runLift.Transitions = [new DoubleTransition { Property = TranslateTransform.YProperty, Duration = duration, Easing = ease }];
+        var checkDuration = TimeSpan.FromMilliseconds(130);
+        foreach (var (button, check, _, _, _) in formats.Values)
+        {
+            button.Classes.Add("export-animate");
+            var frame = (Border)button.Parent!;
+            if (frame.BoxShadow.Count == 0)
+                frame.BoxShadow = TransparentAccentShadow;
+            frame.Transitions = [new BoxShadowsTransition { Property = Border.BoxShadowProperty, Duration = duration, Easing = ease }];
+            ((TranslateTransform)frame.RenderTransform!).Transitions =
+                [new DoubleTransition { Property = TranslateTransform.YProperty, Duration = duration, Easing = ease }];
+            check.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = checkDuration, Easing = ease }];
+            ((ScaleTransform)check.RenderTransform!).Transitions =
+            [
+                new DoubleTransition { Property = ScaleTransform.ScaleXProperty, Duration = checkDuration, Easing = ease },
+                new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = checkDuration, Easing = ease }
+            ];
+        }
         RefreshInteractionStyles();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (runWindow is { } window)
-            window.ScalingChanged -= UpdateRunElevation;
-        runWindow = null;
+        if (desktopWindow is { } window)
+            window.ScalingChanged -= UpdateElevations;
+        desktopWindow = null;
         runSurface.Transitions = null;
         runLift.Transitions = null;
-        UpdateRunElevation(null, EventArgs.Empty);
+        foreach (var (button, check, _, _, _) in formats.Values)
+        {
+            button.Classes.Remove("export-animate");
+            var frame = (Border)button.Parent!;
+            frame.Transitions = null;
+            ((TranslateTransform)frame.RenderTransform!).Transitions = null;
+            check.Transitions = null;
+            ((ScaleTransform)check.RenderTransform!).Transitions = null;
+        }
+        UpdateElevations(null, EventArgs.Empty);
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -318,16 +354,27 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             qualitySection.IsVisible = draft.Format == WMExportFormat.Jpeg8; customRow.IsVisible = draft.MaximumLongEdge == -1; pending.IsVisible = transient;
             foreach (var (format, view) in formats)
             {
-                var chosen = format == draft.Format; StyleChoice(view.Button, chosen); view.Check.IsVisible = chosen; view.Mark.Background = chosen ? Accent : Brush("#E8EDF4"); view.Text.Foreground = chosen ? Brushes.White : Brush("#5B687A");
-                if (view.Button.Parent is Border frame) frame.BoxShadow = chosen ? new BoxShadows(new BoxShadow { Spread = 2, Color = Color.Parse("#121769E0") }) : default;
-                view.Button.IsEnabled = Available(format); view.Button.Opacity = Available(format) ? 1 : .45;
-                view.Subtitle.Text = !Available(format) ? "当前设备不可用" : format switch { WMExportFormat.Png16 => "无损 · 保留细节", WMExportFormat.Tiff16 => "专业 · 后期流程", _ => "通用 · 文件更小" };
+                var chosen = format == draft.Format;
+                var enabled = Available(format);
+                StyleChoice(view.Button, chosen);
+                view.Check.Opacity = chosen ? 1 : 0;
+                var scale = (ScaleTransform)view.Check.RenderTransform!;
+                scale.ScaleX = scale.ScaleY = chosen ? 1 : .72;
+                view.Mark.Background = chosen ? Accent : Brush("#E8EDF4");
+                view.Text.Foreground = chosen ? Brushes.White : Brush("#5B687A");
+                var frame = (Border)view.Button.Parent!;
+                frame.BoxShadow = chosen ? FormatSelectionRing : frame.Transitions is null ? default : TransparentAccentShadow;
+                view.Button.IsEnabled = enabled;
+                frame.Opacity = enabled ? 1 : .45;
+                frame.Cursor = enabled ? handCursor : blockedCursor;
+                ToolTip.SetTip(frame, enabled ? null : format == WMExportFormat.Png16 ? "当前设备不支持 16 位 PNG" : "当前设备不支持 16 位 TIFF");
+                view.Subtitle.Text = !enabled ? "当前设备不可用" : format switch { WMExportFormat.Png16 => "无损 · 保留细节", WMExportFormat.Tiff16 => "专业 · 后期流程", _ => "通用 · 文件更小" };
             }
             foreach (var (edge, button) in sizes)
             {
                 var chosen = edge == (draft.MaximumLongEdge ?? 0);
                 if (button.Content is StackPanel copy) { ((TextBlock)copy.Children[0]).Foreground = Brush(chosen ? "#0E57C5" : "#657186"); ((TextBlock)copy.Children[1]).Foreground = Brush(chosen ? "#6689B9" : "#8B96A6"); }
-                if (button.Parent is Border frame) frame.BoxShadow = chosen ? new BoxShadows(new BoxShadow { OffsetY = 3, Blur = 9, Color = Color.Parse("#1A1C2C42") }) : default;
+                if (button.Parent is Border frame) frame.BoxShadow = chosen ? resolutionShadow : default;
             }
             foreach (var (destination, view) in destinations)
             {
@@ -456,16 +503,12 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     {
         if (disposed) return;
         static bool Highlighted(Button button) => button.IsEnabled && (button.IsPointerOver || button.Classes.Contains(":focus-visible"));
-        static void Move(Control control, double y)
-        {
-            if (control.RenderTransform is TranslateTransform transform) transform.Y = y;
-            else if (y != 0) control.RenderTransform = new TranslateTransform(0, y);
-        }
         foreach (var (format, view) in formats)
         {
             var chosen = format == draft.Format; var highlight = Highlighted(view.Button);
             view.Button.BorderBrush = Brush(chosen ? "#9E1769E0" : highlight ? "#571769E0" : "#001769E0");
-            if (view.Button.Parent is Border frame) Move(frame, highlight ? -1 : 0);
+            var frame = (Border)view.Button.Parent!;
+            ((TranslateTransform)frame.RenderTransform!).Y = highlight ? -1 : 0;
         }
         foreach (var (edge, button) in sizes)
             button.Background = edge == (draft.MaximumLongEdge ?? 0) ? Brushes.White : Highlighted(button) ? Brush("#9EFFFFFF") : Brushes.Transparent;
@@ -478,32 +521,42 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         runSurface.Background = run.Background;
         // Avalonia interpolates between shadows with equal counts. A fully transparent
         // shadow lets the visible elevation fade in and out of the cancel state.
-        var noShadow = runSurface.Transitions is null ? default : TransparentRunShadow;
+        var noShadow = runSurface.Transitions is null ? default : TransparentAccentShadow;
         runSurface.BoxShadow = blueHighlight ? runHighlightShadow : run.IsEnabled && !busy ? runShadow : noShadow;
-        runSurface.Cursor = run.IsEnabled ? runCursor : disabledRunCursor;
+        runSurface.Cursor = run.IsEnabled ? handCursor : blockedCursor;
         runLift.Y = highlighted && !run.Classes.Contains(":pressed") ? -1 : 0;
     }
 
-    private void UpdateRunElevation(object? sender, EventArgs e)
+    private void UpdateElevations(object? sender, EventArgs e)
     {
         // Skia applies this box-shadow offset after the Win32 compositor's DPI transform.
-        var scale = runWindow?.RenderScaling ?? 1;
-        runShadow = RunElevation(9 * scale, 20, 0x3B);
-        runHighlightShadow = RunElevation(11 * scale, 24, 0x4D);
+        var scale = desktopWindow?.RenderScaling ?? 1;
+        runShadow = CssElevation(9 * scale, 20, Color.Parse("#3B1769E0"));
+        runHighlightShadow = CssElevation(11 * scale, 24, Color.Parse("#4D1769E0"));
+        resolutionShadow = CssElevation(3 * scale, 9, Color.Parse("#1A1C2C42"));
+        if (sizes.TryGetValue(draft.MaximumLongEdge ?? 0, out var size) && size.Parent is Border selectedSize)
+            selectedSize.BoxShadow = resolutionShadow;
         RefreshInteractionStyles();
     }
 
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 
-    private static BoxShadows RunElevation(double offset, double cssBlur, byte opacity) => new(new BoxShadow
+    private static BoxShadows CssElevation(double offset, double cssBlur, Color color) => new(new BoxShadow
     {
         OffsetY = offset,
         // CSS uses half the blur radius as sigma. Match that sigma in Avalonia's Skia backend.
         Blur = (cssBlur / 2 - .5) / .288675,
-        Color = Color.FromArgb(opacity, 0x17, 0x69, 0xE0)
+        Color = color
     });
 
     private static TextBlock Text(string text, double size, IBrush color, int weight = 400) => new NativeCssTextBlock { Text = text, FontSize = size, LineHeight = size * 1.5, Foreground = color, FontWeight = (FontWeight)weight, TextWrapping = TextWrapping.Wrap };
+    private TextBlock OptionText(string text, double size, IBrush color, int weight)
+    {
+        var label = Text(text, size, color, weight);
+        label.FontFamily = NativeCssSystemFonts.Resolve(FontFamily, label.FontWeight);
+        return label;
+    }
+
     private static PhosphorIcon Icon(string name, double size, IBrush color, IBrush? disabledForeground = null)
     {
         var icon = new PhosphorIcon(name)
@@ -517,7 +570,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         TextElement.SetForeground(icon, color);
         return icon;
     }
-    private static Border Check() => new() { Child = Icon("check", 11, Brushes.White), Width = 17, Height = 17, Background = Accent, CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    private static Border Check() => new() { Child = Icon("check", 11, Brushes.White, Brushes.White), Width = 17, Height = 17, Background = Accent, CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center, IsVisible = false, IsHitTestVisible = false };
     private static Button Command(string name, object content, double height, double radius, string styleClass = "color-action")
     {
         var button = new Button { Content = content, MinWidth = 0, MinHeight = height, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(radius), Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { styleClass } }; AutomationProperties.SetName(button, name); return button;

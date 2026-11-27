@@ -128,8 +128,26 @@
     <Style Selector="Border.workspace-toolbar-export:disabled">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
-    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action, Button.designer-asset-command, Button.native-toast-action, Button.export-retry, Button.export-primary">
+    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action, Button.designer-asset-command, Button.native-toast-action, Button.export-retry, Button.export-primary, Button.export-option">
       <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+    </Style>
+    <Style Selector="Button.export-option">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.export-format:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="#571769E0" />
+    </Style>
+    <Style Selector="Button.export-format.export-animate /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.14">
+            <BrushTransition.Easing><SplineEasing X1="0.25" Y1="0.1" X2="0.25" Y2="1" /></BrushTransition.Easing>
+          </BrushTransition>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.14">
+            <BrushTransition.Easing><SplineEasing X1="0.25" Y1="0.1" X2="0.25" Y2="1" /></BrushTransition.Easing>
+          </BrushTransition>
+        </Transitions>
+      </Setter>
     </Style>
     <Style Selector="Button.export-primary /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />

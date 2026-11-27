@@ -287,6 +287,102 @@ public sealed class DesktopExportBrowserGeometryTests
     }
 
     [AvaloniaFact]
+    public void DesktopExport_OptionCardsKeepOriginalFocusAndCommitOnlyOnce()
+    {
+        using var view = new DesktopExportControls();
+        var state = State("default");
+        var edits = new List<WMExportDraft>();
+        var destinations = new List<WMExportDestinationKind>();
+        view.DraftChanged += draft =>
+        {
+            edits.Add(draft);
+            state = state with { ExportTool = state.ExportTool with { Draft = draft } };
+            view.Present(state, true, false);
+        };
+        view.DestinationRequested += destinations.Add;
+        view.Present(state, true, false);
+        var window = new Window { Width = 340, Height = 840, Content = view };
+        window.Show();
+        window.UpdateLayout();
+        try
+        {
+            var jpeg = Button("JPEG");
+            var png = Button("PNG 16");
+            var tiff = Button("TIFF 16");
+            var size = Button("1920");
+            var directory = Button("选择位置");
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == "desktop-export-scroll");
+
+            jpeg.Focus(NavigationMethod.Tab);
+            Check(jpeg, "#9E1769E0", 1);
+            window.MouseMove(Center(jpeg));
+            Check(jpeg, "#571769E0", 1);
+            Assert.Empty(edits);
+            window.MouseMove(new Point(4, 5));
+
+            png.Focus(NavigationMethod.Tab);
+            Check(png, "#571769E0", 1);
+            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Check(png, "#571769E0", 1);
+            Assert.Empty(edits);
+            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Assert.Equal(WMExportFormat.Png16, Assert.Single(edits).Format);
+            Check(png, "#9E1769E0", 1);
+            Assert.False(view.Quality.IsEffectivelyVisible);
+
+            var disabledFrame = Assert.IsType<Border>(tiff.Parent);
+            Assert.False(tiff.IsEnabled);
+            Assert.Equal(.45, disabledFrame.Opacity);
+            Assert.Equal("当前设备不支持 16 位 TIFF", ToolTip.GetTip(disabledFrame));
+            Assert.True(RenderOptions.GetRequiresFullOpacityHandling(disabledFrame));
+            window.MouseDown(Center(tiff), MouseButton.Left);
+            window.MouseUp(Center(tiff), MouseButton.Left);
+            Assert.Single(edits);
+
+            size.Focus(NavigationMethod.Tab);
+            Assert.Contains(":focus-visible", size.Classes);
+            Assert.Equal(Color.Parse("#9EFFFFFF"), Assert.IsAssignableFrom<ISolidColorBrush>(Surface(size).Background).Color);
+            Check(size, null, 0);
+            var sizePoint = Center(size);
+            window.MouseDown(sizePoint, MouseButton.Left);
+            Check(size, null, 0);
+            Assert.Single(edits);
+            window.MouseUp(sizePoint, MouseButton.Left);
+            Assert.Equal(2, edits.Count);
+            Assert.Equal(1920, edits[^1].MaximumLongEdge);
+
+            scroll.ScrollToEnd();
+            window.UpdateLayout();
+            window.MouseMove(new Point(4, 5));
+            directory.Focus(NavigationMethod.Tab);
+            Assert.Contains(":focus-visible", directory.Classes);
+            Check(directory, "#471769E0", 1);
+            var directoryPoint = Center(directory);
+            window.MouseDown(directoryPoint, MouseButton.Left);
+            Check(directory, "#471769E0", 1);
+            Assert.Empty(destinations);
+            window.MouseUp(directoryPoint, MouseButton.Left);
+            Assert.Equal(WMExportDestinationKind.SystemPicker, Assert.Single(destinations));
+            Assert.Equal(2, edits.Count);
+        }
+        finally { window.Close(); }
+
+        Button Button(string name) => view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
+        Point Center(Button button) => button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        ContentPresenter Surface(Button button) => Assert.Single(button.GetVisualDescendants().OfType<ContentPresenter>());
+        void Check(Button button, string? border, double thickness)
+        {
+            Assert.Null(button.FocusAdorner);
+            var surface = Surface(button);
+            Assert.Equal(new Thickness(thickness), surface.BorderThickness);
+            if (border is not null)
+                Assert.Equal(Color.Parse(border), Assert.IsAssignableFrom<ISolidColorBrush>(surface.BorderBrush).Color);
+            Assert.Equal(1, button.Opacity);
+        }
+    }
+
+    [AvaloniaFact]
     public void DesktopExport_PrimaryActionMatchesOriginalKeyboardAndPointerStates()
     {
         using var view = new DesktopExportControls();
