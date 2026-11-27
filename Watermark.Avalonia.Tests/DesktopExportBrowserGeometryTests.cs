@@ -373,6 +373,124 @@ public sealed class DesktopExportBrowserGeometryTests
     }
 
     [AvaloniaFact]
+    public async Task DesktopExport_ResultTrackRepeatsWholePagesWithoutScrollingTheSidebar()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var state = State("default");
+        var results = Enumerable.Range(1, 8).Select(index => new WMExportItemResult(
+            $"photo-{index}", WMExportItemStatus.Succeeded, null, $"saved-{index}.jpg", "saved", null)).ToArray();
+        using var view = new DesktopExportControls();
+        view.Present(state with { ExportTool = state.ExportTool with { Results = results } }, true, true);
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        window.Show();
+        try
+        {
+            var sidebar = Assert.Single(view.GetVisualDescendants().OfType<ScrollViewer>(), control =>
+                AutomationProperties.GetAutomationId(control) == "desktop-export-scroll");
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ScrollViewer>(), control =>
+                AutomationProperties.GetName(control) == "导出结果");
+            sidebar.ScrollToEnd();
+            window.UpdateLayout();
+            var sidebarOffset = sidebar.Offset.Y;
+            var bar = Assert.Single(list.GetVisualDescendants().OfType<ScrollBar>(), control =>
+                control.TemplatedParent == list && control.IsEffectivelyVisible);
+            Assert.Equal(126, bar.LargeChange);
+
+            var firstPage = bar.TranslatePoint(new Point(5, 70), window)!.Value;
+            window.MouseMove(firstPage);
+            window.MouseDown(firstPage, MouseButton.Left);
+            Assert.Equal(126, list.Offset.Y);
+            await Task.Delay(350);
+            Assert.Equal(126, list.Offset.Y);
+            window.MouseUp(firstPage, MouseButton.Left);
+
+            list.ScrollToHome();
+            window.UpdateLayout();
+            var secondPage = bar.TranslatePoint(new Point(5, 99), window)!.Value;
+            window.MouseMove(secondPage);
+            window.MouseDown(secondPage, MouseButton.Left);
+            Assert.Equal(126, list.Offset.Y);
+            var timeout = System.Diagnostics.Stopwatch.StartNew();
+            while (list.Offset.Y == 126 && timeout.Elapsed < TimeSpan.FromSeconds(2)) await Task.Delay(15);
+            Assert.Equal(252, list.Offset.Y);
+            await Task.Delay(350);
+            Assert.Equal(252, list.Offset.Y);
+            window.MouseUp(secondPage, MouseButton.Left);
+            Assert.Equal(sidebarOffset, sidebar.Offset.Y);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DesktopExport_ResultThumbJumpAndDraggingStayInsideTheResultsList()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var state = State("default");
+        var results = Enumerable.Range(1, 8).Select(index => new WMExportItemResult(
+            $"photo-{index}", WMExportItemStatus.Succeeded, null, $"saved-{index}.jpg", "saved", null)).ToArray();
+        using var view = new DesktopExportControls();
+        view.Present(state with { ExportTool = state.ExportTool with { Results = results } }, true, true);
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        window.Show();
+        try
+        {
+            var sidebar = Assert.Single(view.GetVisualDescendants().OfType<ScrollViewer>(), control =>
+                AutomationProperties.GetAutomationId(control) == "desktop-export-scroll");
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ScrollViewer>(), control =>
+                AutomationProperties.GetName(control) == "导出结果");
+            sidebar.ScrollToEnd();
+            Layout();
+            var sidebarOffset = sidebar.Offset.Y;
+            var bar = Assert.Single(list.GetVisualDescendants().OfType<ScrollBar>(), control =>
+                control.TemplatedParent == list && control.IsEffectivelyVisible);
+            var jump = bar.TranslatePoint(new Point(5, 98), window)!.Value;
+            window.MouseDown(jump, MouseButton.Left, RawInputModifiers.Shift);
+            Layout();
+            Assert.InRange(list.Offset.Y, 220, 225);
+            MoveHeld(jump + new Vector(-35, 18));
+            Assert.InRange(list.Offset.Y, 273, 279);
+            MoveHeld(jump + new Vector(-125, 30));
+            Assert.Equal(0, list.Offset.Y);
+            MoveHeld(jump + new Vector(0, 8));
+            Assert.InRange(list.Offset.Y, 244, 248);
+            window.MouseUp(jump, MouseButton.Left);
+
+            const double originalOffset = 25;
+            list.Offset = new Vector(0, originalOffset);
+            Layout();
+            var grab = bar.TranslatePoint(new Point(5, 30), window)!.Value;
+            var outside = grab + new Vector(-125, 30);
+            window.MouseDown(grab, MouseButton.Left);
+            Assert.Equal(originalOffset, list.Offset.Y);
+            MoveHeld(grab + new Vector(-35, 18));
+            Assert.InRange(list.Offset.Y, 77, 80);
+            MoveHeld(outside);
+            Assert.Equal(originalOffset, list.Offset.Y);
+            window.MouseUp(outside, MouseButton.Left);
+            window.MouseMove(grab + new Vector(0, 8));
+            Layout();
+            Assert.Equal(originalOffset, list.Offset.Y);
+            Assert.Equal(sidebarOffset, sidebar.Offset.Y);
+
+            void MoveHeld(Point point)
+            {
+                window.MouseMove(point, RawInputModifiers.LeftMouseButton);
+                Layout();
+            }
+        }
+        finally { window.Close(); }
+
+        void Layout()
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public void DesktopExport_OverviewKeepsItsEdgeAndPendingCopyFollowsSidebarWidth()
     {
         using var view = new DesktopExportControls();

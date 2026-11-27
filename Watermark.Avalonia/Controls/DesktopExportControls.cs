@@ -725,16 +725,20 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     {
         protected override Size MeasureOverride(Size availableSize) { footer.Measure(availableSize); return footer.DesiredSize; }
     }
-    private sealed class ExportLayout : Panel
+    private sealed class ExportScrollbar
     {
         private const double ScrollbarHoldStepsPerSecond = 20;
         private const double ScrollbarSnapBackWidths = 8;
         private static readonly TimeSpan ArrowScrollDuration = TimeSpan.FromMilliseconds(200);
         private static readonly TimeSpan TrackPageDuration = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan ResultPageDuration = TimeSpan.FromMilliseconds(160);
+        private static readonly TimeSpan ResultPageRepeatDelay = TimeSpan.FromMilliseconds(80);
+        private static readonly TimeSpan ResultPageResumeDelay = TimeSpan.FromMilliseconds(50);
         private static readonly TimeSpan ScrollbarHoldDelay = TimeSpan.FromMilliseconds(250);
         private static readonly SplineEasing ScrollbarScrollEasing = new() { X1 = .42, Y1 = 0, X2 = .58, Y2 = 1 };
-        private readonly ScrollViewer scroll, resultScroll;
-        private readonly Control footer, footerSpace, panel;
+        private readonly ScrollViewer scroll;
+        private readonly TimeSpan pageDuration;
+        private readonly bool repeatTrackPages;
         private ScrollBar? verticalScrollBar;
         private Thumb? hoveredThumb;
         private Point? scrollbarPointer;
@@ -761,26 +765,14 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             public long? LastStep { get; set; }
         }
 
-        static ExportLayout()
+        public ExportScrollbar(ExportLayout owner, ScrollViewer scroll, bool repeatTrackPages = false)
         {
-            // Handle the export arrow at the source, before ScrollBar's immediate click handler.
-            Button.ClickEvent.AddClassHandler<RepeatButton>(static (button, e) =>
-            {
-                if (e.Source == button && button.TemplatedParent is ScrollBar &&
-                    (button.Name is "PART_LineUpButton" or "PART_LineDownButton") &&
-                    button.FindAncestorOfType<ExportLayout>() is { } layout)
-                    layout.OnScrollArrowClick(button, e);
-            });
-        }
-
-        public ExportLayout(ScrollViewer scroll, ScrollViewer resultScroll, Control footer, Control footerSpace, Control panel)
-        {
-            this.scroll = scroll; this.resultScroll = resultScroll; this.footer = footer; this.footerSpace = footerSpace; this.panel = panel;
-            Children.Add(scroll); Children.Add(footer);
+            this.scroll = scroll;
+            this.repeatTrackPages = repeatTrackPages;
+            pageDuration = repeatTrackPages ? ResultPageDuration : TrackPageDuration;
             scroll.TemplateApplied += (_, e) =>
             {
-                EndScrollbarThumbDrag(releaseCapture: true);
-                InterruptScrollbarScroll();
+                CancelInput();
                 if (verticalScrollBar is not null) verticalScrollBar.PointerExited -= LeaveScrollbar;
                 ClearScrollbarHover();
                 verticalScrollBar = e.NameScope.Find<ScrollBar>("PART_VerticalScrollBar");
@@ -789,8 +781,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             };
             scroll.ScrollChanged += (_, e) =>
             {
-                if (e.ViewportDelta.Y != 0) UpdatePageStep();
-                InvalidateArrange();
+                if (e.Source == scroll && e.ViewportDelta.Y != 0) UpdatePageStep();
             };
             scroll.PropertyChanged += (_, e) =>
             {
@@ -798,32 +789,18 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                     (scrollbarScrollTarget.HasValue || scrollbarPress is not null))
                     InterruptScrollbarScroll();
             };
-            LayoutUpdated += (_, _) =>
+            owner.LayoutUpdated += (_, _) =>
             {
                 if (scrollbarPointer.HasValue) UpdateThumbHover();
             };
-            AddHandler(PointerMovedEvent, OnScrollbarMove, RoutingStrategies.Tunnel, handledEventsToo: true);
-            AddHandler(PointerPressedEvent, OnScrollbarPress, RoutingStrategies.Tunnel, handledEventsToo: true);
-            AddHandler(PointerReleasedEvent, OnScrollbarRelease, RoutingStrategies.Tunnel, handledEventsToo: true);
-            AddHandler(PointerCaptureLostEvent, (_, e) =>
+            owner.AddHandler(PointerMovedEvent, OnScrollbarMove, RoutingStrategies.Tunnel, handledEventsToo: true);
+            owner.AddHandler(PointerPressedEvent, OnScrollbarPress, RoutingStrategies.Tunnel, handledEventsToo: true);
+            owner.AddHandler(PointerReleasedEvent, OnScrollbarRelease, RoutingStrategies.Tunnel, handledEventsToo: true);
+            owner.AddHandler(PointerCaptureLostEvent, (_, e) =>
             {
                 if (scrollbarPress?.Pointer == e.Pointer) EndScrollbarPress();
                 if (scrollbarThumbDrag?.Pointer == e.Pointer) EndScrollbarThumbDrag();
             }, RoutingStrategies.Bubble, handledEventsToo: true);
-            AddHandler(KeyDownEvent, (_, e) =>
-            {
-                if (e.Source is Visual source && !IsResultInput(source) && !IsNumericInput(source))
-                {
-                    ScrollWithKey(scroll, e);
-                    if (e.Handled)
-                    {
-                        EndScrollbarThumbDrag(releaseCapture: true);
-                        InterruptScrollbarScroll();
-                    }
-                }
-            }, RoutingStrategies.Tunnel);
-            if (OperatingSystem.IsWindows())
-                AddHandler(PointerWheelChangedEvent, ScrollWithWheel, RoutingStrategies.Tunnel);
         }
 
         private void UpdatePageStep()
@@ -844,7 +821,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
         private void LeaveScrollbar(object? sender, PointerEventArgs e)
         {
-            ClearScrollbarHover();
+            // Moving the thumb can change the hit-test target while a track press still owns the pointer.
+            if (scrollbarPress?.Pointer == e.Pointer) TrackScrollbarPointer(e);
+            else ClearScrollbarHover();
             UpdateScrollbarHold();
         }
 
@@ -879,7 +858,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         {
             TrackScrollbarPointer(e);
             if (e.Pointer.Type != PointerType.Mouse ||
-                e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+                e.GetCurrentPoint(scroll).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
                 return;
 
             var source = e.Source as Visual;
@@ -942,7 +921,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             e.Pointer.Capture(button);
             var press = new ScrollbarPress(button, e.Pointer, page * ScrollbarHoldStepsPerSecond, Stopwatch.GetTimestamp(), track);
             scrollbarPress = press;
-            ScrollBy(page, TrackPageDuration, press);
+            ScrollBy(page, pageDuration, press);
             return true;
         }
 
@@ -993,7 +972,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             UpdateThumbHover();
         }
 
-        private void OnScrollArrowClick(RepeatButton button, RoutedEventArgs e)
+        public void OnScrollArrowClick(RepeatButton button, RoutedEventArgs e)
         {
             var direction = ArrowDirection(button);
             if (direction == 0) return;
@@ -1005,7 +984,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 return;
             }
             if (verticalScrollBar is not { } bar ||
-                !OperatingSystem.IsWindows() || TopLevel.GetTopLevel(this) is not { } window ||
+                !OperatingSystem.IsWindows() || TopLevel.GetTopLevel(scroll) is not { } window ||
                 window.TryGetPlatformHandle()?.HandleDescriptor != "HWND")
             {
                 if (press is not null) EndScrollbarPress();
@@ -1028,9 +1007,11 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 return;
             }
 
+            if (repeatTrackPages)
+                duration *= Math.Sqrt(Math.Min(1, Math.Abs((target - start) / distance)));
             var generation = ++scrollbarScrollGeneration;
             var startTime = Stopwatch.GetTimestamp();
-            if (TopLevel.GetTopLevel(this) is { } host && host.TryGetPlatformHandle()?.HandleDescriptor == "HWND" &&
+            if (TopLevel.GetTopLevel(scroll) is { } host && host.TryGetPlatformHandle()?.HandleDescriptor == "HWND" &&
                 SystemParametersInfo(0x1042, 0, out var animations, 0) != 0 && animations != 0)
             {
                 scrollbarScrollTarget = target;
@@ -1042,18 +1023,12 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 SetScrollbarOffset(target);
             }
             if (press is not null)
-                press.Delay = DispatcherTimer.RunOnce(() =>
-                {
-                    if (scrollbarPress != press) return;
-                    press.Delay = null;
-                    press.Ready = true;
-                    UpdateScrollbarHold();
-                }, ScrollbarHoldDelay);
+                ScheduleScrollbarHold(press, ScrollbarHoldDelay);
 
             void Advance(TopLevel window)
             {
                 if (generation != scrollbarScrollGeneration) return;
-                if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) != window)
+                if (!scroll.IsEffectivelyVisible || TopLevel.GetTopLevel(scroll) != window)
                 {
                     CancelScrollbarScroll();
                     return;
@@ -1065,10 +1040,19 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             }
         }
 
+        private void ScheduleScrollbarHold(ScrollbarPress press, TimeSpan delay) =>
+            press.Delay = DispatcherTimer.RunOnce(() =>
+            {
+                if (scrollbarPress != press) return;
+                press.Delay = null;
+                press.Ready = true;
+                UpdateScrollbarHold();
+            }, delay);
+
         private void UpdateScrollbarHold()
         {
             if (scrollbarPress is not { } press) return;
-            if (!IsEffectivelyVisible || !IsEffectivelyEnabled)
+            if (!scroll.IsEffectivelyVisible || !scroll.IsEffectivelyEnabled)
             {
                 InterruptScrollbarScroll();
                 return;
@@ -1084,14 +1068,26 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 return;
             }
 
+            var enteredTrackSegment = press.InsideSince is null;
             press.InsideSince ??= now;
             if (!press.Ready) return;
             var ownsPress = press.Track is null ? press.Button.IsPressed : press.Pointer.Captured == press.Button;
-            if (!ownsPress || TopLevel.GetTopLevel(this) is not { } window)
+            if (!ownsPress || TopLevel.GetTopLevel(scroll) is not { } window)
             {
                 EndScrollbarPress(releaseCapture: true);
                 return;
             }
+            if (repeatTrackPages && press.Track is not null)
+            {
+                // The custom result scrollbar repeats whole pages while the pointer is on the pressed track segment.
+                if (press.Delay is null && CanAdvanceHeldScrollbar(press))
+                {
+                    if (!enteredTrackSegment) ScrollBy(Math.Sign(press.Velocity) * bar.LargeChange, pageDuration, null);
+                    ScheduleScrollbarHold(press, enteredTrackSegment ? ResultPageResumeDelay : ResultPageRepeatDelay);
+                }
+                return;
+            }
+
             press.LastStep ??= Math.Max(press.InsideSince.Value, press.StartAfter);
             if (press.FramePending) return;
             if (scrollbarScrollTarget is { } target)
@@ -1165,14 +1161,71 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             EndScrollbarPress(releaseCapture: true);
         }
 
-        public void ResetScroll()
+        public void CancelInput(bool clearHover = false)
         {
             EndScrollbarThumbDrag(releaseCapture: true);
             InterruptScrollbarScroll();
-            ClearScrollbarHover();
+            if (clearHover) ClearScrollbarHover();
+        }
+    }
+
+    private sealed class ExportLayout : Panel
+    {
+        private readonly ScrollViewer scroll, resultScroll;
+        private readonly Control footer, footerSpace, panel;
+        private readonly ExportScrollbar outerScrollbar;
+        private readonly ExportScrollbar? resultScrollbar;
+
+
+        static ExportLayout()
+        {
+            // Handle the export arrow at the source, before ScrollBar's immediate click handler.
+            Button.ClickEvent.AddClassHandler<RepeatButton>(static (button, e) =>
+            {
+                if (e.Source == button && button.TemplatedParent is ScrollBar &&
+                    (button.Name is "PART_LineUpButton" or "PART_LineDownButton") &&
+                    button.FindAncestorOfType<ExportLayout>() is { } layout)
+                    layout.outerScrollbar.OnScrollArrowClick(button, e);
+            });
+        }
+
+        public ExportLayout(ScrollViewer scroll, ScrollViewer resultScroll, Control footer, Control footerSpace, Control panel)
+        {
+            this.scroll = scroll; this.resultScroll = resultScroll; this.footer = footer; this.footerSpace = footerSpace; this.panel = panel;
+            Children.Add(scroll); Children.Add(footer);
+            outerScrollbar = new ExportScrollbar(this, scroll);
+            if (OperatingSystem.IsWindows()) resultScrollbar = new ExportScrollbar(this, resultScroll, repeatTrackPages: true);
+            scroll.ScrollChanged += (_, _) => InvalidateArrange();
+
+            AddHandler(KeyDownEvent, (_, e) =>
+            {
+                if (e.Source is not Visual source || IsNumericInput(source)) return;
+                if (IsResultInput(source))
+                {
+                    if (resultScrollbar is null || !resultScroll.IsFocused) return;
+                    ScrollWithKey(resultScroll, e);
+                }
+                else ScrollWithKey(scroll, e);
+
+                if (e.Handled) CancelScrollbarInput();
+            }, RoutingStrategies.Tunnel);
+            if (OperatingSystem.IsWindows())
+                AddHandler(PointerWheelChangedEvent, ScrollWithWheel, RoutingStrategies.Tunnel);
+        }
+
+        private void CancelScrollbarInput(bool clearHover = false)
+        {
+            outerScrollbar.CancelInput(clearHover);
+            resultScrollbar?.CancelInput(clearHover);
+        }
+
+        public void ResetScroll()
+        {
+            CancelScrollbarInput(clearHover: true);
             scroll.ScrollToHome();
             resultScroll.ScrollToHome();
         }
+
 
         private bool IsResultInput(Visual source) => source == resultScroll || resultScroll.IsVisualAncestorOf(source);
 
@@ -1184,8 +1237,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             if (e.Delta.Y == 0 || e.KeyModifiers != KeyModifiers.None || e.Source is not Visual source || IsNumericInput(source))
                 return;
 
-            EndScrollbarThumbDrag(releaseCapture: true);
-            if (scrollbarScrollTarget.HasValue || scrollbarPress is not null) InterruptScrollbarScroll();
+            CancelScrollbarInput();
             // A standard Win32 wheel notch scrolls 100 CSS pixels for the default three lines.
             var lines = SystemParametersInfo(0x0068, 0, out var configured, 0) != 0 ? configured : 3;
             // A notch that reaches the result list's boundary stays in that list. The next notch can scroll the sidebar.
@@ -1219,8 +1271,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            EndScrollbarThumbDrag(releaseCapture: true);
-            InterruptScrollbarScroll();
+            CancelScrollbarInput(clearHover: true);
             base.OnDetachedFromVisualTree(e);
         }
         protected override Size MeasureOverride(Size availableSize)
