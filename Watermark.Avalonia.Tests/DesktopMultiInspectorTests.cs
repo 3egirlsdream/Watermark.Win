@@ -51,6 +51,63 @@ public sealed class DesktopMultiInspectorTests
         return new WMWorkspaceState{Media=media,Message="正在处理合成帧",MultiFrameTool=new(draft,new(WMImagingFeature.StarTrail,true,true,!name.StartsWith("unavailable"),long.MaxValue,long.MaxValue,name.StartsWith("unavailable")?"此设备暂不支持星点配准":null),name.StartsWith("busy"))};
     }
     [AvaloniaFact]
+    public async Task MultiInspector_ProgressRunsOnlyWhileTheVisibleStackIsBusy()
+    {
+        var ready = State("default");
+        var busy = ready with { MultiFrameTool = ready.MultiFrameTool with { IsBusy = true } };
+        var view = new MultiFrameControls();
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        view.Present(ready);
+        window.Show();
+        try
+        {
+            var progress = Assert.Single(view.GetVisualDescendants().OfType<MultiFrameProgressBar>());
+            Assert.False(progress.IsEffectivelyVisible);
+
+            view.Present(busy);
+            Tick();
+            Assert.True(progress.IsEffectivelyVisible && progress.IsIndeterminate);
+            Assert.Equal(6, progress.Bounds.Height);
+            Assert.Equal(new CornerRadius(4), progress.CornerRadius);
+            Assert.Equal(Color.Parse("#C0B4FC"), Assert.IsAssignableFrom<ISolidColorBrush>(progress.Background).Color);
+            Assert.Equal(Color.Parse("#4318FF"), Assert.IsAssignableFrom<ISolidColorBrush>(progress.Foreground).Color);
+            await Task.Delay(40);
+            Tick();
+            var position = progress.CyclePosition;
+            Assert.InRange(position, double.Epsilon, 1);
+            view.Present(busy with { Message = "正在写入母版" });
+            Assert.Equal(position, progress.CyclePosition);
+
+            view.IsVisible = false;
+            Assert.False(progress.IsIndeterminate);
+            view.Present(busy);
+            await Task.Delay(40);
+            Tick();
+            Assert.Equal(0, progress.CyclePosition);
+            view.IsVisible = true;
+            Tick();
+            Assert.True(progress.IsEffectivelyVisible && progress.IsIndeterminate);
+            await Task.Delay(40);
+            Tick();
+            Assert.InRange(progress.CyclePosition, double.Epsilon, 1);
+
+            view.Present(ready with { CanCancel = true });
+            Tick();
+            Assert.False(progress.IsEffectivelyVisible);
+            Assert.False(progress.IsIndeterminate);
+            Assert.Equal(0, progress.CyclePosition);
+        }
+        finally { window.Close(); }
+
+        void Tick()
+        {
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact]
     public void MultiInspector_RawInputKeepsCurrentRowsAndRejectsStaleAndBusyCommands()
     {
         var state=State("default");var view=new MultiFrameControls();view.Present(state);var window=new Window{Content=view,Width=340,Height=820};window.Show();window.UpdateLayout();

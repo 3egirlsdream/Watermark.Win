@@ -60,6 +60,23 @@
       </Style>
     </ControlTheme>
   </Styles.Resources>
+  <Style Selector="controls|MultiFrameProgressBar">
+    <!-- Original 30% primary over the inspector's #F7F8FA surface. -->
+    <Setter Property="Background" Value="#C0B4FC" />
+    <Setter Property="Foreground" Value="#4318FF" />
+  </Style>
+  <Style Selector="controls|MultiFrameProgressBar:indeterminate">
+    <Style.Animations>
+      <Animation Duration="0:0:2.2" IterationCount="Infinite">
+        <KeyFrame Cue="0%">
+          <Setter Property="CyclePosition" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="CyclePosition" Value="1" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
   <Style Selector="Button.multi-button"><Setter Property="Theme" Value="{StaticResource CropButtonTheme}" /></Style>
   <Style Selector="Button.multi-button:not(.multi-frame-role):not(.multi-frame-disclosure):pressed"><Setter Property="Opacity" Value="0.8" /></Style>
   <Style Selector="Button.multi-button:disabled"><Setter Property="Opacity" Value="0.45" /></Style>

@@ -24,7 +24,8 @@ public sealed class MultiFrameControls : UserControl
     private readonly SummaryPanel summary=new();
     private readonly Border capabilityCard;
     private readonly Border advancedCard;
-    private readonly StackPanel progressPanel=new(){Spacing=6,Margin=new Thickness(0,14,0,0),IsVisible=false};
+    private readonly Border progressLayout;
+    private readonly MultiFrameProgressBar progress = new() { Height = 6, CornerRadius = new(4) };
     private readonly Button starTrail,staticSky,preview,apply;
     private readonly NativeSelect alignment=Choice("多帧对齐方式"),reduction=Choice("多帧合成算法");
     private readonly MultiFrameNumberInput sigmaLow,sigmaHigh,iterations;
@@ -104,21 +105,20 @@ public sealed class MultiFrameControls : UserControl
         advancedCard.Padding = new Thickness(13, 11);
         advancedCard.Margin = new Thickness(0, 14, 0, 0);
         workspace.Children.Add(advancedCard);
+        var progressHeading=new Grid{ColumnDefinitions=new("80,*,Auto"),ColumnSpacing=8};progressHeading.Children.Add(Text("处理中",12,18,"#1F2937",700));Grid.SetColumn(progressText,1);progressHeading.Children.Add(progressText);
+        progressLayout = new Border
+        {
+            Child = new StackPanel { Spacing = 6, Children = { progressHeading, progress } },
+            Padding = new Thickness(0, 14, 0, 0),
+            IsVisible = false
+        };
         PropertyChanged += (_, e) =>
         {
-            if (e.Property != IsVisibleProperty || IsVisible) return;
+            if (e.Property != IsVisibleProperty) return;
+            progress.IsIndeterminate = IsVisible && progressLayout.IsVisible;
+            if (IsVisible) return;
             SetAdvancedOpen(false);
             scroll.SetCurrentValue(ScrollViewer.OffsetProperty, default(Vector));
-        };
-        var progressHeading=new Grid{ColumnDefinitions=new("80,*,Auto"),ColumnSpacing=8};progressHeading.Children.Add(Text("处理中",12,18,"#1F2937",700));Grid.SetColumn(progressText,1);progressHeading.Children.Add(progressText);progressPanel.Children.Add(progressHeading);
-        var progress = new ProgressBar { Height = 6, MinHeight = 0, Foreground = Brush("#4318FF"), Background = Brush("#334318FF"), CornerRadius = new(999) };
-        progressPanel.Children.Add(progress);
-        var progressLayout = new Border { Child = progressPanel, Padding = new Thickness(0, 14, 0, 0), IsVisible = false };
-        progressPanel.Margin = default;
-        progressPanel.PropertyChanged += (_, e) =>
-        {
-            if (e.Property != IsVisibleProperty) return;
-            progress.IsIndeterminate = progressLayout.IsVisible = progressPanel.IsVisible;
         };
         workspace.Children.Add(progressLayout);
         preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),false);apply=ActionButton("应用合成",()=>ApplyRequested?.Invoke(),true);
@@ -161,7 +161,7 @@ public sealed class MultiFrameControls : UserControl
             PresentModeSelection(staticSky, draft.Mode == WMStackMode.StaticSky);
             capabilityCard.IsVisible=state.MultiFrameTool.Capability is{IsAvailable:false};capability.Text=state.MultiFrameTool.Capability?.UnavailableReason;
             preview.IsEnabled=apply.IsEnabled=!busy&&lights>=minimum&&state.MultiFrameTool.Capability?.IsAvailable!=false;
-            foreach(var child in workspace.Children)if(child!=progressPanel.Parent&&child!=workspace.Children[^1]&&child!=advancedCard)child.IsEnabled=!busy;
+            foreach(var child in workspace.Children)if(child!=progressLayout&&child!=workspace.Children[^1]&&child!=advancedCard)child.IsEnabled=!busy;
             advanced.IsEnabled = !busy;
             save.IsEnabled=discard.IsEnabled=!busy&&state.TransientEditMode==WMWorkspaceMode.MultiFrame;export.IsEnabled=!busy;cancel.IsEnabled=busy;automatic.IsEnabled=!busy;
             alignment.SelectedIndex=(int)Advanced.Alignment;reduction.SelectedIndex=(int)Advanced.Reduction;
@@ -173,7 +173,9 @@ public sealed class MultiFrameControls : UserControl
             sigmaHigh.Present((decimal)Advanced.SigmaHigh, resetNumbers);
             iterations.Present(Advanced.SigmaIterations, resetNumbers);
             normalize.IsChecked=draft.NormalizeExposure;repair.IsChecked=draft.RepairHotPixels;crop.IsChecked=draft.AutoCrop;
-            progressPanel.IsVisible=state.MultiFrameTool.IsBusy;progressText.Text=state.Message;RefreshFrames(state.Media);
+            progressLayout.IsVisible = state.MultiFrameTool.IsBusy;
+            progress.IsIndeterminate = IsVisible && progressLayout.IsVisible;
+            progressText.Text=state.Message;RefreshFrames(state.Media);
         }
         finally{updating=false;}
     }
