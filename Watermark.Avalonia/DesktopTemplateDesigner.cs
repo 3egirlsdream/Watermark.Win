@@ -294,7 +294,11 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         {
             if (!disposing && ReferenceEquals(editor, requestedEditor))
             {
-                if (change.Revision == editor.CurrentRevision) canvas.EndFailedPresentation();
+                if (change.Revision == editor.CurrentRevision)
+                {
+                    presentedVersion = -1;
+                    canvas.EndFailedPresentation();
+                }
                 ShowToast($"预览失败：{ex.Message}", true);
             }
         }
@@ -492,12 +496,22 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             await latest;
             if (!OwnsExport()) return;
         } while (!ReferenceEquals(latest, renderTask));
+        var version = LatestPreviewVersion;
         var current = instancePreview?.Current;
         WMDesignRenderResult? result = null;
         if (instancePreview is not null)
-        { if (current is null || current.Version != instancePreview.LatestVersion || !instancePreview.IsCurrent) throw new InvalidOperationException("当前实例预览已失效，请重新打开编辑器。"); }
-        else { result = await renderer.FlushAsync(); if (result is null) return; }
-        if (!OwnsExport()) return;
+        {
+            if (current is null || current.Version != version || !instancePreview.IsCurrent)
+                throw new InvalidOperationException("当前实例预览已失效，请重新打开编辑器。");
+        }
+        else
+        {
+            if (presentedVersion != version)
+                throw new InvalidOperationException("当前预览未生成，请先恢复预览再导出。");
+            result = await renderer.FlushAsync();
+            if (result is null) return;
+        }
+        if (!OwnsExport() || !ReferenceEquals(latest, renderTask) || version != LatestPreviewVersion) return;
         await using var input = current is null ? null : File.OpenRead(current.Artifact.FilePath);
         await using var output = await file.OpenWriteAsync();
         if (!OwnsExport() || instancePreview?.IsCurrent == false) return;

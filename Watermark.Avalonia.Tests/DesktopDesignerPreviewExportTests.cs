@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
@@ -93,6 +94,115 @@ public sealed class DesktopDesignerPreviewExportTests
             Assert.Single(toolbar.MoreMenu.Items.OfType<MenuItem>(), command => Equals(command.Header, label))
                 .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         }
+    }
+
+    [AvaloniaFact]
+    public async Task PreviewExport_LeavesTheDestinationUntouchedWhenRenderingTheLatestDraftFails()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "wm-preview-failure-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var destination = Path.Combine(root, "existing.jpg");
+        var existingBytes = new byte[] { 11, 42, 99 };
+        await File.WriteAllBytesAsync(destination, existingBytes);
+        var document = new WMCanvas
+        {
+            ID = "PREVIEW-FAILURE", Name = "预览失败恢复", LayoutSchemaVersion = 2,
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 },
+            ImageProperties = new() { Show = false }, BackgroundColor = "#FF0000FF"
+        };
+        var window = new MainWindow(document, defaultTemplatesRoot: root);
+        var storage = DispatchProxy.Create<IStorageProvider, Picker>();
+        var picker = (Picker)storage;
+        typeof(TopLevel).GetField("_storageProvider", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, storage);
+        window.Show();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            await RenderedAsync();
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var scene = new FailOnceScene((IWMDesignSceneSession)NativeDesignerTestAccess.Field(renderer, "scene"));
+            NativeDesignerTestAccess.SetField(renderer, "scene", scene);
+            var editor = (WMTemplateEditorState)NativeDesignerTestAccess.Field(window, "editor");
+            var before = renderer.Metrics!;
+            SetBackground("#0000FFFF");
+            await RenderedAsync();
+            Assert.True(scene.Failed);
+
+            var rejected = await ExportToDestination();
+            Assert.Equal(0, rejected.Writes);
+            Assert.Equal(existingBytes, await File.ReadAllBytesAsync(destination, timeout.Token));
+            Assert.Equal(before.EncodeCount, renderer.Metrics!.EncodeCount);
+
+            var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.TemplateSaved += _ => saved.TrySetResult();
+            var save = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button =>
+                global::Avalonia.Automation.AutomationProperties.GetName(button) == "保存");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await saved.Task.WaitAsync(timeout.Token);
+            var savedTemplate = await WMTemplateDocument.LoadAsync(Path.Combine(root, document.ID, "config.json"));
+            Assert.Equal("#0000FFFF", savedTemplate.BackgroundColor);
+
+            picker.ResetExport();
+            SetBackground("#00FF00FF");
+            await RenderedAsync();
+            var exported = await ExportToDestination();
+            Assert.Equal(1, exported.Writes);
+            using var image = SKBitmap.Decode(destination);
+            Assert.NotNull(image);
+            var sample = image.GetPixel(image.Width / 2, image.Height / 2);
+            Assert.True(sample.Green > 240 && sample.Red < 15 && sample.Blue < 15);
+            Assert.Equal(before.DecodeCount, renderer.Metrics!.DecodeCount);
+            Assert.Equal(before.EncodeCount + 1, renderer.Metrics.EncodeCount);
+
+            void SetBackground(string color) => editor.Mutate("画布背景", () => editor.Draft.BackgroundColor = color,
+                WMTemplateChangeKind.Paint);
+        }
+        finally
+        {
+            picker.ExportResult.TrySetResult(null);
+            await window.Designer.DisposeAsync();
+            window.Close();
+            Directory.Delete(root, true);
+        }
+
+        Task RenderedAsync() => ((Task)NativeDesignerTestAccess.Field(window, "renderTask")).WaitAsync(timeout.Token);
+
+        async Task<PickedFile> ExportToDestination()
+        {
+            var toolbar = (DesignerToolbar)NativeDesignerTestAccess.Field(window, "toolbar");
+            Assert.Single(toolbar.MoreMenu.Items.OfType<MenuItem>(), command => Equals(command.Header, "导出预览"))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await picker.ExportOptions.Task.WaitAsync(timeout.Token);
+            var file = FileAt(destination);
+            picker.ExportResult.SetResult(file);
+            var picked = (PickedFile)file;
+            await picked.Released.Task.WaitAsync(timeout.Token);
+            return picked;
+        }
+    }
+
+    private sealed class FailOnceScene(IWMDesignSceneSession inner)
+        : IWMDesignSceneSession, IWMDesignSceneSurfaceSession
+    {
+        public bool Failed { get; private set; }
+        public WMDesignSceneFrame CurrentFrame => inner.CurrentFrame;
+        public WMDesignSceneMetricsSnapshot Metrics => inner.Metrics;
+
+        public Task<WMDesignSceneUpdate> UpdateAsync(WMCanvas canvas, WMTemplateChangeSet change,
+            WMDesignSceneQuality quality, CancellationToken cancellationToken = default)
+        {
+            if (Failed) return inner.UpdateAsync(canvas, change, quality, cancellationToken);
+            Failed = true;
+            return Task.FromException<WMDesignSceneUpdate>(new IOException("测试预览失败"));
+        }
+
+        public Task<SKBitmap> CopySurfaceAsync(CancellationToken cancellationToken = default) =>
+            ((IWMDesignSceneSurfaceSession)inner).CopySurfaceAsync(cancellationToken);
+
+        public Task<WMDesignRenderResult> FlushAsync(CancellationToken cancellationToken = default) =>
+            inner.FlushAsync(cancellationToken);
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
     internal static IStorageFile FileAt(string path)

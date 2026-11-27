@@ -262,7 +262,16 @@ public sealed class DesktopDesignerRotationTests
     [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task DragCanRestartWhenTheFinalFrameIsPublishedDuringTransactionEnd(bool returnToStart)
+    public Task DragCanRestartWhenTheFinalFrameIsPublishedDuringTransactionEnd(bool returnToStart) =>
+        VerifyDragCanRestartAfterEarlyRenderResult(returnToStart, fails: false);
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task DragCanRestartWhenTheFinalFrameFailsDuringTransactionEnd(bool returnToStart) =>
+        VerifyDragCanRestartAfterEarlyRenderResult(returnToStart, fails: true);
+
+    private static async Task VerifyDragCanRestartAfterEarlyRenderResult(bool returnToStart, bool fails)
     {
         var editor = WMTemplateEditorState.Create(AbsoluteRedLayerDesign());
         await using var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()),
@@ -292,24 +301,26 @@ public sealed class DesktopDesignerRotationTests
 
             // Stage the render result, then publish it inside the transaction-end
             // event to exercise completion without relying on worker timing.
-            using var final = Assert.IsType<WMNativeDesignFrame>(
+            using var final = fails ? null : Assert.IsType<WMNativeDesignFrame>(
                 await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()));
             void PublishFinalFrame(WMTemplateChangeSet change)
             {
                 Assert.Equal(returnToStart ? WMTemplateChangePhase.Cancel : WMTemplateChangePhase.Commit, change.Phase);
-                canvas.Present(final, change.Revision);
+                if (final is null) canvas.EndFailedPresentation();
+                else canvas.Present(final, change.Revision);
             }
 
             editor.DetailedChanged += PublishFinalFrame;
             try { window.MouseUp(end, MouseButton.Left); }
             finally { editor.DetailedChanged -= PublishFinalFrame; }
-            Assert.Same(final.Frame, canvas.CurrentFrame);
+            Assert.Same(final?.Frame ?? middle.Frame, canvas.CurrentFrame);
             Assert.Equal(returnToStart ? 1 : 2, editor.HistoryCount);
             Assert.False(editor.IsTransactionActive);
 
-            window.MouseDown(end, MouseButton.Left);
+            var nextStart = fails ? start + new Vector(24, 0) : end;
+            window.MouseDown(nextStart, MouseButton.Left);
             Assert.True(editor.IsTransactionActive);
-            window.MouseUp(end, MouseButton.Left);
+            window.MouseUp(nextStart, MouseButton.Left);
             Assert.False(editor.IsTransactionActive);
         }
         finally { window.Close(); }

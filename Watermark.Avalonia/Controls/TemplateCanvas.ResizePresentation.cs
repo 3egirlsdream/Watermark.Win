@@ -219,7 +219,8 @@ public sealed partial class TemplateCanvas
 
     public void EndFailedPresentation()
     {
-        if (resizePresentation is not { AwaitingFrame: true }) return;
+        // The terminal render can fail before FinishLayerGesture sets AwaitingFrame.
+        if (resizePresentation is null || gestureEditor is not null) return;
         ReleaseResizePresentation();
         InvalidateVisual();
     }
