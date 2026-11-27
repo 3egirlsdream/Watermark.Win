@@ -461,21 +461,32 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private async Task ExportAsync()
     {
         if (assetEditor is not null) return;
+        var requestedEditor = editor;
         using var file = await HostWindow.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        { Title = "导出当前预览", SuggestedFileName = editor.Draft.Name + (instancePreview is null ? ".jpg" : ".png"), DefaultExtension = instancePreview is null ? "jpg" : "png" });
-        if (file is null || disposing) return;
-        await renderTask;
-        if (disposing) return;
+        { Title = "导出当前预览", SuggestedFileName = requestedEditor.Draft.Name + (instancePreview is null ? ".jpg" : ".png"), DefaultExtension = instancePreview is null ? "jpg" : "png" });
+        if (file is null || !OwnsExport()) return;
+        Task latest;
+        do
+        {
+            latest = renderTask;
+            await latest;
+            if (!OwnsExport()) return;
+        } while (!ReferenceEquals(latest, renderTask));
         var current = instancePreview?.Current;
         WMDesignRenderResult? result = null;
         if (instancePreview is not null)
         { if (current is null || current.Version != instancePreview.LatestVersion || !instancePreview.IsCurrent) throw new InvalidOperationException("当前实例预览已失效，请重新打开编辑器。"); }
         else { result = await renderer.FlushAsync(); if (result is null) return; }
-        await using var output = await file.OpenWriteAsync(); output.SetLength(0);
-        if (current is not null)
-        { await using var input = File.OpenRead(current.Artifact.FilePath); await input.CopyToAsync(output); }
+        if (!OwnsExport()) return;
+        await using var input = current is null ? null : File.OpenRead(current.Artifact.FilePath);
+        await using var output = await file.OpenWriteAsync();
+        if (!OwnsExport() || instancePreview?.IsCurrent == false) return;
+        output.SetLength(0);
+        if (input is not null) await input.CopyToAsync(output);
         else await output.WriteAsync(result!.ImageBytes);
-        ShowToast("预览已导出");
+        if (OwnsExport()) ShowToast("预览已导出");
+
+        bool OwnsExport() => !disposing && ReferenceEquals(editor, requestedEditor);
     }
 
     private static string? ReadPickedLocalPath<T>(IReadOnlyList<T> items) where T : class, IStorageItem
