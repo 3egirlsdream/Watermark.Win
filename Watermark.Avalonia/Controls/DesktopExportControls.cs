@@ -727,30 +727,36 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     }
     private sealed class ExportLayout : Panel
     {
-        private const double ArrowHoldStepsPerSecond = 20;
+        private const double ScrollbarHoldStepsPerSecond = 20;
+        private const double ScrollbarSnapBackWidths = 8;
         private static readonly TimeSpan ArrowScrollDuration = TimeSpan.FromMilliseconds(200);
-        private static readonly TimeSpan ArrowHoldDelay = TimeSpan.FromMilliseconds(250);
-        private static readonly SplineEasing ArrowScrollEasing = new() { X1 = .42, Y1 = 0, X2 = .58, Y2 = 1 };
+        private static readonly TimeSpan TrackPageDuration = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan ScrollbarHoldDelay = TimeSpan.FromMilliseconds(250);
+        private static readonly SplineEasing ScrollbarScrollEasing = new() { X1 = .42, Y1 = 0, X2 = .58, Y2 = 1 };
         private readonly ScrollViewer scroll, resultScroll;
         private readonly Control footer, footerSpace, panel;
         private ScrollBar? verticalScrollBar;
         private Thumb? hoveredThumb;
         private Point? scrollbarPointer;
-        private double? arrowScrollTarget;
-        private long arrowScrollGeneration;
-        private bool writingArrowOffset;
-        private ArrowPress? arrowPress;
+        private double? scrollbarScrollTarget;
+        private long scrollbarScrollGeneration;
+        private bool writingScrollbarOffset;
+        private ScrollbarPress? scrollbarPress;
+        private TrackJump? trackJump;
 
-        private sealed class ArrowPress(RepeatButton button, IPointer pointer, double velocity, long pressedAt)
+        private sealed record TrackJump(Track Track, Thumb Thumb, IPointer Pointer, double OriginalOffset);
+
+        private sealed class ScrollbarPress(RepeatButton button, IPointer pointer, double velocity, long pressedAt, Track? track = null)
         {
             public RepeatButton Button { get; } = button;
             public IPointer Pointer { get; } = pointer;
             public double Velocity { get; } = velocity;
+            public Track? Track { get; } = track;
             public bool Clicked { get; set; }
             public bool FramePending { get; set; }
             public bool Ready { get; set; }
             public IDisposable? Delay { get; set; }
-            public long StartAfter { get; } = pressedAt + (long)(ArrowHoldDelay.TotalSeconds * Stopwatch.Frequency);
+            public long StartAfter { get; } = pressedAt + (long)(ScrollbarHoldDelay.TotalSeconds * Stopwatch.Frequency);
             public long? InsideSince { get; set; } = pressedAt;
             public long? LastStep { get; set; }
         }
@@ -773,7 +779,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             Children.Add(scroll); Children.Add(footer);
             scroll.TemplateApplied += (_, e) =>
             {
-                InterruptArrowScroll();
+                EndTrackJump(releaseCapture: true);
+                InterruptScrollbarScroll();
                 if (verticalScrollBar is not null) verticalScrollBar.PointerExited -= LeaveScrollbar;
                 ClearScrollbarHover();
                 verticalScrollBar = e.NameScope.Find<ScrollBar>("PART_VerticalScrollBar");
@@ -787,27 +794,32 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             };
             scroll.PropertyChanged += (_, e) =>
             {
-                if (e.Property == ScrollViewer.OffsetProperty && !writingArrowOffset &&
-                    (arrowScrollTarget.HasValue || arrowPress is not null))
-                    InterruptArrowScroll();
+                if (e.Property == ScrollViewer.OffsetProperty && !writingScrollbarOffset &&
+                    (scrollbarScrollTarget.HasValue || scrollbarPress is not null))
+                    InterruptScrollbarScroll();
             };
             LayoutUpdated += (_, _) =>
             {
                 if (scrollbarPointer.HasValue) UpdateThumbHover();
             };
-            AddHandler(PointerMovedEvent, TrackScrollbarPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
+            AddHandler(PointerMovedEvent, OnScrollbarMove, RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(PointerPressedEvent, OnScrollbarPress, RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(PointerReleasedEvent, OnScrollbarRelease, RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(PointerCaptureLostEvent, (_, e) =>
             {
-                if (arrowPress?.Pointer == e.Pointer) EndArrowPress();
+                if (scrollbarPress?.Pointer == e.Pointer) EndScrollbarPress();
+                if (trackJump?.Pointer == e.Pointer) EndTrackJump();
             }, RoutingStrategies.Bubble, handledEventsToo: true);
             AddHandler(KeyDownEvent, (_, e) =>
             {
                 if (e.Source is Visual source && !IsResultInput(source) && !IsNumericInput(source))
                 {
                     ScrollWithKey(scroll, e);
-                    if (e.Handled) InterruptArrowScroll();
+                    if (e.Handled)
+                    {
+                        EndTrackJump(releaseCapture: true);
+                        InterruptScrollbarScroll();
+                    }
                 }
             }, RoutingStrategies.Tunnel);
             if (OperatingSystem.IsWindows())
@@ -819,7 +831,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             if (verticalScrollBar is not null) verticalScrollBar.LargeChange = ExportPageStep(scroll.Viewport.Height);
         }
 
-        private void TrackScrollbarPointer(object? sender, PointerEventArgs e)
+        private void TrackScrollbarPointer(PointerEventArgs e)
         {
             scrollbarPointer = null;
             if (verticalScrollBar is { IsEffectivelyVisible: true } bar && e.Pointer.Type == PointerType.Mouse)
@@ -828,13 +840,12 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 if (new Rect(bar.Bounds.Size).Contains(position)) scrollbarPointer = position;
             }
             UpdateThumbHover();
-            UpdateArrowHold();
         }
 
         private void LeaveScrollbar(object? sender, PointerEventArgs e)
         {
             ClearScrollbarHover();
-            UpdateArrowHold();
+            UpdateScrollbarHold();
         }
 
         private void ClearScrollbarHover()
@@ -846,8 +857,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         private void UpdateThumbHover()
         {
             // Layout can move the thumb under a stationary mouse after a track click.
-            Thumb? underPointer = null;
-            if (scrollbarPointer is { } point && verticalScrollBar is { } bar)
+            var underPointer = trackJump?.Thumb;
+            if (underPointer is null && scrollbarPointer is { } point && verticalScrollBar is { } bar)
             {
                 var thumb = bar.GetVisualDescendants().OfType<Thumb>().FirstOrDefault();
                 if (thumb is { IsEffectivelyVisible: true } && thumb.TranslatePoint(default, bar) is { } origin &&
@@ -866,38 +877,109 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
         private void OnScrollbarPress(object? sender, PointerPressedEventArgs e)
         {
-            TrackScrollbarPointer(sender, e);
+            TrackScrollbarPointer(e);
             if (e.Pointer.Type != PointerType.Mouse ||
                 e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
                 return;
 
             var button = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<RepeatButton>().FirstOrDefault();
+            if (button is not null && TryStartTrackPress(button, e))
+                return;
+
             var direction = button is not null ? ArrowDirection(button) : 0;
             if (button is not null && verticalScrollBar is { } bar && direction != 0)
             {
-                EndArrowPress();
-                arrowPress = new ArrowPress(button, e.Pointer, direction * bar.SmallChange * ArrowHoldStepsPerSecond,
+                EndScrollbarPress();
+                scrollbarPress = new ScrollbarPress(button, e.Pointer, direction * bar.SmallChange * ScrollbarHoldStepsPerSecond,
                     Stopwatch.GetTimestamp());
             }
-            else InterruptArrowScroll();
+            else InterruptScrollbarScroll();
         }
 
         private void OnScrollbarRelease(object? sender, PointerReleasedEventArgs e)
         {
-            TrackScrollbarPointer(sender, e);
-            if (arrowPress is not { } press || press.Pointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left)
+            TrackScrollbarPointer(e);
+            if (trackJump?.Pointer == e.Pointer && e.InitialPressMouseButton == MouseButton.Left)
+            {
+                EndTrackJump(releaseCapture: true);
+                e.Handled = true;
+                return;
+            }
+            if (scrollbarPress is not { } press || press.Pointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left)
                 return;
 
             if (press.LastStep is { } last)
-                AdvanceHeldArrow(press, last, Stopwatch.GetTimestamp());
-            EndArrowPress();
+                AdvanceHeldScrollbar(press, last, Stopwatch.GetTimestamp());
+            EndScrollbarPress(releaseCapture: press.Track is not null);
+            if (press.Track is not null) e.Handled = true;
+        }
+
+        private bool TryStartTrackPress(RepeatButton button, PointerPressedEventArgs e)
+        {
+            if (verticalScrollBar is not { } bar || button.FindAncestorOfType<Track>() is not { Thumb: { } thumb } track ||
+                track.TemplatedParent != bar || (track.IncreaseButton != button && track.DecreaseButton != button) ||
+                scroll.ScrollBarMaximum.Y <= 0 || track.Bounds.Height <= thumb.Bounds.Height)
+                return false;
+
+            var jump = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if (!jump && !OperatingSystem.IsWindows()) return false;
+            InterruptScrollbarScroll();
+            e.Handled = true;
+            e.PreventGestureRecognition();
+            if (!jump)
+            {
+                var page = button == track.IncreaseButton ? bar.LargeChange : -bar.LargeChange;
+                e.Pointer.Capture(button);
+                var press = new ScrollbarPress(button, e.Pointer, page * ScrollbarHoldStepsPerSecond, Stopwatch.GetTimestamp(), track);
+                scrollbarPress = press;
+                ScrollBy(page, TrackPageDuration, press);
+                return true;
+            }
+
+            e.Pointer.Capture(thumb);
+            trackJump = new TrackJump(track, thumb, e.Pointer, scroll.Offset.Y);
+            UpdateTrackJump(trackJump, e.GetPosition(track));
+            UpdateThumbHover();
+            return true;
+        }
+
+        private void OnScrollbarMove(object? sender, PointerEventArgs e)
+        {
+            TrackScrollbarPointer(e);
+            UpdateScrollbarHold();
+            if (trackJump is not { } jump || jump.Pointer != e.Pointer) return;
+            UpdateTrackJump(jump, e.GetPosition(jump.Track));
+            e.Handled = true;
+        }
+
+        private void UpdateTrackJump(TrackJump jump, Point position)
+        {
+            var (track, thumb, _, originalOffset) = jump;
+            if (track.Bounds.Height <= thumb.Bounds.Height) return;
+            var margin = track.Bounds.Width * ScrollbarSnapBackWidths;
+            // Start at the end represented by the top of the track so a clamped jump keeps its absolute pointer anchor.
+            var target = position.X < -margin || position.X > track.Bounds.Width + margin
+                ? originalOffset : TrackOffsetAt(track, position.Y - thumb.Bounds.Height / 2);
+            SetScrollbarOffset(Math.Clamp(target, 0, scroll.ScrollBarMaximum.Y));
+        }
+
+        private static double TrackOffsetAt(Track track, double y) =>
+            (track.IsDirectionReversed ? track.Minimum : track.Maximum) + track.ValueFromDistance(0, y);
+
+        private void EndTrackJump(bool releaseCapture = false)
+        {
+            if (trackJump is not { } jump) return;
+            trackJump = null;
+            if (releaseCapture && jump.Pointer.Captured == jump.Thumb)
+                jump.Pointer.Capture(null);
+            UpdateThumbHover();
         }
 
         private void OnScrollArrowClick(RepeatButton button, RoutedEventArgs e)
         {
             var direction = ArrowDirection(button);
             if (direction == 0) return;
-            var press = arrowPress?.Button == button ? arrowPress : null;
+            var press = scrollbarPress?.Button == button ? scrollbarPress : null;
             if (press is { Clicked: true })
             {
                 // The native repeat clicks still drive pressed feedback. The held offset is advanced per frame.
@@ -908,64 +990,69 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 !OperatingSystem.IsWindows() || TopLevel.GetTopLevel(this) is not { } window ||
                 window.TryGetPlatformHandle()?.HandleDescriptor != "HWND")
             {
-                if (press is not null) EndArrowPress();
+                if (press is not null) EndScrollbarPress();
                 return;
             }
 
             e.Handled = true;
             if (press is not null) press.Clicked = true;
+            ScrollBy(direction * bar.SmallChange, ArrowScrollDuration, press);
+        }
+
+        private void ScrollBy(double distance, TimeSpan duration, ScrollbarPress? press)
+        {
             var start = scroll.Offset.Y;
-            var target = Math.Clamp((arrowScrollTarget ?? start) + direction * bar.SmallChange,
-                0, scroll.ScrollBarMaximum.Y);
-            if (target == arrowScrollTarget) return;
+            var target = Math.Clamp((scrollbarScrollTarget ?? start) + distance, 0, scroll.ScrollBarMaximum.Y);
+            if (target == scrollbarScrollTarget) return;
             if (target == start)
             {
-                CancelArrowScroll();
+                CancelScrollbarScroll();
                 return;
             }
 
-            var generation = ++arrowScrollGeneration;
+            var generation = ++scrollbarScrollGeneration;
             var startTime = Stopwatch.GetTimestamp();
-            if (SystemParametersInfo(0x1042, 0, out var animations, 0) != 0 && animations != 0)
+            if (TopLevel.GetTopLevel(this) is { } host && host.TryGetPlatformHandle()?.HandleDescriptor == "HWND" &&
+                SystemParametersInfo(0x1042, 0, out var animations, 0) != 0 && animations != 0)
             {
-                arrowScrollTarget = target;
-                window.RequestAnimationFrame(Advance);
+                scrollbarScrollTarget = target;
+                host.RequestAnimationFrame(_ => Advance(host));
             }
             else
             {
-                CancelArrowScroll();
-                SetArrowOffset(target);
+                CancelScrollbarScroll();
+                SetScrollbarOffset(target);
             }
             if (press is not null)
                 press.Delay = DispatcherTimer.RunOnce(() =>
                 {
-                    if (arrowPress != press) return;
+                    if (scrollbarPress != press) return;
                     press.Delay = null;
                     press.Ready = true;
-                    UpdateArrowHold();
-                }, ArrowHoldDelay);
+                    UpdateScrollbarHold();
+                }, ScrollbarHoldDelay);
 
-            void Advance(TimeSpan _)
+            void Advance(TopLevel window)
             {
-                if (generation != arrowScrollGeneration) return;
+                if (generation != scrollbarScrollGeneration) return;
                 if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) != window)
                 {
-                    CancelArrowScroll();
+                    CancelScrollbarScroll();
                     return;
                 }
-                var progress = Math.Min(1, Stopwatch.GetElapsedTime(startTime) / ArrowScrollDuration);
-                SetArrowOffset(start + (target - start) * ArrowScrollEasing.Ease(progress));
-                if (progress < 1) window.RequestAnimationFrame(Advance);
-                else CancelArrowScroll();
+                var progress = Math.Min(1, Stopwatch.GetElapsedTime(startTime) / duration);
+                SetScrollbarOffset(start + (target - start) * ScrollbarScrollEasing.Ease(progress));
+                if (progress < 1) window.RequestAnimationFrame(_ => Advance(window));
+                else CancelScrollbarScroll();
             }
         }
 
-        private void UpdateArrowHold()
+        private void UpdateScrollbarHold()
         {
-            if (arrowPress is not { } press) return;
+            if (scrollbarPress is not { } press) return;
             if (!IsEffectivelyVisible || !IsEffectivelyEnabled)
             {
-                InterruptArrowScroll();
+                InterruptScrollbarScroll();
                 return;
             }
             var now = Stopwatch.GetTimestamp();
@@ -973,7 +1060,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 press.Button.TranslatePoint(default, bar) is not { } origin ||
                 !new Rect(origin, press.Button.Bounds.Size).Contains(point))
             {
-                if (press.LastStep is { } last) AdvanceHeldArrow(press, last, now);
+                if (press.LastStep is { } last) AdvanceHeldScrollbar(press, last, now);
                 press.LastStep = null;
                 press.InsideSince = null;
                 return;
@@ -981,19 +1068,20 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
             press.InsideSince ??= now;
             if (!press.Ready) return;
-            if (!press.Button.IsPressed || TopLevel.GetTopLevel(this) is not { } window)
+            var ownsPress = press.Track is null ? press.Button.IsPressed : press.Pointer.Captured == press.Button;
+            if (!ownsPress || TopLevel.GetTopLevel(this) is not { } window)
             {
-                EndArrowPress(releaseCapture: true);
+                EndScrollbarPress(releaseCapture: true);
                 return;
             }
             press.LastStep ??= Math.Max(press.InsideSince.Value, press.StartAfter);
             if (press.FramePending) return;
-            if (arrowScrollTarget is { } target)
+            if (scrollbarScrollTarget is { } target)
             {
-                CancelArrowScroll();
-                SetArrowOffset(target);
+                CancelScrollbarScroll();
+                SetScrollbarOffset(target);
             }
-            if (scroll.Offset.Y == (press.Velocity > 0 ? scroll.ScrollBarMaximum.Y : 0))
+            if (!CanAdvanceHeldScrollbar(press))
             {
                 press.LastStep = null;
                 return;
@@ -1002,52 +1090,67 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             window.RequestAnimationFrame(_ =>
             {
                 press.FramePending = false;
-                if (arrowPress != press || press.LastStep is not { } last) return;
-                AdvanceHeldArrow(press, last, Stopwatch.GetTimestamp());
-                UpdateArrowHold();
+                if (scrollbarPress != press || press.LastStep is not { } last) return;
+                AdvanceHeldScrollbar(press, last, Stopwatch.GetTimestamp());
+                UpdateScrollbarHold();
             });
         }
 
-        private void AdvanceHeldArrow(ArrowPress press, long previous, long now)
+        private void AdvanceHeldScrollbar(ScrollbarPress press, long previous, long now)
         {
-            if (now <= previous) return;
+            if (now <= previous || !CanAdvanceHeldScrollbar(press)) return;
             press.LastStep = now;
             var distance = Stopwatch.GetElapsedTime(previous, now).TotalSeconds * press.Velocity;
-            SetArrowOffset(Math.Clamp(scroll.Offset.Y + distance, 0, scroll.ScrollBarMaximum.Y));
+            SetScrollbarOffset(Math.Clamp(scroll.Offset.Y + distance, 0, scroll.ScrollBarMaximum.Y));
         }
 
-        private void SetArrowOffset(double y)
+        private bool CanAdvanceHeldScrollbar(ScrollbarPress press)
         {
-            writingArrowOffset = true;
+            var forward = press.Velocity > 0;
+            var current = scroll.Offset.Y;
+            var edge = forward ? scroll.ScrollBarMaximum.Y : 0;
+            if (current == edge) return false;
+            if (press.Track is not { Thumb: { } thumb } track) return true;
+            if (scrollbarPointer is not { } point || verticalScrollBar?.TranslatePoint(point, track) is not { } position)
+                return false;
+            // Track paging continues while the leading edge of the thumb has not reached the pointer.
+            var positionAtPointer = TrackOffsetAt(track, position.Y - (forward ? thumb.Bounds.Height : 0));
+            return forward ? current < positionAtPointer : current > positionAtPointer;
+        }
+
+        private void SetScrollbarOffset(double y)
+        {
+            writingScrollbarOffset = true;
             try { scroll.SetCurrentValue(ScrollViewer.OffsetProperty, new Vector(scroll.Offset.X, y)); }
-            finally { writingArrowOffset = false; }
+            finally { writingScrollbarOffset = false; }
         }
 
-        private void CancelArrowScroll()
+        private void CancelScrollbarScroll()
         {
-            ++arrowScrollGeneration;
-            arrowScrollTarget = null;
+            ++scrollbarScrollGeneration;
+            scrollbarScrollTarget = null;
         }
 
-        private void EndArrowPress(bool releaseCapture = false)
+        private void EndScrollbarPress(bool releaseCapture = false)
         {
-            if (arrowPress is not { } press) return;
-            arrowPress = null;
+            if (scrollbarPress is not { } press) return;
+            scrollbarPress = null;
             press.Delay?.Dispose();
             if (releaseCapture && press.Pointer.Captured is Visual target &&
                 (target == press.Button || press.Button.IsVisualAncestorOf(target)))
                 press.Pointer.Capture(null);
         }
 
-        private void InterruptArrowScroll()
+        private void InterruptScrollbarScroll()
         {
-            CancelArrowScroll();
-            EndArrowPress(releaseCapture: true);
+            CancelScrollbarScroll();
+            EndScrollbarPress(releaseCapture: true);
         }
 
         public void ResetScroll()
         {
-            InterruptArrowScroll();
+            EndTrackJump(releaseCapture: true);
+            InterruptScrollbarScroll();
             ClearScrollbarHover();
             scroll.ScrollToHome();
             resultScroll.ScrollToHome();
@@ -1063,7 +1166,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             if (e.Delta.Y == 0 || e.KeyModifiers != KeyModifiers.None || e.Source is not Visual source || IsNumericInput(source))
                 return;
 
-            if (arrowScrollTarget.HasValue || arrowPress is not null) InterruptArrowScroll();
+            EndTrackJump(releaseCapture: true);
+            if (scrollbarScrollTarget.HasValue || scrollbarPress is not null) InterruptScrollbarScroll();
             // A standard Win32 wheel notch scrolls 100 CSS pixels for the default three lines.
             var lines = SystemParametersInfo(0x0068, 0, out var configured, 0) != 0 ? configured : 3;
             // A notch that reaches the result list's boundary stays in that list. The next notch can scroll the sidebar.
@@ -1097,7 +1201,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            InterruptArrowScroll();
+            EndTrackJump(releaseCapture: true);
+            InterruptScrollbarScroll();
             base.OnDetachedFromVisualTree(e);
         }
         protected override Size MeasureOverride(Size availableSize)

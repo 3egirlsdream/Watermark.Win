@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2398 项（原生 1631、Razor 570、共享 197），零失败、零跳过。上一轮的用例逐项保留并再次通过。本轮另用 Windows x64 实窗验证导出侧栏的长按滚动。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 已完成交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-scroll-press/final-release-gate/1ce2d661ca884f549053d7e1189b8b75/summary.json`，发布核对结果位于 `artifacts/test-results/windows-export-scroll-press/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2400 项（原生 1633、Razor 570、共享 197），零失败、零跳过。上一轮的 2398 项逐项保留并通过，新增两个导出滚动槽交互用例。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-track-jump/final-release-gate/06d452f66d324fa1a516564062372088/summary.json`，发布核对结果位于 `artifacts/test-results/windows-export-track-jump/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -354,7 +354,9 @@ Windows 工作台实窗导出 8 张照片后复测，结果列表独立处理滚
 
 导出外层箭头单击仍滚动 40 DIP。按住满 250 毫秒后以每秒 800 DIP 连续滚动。鼠标离开箭头时暂停，移回即续滚，松开或到达边界时停止。Windows 200% 缩放对照两档侧栏的上下方向、延迟前后移出并返回、边界以及松开后的停止状态。原生工作台另验证移出后松开、滚轮中断和侧栏关闭重开。实际导出 8 张照片后，输入和成片哈希及图像处理计数保持一致。记录位于 `artifacts/test-results/windows-export-scroll-press/`。
 
-按住 Shift 点击外层滚动槽的定位仍待对齐。340 DIP 侧栏的 Windows 实窗中，普通点击两版均滚动到 420 DIP。原版按 Shift 时将滚动块移到点击处，对应偏移 344.5 DIP。当前 Avalonia 实窗识别到 Shift，仍停在 420 DIP。记录位于 `artifacts/test-results/windows-export-track-audit/`。
+按住 Shift 点击导出外层滚动槽时，滚动块居中到指针位置。松开 Shift 后可继续同一次拖动，横向移出滚动范围时回到按下前的位置，移回后继续拖动。Windows 200% 缩放实窗对照 310 和 340 DIP 两档侧栏，已测 Shift 手势的滚动偏移最大相差 0.97 DIP。普通点击在按下时开始翻页，固定位置的单击和长按均停在 420 DIP，与原版一致。长按时移动指针可继续滚动，取样中的续滚停止位置仍有差异，最大相差 45.12 DIP。使用 x64 发布包中的程序集运行工作台实窗，导出 8 张 JPEG 后执行两类手势，预览地址、图像处理计数和文件哈希一致。对照与工作台记录位于 `artifacts/test-results/windows-export-track-jump/`。
+
+直接按住导出外层滚动块时，两版均按抓取位置拖动。以 25 DIP 为起点横向移出 125 DIP 时，原版回到 25 DIP，Avalonia 在两档侧栏分别继续到 93.34 和 91.56 DIP。这条直接拖动的回弹仍待对齐。取样记录为同目录下的 `direct-reference.json` 和 `direct-native.json`。
 
 导出取消后，工作台先恢复导出按钮，再显示取消 Toast。原回归继续验证渲染开始前取消时记录落盘、无文件写入和无新增渲染，以及从同一面板立即再次导出。
 
