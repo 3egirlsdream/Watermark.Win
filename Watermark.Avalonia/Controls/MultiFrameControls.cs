@@ -25,11 +25,13 @@ public sealed class MultiFrameControls : UserControl
     private readonly StackPanel progressPanel=new(){Spacing=6,Margin=new Thickness(0,14,0,0),IsVisible=false};
     private readonly Button starTrail,staticSky,preview,apply;
     private readonly NativeSelect alignment=Choice("多帧对齐方式"),reduction=Choice("多帧合成算法");
-    private readonly NumericUpDown sigmaLow,sigmaHigh,iterations;
+    private readonly MultiFrameNumberInput sigmaLow,sigmaHigh,iterations;
     private readonly CheckBox normalize=Check("曝光归一化"),repair=Check("坏点修复"),crop=Check("有效区域自动裁切");
     private readonly MenuItem save,discard,export,cancel,automatic;
     private WMMultiFrameDraft draft=new(WMStackMode.StarTrail,new Dictionary<string,WMFrameRole?>(),false,true,false);
     private bool updating,busy;
+    private (string? Id, long Generation, WMWorkspaceMode Mode)? numberContext;
+    private bool hadTransientEdits;
     private WMMultiFrameAdvancedDraft Advanced=>draft.Advanced??WMMultiFrameAdvancedDraft.CreateDefault(draft.Mode);
     public event Action<WMMultiFrameDraft>? DraftChanged;
     public event Action? PreviewRequested,ApplyRequested,SaveRequested,DiscardRequested,CancelRequested,ExportRequested;
@@ -50,7 +52,7 @@ public sealed class MultiFrameControls : UserControl
         alignment.ItemsSource=new[]{new Option<WMAlignmentMode>(WMAlignmentMode.None,"不对齐"),new Option<WMAlignmentMode>(WMAlignmentMode.Stars,"星点配准")};
         reduction.ItemsSource=new[]{new Option<WMReductionMode>(WMReductionMode.Maximum,"最大值 Maximum"),new Option<WMReductionMode>(WMReductionMode.Lighten,"变亮 Lighten"),new Option<WMReductionMode>(WMReductionMode.WinsorizedMean,"Winsorized Mean"),new Option<WMReductionMode>(WMReductionMode.SigmaClippedMean,"Sigma-Clipped Mean")};
         advanced.Children.Add(ChoiceLabel("对齐",alignment));advanced.Children.Add(ChoiceLabel("合成算法",reduction));
-        sigmaLow=Number("Sigma Low",1,8,.1m,v=>Advanced with{SigmaLow=(double)v});sigmaHigh=Number("Sigma High",1,8,.1m,v=>Advanced with{SigmaHigh=(double)v});iterations=Number("迭代",1,5,1,v=>Advanced with{SigmaIterations=(int)v});
+        sigmaLow=Number("Sigma Low",1,8,.1m,v=>Advanced with{SigmaLow=(double)v});sigmaHigh=Number("Sigma High",1,8,.1m,v=>Advanced with{SigmaHigh=(double)v});iterations=Number("迭代",1,5,1,v=>Advanced with{SigmaIterations=(int)v},wholeNumbers:true);
         advanced.Children.Add(NumberLabel("Sigma Low",sigmaLow));advanced.Children.Add(NumberLabel("Sigma High",sigmaHigh));advanced.Children.Add(NumberLabel("迭代",iterations));advanced.Children.Add(normalize);advanced.Children.Add(repair);advanced.Children.Add(crop);
         alignment.SelectionChanged += CommitAlignment;
         alignment.SelectionReselected += CommitAlignment;
@@ -113,7 +115,14 @@ public sealed class MultiFrameControls : UserControl
             foreach(var child in workspace.Children)if(child!=progressPanel.Parent&&child!=workspace.Children[^1])child.IsEnabled=!busy;
             save.IsEnabled=discard.IsEnabled=!busy&&state.TransientEditMode==WMWorkspaceMode.MultiFrame;export.IsEnabled=!busy;cancel.IsEnabled=busy;automatic.IsEnabled=!busy;
             alignment.SelectedIndex=(int)Advanced.Alignment;reduction.SelectedIndex=(int)Advanced.Reduction;
-            sigmaLow.Value=(decimal)Advanced.SigmaLow;sigmaHigh.Value=(decimal)Advanced.SigmaHigh;iterations.Value=Advanced.SigmaIterations;normalize.IsChecked=draft.NormalizeExposure;repair.IsChecked=draft.RepairHotPixels;crop.IsChecked=draft.AutoCrop;
+            var context = (state.SessionId, state.SessionGeneration, state.Mode);
+            var resetNumbers = numberContext != context || busy || hadTransientEdits && !state.HasTransientEdits;
+            numberContext = context;
+            hadTransientEdits = state.HasTransientEdits;
+            sigmaLow.Present((decimal)Advanced.SigmaLow, resetNumbers);
+            sigmaHigh.Present((decimal)Advanced.SigmaHigh, resetNumbers);
+            iterations.Present(Advanced.SigmaIterations, resetNumbers);
+            normalize.IsChecked=draft.NormalizeExposure;repair.IsChecked=draft.RepairHotPixels;crop.IsChecked=draft.AutoCrop;
             progressPanel.IsVisible=state.MultiFrameTool.IsBusy;progressText.Text=state.Message;RefreshFrames(state.Media);
         }
         finally{updating=false;}
@@ -176,7 +185,24 @@ public sealed class MultiFrameControls : UserControl
     private static Button ActionButton(string label,Action action,bool primary){var b=Button(label,action);var text=Text(label,14,21,primary?"#FFFFFF":"#1F2937",500);text.Padding=new Thickness(1.25,0,0,0);b.Content=text;b.Padding=new Thickness(16,0);b.Height=36;b.Background=primary?Brush("#4318FF"):Brushes.Transparent;b.CornerRadius=new(4);b.HorizontalContentAlignment=HorizontalAlignment.Center;return b;}
     private static Button Button(string name,Action action){var b=new Button{MinWidth=0,MinHeight=0,Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,HorizontalContentAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,Classes={"multi-button"}};AutomationProperties.SetName(b,name);b.Click+=(_,_)=>{if(b.IsEffectivelyVisible&&b.IsEffectivelyEnabled)action();};return b;}
     private MenuItem Menu(string label,Action action){var m=new MenuItem{Header=label};AutomationProperties.SetName(m,label);m.Click+=(_,_)=>{if(m.IsEnabled&&IsEffectivelyVisible&&IsEffectivelyEnabled)action();};return m;}
-    private NumericUpDown Number(string label,decimal min,decimal max,decimal step,Func<decimal,WMMultiFrameAdvancedDraft> update){var n=new NumericUpDown{Minimum=min,Maximum=max,Increment=step,ShowButtonSpinner=false,FormatString="0.#",Height=36,MinHeight=0,MinWidth=0,Padding=new Thickness(10,0),BorderThickness=new(1),BorderBrush=Brush("#3364748B"),CornerRadius=new(7),FontSize=12,Foreground=Brush("#1F2937"),HorizontalContentAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center};AutomationProperties.SetName(n,label);n.TemplateApplied+=(_,e)=>{if(e.NameScope.Find<TextBox>("PART_TextBox") is{} t){t.Classes.Add("crop-angle-text");t.Margin=new(0);t.MinHeight=0;}};n.ValueChanged+=(_,_)=>{if(!updating&&!busy&&n.Value is{} v)Change(draft with{Advanced=update(v)});};Id(n,"multi-number");return n;}
+    private MultiFrameNumberInput Number(string label, decimal minimum, decimal maximum, decimal step,
+        Func<decimal, WMMultiFrameAdvancedDraft> update, bool wholeNumbers = false)
+    {
+        var input = new MultiFrameNumberInput(wholeNumbers)
+        {
+            Minimum = minimum, Maximum = maximum, Increment = step, Height = 36, MinHeight = 0, MinWidth = 0,
+            Padding = new Thickness(10, 0), BorderThickness = new Thickness(1), BorderBrush = Brush("#3364748B"),
+            CornerRadius = new CornerRadius(7), FontSize = 12, Foreground = Brush("#1F2937"),
+            HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetName(input, label);
+        input.ValueChanged += (_, _) =>
+        {
+            if (!updating && !busy && input.Value is { } value) Change(draft with { Advanced = update(value) });
+        };
+        Id(input, "multi-number");
+        return input;
+    }
     private static NativeSelect Choice(string name)
     {
         var choice = new NativeSelect { ContentBoxLayout = true, UseDesktopOptionOutline = true, Height = 34,
@@ -189,7 +215,18 @@ public sealed class MultiFrameControls : UserControl
         return choice;
     }
     private static StackPanel ChoiceLabel(string name,Control input){var p=new StackPanel{Spacing=5};var t=Text(name,9,13.5,"#768297",700);p.Children.Add(t);p.Children.Add(input);Id(p,"multi-choice-field");Id(t,"multi-choice-label");return p;}
-    private static StackPanel NumberLabel(string name,Control input){var p=new StackPanel{Spacing=5};p.Children.Add(Text(name,12,18,"#526074"));p.Children.Add(input);Id(p,"multi-number-label");return p;}
+    private static StackPanel NumberLabel(string name, MultiFrameNumberInput input)
+    {
+        var outline = new DesktopAccountFocusOutline
+        {
+            Margin = new Thickness(-2), TargetCornerRadius = input.CornerRadius, Inset = 1, IsHitTestVisible = false
+        };
+        outline.Bind(IsVisibleProperty, input.GetObservable(IsKeyboardFocusWithinProperty));
+        var field = new Grid { Children = { input, outline } };
+        var row = new StackPanel { Spacing = 5, Children = { Text(name, 12, 18, "#526074"), field } };
+        Id(row, "multi-number-label");
+        return row;
+    }
     private static CheckBox Check(string name){var c=new CheckBox{Content=Text(name,12,18,"#526074"),Height=18,MinHeight=0,Padding=new(0),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Classes={"multi-check"}};AutomationProperties.SetName(c,name);Id(c,"multi-check");return c;}
     private void Change(WMMultiFrameDraft next){if(updating||busy||!IsEffectivelyVisible||!IsEffectivelyEnabled)return;draft=Copy(next);DraftChanged?.Invoke(Copy(draft));}
     private static void Selected(Button b,bool selected,bool mode=false){b.Tag=selected;b.Background=Brush(selected?mode?"#EDF5FF":"#2F81FF":mode?"#FFFFFF":"#F2F5F9");b.Foreground=Brush(selected&&!mode?"#FFFFFF":selected?"#155FCF":"#263244");b.BorderBrush=Brush(selected?"#2F81FF":"#2E64748B");if(b.Content is TextBlock t)t.Foreground=selected?Brushes.White:Brush("#64748B");else if(b.Content is StackPanel p&&p.Children[0] is TextBlock title)title.Foreground=selected?Brush("#155FCF"):Brush("#263244");}

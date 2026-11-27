@@ -179,6 +179,105 @@ public sealed class DesktopMultiInspectorTests
         finally{window.Close();}
     }
 
+    [AvaloniaFact]
+    public void MultiInspector_NumberEditingDefersTextAndWheelChangesAndClampsOnBlur()
+    {
+        var state = State("many") with { Mode = WMWorkspaceMode.MultiFrame };
+        var view = new MultiFrameControls();
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        var changes = new List<WMMultiFrameDraft>();
+        view.DraftChanged += value =>
+        {
+            changes.Add(value);
+            state = state with { MultiFrameTool = state.MultiFrameTool with { Draft = value }, HasTransientEdits = true };
+            view.Present(state);
+        };
+        view.Present(state);
+        window.Show();
+        try
+        {
+            Update();
+            view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "高级设置")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Update();
+            var fields = view.GetVisualDescendants().OfType<NumericUpDown>().ToArray();
+            var low = TextBox(fields[0]);
+            var high = TextBox(fields[1]);
+            var iterations = TextBox(fields[2]);
+
+            low.Focus(NavigationMethod.Tab);
+            Update();
+            var outline = fields[0].GetVisualParent()!.GetVisualDescendants().OfType<DesktopAccountFocusOutline>().Single();
+            Assert.True(outline.IsVisible);
+            Assert.Equal(low.SelectionStart, low.SelectionEnd);
+            Key(PhysicalKey.ArrowUp);
+            Assert.Equal(3.1, Assert.Single(changes).Advanced!.SigmaLow);
+            Replace(low, "2.4");
+            Assert.Equal("2.4", low.Text);
+            Assert.Equal(3.1m, fields[0].Value);
+            Key(PhysicalKey.Enter);
+            Assert.Single(changes);
+            view.Present(state with { Message = "状态刷新" });
+            Assert.Equal("2.4", low.Text);
+            Key(PhysicalKey.Tab);
+            Assert.True(high.IsFocused);
+            Assert.False(outline.IsVisible);
+            Assert.Equal(2.4, changes[^1].Advanced!.SigmaLow);
+
+            Replace(high, "9.2");
+            Assert.Equal("9.2", high.Text);
+            Assert.Equal(2, changes.Count);
+            Key(PhysicalKey.Tab);
+            Assert.True(iterations.IsFocused);
+            Assert.Equal("8", high.Text);
+            Assert.Equal(8, changes[^1].Advanced!.SigmaHigh);
+            Replace(iterations, "2.5");
+            Key(PhysicalKey.Tab);
+            Assert.Equal("2.5", iterations.Text);
+            Assert.Equal(2m, fields[2].Value);
+            Assert.Equal(3, changes.Count);
+
+            low.Focus(NavigationMethod.Tab);
+            Update();
+            Replace(low, "2.37");
+            Key(PhysicalKey.ArrowUp);
+            Assert.Equal("2.4", low.Text);
+            Assert.Equal(3, changes.Count);
+            var point = low.TranslatePoint(new Point(25, 10), window)!.Value;
+            window.MouseWheel(point, new Vector(0, 1));
+            Update();
+            Assert.Equal("2.5", low.Text);
+            Assert.Equal(3, changes.Count);
+            Key(PhysicalKey.Tab);
+            Assert.Equal(2.5, changes[^1].Advanced!.SigmaLow);
+            Assert.Equal(4, changes.Count);
+
+            view.Present(state with { SessionGeneration = 1 });
+            Assert.Equal("2", iterations.Text);
+            Assert.Equal(4, changes.Count);
+        }
+        finally { window.Close(); }
+
+        static TextBox TextBox(NumericUpDown field) => field.GetVisualDescendants().OfType<TextBox>().Single();
+        void Replace(TextBox field, string text)
+        {
+            field.SelectAll();
+            window.KeyTextInput(text);
+            Update();
+        }
+        void Key(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Update();
+        }
+        void Update()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(340, 480)]
     [InlineData(310, 400)]
