@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2396 项（原生 1629、Razor 570、共享 197），零失败、零跳过。上一轮通过的用例逐项保留并再次通过。本轮新增摘要卡边缘与提示换行，以及裁切草稿期间打开导出侧栏的两项回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 已完成交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-overview/final-release-gate/8efbcfdd28c54a40b82bb4d3d4e0f1c3/summary.json`，发布核对结果位于 `artifacts/test-results/windows-export-overview/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2397 项（原生 1630、Razor 570、共享 197），零失败、零跳过。上一轮通过的用例逐项保留并再次通过。本轮新增导出外层滚动条样式、翻页和键盘焦点的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 已完成交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-scroll/final-release-gate/5512cbcc00154db48177df94a8f95f93/summary.json`，发布核对结果位于 `artifacts/test-results/windows-export-scroll/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -346,7 +346,11 @@ Windows 200% 缩放实窗逐项对照了主工具栏七个按钮的 Tab 焦点�
 
 裁切未应用时，工具栏「导出」可以打开侧栏。侧栏显示「当前画面尚未应用」并禁用保存。关闭侧栏后可继续裁切，取消或应用后重开的导出按钮恢复可用。Windows 实际工作台通过键盘验证两条路径，取消保留预览，应用旋转后导出 240 × 360 与 420 × 280 两张 JPEG，原图哈希一致。打开侧栏和取消草稿期间的图像处理计数一致。对照截图与实窗记录位于 `artifacts/test-results/windows-export-overview/`。
 
-导出外层滚动条仍需对齐。200% 缩放下，两档侧栏的四组样本中，原版滚动块宽 12 个物理像素，背景为接近白色的槽。Avalonia 滚动块宽 20 个物理像素，覆盖整条灰色槽。实窗临时套用已有的细滚动条主题后，底色和滚动块采样值一致，宽度最大相差一个物理像素。滚轮、箭头、拖拽和键盘交互仍待对照。记录位于 `artifacts/test-results/windows-export-scrollbar-audit/`。
+导出外层复用原版细滚动条样式，槽宽 10 DIP，滚动块宽 6 DIP。滚轮遵循 Windows 滚动行数设置，默认每格 100 DIP。箭头每步 40 DIP，点击槽和 Page Up、Page Down 每步滚动视口高度的 87.5%。点击槽时保留原有按钮焦点，空白处可接收滚动键盘操作。Windows 200% 缩放下对照两档侧栏的 38 个状态，稳定后的滚动位置最大相差 0.293 DIP，箭头和滚动块的边缘最大相差一个物理像素。箭头按下后的平滑过渡和点槽后指针静止时的悬停反馈仍有差异。
+
+Windows 工作台实窗导出 8 张照片后复测，结果列表独立处理滚轮和键盘，外层滚动期间页脚保持固定位置。关闭后重开，两层均回到顶部并保留全部结果。滚动期间原图和成片哈希及图像处理计数一致。对照与实窗记录位于 `artifacts/test-results/windows-export-scroll/`。
+
+结果列表到达底部后，下一格滚轮会继续推动外层，两版均已验证。内层滚轮步长仍待对齐。Windows 默认设置下，原版每格滚动 100 DIP，当前实窗每格滚动 50 DIP。原版测量位于 `artifacts/test-results/windows-export-nested-audit/reference.json`。
 
 导出取消后，工作台先恢复导出按钮，再显示取消 Toast。原回归继续验证渲染开始前取消时记录落盘、无文件写入和无新增渲染，以及从同一面板立即再次导出。
 

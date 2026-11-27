@@ -10,7 +10,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Razor.Workspace;
@@ -280,12 +279,18 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         var panelBody = new StackPanel(); panelBody.Children.Add(sections); panelBody.Children.Add(footerSpace);
         var panel = new Border { Child = panelBody, Margin = new Thickness(0, 4, 0, 0), Background = Brush("#F6F8FB"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), ClipToBounds = true };
         AutomationProperties.SetAutomationId(panel, "desktop-export-panel"); body.Children.Add(panel);
-        var scroll = new ScrollViewer { Content = new Border { Child = body, Padding = new Thickness(14, 14, 12, 18) }, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AllowAutoHide = false, Classes = { "export-inspector-scroll" } };
-        scroll.Styles.Add(new Style(selector => selector.OfType<ScrollViewer>().Class("export-inspector-scroll").Template()
-            .OfType<ScrollBar>().PropertyEquals(ScrollBar.OrientationProperty, Orientation.Vertical))
+        var scroll = new ScrollViewer
         {
-            Setters = { new Setter(WidthProperty, 10d), new Setter(MinWidthProperty, 10d), new Setter(MaxWidthProperty, 10d) }
-        });
+            Content = new Border
+            {
+                Child = body, Padding = new Thickness(14, 14, 12, 18),
+                Focusable = true, IsTabStop = false, FocusAdorner = null
+            },
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AllowAutoHide = false,
+            IsTabStop = false,
+            Classes = { "desktop-thin-scroll" }
+        };
         AutomationProperties.SetAutomationId(scroll, "desktop-export-scroll");
         var layout = new ExportLayout(scroll, footerFrame, footerSpace, panel);
         Content = new Border { BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(1, 0, 0, 0), Child = layout };
@@ -544,6 +549,31 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         finally { syncing = false; }
     }
 
+    private static double ExportPageStep(double viewportHeight) => viewportHeight * .875;
+
+    private static void ScrollWithKey(ScrollViewer scroll, KeyEventArgs e)
+    {
+        if (e.Handled || scroll.ScrollBarMaximum.Y <= 0) return;
+        var pageStep = ExportPageStep(scroll.Viewport.Height);
+        var offset = scroll.Offset;
+        var viewportFocused = scroll.IsFocused || scroll.Content is Control { IsFocused: true };
+        double? position = (e.Key, e.KeyModifiers) switch
+        {
+            (Key.Up, KeyModifiers.None) => offset.Y - 40,
+            (Key.Down, KeyModifiers.None) => offset.Y + 40,
+            (Key.PageUp, KeyModifiers.None) => offset.Y - pageStep,
+            (Key.PageDown, KeyModifiers.None) => offset.Y + pageStep,
+            (Key.Home, KeyModifiers.None) => 0,
+            (Key.End, KeyModifiers.None) => scroll.ScrollBarMaximum.Y,
+            (Key.Space, KeyModifiers.None) when viewportFocused => offset.Y + pageStep,
+            (Key.Space, KeyModifiers.Shift) when viewportFocused => offset.Y - pageStep,
+            _ => null
+        };
+        if (position is not { } y) return;
+        scroll.SetCurrentValue(ScrollViewer.OffsetProperty, new Vector(offset.X, y));
+        e.Handled = true;
+    }
+
     private sealed class ExportResultScrollViewer : ScrollViewer
     {
         protected override Type StyleKeyOverride => typeof(ScrollViewer);
@@ -556,26 +586,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            if (IsFocused && ScrollBarMaximum.Y > 0 && e.KeyModifiers == KeyModifiers.None)
-            {
-                // Match the original list's 40 DIP line step and overlapping pages.
-                var pageStep = Math.Round(Viewport.Height * .875);
-                double? position = e.Key switch
-                {
-                    Key.Up => Offset.Y - 40,
-                    Key.Down => Offset.Y + 40,
-                    Key.PageUp => Offset.Y - pageStep,
-                    Key.PageDown => Offset.Y + pageStep,
-                    Key.Home => 0,
-                    Key.End => ScrollBarMaximum.Y,
-                    _ => null
-                };
-                if (position is { } y)
-                {
-                    SetCurrentValue(OffsetProperty, new Vector(Offset.X, y));
-                    e.Handled = true;
-                }
-            }
+            if (IsFocused) ScrollWithKey(this, e);
             if (!e.Handled) base.OnKeyDown(e);
         }
     }
@@ -718,10 +729,51 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     {
         private readonly ScrollViewer scroll;
         private readonly Control footer, footerSpace, panel;
+        private ScrollBar? verticalScrollBar;
+
         public ExportLayout(ScrollViewer scroll, Control footer, Control footerSpace, Control panel)
         {
             this.scroll = scroll; this.footer = footer; this.footerSpace = footerSpace; this.panel = panel;
-            Children.Add(scroll); Children.Add(footer); scroll.ScrollChanged += (_, _) => InvalidateArrange();
+            Children.Add(scroll); Children.Add(footer);
+            scroll.TemplateApplied += (_, e) =>
+            {
+                verticalScrollBar = e.NameScope.Find<ScrollBar>("PART_VerticalScrollBar");
+                UpdatePageStep();
+            };
+            scroll.ScrollChanged += (_, e) =>
+            {
+                if (e.ViewportDelta.Y != 0) UpdatePageStep();
+                InvalidateArrange();
+            };
+            AddHandler(KeyDownEvent, (_, e) =>
+            {
+                if (UsesOuterScroll(e)) ScrollWithKey(scroll, e);
+            }, RoutingStrategies.Tunnel);
+            if (OperatingSystem.IsWindows())
+                AddHandler(PointerWheelChangedEvent, ScrollWithWheel, RoutingStrategies.Tunnel);
+        }
+
+        private void UpdatePageStep()
+        {
+            if (verticalScrollBar is not null) verticalScrollBar.LargeChange = ExportPageStep(scroll.Viewport.Height);
+        }
+
+        private static bool UsesOuterScroll(RoutedEventArgs e) =>
+            e.Source is Visual source && !source.GetSelfAndVisualAncestors().Any(element =>
+                element is ExportResultScrollViewer or NativeNumberInput { IsKeyboardFocusWithin: true }
+                or Slider { IsKeyboardFocusWithin: true });
+
+        private void ScrollWithWheel(object? sender, PointerWheelEventArgs e)
+        {
+            if (e.Delta.Y == 0 || e.KeyModifiers != KeyModifiers.None || scroll.ScrollBarMaximum.Y <= 0 || !UsesOuterScroll(e))
+                return;
+
+            // A standard Win32 wheel notch scrolls 100 CSS pixels for the default three lines.
+            var lines = SystemParametersInfo(0x0068, 0, out var configured, 0) != 0 ? configured : 3;
+            var step = lines == -1 ? ExportPageStep(scroll.Viewport.Height) : lines * (100d / 3);
+            var offset = scroll.Offset;
+            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, new Vector(offset.X, offset.Y - e.Delta.Y * step));
+            e.Handled = true;
         }
 
         public void RevealAboveFooter(Control field)

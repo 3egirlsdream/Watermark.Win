@@ -26,6 +26,81 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopExportBrowserGeometryTests
 {
     [AvaloniaFact]
+    public void DesktopExport_OuterScrollbarKeepsBrowserPageAndKeyboardNavigation()
+    {
+        using var view = new DesktopExportControls();
+        view.Present(State("default"), true, true);
+        var window = new Window { Content = view, Width = 340, Height = 380 };
+        window.Show();
+        try
+        {
+            Layout();
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "desktop-export-scroll");
+            var bar = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollBar>(), bar => bar.IsEffectivelyVisible);
+            Assert.False(scroll.IsTabStop);
+            Assert.Equal(10, bar.Bounds.Width);
+            Assert.Equal(Color.Parse("#FCFCFC"), Assert.IsAssignableFrom<ISolidColorBrush>(bar.Background).Color);
+            var fill = Assert.Single(bar.GetVisualDescendants().OfType<DesktopScrollThumbFill>());
+            Assert.Equal(6, fill.Bounds.Width);
+            Assert.Equal(332.5, bar.LargeChange);
+
+            var close = Button("关闭导出设置");
+            close.Focus(NavigationMethod.Tab);
+            Key(PhysicalKey.ArrowDown);
+            Assert.Equal(40, scroll.Offset.Y);
+            Key(PhysicalKey.PageDown);
+            Assert.Equal(372.5, scroll.Offset.Y);
+            Key(PhysicalKey.End);
+            Assert.Equal(scroll.ScrollBarMaximum.Y, scroll.Offset.Y);
+            Key(PhysicalKey.Home);
+            Assert.Equal(0, scroll.Offset.Y);
+            Assert.True(close.IsFocused);
+
+            PointerClick(new Point(65, 120));
+            Assert.True(Assert.IsType<Border>(scroll.Content).IsFocused);
+            Key(PhysicalKey.PageDown);
+            Assert.Equal(332.5, scroll.Offset.Y);
+            close.Focus(NavigationMethod.Tab);
+            Key(PhysicalKey.Home);
+            var barOrigin = bar.TranslatePoint(default, window)!.Value;
+            PointerClick(barOrigin + new Vector(5, 350));
+            Assert.Equal(332.5, scroll.Offset.Y);
+            Assert.True(close.IsFocused);
+
+            var run = Button("导出选中图片");
+            run.Focus(NavigationMethod.Tab);
+            Key(PhysicalKey.Home);
+            Assert.Equal(0, scroll.Offset.Y);
+            Assert.True(run.IsFocused);
+            Key(PhysicalKey.ArrowDown);
+            Assert.Equal(40, scroll.Offset.Y);
+        }
+        finally { window.Close(); }
+
+        Button Button(string name) => view.GetVisualDescendants().OfType<Button>().Single(button =>
+            AutomationProperties.GetName(button) == name);
+        void Key(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Layout();
+        }
+        void PointerClick(Point point)
+        {
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Layout();
+        }
+        void Layout()
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public void DesktopExport_OverviewKeepsItsEdgeAndPendingCopyFollowsSidebarWidth()
     {
         using var view = new DesktopExportControls();
