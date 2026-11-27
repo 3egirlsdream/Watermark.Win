@@ -53,7 +53,6 @@ public sealed partial class WMWorkspaceController
     private WMWorkspaceSession? session;
     private WMWorkspaceState state = new();
     private WMColorRecipe? draftColorRecipe;
-    private WMWorkspaceTemplateEdit? draftTemplateEdit;
     private WMWorkspaceMode? cropReturnMode;
     private WMObjectUrlLease? previewLease;
     private string? previewLeaseFingerprint;
@@ -379,7 +378,6 @@ public sealed partial class WMWorkspaceController
             if (!IsCurrentLocked(openingEpoch)) return false;
             session = opened;
             draftColorRecipe = null;
-            draftTemplateEdit = null;
             cropReturnMode = opened.Mode == WMWorkspaceMode.Crop
                 ? WMWorkspaceMode.Template
                 : null;
@@ -509,23 +507,14 @@ public sealed partial class WMWorkspaceController
             var previewSession = pendingColor is null
                 ? updated
                 : CreateColorPreviewSession(updated, pendingColor, pendingScope);
-            var visibleColor = pendingColor ?? GetEffectiveColorRecipe(updated, mediaId);
-            var intent = CommitSession(context.Epoch, updated, clearColorDraft: false, value => value with
+            var intent = CommitSession(context.Epoch, updated, clearColorDraft: false, value => ProjectCurrentPhoto(value, updated, pendingColor) with
             {
-                CurrentMediaId = mediaId,
-                TemplateId = GetEffectiveTemplateId(updated, mediaId),
-                TemplateEdit = GetEffectiveTemplateEdit(updated, mediaId),
-                ColorRecipe = CloneRecipe(visibleColor),
-                ColorGradeTool = UseColorDraft(value.ColorGradeTool, visibleColor),
-                CropTool = CreateCropToolState(updated, mediaId),
-                TemplateLayout = null,
-                Activity = pendingColor is null
-                    ? value.Activity
-                    : WMWorkspaceActivity.Previewing,
-                Message = pendingColor is null ? value.Message : "正在切换图片…",
-                CanCancel = pendingColor is not null,
-                IsComparingOriginal = false
-            });
+                HasTransientEdits = value.HasTransientEdits && value.TransientEditMode != WMWorkspaceMode.Template,
+                TransientEditMode = value.TransientEditMode == WMWorkspaceMode.Template ? null : value.TransientEditMode,
+                Activity = WMWorkspaceActivity.Previewing,
+                Message = pendingColor is null ? string.Empty : "正在切换图片…",
+                CanCancel = pendingColor is not null
+            }, publicationToken: context.Token);
             await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
             if (pendingColor is null)
             {
@@ -631,12 +620,8 @@ public sealed partial class WMWorkspaceController
                     imported.Select(item => item.Id).ToArray(),
                     []);
                 updated = NextRevision(MaterializeAtCursor(updated, updated.HistoryCursor));
-                var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
+                var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => ProjectCommittedPhotos(value, updated) with
                 {
-                    Media = WMWorkspaceProjection.Media(updated),
-                    CurrentMediaId = updated.CurrentMediaId,
-                    HasTransientEdits = false,
-                    TransientEditMode = null,
                     Message = $"已导入 {imported.Count} 张素材"
                 }, publicationToken: context.Token, beforePublish: () => published = true);
                 await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
@@ -665,13 +650,8 @@ public sealed partial class WMWorkspaceController
                 [],
                 removed);
             updated = NextRevision(MaterializeAtCursor(updated, updated.HistoryCursor));
-            var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
-            {
-                Media = WMWorkspaceProjection.Media(updated),
-                CurrentMediaId = updated.CurrentMediaId,
-                HasTransientEdits = false,
-                TransientEditMode = null
-            });
+            var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => ProjectCommittedPhotos(value, updated),
+                publicationToken: context.Token);
             await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
         }, cancellationToken);
     }
@@ -1124,7 +1104,6 @@ public sealed partial class WMWorkspaceController
                 WMImageOperationKind.Template,
                 targetIds,
                 new WMWorkspaceTemplateSelection(edit.TemplateId, edit.CanvasJson));
-            draftTemplateEdit = edit;
             intent = ++intentRevision;
             state = state with
             {
@@ -1247,7 +1226,6 @@ public sealed partial class WMWorkspaceController
                 {
                     if (ownsInstance?.Invoke() == false)
                         throw new OperationCanceledException("模板编辑会话已切换。", context.Token);
-                    draftTemplateEdit = null;
                     published = true;
                     onInstanceAccepted?.Invoke();
                 });
@@ -1286,7 +1264,6 @@ public sealed partial class WMWorkspaceController
                 ? WMWorkspaceMode.Template
                 : cropReturnMode.Value;
             draftColorRecipe = null;
-            draftTemplateEdit = null;
             cropReturnMode = null;
             intent = ++intentRevision;
             state = state with
@@ -2793,25 +2770,11 @@ public sealed partial class WMWorkspaceController
                     };
             }
             updated = NextRevision(updated);
-            var needsPreview = updated.Mode != WMWorkspaceMode.TemplateDesign && updated.Media.Count > 0;
-            var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
+            var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => ProjectCommittedPhotos(value, updated),
+                publicationToken: context.Token, beforePublish: () =>
             {
-                Media = WMWorkspaceProjection.Media(updated),
-                CurrentMediaId = updated.CurrentMediaId,
-                TemplateId = GetEffectiveTemplateId(updated, updated.CurrentMediaId),
-                TemplateEdit = GetEffectiveTemplateEdit(updated, updated.CurrentMediaId),
-                ColorRecipe = CloneRecipe(GetEffectiveColorRecipe(updated, updated.CurrentMediaId)),
-                ColorGradeTool = UseColorDraft(value.ColorGradeTool, GetEffectiveColorRecipe(updated, updated.CurrentMediaId)),
-                CropTool = CreateCropToolState(updated, updated.CurrentMediaId),
-                HasTransientEdits = false,
-                TransientEditMode = null,
-                IsComparingOriginal = false,
-                Activity = needsPreview ? WMWorkspaceActivity.Previewing : value.Activity
-            }, publicationToken: context.Token, beforePublish: () =>
-            {
-                if (!OwnsSelection()) throw new OperationCanceledException("历史记录已变更。", context.Token);
-                draftTemplateEdit = null;
-            });
+                    if (!OwnsSelection()) throw new OperationCanceledException("历史记录已变更。", context.Token);
+                });
             await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
         }, cancellationToken, nameof(SetHistoryCursorAsync));
 
@@ -4218,7 +4181,6 @@ public sealed partial class WMWorkspaceController
             sessionLease = null;
             closingSessionId = session?.Id ?? state.SessionId;
             draftColorRecipe = null;
-            draftTemplateEdit = null;
             cropReturnMode = null;
             colorReferencePath = null;
             colorReferenceName = null;
@@ -4441,6 +4403,33 @@ public sealed partial class WMWorkspaceController
         lock (gate) currentEpoch = epoch;
         TryUpdate(currentEpoch, null, update);
     }
+
+    private static WMWorkspaceState ProjectCurrentPhoto(WMWorkspaceState value, WMWorkspaceSession current, WMColorRecipe? pendingColor = null)
+    {
+        var mediaId = current.CurrentMediaId;
+        var recipe = pendingColor ?? GetEffectiveColorRecipe(current, mediaId);
+        return value with
+        {
+            CurrentMediaId = mediaId,
+            TemplateId = GetEffectiveTemplateId(current, mediaId),
+            TemplateEdit = GetEffectiveTemplateEdit(current, mediaId),
+            ColorRecipe = CloneRecipe(recipe),
+            ColorGradeTool = UseColorDraft(value.ColorGradeTool, recipe),
+            CropTool = CreateCropToolState(current, mediaId),
+            TemplateLayout = null,
+            IsComparingOriginal = false
+        };
+    }
+
+    private static WMWorkspaceState ProjectCommittedPhotos(WMWorkspaceState value, WMWorkspaceSession current) =>
+        ProjectCurrentPhoto(value, current) with
+        {
+            Media = WMWorkspaceProjection.Media(current),
+            HasTransientEdits = false,
+            TransientEditMode = null,
+            Activity = current.Mode != WMWorkspaceMode.TemplateDesign && current.Media.Count > 0
+                ? WMWorkspaceActivity.Previewing : value.Activity
+        };
 
     private void ApplySessionToStateLocked()
     {

@@ -756,6 +756,125 @@ public sealed partial class DesktopPreviewWorkspaceTests
         void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
     }
 
+    [AvaloniaTheory]
+    [InlineData("switch")]
+    [InlineData("remove-current")]
+    [InlineData("remove-other")]
+    [InlineData("import")]
+    public async Task RealWorkbench_MediaChangesRestoreTheCurrentPhotosCommittedSettings(string action)
+    {
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var host = fixture.Host;
+        var controller = host.Controller;
+        var media = controller.State.Media.ToArray();
+        var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
+        var applied = Field<WMNativeAppliedTemplateSession>(window, "appliedSession");
+        var canvasA = Document("PHOTO-SETTINGS-1", "第一张模板", 320);
+        var canvasB = Document("PHOTO-SETTINGS-2", "第二张模板", 360);
+        await library.Store.SaveAsync(canvasA, library.TemplatesRoot);
+        await library.Store.SaveAsync(canvasB, library.TemplatesRoot);
+        await library.Library.RefreshChangedAsync();
+        controller.SetApplyScope(WMApplyScope.Current);
+        await CommitSettings(0, canvasA, .72, .25f);
+        var first = controller.State;
+        var firstPixels = Read(host);
+        await CommitSettings(1, canvasB, .85, -.25f);
+        var second = controller.State;
+        var secondPixels = Read(host);
+
+        await controller.SelectMediaAsync(media[0].Id);
+        await controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(Document(canvasA.ID, "第一张临时预览", 260)), WMApplyScope.Current);
+        await Until(() => applied.Editor?.Draft.Name == "第一张临时预览");
+        var snapshot = controller.State;
+        var metrics = PhotoStages();
+        var changesPhoto = action is "switch" or "remove-current";
+        var expected = changesPhoto ? second : first;
+        var expectedPixels = changesPhoto ? secondPixels : firstPixels;
+        var expectedCount = action == "import" ? 3 : action == "switch" ? 2 : 1;
+        var transition = new TaskCompletionSource<WMWorkspaceState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        controller.Changed += Observe;
+        try
+        {
+            switch (action)
+            {
+                case "switch":
+                    var strip = Field<DesktopMediaStrip>(window, "mediaPane");
+                    Button(strip, media[1].DisplayName).RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+                    break;
+                case "import":
+                    var path = Path.Combine(fixture.Root, "source-0.png");
+                    await controller.ImportMediaAsync([new WMPhotoImportSource("third.png", _ => Task.FromResult<Stream>(File.OpenRead(path)))]);
+                    break;
+                default:
+                    await controller.RemoveMediaAsync([action == "remove-current" ? media[0].Id : media[1].Id]);
+                    break;
+            }
+
+            var firstPublication = await transition.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            AssertSettings(firstPublication);
+            Assert.Equal(WMWorkspaceActivity.Previewing, firstPublication.Activity);
+            Assert.Null(firstPublication.TemplateLayout);
+            var overview = Field<DesktopTemplateOverview>(window, "normalSettings");
+            var title = overview.GetVisualDescendants().OfType<TextBlock>().Single(control => AutomationProperties.GetAutomationId(control) == "template-overview-title");
+            var name = changesPhoto ? canvasB.Name : canvasA.Name;
+            await Until(() => controller.State.Activity == WMWorkspaceActivity.PreviewReady && applied.Editor is null
+                && title.IsEffectivelyVisible && title.Text == name && Field<string?>(window, "displayedUrl") == controller.State.PreviewUrl);
+            AssertSettings(controller.State);
+            Assert.Equal(expectedPixels, Read(host));
+            Assert.Equal(snapshot.HistoryCursor + (action == "switch" ? 0 : 1), controller.State.HistoryCursor);
+            var after = PhotoStages();
+            var imports = action == "import" ? 1 : 0;
+            Assert.Equal((metrics.Decode + imports, metrics.Replay, metrics.Encode + imports), after);
+        }
+        finally { controller.Changed -= Observe; }
+
+        void Observe(WMWorkspaceState state)
+        {
+            if (state.CurrentMediaId == expected.CurrentMediaId && state.Media.Count == expectedCount) transition.TrySetResult(state);
+        }
+
+        void AssertSettings(WMWorkspaceState state)
+        {
+            Assert.False(state.HasTransientEdits);
+            Assert.Null(state.TransientEditMode);
+            Assert.Equal(expected.TemplateId, state.TemplateId);
+            Assert.Equal(expected.TemplateEdit, state.TemplateEdit);
+            Assert.Equal(expected.CropTool.Committed, state.CropTool.Committed);
+            Assert.Equal(expected.ColorRecipe!.Grade.Exposure, state.ColorGradeTool.Draft.Grade.Exposure);
+            Assert.Equal(expected.ColorRecipe.Grade.Exposure, state.ColorRecipe!.Grade.Exposure);
+        }
+
+        async Task CommitSettings(int index, WMCanvas document, double width, float exposure)
+        {
+            await controller.SelectMediaAsync(media[index].Id);
+            await controller.BeginCropEditAsync();
+            await controller.UpdateCropDraftAsync(WMCropSettings.Identity with { VisibleWidth = width, VisibleHeight = .8, AspectPreset = WMCropAspectPreset.Free });
+            await controller.CommitCropDraftAsync();
+            var recipe = new WMColorRecipe { Name = document.Name };
+            recipe.Grade.Exposure = exposure;
+            await controller.UpdateColorGradeAsync(recipe, createHistoryEntry: true, WMApplyScope.Current);
+            await controller.CommitTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(document), WMApplyScope.Current);
+        }
+
+        WMCanvas Document(string id, string name, int width)
+        {
+            var document = new WMCanvas
+            {
+                ID = id, Name = name, LayoutSchemaVersion = 2, Path = Path.Combine(fixture.Root, "source-0.png"),
+                ImageProperties = new() { Show = true }, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = width, ReferenceHeight = 200 }
+            };
+            WMPosterAssetSlots.EnsurePrimary(document);
+            return document;
+        }
+
+        (long Decode, long Replay, long Encode) PhotoStages()
+        {
+            var calls = host.Metrics.Snapshot().Calls;
+            return (calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode), calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay), calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+        }
+    }
+
     [AvaloniaFact]
     public async Task RealWorkbench_MultiSidebarDeselectsDarkAndShowsNewMediaWithoutRedecodingThumbnails()
     {
