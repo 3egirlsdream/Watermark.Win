@@ -1,4 +1,4 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Watermark.Avalonia.Controls">
   <Style Selector="Button.desktop-layer-action">
     <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
     <Setter Property="Cursor" Value="Hand" />
@@ -15,6 +15,27 @@
     <Setter Property="Foreground" Value="#253246" />
     <Setter Property="CornerRadius" Value="4" />
     <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="TextBox.desktop-layer-name.windows-layer-name">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_BorderElement" Padding="{TemplateBinding Padding}">
+          <ScrollViewer Name="PART_ScrollViewer" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+            <local:LayerRenameTextPresenter Name="PART_TextPresenter"
+                Text="{TemplateBinding Text, Mode=TwoWay}"
+                CaretIndex="{TemplateBinding CaretIndex}"
+                CaretBlinkInterval="{TemplateBinding CaretBlinkInterval}"
+                SelectionStart="{TemplateBinding SelectionStart}"
+                SelectionEnd="{TemplateBinding SelectionEnd}"
+                SelectionBrush="{TemplateBinding SelectionBrush}"
+                SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                CaretBrush="{TemplateBinding CaretBrush}"
+                LineHeight="{TemplateBinding LineHeight}"
+                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </ScrollViewer>
+        </Border>
+      </ControlTemplate>
+    </Setter>
   </Style>
   <Style Selector="TextBox.desktop-layer-name /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="White" />

@@ -24,6 +24,7 @@ public sealed partial class DesignerLayerTree
     private FontFamily? windowsLayerNameFont;
     private ContextMenu? desktopAddMenu;
     private ContextMenu? desktopContextMenu;
+    private TextBox? desktopContextRename;
 
     private bool UsesWindowsDesktopStyle => !MobileStyle && OperatingSystem.IsWindows();
     private FontFamily WindowsLayerNameFont => windowsLayerNameFont ??=
@@ -37,6 +38,9 @@ public sealed partial class DesignerLayerTree
     private void ConfigureWindowsLayerNameBox(TextBox input)
     {
         input.FontFamily = WindowsLayerNameFont;
+        input.Classes.Add("windows-layer-name");
+        input.ContextFlyout = null;
+        input.ClearSelectionOnLostFocus = false;
         input.AddHandler(TextInputEvent, (_, e) =>
         {
             if (e.Text is { } text) e.Text = FlattenInsertedLayerName(text);
@@ -264,11 +268,21 @@ public sealed partial class DesignerLayerTree
         return menu;
     }
 
-    private void OpenDesktopContext(Control anchor, IReadOnlyList<MenuItem> entries)
+    private void OpenDesktopContext(Control anchor, IReadOnlyList<MenuItem> entries, TextBox? activeRename)
     {
         CloseDesktopMenus();
         var menu = CreateDesktopMenu(entries, isAddMenu: false);
         desktopContextMenu = menu;
+        if (activeRename is not null)
+        {
+            desktopContextRename = activeRename;
+            menu.Closed += (_, _) =>
+            {
+                if (!ReferenceEquals(desktopContextRename, activeRename)) return;
+                desktopContextRename = null;
+                if (CanEdit && ReferenceEquals(renameBox, activeRename)) activeRename.Focus();
+            };
+        }
         anchor.ContextMenu = menu;
         menu.Open(anchor);
     }
@@ -276,6 +290,7 @@ public sealed partial class DesignerLayerTree
     private void CloseDesktopMenus()
     {
         desktopAddMenu?.Close();
+        desktopContextRename = null;
         desktopContextMenu?.Close();
         desktopContextMenu = null;
     }

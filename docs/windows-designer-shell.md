@@ -78,6 +78,10 @@ Windows 拖柄在默认的指针焦点处理前接管手势。回归覆盖焦点
 
 旧名称在输入框中按一行显示，Home 到达名称起点，未修改确认时保留原值中的内部换行和空格。多行文本通过输入或粘贴进入时，行间换成空格，保留各行内容。Windows 实窗通过 F2、Home、Esc 和 Enter 核对交互，保存并读回实际 V2 配置。既有名称、层级和预览保持一致，改名只添加一条历史。记录位于 `artifacts/test-results/windows-layer-name/comparison.json` 和 `artifacts/test-results/windows-layer-name/readback.json`。 [CSS 空白处理](https://www.w3.org/TR/css-text-3/#white-space-processing) [HTML 单行输入](https://html.spec.whatwg.org/multipage/input.html#text-(type=text)-state-and-search-state-(type=search))
 
+Windows 重命名框按文字完整宽度计算滚动范围，并用内容坐标处理重复的光标可见性请求。200% 缩放下，六组中英文、数字和组合字符的 155 个方向键状态与原版光标索引一致。所有采样光标均在文字区域内，滚动偏差从最多 15.86 DIP 降到 0.5 DIP。F2 打开含制表符的旧名称时仍有 1.32 DIP 偏差。
+
+在重命名框内右键打开图层菜单，保留草稿及选区。实窗核对了与原版相同的菜单位置和 126 × 106 DIP 尺寸。菜单打开期间接收键盘输入，关闭后焦点回到重命名框。只打开并关闭菜单时，配置、历史和预览计数一致。选择复制会依次提交改名和复制，两条记录可分别撤销。实窗重新保存的 V2 配置与上一轮逐字节一致。记录位于 `artifacts/test-results/windows-layer-caret/comparison.json` 和 `artifacts/test-results/windows-layer-caret/readback.json`。
+
 ## 未保存退出确认
 
 独立设计器和工作台内设计器共用 420 DIP 客户区弹层，提供「保存并退出」「放弃更改」「继续编辑」。保存失败或取消选择目录时保留草稿和同一弹层。等待写入期间禁用三个按钮，避免重复提交或中途关闭。Tab 和 Shift+Tab 在弹层内循环，继续编辑后恢复原控件的焦点。原回归通过客户区弹层定位按钮，仍检查输入提交、草稿保留、保存次数和关闭结果。

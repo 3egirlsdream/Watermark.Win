@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -163,6 +164,115 @@ public sealed class NativeLayerTreeTests
                 Assert.True(field.IsFocused);
                 return field;
             }
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task WindowsLayerRenameRightClickOpensLayerCommandsWithoutCommittingTheDraft()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var window = new MainWindow(BrowserLayerDocument());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var initialCount = editor.Draft.Children.Count;
+            var history = editor.HistoryCount;
+            var metrics = renderer.Metrics;
+            tree.BeginRename("LAST");
+            DrainLayout(window);
+            var input = Row(tree, "LAST").GetVisualDescendants().OfType<TextBox>().Single();
+            input.Text = "待提交的图层名称";
+            input.SelectionStart = 1;
+            input.SelectionEnd = 3;
+
+            var menu = OpenMenu();
+            Assert.Equal(new[] { "重命名", "复制", "删除" }, menu.Items.OfType<MenuItem>().Select(item => item.Header));
+            Assert.Same(input, Row(tree, "LAST").GetVisualDescendants().OfType<TextBox>().Single());
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(history, editor.HistoryCount);
+            Assert.Equal(metrics, renderer.Metrics);
+
+            menu.Close();
+            DrainLayout(window);
+            Assert.True(input.IsFocused);
+            Assert.Equal("待提交的图层名称", input.Text);
+            Assert.Equal(1, input.SelectionStart);
+            Assert.Equal(3, input.SelectionEnd);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+
+            menu = OpenMenu();
+            var copy = menu.Items.OfType<MenuItem>().Single(item => (string?)item.Header == "复制");
+            copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("待提交的图层名称", WMControlTree.Find(editor.Draft, "LAST")?.Name);
+            Assert.Equal(initialCount + 1, editor.Draft.Children.Count);
+            Assert.Equal(history + 2, editor.HistoryCount);
+            Assert.True(editor.Undo());
+            Assert.Equal(initialCount, editor.Draft.Children.Count);
+            Assert.Equal("待提交的图层名称", WMControlTree.Find(editor.Draft, "LAST")?.Name);
+            Assert.True(editor.Undo());
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+
+            ContextMenu OpenMenu()
+            {
+                var position = input.TranslatePoint(new Point(25, 12), window)!.Value;
+                window.MouseDown(position, MouseButton.Right);
+                window.MouseUp(position, MouseButton.Right);
+                DrainLayout(window);
+                var popup = Assert.IsType<ContextMenu>(Row(tree, "LAST").ContextMenu);
+                Assert.True(popup.IsOpen);
+                return popup;
+            }
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task WindowsLayerRenameRevealsTheCaretInsteadOfTheNextGlyph()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var document = BrowserLayerDocument();
+        WMControlTree.Find(document, "LAST")!.Name = "海报边框名称版本留白与阴影";
+        var window = new MainWindow(document);
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var metrics = renderer.Metrics;
+            tree.BeginRename("LAST");
+            DrainLayout(window);
+            var input = Row(tree, "LAST").GetVisualDescendants().OfType<TextBox>().Single();
+            var scroll = input.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var presenter = input.GetVisualDescendants().OfType<TextPresenter>().Single();
+            window.KeyPressQwerty(PhysicalKey.Home, RawInputModifiers.None);
+            DrainLayout(window);
+            Assert.Equal(0, scroll.Offset.X);
+
+            for (var index = 1; index <= 10; index++)
+            {
+                window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+                DrainLayout(window);
+                Assert.Equal(index, input.CaretIndex);
+                var insertion = presenter.TextLayout.HitTestTextPosition(index).X;
+                var lowerBound = Math.Max(0, insertion - scroll.Viewport.Width);
+                Assert.InRange(scroll.Offset.X, lowerBound - .01, lowerBound + 1.99);
+            }
+
+            window.KeyPressQwerty(PhysicalKey.End, RawInputModifiers.None);
+            DrainLayout(window);
+            Assert.Equal(input.Text!.Length, input.CaretIndex);
+            Assert.Equal(presenter.TextLayout.WidthIncludingTrailingWhitespace - scroll.Viewport.Width, scroll.Offset.X, 6);
+
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(metrics, renderer.Metrics);
         }
         finally { await Close(window); }
     }

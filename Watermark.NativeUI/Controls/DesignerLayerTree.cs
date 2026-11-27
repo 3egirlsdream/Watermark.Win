@@ -207,7 +207,11 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             var input = renameBox;
             input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { CommitRename(id, input.Text); e.Handled = true; }
                 else if (e.Key == Key.Escape) { editingId = null; Refresh(); e.Handled = true; } };
-            input.LostFocus += (_, _) => { if (!rebuilding && editingId == id) CommitRename(id, input.Text); };
+            input.LostFocus += (_, _) =>
+            {
+                if (!rebuilding && editingId == id && !ReferenceEquals(desktopContextRename, input))
+                    CommitRename(id, input.Text);
+            };
             Grid.SetColumn(input, 3); grid.Children.Add(input);
         }
         else
@@ -363,20 +367,29 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     private void ShowContext(string id)
     {
         if (!CanEdit || Find(id) is not { } node) return;
-        editor!.Select(id); Refresh(); if (!rows.TryGetValue(id, out var current)) return;
-        var items = new List<MenuItem> { Menu("pencil", "重命名", () => { BeginRename(id); return Task.CompletedTask; }),
-            Menu("copy", "复制", () => { Duplicate(id); return Task.CompletedTask; }) };
+        var activeRename = UsesWindowsDesktopStyle && editingId == id && renameBox is { IsFocused: true }
+            ? renameBox : null;
+        if (activeRename is null) { editor!.Select(id); Refresh(); }
+        if (!rows.TryGetValue(id, out var current)) return;
+        var items = new List<MenuItem> { ContextCommand("pencil", "重命名", () => { BeginRename(id); return Task.CompletedTask; }),
+            ContextCommand("copy", "复制", () => { Duplicate(id); return Task.CompletedTask; }) };
         if (node is WMContainer)
             foreach (var (type, label, icon) in new[] { (typeof(WMText), "添加文字到此容器", "text-t"), (typeof(WMLogo), "添加图片到此容器", "image"), (typeof(WMLine), "添加线条到此容器", "minus") })
-                items.Add(Menu(icon, label, () => AddAsync(type, id)));
-        if (WMControlTree.FindParent(editor.Draft, id) is not null && node.Style.Position == WMPosition.Absolute)
-            items.Add(Menu("rows", "加入自动布局", () => { Mutate(id, "加入自动布局", n => { n.Style.Position = WMPosition.Static; n.Style.Top = n.Style.Right = n.Style.Bottom = n.Style.Left = null; n.Style.Transform = new WMTransform(); }, WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint); return Task.CompletedTask; }));
-        items.Add(Menu("trash", "删除", () => DeleteAsync(id)));
+                items.Add(ContextCommand(icon, label, () => AddAsync(type, id)));
+        if (WMControlTree.FindParent(editor!.Draft, id) is not null && node.Style.Position == WMPosition.Absolute)
+            items.Add(ContextCommand("rows", "加入自动布局", () => { Mutate(id, "加入自动布局", n => { n.Style.Position = WMPosition.Static; n.Style.Top = n.Style.Right = n.Style.Bottom = n.Style.Left = null; n.Style.Transform = new WMTransform(); }, WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint); return Task.CompletedTask; }));
+        items.Add(ContextCommand("trash", "删除", () => DeleteAsync(id)));
         if (MobileStyle)
         {
             OpenMobileMenu(current.View, items.Select(item => (item.Icon is Control { Tag: string icon } ? icon : "dots-three", item.Header?.ToString() ?? "", (Func<Task>)(() => { item.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent)); return Task.CompletedTask; }))));
         }
-        else OpenDesktopContext(current.View, items);
+        else OpenDesktopContext(current.View, items, activeRename);
+
+        MenuItem ContextCommand(string icon, string label, Func<Task> action) => Menu(icon, label, () =>
+        {
+            if (activeRename is not null && ReferenceEquals(renameBox, activeRename)) CommitPendingRename();
+            return action();
+        });
     }
     private void OpenMobileMenu(Control target, IEnumerable<(string Icon, string Label, Func<Task> Action)> commands)
     {
