@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -25,6 +26,80 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopExportBrowserGeometryTests
 {
+    [AvaloniaFact]
+    public void DesktopExport_ResultWheelClampsBeforePassingTheNextNotchToTheSidebar()
+    {
+        var state = State("default");
+        var results = Enumerable.Range(1, 8).Select(index => new WMExportItemResult(
+            $"photo-{index}", WMExportItemStatus.Succeeded, null, $"saved-{index}.jpg", "saved", null)).ToArray();
+        using var view = new DesktopExportControls();
+        view.Present(state with { ExportTool = state.ExportTool with { Results = results } }, true, true);
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        window.Show();
+        try
+        {
+            var outer = (ScrollViewer)Find("desktop-export-scroll");
+            var list = view.GetVisualDescendants().OfType<ScrollViewer>().Single(s => AutomationProperties.GetName(s) == "导出结果");
+            var footer = Find("desktop-export-actions");
+            outer.ScrollToEnd();
+            Layout();
+            var outerEnd = outer.ScrollBarMaximum.Y;
+            var innerEnd = list.ScrollBarMaximum.Y;
+            var lines = OperatingSystem.IsWindows() && GetWheelSettings(0x0068, 0, out var configured, 0) != 0 ? configured : 3;
+            var innerStep = WheelStep(list);
+            var outerStep = WheelStep(outer);
+            Wheel(-1);
+            Assert.Equal(Math.Min(innerEnd, innerStep), list.Offset.Y, 6);
+            Assert.Equal(outerEnd, outer.Offset.Y);
+            if (innerStep == 0) return;
+
+            var nearOuterEnd = outerEnd - Math.Min(35, outerStep / 2);
+            outer.Offset = new Vector(0, nearOuterEnd);
+            list.Offset = new Vector(0, innerEnd - Math.Min(20, innerStep / 2));
+            Wheel(-1);
+            Assert.Equal(innerEnd, list.Offset.Y);
+            Assert.Equal(nearOuterEnd, outer.Offset.Y);
+            Wheel(-1);
+            Assert.Equal(innerEnd, list.Offset.Y);
+            Assert.Equal(outerEnd, outer.Offset.Y);
+
+            list.Offset = new Vector(0, Math.Min(20, innerStep / 2));
+            Wheel(1);
+            Assert.Equal(0, list.Offset.Y);
+            Assert.Equal(outerEnd, outer.Offset.Y);
+            Wheel(1);
+            Assert.Equal(0, list.Offset.Y);
+            Assert.Equal(Math.Max(0, outerEnd - outerStep), outer.Offset.Y, 6);
+
+            double WheelStep(ScrollViewer target) => !OperatingSystem.IsWindows() ? 50
+                : lines == -1 ? target.Viewport.Height * .875 : lines * (100d / 3);
+
+            void Wheel(double direction)
+            {
+                Layout();
+                var top = list.TranslatePoint(default, window)!.Value;
+                var footerTop = footer.TranslatePoint(default, window)!.Value.Y;
+                var visibleBottom = Math.Min(top.Y + list.Viewport.Height, footerTop);
+                Assert.True(visibleBottom > Math.Max(0, top.Y));
+                window.MouseWheel(new Point(top.X + list.Viewport.Width / 2, (Math.Max(0, top.Y) + visibleBottom) / 2),
+                    new Vector(0, direction));
+                Layout();
+            }
+        }
+        finally { window.Close(); }
+
+        Control Find(string id) => view.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == id);
+        void Layout()
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern int GetWheelSettings(uint action, uint param, out int value, uint flags);
+
     [AvaloniaFact]
     public void DesktopExport_OuterScrollbarKeepsBrowserPageAndKeyboardNavigation()
     {
@@ -67,6 +142,13 @@ public sealed class DesktopExportBrowserGeometryTests
             PointerClick(barOrigin + new Vector(5, 350));
             Assert.Equal(332.5, scroll.Offset.Y);
             Assert.True(close.IsFocused);
+            Key(PhysicalKey.Home);
+            PointerClick(barOrigin + new Vector(5, 250));
+            Assert.Equal(332.5, scroll.Offset.Y);
+            Assert.Equal(Color.Parse("#636363"), Assert.IsAssignableFrom<ISolidColorBrush>(fill.Background).Color);
+            window.MouseMove(new Point(100, 100));
+            Layout();
+            Assert.Equal(Color.Parse("#8B8B8B"), Assert.IsAssignableFrom<ISolidColorBrush>(fill.Background).Color);
 
             var run = Button("导出选中图片");
             run.Focus(NavigationMethod.Tab);

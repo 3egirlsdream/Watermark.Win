@@ -93,7 +93,7 @@
           </Grid>
         </ControlTemplate>
       </Setter>
-      <Style Selector="^:pointerover /template/ controls|DesktopScrollThumbFill#ThumbFill, ^:pressed /template/ controls|DesktopScrollThumbFill#ThumbFill">
+      <Style Selector="^:pointerover /template/ controls|DesktopScrollThumbFill#ThumbFill, ^:pressed /template/ controls|DesktopScrollThumbFill#ThumbFill, ^.export-scroll-hover /template/ controls|DesktopScrollThumbFill#ThumbFill">
         <Setter Property="Background" Value="#636363" />
       </Style>
     </Style>

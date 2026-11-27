@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
@@ -292,15 +293,14 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             Classes = { "desktop-thin-scroll" }
         };
         AutomationProperties.SetAutomationId(scroll, "desktop-export-scroll");
-        var layout = new ExportLayout(scroll, footerFrame, footerSpace, panel);
+        var layout = new ExportLayout(scroll, resultScroll, footerFrame, footerSpace, panel);
         Content = new Border { BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(1, 0, 0, 0), Child = layout };
         Quality.GotFocus += (_, _) => layout.RevealAboveFooter(Quality);
         customSize.GotFocus += (_, _) => layout.RevealAboveFooter(custom);
         PropertyChanged += (_, change) =>
         {
             if (change.Property != IsVisibleProperty || IsVisible) return;
-            scroll.ScrollToHome();
-            resultScroll.ScrollToHome();
+            layout.ResetScroll();
         };
         foreach (var button in formats.Values.Select(item => item.Button).Concat(sizes.Values).Concat(destinations.Values.Select(item => item.Button)).Append(run))
         {
@@ -727,17 +727,39 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     }
     private sealed class ExportLayout : Panel
     {
-        private readonly ScrollViewer scroll;
+        private static readonly TimeSpan ArrowScrollDuration = TimeSpan.FromMilliseconds(200);
+        private static readonly SplineEasing ArrowScrollEasing = new() { X1 = .42, Y1 = 0, X2 = .58, Y2 = 1 };
+        private readonly ScrollViewer scroll, resultScroll;
         private readonly Control footer, footerSpace, panel;
         private ScrollBar? verticalScrollBar;
+        private Thumb? hoveredThumb;
+        private Point? scrollbarPointer;
+        private double? arrowScrollTarget;
+        private long arrowScrollGeneration;
+        private bool writingArrowOffset;
 
-        public ExportLayout(ScrollViewer scroll, Control footer, Control footerSpace, Control panel)
+        static ExportLayout()
         {
-            this.scroll = scroll; this.footer = footer; this.footerSpace = footerSpace; this.panel = panel;
+            // Handle the export arrow at the source, before ScrollBar's immediate click handler.
+            Button.ClickEvent.AddClassHandler<RepeatButton>(static (button, e) =>
+            {
+                if (e.Source == button && button.TemplatedParent is ScrollBar &&
+                    (button.Name is "PART_LineUpButton" or "PART_LineDownButton") &&
+                    button.FindAncestorOfType<ExportLayout>() is { } layout)
+                    layout.OnScrollArrowClick(button, e);
+            });
+        }
+
+        public ExportLayout(ScrollViewer scroll, ScrollViewer resultScroll, Control footer, Control footerSpace, Control panel)
+        {
+            this.scroll = scroll; this.resultScroll = resultScroll; this.footer = footer; this.footerSpace = footerSpace; this.panel = panel;
             Children.Add(scroll); Children.Add(footer);
             scroll.TemplateApplied += (_, e) =>
             {
+                if (verticalScrollBar is not null) verticalScrollBar.PointerExited -= LeaveScrollbar;
+                ClearScrollbarHover();
                 verticalScrollBar = e.NameScope.Find<ScrollBar>("PART_VerticalScrollBar");
+                if (verticalScrollBar is not null) verticalScrollBar.PointerExited += LeaveScrollbar;
                 UpdatePageStep();
             };
             scroll.ScrollChanged += (_, e) =>
@@ -745,9 +767,31 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 if (e.ViewportDelta.Y != 0) UpdatePageStep();
                 InvalidateArrange();
             };
+            scroll.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ScrollViewer.OffsetProperty && !writingArrowOffset && arrowScrollTarget.HasValue)
+                    CancelArrowScroll();
+            };
+            LayoutUpdated += (_, _) =>
+            {
+                if (scrollbarPointer.HasValue) UpdateThumbHover();
+            };
+            AddHandler(PointerMovedEvent, TrackScrollbarPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
+            AddHandler(PointerReleasedEvent, TrackScrollbarPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
+            AddHandler(PointerPressedEvent, (_, e) =>
+            {
+                TrackScrollbarPointer(null, e);
+                if (arrowScrollTarget.HasValue && e.Source is Visual source &&
+                    !source.GetSelfAndVisualAncestors().OfType<RepeatButton>().Any(arrow => ArrowDirection(arrow) != 0))
+                    CancelArrowScroll();
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(KeyDownEvent, (_, e) =>
             {
-                if (UsesOuterScroll(e)) ScrollWithKey(scroll, e);
+                if (e.Source is Visual source && !IsResultInput(source) && !IsNumericInput(source))
+                {
+                    ScrollWithKey(scroll, e);
+                    if (e.Handled && arrowScrollTarget.HasValue) CancelArrowScroll();
+                }
             }, RoutingStrategies.Tunnel);
             if (OperatingSystem.IsWindows())
                 AddHandler(PointerWheelChangedEvent, ScrollWithWheel, RoutingStrategies.Tunnel);
@@ -758,22 +802,131 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             if (verticalScrollBar is not null) verticalScrollBar.LargeChange = ExportPageStep(scroll.Viewport.Height);
         }
 
-        private static bool UsesOuterScroll(RoutedEventArgs e) =>
-            e.Source is Visual source && !source.GetSelfAndVisualAncestors().Any(element =>
-                element is ExportResultScrollViewer or NativeNumberInput { IsKeyboardFocusWithin: true }
-                or Slider { IsKeyboardFocusWithin: true });
+        private void TrackScrollbarPointer(object? sender, PointerEventArgs e)
+        {
+            scrollbarPointer = null;
+            if (verticalScrollBar is { IsEffectivelyVisible: true } bar && e.Pointer.Type == PointerType.Mouse)
+            {
+                var position = e.GetPosition(bar);
+                if (new Rect(bar.Bounds.Size).Contains(position)) scrollbarPointer = position;
+            }
+            UpdateThumbHover();
+        }
+
+        private void LeaveScrollbar(object? sender, PointerEventArgs e) => ClearScrollbarHover();
+
+        private void ClearScrollbarHover()
+        {
+            scrollbarPointer = null;
+            UpdateThumbHover();
+        }
+
+        private void UpdateThumbHover()
+        {
+            // Layout can move the thumb under a stationary mouse after a track click.
+            Thumb? underPointer = null;
+            if (scrollbarPointer is { } point && verticalScrollBar is { } bar)
+            {
+                var thumb = bar.GetVisualDescendants().OfType<Thumb>().FirstOrDefault();
+                if (thumb is { IsEffectivelyVisible: true } && thumb.TranslatePoint(default, bar) is { } origin &&
+                    new Rect(origin, thumb.Bounds.Size).Contains(point))
+                    underPointer = thumb;
+            }
+            if (underPointer == hoveredThumb) return;
+            hoveredThumb?.Classes.Remove("export-scroll-hover");
+            hoveredThumb = underPointer;
+            hoveredThumb?.Classes.Add("export-scroll-hover");
+        }
+
+        private int ArrowDirection(RepeatButton button) => button.TemplatedParent == verticalScrollBar
+            ? button.Name switch { "PART_LineUpButton" => -1, "PART_LineDownButton" => 1, _ => 0 }
+            : 0;
+
+        private void OnScrollArrowClick(RepeatButton button, RoutedEventArgs e)
+        {
+            if (verticalScrollBar is not { } bar ||
+                !OperatingSystem.IsWindows() || TopLevel.GetTopLevel(this) is not { } window ||
+                window.TryGetPlatformHandle()?.HandleDescriptor != "HWND")
+                return;
+            var direction = ArrowDirection(button);
+            if (direction == 0 || SystemParametersInfo(0x1042, 0, out var animations, 0) == 0 || animations == 0)
+                return;
+
+            e.Handled = true;
+            var start = scroll.Offset.Y;
+            var target = Math.Clamp((arrowScrollTarget ?? start) + direction * bar.SmallChange,
+                0, scroll.ScrollBarMaximum.Y);
+            if (target == arrowScrollTarget) return;
+            if (target == start)
+            {
+                CancelArrowScroll();
+                return;
+            }
+
+            var generation = ++arrowScrollGeneration;
+            arrowScrollTarget = target;
+            var startTime = Stopwatch.GetTimestamp();
+            window.RequestAnimationFrame(Advance);
+
+            void Advance(TimeSpan _)
+            {
+                if (generation != arrowScrollGeneration) return;
+                if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) != window)
+                {
+                    CancelArrowScroll();
+                    return;
+                }
+                var progress = Math.Min(1, Stopwatch.GetElapsedTime(startTime) / ArrowScrollDuration);
+                var y = start + (target - start) * ArrowScrollEasing.Ease(progress);
+                writingArrowOffset = true;
+                try { scroll.SetCurrentValue(ScrollViewer.OffsetProperty, new Vector(scroll.Offset.X, y)); }
+                finally { writingArrowOffset = false; }
+                if (progress < 1) window.RequestAnimationFrame(Advance);
+                else CancelArrowScroll();
+            }
+        }
+
+        private void CancelArrowScroll()
+        {
+            ++arrowScrollGeneration;
+            arrowScrollTarget = null;
+        }
+
+        public void ResetScroll()
+        {
+            CancelArrowScroll();
+            ClearScrollbarHover();
+            scroll.ScrollToHome();
+            resultScroll.ScrollToHome();
+        }
+
+        private bool IsResultInput(Visual source) => source == resultScroll || resultScroll.IsVisualAncestorOf(source);
+
+        private static bool IsNumericInput(Visual source) => source.GetSelfAndVisualAncestors().Any(element =>
+            element is NativeNumberInput { IsKeyboardFocusWithin: true } or Slider { IsKeyboardFocusWithin: true });
 
         private void ScrollWithWheel(object? sender, PointerWheelEventArgs e)
         {
-            if (e.Delta.Y == 0 || e.KeyModifiers != KeyModifiers.None || scroll.ScrollBarMaximum.Y <= 0 || !UsesOuterScroll(e))
+            if (e.Delta.Y == 0 || e.KeyModifiers != KeyModifiers.None || e.Source is not Visual source || IsNumericInput(source))
                 return;
 
+            if (arrowScrollTarget.HasValue) CancelArrowScroll();
             // A standard Win32 wheel notch scrolls 100 CSS pixels for the default three lines.
             var lines = SystemParametersInfo(0x0068, 0, out var configured, 0) != 0 ? configured : 3;
-            var step = lines == -1 ? ExportPageStep(scroll.Viewport.Height) : lines * (100d / 3);
-            var offset = scroll.Offset;
-            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, new Vector(offset.X, offset.Y - e.Delta.Y * step));
+            // A notch that reaches the result list's boundary stays in that list. The next notch can scroll the sidebar.
+            if (!IsResultInput(source) || !TryScroll(resultScroll))
+                TryScroll(scroll);
             e.Handled = true;
+
+            bool TryScroll(ScrollViewer target)
+            {
+                var step = lines == -1 ? ExportPageStep(target.Viewport.Height) : lines * (100d / 3);
+                var offset = target.Offset;
+                var next = Math.Clamp(offset.Y - e.Delta.Y * step, 0, target.ScrollBarMaximum.Y);
+                if (next == offset.Y) return false;
+                target.SetCurrentValue(ScrollViewer.OffsetProperty, new Vector(offset.X, next));
+                return true;
+            }
         }
 
         public void RevealAboveFooter(Control field)
