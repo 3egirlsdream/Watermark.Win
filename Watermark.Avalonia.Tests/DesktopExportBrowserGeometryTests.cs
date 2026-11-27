@@ -267,6 +267,66 @@ public sealed class DesktopExportBrowserGeometryTests
     }
 
     [AvaloniaFact]
+    public void DesktopExport_DirectThumbDragKeepsTheGrabOffsetAndSnapsBackOutsideTheTrack()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var state = State("default");
+        var results = Enumerable.Range(1, 8).Select(index => new WMExportItemResult(
+            $"photo-{index}", WMExportItemStatus.Succeeded, null, $"saved-{index}.jpg", "saved", null)).ToArray();
+        using var view = new DesktopExportControls();
+        view.Present(state with { ExportTool = state.ExportTool with { Results = results } }, true, true);
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        window.Show();
+        try
+        {
+            Layout();
+            var scroll = Assert.Single(view.GetVisualDescendants().OfType<ScrollViewer>(), control =>
+                AutomationProperties.GetAutomationId(control) == "desktop-export-scroll");
+            var bar = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollBar>(), control =>
+                control.TemplatedParent == scroll && control.IsEffectivelyVisible);
+            var thumb = Assert.Single(bar.GetVisualDescendants().OfType<Thumb>());
+            var point = bar.TranslatePoint(new Point(5, 100), window)!.Value;
+            const double originalOffset = 25;
+            scroll.Offset = new Vector(0, originalOffset);
+            Layout();
+            var origin = thumb.TranslatePoint(default, window)!.Value.Y;
+
+            window.MouseDown(point, MouseButton.Left);
+            Assert.Equal(originalOffset, scroll.Offset.Y);
+            MoveHeld(point + new Vector(-35, 18));
+            Assert.InRange(scroll.Offset.Y, 64, 66);
+            Assert.InRange(thumb.TranslatePoint(default, window)!.Value.Y, origin + 17, origin + 19);
+
+            MoveHeld(point + new Vector(-125, 30));
+            Assert.Equal(originalOffset, scroll.Offset.Y);
+            MoveHeld(point + new Vector(0, -18));
+            Assert.Equal(0, scroll.Offset.Y);
+            var outside = point + new Vector(-125, 60);
+            MoveHeld(outside);
+            Assert.Equal(originalOffset, scroll.Offset.Y);
+            window.MouseUp(outside, MouseButton.Left);
+            window.MouseMove(point + new Vector(0, 60));
+            Layout();
+            Assert.Equal(originalOffset, scroll.Offset.Y);
+
+            void MoveHeld(Point target)
+            {
+                window.MouseMove(target, RawInputModifiers.LeftMouseButton);
+                Layout();
+            }
+        }
+        finally { window.Close(); }
+
+        void Layout()
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task DesktopExport_HeldTrackPagesOnPressAndStopsAtThePointer()
     {
         if (!OperatingSystem.IsWindows()) return;

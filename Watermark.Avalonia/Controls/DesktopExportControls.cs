@@ -742,9 +742,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         private long scrollbarScrollGeneration;
         private bool writingScrollbarOffset;
         private ScrollbarPress? scrollbarPress;
-        private TrackJump? trackJump;
+        private ScrollbarThumbDrag? scrollbarThumbDrag;
 
-        private sealed record TrackJump(Track Track, Thumb Thumb, IPointer Pointer, double OriginalOffset);
+        private sealed record ScrollbarThumbDrag(Track Track, Thumb Thumb, IPointer Pointer, double OriginalOffset, double GrabOffset);
 
         private sealed class ScrollbarPress(RepeatButton button, IPointer pointer, double velocity, long pressedAt, Track? track = null)
         {
@@ -779,7 +779,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             Children.Add(scroll); Children.Add(footer);
             scroll.TemplateApplied += (_, e) =>
             {
-                EndTrackJump(releaseCapture: true);
+                EndScrollbarThumbDrag(releaseCapture: true);
                 InterruptScrollbarScroll();
                 if (verticalScrollBar is not null) verticalScrollBar.PointerExited -= LeaveScrollbar;
                 ClearScrollbarHover();
@@ -808,7 +808,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             AddHandler(PointerCaptureLostEvent, (_, e) =>
             {
                 if (scrollbarPress?.Pointer == e.Pointer) EndScrollbarPress();
-                if (trackJump?.Pointer == e.Pointer) EndTrackJump();
+                if (scrollbarThumbDrag?.Pointer == e.Pointer) EndScrollbarThumbDrag();
             }, RoutingStrategies.Bubble, handledEventsToo: true);
             AddHandler(KeyDownEvent, (_, e) =>
             {
@@ -817,7 +817,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                     ScrollWithKey(scroll, e);
                     if (e.Handled)
                     {
-                        EndTrackJump(releaseCapture: true);
+                        EndScrollbarThumbDrag(releaseCapture: true);
                         InterruptScrollbarScroll();
                     }
                 }
@@ -857,7 +857,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         private void UpdateThumbHover()
         {
             // Layout can move the thumb under a stationary mouse after a track click.
-            var underPointer = trackJump?.Thumb;
+            var underPointer = scrollbarThumbDrag?.Thumb;
             if (underPointer is null && scrollbarPointer is { } point && verticalScrollBar is { } bar)
             {
                 var thumb = bar.GetVisualDescendants().OfType<Thumb>().FirstOrDefault();
@@ -882,7 +882,15 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
                 return;
 
-            var button = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<RepeatButton>().FirstOrDefault();
+            var source = e.Source as Visual;
+            if (OperatingSystem.IsWindows() && source?.FindAncestorOfType<Thumb>(includeSelf: true) is { } thumb &&
+                thumb.FindAncestorOfType<Track>() is { } track && track.Thumb == thumb && CanDragThumb(track, thumb))
+            {
+                BeginScrollbarThumbDrag(track, thumb, e, centerThumb: false);
+                return;
+            }
+
+            var button = source?.FindAncestorOfType<RepeatButton>(includeSelf: true);
             if (button is not null && TryStartTrackPress(button, e))
                 return;
 
@@ -899,9 +907,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         private void OnScrollbarRelease(object? sender, PointerReleasedEventArgs e)
         {
             TrackScrollbarPointer(e);
-            if (trackJump?.Pointer == e.Pointer && e.InitialPressMouseButton == MouseButton.Left)
+            if (scrollbarThumbDrag?.Pointer == e.Pointer && e.InitialPressMouseButton == MouseButton.Left)
             {
-                EndTrackJump(releaseCapture: true);
+                EndScrollbarThumbDrag(releaseCapture: true);
                 e.Handled = true;
                 return;
             }
@@ -917,61 +925,71 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         private bool TryStartTrackPress(RepeatButton button, PointerPressedEventArgs e)
         {
             if (verticalScrollBar is not { } bar || button.FindAncestorOfType<Track>() is not { Thumb: { } thumb } track ||
-                track.TemplatedParent != bar || (track.IncreaseButton != button && track.DecreaseButton != button) ||
-                scroll.ScrollBarMaximum.Y <= 0 || track.Bounds.Height <= thumb.Bounds.Height)
+                (track.IncreaseButton != button && track.DecreaseButton != button) || !CanDragThumb(track, thumb))
                 return false;
 
-            var jump = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-            if (!jump && !OperatingSystem.IsWindows()) return false;
-            InterruptScrollbarScroll();
-            e.Handled = true;
-            e.PreventGestureRecognition();
-            if (!jump)
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
             {
-                var page = button == track.IncreaseButton ? bar.LargeChange : -bar.LargeChange;
-                e.Pointer.Capture(button);
-                var press = new ScrollbarPress(button, e.Pointer, page * ScrollbarHoldStepsPerSecond, Stopwatch.GetTimestamp(), track);
-                scrollbarPress = press;
-                ScrollBy(page, TrackPageDuration, press);
+                BeginScrollbarThumbDrag(track, thumb, e, centerThumb: true);
                 return true;
             }
 
-            e.Pointer.Capture(thumb);
-            trackJump = new TrackJump(track, thumb, e.Pointer, scroll.Offset.Y);
-            UpdateTrackJump(trackJump, e.GetPosition(track));
-            UpdateThumbHover();
+            if (!OperatingSystem.IsWindows()) return false;
+            InterruptScrollbarScroll();
+            e.Handled = true;
+            e.PreventGestureRecognition();
+            var page = button == track.IncreaseButton ? bar.LargeChange : -bar.LargeChange;
+            e.Pointer.Capture(button);
+            var press = new ScrollbarPress(button, e.Pointer, page * ScrollbarHoldStepsPerSecond, Stopwatch.GetTimestamp(), track);
+            scrollbarPress = press;
+            ScrollBy(page, TrackPageDuration, press);
             return true;
+        }
+
+        private bool CanDragThumb(Track track, Thumb thumb) =>
+            track.TemplatedParent == verticalScrollBar && scroll.ScrollBarMaximum.Y > 0 && track.Bounds.Height > thumb.Bounds.Height;
+
+        private void BeginScrollbarThumbDrag(Track track, Thumb thumb, PointerPressedEventArgs e, bool centerThumb)
+        {
+            InterruptScrollbarScroll();
+            e.Handled = true;
+            e.PreventGestureRecognition();
+            var grabOffset = centerThumb ? thumb.Bounds.Height / 2 : e.GetPosition(thumb).Y;
+            e.Pointer.Capture(thumb);
+            scrollbarThumbDrag = new ScrollbarThumbDrag(track, thumb, e.Pointer, scroll.Offset.Y, grabOffset);
+            if (centerThumb) UpdateScrollbarThumbDrag(scrollbarThumbDrag, e.GetPosition(track));
+            UpdateThumbHover();
         }
 
         private void OnScrollbarMove(object? sender, PointerEventArgs e)
         {
             TrackScrollbarPointer(e);
             UpdateScrollbarHold();
-            if (trackJump is not { } jump || jump.Pointer != e.Pointer) return;
-            UpdateTrackJump(jump, e.GetPosition(jump.Track));
+            if (scrollbarThumbDrag is not { } drag || drag.Pointer != e.Pointer) return;
+            UpdateScrollbarThumbDrag(drag, e.GetPosition(drag.Track));
             e.Handled = true;
         }
 
-        private void UpdateTrackJump(TrackJump jump, Point position)
+        private void UpdateScrollbarThumbDrag(ScrollbarThumbDrag drag, Point position)
         {
-            var (track, thumb, _, originalOffset) = jump;
+            var (track, thumb, _, originalOffset, grabOffset) = drag;
             if (track.Bounds.Height <= thumb.Bounds.Height) return;
             var margin = track.Bounds.Width * ScrollbarSnapBackWidths;
-            // Start at the end represented by the top of the track so a clamped jump keeps its absolute pointer anchor.
+            // Keep the grab point anchored to the pointer even if a move is clamped to an end of the track.
             var target = position.X < -margin || position.X > track.Bounds.Width + margin
-                ? originalOffset : TrackOffsetAt(track, position.Y - thumb.Bounds.Height / 2);
+                ? originalOffset : TrackOffsetAt(track, position.Y - grabOffset);
             SetScrollbarOffset(Math.Clamp(target, 0, scroll.ScrollBarMaximum.Y));
         }
 
         private static double TrackOffsetAt(Track track, double y) =>
             (track.IsDirectionReversed ? track.Minimum : track.Maximum) + track.ValueFromDistance(0, y);
 
-        private void EndTrackJump(bool releaseCapture = false)
+        private void EndScrollbarThumbDrag(bool releaseCapture = false)
         {
-            if (trackJump is not { } jump) return;
-            trackJump = null;
-            if (releaseCapture && jump.Pointer.Captured == jump.Thumb)
-                jump.Pointer.Capture(null);
+            if (scrollbarThumbDrag is not { } drag) return;
+            scrollbarThumbDrag = null;
+            if (releaseCapture && drag.Pointer.Captured == drag.Thumb)
+                drag.Pointer.Capture(null);
             UpdateThumbHover();
         }
 
@@ -1149,7 +1167,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
         public void ResetScroll()
         {
-            EndTrackJump(releaseCapture: true);
+            EndScrollbarThumbDrag(releaseCapture: true);
             InterruptScrollbarScroll();
             ClearScrollbarHover();
             scroll.ScrollToHome();
@@ -1166,7 +1184,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             if (e.Delta.Y == 0 || e.KeyModifiers != KeyModifiers.None || e.Source is not Visual source || IsNumericInput(source))
                 return;
 
-            EndTrackJump(releaseCapture: true);
+            EndScrollbarThumbDrag(releaseCapture: true);
             if (scrollbarScrollTarget.HasValue || scrollbarPress is not null) InterruptScrollbarScroll();
             // A standard Win32 wheel notch scrolls 100 CSS pixels for the default three lines.
             var lines = SystemParametersInfo(0x0068, 0, out var configured, 0) != 0 ? configured : 3;
@@ -1201,7 +1219,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            EndTrackJump(releaseCapture: true);
+            EndScrollbarThumbDrag(releaseCapture: true);
             InterruptScrollbarScroll();
             base.OnDetachedFromVisualTree(e);
         }
