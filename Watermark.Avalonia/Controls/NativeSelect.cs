@@ -43,6 +43,13 @@ public sealed class NativeSelect : ComboBox
     public event EventHandler? SelectionReselected;
     internal Button Trigger => trigger;
     internal Popup OptionsPopup => popup;
+    internal IEnumerable<Control> GetKeyboardOrder()
+    {
+        yield return trigger;
+        if (IsDropDownOpen)
+            foreach (var row in rows)
+                yield return row.Button;
+    }
     public bool TryHandleBack()
     {
         if(!IsDropDownOpen)return false;
@@ -93,7 +100,11 @@ public sealed class NativeSelect : ComboBox
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { IsDropDownOpen=false; trigger.Focus(NavigationMethod.Tab); e.Handled=true; return; }
+        if (e.Key == Key.Escape)
+        {
+            if (TryHandleBack()) e.Handled = true;
+            return;
+        }
         if (Available && e.Key == Key.Down && !IsDropDownOpen) { IsDropDownOpen=true; e.Handled=true; return; }
         if (Available && IsDropDownOpen && rows.Count>0 && e.Key is Key.Down or Key.Up or Key.Home or Key.End)
         {
@@ -117,9 +128,10 @@ public sealed class NativeSelect : ComboBox
             {
                 e.Handled=true;
                 if (!Available || !IsDropDownOpen || generation!=revision || index>=Items.Count || !Equals(Items[index],item)) return;
+                var navigation = button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
                 var reselected=SelectedIndex==index; IsDropDownOpen=false; SelectedIndex=index;
                 if(reselected)SelectionReselected?.Invoke(this,EventArgs.Empty);
-                trigger.Focus(NavigationMethod.Pointer);
+                trigger.Focus(navigation);
             };
             button.PointerEntered+=(_,_)=>Refresh();button.PointerExited+=(_,_)=>Refresh();
             rows.Add((button,label,layout));options.Children.Add(button);

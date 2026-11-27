@@ -34,7 +34,7 @@
     </ControlTheme>
   </Styles.Resources>
 
-  <Style Selector="Button.account-command">
+  <Style Selector="Button.account-command, Button.desktop-browser-outline, Button.desktop-select-outline">
     <Setter Property="ClipToBounds" Value="False" />
     <Setter Property="FocusAdorner" Value="{x:Null}" />
     <Setter Property="Template">
@@ -49,11 +49,19 @@
                             VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
           <controls:DesktopAccountFocusOutline Name="AccountFocusOutline" Margin="-2" TargetCornerRadius="{TemplateBinding CornerRadius}"
                                                 IsHitTestVisible="False" IsVisible="False" />
+          <Border Name="SelectFocusOutline" Margin="-4" BorderThickness="2" BorderBrush="#4D176FD1"
+                  CornerRadius="10" IsHitTestVisible="False" IsVisible="False" />
         </Grid>
       </ControlTemplate>
     </Setter>
   </Style>
-  <Style Selector="Button.account-command:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline">
+  <Style Selector="Button.account-command:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline, Button.desktop-browser-outline:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Button.desktop-browser-outline /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline">
+    <Setter Property="Inset" Value="1" />
+  </Style>
+  <Style Selector="Button.desktop-select-outline:focus-visible /template/ Border#SelectFocusOutline">
     <Setter Property="IsVisible" Value="True" />
   </Style>
   <Style Selector="CheckBox.account-agreement">

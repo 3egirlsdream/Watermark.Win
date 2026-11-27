@@ -141,6 +141,15 @@
     <Style Selector="Button.color-action:disabled:not(.template-upload-primary):not(.account-submit):not(.account-send-code)">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
+    <Style Selector="Button.desktop-dialog-tint">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.desktop-dialog-tint:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1B000000" />
+    </Style>
+    <Style Selector="Button.desktop-dialog-tint.desktop-dialog-primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#5A34FF" />
+    </Style>
     <Style Selector="Button.preview-compare, Button.preview-exif">
       <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
     </Style>

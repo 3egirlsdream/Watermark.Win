@@ -19,6 +19,76 @@ namespace Watermark.Avalonia.Tests;
 public sealed class PosterPhotoAssignmentFormTests
 {
     [AvaloniaTheory]
+    [InlineData(625)]
+    [InlineData(365)]
+    public async Task Tab_KeepsTheSlotActionFocusedAfterReorderAndChoosingAReplacement(int height)
+    {
+        var first = new Source("one");
+        var second = new Source("two");
+        await using var selection = new WMNativePhotoSelection([first, second]);
+        var response = new TaskCompletionSource<IReadOnlyList<IWMPhotoImportSource>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var form = new PosterPhotoAssignmentForm(selection, 3, new Picker { Pick = _ => response.Task });
+        var background = new Button();
+        var root = new Grid { Children = { background } };
+        var window = new Window { Width = 982, Height = height, Content = root };
+        window.Show();
+        Assert.True(background.Focus());
+        await using var dialog = new DesktopPosterPhotoAssignmentDialog(window, background, form);
+        root.Children.Add(dialog);
+        try
+        {
+            Pump(window);
+            Press(PhysicalKey.Tab);
+            Assert.True(Id(form, "poster-assignment-close").IsFocused);
+            Press(PhysicalKey.Tab);
+            var down = Button(form, "下移照片 1");
+            Assert.True(down.IsFocused);
+            var outline = Assert.Single(down.GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
+            Assert.True(outline.IsEffectivelyVisible);
+            Assert.Equal(down.Bounds.Size.Inflate(new Thickness(2)), outline.Bounds.Size);
+            Press(PhysicalKey.Space);
+            Assert.Equal(["two", "one"], selection.Sources.Select(source => source.DisplayName));
+            Assert.True(Button(form, "下移照片 1").IsFocused);
+
+            Press(PhysicalKey.Tab);
+            Assert.True(Button(form, "替换照片 1").IsFocused);
+            Press(PhysicalKey.Enter);
+            Assert.True(form.IsBusy);
+            response.SetResult([]);
+            await form.PendingReplacement;
+            Pump(window);
+            Assert.True(Button(form, "替换照片 1").IsFocused);
+            Press(PhysicalKey.Tab);
+            Assert.True(Button(form, "上移照片 2").IsFocused);
+            Press(PhysicalKey.Tab);
+            Assert.True(Button(form, "替换照片 2").IsFocused);
+            Press(PhysicalKey.Tab);
+            Assert.True(Button(form, "取消照片顺序").IsFocused);
+            Press(PhysicalKey.Tab);
+            var confirm = Button(form, "生成海报");
+            Assert.True(confirm.IsFocused);
+            var scroll = Assert.Single(dialog.GetVisualDescendants().OfType<ScrollViewer>(), viewer => ReferenceEquals(viewer.Content, form));
+            Assert.InRange(confirm.TranslatePoint(default, scroll)!.Value.Y + confirm.Bounds.Height, 0, scroll.Viewport.Height);
+            Press(PhysicalKey.Enter);
+            Assert.True(await dialog.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(background.IsFocused);
+            Assert.Equal(0, first.Opens + second.Opens);
+        }
+        finally
+        {
+            response.TrySetResult([]);
+            window.Close();
+        }
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Pump(window);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(310,310,true)][InlineData(390,390,true)][InlineData(600,600,true)][InlineData(601,601,false)][InlineData(768,768,false)][InlineData(560,1280,false)]
     public async Task CssResponsiveRows_PreserveTwoLineMobileActionsSlotBadgesAndMasaComponentDefaults(int width,int viewportWidth,bool narrow)
     {

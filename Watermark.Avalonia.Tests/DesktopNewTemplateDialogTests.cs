@@ -36,6 +36,91 @@ public sealed class DesktopNewTemplateDialogTests
     }
 
     [AvaloniaFact]
+    public async Task Tab_VisitsTheCanvasOptionsAndCanCreateAFixedTemplateWithOnlyTheKeyboard()
+    {
+        WMNewPosterTemplateOptions? options = null;
+        await using var scene = new Scene(width: 982, height: 480, create: (value, _) =>
+        {
+            options = value;
+            return Task.FromResult(new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Succeeded, "keyboard-template"));
+        });
+        var form = scene.Dialog.Form;
+        var policy = Select("画布策略");
+        var ratio = Select("画布比例");
+        var primary = scene.Id("new-template-switch");
+
+        Press(PhysicalKey.Tab);
+        Assert.True(scene.Id("new-template-close").IsFocused);
+        Press(PhysicalKey.Tab);
+        Assert.True(scene.Id("new-template-name-input").IsFocused);
+        Press(PhysicalKey.Tab);
+        Assert.True(policy.IsKeyboardFocusWithin);
+        var policyOutline = Assert.Single(policy.GetVisualDescendants().OfType<Border>(), outline => outline.Name == "SelectFocusOutline");
+        Assert.True(policyOutline.IsEffectivelyVisible);
+        Press(PhysicalKey.Space);
+        Assert.True(policy.IsDropDownOpen);
+        Press(PhysicalKey.Tab);
+        Assert.Equal("跟随主图", FocusedName());
+        Press(PhysicalKey.Tab);
+        Assert.Equal("固定比例", FocusedName());
+        Press(PhysicalKey.Enter);
+        Assert.False(policy.IsDropDownOpen);
+        Assert.Equal(1, policy.SelectedIndex);
+        Assert.True(policy.IsKeyboardFocusWithin);
+
+        Press(PhysicalKey.Tab);
+        Assert.True(ratio.IsKeyboardFocusWithin);
+        Press(PhysicalKey.ArrowDown);
+        Press(PhysicalKey.End);
+        Assert.Equal("9:16", FocusedName());
+        Press(PhysicalKey.Enter);
+        Assert.True(ratio.IsKeyboardFocusWithin);
+        Assert.Equal("9:16", ratio.SelectedItem);
+        Press(PhysicalKey.Space);
+        Assert.True(ratio.IsDropDownOpen);
+        Press(PhysicalKey.Escape);
+        Assert.False(ratio.IsDropDownOpen);
+        Assert.True(scene.Dialog.IsOpen);
+        Assert.True(ratio.IsKeyboardFocusWithin);
+
+        Press(PhysicalKey.Tab);
+        Assert.True(primary.IsFocused);
+        Press(PhysicalKey.Space);
+        Assert.False(Assert.IsType<ToggleSwitch>(primary).IsChecked);
+        Press(PhysicalKey.Tab);
+        Assert.True(scene.Id("new-template-photo").IsFocused);
+        var photoOutline = Assert.Single(scene.Id("new-template-photo").GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
+        Assert.True(photoOutline.IsEffectivelyVisible);
+        Assert.Equal(1, photoOutline.Inset);
+        Press(PhysicalKey.Tab);
+        Assert.True(scene.Id("new-template-cancel").IsFocused);
+        Press(PhysicalKey.Tab);
+        Assert.True(scene.Id("new-template-create").IsFocused);
+        Press(PhysicalKey.Tab);
+        Assert.True(scene.Id("new-template-close").IsFocused);
+        Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+        Assert.True(scene.Id("new-template-create").IsFocused);
+        Press(PhysicalKey.Enter);
+        Assert.Equal("keyboard-template", await scene.Dialog.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.NotNull(options);
+        Assert.Equal(Watermark.Shared.Models.WMCanvasSizingMode.Fixed, options.CanvasSizing.Mode);
+        Assert.Equal(3375, options.CanvasSizing.ReferenceWidth);
+        Assert.Equal(6000, options.CanvasSizing.ReferenceHeight);
+        Assert.False(options.HasPrimaryAsset);
+        Assert.True(scene.Prior.IsFocused);
+
+        NativeSelect Select(string label) => form.GetVisualDescendants().OfType<NativeSelect>()
+            .Single(control => AutomationProperties.GetName(control) == label);
+        string? FocusedName() => AutomationProperties.GetName(Assert.IsAssignableFrom<Control>(scene.Window.FocusManager?.GetFocusedElement()));
+        void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            scene.Window.KeyPressQwerty(key, modifiers);
+            scene.Window.KeyReleaseQwerty(key, modifiers);
+            Pump(scene.Window);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Modal_TrapsTabAndProgrammaticFocusRestoresPriorFocusAndKeepsBackgroundColors()
     {
         await using var scene=new Scene();var color=scene.Background.Background;

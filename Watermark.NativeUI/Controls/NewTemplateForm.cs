@@ -46,6 +46,8 @@ public partial class NewTemplateForm:Grid,IDisposable
     public Task PendingDisposal{get;private set;}=Task.CompletedTask;
     public event Action<string>? Created;
     public event Action? Canceled,BusyChanged;
+    public IReadOnlyList<Control> GetKeyboardOrder() =>
+        [close, name, .. mode.GetKeyboardOrder(), .. ratio.GetKeyboardOrder(), primary, choose, cancel, create];
     public NewTemplateForm(WMNativeTemplateLibraryHost library,IWMPhotoPicker picker,bool touch=false,bool scrollBody=true):this(library.Local.CreateLocalAsync,picker,touch,scrollBody) { }
     public NewTemplateForm(Func<WMNewPosterTemplateOptions,CancellationToken,Task<WMLocalTemplateResult>> createTemplate,IWMPhotoPicker picker,bool touch=false,bool scrollBody=true)
     {
@@ -74,6 +76,22 @@ public partial class NewTemplateForm:Grid,IDisposable
         create.TemplateApplied+=(_,_)=>PaintCreateShadow();
         cancel.Padding=create.Padding=new(8,0);cancelText.HorizontalAlignment=createText.HorizontalAlignment=HorizontalAlignment.Stretch;cancelText.TextAlignment=createText.TextAlignment=TextAlignment.Center;Id(cancelText,"new-template-cancel-text");Id(createText,"new-template-create-text");
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};actions.Children.Add(cancel);actions.Children.Add(create);var footer=new Border{Padding=new(8),Child=actions};Grid.SetRow(footer,2);layout.Children.Add(footer);Id(footer,"new-template-footer");Id(cancel,"new-template-cancel");Id(create,"new-template-create");
+        if (!touch)
+        {
+            name.SelectionBrush = Brush("#3367D1");
+            name.SelectionForegroundBrush = Brushes.White;
+            foreach (var button in new[] { close, cancel, create })
+                button.Classes.AddRange(["desktop-dialog-button", "desktop-dialog-tint"]);
+            create.Classes.Add("desktop-dialog-primary");
+            choose.Classes.AddRange(["desktop-dialog-button", "desktop-browser-outline"]);
+            foreach (var input in new[] { mode, ratio })
+            {
+                input.ClipToBounds = false;
+                input.Trigger.Classes.AddRange(["desktop-dialog-button", "desktop-select-outline"]);
+                input.Trigger.ClearValue(ThemeProperty);
+                input.Trigger.FocusAdorner = null;
+            }
+        }
         mode.SelectionChanged+=(_,_)=>{if(mode.SelectedItem is Option<WMCanvasSizingMode>{Value:WMCanvasSizingMode.FollowPrimary})primary.IsChecked=true;Refresh();};name.TextChanged+=(_,_)=>Refresh();
         clock.Tick+=(_,_)=>{if(disposed||!creating||!IsEffectivelyVisible){SyncClock();return;}spinner.Elapsed+=elapsed.Elapsed;elapsed.Restart();};Refresh();
     }

@@ -40,6 +40,7 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     public Task PendingDisposal{get;private set;}=Task.CompletedTask;
     public event Action<bool>? Finished;
     public event Action<string,bool>? Notice;
+    public IReadOnlyList<Control> GetKeyboardOrder() => [footerCommands[0], .. rowCommands, .. footerCommands.Skip(1)];
     public PosterPhotoAssignmentForm(WMNativePhotoSelection selection,int slots,IWMPhotoPicker picker,IWMHapticFeedback? haptic=null)
     {
         if(slots<1||selection.Sources.Count>slots)throw new ArgumentOutOfRangeException(nameof(slots));
@@ -64,6 +65,9 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     {
         if (desktopDialog || disposed) return;
         desktopDialog = true;
+        foreach (var button in footerCommands)
+            button.Classes.AddRange(["desktop-dialog-button", "desktop-dialog-tint"]);
+        footerCommands[^1].Classes.Add("desktop-dialog-primary");
         headingCopy.HorizontalAlignment = HorizontalAlignment.Left;
         footerFrame.Padding = new Thickness(16, 8);
         count.HorizontalAlignment = HorizontalAlignment.Left;
@@ -147,6 +151,7 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     private Button RowButton(string name,object content,Action action)
     {
         var button=Command(name,content,action);button.IsEnabled=!busy;button.Height=30;button.MinWidth=30;button.Padding=new(0);button.CornerRadius=new(7);button.BorderThickness=new(1);button.BorderBrush=Brush("#1A1E293B");button.Background=Brushes.White;button.FontSize=11.2;
+        if (desktopDialog) button.Classes.AddRange(["desktop-dialog-button", "desktop-browser-outline"]);
         if(content is string)button.ContentTemplate=new FuncDataTemplate<string>((text,_)=>Text(text??"",11.2,16.8,button.Foreground is ISolidColorBrush brush?brush.Color.ToString():"#DE000000"));rowCommands.Add(button);return button;
     }
     private Button FooterButton(string name,string label,Action action)
@@ -172,7 +177,30 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     private void Finish(bool result){if(!disposed&&!busy)Finished?.Invoke(result);}
     public void RequestCancel()=>Finish(false);
     public bool TryHandleBack(){if(pointer is null)return false;EndDrag();return true;}
-    public bool Move(int from,int to){if(disposed||busy||!IsEffectivelyEnabled||!selection.Move(from,to))return false;haptic?.Perform();Refresh();return true;}
+    public bool Move(int from, int to)
+    {
+        if (disposed || busy || !IsEffectivelyEnabled || !selection.Move(from, to)) return false;
+        var keyboardAction = FocusedRowAction();
+        haptic?.Perform();
+        Refresh();
+        RestoreRowAction(keyboardAction);
+        return true;
+    }
+
+    private int FocusedRowAction() => desktopDialog
+        ? rowCommands.FindIndex(button => button.IsFocused && button.Classes.Contains(":focus-visible"))
+        : -1;
+
+    private void RestoreRowAction(int index)
+    {
+        if (index < 0 || index >= rowCommands.Count || IsKeyboardFocusWithin) return;
+        var button = rowCommands[index];
+        if (!button.IsEffectivelyEnabled || !button.Focus(NavigationMethod.Tab)) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (button.IsFocused) button.BringIntoView(new Rect(button.Bounds.Size).Inflate(4));
+        }, DispatcherPriority.Loaded);
+    }
     public Task ReplaceAsync(int index)
     {
         if(disposed)return Task.CompletedTask;if(busy)return PendingReplacement;if(index<0||index>=selection.Sources.Count)return Task.CompletedTask;
@@ -181,6 +209,7 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     }
     private async Task ReplaceCoreAsync(int index)
     {
+        var keyboardAction = FocusedRowAction();
         busy=true;EndDrag();Refresh();foreach(var button in rowCommands)button.IsEnabled=false;PaintButtons();IReadOnlyList<IWMPhotoImportSource> picked=[];
         try
         {
@@ -193,7 +222,15 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
         finally
         {
             try{await WMNativePhotoSelection.DisposeSourcesAsync(picked);}catch(Exception error){if(!disposed)Notice?.Invoke(error.Message,true);}
-            finally{busy=false;if(!disposed)Refresh();}
+            finally
+            {
+                busy = false;
+                if (!disposed)
+                {
+                    Refresh();
+                    RestoreRowAction(keyboardAction);
+                }
+            }
         }
     }
     private void BeginDrag(PointerPressedEventArgs e,Control grip,Border frame,int index,bool filled)
