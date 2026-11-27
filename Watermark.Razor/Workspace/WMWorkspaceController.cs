@@ -3072,13 +3072,16 @@ public sealed partial class WMWorkspaceController
             DateTime.UtcNow,
             DateTime.UtcNow);
         var results = new List<WMExportItemResult>();
-        var checkpointStarted = false;
+        WMWorkspaceSession? exportSession = null;
         try
         {
             await RunDurableCommandAsync(async context =>
             {
                 if (context.Epoch != expectedGeneration) throw new OperationCanceledException(context.Token);
                 context.Token.ThrowIfCancellationRequested();
+                var requestedIds = request.MediaIds.ToHashSet(StringComparer.Ordinal);
+                if (!context.Session.Media.Any(media => requestedIds.Contains(media.Id)))
+                    throw new InvalidOperationException("请至少选择一张要导出的图片。");
                 var requiredFeatures = context.Session.RequiredFeatures.ToList();
                 if (request.Format == WMExportFormat.Png16) requiredFeatures.Add(WMImagingFeature.Png16);
                 if (request.Format == WMExportFormat.Tiff16) requiredFeatures.Add(WMImagingFeature.Tiff16);
@@ -3091,12 +3094,17 @@ public sealed partial class WMWorkspaceController
                 {
                     ActiveJob = WMWorkspaceProjection.Job(checkpoint),
                     ExportTool = value.ExportTool with { IsBusy = true, Results = previousResults ?? [] }
+                }, beforePublish: () =>
+                {
+                    context.Token.ThrowIfCancellationRequested();
+                    if (state.HasTransientEdits)
+                        throw new InvalidOperationException("请先应用或取消当前调整再导出");
                 });
-                checkpointStarted = true;
+                exportSession = context.Session;
                 await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
             }, cancellationToken).ConfigureAwait(false);
 
-            await ExportCoreAsync(request, results, cancellationToken, expectedGeneration, previousResults).ConfigureAwait(false);
+            await ExportCoreAsync(request, results, cancellationToken, expectedGeneration, previousResults, exportSession).ConfigureAwait(false);
             await CompleteExportCheckpointAsync(
                 checkpoint,
                 WMWorkspaceJobStatus.Completed,
@@ -3105,7 +3113,7 @@ public sealed partial class WMWorkspaceController
         }
         catch (OperationCanceledException)
         {
-            if (checkpointStarted && IsCurrent(expectedGeneration))
+            if (exportSession is not null && IsCurrent(expectedGeneration))
                 await CompleteExportCheckpointAsync(
                     checkpoint,
                     WMWorkspaceJobStatus.Canceled,
@@ -3116,7 +3124,7 @@ public sealed partial class WMWorkspaceController
         }
         catch (Exception ex)
         {
-            if (checkpointStarted && IsCurrent(expectedGeneration))
+            if (exportSession is not null && IsCurrent(expectedGeneration))
                 await CompleteExportCheckpointAsync(
                     checkpoint,
                     WMWorkspaceJobStatus.Failed,
@@ -3361,7 +3369,8 @@ public sealed partial class WMWorkspaceController
         List<WMExportItemResult> results,
         CancellationToken cancellationToken,
         long? expectedGeneration = null,
-        IReadOnlyList<WMExportItemResult>? previousResults = null)
+        IReadOnlyList<WMExportItemResult>? previousResults = null,
+        WMWorkspaceSession? exportSession = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         WMWorkspaceSession current;
@@ -3374,7 +3383,7 @@ public sealed partial class WMWorkspaceController
                 throw new OperationCanceledException(cancellationToken);
             if (closed || session is null || epochCancellation is null)
                 throw new InvalidOperationException("工作台会话尚未打开。");
-            current = session;
+            current = exportSession ?? session;
             currentEpoch = epoch;
             epochToken = epochCancellation.Token;
             EnsureExportCapability(request.Format);
@@ -4132,12 +4141,14 @@ public sealed partial class WMWorkspaceController
     private void CommitPassiveSession(
         long currentEpoch,
         WMWorkspaceSession updated,
-        Func<WMWorkspaceState, WMWorkspaceState> update)
+        Func<WMWorkspaceState, WMWorkspaceState> update,
+        Action? beforePublish = null)
     {
         WMWorkspaceState next;
         lock (gate)
         {
             if (!IsCurrentLocked(currentEpoch)) throw new OperationCanceledException();
+            beforePublish?.Invoke();
             session = updated;
             state = next = NormalizeRuntimeTools(update(state), updated.Media) with
             {

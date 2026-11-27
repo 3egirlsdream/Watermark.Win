@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2463 项（原生 1695、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2459 项用例，新增四项当前照片设置交接回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-current-photo-settings/final-release-gate/ed7df856211b4154acde2a0247cc2f59/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-current-photo-settings/case-names.json` 和 `artifacts/test-results/windows-current-photo-settings/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2468 项（原生 1700、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮 2463 项用例，新增五项目录选择和排队导出回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-claim/final-release-gate/e73f3f5fcb244275a7e1473ac8ef2fee/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-export-claim/case-names.json` 和 `artifacts/test-results/windows-export-claim/publish-validation.json`。
 
 GitHub 接口确认远端 `master` 指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，本地 `origin/master` 与其一致，且该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -335,6 +335,8 @@ Windows 200% 缩放实窗逐项对照了主工具栏七个按钮的 Tab 焦点�
 调色侧栏的操作按钮和风格按钮使用原版 12% 键盘焦点底纹、4% 悬停底纹与鼠标、键盘波纹。参考图卡片保留 1 DIP 深色外描边，多帧素材行使用向外偏移 1 DIP 的 2 DIP 外描边。Windows 200% 缩放实窗验证了描边两侧的实际像素、鼠标导入一次参考图、空格选中调色风格，以及取消一个合成帧后重新进入多帧仍能恢复已保存角色。多帧聚焦和勾选复用当前预览，历史和处理计数保持一致。四处实测焦点按钮的最大坐标差为 0.009375 DIP。基准和实窗记录位于 `Watermark.Avalonia.Tests/Fixtures/DesktopSidebarInteractionBrowserBaseline.json` 和 `artifacts/test-results/windows-workspace-sidebar-interaction/validation.json`。
 
 导出面板的 12 组原版浏览器坐标回归覆盖常规、窄窗、滚动、自定义尺寸、目录、待应用、进度和结果。Windows 200% 缩放实窗用真实保存服务批量写出 JPEG、PNG 16 和 TIFF 16。测试文件保持原图尺寸，两个高精度格式的位深从文件头验证。系统文件夹选择器取消时未创建任务或文件，重新选择后写入指定目录。相同设置下重复导出 JPEG 和 PNG 使用重名后缀，文件哈希一致，解码、重放和编码计数保持一致。回归覆盖排队时连击只启动一次、渲染前取消并保存已取消的任务记录，以及切换会话后忽略迟到的目录错误。实窗记录位于 `artifacts/test-results/windows-workspace-export/validation.json`。
+
+确认导出目录后沿用原版读取最新勾选和质量。排队的导出在发布任务前再次检查仍存在的目标和未应用调整。Windows 200% 缩放实窗用延迟的目录选择结果验证只导出新勾选的照片，质量为 84。排队时进入裁切、创建模板预览或移除全部导出目标后，保留上一份任务、结果和文件。已发布任务后移除工作台照片时，导出仍使用接受时的照片和设置，生成的 JPEG 与相同设置的已有文件字节一致。排队拒绝和缓存复用期间的解码、重放、编码计数保持一致。记录位于 `artifacts/test-results/windows-export-claim/comparison.json`。
 
 批量导出「正在生成照片」保留 6 DIP 布局高度，居中绘制原版的 3 DIP 可见轨道和半透明描边。百分比使用原版 8 DIP 字号及 12 DIP 行高，沿面板右边对齐。Windows 200% 缩放下对照 310 和 340 DIP 两档侧栏，从 0% 到 100% 共 20 组。各组的填充像素范围及稳定采样色一致，进度卡、轨道、取消图标和按钮的坐标最大差值为 0.25 DIP，字形和圆角边缘仍有抗锯齿差异。实窗使用三张合成照片和真实 JPEG 保存验证：首次模拟两个保存错误，重试到 50% 时取消，保留已保存照片，随后只重试仍失败的照片。解码、重放和编码计数未增加。对照图和实窗记录位于 `artifacts/test-results/windows-export-progress/`。
 
