@@ -14,6 +14,7 @@ using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
+using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 public sealed class DesktopMultiInspectorTests
@@ -177,6 +178,89 @@ public sealed class DesktopMultiInspectorTests
             view.Present(state);Assert.Equal(3,changes.Count); // State refresh must not emit another transaction.
         }
         finally{window.Close();}
+    }
+
+    [AvaloniaFact]
+    public void MultiInspector_AdvancedChecksUseTheFullRowAndFocusTheMark()
+    {
+        var state = State("many");
+        var view = new MultiFrameControls();
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        var changes = new List<WMMultiFrameDraft>();
+        view.DraftChanged += value =>
+        {
+            changes.Add(value);
+            state = state with { MultiFrameTool = state.MultiFrameTool with { Draft = value } };
+            view.Present(state);
+        };
+        view.Present(state);
+        window.Show();
+        try
+        {
+            Update();
+            view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "高级设置")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Update();
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>()
+                .Single(s => AutomationProperties.GetAutomationId(s) == "multi-scroll");
+            scroll.Offset = new Vector(0, 760);
+            Update();
+            var checks = view.GetVisualDescendants().OfType<CheckBox>().ToArray();
+            var normalize = checks[0];
+            var repair = checks[1];
+            var outline = Outline(normalize);
+            var mark = normalize.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Box");
+            var label = Assert.IsType<NativeCssTextBlock>(normalize.Content);
+            Assert.Equal(new Size(13, 13), mark.Bounds.Size);
+            Assert.Equal(2.5, mark.TranslatePoint(default, normalize)!.Value.Y);
+            Assert.Equal(new Point(18, 0), label.TranslatePoint(default, normalize)!.Value);
+
+            var iterations = view.GetVisualDescendants().OfType<NumericUpDown>().Last()
+                .GetVisualDescendants().OfType<TextBox>().Single();
+            iterations.Focus(NavigationMethod.Tab);
+            Key(PhysicalKey.Tab);
+            Assert.True(normalize.IsFocused);
+            Assert.True(outline.IsVisible);
+            Assert.Null(normalize.FocusAdorner);
+            Assert.Empty(changes);
+            Key(PhysicalKey.Space);
+            Assert.True(Assert.Single(changes).NormalizeExposure);
+            Key(PhysicalKey.Tab);
+            Assert.False(outline.IsVisible);
+            Assert.True(repair.IsFocused && Outline(repair).IsVisible);
+            Key(PhysicalKey.Space);
+            Assert.False(changes[^1].RepairHotPixels);
+
+            var point = normalize.TranslatePoint(new Point(normalize.Bounds.Width - 4, normalize.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            Update();
+            Assert.Equal(Color.Parse("#0061F6"), Assert.IsAssignableFrom<ISolidColorBrush>(mark.Background).Color);
+            window.MouseDown(point, MouseButton.Left);
+            Update();
+            Assert.Equal(Color.Parse("#67A3FF"), Assert.IsAssignableFrom<ISolidColorBrush>(mark.Background).Color);
+            Assert.Equal(2, changes.Count);
+            window.MouseUp(point, MouseButton.Left);
+            Update();
+            Assert.True(normalize.IsFocused);
+            Assert.False(outline.IsVisible);
+            Assert.Equal(3, changes.Count);
+            Assert.False(changes[^1].NormalizeExposure);
+            Assert.Equal(Color.Parse("#4F4F4F"), Assert.IsAssignableFrom<ISolidColorBrush>(mark.BorderBrush).Color);
+        }
+        finally { window.Close(); }
+
+        static DesktopAccountFocusOutline Outline(CheckBox check) => check.GetVisualDescendants().OfType<DesktopAccountFocusOutline>().Single();
+        void Key(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Update();
+        }
+        void Update()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
     }
 
     [AvaloniaFact]
