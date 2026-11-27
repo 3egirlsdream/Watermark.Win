@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2403 项（原生 1636、Razor 570、共享 197），零失败、零跳过。上一轮的 2401 项逐项保留并通过，新增结果列表的长按翻页和拖动回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-result-track/final-release-gate/76d3e9b843ab4abe9cd7f67e9ae433d1/summary.json`，发布核对结果位于 `artifacts/test-results/windows-export-result-track/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2403 项（原生 1636、Razor 570、共享 197），零失败、零跳过。上一轮的用例逐项保留并通过，外层长按翻页用例补充了移出与松手断言。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-track-timing/final-release-gate/50cbd466f9d34d96a9a5d87a028ed097/summary.json`，发布核对结果位于 `artifacts/test-results/windows-export-track-timing/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -354,7 +354,9 @@ Windows 工作台实窗导出 8 张照片后复测，结果列表独立处理滚
 
 导出外层箭头单击仍滚动 40 DIP。按住满 250 毫秒后以每秒 800 DIP 连续滚动。鼠标离开箭头时暂停，移回即续滚，松开或到达边界时停止。Windows 200% 缩放对照两档侧栏的上下方向、延迟前后移出并返回、边界以及松开后的停止状态。原生工作台另验证移出后松开、滚轮中断和侧栏关闭重开。实际导出 8 张照片后，输入和成片哈希及图像处理计数保持一致。记录位于 `artifacts/test-results/windows-export-scroll-press/`。
 
-按住 Shift 点击导出外层滚动槽时，滚动块居中到指针位置。松开 Shift 后可继续同一次拖动，横向移出滚动范围时回到按下前的位置，移回后继续拖动。Windows 200% 缩放实窗对照 310 和 340 DIP 两档侧栏，已测 Shift 手势的滚动偏移最大相差 0.97 DIP。普通点击在按下时开始翻页，固定位置的单击和长按均停在 420 DIP，与原版一致。长按时移动指针可继续滚动，取样中的续滚停止位置仍有差异，最大相差 45.12 DIP。使用 x64 发布包中的程序集运行工作台实窗，导出 8 张 JPEG 后执行两类手势，预览地址、图像处理计数和文件哈希一致。对照与工作台记录位于 `artifacts/test-results/windows-export-track-jump/`。
+按住 Shift 点击导出外层滚动槽时，滚动块居中到指针位置。松开 Shift 后可继续同一次拖动，横向移出滚动范围时回到按下前的位置，移回后继续拖动。Windows 200% 缩放实窗对照 310 和 340 DIP 两档侧栏，已测 Shift 手势的滚动偏移最大相差 0.97 DIP。普通点击在按下时开始翻页，固定位置的单击和长按均停在 420 DIP，与原版一致。使用 x64 发布包中的程序集运行工作台实窗，导出 8 张 JPEG 后执行两类手势，预览地址、图像处理计数和文件哈希一致。对照与工作台记录位于 `artifacts/test-results/windows-export-track-jump/`。
+
+外层滚动槽的连续翻页按显示帧推进，移出暂停、移回续滚，松手即停止。Windows 200% 缩放下对照两档侧栏的 24 组向上续滚与移回续滚操作。首帧位移最大差由 59.25 DIP 降至 0.44 DIP，停点最大差由 25.33 DIP 降至 18.45 DIP，仍随实际帧时序变化。两档短窗另验证续滚中松手，两版各 8 次均在到达列表边界前停止。工作台用真实鼠标验证首次翻页停在 381.5 DIP，移回续滚后松手停在 602.75 DIP，8 张 JPEG 的原图和成片哈希、预览地址与图像处理计数一致。逐帧对照和工作台记录位于 `artifacts/test-results/windows-export-track-timing/`。
 
 直接拖动导出外层滚动块时保留在块内的抓取位置，横向移出时回到拖动前的偏移。Windows 200% 缩放实窗对照 310 和 340 DIP 两档侧栏，以 25 DIP 开始拖动并横向移出 125 DIP 时，两版均回到 25 DIP。两档共 12 个采样点的滚动偏移最大相差 0.0625 DIP。工作台实窗验证移回继续拖动及在外侧松手，8 张已保存的 JPEG、预览地址和图像处理计数一致。记录位于 `artifacts/test-results/windows-export-thumb-drag/`。
 

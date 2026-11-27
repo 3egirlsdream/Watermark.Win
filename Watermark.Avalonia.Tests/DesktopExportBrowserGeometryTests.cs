@@ -368,6 +368,20 @@ public sealed class DesktopExportBrowserGeometryTests
             window.MouseMove(point + new Vector(0, 175));
             await Task.Delay(300);
             Assert.Equal(releasedOffset, scroll.Offset.Y);
+
+            scroll.ScrollToHome();
+            window.UpdateLayout();
+            window.MouseMove(nearEnd);
+            window.MouseDown(nearEnd, MouseButton.Left);
+            Assert.Equal(420, scroll.Offset.Y);
+            var outside = nearEnd + new Vector(-35, 0);
+            window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+            await Task.Delay(350);
+            Assert.Equal(420, scroll.Offset.Y);
+            window.MouseUp(outside, MouseButton.Left);
+            window.MouseMove(nearEnd);
+            await Task.Delay(300);
+            Assert.Equal(420, scroll.Offset.Y);
         }
         finally { window.Close(); }
     }

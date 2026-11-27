@@ -763,6 +763,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             public long StartAfter { get; } = pressedAt + (long)(ScrollbarHoldDelay.TotalSeconds * Stopwatch.Frequency);
             public long? InsideSince { get; set; } = pressedAt;
             public long? LastStep { get; set; }
+            public TimeSpan? TrackFrameInterval { get; set; }
+            public TimeSpan? LastTrackFrame { get; set; }
         }
 
         public ExportScrollbar(ExportLayout owner, ScrollViewer scroll, bool repeatTrackPages = false)
@@ -1011,11 +1013,13 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 duration *= Math.Sqrt(Math.Min(1, Math.Abs((target - start) / distance)));
             var generation = ++scrollbarScrollGeneration;
             var startTime = Stopwatch.GetTimestamp();
+            TimeSpan? previousFrame = null;
+            var trackFrameIntervals = !repeatTrackPages && press is { Track: not null } ? new List<TimeSpan>() : null;
             if (TopLevel.GetTopLevel(scroll) is { } host && host.TryGetPlatformHandle()?.HandleDescriptor == "HWND" &&
                 SystemParametersInfo(0x1042, 0, out var animations, 0) != 0 && animations != 0)
             {
                 scrollbarScrollTarget = target;
-                host.RequestAnimationFrame(_ => Advance(host));
+                host.RequestAnimationFrame(frame => Advance(host, frame));
             }
             else
             {
@@ -1025,7 +1029,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             if (press is not null)
                 ScheduleScrollbarHold(press, ScrollbarHoldDelay);
 
-            void Advance(TopLevel window)
+            void Advance(TopLevel window, TimeSpan frame)
             {
                 if (generation != scrollbarScrollGeneration) return;
                 if (!scroll.IsEffectivelyVisible || TopLevel.GetTopLevel(scroll) != window)
@@ -1033,10 +1037,26 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                     CancelScrollbarScroll();
                     return;
                 }
+                if (trackFrameIntervals is not null)
+                {
+                    if (previousFrame is { } previous && frame > previous)
+                        trackFrameIntervals.Add(frame - previous);
+                    previousFrame = frame;
+                }
                 var progress = Math.Min(1, Stopwatch.GetElapsedTime(startTime) / duration);
                 SetScrollbarOffset(start + (target - start) * ScrollbarScrollEasing.Ease(progress));
-                if (progress < 1) window.RequestAnimationFrame(_ => Advance(window));
-                else CancelScrollbarScroll();
+                if (progress < 1)
+                {
+                    window.RequestAnimationFrame(next => Advance(window, next));
+                    return;
+                }
+                if (press is not null && trackFrameIntervals is { Count: > 0 })
+                {
+                    // The median is insensitive to either a missed render or an unusually short callback interval.
+                    trackFrameIntervals.Sort();
+                    press.TrackFrameInterval = trackFrameIntervals[trackFrameIntervals.Count / 2];
+                }
+                CancelScrollbarScroll();
             }
         }
 
@@ -1058,12 +1078,11 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 return;
             }
             var now = Stopwatch.GetTimestamp();
-            if (scrollbarPointer is not { } point || verticalScrollBar is not { } bar ||
-                press.Button.TranslatePoint(default, bar) is not { } origin ||
-                !new Rect(origin, press.Button.Bounds.Size).Contains(point))
+            if (scrollbarPointer is not { } point || verticalScrollBar is not { } bar || !IsInsideHeldPart(press, bar, point))
             {
                 if (press.LastStep is { } last) AdvanceHeldScrollbar(press, last, now);
                 press.LastStep = null;
+                press.LastTrackFrame = null;
                 press.InsideSince = null;
                 return;
             }
@@ -1088,7 +1107,6 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 return;
             }
 
-            press.LastStep ??= Math.Max(press.InsideSince.Value, press.StartAfter);
             if (press.FramePending) return;
             if (scrollbarScrollTarget is { } target)
             {
@@ -1098,25 +1116,58 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             if (!CanAdvanceHeldScrollbar(press))
             {
                 press.LastStep = null;
+                press.LastTrackFrame = null;
                 return;
             }
+            if (press.Track is null) press.LastStep ??= Math.Max(press.InsideSince.Value, press.StartAfter);
             press.FramePending = true;
-            window.RequestAnimationFrame(_ =>
+            window.RequestAnimationFrame(frame =>
             {
                 press.FramePending = false;
-                if (scrollbarPress != press || press.LastStep is not { } last) return;
-                AdvanceHeldScrollbar(press, last, Stopwatch.GetTimestamp());
+                if (scrollbarPress != press) return;
+                if (press.Track is not null) AdvanceHeldTrack(press, frame);
+                else if (press.LastStep is { } last) AdvanceHeldScrollbar(press, last, Stopwatch.GetTimestamp());
                 UpdateScrollbarHold();
             });
+        }
+
+        private bool IsInsideHeldPart(ScrollbarPress press, ScrollBar bar, Point position)
+        {
+            Control part = !repeatTrackPages && press.Track is { } track ? track : press.Button;
+            return part.TranslatePoint(default, bar) is { } origin && new Rect(origin, part.Bounds.Size).Contains(position);
+        }
+
+        private void AdvanceHeldTrack(ScrollbarPress press, TimeSpan frame)
+        {
+            var interval = press.TrackFrameInterval.GetValueOrDefault();
+            var elapsed = press.LastTrackFrame is { } previous ? frame - previous : interval;
+            // Some input-driven callbacks arrive between display frames. Keep their elapsed time for the next frame.
+            if (elapsed < interval * .9) return;
+            press.LastTrackFrame = frame;
+            if (elapsed <= TimeSpan.Zero || scrollbarPointer is not { } point || verticalScrollBar is not { } bar ||
+                !IsInsideHeldPart(press, bar, point) || !TryGetTrackBoundary(press, out var boundary))
+                return;
+
+            var secondsToBoundary = (boundary - scroll.Offset.Y) / press.Velocity;
+            if (secondsToBoundary <= 0) return;
+            if (interval > TimeSpan.Zero && elapsed > interval * 1.5)
+            {
+                // A delayed callback can span several frames. Stop at the first one that would reach the pointer.
+                var framesToBoundary = Math.Ceiling(secondsToBoundary / interval.TotalSeconds);
+                if (elapsed / interval > framesToBoundary) elapsed = interval * framesToBoundary;
+            }
+            MoveScrollbar(press.Velocity * elapsed.TotalSeconds);
         }
 
         private void AdvanceHeldScrollbar(ScrollbarPress press, long previous, long now)
         {
             if (now <= previous || !CanAdvanceHeldScrollbar(press)) return;
             press.LastStep = now;
-            var distance = Stopwatch.GetElapsedTime(previous, now).TotalSeconds * press.Velocity;
-            SetScrollbarOffset(Math.Clamp(scroll.Offset.Y + distance, 0, scroll.ScrollBarMaximum.Y));
+            MoveScrollbar(press.Velocity * Stopwatch.GetElapsedTime(previous, now).TotalSeconds);
         }
+
+        private void MoveScrollbar(double distance) =>
+            SetScrollbarOffset(Math.Clamp(scroll.Offset.Y + distance, 0, scroll.ScrollBarMaximum.Y));
 
         private bool CanAdvanceHeldScrollbar(ScrollbarPress press)
         {
@@ -1124,12 +1175,22 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             var current = scroll.Offset.Y;
             var edge = forward ? scroll.ScrollBarMaximum.Y : 0;
             if (current == edge) return false;
-            if (press.Track is not { Thumb: { } thumb } track) return true;
-            if (scrollbarPointer is not { } point || verticalScrollBar?.TranslatePoint(point, track) is not { } position)
+            return press.Track is null ||
+                (TryGetTrackBoundary(press, out var boundary) && (forward ? current < boundary : current > boundary));
+        }
+
+        private bool TryGetTrackBoundary(ScrollbarPress press, out double boundary)
+        {
+            boundary = 0;
+            if (press.Track is not { Thumb: { } thumb } track || scrollbarPointer is not { } point ||
+                verticalScrollBar?.TranslatePoint(point, track) is not { } position)
                 return false;
-            // Track paging continues while the leading edge of the thumb has not reached the pointer.
-            var positionAtPointer = TrackOffsetAt(track, position.Y - (forward ? thumb.Bounds.Height : 0));
-            return forward ? current < positionAtPointer : current > positionAtPointer;
+
+            // Composited track hit testing uses whole device pixels. The forward segment includes its first pixel.
+            var scale = !repeatTrackPages ? (TopLevel.GetTopLevel(scroll)?.RenderScaling ?? 1) : 0;
+            var edgeY = scale > 0 ? (Math.Floor(position.Y * scale) + 1) / scale : position.Y;
+            boundary = TrackOffsetAt(track, edgeY - (press.Velocity > 0 ? thumb.Bounds.Height : 0));
+            return true;
         }
 
         private void SetScrollbarOffset(double y)
