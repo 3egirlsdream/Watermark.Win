@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 
@@ -10,6 +11,8 @@ namespace Watermark.Avalonia;
 
 public sealed class DesktopAccountDialog : DesktopModalDialog<bool>
 {
+    private bool revealFocusPending;
+
     public DesktopAccountForm Form { get; }
 
     public DesktopAccountDialog(Window owner, Control background, DesktopAccountForm form)
@@ -38,6 +41,26 @@ public sealed class DesktopAccountDialog : DesktopModalDialog<bool>
         if (double.IsFinite(availableSize.Width) && double.IsFinite(availableSize.Height))
             ResizeFrame(availableSize);
         return base.MeasureOverride(availableSize);
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (!IsOpen || revealFocusPending || (e.NewSize.Height >= e.PreviousSize.Height && e.NewSize.Width >= e.PreviousSize.Width))
+            return;
+
+        revealFocusPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            revealFocusPending = false;
+            if (IsOpen && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused
+                && focused.IsEffectivelyEnabled && focused.IsEffectivelyVisible
+                && focused.GetVisualAncestors().Contains(Form))
+            {
+                // Leave room for the focus ring and the textbox glow outside the control's bounds.
+                focused.BringIntoView(new Rect(focused.Bounds.Size).Inflate(4));
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     protected override void LimitFrameHeight(double viewportHeight)

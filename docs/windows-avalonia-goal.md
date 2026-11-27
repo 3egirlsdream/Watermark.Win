@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2357 项（原生 1590、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-account-viewport/release-gate/9eec4637a66949ccb353f9b0290668e8/summary.json`，ARM64 核对结果位于 `artifacts/test-results/windows-account-viewport/arm64-publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2359 项（原生 1592、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-account-resize-focus/release-gate/6069b9d76fd7467db72bb3d6b48d5273/summary.json`，发布核对结果位于 `artifacts/test-results/windows-account-resize-focus/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -252,7 +252,9 @@ Windows 启动更新沿用旧版按本地年内日序检查的规则，仅在日
 
 账号弹窗的 Tab 从关闭按钮开始，按原版顺序经过字段、协议和操作按钮，Shift+Tab 可反向循环。按钮和复选框使用 2 DIP 深色描边与 1 DIP 白色外缘，描边独立于按钮内容布局。Windows 200% 缩放实窗对照五种表单的 41 个焦点位置，控件和图标相对于关闭按钮的最大坐标差为 0.003125 DIP。描边的水平边缘仍有亚像素差异。桌面回归另验证 Esc 把焦点还给弹窗入口。记录位于 `artifacts/test-results/windows-account-focus/validation.json`。
 
-注册卡片沿用原版最高 90% 的居中布局。完整卡片能放进客户区时，允许卡片继续向下延展，滚轮和 Tab 保持卡片位置。Windows 200% 缩放实窗对照 11 种高度，7 组完整卡片的页脚按钮坐标最大相差 0.0046875 DIP。其余 4 组保留原生滚轮和 Tab 自动滚动，末项焦点描边完整可见。11 组均实际点击页脚返回登录。窗口从 625 DIP 缩到 600 DIP 时，已有的页脚焦点会保留，仍需滚轮或继续 Tab 才会滚回视区。记录位于 `artifacts/test-results/windows-account-viewport/validation.json`。
+注册卡片沿用原版最高 90% 的居中布局。完整卡片能放进客户区时，允许卡片继续向下延展，滚轮和 Tab 保持卡片位置。Windows 200% 缩放实窗对照 11 种高度，7 组完整卡片的页脚按钮坐标最大相差 0.0046875 DIP。其余 4 组保留原生滚轮和 Tab 自动滚动，末项焦点描边完整可见。11 组均实际点击页脚返回登录。记录位于 `artifacts/test-results/windows-account-viewport/validation.json`。
+
+尺寸缩小时，账号弹窗在布局后滚动到当前聚焦控件，并为按钮描边和输入框外晕留出空间。Windows 200% 缩放工作台实窗用合成照片验证了 625、600、610、600、625 DIP 的连续调整。两次缩窗都能完整显示当前页脚和焦点描边，放大后恢复原位。再次缩窗后可点击返回登录，再按 Esc 关闭。会话预览地址及解码、编码和 URL 创建次数保持一致。桌面回归另覆盖 480 DIP 下的页脚，以及已有足够空间的邮箱输入框。记录位于 `artifacts/test-results/windows-account-resize-focus/validation.json`。
 
 开通和续费会员使用原版 720 DIP 客户区弹窗。原版 Windows WebView2 的初始、选中、创建中、待支付、窄窗和短窗六组实测覆盖套餐、按钮、图标、文字居中和订单信息。窄窗的滚动区域按原版卡片宽度显示，覆盖原版外框右侧 20 DIP 的内容。短窗可滚动至会员协议，协议链接的点击范围覆盖整行行高。Windows 实窗在 200% 缩放下从账户菜单进入，使用离线服务验证季度套餐只创建一笔合成订单、创建期间关闭保护、支付协议、重新打开支付页、轮询成功、底部 Toast 和轻影账号续费入口更新。浏览器打开失败时保留已创建的订单和支付链接，账号切换后丢弃旧请求结果。验证使用隔离服务，实际支付服务的集成验收仍待进行。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopMembershipBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-membership-workbench/session.json`。
 
@@ -271,6 +273,8 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 正式上传流程先确认归属和云端版本，再从所选本地配置构建独立 V2 包。市场名称和版本写入发布副本，原模板文件、字体和图片保留。打包复用模板存储，只包含模板引用的资源。市场 JPEG 使用现有渲染入口，相同版本重试复用缓存；上传终态均释放临时包。Windows 200% 实窗走共享发布流程，使用替身接收预览和 ZIP，验证失败后保留表单、重试后的成功反馈和焦点恢复。两次上传请求共生成一次预览，预览哈希一致，本地配置哈希保持一致。
 
 同一 Windows 工作台已连接生产市场验证推荐列表、关键词搜索和缩略图。隔离回归检查生产 HTTP 请求格式、归属错误、预览上传失败、元数据接口错误和 V2 字体、图标回读。记录位于 `artifacts/test-results/windows-market-publication/validation.json`。生产市场写入仍需使用获准发布测试模板的账号验收。
+
+会员与上传弹窗的键盘差异已在 625 和 480 DIP 的 Windows 200% 实窗复现。原版 WebView2 的 Tab 可访问会员套餐、付款和协议，也可访问上传字段、授权与页脚。两种原生弹窗的焦点在连续 12 次 Tab 后仍停在弹窗外框。基准和复现记录位于 `artifacts/test-results/windows-other-modals-tab/validation.json`。
 
 工作台「更多」菜单按原版对齐 192.633 DIP 内容宽度、40 DIP 行、左侧标签、右侧 24 DIP Phosphor 图标、分隔线及三层阴影。菜单溢出时单独预留 11 DIP 滚动条，底部保留已有工作台命令。安卓版二维码使用 300 DIP 工作台客户区弹窗，短窗保留原版 90% 高度上限和滚动条。Windows 200% 实窗加载正式 400 × 400 像素二维码。常规窗口和短窗中，两组二维码截图区域的 RGB 像素均与原版相同。短窗滚动 75 DIP 前后使用同一位图，Esc 和点击遮罩均将焦点还给「更多」。关闭时取消加载并释放位图，关闭工作台前等待迟到的加载结果。参照截图、DOM 坐标、像素对照和实窗记录位于 `artifacts/test-results/windows-common-image/`。
 

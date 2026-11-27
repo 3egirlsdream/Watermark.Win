@@ -312,6 +312,55 @@ public sealed partial class NativeAccountMarketTests
     }
 
     [AvaloniaTheory]
+    [InlineData("返回登录", true)]
+    [InlineData("邮箱", false)]
+    public async Task DesktopAccount_ResizingKeepsTheFocusedControlInView(string label, bool scrollsWhenShort)
+    {
+        var background = new Border();
+        var root = new Grid { Children = { background } };
+        var window = new Window { Width = 982, Height = 625, Content = root };
+        window.Show();
+        using var form = new DesktopAccountForm(new Accounts(), (_, _) => Task.FromResult(false), _ => Task.CompletedTask, NativeAccountMode.Register);
+        await using var modal = new DesktopAccountDialog(window, background, form);
+        root.Children.Add(modal);
+        try
+        {
+            Arrange();
+            var focused = form.GetVisualDescendants().OfType<Control>().Single(control => AutomationProperties.GetName(control) == label);
+            Assert.True(focused.Focus(NavigationMethod.Tab));
+            Arrange();
+            var scroll = Assert.Single(modal.GetVisualDescendants().OfType<ScrollViewer>(), viewer => ReferenceEquals(viewer.Content, form));
+            var outline = focused.GetVisualDescendants().OfType<DesktopAccountFocusOutline>().SingleOrDefault();
+            if (scrollsWhenShort) Assert.True(outline?.IsEffectivelyVisible);
+            var visual = (Control?)outline ?? focused;
+            var initialPosition = visual.TranslatePoint(default, root);
+
+            foreach (var height in new[] { 600, 480, 625 })
+            {
+                window.Height = height;
+                Arrange();
+                Assert.Equal(height, window.ClientSize.Height);
+                Assert.True(focused.IsFocused);
+                Assert.Contains(":focus-visible", focused.Classes);
+                var position = visual.TranslatePoint(default, scroll)!.Value;
+                Assert.InRange(position.Y, 0, scroll.Viewport.Height);
+                Assert.InRange(position.Y + visual.Bounds.Height, 0, scroll.Viewport.Height);
+                Assert.Equal(scrollsWhenShort && height < 625, scroll.Offset.Y > 0);
+            }
+
+            Assert.Equal(initialPosition, visual.TranslatePoint(default, root));
+        }
+        finally { window.Close(); }
+
+        void Arrange()
+        {
+            window.UpdateLayout();
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("login", NativeAccountMode.Login, 625)]
     [InlineData("recover", NativeAccountMode.Recover, 625)]
     [InlineData("register", NativeAccountMode.Register, 625)]
