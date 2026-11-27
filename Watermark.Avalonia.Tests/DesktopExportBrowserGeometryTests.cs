@@ -1121,6 +1121,53 @@ public sealed class DesktopExportBrowserGeometryTests
     }
 
     [AvaloniaTheory]
+    [InlineData(310, 108, 86)]
+    [InlineData(340, 123, 59)]
+    public void DesktopExport_DestinationIconsMatchOriginalGridAlignment(int width, double cardWidth, double cardHeight)
+    {
+        using var view = new DesktopExportControls();
+        var state = State("default");
+        view.Present(state, true, true);
+        var window = new Window { Width = width, Height = 820, Content = view };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var defaults = Destination("默认目录");
+            var picker = Destination("选择位置");
+            Verify(defaults, selected: true);
+            Verify(picker, selected: false);
+
+            var draft = state.ExportTool.Draft with { Destination = WMExportDestinationKind.SystemPicker };
+            view.Present(state with { ExportTool = state.ExportTool with { Draft = draft } }, true, true);
+            window.UpdateLayout();
+            Verify(defaults, selected: false);
+            Verify(picker, selected: true);
+
+            Button Destination(string name) => view.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == name);
+
+            void Verify(Button button, bool selected)
+            {
+                Assert.Equal(new Size(cardWidth, cardHeight), button.Bounds.Size);
+                var content = Assert.IsType<Grid>(button.Content);
+                var icon = Assert.IsType<PhosphorIcon>(content.Children[0]);
+                Assert.Equal(new Size(24, 24), icon.Bounds.Size);
+                Assert.Equal(new Point(10, (cardHeight - 24) / 2), icon.TranslatePoint(default, button));
+                var check = Assert.IsType<Border>(content.Children[2]);
+                Assert.Equal(selected, check.IsEffectivelyVisible);
+                if (!selected) return;
+                Assert.Equal(new Size(17, 17), check.Bounds.Size);
+                Assert.Equal(new Point(cardWidth - 28, (cardHeight - 17) / 2), check.TranslatePoint(default, button));
+                var checkIcon = Assert.IsType<PhosphorIcon>(check.Child);
+                Assert.Equal(new Size(11, 11), checkIcon.Bounds.Size);
+                Assert.Equal(new Point(3, 3), checkIcon.TranslatePoint(default, check));
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(310, 95, 123)]
     [InlineData(340, 105, 133)]
     public void DesktopExport_FormatCaptionGlyphsMatchOriginalRows(int width, int titleRow, int descriptionRow)

@@ -204,8 +204,19 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         foreach (var (value, label, icon, subtitle) in new[] { (WMExportDestinationKind.PlatformDefault, "默认目录", "folder-open", "快速保存"), (WMExportDestinationKind.SystemPicker, "选择位置", "magnifying-glass", "点击选择文件夹") })
         {
             var content = new Grid { ColumnDefinitions = new ColumnDefinitions("25,*,18"), ColumnSpacing = 8 };
-            content.Children.Add(Icon(icon, 24, Brush("#657186"))); var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; copy.Children.Add(OptionText(label, 10, Brush("#2C3B50"), 700)); var small = Text(subtitle, 8, Brush("#8490A0")); copy.Children.Add(small); Grid.SetColumn(copy, 1); content.Children.Add(copy);
-            var check = Check(); Grid.SetColumn(check, 2); content.Children.Add(check);
+            var destinationIcon = Icon(icon, 24, Brush("#657186"));
+            destinationIcon.HorizontalAlignment = HorizontalAlignment.Left;
+            content.Children.Add(destinationIcon);
+            var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            copy.Children.Add(OptionText(label, 10, Brush("#2C3B50"), 700));
+            var small = Text(subtitle, 8, Brush("#8490A0"));
+            copy.Children.Add(small);
+            Grid.SetColumn(copy, 1);
+            content.Children.Add(copy);
+            var check = Check();
+            check.HorizontalAlignment = HorizontalAlignment.Left;
+            Grid.SetColumn(check, 2);
+            content.Children.Add(check);
             var button = Command(label, content, 58, 13, "export-option"); button.Cursor = handCursor; button.Padding = new Thickness(9, 8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.Click += (_, _) => { if (!disposed) DestinationRequested?.Invoke(value); };
             Grid.SetColumn(button, destinations.Count); destinationGrid.Children.Add(button); destinations[value] = (button, check, small);
         }
