@@ -6,6 +6,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -24,13 +25,18 @@ public sealed partial class DesignerLayerTree
 
     private bool UsesWindowsDesktopStyle => !MobileStyle && OperatingSystem.IsWindows();
 
-    private void ConfigureWindowsLayerGrip(Border grip, bool locked)
+    private void ConfigureWindowsLayerGrip(Border row, Border grip, string id, bool locked)
     {
         grip.Height = 10;
         grip.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(grip, locked ? "图层已锁定" : "拖动图层");
         if (locked) return;
 
+        // Handle the press before Avalonia focuses the closest focusable element.
+        row.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, grip)) StartDrag(id, grip, e);
+        }, RoutingStrategies.Tunnel);
         grip.PointerEntered += (_, e) =>
         {
             if (!disposed && e.Pointer.Type != PointerType.Touch && activeDesktopGrip != grip)
@@ -52,6 +58,39 @@ public sealed partial class DesignerLayerTree
         activeDesktopGrip = null;
         grip.Cursor = desktopHandCursors.Get(this, grabbing: false);
         ClearValue(CursorProperty);
+    }
+
+    private void PreserveWindowsLayerFocus(Action update)
+    {
+        if (!UsesWindowsDesktopStyle
+            || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Control focused
+            || !focused.GetVisualAncestors().Contains(this)
+            || AutomationProperties.GetAutomationId(focused) is not { Length: > 0 } focusId)
+        {
+            update();
+            return;
+        }
+
+        var navigation = focused.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
+        var rename = ReferenceEquals(focused, renameBox) ? renameBox : null;
+        var draft = rename?.Text;
+        var caret = rename?.CaretIndex ?? 0;
+        var start = rename?.SelectionStart ?? 0;
+        var end = rename?.SelectionEnd ?? 0;
+        update();
+
+        // Rebuilding rows can replace the focused control without changing its layer or command.
+        var replacement = this.GetVisualDescendants().OfType<Control>()
+            .FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == focusId);
+        if (replacement is null || ReferenceEquals(replacement, focused)) return;
+        if (rename is not null && replacement is TextBox input)
+        {
+            input.Text = draft;
+            input.CaretIndex = caret;
+            input.SelectionStart = start;
+            input.SelectionEnd = end;
+        }
+        replacement.Focus(navigation);
     }
 
     private static void SetDesktopRowFocusStyle(Border row) => row.FocusAdorner = new FuncTemplate<Control>(() => new Border

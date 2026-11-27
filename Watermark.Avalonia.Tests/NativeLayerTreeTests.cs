@@ -137,6 +137,110 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    public async Task WindowsLayerDragKeepsTheFocusedRowThroughCancellationAndReparenting()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var window = new MainWindow(BrowserLayerDocument());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var history = editor.HistoryCount;
+            var metrics = renderer.Metrics;
+            var target = Row(tree, "TARGET");
+            Assert.True(target.Focus(NavigationMethod.Tab));
+            var blank = tree.TranslatePoint(new Point(125, 345), window)!.Value;
+            StartDrag(tree, window, "SOURCE", blank);
+            Assert.True(target.IsFocused);
+            window.MouseUp(blank, MouseButton.Left);
+            Assert.True(target.IsFocused);
+            Assert.Contains(":focus-visible", target.Classes);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(history, editor.HistoryCount);
+            Assert.Equal(metrics, renderer.Metrics);
+
+            var center = target.TranslatePoint(new Rect(target.Bounds.Size).Center, window)!.Value;
+            var save = ByName(window, "保存");
+            Assert.True(save.Focus(NavigationMethod.Tab));
+            StartDrag(tree, window, "SOURCE", center);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.MouseUp(center, MouseButton.Left);
+            Assert.True(save.IsFocused);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(history, editor.HistoryCount);
+
+            Assert.True(target.Focus(NavigationMethod.Tab));
+            StartDrag(tree, window, "SOURCE", center);
+            window.MouseUp(center, MouseButton.Left);
+            Assert.Equal("SOURCE", editor.SelectedControlId);
+            Assert.Equal("TARGET", WMControlTree.FindParent(editor.Draft, "SOURCE")?.ID);
+            Assert.Equal(history + 1, editor.HistoryCount);
+            target = Row(tree, "TARGET");
+            Assert.True(target.IsFocused);
+            Assert.Contains(":focus-visible", target.Classes);
+
+            window.KeyPressQwerty(PhysicalKey.F2, RawInputModifiers.None);
+            DrainLayout(window);
+            var input = Row(tree, "TARGET").GetVisualDescendants().OfType<TextBox>().Single();
+            Assert.True(input.IsFocused);
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task WindowsLayerDragEscapeKeepsTheInlineRenameDraftAndFocus()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var window = new MainWindow(BrowserLayerDocument());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            Click(Button(tree, "collapse-TARGET"));
+            DrainLayout(window);
+            Assert.DoesNotContain(tree.GetVisualDescendants(), control => AutomationProperties.GetAutomationId(control) == "layer-row-CHILD");
+            tree.BeginRename("TARGET");
+            DrainLayout(window);
+            var input = Row(tree, "TARGET").GetVisualDescendants().OfType<TextBox>().Single();
+            input.Text = "保留名称草稿";
+            input.SelectionStart = 1;
+            input.SelectionEnd = 4;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var history = editor.HistoryCount;
+            var metrics = renderer.Metrics;
+            var target = Row(tree, "TARGET");
+            var center = target.TranslatePoint(new Rect(target.Bounds.Size).Center, window)!.Value;
+
+            StartDrag(tree, window, "SOURCE", center);
+            Assert.NotNull(tree.Cursor);
+            Assert.True(input.IsFocused);
+            await Until(() => tree.GetVisualDescendants().Any(control => AutomationProperties.GetAutomationId(control) == "layer-row-CHILD"));
+            input = Row(tree, "TARGET").GetVisualDescendants().OfType<TextBox>().Single();
+            Assert.True(input.IsFocused);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.Null(tree.Cursor);
+            window.MouseUp(center, MouseButton.Left);
+            Assert.True(input.IsFocused);
+            Assert.Equal("保留名称草稿", input.Text);
+            Assert.Equal(1, input.SelectionStart);
+            Assert.Equal(4, input.SelectionEnd);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(history, editor.HistoryCount);
+            Assert.Equal(metrics, renderer.Metrics);
+
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.Empty(Row(tree, "TARGET").GetVisualDescendants().OfType<TextBox>());
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
     public async Task DesktopLayerMenus_MatchTheWebViewAndRunExistingCommands()
     {
         using var fixture = ReadLayerFixture();

@@ -180,9 +180,10 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         TextElement.SetForeground(grip, Brush("#98A2AF"));
         var drag = new Border { Width = MobileStyle ? 22 : 16, Background = Brushes.Transparent, Child = grip, Opacity = node.IsLocked ? .45 : 1 };
         if (node.IsLocked || !UsesWindowsDesktopStyle) drag.Cursor = new Cursor(node.IsLocked ? StandardCursorType.No : StandardCursorType.SizeAll);
-        if (UsesWindowsDesktopStyle) ConfigureWindowsLayerGrip(drag, node.IsLocked);
+        if (UsesWindowsDesktopStyle) ConfigureWindowsLayerGrip(row, drag, id, node.IsLocked);
+        else drag.PointerPressed += (_, e) => StartDrag(id, drag, e);
         AutomationProperties.SetAutomationId(drag, "drag-" + id); AutomationProperties.SetName(drag, node.IsLocked ? "图层已锁定" : "拖动图层");
-        drag.PointerPressed += (_, e) => StartDrag(id, drag, e); Grid.SetColumn(drag, 1); grid.Children.Add(drag);
+        Grid.SetColumn(drag, 1); grid.Children.Add(drag);
         var symbol = new PhosphorIcon(NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
         if (!MobileStyle) symbol.HorizontalAlignment = HorizontalAlignment.Left;
         TextElement.SetForeground(symbol, Brush(MobileStyle ? "#697789" : selected ? "#164F9B" : "#3D4959"));
@@ -200,7 +201,9 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
                     renameBox.FontFamily = NativeCssSystemFonts.Resolve(DesktopColorTypography.Family, FontWeight.Normal);
                 renameBox.Classes.Add("desktop-layer-name");
             }
-            AutomationProperties.SetName(renameBox, "图层名称"); var input = renameBox;
+            AutomationProperties.SetName(renameBox, "图层名称");
+            AutomationProperties.SetAutomationId(renameBox, "rename-" + id);
+            var input = renameBox;
             input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { CommitRename(id, input.Text); e.Handled = true; }
                 else if (e.Key == Key.Escape) { editingId = null; Refresh(); e.Handled = true; } };
             input.LostFocus += (_, _) => { if (!rebuilding && editingId == id) CommitRename(id, input.Text); };

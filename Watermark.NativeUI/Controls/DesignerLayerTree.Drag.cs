@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Watermark.Razor.Workspace;
@@ -16,6 +17,7 @@ public sealed partial class DesignerLayerTree
     private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private readonly DispatcherTimer scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private IPointer? dragPointer;
+    private TopLevel? dragKeyScope;
     private string? draggedId, hoverId;
     private Point dragStart, lastPoint;
     private bool dragging;
@@ -54,7 +56,15 @@ public sealed partial class DesignerLayerTree
         if (!CanEdit || dragPointer is not null || Find(id) is not { IsLocked: false } || e.Pointer.Type != PointerType.Touch && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || GetFrame() is null) return;
         EndDrag(); draggedId = id; dragPointer = e.Pointer; dragStart = lastPoint = e.GetPosition(this);
         if (UsesWindowsDesktopStyle && e.Pointer.Type != PointerType.Touch) SetWindowsLayerGripPressed(grip);
-        e.Pointer.Capture(this); Focus(); e.PreventGestureRecognition(); e.Handled = true;
+        e.Pointer.Capture(this);
+        if (UsesWindowsDesktopStyle && TopLevel.GetTopLevel(this) is { } host)
+        {
+            // Preserve keyboard focus while the pointer is captured, including a live rename draft.
+            dragKeyScope = host;
+            host.AddHandler(KeyDownEvent, CancelDragOnEscape, RoutingStrategies.Tunnel);
+        }
+        else Focus();
+        e.PreventGestureRecognition(); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -70,7 +80,14 @@ public sealed partial class DesignerLayerTree
         {
             var id = draggedId; var drop = dragging ? Locate(e.GetPosition(this)) : null;
             EndDrag();
-            if (id is not null && drop is not null) MoveLayer(id, drop.Parent, drop.Index);
+            if (id is not null && drop is not null)
+            {
+                // Settle a rename only when this gesture can commit a move. Its history precedes the move.
+                if (UsesWindowsDesktopStyle && renameBox is not null && CanEdit
+                    && ValidateDrop(id, drop.Parent, drop.Index, out _) && GetFrame() is not null)
+                    CommitPendingRename();
+                PreserveWindowsLayerFocus(() => MoveLayer(id, drop.Parent, drop.Index));
+            }
             e.Handled = true;
         }
         base.OnPointerReleased(e);
@@ -78,8 +95,15 @@ public sealed partial class DesignerLayerTree
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (ReferenceEquals(dragPointer, e.Pointer)) EndDrag(); base.OnPointerCaptureLost(e); }
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && dragPointer is not null) { EndDrag(); e.Handled = true; }
+        CancelDragOnEscape(this, e);
         base.OnKeyDown(e);
+    }
+
+    private void CancelDragOnEscape(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || dragPointer is null) return;
+        EndDrag();
+        e.Handled = true;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -159,7 +183,7 @@ public sealed partial class DesignerLayerTree
         if (!dragging || id is null || !collapsed.Remove(id)) return;
         ClearCandidate();
         refreshDropAfterLayout = true;
-        Refresh(true);
+        PreserveWindowsLayerFocus(() => Refresh(true));
     }
     private void AutoScroll()
     {
@@ -182,6 +206,8 @@ public sealed partial class DesignerLayerTree
     {
         var pointer = dragPointer; dragPointer = null; draggedId = null; dragging = false; refreshDropAfterLayout = false;
         scrollTimer.Stop(); ClearCandidate();
+        dragKeyScope?.RemoveHandler(KeyDownEvent, CancelDragOnEscape);
+        dragKeyScope = null;
         ResetWindowsLayerGrip();
         if (ReferenceEquals(pointer?.Captured, this)) pointer!.Capture(null);
     }
