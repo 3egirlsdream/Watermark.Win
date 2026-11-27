@@ -264,6 +264,99 @@ public sealed class DesktopMultiInspectorTests
     }
 
     [AvaloniaFact]
+    public void MultiInspector_DisclosureKeepsVisiblePositionAndResetsWhenInspectorLeaves()
+    {
+        var state = State("many") with { Mode = WMWorkspaceMode.MultiFrame };
+        var view = new MultiFrameControls();
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        var changes = new List<WMMultiFrameDraft>();
+        view.DraftChanged += changes.Add;
+        view.Present(state);
+        window.Show();
+        try
+        {
+            Update();
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>()
+                .Single(s => AutomationProperties.GetAutomationId(s) == "multi-scroll");
+            var toggle = Find<Button>("multi-advanced-toggle");
+            var grid = Find<Border>("multi-advanced-grid");
+            var alignment = grid.GetVisualDescendants().OfType<NativeSelect>().First();
+            var marker = toggle.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Path>()
+                .Single(p => p.Name == "DisclosureMarker");
+            var closedMarker = marker.Data;
+            var outline = toggle.GetVisualDescendants().OfType<DesktopAccountFocusOutline>().Single();
+            toggle.Focus(NavigationMethod.Tab);
+            scroll.ScrollToEnd();
+            Update();
+            var position = scroll.Offset;
+            Assert.True(outline.IsVisible);
+            Assert.False(grid.IsVisible);
+
+            Key(PhysicalKey.Space);
+            Assert.True(toggle.IsFocused && grid.IsVisible && outline.IsVisible);
+            Assert.NotSame(closedMarker, marker.Data);
+            Assert.Equal(position, scroll.Offset);
+            Key(PhysicalKey.Tab);
+            Assert.True(alignment.IsKeyboardFocusWithin);
+            Assert.Equal(position, scroll.Offset);
+            Key(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.True(toggle.IsFocused);
+            Key(PhysicalKey.Enter);
+            Assert.False(grid.IsVisible);
+            Assert.Same(closedMarker, marker.Data);
+            Assert.Equal(position, scroll.Offset);
+            Key(PhysicalKey.Tab);
+            Assert.True(Find<Button>("multi-preview").IsFocused);
+
+            var point = toggle.TranslatePoint(new Point(toggle.Bounds.Width - 3, toggle.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            Update();
+            Assert.False(grid.IsVisible);
+            Assert.Equal(1, toggle.Opacity);
+            window.MouseUp(point, MouseButton.Left);
+            Update();
+            Assert.True(grid.IsVisible && toggle.IsFocused);
+            Assert.False(outline.IsVisible);
+            alignment.IsDropDownOpen = true;
+            Update();
+            Assert.True(alignment.IsDropDownOpen);
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Update();
+            Assert.False(alignment.IsDropDownOpen || grid.IsVisible);
+
+            view.Present(state with { MultiFrameTool = state.MultiFrameTool with { IsBusy = true } });
+            Update();
+            Assert.True(toggle.IsEffectivelyEnabled);
+            toggle.Focus(NavigationMethod.Tab);
+            Key(PhysicalKey.Space);
+            Assert.True(grid.IsVisible);
+            Assert.False(alignment.IsEffectivelyEnabled);
+            view.IsVisible = false;
+            view.IsVisible = true;
+            Update();
+            Assert.False(grid.IsVisible);
+            Assert.Equal(default(Vector), scroll.Offset);
+            Assert.Empty(changes);
+        }
+        finally { window.Close(); }
+
+        T Find<T>(string id) where T : Control => view.GetVisualDescendants().OfType<T>()
+            .Single(c => AutomationProperties.GetAutomationId(c) == id);
+        void Key(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+            Update();
+        }
+        void Update()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public void MultiInspector_NumberEditingDefersTextAndWheelChangesAndClampsOnBlur()
     {
         var state = State("many") with { Mode = WMWorkspaceMode.MultiFrame };

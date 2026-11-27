@@ -1,7 +1,7 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:Watermark.Avalonia.Controls">
   <Style Selector="Button.multi-button"><Setter Property="Theme" Value="{StaticResource CropButtonTheme}" /></Style>
-  <Style Selector="Button.multi-button:not(.multi-frame-role):pressed"><Setter Property="Opacity" Value="0.8" /></Style>
+  <Style Selector="Button.multi-button:not(.multi-frame-role):not(.multi-frame-disclosure):pressed"><Setter Property="Opacity" Value="0.8" /></Style>
   <Style Selector="Button.multi-button:disabled"><Setter Property="Opacity" Value="0.45" /></Style>
   <Style Selector="CheckBox.multi-check">
     <Setter Property="ClipToBounds" Value="False" />

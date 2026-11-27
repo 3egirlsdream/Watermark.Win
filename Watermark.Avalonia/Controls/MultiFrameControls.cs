@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Watermark.Razor.Workspace;
@@ -17,11 +18,12 @@ public sealed class MultiFrameControls : UserControl
     private sealed record Option<T>(T Value,string Label){public override string ToString()=>Label;}
     private sealed record Frame(Border Root,TextBlock Name,Button Light,Button Dark,Button Reference,MenuItem Exclude);
     private static readonly FontFamily Families=new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
-    private readonly StackPanel content=new(){Spacing=10,Margin=new Thickness(14,14,12,32),VerticalAlignment=VerticalAlignment.Top},workspace=new(),frames=new(),advanced=new(){Spacing=10,IsVisible=false};
+    private readonly StackPanel content=new(){Spacing=10,Margin=new Thickness(14,14,12,32),VerticalAlignment=VerticalAlignment.Top},workspace=new(),frames=new(),advanced=new(){Spacing=10};
     private readonly Dictionary<string,Frame> rows=new(StringComparer.Ordinal);
     private readonly TextBlock count=Text("0 张",12,18,"#155FCF",760),capability=Text("",16,24,"#31577F"),progressText=Text("",12,18,"#1F2937");
     private readonly SummaryPanel summary=new();
     private readonly Border capabilityCard;
+    private readonly Border advancedCard;
     private readonly StackPanel progressPanel=new(){Spacing=6,Margin=new Thickness(0,14,0,0),IsVisible=false};
     private readonly Button starTrail,staticSky,preview,apply;
     private readonly NativeSelect alignment=Choice("多帧对齐方式"),reduction=Choice("多帧合成算法");
@@ -59,9 +61,55 @@ public sealed class MultiFrameControls : UserControl
         reduction.SelectionChanged += CommitReduction;
         reduction.SelectionReselected += CommitReduction;
         normalize.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{NormalizeExposure=normalize.IsChecked==true});};repair.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{RepairHotPixels=repair.IsChecked==true});};crop.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{AutoCrop=crop.IsChecked==true});};
-        var toggleBody=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};var marker=new PhosphorIcon("caret-right"){Width=10,Height=10,VerticalAlignment=VerticalAlignment.Center};toggleBody.Children.Add(marker);toggleBody.Children.Add(Text("高级设置",13,19.5,"#344054",700));
-        var toggle=Button("高级设置",()=>{advanced.IsVisible=!advanced.IsVisible;marker.RenderTransform=new RotateTransform(advanced.IsVisible?90:0);});toggle.Content=toggleBody;toggle.Height=19.5;
-        var advancedLayout=new Border{Child=advanced,Padding=new Thickness(0,12,0,0),IsVisible=false};advanced.PropertyChanged+=(_,e)=>{if(e.Property==IsVisibleProperty)advancedLayout.IsVisible=advanced.IsVisible;};var advancedBody=new StackPanel();advancedBody.Children.Add(toggle);advancedBody.Children.Add(advancedLayout);var advancedCard=Card(advancedBody,0);advancedCard.Padding=new Thickness(13,11);advancedCard.Margin=new Thickness(0,14,0,0);workspace.Children.Add(advancedCard);
+        var scroll=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,AllowAutoHide=false,Classes={"desktop-thin-scroll"}};
+        var choicePopups = new DesktopChoicePopupHost(this, scroll);
+        choicePopups.Track(alignment);
+        choicePopups.Track(reduction);
+        var closedMarker = Geometry.Parse("M 0,0 L 7.5,4.25 0,8.5 Z");
+        var openMarker = Geometry.Parse("M 0,0 L 8.5,0 4.25,7.5 Z");
+        var closedPosition = new TranslateTransform(0, .5);
+        var openPosition = new TranslateTransform(0, 1.125);
+        var marker = new global::Avalonia.Controls.Shapes.Path
+        {
+            Name = "DisclosureMarker", Data = closedMarker, Fill = Brush("#344054"), IsHitTestVisible = false,
+            Width = 8.5, Height = 8.5, VerticalAlignment = VerticalAlignment.Center, RenderTransform = closedPosition
+        };
+        var toggleBody = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 2.671875,
+            Children = { marker, Text("高级设置", 13, 19.5, "#344054", 700) }
+        };
+        var advancedLayout = new Border { Child = advanced, Padding = new Thickness(0, 12, 0, 0), IsVisible = false };
+        void SetAdvancedOpen(bool open)
+        {
+            if (advancedLayout.IsVisible == open) return;
+            if (open)
+            {
+                // Preserve the current position even if an earlier scroll requested the old end.
+                scroll.SetCurrentValue(ScrollViewer.OffsetProperty, scroll.Offset);
+            }
+            else choicePopups.CloseAll();
+            advancedLayout.IsVisible = open;
+            marker.Data = open ? openMarker : closedMarker;
+            marker.RenderTransform = open ? openPosition : closedPosition;
+        }
+        var toggle = Button("高级设置", () => SetAdvancedOpen(!advancedLayout.IsVisible));
+        toggle.Classes.Add("multi-frame-disclosure");
+        toggle.Content = toggleBody;
+        toggle.Height = 19.5;
+        toggle.CornerRadius = new CornerRadius(3);
+        toggle.Cursor = new Cursor(StandardCursorType.Hand);
+        var advancedBody = new StackPanel { Children = { toggle, advancedLayout } };
+        advancedCard = Card(advancedBody, 0);
+        advancedCard.Padding = new Thickness(13, 11);
+        advancedCard.Margin = new Thickness(0, 14, 0, 0);
+        workspace.Children.Add(advancedCard);
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property != IsVisibleProperty || IsVisible) return;
+            SetAdvancedOpen(false);
+            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, default(Vector));
+        };
         var progressHeading=new Grid{ColumnDefinitions=new("80,*,Auto"),ColumnSpacing=8};progressHeading.Children.Add(Text("处理中",12,18,"#1F2937",700));Grid.SetColumn(progressText,1);progressHeading.Children.Add(progressText);progressPanel.Children.Add(progressHeading);
         var progress = new ProgressBar { Height = 6, MinHeight = 0, Foreground = Brush("#4318FF"), Background = Brush("#334318FF"), CornerRadius = new(999) };
         progressPanel.Children.Add(progress);
@@ -76,10 +124,6 @@ public sealed class MultiFrameControls : UserControl
         preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),false);apply=ActionButton("应用合成",()=>ApplyRequested?.Invoke(),true);
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};actions.Children.Add(preview);actions.Children.Add(new Border{Child=apply,CornerRadius=new(4),BoxShadow=new BoxShadows(new BoxShadow{OffsetY=3,Blur=1,Spread=-2,Color=Color.Parse("#33000000")},[new BoxShadow{OffsetY=2,Blur=2,Color=Color.Parse("#24000000")},new BoxShadow{OffsetY=1,Blur=5,Color=Color.Parse("#1F000000")}])});
         var footer=new Border{Child=actions,Padding=new Thickness(0,14),BorderBrush=Brush("#2464748B"),BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,16,0,0)};workspace.Children.Add(footer);content.Children.Add(workspace);
-        var scroll=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,AllowAutoHide=false,Classes={"desktop-thin-scroll"}};
-        var choicePopups = new DesktopChoicePopupHost(this, scroll);
-        choicePopups.Track(alignment);
-        choicePopups.Track(reduction);
         Content=new Border{Child=scroll,Background=Brush("#F7F8FA"),BorderBrush=Brush("#1A1F2937"),BorderThickness=new Thickness(1,0,0,0)};
         // Native configuration commands remain available without extra layout rows.
         // The original toolbar also retains export and active-job cancellation.
@@ -112,7 +156,8 @@ public sealed class MultiFrameControls : UserControl
             Selected(starTrail,draft.Mode==WMStackMode.StarTrail,true);Selected(staticSky,draft.Mode==WMStackMode.StaticSky,true);
             capabilityCard.IsVisible=state.MultiFrameTool.Capability is{IsAvailable:false};capability.Text=state.MultiFrameTool.Capability?.UnavailableReason;
             preview.IsEnabled=apply.IsEnabled=!busy&&lights>=minimum&&state.MultiFrameTool.Capability?.IsAvailable!=false;
-            foreach(var child in workspace.Children)if(child!=progressPanel.Parent&&child!=workspace.Children[^1])child.IsEnabled=!busy;
+            foreach(var child in workspace.Children)if(child!=progressPanel.Parent&&child!=workspace.Children[^1]&&child!=advancedCard)child.IsEnabled=!busy;
+            advanced.IsEnabled = !busy;
             save.IsEnabled=discard.IsEnabled=!busy&&state.TransientEditMode==WMWorkspaceMode.MultiFrame;export.IsEnabled=!busy;cancel.IsEnabled=busy;automatic.IsEnabled=!busy;
             alignment.SelectedIndex=(int)Advanced.Alignment;reduction.SelectedIndex=(int)Advanced.Reduction;
             var context = (state.SessionId, state.SessionGeneration, state.Mode);
