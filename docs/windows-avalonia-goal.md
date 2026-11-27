@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2384 项（原生 1617、Razor 570、共享 197），零失败、零跳过。保留上一轮通过的全部用例，新增多帧高级设置展开、收起和滚动位置回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-disclosure/final-release-gate/4807ffede41840acb75700cd98a3b23f/summary.json`，发布核对结果位于 `artifacts/test-results/windows-multiframe-disclosure/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2385 项（原生 1618、Razor 570、共享 197），零失败、零跳过。保留上一轮通过的全部用例，新增多帧模式卡片在配置变更时的键盘和鼠标状态回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-modes/final-release-gate/626251b125384cb8adae5d112c8a0158/summary.json`，发布核对结果位于 `artifacts/test-results/windows-multiframe-modes/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -298,7 +298,9 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 
 多帧「高级设置」的整行可点击，空格和回车切换展开状态，键盘焦点保留在标题。即使侧栏已滚到底部，展开时也保持当前滚动位置。展开后 Tab 进入「对齐」，收起后 Tab 跳到「预览合成」。收起时关闭下拉列表，合成期间仍可查看设置。Windows 200% 实窗对照三档窗口的 33 个状态，标题、控件和设置区域的最大坐标差为 0.046875 DIP。展开和收起三角形的实色像素范围一致，字形和边缘仍有抗锯齿差异。工作台从多帧切到预设并返回后，设置恢复收起，侧栏回到顶部，已保存的 2.4、7.1 和 4 保持不变，预览、历史和处理计数一致。对照图和记录位于 `artifacts/test-results/windows-multiframe-disclosure/disclosure-comparison.png` 和 `artifacts/test-results/windows-multiframe-disclosure/disclosure-validation.json`。
 
-「星轨」和「银河堆栈」卡片的八组实窗对照确认了选中状态、键盘顺序、对齐和合成默认值及变更次数。视觉上仍需对齐原版的深色焦点描边、选中卡片蓝色外沿和选中态悬停颜色。原版按下卡片时保持全不透明，原生目前使用 80% 不透明度。记录位于 `artifacts/test-results/windows-multiframe-mode-audit/mode-audit.json`。
+「星轨」和「银河堆栈」卡片沿用原版的 8 DIP 圆角、深色键盘焦点描边、1 DIP 蓝色选中外沿和 120 毫秒颜色过渡。卡片选中时仍能显示悬停配色，按下保持原亮度。Windows 200% 实窗在三档窗口中对照 27 个状态，标题、说明和卡片坐标的最大差值为 0.003125 DIP，432 个直边采样像素一致，圆角与文字仍有抗锯齿差异。工作台实窗验证键盘和整行点击切换到相应默认参数，保留照片角色。保存星轨后读回配置，再取消银河堆栈草稿时恢复星轨。期间预览、图像处理与历史计数一致。对照图和记录位于 `artifacts/test-results/windows-multiframe-modes/mode-comparison.png` 和 `artifacts/test-results/windows-multiframe-modes/mode-validation.json`。
+
+多帧页脚的「预览合成」和「应用合成」在可用时通过键盘和鼠标分别触发相同次数的命令。200% 缩放实窗发现原版按钮的焦点和悬停底纹、按下反馈与鼠标松开后的焦点状态仍待对齐。合成处理中或素材不足时，原版按钮的不透明度为 38%，原生为 45%。原生禁用状态在鼠标和键盘操作下均未启动命令。记录位于 `artifacts/test-results/windows-multiframe-footer-audit/footer-audit.json`。
 
 工作台「更多」菜单按原版对齐 192.633 DIP 内容宽度、40 DIP 行、左侧标签、右侧 24 DIP Phosphor 图标、分隔线及三层阴影。菜单溢出时单独预留 11 DIP 滚动条，底部保留已有工作台命令。安卓版二维码使用 300 DIP 工作台客户区弹窗，短窗保留原版 90% 高度上限和滚动条。Windows 200% 实窗加载正式 400 × 400 像素二维码。常规窗口和短窗中，两组二维码截图区域的 RGB 像素均与原版相同。短窗滚动 75 DIP 前后使用同一位图，Esc 和点击遮罩均将焦点还给「更多」。关闭时取消加载并释放位图，关闭工作台前等待迟到的加载结果。参照截图、DOM 坐标、像素对照和实窗记录位于 `artifacts/test-results/windows-common-image/`。
 

@@ -264,6 +264,99 @@ public sealed class DesktopMultiInspectorTests
     }
 
     [AvaloniaFact]
+    public void MultiInspector_ModeCardsKeepTheirPointerAndKeyboardStatesWhenDraftChanges()
+    {
+        var state = State("default") with { Mode = WMWorkspaceMode.MultiFrame };
+        var originalRoles = state.MultiFrameTool.Draft.Roles;
+        var view = new MultiFrameControls();
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        var changes = new List<WMMultiFrameDraft>();
+        view.DraftChanged += value =>
+        {
+            changes.Add(value);
+            state = state with { MultiFrameTool = state.MultiFrameTool with { Draft = value } };
+            view.Present(state);
+        };
+        view.Present(state);
+        window.Show();
+        try
+        {
+            Update();
+            var cards = view.GetVisualDescendants().OfType<Button>()
+                .Where(b => AutomationProperties.GetAutomationId(b) == "multi-mode-card").ToArray();
+            var (star, galaxy) = (cards[0], cards[1]);
+            var starOutline = Outline(star);
+            Assert.Equal(true, star.Tag);
+            Assert.Equal(Color.Parse("#EDF5FF"), Ink(star.Background));
+            Assert.Equal(Color.Parse("#FFFFFF"), Ink(galaxy.Background));
+            var unselectedSurface = galaxy.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ModeSurface");
+            Assert.Equal(BackgroundSizing.OuterBorderEdge, unselectedSurface.BackgroundSizing);
+            var starDetail = Assert.IsType<StackPanel>(star.Content).Children.OfType<TextBlock>().Last();
+            Assert.Equal(Color.Parse("#7B8492"), Ink(starDetail.Foreground));
+            Assert.False(starOutline.IsVisible);
+
+            star.Focus(NavigationMethod.Tab);
+            Update();
+            Assert.True(starOutline.IsVisible);
+            Assert.Empty(changes);
+            Key(PhysicalKey.Space);
+            Assert.True(starOutline.IsVisible);
+            Assert.Null(Assert.Single(changes).Advanced!.ReferenceMediaId);
+            Key(PhysicalKey.Tab);
+            Assert.False(starOutline.IsVisible);
+            Assert.True(galaxy.IsFocused && Outline(galaxy).IsVisible);
+            Key(PhysicalKey.Enter);
+            Assert.Equal(2, changes.Count);
+            Assert.Equal(WMStackMode.StaticSky, changes[^1].Mode);
+            Assert.Equal(WMMultiFrameAdvancedDraft.CreateDefault(WMStackMode.StaticSky), changes[^1].Advanced);
+            Assert.Equal(Color.Parse("#EDF5FF"), Ink(galaxy.Background));
+
+            var point = star.TranslatePoint(new Point(star.Bounds.Width - 8, star.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            Update();
+            Assert.Equal(Color.Parse("#F8FBFF"), Ink(star.Background));
+            window.MouseDown(point, MouseButton.Left);
+            Update();
+            Assert.Equal(1, star.Opacity);
+            Assert.Equal(2, changes.Count);
+            window.MouseUp(point, MouseButton.Left);
+            Update();
+            Assert.Equal(3, changes.Count);
+            Assert.Equal(WMMultiFrameAdvancedDraft.CreateDefault(WMStackMode.StarTrail), changes[^1].Advanced);
+            Assert.Equal(originalRoles.OrderBy(p => p.Key), changes[^1].Roles.OrderBy(p => p.Key));
+            Assert.Equal(true, star.Tag);
+            Assert.Equal(Color.Parse("#F8FBFF"), Ink(star.Background));
+            Assert.Equal(Color.Parse("#9FC3F5"), Ink(star.BorderBrush));
+            Assert.False(starOutline.IsVisible);
+
+            window.MouseMove(new Point(16, 22));
+            Update();
+            Assert.Equal(Color.Parse("#EDF5FF"), Ink(star.Background));
+            Assert.Equal(Color.Parse("#2F81FF"), Ink(star.BorderBrush));
+            view.Present(state with { MultiFrameTool = state.MultiFrameTool with { IsBusy = true } });
+            Update();
+            Assert.Equal(.72, star.Opacity);
+            Assert.Equal(Color.Parse("#A3AAB5"), Ink(starDetail.Foreground));
+        }
+        finally { window.Close(); }
+
+        static DesktopAccountFocusOutline Outline(Button button) =>
+            button.GetVisualDescendants().OfType<DesktopAccountFocusOutline>().Single();
+        static Color Ink(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+        void Key(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Update();
+        }
+        void Update()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public void MultiInspector_DisclosureKeepsVisiblePositionAndResetsWhenInspectorLeaves()
     {
         var state = State("many") with { Mode = WMWorkspaceMode.MultiFrame };

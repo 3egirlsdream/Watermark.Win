@@ -153,7 +153,8 @@ public sealed class MultiFrameControls : UserControl
             draft=Copy(state.MultiFrameTool.Draft);busy=state.MultiFrameTool.IsBusy||state.CanCancel;
             var lights=draft.Roles.Count(p=>p.Value==WMFrameRole.Light);var darks=draft.Roles.Count(p=>p.Value==WMFrameRole.Dark);var minimum=draft.Mode==WMStackMode.StarTrail?2:3;
             count.Text=$"{lights} 张";summary.Present([($"{lights}"," Light"),($"{darks}"," Dark"),($"{minimum}"," 最少 Light"),(FormatBytes(state.Media.Sum(m=>m.Artifact.SourceFingerprint?.Length??0)*4)," 预计缓存")]);
-            Selected(starTrail,draft.Mode==WMStackMode.StarTrail,true);Selected(staticSky,draft.Mode==WMStackMode.StaticSky,true);
+            PresentModeSelection(starTrail, draft.Mode == WMStackMode.StarTrail);
+            PresentModeSelection(staticSky, draft.Mode == WMStackMode.StaticSky);
             capabilityCard.IsVisible=state.MultiFrameTool.Capability is{IsAvailable:false};capability.Text=state.MultiFrameTool.Capability?.UnavailableReason;
             preview.IsEnabled=apply.IsEnabled=!busy&&lights>=minimum&&state.MultiFrameTool.Capability?.IsAvailable!=false;
             foreach(var child in workspace.Children)if(child!=progressPanel.Parent&&child!=workspace.Children[^1]&&child!=advancedCard)child.IsEnabled=!busy;
@@ -208,11 +209,36 @@ public sealed class MultiFrameControls : UserControl
     }
     private Button Mode(string label,string detail,WMStackMode mode)
     {
-        var body=new StackPanel{Spacing=3};var title=Text(label,16,24,"#263244",700);var note=Text(detail,12,18,"#7B8492");body.Children.Add(title);body.Children.Add(note);
-        var button=Button(label,()=>{var defaults=WMMultiFrameStackSettings.CreateDefault(mode);Change(draft with{Mode=mode,NormalizeExposure=defaults.NormalizeExposure,RepairHotPixels=defaults.RepairHotPixels,AutoCrop=defaults.AutoCrop,Advanced=WMMultiFrameAdvancedDraft.CreateDefault(mode)});});button.Content=body;button.Padding=new(13);button.BorderThickness=new(1);button.CornerRadius=new(8);button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Classes.Add("multi-mode");
-        button.PointerEntered+=(_,_)=>{if(button.Tag is not true&&button.IsEffectivelyEnabled){button.Background=Brush("#F8FBFF");button.BorderBrush=Brush("#9FC3F5");}};
-        button.PointerExited+=(_,_)=>Selected(button,button.Tag is true,true);
-        Id(button,"multi-mode-card");Id(title,"multi-mode-title");Id(note,"multi-mode-detail");return button;
+        var title = Text(label, 16, 24, "#263244", 700);
+        var note = Text(detail, 12, 18, "#7B8492");
+        note.ClearValue(TextBlock.ForegroundProperty);
+        note.Classes.Add("multi-mode-detail");
+        var button = new Button
+        {
+            Content = new StackPanel { Spacing = 3, Children = { title, note } },
+            Classes = { "multi-mode" }, MinWidth = 0, MinHeight = 0, Padding = new Thickness(13),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center
+        };
+        title.Bind(TextBlock.ForegroundProperty, button.GetObservable(ForegroundProperty));
+        AutomationProperties.SetName(button, label);
+        button.Click += (_, _) =>
+        {
+            if (!button.IsEffectivelyVisible || !button.IsEffectivelyEnabled) return;
+            var defaults = WMMultiFrameStackSettings.CreateDefault(mode);
+            Change(draft with
+            {
+                Mode = mode,
+                NormalizeExposure = defaults.NormalizeExposure,
+                RepairHotPixels = defaults.RepairHotPixels,
+                AutoCrop = defaults.AutoCrop,
+                Advanced = WMMultiFrameAdvancedDraft.CreateDefault(mode)
+            });
+        };
+        Id(button, "multi-mode-card");
+        Id(title, "multi-mode-title");
+        Id(note, "multi-mode-detail");
+        return button;
     }
     private static Button RoleButton(string label, Action action)
     {
@@ -274,7 +300,19 @@ public sealed class MultiFrameControls : UserControl
     }
     private static CheckBox Check(string name){var c=new CheckBox{Content=Text(name,12,18,"#526074"),Height=18,MinHeight=0,Padding=new(0),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Classes={"multi-check"}};AutomationProperties.SetName(c,name);Id(c,"multi-check");return c;}
     private void Change(WMMultiFrameDraft next){if(updating||busy||!IsEffectivelyVisible||!IsEffectivelyEnabled)return;draft=Copy(next);DraftChanged?.Invoke(Copy(draft));}
-    private static void Selected(Button b,bool selected,bool mode=false){b.Tag=selected;b.Background=Brush(selected?mode?"#EDF5FF":"#2F81FF":mode?"#FFFFFF":"#F2F5F9");b.Foreground=Brush(selected&&!mode?"#FFFFFF":selected?"#155FCF":"#263244");b.BorderBrush=Brush(selected?"#2F81FF":"#2E64748B");if(b.Content is TextBlock t)t.Foreground=selected?Brushes.White:Brush("#64748B");else if(b.Content is StackPanel p&&p.Children[0] is TextBlock title)title.Foreground=selected?Brush("#155FCF"):Brush("#263244");}
+    private static void PresentModeSelection(Button button, bool selected)
+    {
+        button.Tag = selected;
+        button.Classes.Set("active", selected);
+    }
+    private static void Selected(Button button, bool selected)
+    {
+        button.Tag = selected;
+        button.Background = Brush(selected ? "#2F81FF" : "#F2F5F9");
+        button.Foreground = Brush(selected ? "#FFFFFF" : "#263244");
+        button.BorderBrush = Brush(selected ? "#2F81FF" : "#2E64748B");
+        if (button.Content is TextBlock text) text.Foreground = selected ? Brushes.White : Brush("#64748B");
+    }
     private static NativeCssTextBlock Text(string value,double size,double line,string color,int weight=400)=>new(){Text=value,FontFamily=weight==700?NativeCssSystemFonts.Resolve(Families,FontWeight.Bold):Families,FontSize=size,LineHeight=line,Foreground=Brush(color),FontWeight=(FontWeight)weight};
     private static Border Card(Control child,double padding)=>new(){Child=child,Padding=new(padding),Background=Brushes.White,BorderBrush=Brush("#2964748B"),BorderThickness=new(1),CornerRadius=new(8)};
     private static WMMultiFrameDraft Copy(WMMultiFrameDraft d)=>d with{Roles=new Dictionary<string,WMFrameRole?>(d.Roles,StringComparer.Ordinal)};
