@@ -298,6 +298,41 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task OriginalComparison_RemovingTheLastPhotoRejectsItsPendingPublicationEvenAfterUndo()
+    {
+        await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);
+        var registry = new BlockingOriginalObjectUrlRegistry();
+        var controller = ComparisonController(registry);
+        Assert.True(await controller.OpenAsync("comparison"));
+        Task? pending = null;
+        try
+        {
+            pending = controller.SetCompareOriginalAsync(true);
+            await registry.OriginalPublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await controller.RemoveMediaAsync(["comparison-media"]);
+            await controller.UndoAsync();
+            Assert.Equal("comparison-media", controller.State.CurrentMediaId);
+            var restored = controller.State.PreviewUrl;
+            Assert.NotNull(restored);
+
+            registry.AllowOriginalPublish.TrySetResult();
+            await pending;
+            Assert.Equal(restored, controller.State.PreviewUrl);
+            Assert.False(controller.State.IsComparingOriginal);
+            await controller.SetCompareOriginalAsync(true);
+            Assert.True(controller.State.IsComparingOriginal);
+            Assert.Equal(2, registry.OriginalPublishCount);
+        }
+        finally
+        {
+            registry.AllowOriginalPublish.TrySetResult();
+            if (pending is not null) await pending;
+            await controller.CloseAsync();
+        }
+        Assert.Equal(0, registry.ActiveLeaseCount);
+    }
+
+    [Fact]
     public async Task OriginalComparison_SessionSwitchDrainsPublication_AndDoesNotOverwriteNewSession()
     {
         await File.WriteAllBytesAsync(previewPath, [1, 2, 3]);

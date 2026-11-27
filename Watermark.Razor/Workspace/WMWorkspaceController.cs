@@ -2902,7 +2902,7 @@ public sealed partial class WMWorkspaceController
             WMObjectUrlLease? replaced = null;
             lock (gate)
             {
-                if (candidate is not null && IsCurrentLocked(publication.Epoch)
+                if (candidate is not null && ReferenceEquals(originalPublication, publication) && IsCurrentLocked(publication.Epoch)
                     && state.CurrentMediaId == publication.MediaId && OriginalSourceMatchesLocked(publication.Fingerprint))
                 {
                     replaced = originalLease; originalLease = candidate; originalLeaseFingerprint = publication.Fingerprint; keep = true;
@@ -3647,7 +3647,12 @@ public sealed partial class WMWorkspaceController
         long intent,
         CancellationToken cancellationToken)
     {
-        await PersistAsync(current, currentEpoch, cancellationToken).ConfigureAwait(false);
+        try { await PersistAsync(current, currentEpoch, cancellationToken).ConfigureAwait(false); }
+        finally
+        {
+            if (current.Media.Count == 0 && current.Mode != WMWorkspaceMode.TemplateDesign)
+                await ReleaseEmptyPhotoPreviewsAsync(currentEpoch, intent).ConfigureAwait(false);
+        }
         await RefreshMediaPreviewUrlsAsync(
             WMWorkspaceProjection.Media(current),
             currentEpoch,
@@ -3655,6 +3660,19 @@ public sealed partial class WMWorkspaceController
             cancellationToken).ConfigureAwait(false);
         if (current.Mode != WMWorkspaceMode.TemplateDesign && current.Media.Count > 0)
             await QueuePreviewTrackedAsync(current, currentEpoch, intent, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ReleaseEmptyPhotoPreviewsAsync(long currentEpoch, long intent)
+    {
+        PhotoPreviewLeases previews;
+        lock (gate)
+        {
+            if (!IsCurrentLocked(currentEpoch, intent) || session?.Media.Count != 0) return;
+            previews = DetachPhotoPreviewsLocked();
+        }
+        transientPreviews.Cancel();
+        renderCoordinator.CancelPreview();
+        await ReleasePhotoPreviewsAsync(previews).ConfigureAwait(false);
     }
 
     private async Task RefreshMediaPreviewUrlsAsync(
@@ -4118,7 +4136,24 @@ public sealed partial class WMWorkspaceController
             session = updated;
             if (clearColorDraft) draftColorRecipe = null;
             intent = ++intentRevision;
-            state = next = NormalizeRuntimeTools(update(state), updated.Media) with
+            var projected = update(state);
+            if (state.Media.Count > 0 && updated.Media.Count == 0 && updated.Mode != WMWorkspaceMode.TemplateDesign)
+            {
+                projected = projected with
+                {
+                    Activity = WMWorkspaceActivity.Idle,
+                    PreviewUrl = null,
+                    PreviewPresentation = WMWorkspacePreviewPresentation.Empty,
+                    TemplateLayout = null,
+                    Stage = WMOperationStage.Queued,
+                    Progress = 0,
+                    Message = string.Empty,
+                    ErrorMessage = null,
+                    CanCancel = false,
+                    IsComparingOriginal = false
+                };
+            }
+            state = next = NormalizeRuntimeTools(projected, updated.Media) with
             {
                 CanUndo = updated.HistoryCursor > 0,
                 CanRedo = updated.HistoryCursor < updated.Transactions.Count,
@@ -4155,14 +4190,9 @@ public sealed partial class WMWorkspaceController
     private async Task CloseEpochAsync()
     {
         CancellationTokenSource? cancellation;
-        WMObjectUrlLease? preview;
-        WMObjectUrlLease? retiredPreview;
-        WMObjectUrlLease? original;
+        PhotoPreviewLeases previews;
         WMObjectUrlLease? colorReference;
-        WMObjectUrlLease? colorBase;
         WMObjectUrlLease[] mediaPreviews;
-        IDisposable? artifactLease;
-        IDisposable? colorBaseArtifact;
         IDisposable? lease;
         string? closingSessionId;
         lock (gate)
@@ -4177,27 +4207,12 @@ public sealed partial class WMWorkspaceController
             epoch++;
             cancellation = epochCancellation;
             epochCancellation = null;
-            preview = previewLease;
-            retiredPreview = retiredPreviewLease;
-            original = originalLease;
+            previews = DetachPhotoPreviewsLocked();
             colorReference = colorReferenceLease;
-            colorBase = colorBaseLease;
             mediaPreviews = mediaPreviewLeases.Values.ToArray();
-            previewLease = null; previewLeaseFingerprint = null;
-            retiredPreviewLease = null;
-            originalLease = null;
             colorReferenceLease = null;
-            colorBaseLease = null;
             mediaPreviewLeases.Clear();
-            originalLeaseFingerprint = null; comparisonRequested = false; originalPublication = null;
             mediaPreviewFingerprints.Clear();
-            artifactLease = previewArtifactLease;
-            colorBaseArtifact = colorBaseArtifactLease;
-            previewArtifactLease = null;
-            settledPreviewArtifact = null;
-            colorBaseArtifactLease = null;
-            colorBaseFingerprint = null;
-            colorBaseTask = null;
             gpuColorPreviewAvailable = null;
             lease = sessionLease;
             sessionLease = null;
@@ -4218,15 +4233,10 @@ public sealed partial class WMWorkspaceController
         await durableCommands.DrainAsync().ConfigureAwait(false);
         await AwaitOwnedTasksAsync().ConfigureAwait(false);
 
-        if (preview is not null) await objectUrls.ReleaseAsync(preview).ConfigureAwait(false);
-        if (retiredPreview is not null) await objectUrls.ReleaseAsync(retiredPreview).ConfigureAwait(false);
-        if (original is not null) await objectUrls.ReleaseAsync(original).ConfigureAwait(false);
+        await ReleasePhotoPreviewsAsync(previews).ConfigureAwait(false);
         if (colorReference is not null) await objectUrls.ReleaseAsync(colorReference).ConfigureAwait(false);
-        if (colorBase is not null) await objectUrls.ReleaseAsync(colorBase).ConfigureAwait(false);
         foreach (var mediaPreview in mediaPreviews)
             await objectUrls.ReleaseAsync(mediaPreview).ConfigureAwait(false);
-        artifactLease?.Dispose();
-        colorBaseArtifact?.Dispose();
         cancellation?.Dispose();
         lease?.Dispose();
         if (!string.IsNullOrWhiteSpace(closingSessionId))
@@ -4238,6 +4248,37 @@ public sealed partial class WMWorkspaceController
                 closingSessionId, waitForCompletion: true).ConfigureAwait(false);
         }
     }
+
+    private PhotoPreviewLeases DetachPhotoPreviewsLocked()
+    {
+        var previews = new PhotoPreviewLeases(previewLease, retiredPreviewLease, originalLease, colorBaseLease,
+            previewArtifactLease, colorBaseArtifactLease);
+        previewLease = retiredPreviewLease = originalLease = colorBaseLease = null;
+        previewLeaseFingerprint = originalLeaseFingerprint = colorBaseFingerprint = null;
+        comparisonRequested = false;
+        originalPublication = null;
+        previewArtifactLease = colorBaseArtifactLease = null;
+        settledPreviewArtifact = null;
+        colorBaseTask = null;
+        return previews;
+    }
+
+    private async Task ReleasePhotoPreviewsAsync(PhotoPreviewLeases previews)
+    {
+        try
+        {
+            foreach (var lease in new[] { previews.Current, previews.Retired, previews.Original, previews.ColorBase })
+                if (lease is not null) await objectUrls.ReleaseAsync(lease).ConfigureAwait(false);
+        }
+        finally
+        {
+            previews.Artifact?.Dispose();
+            previews.ColorBaseArtifact?.Dispose();
+        }
+    }
+
+    private readonly record struct PhotoPreviewLeases(WMObjectUrlLease? Current, WMObjectUrlLease? Retired,
+        WMObjectUrlLease? Original, WMObjectUrlLease? ColorBase, IDisposable? Artifact, IDisposable? ColorBaseArtifact);
 
     private async Task AwaitOwnedTasksAsync()
     {

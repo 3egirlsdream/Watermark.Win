@@ -266,6 +266,74 @@ public sealed class DesktopToolbarTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EmptyWorkspace_ClearsPhotoPresentationAndRestoresCachedPreviewFromHistory(bool removePhoto)
+    {
+        await using var fixture = await HistoryFixture.OpenAsync();
+        var host = fixture.Host;
+        var controller = host.Controller;
+        var before = controller.State;
+        var photo = Assert.Single(before.Media);
+        var edited = Preview(host);
+        var cache = fixture.Field<NativePreviewBitmapCache>("previewPixels");
+        await UntilAsync(() => fixture.Field<string?>("displayedUrl") == before.PreviewUrl);
+        await controller.SetCompareOriginalAsync(true);
+        var original = controller.State.PreviewUrl;
+        Assert.NotEqual(before.PreviewUrl, original);
+        await UntilAsync(() => fixture.Field<string?>("displayedUrl") == original);
+        var bitmapReads = cache.DecodeCount;
+        var metrics = PhotoStages();
+
+        var firstEmpty = new TaskCompletionSource<WMWorkspaceState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        controller.Changed += ObserveEmpty;
+        try
+        {
+            if (removePhoto) await controller.RemoveMediaAsync([photo.Id]);
+            else await controller.SetHistoryCursorAsync(0);
+            var empty = await firstEmpty.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Null(empty.CurrentMediaId);
+            Assert.Null(empty.PreviewUrl);
+            Assert.Equal(WMWorkspacePreviewPresentation.Empty, empty.PreviewPresentation);
+            Assert.Equal(WMWorkspaceActivity.Idle, empty.Activity);
+            Assert.False(empty.IsComparingOriginal);
+            Assert.Empty(controller.State.Media);
+            Assert.Null(controller.GetMediaPreviewUrl(photo.Id));
+            Assert.False(host.Surfaces.TryGet(original!, out _));
+            Assert.False(host.Surfaces.TryGet(before.PreviewUrl!, out _));
+            Assert.Equal(0, host.Surfaces.Count);
+            await UntilAsync(() => fixture.Field<Button>("emptyPreview").IsEffectivelyVisible);
+            Assert.Null(fixture.Field<string?>("displayedUrl"));
+            Assert.Equal(metrics, PhotoStages());
+        }
+        finally { controller.Changed -= ObserveEmpty; }
+
+        if (removePhoto) await controller.UndoAsync();
+        else await controller.SetHistoryCursorAsync(before.HistoryCursor);
+        await UntilAsync(() => !fixture.Field<Button>("emptyPreview").IsEffectivelyVisible
+            && fixture.Field<string?>("displayedUrl") == controller.State.PreviewUrl);
+        Assert.Equal(photo.Id, Assert.Single(controller.State.Media).Id);
+        Assert.Equal(edited, Preview(host));
+        Assert.Equal(bitmapReads, cache.DecodeCount);
+        Assert.Equal(metrics, PhotoStages());
+        if (removePhoto) await controller.RedoAsync();
+        else await controller.SetHistoryCursorAsync(0);
+        Assert.Null(controller.State.PreviewUrl);
+        Assert.Equal(0, host.Surfaces.Count);
+
+        void ObserveEmpty(WMWorkspaceState value)
+        {
+            if (value.Media.Count == 0) firstEmpty.TrySetResult(value);
+        }
+        long[] PhotoStages()
+        {
+            var calls = host.Metrics.Snapshot().Calls;
+            return [calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode), calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay),
+                calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode)];
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(625, 3, 220, 166)]
     [InlineData(360, 8, 231, 324)]
     public async Task HistoryMenu_MatchesWebView2RowsAndKeepsTheLastRecordVisible(int height, int rowCount, int width, int visibleHeight)
