@@ -252,6 +252,78 @@ public sealed class NativeInspectorParametersTests
     }
 
     [AvaloniaTheory]
+    [InlineData(0, 100, .1, 21.237, 21.2, "21.2", 21.3, 71.136, 71.1, "71.1", 71)]
+    [InlineData(-100, 100, .1, -5.187, -5.2, "-5.2", -5.1, -12.375, -12.4, "-12.4", -12.5)]
+    [InlineData(.1, 4, .01, 1.235, 1.24, "1.24", 1.25, 3.998, 3.99, "4", 3.98)]
+    [InlineData(.1, 4, .01, .104, .1, "0.1", .11, .099, .1, "0.1", .099)]
+    [InlineData(-180, 179.9, .1, 179.876, 179.8, "179.9", 179.876, 181.12, 179.8, "181.1", 179.7)]
+    [InlineData(-1, 3, .05, -.975, -.95, "-0.98", -.9, 2.927, 2.95, "2.93", 2.9)]
+    [InlineData(0, 1, .25, .125, .25, "0.13", .5, .375, .5, "0.38", .25)]
+    [InlineData(.1, 25, .1, 3.05, 3, "3.1", 3.1, 1.35, 1.3, "1.4", 1.2)]
+    [InlineData(1, 100, 1, 43.5, 44, "44", 45, 99.49, 99, "99", 98)]
+    [InlineData(.1, 4, .01, 4.125, 3.99, "4.13", 4.125, 1.005, 1, "1", .99)]
+    public void WindowsInspectorRange_ProjectsStoredAndRefilledValuesWithoutEditingThem(
+        double min, double max, double step, double imported, double importedTick, string importedDisplay,
+        double afterRight, double refilled, double refilledTick, string refilledDisplay, double afterLeft)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var model = imported;
+        var updates = 0;
+        var field = new InspectorNumericField("数值", imported, min, max, step,
+            value => { model = value; updates++; }, () => { }, () => { }, () => { }, desktopInspector: true);
+        var window = new Window { Width = 300, Height = 180, Content = field };
+        window.Show();
+        try
+        {
+            Pump();
+            var input = field.Number.GetVisualDescendants().OfType<TextBox>().Single();
+            Assert.True(field.Track.Focus(NavigationMethod.Tab));
+            AssertPresentation(imported, importedTick, importedDisplay);
+            Assert.Equal(0, updates);
+
+            Press(PhysicalKey.ArrowRight);
+            Assert.Equal(afterRight, model, 8);
+            var beforeRefill = afterRight == imported ? 0 : 1;
+            Assert.Equal(beforeRefill, updates);
+
+            model = refilled;
+            field.SetValue(refilled);
+            Pump();
+            AssertPresentation(refilled, refilledTick, refilledDisplay);
+            Assert.Equal(beforeRefill, updates);
+
+            // Tabbing through this numeric field must not normalize an imported value.
+            Assert.True(input.Focus(NavigationMethod.Tab));
+            Assert.True(field.Track.Focus(NavigationMethod.Tab));
+            AssertPresentation(refilled, refilledTick, refilledDisplay);
+            Assert.Equal(beforeRefill, updates);
+
+            Press(PhysicalKey.ArrowLeft);
+            Assert.Equal(afterLeft, model, 8);
+            Assert.Equal(beforeRefill + (afterLeft == refilled ? 0 : 1), updates);
+
+            void AssertPresentation(double expected, double expectedTick, string expectedText)
+            {
+                Assert.Equal(expected, model, 8);
+                Assert.Equal(expectedTick, field.Track.Value, 8);
+                Assert.Equal(expectedText, input.Text);
+                var rail = Assert.IsType<LinearGradientBrush>(field.Track.Background);
+                Assert.Equal(Math.Clamp((expected - min) / (max - min), 0, 1), rail.GradientStops[1].Offset, 10);
+            }
+        }
+        finally { window.Close(); }
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Pump();
+            Assert.True(field.Track.IsFocused);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false)] [InlineData(true)]
     public void TextFormatting_UsesOriginalIndependentIconButtonsAndOneUndo(bool mobile)
     {

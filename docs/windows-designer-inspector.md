@@ -130,6 +130,10 @@ Windows 滑轨按原版的十进制步进计算最后一个可达刻度。整体
 
 Windows 200% 缩放实窗对照十组范围，匹配 150 个键盘、数字输入和鼠标拖动状态，覆盖翻页、Home、End、方向键、数值、焦点和轨道进度。实际将容器拖入新父级后，在完整属性中按 End 使两轴同步为 3.99，新增一条历史、一次光栅化和一次合成，解码、布局和编码计数保持一致。重复按键和保存复用该预览，撤销恢复 1.2，重做恢复 3.99。V2 文件读回确认了父级、顺序和两轴缩放，严格校验通过的归一化配置与保存原件生成的预览逐字节一致。记录位于 `artifacts/test-results/windows-inspector-range-keys/comparison.json`、`artifacts/test-results/windows-inspector-range-keys/workflow.json` 和 `artifacts/test-results/windows-inspector-range-keys/readback.json`。
 
+打开已有模板或回填属性时，滑块按原版定位到最近的有效刻度，数字框按字段精度显示，轨道填充比例仍取模板保存的数值。例如保存的字号为 3.05 时，数字框显示 3.1、滑块位于 3，按右方向键才写入 3.1。Windows 200% 缩放实窗对照了十组范围的初始、向右、回填和向左共 40 个状态，原有 20 处差异已消除。仅聚焦数字框、在同一刻度点按滑块或在边界继续按方向键时保留存档值。
+
+实窗分别读入一份 V1 和一份已有 V2 模板。两份都有 1.235 的双轴缩放和 −5.187 的水平偏移，V2 另有 21.237% 的宽度。查看和直接保存期间没有增加历史或渲染。V2 配置原样保存，V1 另存为 V2 时保留原始精度与源文件。两次向右键分别将各模板的双轴缩放改为 1.25，各新增一条历史、一次光栅化和一次合成。保存复用预览，撤销逐字节恢复原草稿，重做恢复 1.25。读回四份配置并经共享入口验证渲染，严格校验副本与应用保存文件的渲染字节一致。记录位于 `artifacts/test-results/windows-inspector-stored-values/comparison.json` 和 `artifacts/test-results/windows-inspector-stored-values/readback.json`。
+
 ### 定位方式和分段按钮
 
 桌面分段按钮使用原版 30 DIP 按钮、16.5 DIP 文字行、16 DIP Phosphor 图标和 4 DIP 图文间距。键盘焦点使用 `#4C82C6` 的 2 DIP 外描边，与按钮边缘间隔 2 DIP。焦点层独立绘制，按钮文字与图标的坐标保持一致。265 和 300 DIP 两组控件回归检查焦点矩形及上下边像素。

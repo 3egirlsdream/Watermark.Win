@@ -16,7 +16,7 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
     private readonly Action begin;
     private readonly Action end;
     private readonly Action cancel;
-    private readonly double rangeMaximum;
+    private readonly WindowsRange? windowsRange;
     private readonly GradientStops? rangeGradient;
     public Control View => this;
     public void CloseEditor() => End();
@@ -41,8 +41,8 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         var decimalPoint = stepText.IndexOf('.');
         var precision = decimalPoint < 0 ? 0 : stepText.Length - decimalPoint - 1;
         var format = precision == 0 ? "0" : "0." + new string('#', precision);
-        var windowsRange = desktopInspector && OperatingSystem.IsWindows();
-        rangeMaximum = windowsRange ? WebViewRangeMaximum(min, max, step, precision) : max;
+        if (desktopInspector && OperatingSystem.IsWindows())
+            windowsRange = new WindowsRange(min, max, step, precision);
         ColumnDefinitions = new ColumnDefinitions(showLabel ? "Auto,*,76" : "*,76");
         ColumnSpacing = 10; MinHeight = desktopInspector ? 42 : 38; UseLayoutRounding = false;
         Classes.Add("inspector-number");
@@ -53,7 +53,7 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         caption.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(caption);
         Track = new Slider { Minimum = min, Maximum = max, TickFrequency = step,
-            IsSnapToTickEnabled = true, Value = Math.Clamp(value, min, rangeMaximum), MinWidth = 70,
+            IsSnapToTickEnabled = true, Value = windowsRange?.Project(value) ?? Math.Clamp(value, min, max), MinWidth = 70,
             VerticalAlignment = VerticalAlignment.Center, MinHeight = 0, Height = 30 };
         Grid.SetColumn(Track, showLabel ? 1 : 0); Children.Add(Track);
         Track.Classes.Add("inspector-range");
@@ -79,7 +79,7 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         Number.Minimum = (decimal)min;
         Number.Maximum = (decimal)max;
         Number.Increment = (decimal)step;
-        Number.Value = (decimal)Math.Clamp(value, min, max);
+        Number.Value = windowsRange?.Readout(value) ?? (decimal)Math.Clamp(value, min, max);
         Number.ShowButtonSpinner = false;
         Number.FormatString = desktopInspector ? format : "0.###";
         Number.HorizontalContentAlignment = HorizontalAlignment.Center;
@@ -140,11 +140,11 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
             {
                 var snapped = min + Math.Round((next - min) / step, MidpointRounding.AwayFromZero) * step;
                 next = Math.Clamp(Math.Round(snapped, precision, MidpointRounding.AwayFromZero), min,
-                    previousTrackValue.HasValue ? rangeMaximum : max);
+                    previousTrackValue.HasValue ? windowsRange?.LastTick ?? max : max);
             }
-            if (windowsRange && previousTrackValue == next)
+            if (windowsRange is not null && previousTrackValue == next)
             {
-                // At the last tick, a rightward action leaves even a typed numeric maximum intact.
+                // Staying on the current tick leaves the stored value and its readout intact.
                 syncing = true;
                 try { Track.SetCurrentValue(Slider.ValueProperty, next); }
                 finally { syncing = false; }
@@ -157,15 +157,40 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         }
     }
 
-    private static double WebViewRangeMaximum(double minimum, double maximum, double step, int precision)
+    private sealed class WindowsRange
     {
-        // MacSlider writes G17 attributes. WebView2 uses their decimal values to find the last in-range step.
+        private readonly double minimum, maximum;
+        private readonly decimal start, step, last;
+        private readonly int precision;
+
+        public WindowsRange(double minimum, double maximum, double step, int precision)
+        {
+            this.minimum = minimum;
+            this.maximum = maximum;
+            this.precision = precision;
+            start = Attribute(minimum);
+            this.step = Attribute(step);
+            last = start + decimal.Floor((Attribute(maximum) - start) / this.step) * this.step;
+        }
+
+        public double LastTick => TickValue(last);
+
+        public double Project(double value)
+        {
+            var units = (Attribute(Math.Clamp(value, minimum, maximum)) - start) / step;
+            var closest = start + decimal.Round(units, 0, MidpointRounding.AwayFromZero) * step;
+            return TickValue(Math.Min(closest, last));
+        }
+
+        // MacSlider writes G17 attributes. WebView2 projects those decimal values onto its step grid.
         static decimal Attribute(double value) =>
             decimal.Parse(value.ToString("G17", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
-        var min = Attribute(minimum);
-        var interval = Attribute(step);
-        var last = min + decimal.Floor((Attribute(maximum) - min) / interval) * interval;
-        return Math.Clamp((double)decimal.Round(last, precision, MidpointRounding.AwayFromZero), minimum, maximum);
+
+        private double TickValue(decimal value) =>
+            Math.Clamp((double)decimal.Round(value, precision, MidpointRounding.AwayFromZero), minimum, maximum);
+
+        // The number input displays the stored value rounded at the field's precision.
+        public decimal Readout(double value) => (decimal)Math.Round(value, precision, MidpointRounding.AwayFromZero);
     }
 
     private void UpdateRail(double value)
@@ -185,8 +210,8 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         syncing = true;
         try
         {
-            Track.SetCurrentValue(Slider.ValueProperty, Math.Min(value, rangeMaximum));
-            Number.Value = (decimal)value;
+            Track.SetCurrentValue(Slider.ValueProperty, windowsRange?.Project(value) ?? value);
+            Number.Value = windowsRange?.Readout(value) ?? (decimal)value;
             UpdateRail(value);
         }
         finally { syncing = false; }
