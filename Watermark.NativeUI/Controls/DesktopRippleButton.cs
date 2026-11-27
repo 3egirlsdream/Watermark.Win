@@ -14,6 +14,9 @@ internal sealed class DesktopRippleButton : Button
     private readonly RippleLayer ripple;
     private RippleLayer.Wave? pointerWave;
     private RippleLayer.Wave? keyboardWave;
+    private bool releasingPointer;
+
+    public bool ReleasePointerFocusOnClick { get; init; }
 
     public DesktopRippleButton()
     {
@@ -40,7 +43,22 @@ internal sealed class DesktopRippleButton : Button
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         if (e.InitialPressMouseButton == MouseButton.Left) ripple.Release(ref pointerWave);
-        base.OnPointerReleased(e);
+        releasingPointer = ReleasePointerFocusOnClick && e.InitialPressMouseButton == MouseButton.Left;
+        try
+        {
+            base.OnPointerReleased(e);
+        }
+        finally
+        {
+            releasingPointer = false;
+        }
+    }
+
+    protected override void OnClick()
+    {
+        base.OnClick();
+        if (releasingPointer && IsFocused)
+            TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
     }
 
     protected override void OnPointerExited(PointerEventArgs e)

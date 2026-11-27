@@ -264,6 +264,108 @@ public sealed class DesktopMultiInspectorTests
     }
 
     [AvaloniaFact]
+    public void MultiInspector_FooterRetainsKeyboardFocusAndReleasesPointerFocusOnlyOnClick()
+    {
+        var state = State("many") with { Mode = WMWorkspaceMode.MultiFrame };
+        var view = new MultiFrameControls();
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        var previews = 0;
+        var applies = 0;
+        view.PreviewRequested += () => previews++;
+        view.ApplyRequested += () => applies++;
+        view.Present(state);
+        window.Show();
+        try
+        {
+            Update();
+            var preview = Find("multi-preview");
+            var apply = Find("multi-apply");
+            var previewTint = Part(preview, "PART_InteractionTint");
+            var applyTint = Part(apply, "PART_InteractionTint");
+            var surface = Part(apply, "PART_WorkspaceButtonFrame");
+            previewTint.Transitions = null;
+            applyTint.Transitions = null;
+            surface.Transitions = null;
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>()
+                .Single(s => AutomationProperties.GetAutomationId(s) == "multi-scroll");
+            Find("multi-advanced-toggle").Focus(NavigationMethod.Tab);
+            scroll.ScrollToEnd();
+            Update();
+
+            Key(PhysicalKey.Tab);
+            Assert.True(preview.IsFocused);
+            Assert.Equal(.12, previewTint.Opacity);
+            Key(PhysicalKey.Space);
+            Assert.True(preview.IsFocused);
+            Assert.Equal(1, previews);
+            Key(PhysicalKey.Tab);
+            Assert.True(apply.IsFocused);
+            Assert.Equal(.12, applyTint.Opacity);
+            Key(PhysicalKey.Enter);
+            Assert.True(apply.IsFocused);
+            Assert.Equal(1, applies);
+
+            var point = Edge(apply);
+            window.MouseMove(point);
+            Update();
+            Assert.Equal(.04, applyTint.Opacity);
+            window.MouseDown(point, MouseButton.Left);
+            Update();
+            Assert.True(apply.IsPressed);
+            Assert.Equal(1, apply.Opacity);
+            Assert.Equal(5, surface.BoxShadow[0].OffsetY);
+            Assert.Equal(1, applies);
+            window.MouseUp(point, MouseButton.Left);
+            Update();
+            Assert.False(apply.IsFocused);
+            Assert.Equal(2, applies);
+            Assert.Equal(3, surface.BoxShadow[0].OffsetY);
+
+            var previewPoint = Edge(preview);
+            var outside = new Point(previewPoint.X, previewPoint.Y - 55);
+            window.MouseDown(previewPoint, MouseButton.Left);
+            window.MouseMove(outside);
+            window.MouseUp(outside, MouseButton.Left);
+            Update();
+            Assert.True(preview.IsFocused);
+            Assert.Equal(1, previews);
+
+            view.Present(state with { MultiFrameTool = state.MultiFrameTool with { IsBusy = true } });
+            Update();
+            Assert.False(preview.IsEffectivelyEnabled || apply.IsEffectivelyEnabled);
+            Assert.Equal(.38, preview.Opacity);
+            Assert.Equal(.38, apply.Opacity);
+            Assert.True(RenderOptions.GetRequiresFullOpacityHandling(apply) is true);
+            Assert.Equal(default, surface.BoxShadow);
+            Key(PhysicalKey.Space);
+            Key(PhysicalKey.Enter);
+            window.MouseDown(Edge(apply), MouseButton.Left);
+            window.MouseUp(Edge(apply), MouseButton.Left);
+            Update();
+            Assert.Equal((1, 2), (previews, applies));
+        }
+        finally { window.Close(); }
+
+        Button Find(string id) => view.GetVisualDescendants().OfType<Button>()
+            .Single(b => AutomationProperties.GetAutomationId(b) == id);
+        static Border Part(Button button, string name) => button.GetVisualDescendants().OfType<Border>()
+            .Single(b => b.Name == name);
+        Point Edge(Button button) => button.TranslatePoint(
+            new Point(button.Bounds.Width - 7, button.Bounds.Height / 2), window)!.Value;
+        void Key(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Update();
+        }
+        void Update()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public void MultiInspector_ModeCardsKeepTheirPointerAndKeyboardStatesWhenDraftChanges()
     {
         var state = State("default") with { Mode = WMWorkspaceMode.MultiFrame };

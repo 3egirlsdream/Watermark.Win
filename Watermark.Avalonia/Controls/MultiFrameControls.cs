@@ -122,7 +122,11 @@ public sealed class MultiFrameControls : UserControl
         };
         workspace.Children.Add(progressLayout);
         preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),false);apply=ActionButton("应用合成",()=>ApplyRequested?.Invoke(),true);
-        var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};actions.Children.Add(preview);actions.Children.Add(new Border{Child=apply,CornerRadius=new(4),BoxShadow=new BoxShadows(new BoxShadow{OffsetY=3,Blur=1,Spread=-2,Color=Color.Parse("#33000000")},[new BoxShadow{OffsetY=2,Blur=2,Color=Color.Parse("#24000000")},new BoxShadow{OffsetY=1,Blur=5,Color=Color.Parse("#1F000000")}])});
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { preview, apply }
+        };
         var footer=new Border{Child=actions,Padding=new Thickness(0,14),BorderBrush=Brush("#2464748B"),BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,16,0,0)};workspace.Children.Add(footer);content.Children.Add(workspace);
         Content=new Border{Child=scroll,Background=Brush("#F7F8FA"),BorderBrush=Brush("#1A1F2937"),BorderThickness=new Thickness(1,0,0,0)};
         // Native configuration commands remain available without extra layout rows.
@@ -253,7 +257,25 @@ public sealed class MultiFrameControls : UserControl
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         return button;
     }
-    private static Button ActionButton(string label,Action action,bool primary){var b=Button(label,action);var text=Text(label,14,21,primary?"#FFFFFF":"#1F2937",500);text.Padding=new Thickness(1.25,0,0,0);b.Content=text;b.Padding=new Thickness(16,0);b.Height=36;b.Background=primary?Brush("#4318FF"):Brushes.Transparent;b.CornerRadius=new(4);b.HorizontalContentAlignment=HorizontalAlignment.Center;return b;}
+    private static Button ActionButton(string label, Action action, bool primary)
+    {
+        var ink = primary ? "#FFFFFF" : "#1F2937";
+        var text = Text(label, 14, 21, ink, 500);
+        text.Padding = new Thickness(1.25, 0, 0, 0);
+        var button = new DesktopRippleButton
+        {
+            Classes = { "workspace-toolbar-button", "multi-frame-action" }, ReleasePointerFocusOnClick = true,
+            MinWidth = 0, MinHeight = 0, BorderThickness = new Thickness(0), Padding = new Thickness(16, 0),
+            Height = 36, CornerRadius = new CornerRadius(4), ClipToBounds = false, Foreground = Brush(ink),
+            Background = primary ? Brush("#4318FF") : Brushes.Transparent, Content = text,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
+        };
+        RenderOptions.SetRequiresFullOpacityHandling(button, true);
+        button.Classes.Set("multi-frame-primary", primary);
+        AutomationProperties.SetName(button, label);
+        button.Click += (_, _) => { if (button.IsEffectivelyVisible && button.IsEffectivelyEnabled) action(); };
+        return button;
+    }
     private static Button Button(string name,Action action){var b=new Button{MinWidth=0,MinHeight=0,Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,HorizontalContentAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,Classes={"multi-button"}};AutomationProperties.SetName(b,name);b.Click+=(_,_)=>{if(b.IsEffectivelyVisible&&b.IsEffectivelyEnabled)action();};return b;}
     private MenuItem Menu(string label,Action action){var m=new MenuItem{Header=label};AutomationProperties.SetName(m,label);m.Click+=(_,_)=>{if(m.IsEnabled&&IsEffectivelyVisible&&IsEffectivelyEnabled)action();};return m;}
     private MultiFrameNumberInput Number(string label, decimal minimum, decimal maximum, decimal step,
