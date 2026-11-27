@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2346 项（原生 1579、Razor 570、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-template-preview-owner/release-gate/3c30881c1d73412fac7c90e4a27fb1c3/summary.json`。
+最新 Windows .NET 10 Release 门禁通过 2349 项（原生 1582、Razor 570、共享 197），零失败、零跳过。Windows x64 自包含发布成功。实窗、门禁和发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。结果见 `artifacts/test-results/windows-template-open-owner/release-gate/153e5a1752eb4b8c88e089e15b245d1a/summary.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -61,6 +61,8 @@ Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪
 Windows 实窗通过系统文件选择器导入一份含默认主图和相对路径素材的旧版 `config.json`。模板库预览正常，打开编辑器时磁盘中的配置仍为 V1。拖动旧版图层并按 Ctrl+S 后，模板库副本保存为 V2，源配置、包内素材和默认主图的哈希一致。记录位于 `artifacts/test-results/windows-template-config-import/validation.json`。
 
 设计器导出预览时核对选择器、预览和输出是否仍属于发起导出的文档。Windows 200% 缩放实窗用延迟的选择器结果复现旧版路径：从 V1 模板发起导出，换到另一份模板后，迟到的结果曾把新模板的 JPEG 写进已有文件。修正后原文件逐字节保持，新模板可以重新发起导出。另在实窗经原生输入路由拖动 V1 容器 33 × 20 DIP，保存为 V2 后重开，位移、相对素材路径和素材哈希一致。导出 1080 × 810 JPEG 仅新增一次编码，解码、布局、栅格化和合成次数保持一致。记录位于 `artifacts/test-results/windows-template-preview-owner/validation.json`。
+
+设计器在选中文件并成功读取配置后，再确认当前未保存的草稿。新建模板或再次请求打开时，早先返回的选择会释放文件句柄。Windows 200% 缩放实窗通过延迟模拟选择器验证两种请求替换，以及在选择器等待期间拖动图层后继续编辑和放弃更改。继续编辑保留序列化配置和撤销记录，放弃后才载入所选模板。旧预览仍在等待时，关闭设计器会阻止文档切换，原回归断言保留。记录位于 `artifacts/test-results/windows-template-open-owner/validation.json`。
 
 模板目录名和配置 ID 不一致时，编辑、保存、删除、撤销删除和导入覆盖沿用模板库索引中的目录。Windows 200% 缩放实窗确认，从侧栏拖动 Logo 并按 Ctrl+S 后，新进程可通过「我的模板」重开同一文件，保留位移和素材，模板库复用保存后的缩略图。系统文件选择器和覆盖确认完成后，导入结果写入同一目录，仅重放和编码被替换的模板预览各一次，其余模板和导入源的文件哈希一致。回归覆盖取消、目标发生变化时拒绝覆盖、重试，以及删除撤销后文件和素材字节一致。记录位于 `artifacts/test-results/windows-renamed-template-folder/validation.json`。
 

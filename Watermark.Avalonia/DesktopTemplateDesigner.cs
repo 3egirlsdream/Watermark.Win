@@ -26,7 +26,9 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private WMTemplateEditorState editor = null!;
     private WMNativeDesignerSession renderer = null!;
     private Task renderTask = Task.CompletedTask;
+    private Task retiredDocuments = Task.CompletedTask;
     private long presentedVersion = -1;
+    private long documentSwitchVersion;
     private string? templateDirectory;
     private bool closing;
     private bool closeApproved;
@@ -183,6 +185,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             inspector.Dispose(); layers.Dispose();
             var instanceDisposal = instancePreview?.DisposeAsync().AsTask();
             await renderTask; await renderer.DisposeAsync();
+            await retiredDocuments;
             if (instanceDisposal is not null) await instanceDisposal;
             canvas.Dispose(); toast.Dispose(); closeApproved = true; IsVisible = false;
             closedCompletion.TrySetResult(); Closed?.Invoke();
@@ -239,7 +242,9 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private void LoadDocument(WMCanvas document)
     {
-        editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null);
+        var loaded = WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null);
+        if (editor is not null) editor.Changed -= RefreshToolbar;
+        editor = loaded;
         presentedVersion = -1;
         renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()),
             retainNativePresentation: instancePreview is null);
@@ -248,6 +253,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         editor.Changed += RefreshToolbar;
         editor.DetailedChanged += change =>
         {
+            if (disposing || !ReferenceEquals(loaded, editor)) return;
             if (change.IsSelectionOnly && assetEditor is { } assets && editor.SelectedControlId != assets.TargetControlId)
             {
                 CloseAssetEditor();
@@ -266,6 +272,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private async Task RenderAsync(WMTemplateChangeSet change)
     {
+        var requestedEditor = editor;
         try
         {
             if (instancePreview is not null)
@@ -283,7 +290,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         }
         catch (Exception ex)
         {
-            if (!disposing)
+            if (!disposing && ReferenceEquals(editor, requestedEditor))
             {
                 if (change.Revision == editor.CurrentRevision) canvas.EndFailedPresentation();
                 ShowToast($"预览失败：{ex.Message}", true);
@@ -348,33 +355,44 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private async Task NewAsync()
     {
-        if (applyInstance is not null || closing || saving || exitDialog is not null || editingContent || pickingResource || layers.IsBusy || assetEditor is not null) return;
-        if (!await ConfirmLeaveAsync() || disposing) return;
-        await renderTask;
-        if (disposing) return;
-        await renderer.DisposeAsync();
-        if (disposing) return;
-        templateDirectory = null;
-        LoadDocument(NewCanvas());
+        if (!CanSwitchDocument) return;
+        await SwitchDocumentAsync(++documentSwitchVersion, NewCanvas(), null);
     }
 
     private async Task OpenAsync()
     {
-        if (applyInstance is not null || closing || saving || exitDialog is not null || editingContent || pickingResource || layers.IsBusy || assetEditor is not null) return;
-        if (!await ConfirmLeaveAsync() || disposing) return;
-        var files = await HostWindow.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
-        var path = ReadPickedLocalPath(files);
-        if (path is null || disposing) return;
-        var document = await WMTemplateDocument.LoadAsync(path);
-        if (disposing) return;
-        var directory = Path.GetDirectoryName(path)!;
+        if (!CanSwitchDocument) return;
+        var request = ++documentSwitchVersion;
+        try
+        {
+            var files = await HostWindow.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            { Title = "打开模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
+            var path = ReadPickedLocalPath(files, readPath: IsCurrentDocumentSwitch(request));
+            if (path is null) return;
+            var document = await WMTemplateDocument.LoadAsync(path);
+            await SwitchDocumentAsync(request, document, Path.GetDirectoryName(path));
+        }
+        catch when (disposing || request != documentSwitchVersion) { }
+    }
+
+    private bool CanSwitchDocument => applyInstance is null && !closing && !disposing && !saving && exitDialog is null
+        && !editingContent && !pickingResource && !layers.IsBusy && assetEditor is null
+        && !canvas.IsInteracting && !editor.IsTransactionActive;
+
+    private bool IsCurrentDocumentSwitch(long request) => request == documentSwitchVersion && CanSwitchDocument;
+
+    private async Task SwitchDocumentAsync(long request, WMCanvas document, string? directory)
+    {
+        if (!IsCurrentDocumentSwitch(request)) return;
         await renderTask;
-        if (disposing) return;
-        await renderer.DisposeAsync();
-        if (disposing) return;
-        templateDirectory = directory;
+        if (!IsCurrentDocumentSwitch(request) || !await ConfirmLeaveAsync() || !IsCurrentDocumentSwitch(request)) return;
+        var previousRenderer = renderer;
+        var previousRender = renderTask;
         LoadDocument(document);
+        templateDirectory = directory;
+        // The document changes on the UI thread before disposal can yield to another command.
+        retiredDocuments = Task.WhenAll(retiredDocuments, previousRender, previousRenderer.DisposeAsync().AsTask());
+        await retiredDocuments;
     }
 
     private async Task SaveAsync()
@@ -489,9 +507,9 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         bool OwnsExport() => !disposing && ReferenceEquals(editor, requestedEditor);
     }
 
-    private static string? ReadPickedLocalPath<T>(IReadOnlyList<T> items) where T : class, IStorageItem
+    private static string? ReadPickedLocalPath<T>(IReadOnlyList<T> items, bool readPath = true) where T : class, IStorageItem
     {
-        try { return items.FirstOrDefault()?.TryGetLocalPath(); }
+        try { return readPath ? items.FirstOrDefault()?.TryGetLocalPath() : null; }
         finally
         {
             foreach (var item in items.Distinct<T>(ReferenceEqualityComparer.Instance)) item.Dispose();

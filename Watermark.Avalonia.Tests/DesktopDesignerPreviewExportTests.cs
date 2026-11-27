@@ -95,7 +95,7 @@ public sealed class DesktopDesignerPreviewExportTests
         }
     }
 
-    private static IStorageFile FileAt(string path)
+    internal static IStorageFile FileAt(string path)
     {
         var file = DispatchProxy.Create<IStorageFile, PickedFile>();
         ((PickedFile)file).Location = path;
@@ -105,6 +105,7 @@ public sealed class DesktopDesignerPreviewExportTests
     public class Picker : DispatchProxy
     {
         public IStorageFile? Opened { get; set; }
+        public Func<Task<IReadOnlyList<IStorageFile>>>? Open { get; set; }
         public TaskCompletionSource<FilePickerSaveOptions> ExportOptions { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<IStorageFile?> ExportResult { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -118,7 +119,7 @@ public sealed class DesktopDesignerPreviewExportTests
         {
             return method?.Name switch
             {
-                nameof(IStorageProvider.OpenFilePickerAsync) => Task.FromResult<IReadOnlyList<IStorageFile>>([Opened!]),
+                nameof(IStorageProvider.OpenFilePickerAsync) => Open?.Invoke() ?? Task.FromResult<IReadOnlyList<IStorageFile>>([Opened!]),
                 nameof(IStorageProvider.SaveFilePickerAsync) => SelectExport((FilePickerSaveOptions)args![0]!),
                 _ => throw new InvalidOperationException(method?.Name)
             };
@@ -135,13 +136,14 @@ public sealed class DesktopDesignerPreviewExportTests
     {
         public string Location { get; set; } = string.Empty;
         public int Writes { get; private set; }
+        public int PathReads { get; private set; }
         public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             switch (method?.Name)
             {
-                case "get_Path": return new Uri(Location);
+                case "get_Path": PathReads++; return new Uri(Location);
                 case nameof(IStorageFile.OpenWriteAsync):
                     Writes++;
                     return Task.FromResult<Stream>(File.OpenWrite(Location));
