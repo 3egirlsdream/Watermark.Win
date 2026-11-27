@@ -26,6 +26,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
     private readonly TextBlock count;
     private readonly TextBox search = new() { Watermark = "搜索字段名称、英文标识或示例值", MinHeight = 34, FontSize = 11 };
     private readonly ScrollViewer composeScroll;
+    private readonly DesktopChoicePopupHost? desktopChoices;
     private readonly Border library;
     private readonly NativeToast toast = new();
     private readonly string[] fonts;
@@ -84,6 +85,8 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         AutomationProperties.SetAutomationId(headerFrame,"text-content-header");Children.Add(headerFrame);
 
         var compose = new StackPanel { Spacing = mobileStyle ? 18 : 16, Margin = new Thickness(20, 18, mobileStyle?20:30, 24) };
+        composeScroll = new ScrollViewer { Content = compose, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        if (!mobileStyle) desktopChoices = new DesktopChoicePopupHost(this, composeScroll, SetDesktopChoicePopupBottom);
         var previewSection = new StackPanel { Spacing = 8 }; previewSection.Children.Add(mobileStyle?Heading("实际效果", "使用模板示例数据"):DesktopSectionHeading("实际效果", "使用模板示例数据"));
         if(mobileStyle){var previewBody = new StackPanel { Spacing = 10 }; previewBody.Children.Add(Caption("LIVE PREVIEW", 8, "#8C9AAC")); previewBody.Children.Add(preview);previewSection.Children.Add(Card(previewBody, 16));}
         else previewSection.Children.Add(DesktopPreview());
@@ -118,8 +121,6 @@ public sealed partial class TextContentEditor : Grid, IDisposable
                 : DesktopPhotoSource(options));
         }
         compose.Children.Add(contentSection); compose.Children.Add(settings);
-        composeScroll = new ScrollViewer { Content = compose, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        if (!mobileStyle) ConfigureDesktopFocusScroll(composeScroll);
         panes.Children.Add(composeScroll);
 
         if(!mobileStyle)library=DesktopFieldLibrary();
@@ -144,11 +145,7 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         AutomationProperties.SetName(fieldScroll, "照片信息字段"); Grid.SetRow(fieldScroll, 3); fieldPane.Children.Add(fieldScroll);
         library = new Border { Child = fieldPane, Background = Brushes.White, BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(1, 0, 0, 0) };
         }
-        if (!mobileStyle)
-        {
-            PrepareDesktopLayout(header, cancel, done, compose, contentSection, actions);
-            AddHandler(KeyDownEvent, HandleDesktopChoiceTab, RoutingStrategies.Tunnel);
-        }
+        if (!mobileStyle) PrepareDesktopLayout(header, cancel, done, compose, contentSection, actions);
         Grid.SetColumn(library, 1); panes.Children.Add(library); Grid.SetRow(panes, 1); Children.Add(panes);
         Grid.SetRowSpan(toast, 2); Children.Add(toast);
         SizeChanged += (_, _) => ResizePanes();

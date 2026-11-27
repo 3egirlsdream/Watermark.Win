@@ -25,7 +25,7 @@ public sealed class MultiFrameControls : UserControl
     private readonly Border capabilityCard;
     private readonly StackPanel progressPanel=new(){Spacing=6,Margin=new Thickness(0,14,0,0),IsVisible=false};
     private readonly Button starTrail,staticSky,preview,apply;
-    private readonly ComboBox alignment=Choice("多帧对齐方式"),reduction=Choice("多帧合成算法");
+    private readonly NativeSelect alignment=Choice("多帧对齐方式"),reduction=Choice("多帧合成算法");
     private readonly NumericUpDown sigmaLow,sigmaHigh,iterations;
     private readonly CheckBox normalize=Check("曝光归一化"),repair=Check("坏点修复"),crop=Check("有效区域自动裁切");
     private readonly MenuItem save,discard,export,cancel,automatic;
@@ -53,8 +53,10 @@ public sealed class MultiFrameControls : UserControl
         advanced.Children.Add(ChoiceLabel("对齐",alignment));advanced.Children.Add(ChoiceLabel("合成算法",reduction));
         sigmaLow=Number("Sigma Low",1,8,.1m,v=>Advanced with{SigmaLow=(double)v});sigmaHigh=Number("Sigma High",1,8,.1m,v=>Advanced with{SigmaHigh=(double)v});iterations=Number("迭代",1,5,1,v=>Advanced with{SigmaIterations=(int)v});
         advanced.Children.Add(NumberLabel("Sigma Low",sigmaLow));advanced.Children.Add(NumberLabel("Sigma High",sigmaHigh));advanced.Children.Add(NumberLabel("迭代",iterations));advanced.Children.Add(normalize);advanced.Children.Add(repair);advanced.Children.Add(crop);
-        alignment.SelectionChanged+=(_,_)=>{if(!updating&&alignment.SelectedItem is Option<WMAlignmentMode> o)Change(draft with{Advanced=Advanced with{Alignment=o.Value}});};
-        reduction.SelectionChanged+=(_,_)=>{if(!updating&&reduction.SelectedItem is Option<WMReductionMode> o)Change(draft with{Advanced=Advanced with{Reduction=o.Value,AutomaticReduction=false}});};
+        alignment.SelectionChanged += CommitAlignment;
+        alignment.SelectionReselected += CommitAlignment;
+        reduction.SelectionChanged += CommitReduction;
+        reduction.SelectionReselected += CommitReduction;
         normalize.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{NormalizeExposure=normalize.IsChecked==true});};repair.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{RepairHotPixels=repair.IsChecked==true});};crop.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{AutoCrop=crop.IsChecked==true});};
         var toggleBody=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};var marker=new PhosphorIcon("caret-right"){Width=10,Height=10,VerticalAlignment=VerticalAlignment.Center};toggleBody.Children.Add(marker);toggleBody.Children.Add(Text("高级设置",13,19.5,"#344054",700));
         var toggle=Button("高级设置",()=>{advanced.IsVisible=!advanced.IsVisible;marker.RenderTransform=new RotateTransform(advanced.IsVisible?90:0);});toggle.Content=toggleBody;toggle.Height=19.5;
@@ -74,6 +76,9 @@ public sealed class MultiFrameControls : UserControl
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};actions.Children.Add(preview);actions.Children.Add(new Border{Child=apply,CornerRadius=new(4),BoxShadow=new BoxShadows(new BoxShadow{OffsetY=3,Blur=1,Spread=-2,Color=Color.Parse("#33000000")},[new BoxShadow{OffsetY=2,Blur=2,Color=Color.Parse("#24000000")},new BoxShadow{OffsetY=1,Blur=5,Color=Color.Parse("#1F000000")}])});
         var footer=new Border{Child=actions,Padding=new Thickness(0,14),BorderBrush=Brush("#2464748B"),BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,16,0,0)};workspace.Children.Add(footer);content.Children.Add(workspace);
         var scroll=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,AllowAutoHide=false};ThinScroll(scroll);
+        var choicePopups = new DesktopChoicePopupHost(this, scroll);
+        choicePopups.Track(alignment);
+        choicePopups.Track(reduction);
         Content=new Border{Child=scroll,Background=Brush("#F7F8FA"),BorderBrush=Brush("#1A1F2937"),BorderThickness=new Thickness(1,0,0,0)};
         // Native configuration commands remain available without extra layout rows.
         // The original toolbar also retains export and active-job cancellation.
@@ -82,6 +87,19 @@ public sealed class MultiFrameControls : UserControl
         ContextMenu=new ContextMenu{ItemsSource=new object[]{save,discard,export,new Separator(),automatic,cancel}};
         Id(this,"multi-inspector");Id(scroll,"multi-scroll");Id(content,"multi-block");Id(heading,"multi-heading");Id(kicker,"multi-kicker");Id(caption,"multi-title");Id(pill,"multi-count");Id(hintCard,"multi-hint-card");Id(hint,"multi-hint");Id(workspace,"multi-workspace");Id(capabilityCard,"multi-capability");Id(capabilityTitle,"multi-capability-title");Id(capability,"multi-capability-message");Id(modeLayout,"multi-modes");Id(summaryLayout,"multi-summary");Id(frameList,"multi-frames");Id(advancedCard,"multi-advanced");Id(toggle,"multi-advanced-toggle");Id(advancedLayout,"multi-advanced-grid");Id(progressLayout,"multi-progress");Id(progressHeading,"multi-progress-heading");Id(progress,"multi-progress-bar");Id(footer,"multi-footer");Id(preview,"multi-preview");Id(apply,"multi-apply");
     }
+
+    private void CommitAlignment(object? sender, EventArgs args)
+    {
+        if (!updating && alignment.SelectedItem is Option<WMAlignmentMode> option)
+            Change(draft with { Advanced = Advanced with { Alignment = option.Value } });
+    }
+
+    private void CommitReduction(object? sender, EventArgs args)
+    {
+        if (!updating && reduction.SelectedItem is Option<WMReductionMode> option)
+            Change(draft with { Advanced = Advanced with { Reduction = option.Value, AutomaticReduction = false } });
+    }
+
     public void Present(WMWorkspaceState state)
     {
         updating=true;
@@ -141,7 +159,17 @@ public sealed class MultiFrameControls : UserControl
     private static Button Button(string name,Action action){var b=new Button{MinWidth=0,MinHeight=0,Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,HorizontalContentAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,Classes={"multi-button"}};AutomationProperties.SetName(b,name);b.Click+=(_,_)=>{if(b.IsEffectivelyVisible&&b.IsEffectivelyEnabled)action();};return b;}
     private MenuItem Menu(string label,Action action){var m=new MenuItem{Header=label};AutomationProperties.SetName(m,label);m.Click+=(_,_)=>{if(m.IsEnabled&&IsEffectivelyVisible&&IsEffectivelyEnabled)action();};return m;}
     private NumericUpDown Number(string label,decimal min,decimal max,decimal step,Func<decimal,WMMultiFrameAdvancedDraft> update){var n=new NumericUpDown{Minimum=min,Maximum=max,Increment=step,ShowButtonSpinner=false,FormatString="0.#",Height=36,MinHeight=0,MinWidth=0,Padding=new Thickness(10,0),BorderThickness=new(1),BorderBrush=Brush("#3364748B"),CornerRadius=new(7),FontSize=12,Foreground=Brush("#1F2937"),HorizontalContentAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center};AutomationProperties.SetName(n,label);n.TemplateApplied+=(_,e)=>{if(e.NameScope.Find<TextBox>("PART_TextBox") is{} t){t.Classes.Add("crop-angle-text");t.Margin=new(0);t.MinHeight=0;}};n.ValueChanged+=(_,_)=>{if(!updating&&!busy&&n.Value is{} v)Change(draft with{Advanced=update(v)});};Id(n,"multi-number");return n;}
-    private static ComboBox Choice(string name){var c=new NativeSelect{ContentBoxLayout=true,Height=34,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,-18,0)};AutomationProperties.SetName(c,name);Id(c,"multi-choice");return c;}
+    private static NativeSelect Choice(string name)
+    {
+        var choice = new NativeSelect { ContentBoxLayout = true, UseDesktopOptionOutline = true, Height = 34,
+            VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, -18, 0), ClipToBounds = false };
+        choice.Trigger.Classes.AddRange(["desktop-dialog-button", "desktop-select-outline"]);
+        choice.Trigger.ClearValue(ThemeProperty);
+        choice.Trigger.FocusAdorner = null;
+        AutomationProperties.SetName(choice, name);
+        Id(choice, "multi-choice");
+        return choice;
+    }
     private static StackPanel ChoiceLabel(string name,Control input){var p=new StackPanel{Spacing=5};var t=Text(name,9,13.5,"#768297",700);p.Children.Add(t);p.Children.Add(input);Id(p,"multi-choice-field");Id(t,"multi-choice-label");return p;}
     private static StackPanel NumberLabel(string name,Control input){var p=new StackPanel{Spacing=5};p.Children.Add(Text(name,12,18,"#526074"));p.Children.Add(input);Id(p,"multi-number-label");return p;}
     private static CheckBox Check(string name){var c=new CheckBox{Content=Text(name,12,18,"#526074"),Height=18,MinHeight=0,Padding=new(0),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Classes={"multi-check"}};AutomationProperties.SetName(c,name);Id(c,"multi-check");return c;}

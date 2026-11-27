@@ -20,7 +20,7 @@ Windows 测试入口：
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
 
-最新 Windows .NET 10 Release 门禁通过 2377 项（原生 1610、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-text-choice-placement/release-gate/aadadd0da7804cf1b62c1387c458fbf4/summary.json`，发布核对结果位于 `artifacts/test-results/windows-text-choice-placement/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2379 项（原生 1612、Razor 570、共享 197），零失败、零跳过。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 验证为交叉发布与架构检查，设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-choices/release-gate-final/342044791b9a4b6eb37668200e3f0d31/summary.json`，发布核对结果位于 `artifacts/test-results/windows-multiframe-choices/publish-validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
@@ -284,7 +284,9 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 
 文字编辑器的下拉框始终在触发按钮下方 5 DIP 展开，并随编辑区滚动和裁切。部分可见的焦点字段滚到最近边缘，完全不可见时滚向视区中央。Windows 200% 缩放实窗对照 982 × 625、982 × 480、720 × 480 DIP，三个窗口各检查五个焦点位置，弹层、控件、文字和勾选图标的最大绝对坐标差小于 0.002 DIP。实测展开期间在 982 与 720 DIP 之间调整宽度，滚轮让编辑区从 2.5 滚到 73.5 DIP，再点击「紧密连接」。取消不产生历史或合成，键盘选中「换行」并确认时增加一次合成及一条历史。保存读回和三组 EXIF 预览通过，独立严格校验副本与同组原始配置的输出字节一致。记录位于 `artifacts/test-results/windows-text-choice-placement/validation.json`。
 
-多帧高级设置的「对齐」和「合成算法」仍需补齐下拉选项的 Tab 导航。340 × 480 DIP、200% 缩放实窗中，空格可以展开列表，Tab 会直接跳到下一个字段，五次 Tab 均未进入选项，配置修改次数为零。记录位于 `artifacts/test-results/windows-text-choice-placement/multiframe-native-audit.json`。
+多帧高级设置的「对齐」和「合成算法」复用文字编辑器的弹层定位与焦点滚动。Tab 和 Shift+Tab 按原版顺序遍历选项与下一个字段。列表在按钮下方 5 DIP 展开，随侧栏滚动并裁切。键盘焦点保留手动设置的横向滚动位置，重开列表时恢复到左端。Windows 200% 缩放实窗在 340 × 820、340 × 480、310 × 400 DIP 下对照触发按钮、弹层、选项、文字与勾选图标，最大坐标差为 0.046875 DIP。三档均验证展开期间缩窗、滚轮后点击选项。原生 Esc 关闭列表并恢复触发按钮焦点，键盘浏览和取消不会修改配置。
+
+再次选择当前算法会跟随原版关闭自动算法。Windows 工作台实窗用键盘选中「变亮」，保存后从会话清单读回手动配置，图像历史和处理计数均未变。弹层和侧栏滚动条仍有外观差异，原版水平滚动条是圆角滑块与实心三角按钮。实窗记录与对照图位于 `artifacts/test-results/windows-multiframe-choices/`，滚动条像素和指针采样位于同一目录的 `scrollbar-style-audit.json`。
 
 工作台「更多」菜单按原版对齐 192.633 DIP 内容宽度、40 DIP 行、左侧标签、右侧 24 DIP Phosphor 图标、分隔线及三层阴影。菜单溢出时单独预留 11 DIP 滚动条，底部保留已有工作台命令。安卓版二维码使用 300 DIP 工作台客户区弹窗，短窗保留原版 90% 高度上限和滚动条。Windows 200% 实窗加载正式 400 × 400 像素二维码。常规窗口和短窗中，两组二维码截图区域的 RGB 像素均与原版相同。短窗滚动 75 DIP 前后使用同一位图，Esc 和点击遮罩均将焦点还给「更多」。关闭时取消加载并释放位图，关闭工作台前等待迟到的加载结果。参照截图、DOM 坐标、像素对照和实窗记录位于 `artifacts/test-results/windows-common-image/`。
 

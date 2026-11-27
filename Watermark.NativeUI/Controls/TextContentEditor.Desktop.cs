@@ -1,13 +1,10 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
-using Avalonia.VisualTree;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -54,40 +51,6 @@ public sealed partial class TextContentEditor
         }
         else frame.Classes.Add("text-editor-outlined-input");
         return frame;
-    }
-
-    private static void ConfigureDesktopFocusScroll(ScrollViewer scroll)
-    {
-        scroll.BringIntoViewOnFocusChange = false;
-        scroll.GotFocus += (_, args) =>
-        {
-            if (args.Source is not Control target || target == scroll) return;
-            if (args.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional))
-            {
-                target.BringIntoView();
-                return;
-            }
-
-            var viewport = target.GetVisualAncestors().OfType<ScrollContentPresenter>()
-                .FirstOrDefault(presenter => ReferenceEquals(presenter.TemplatedParent, scroll));
-            if (viewport is not null && target.TranslatePoint(default, viewport) is { } position)
-                RevealDesktopFocus(scroll, position.Y, target.Bounds.Height, viewport.Bounds.Height);
-        };
-    }
-
-    private void HandleDesktopChoiceTab(object? sender, KeyEventArgs args)
-    {
-        if (args.Key != Key.Tab || (args.KeyModifiers & ~KeyModifiers.Shift) != 0 || args.Source is not Control current)
-            return;
-
-        var direction = args.KeyModifiers == KeyModifiers.Shift ? NavigationDirection.Previous : NavigationDirection.Next;
-        // The option rows live in an overlay outside the form's visual tab order.
-        foreach (var choice in openDesktopChoices)
-        {
-            if (!choice.TryMoveThroughOpenOptions(current, direction)) continue;
-            args.Handled = true;
-            break;
-        }
     }
 
     private static void DesktopHeaderCommand(Button button,bool primary)

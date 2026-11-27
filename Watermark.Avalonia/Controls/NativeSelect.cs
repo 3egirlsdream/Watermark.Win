@@ -22,18 +22,7 @@ public sealed class NativeSelect : ComboBox
     public bool Dark { get => GetValue(DarkProperty); set => SetValue(DarkProperty,value); }
     public bool ReadOnly { get => GetValue(ReadOnlyProperty); set => SetValue(ReadOnlyProperty,value); }
     public bool TouchStyle { get => GetValue(TouchStyleProperty); set => SetValue(TouchStyleProperty,value); }
-    internal bool UseDesktopOptionOutline
-    {
-        get => useDesktopOptionOutline;
-        init
-        {
-            useDesktopOptionOutline = value;
-            if (!value) return;
-            // Include the padding in the scroll viewport so it can show the first and last rings.
-            options.Margin = surface.Padding;
-            surface.Padding = default;
-        }
-    }
+    internal bool UseDesktopOptionOutline { get; init; }
     /// <summary>The original inspector inherits CSS content-box, including its overflowing option rows.</summary>
     public bool ContentBoxLayout { get; init; }
     public bool PreserveTriggerWidthWhenTrimmed
@@ -50,7 +39,7 @@ public sealed class NativeSelect : ComboBox
     private readonly Popup popup = new() { Name = "PART_Popup", Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 5, IsLightDismissEnabled = true, ShouldUseOverlayLayer = true };
     private readonly List<(Button Button, NativeCssTextBlock Label, Grid Layout)> rows = [];
     private int revision;
-    private bool attached,detaching,useDesktopOptionOutline;
+    private bool attached,detaching;
     /// <summary>WmSelect also commits when the user clicks the already selected option.</summary>
     public event EventHandler? SelectionReselected;
     internal Button Trigger => trigger;
@@ -83,7 +72,9 @@ public sealed class NativeSelect : ComboBox
             next = rows[^1].Button;
 
         if (next?.Focus(NavigationMethod.Tab) != true) return false;
-        next.BringIntoView();
+        if (next is Button button && rows.Any(row => ReferenceEquals(row.Button, button)))
+            RevealOption(button);
+        else next.BringIntoView();
         return true;
     }
 
@@ -110,7 +101,12 @@ public sealed class NativeSelect : ComboBox
         });
         popup.PlacementTarget = this;
         popup.Bind(Popup.IsOpenProperty,new Binding(nameof(IsDropDownOpen)) { Source = this, Mode = BindingMode.TwoWay });
-        popup.Opened += (_,_) => { if (!Available) IsDropDownOpen=false; else Refresh(); };
+        popup.Opened += (_,_) =>
+        {
+            if (!Available) { IsDropDownOpen = false; return; }
+            if (PreserveOptionHorizontalOffset) scroll.Offset = default;
+            Refresh();
+        };
         popup.Closed += (_,_) => Refresh();
         trigger.Click += (_,e) => { e.Handled=true; if (Available) IsDropDownOpen=!IsDropDownOpen; };
         trigger.PointerEntered += (_,_) => Refresh(); trigger.PointerExited += (_,_) => Refresh();
@@ -147,11 +143,29 @@ public sealed class NativeSelect : ComboBox
         {
             var current=rows.FindIndex(r=>r.Button.IsFocused);
             var next=e.Key switch { Key.Home=>0,Key.End=>rows.Count-1,Key.Up=>current<0?rows.Count-1:Math.Max(0,current-1),_=>Math.Min(rows.Count-1,current+1) };
-            rows[next].Button.Focus(NavigationMethod.Directional);rows[next].Button.BringIntoView();e.Handled=true;return;
+            rows[next].Button.Focus(NavigationMethod.Directional);RevealOption(rows[next].Button);e.Handled=true;return;
         }
-        if (IsDropDownOpen && e.Key == Key.Tab) return; // The focus scope places popup rows after the trigger.
+        if (IsDropDownOpen && e.Key == Key.Tab) return; // Desktop forms include open rows after the trigger.
         base.OnKeyDown(e);
     }
+
+    private void RevealOption(Button option)
+    {
+        if (!PreserveOptionHorizontalOffset)
+        {
+            option.BringIntoView();
+            return;
+        }
+
+        // Content-box rows overflow horizontally. Reveal only the part already in the horizontal viewport.
+        if (option.TranslatePoint(default, scroll) is not { } origin) return;
+        var left = Math.Max(0, -origin.X);
+        var right = Math.Min(option.Bounds.Width, scroll.Viewport.Width - origin.X);
+        if (right > left) option.BringIntoView(new Rect(left, 0, right - left, option.Bounds.Height));
+    }
+
+    private bool PreserveOptionHorizontalOffset => ContentBoxLayout && UseDesktopOptionOutline;
+
     private void Rebuild()
     {
         if (options is null) return;
@@ -209,6 +223,13 @@ public sealed class NativeSelect : ComboBox
     private void SizePopup()
     {
         surface.Width=Math.Max(0,Bounds.Width-(ContentBoxLayout?8:0));surface.MaxHeight=ContentBoxLayout?200:190;
+        if (UseDesktopOptionOutline)
+        {
+            // Include the padding in the viewport so the first and last focus rings are visible.
+            surface.Padding = default;
+            options.Margin = ContentBoxLayout ? new Thickness(4, 4, 0, 4) : new Thickness(4);
+        }
+        if (PreserveOptionHorizontalOffset) scroll.BringIntoViewOnFocusChange = false;
         scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Auto;
         options.Width=ContentBoxLayout?Math.Max(0,surface.Width+6):double.NaN;
         double minimum=0;

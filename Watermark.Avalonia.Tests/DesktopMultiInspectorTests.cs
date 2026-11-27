@@ -2,10 +2,13 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
@@ -88,5 +91,124 @@ public sealed class DesktopMultiInspectorTests
         }
         finally{window.Close();}
     }
+
+    [AvaloniaTheory]
+    [InlineData(340, 480)]
+    [InlineData(310, 400)]
+    public void MultiInspector_AdvancedOptionsFollowTheTriggerAndReceiveKeyboardFocus(int width, int height)
+    {
+        var state = State("many") with { TransientEditMode = WMWorkspaceMode.MultiFrame };
+        var view = new MultiFrameControls();
+        var window = new Window { Content = view, Width = width, Height = height };
+        var changes = new List<WMMultiFrameDraft>();
+        view.DraftChanged += value =>
+        {
+            changes.Add(value);
+            state = state with { MultiFrameTool = state.MultiFrameTool with { Draft = value } };
+            view.Present(state);
+        };
+        view.Present(state);
+        window.Show();
+        try
+        {
+            view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "高级设置")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            var choices = view.GetVisualDescendants().OfType<NativeSelect>().ToArray();
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(s => AutomationProperties.GetAutomationId(s) == "multi-scroll");
+            var alignment = Trigger(choices[0]);
+            var reduction = Trigger(choices[1]);
+            var sigma = view.GetVisualDescendants().OfType<NumericUpDown>().First().GetVisualDescendants().OfType<TextBox>().Single();
+            scroll.Offset = new Vector(0, reduction.TranslatePoint(default, window)!.Value.Y - (height - 138));
+            Pump();
+            alignment.Focus(NavigationMethod.Tab);
+            Key(PhysicalKey.Space);
+            Key(PhysicalKey.Tab);
+            Assert.True(Option(choices[0], "不对齐").IsFocused);
+            Key(PhysicalKey.Tab);
+            Assert.True(Option(choices[0], "星点配准").IsFocused);
+            Key(PhysicalKey.Tab);
+            Assert.True(reduction.IsFocused);
+            Key(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.True(Option(choices[0], "星点配准").IsFocused);
+            Key(PhysicalKey.Escape);
+            Assert.False(choices[0].IsDropDownOpen);
+            Assert.Empty(changes);
+
+            Key(PhysicalKey.Tab);
+            Key(PhysicalKey.Space);
+            var popup = choices[1].GetVisualDescendants().OfType<Popup>().Single();
+            var surface = Assert.IsType<Border>(popup.Child);
+            var optionScroll = surface.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            Assert.Equal(5, surface.TranslatePoint(default, window)!.Value.Y - reduction.TranslatePoint(default, window)!.Value.Y - reduction.Bounds.Height, 3);
+            Assert.Equal(146, surface.Bounds.Height, 3);
+            Assert.IsType<RectangleGeometry>(surface.Clip);
+            var beforeScrolling = scroll.Offset.Y;
+            foreach (var name in new[] { "最大值 Maximum", "变亮 Lighten", "Winsorized Mean", "Sigma-Clipped Mean" })
+            {
+                Key(PhysicalKey.Tab);
+                Assert.True(Option(choices[1], name).IsFocused, name);
+                Assert.Equal(0, optionScroll.Offset.X);
+            }
+            Assert.True(scroll.Offset.Y > beforeScrolling);
+            optionScroll.Offset = new Vector(6, 0);
+            Pump();
+            Key(PhysicalKey.Tab);
+            Assert.True(sigma.IsFocused);
+            Key(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.True(Option(choices[1], "Sigma-Clipped Mean").IsFocused);
+            Assert.Equal(6, optionScroll.Offset.X);
+            Key(PhysicalKey.Escape);
+            Assert.True(reduction.IsFocused);
+            Assert.Empty(changes);
+
+            Key(PhysicalKey.Space);
+            Assert.Equal(0, optionScroll.Offset.X);
+            Key(PhysicalKey.Tab);
+            Key(PhysicalKey.Space);
+            Assert.False(choices[1].IsDropDownOpen);
+            Assert.False(Assert.Single(changes).Advanced!.AutomaticReduction);
+            Key(PhysicalKey.Space);
+            Key(PhysicalKey.Tab);
+            Key(PhysicalKey.Tab);
+            Key(PhysicalKey.Enter);
+            Assert.False(choices[1].IsDropDownOpen);
+            Assert.Equal(2, changes.Count);
+            Assert.Equal(WMReductionMode.Lighten, changes[^1].Advanced!.Reduction);
+            Assert.Equal("media-1", changes[^1].Advanced!.ReferenceMediaId);
+
+            Key(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.True(alignment.IsFocused);
+            Key(PhysicalKey.Space);
+            Key(PhysicalKey.Tab);
+            Key(PhysicalKey.Tab);
+            Key(PhysicalKey.Space);
+            Assert.False(choices[0].IsDropDownOpen);
+            Assert.Equal(3, changes.Count);
+            Assert.Equal(WMAlignmentMode.Stars, changes[^1].Advanced!.Alignment);
+            Assert.Equal(WMReductionMode.Lighten, changes[^1].Advanced!.Reduction);
+        }
+        finally { window.Close(); }
+
+        static Button Trigger(NativeSelect choice) => choice.GetVisualDescendants().OfType<Button>()
+            .Single(b => AutomationProperties.GetAutomationId(b) == "native-select-trigger");
+        static Button Option(NativeSelect choice, string name) => choice.GetVisualDescendants().OfType<Popup>().Single().Child!
+            .GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
+        void Key(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+            Pump();
+        }
+        void Pump()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
     private static string Root()=>Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../.."));
 }

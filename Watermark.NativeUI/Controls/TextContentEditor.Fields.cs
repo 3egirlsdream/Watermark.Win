@@ -63,7 +63,7 @@ public sealed partial class TextContentEditor
         var categoryFrame=new Border{Child=categoryScroll,MinHeight=39,BorderBrush=Brush("#EDF0F4"),BorderThickness=new(0,0,0,1)};AutomationProperties.SetAutomationId(categoryFrame,"text-field-categories");Grid.SetRow(categoryFrame,2);pane.Children.Add(categoryFrame);
         fieldList.Spacing=0;fieldList.Margin=new(9,4,19,15);
         var scroll=new ScrollViewer{Content=fieldList,HorizontalScrollBarVisibility=global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};AutomationProperties.SetName(scroll,"照片信息字段");Grid.SetRow(scroll,3);pane.Children.Add(scroll);
-        ConfigureDesktopFocusScroll(scroll);
+        DesktopChoicePopupHost.ConfigureFocusScroll(scroll);
         desktopFieldHeading=heading;desktopFieldTitle=title;desktopFieldHeader=header;desktopFieldSearch=searchFrame;desktopFieldCategories=categoryFrame;
         return new Border{Child=pane,Background=Brush("#FBFCFD"),BorderBrush=Brush("#DDE3EA"),BorderThickness=new(1,0,0,0)};
     }

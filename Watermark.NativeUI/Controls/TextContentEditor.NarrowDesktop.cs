@@ -20,6 +20,15 @@ public sealed partial class TextContentEditor
     private Border? actionHost, desktopFooter, desktopSourceRow;
     private Button[] desktopActions = [];
     private readonly List<(WMExifConfigInfo Entry, Border Frame, TextBlock Caption)> compactSegmentRows = [];
+    private Thickness DesktopComposeMargin => compactDesktop ? new(13, 14, 13, 26) : new(20, 18, 30, 24);
+
+    private void SetDesktopChoicePopupBottom(double? bottom)
+    {
+        if (desktopCompose is not { } compose) return;
+        var margin = DesktopComposeMargin;
+        var padding = bottom is { } popupBottom ? Math.Max(margin.Bottom, popupBottom - compose.Bounds.Height) : margin.Bottom;
+        compose.Margin = new Thickness(margin.Left, margin.Top, margin.Right, padding);
+    }
 
     private bool UseCompactDesktopLayout
     {
@@ -70,7 +79,6 @@ public sealed partial class TextContentEditor
         panes.Children.Add(desktopFooter);
         AutomationProperties.SetAutomationId(composeScroll, "text-content-compose");
         AutomationProperties.SetAutomationId(library, "text-content-library");
-        composeScroll.LayoutUpdated += (_, _) => UpdateDesktopChoicePopups();
     }
 
     private void ResizeDesktopPanes()
@@ -110,8 +118,7 @@ public sealed partial class TextContentEditor
 
         library.IsVisible = !compact || libraryOpen;
         var overlayOpen = compact && libraryOpen;
-        if (overlayOpen)
-            foreach (var choice in openDesktopChoices.ToArray()) choice.IsDropDownOpen = false;
+        if (overlayOpen) desktopChoices!.CloseAll();
         foreach (var control in new Control[] { composeScroll, desktopFooter! })
         {
             control.IsHitTestVisible = !overlayOpen;
