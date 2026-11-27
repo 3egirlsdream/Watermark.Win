@@ -128,7 +128,7 @@
     <Style Selector="Border.workspace-toolbar-export:disabled">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
-    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action, Button.designer-asset-command, Button.native-toast-action">
+    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action, Button.designer-asset-command, Button.native-toast-action, Button.export-retry">
       <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
     </Style>
     <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed, Button.color-action:pressed:not(.text-composer-token), Button.native-toast-action:pressed">

@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -33,6 +34,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private readonly Button run;
     private readonly Border runSurface;
     private readonly Button retry;
+    private readonly TextBlock retryText;
     private readonly Grid runContent;
     private readonly PhosphorIcon runArrow;
     private readonly TextBlock runText = Text("导出 0 张照片", 12, Brushes.White, 800);
@@ -131,7 +133,22 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         directoryRow = new Border { Child = directoryContent, MinHeight = 34, Padding = new Thickness(9, 6), Background = Brush("#F4F7FB"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), IsVisible = false }; destinationBody.Children.Add(directoryRow);
         AutomationProperties.SetAutomationId(directoryRow, "desktop-export-directory");
         sections.Children.Add(Section("保存位置", "决定每次导出后的保存方式", destinationBody));
-        retry = Command("仅重试失败的 0 张", ActionRow("arrows-clockwise", "仅重试失败的 0 张", 11, Brush("#0E57C5")), 46, 13); retry.Background = Brush("#EAF2FF"); retry.IsVisible = false;
+        var retryForeground = Brush("#0E57C5");
+        retryText = Text("仅重试失败的 0 张", 11, retryForeground, 750);
+        retryText.FontFamily = NativeCssSystemFonts.Resolve(FontFamily, retryText.FontWeight);
+        retryText.VerticalAlignment = VerticalAlignment.Center;
+        var retryContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { Icon("arrows-clockwise", 24, retryForeground, disabledForeground: retryForeground), retryText }
+        };
+        retry = Command(retryText.Text!, retryContent, 46, 13, "desktop-browser-outline");
+        retry.Classes.Add("export-retry");
+        retry.Background = Brush("#EAF2FF");
+        retry.Cursor = new Cursor(StandardCursorType.Hand);
+        retry.IsVisible = false;
+        RenderOptions.SetRequiresFullOpacityHandling(retry, true);
         retry.Click += (_, _) => { if (!disposed && !busy && failed > 0) RetryRequested?.Invoke(); }; sections.Children.Add(retry);
         var progressLabel = Text("正在生成照片", 10, Brush("#172033"), 700);
         progressLabel.FontFamily = NativeCssSystemFonts.Resolve(FontFamily, progressLabel.FontWeight);
@@ -225,7 +242,12 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             }
             destinations[WMExportDestinationKind.SystemPicker].Subtitle.Text = string.IsNullOrWhiteSpace(draft.DestinationDirectory) ? "点击选择文件夹" : "已选择文件夹";
             directoryRow.IsVisible = draft.Destination == WMExportDestinationKind.SystemPicker && !string.IsNullOrWhiteSpace(draft.DestinationDirectory); directory.Text = draft.DestinationDirectory; ToolTip.SetTip(directoryRow, draft.DestinationDirectory);
-            retry.IsVisible = failed > 0; retry.IsEnabled = !busy; retry.Opacity = busy ? .5 : 1; ((StackPanel)retry.Content!).Children.OfType<TextBlock>().Single().Text = $"仅重试失败的 {failed} 张"; AutomationProperties.SetName(retry, $"仅重试失败的 {failed} 张");
+            retry.IsVisible = failed > 0;
+            retry.IsEnabled = !busy;
+            retry.Opacity = busy ? .5 : 1;
+            var retryLabel = $"仅重试失败的 {failed} 张";
+            retryText.Text = retryLabel;
+            AutomationProperties.SetName(retry, retryLabel);
             progressBox.IsVisible = busy; progress.Value = Math.Clamp(state.ActiveJob.Progress / 100, 0, 1); progressValue.Text = progress.Value.ToString("P0");
             resultScroll.IsVisible = state.ExportTool.Results.Count > 0;
             results.Children.Clear(); foreach (var item in state.ExportTool.Results)
@@ -320,14 +342,25 @@ public sealed class DesktopExportControls : UserControl, IDisposable
 
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
     private static TextBlock Text(string text, double size, IBrush color, int weight = 400) => new NativeCssTextBlock { Text = text, FontSize = size, LineHeight = size * 1.5, Foreground = color, FontWeight = (FontWeight)weight, TextWrapping = TextWrapping.Wrap };
-    private static PhosphorIcon Icon(string name, double size, IBrush color) { var icon = new PhosphorIcon(name) { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }; TextElement.SetForeground(icon, color); return icon; }
-    private static Border Check() => new() { Child = Icon("check", 11, Brushes.White), Width = 17, Height = 17, Background = Accent, CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-    private static Button Command(string name, object content, double height, double radius)
+    private static PhosphorIcon Icon(string name, double size, IBrush color, IBrush? disabledForeground = null)
     {
-        var button = new Button { Content = content, MinWidth = 0, MinHeight = height, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(radius), Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } }; AutomationProperties.SetName(button, name); return button;
+        var icon = new PhosphorIcon(name)
+        {
+            Width = size,
+            Height = size,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            DisabledForeground = disabledForeground
+        };
+        TextElement.SetForeground(icon, color);
+        return icon;
+    }
+    private static Border Check() => new() { Child = Icon("check", 11, Brushes.White), Width = 17, Height = 17, Background = Accent, CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    private static Button Command(string name, object content, double height, double radius, string styleClass = "color-action")
+    {
+        var button = new Button { Content = content, MinWidth = 0, MinHeight = height, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(radius), Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { styleClass } }; AutomationProperties.SetName(button, name); return button;
     }
     private static void StyleChoice(Button button, bool selected) { button.Background = Brush(selected ? "#EEF5FF" : "#F6F8FB"); button.BorderBrush = Brush(selected ? "#9E1769E0" : "#001769E0"); button.BorderThickness = new Thickness(1); }
-    private static StackPanel ActionRow(string icon, string label, double font, IBrush color) { var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; row.Children.Add(Icon(icon, 24, color)); var text = Text(label, font, color, 750); text.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(text); return row; }
     private static Border Section(string title, string subtitle, Control content, TextBlock? output = null)
     {
         var layout = new StackPanel { Spacing = 12 }; var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var copy = new StackPanel { Spacing = 2 }; var name = Text(title, 12, Brush("#172033"), 700); name.LineHeight = 15; copy.Children.Add(name); copy.Children.Add(Text(subtitle, 9, Brush("#6F7B8F"))); heading.Children.Add(copy);

@@ -2,10 +2,16 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -18,6 +24,102 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopExportBrowserGeometryTests
 {
+    [AvaloniaFact]
+    public void DesktopExport_RetryKeepsCenteredContentAndOriginalKeyboardFocus()
+    {
+        using var view = new DesktopExportControls();
+        var state = State("results");
+        var requests = 0;
+        view.RetryRequested += () => requests++;
+        view.Present(state, true, true);
+        var window = new Window { Width = 340, Height = 480, Content = view };
+        window.Show();
+        try
+        {
+            var retry = Button("仅重试失败的 1 张");
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == "desktop-export-scroll");
+            Update();
+            Button("选择位置").Focus(NavigationMethod.Tab);
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            scroll.ScrollToEnd();
+            Update();
+
+            var outline = Assert.Single(retry.GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
+            var surface = Assert.Single(retry.GetVisualDescendants().OfType<ContentPresenter>());
+            var content = Assert.IsType<StackPanel>(retry.Content);
+            var icon = Assert.Single(content.Children.OfType<PhosphorIcon>());
+            var text = Assert.Single(content.Children.OfType<TextBlock>());
+            Assert.True(retry.IsFocused && outline.IsVisible);
+            Assert.Equal(0, outline.Inset);
+            Assert.Equal(new CornerRadius(13), outline.TargetCornerRadius);
+            Assert.Null(retry.FocusAdorner);
+            Assert.Equal(new Size(24, 24), icon.Bounds.Size);
+            Assert.Equal(8, text.Bounds.Left - icon.Bounds.Right, 6);
+            var origin = content.TranslatePoint(default, retry)!.Value;
+            Assert.Equal(retry.Bounds.Width, 2 * origin.X + content.Bounds.Width, 6);
+            Assert.Equal(retry.Bounds.Height, 2 * origin.Y + content.Bounds.Height, 6);
+
+            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Assert.Equal(0, requests);
+            CheckUnchanged();
+            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Assert.Equal(1, requests);
+            Assert.True(retry.IsFocused && outline.IsVisible);
+
+            var point = Center();
+            window.MouseDown(point, MouseButton.Left);
+            Assert.True(outline.IsVisible);
+            Assert.Equal(1, requests);
+            CheckUnchanged();
+            window.MouseUp(point, MouseButton.Left);
+            Assert.Equal(2, requests);
+            Assert.True(retry.IsFocused && outline.IsVisible);
+
+            window.FocusManager!.ClearFocus();
+            window.MouseDown(point, MouseButton.Left);
+            Assert.False(outline.IsVisible);
+            CheckUnchanged();
+            window.MouseUp(point, MouseButton.Left);
+            Assert.Equal(3, requests);
+
+            view.Present(state with { ExportTool = state.ExportTool with { IsBusy = true } }, true, true);
+            scroll.ScrollToEnd();
+            Update();
+            Assert.False(retry.IsEnabled || outline.IsVisible);
+            Assert.Equal(.5, retry.Opacity);
+            Assert.True(RenderOptions.GetRequiresFullOpacityHandling(retry));
+            Assert.Same(TextElement.GetForeground(icon), icon.DisabledForeground);
+            window.MouseDown(Center(), MouseButton.Left);
+            window.MouseUp(Center(), MouseButton.Left);
+            retry.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            Assert.Equal(3, requests);
+
+            view.Present(state, true, true);
+            Assert.True(retry.IsEnabled);
+            Assert.Equal(1, retry.Opacity);
+            Assert.Same(retry, Button("仅重试失败的 1 张"));
+
+            Point Center() => retry.TranslatePoint(new Point(retry.Bounds.Width / 2, retry.Bounds.Height / 2), window)!.Value;
+            void CheckUnchanged()
+            {
+                Assert.Equal(1, retry.Opacity);
+                Assert.Equal(origin, content.TranslatePoint(default, retry));
+                Assert.True(retry.RenderTransform?.Value.IsIdentity ?? true);
+                Assert.Equal(Color.Parse("#EAF2FF"), Assert.IsAssignableFrom<ISolidColorBrush>(surface.Background).Color);
+            }
+        }
+        finally { window.Close(); }
+
+        Button Button(string name) => view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
+        void Update()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
     [AvaloniaFact]
     public void DesktopExport_ProgressPaintsTheOriginalThinTrackAndPercentage()
     {
