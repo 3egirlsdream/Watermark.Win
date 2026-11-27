@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Input;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -11,6 +9,7 @@ public sealed partial class TemplateCanvas
     private enum PointerCursor { Default, Move, Horizontal, Vertical, DiagonalUp, DiagonalDown, Grab, Grabbing }
 
     private readonly Dictionary<PointerCursor, Cursor> desktopCursors = [];
+    private readonly DesktopHandCursors desktopHandCursors = new();
     private Point? cursorPosition;
     private bool UsesDesktopCursor => DesktopDesignerViewport && !MobileStyle;
     private string? hoveredDesktopGrip;
@@ -52,6 +51,12 @@ public sealed partial class TemplateCanvas
         if (kind == PointerCursor.Default)
         {
             if (Cursor is not null) ClearValue(CursorProperty);
+            return;
+        }
+        if (kind is PointerCursor.Grab or PointerCursor.Grabbing)
+        {
+            var hand = desktopHandCursors.Get(this, grabbing: kind == PointerCursor.Grabbing);
+            if (!ReferenceEquals(Cursor, hand)) SetCurrentValue(CursorProperty, hand);
             return;
         }
         if (!desktopCursors.TryGetValue(kind, out var cursor))
@@ -110,25 +115,14 @@ public sealed partial class TemplateCanvas
         _ => PointerCursor.Default
     };
 
-    private static Cursor CreateDesktopCursor(PointerCursor kind)
-    {
-        if (OperatingSystem.IsWindows() && kind is PointerCursor.Grab or PointerCursor.Grabbing)
-        {
-            var asset = kind == PointerCursor.Grab ? "hand_grab" : "hand_grabbing";
-            using var stream = AssetLoader.Open(new Uri($"avares://Watermark.NativeUI/Assets/Cursors/{asset}.png"));
-            using var image = new Bitmap(stream);
-            return new Cursor(image, new PixelPoint(13, 13));
-        }
-        return new Cursor(kind switch
+    private static Cursor CreateDesktopCursor(PointerCursor kind) =>
+        new(kind switch
         {
             PointerCursor.Move => StandardCursorType.SizeAll,
             PointerCursor.Horizontal => StandardCursorType.SizeWestEast,
             PointerCursor.Vertical => StandardCursorType.SizeNorthSouth,
             PointerCursor.DiagonalUp => StandardCursorType.TopRightCorner,
             PointerCursor.DiagonalDown => StandardCursorType.TopLeftCorner,
-            PointerCursor.Grab => StandardCursorType.Hand,
-            PointerCursor.Grabbing => StandardCursorType.SizeAll,
             _ => StandardCursorType.Arrow
         });
-    }
 }

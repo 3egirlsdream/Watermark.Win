@@ -49,10 +49,11 @@ public sealed partial class DesignerLayerTree
         return sourceIndex != index;
     }
 
-    private void StartDrag(string id, PointerPressedEventArgs e)
+    private void StartDrag(string id, Border grip, PointerPressedEventArgs e)
     {
         if (!CanEdit || dragPointer is not null || Find(id) is not { IsLocked: false } || e.Pointer.Type != PointerType.Touch && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || GetFrame() is null) return;
         EndDrag(); draggedId = id; dragPointer = e.Pointer; dragStart = lastPoint = e.GetPosition(this);
+        if (UsesWindowsDesktopStyle && e.Pointer.Type != PointerType.Touch) SetWindowsLayerGripPressed(grip);
         e.Pointer.Capture(this); Focus(); e.PreventGestureRecognition(); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -181,6 +182,7 @@ public sealed partial class DesignerLayerTree
     {
         var pointer = dragPointer; dragPointer = null; draggedId = null; dragging = false; refreshDropAfterLayout = false;
         scrollTimer.Stop(); ClearCandidate();
+        ResetWindowsLayerGrip();
         if (ReferenceEquals(pointer?.Captured, this)) pointer!.Capture(null);
     }
 }

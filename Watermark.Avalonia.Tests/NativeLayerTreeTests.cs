@@ -72,7 +72,64 @@ public sealed class NativeLayerTreeTests
             var input = Row(tree, "TARGET").GetVisualDescendants().OfType<TextBox>().Single();
             Assert.True(input.IsFocused);
             MatchBox(fixture.RootElement.GetProperty("rename"), input, tree);
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Equal(input.Text!.Length, input.CaretIndex);
+                Assert.Equal(input.CaretIndex, input.SelectionStart);
+                Assert.Equal(input.CaretIndex, input.SelectionEnd);
+            }
             input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.Equal(history, editor.HistoryCount);
+            Assert.Equal(metrics, renderer.Metrics);
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task WindowsLayerGripUsesTheCenteredHitAreaAndRestoresTheCursorOnCancellation()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var window = new MainWindow(BrowserLayerDocument());
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            DrainLayout(window);
+            var row = Row(tree, "SOURCE");
+            var grip = Assert.Single(row.GetVisualDescendants().OfType<Border>(), control =>
+                AutomationProperties.GetAutomationId(control) == "drag-SOURCE");
+            Assert.Equal(new Size(16, 10), grip.Bounds.Size);
+            Assert.Equal(11, grip.TranslatePoint(default, row)!.Value.Y);
+            Assert.Equal("拖动图层", ToolTip.GetTip(grip));
+            var center = grip.TranslatePoint(new Point(8, 5), window)!.Value;
+
+            var outside = center + new Vector(0, -7);
+            window.MouseMove(outside);
+            window.MouseDown(outside, MouseButton.Left);
+            Assert.Null(tree.Cursor);
+            window.MouseUp(outside, MouseButton.Left);
+            Assert.Equal("SOURCE", editor.SelectedControlId);
+            var original = Global.CanvasSerialize(editor.Draft);
+            var metrics = renderer.Metrics;
+            var history = editor.HistoryCount;
+
+            window.MouseMove(center);
+            var openHand = Assert.IsType<Cursor>(grip.Cursor);
+            window.MouseDown(center, MouseButton.Left);
+            var closedHand = Assert.IsType<Cursor>(tree.Cursor);
+            Assert.NotSame(openHand, closedHand);
+            Assert.Same(closedHand, grip.Cursor);
+            var target = Row(tree, "TARGET").TranslatePoint(new Point(120, 16), window)!.Value;
+            window.MouseMove(target, RawInputModifiers.LeftMouseButton);
+            Assert.Same(closedHand, tree.Cursor);
+
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.Null(tree.Cursor);
+            Assert.Same(openHand, grip.Cursor);
+            window.MouseUp(target, MouseButton.Left);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
             Assert.Equal(history, editor.HistoryCount);
             Assert.Equal(metrics, renderer.Metrics);
         }
@@ -190,7 +247,7 @@ public sealed class NativeLayerTreeTests
             if (redo) editor.Undo();
             await Settled(window, renderer);
             var handle = Assert.Single(tree.GetVisualDescendants().OfType<Border>(), row => AutomationProperties.GetAutomationId(row) == "drag-OUTSIDE");
-            var start = handle.TranslatePoint(new Point(8, 12), window)!.Value;
+            var start = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, window)!.Value;
             var target = Row(tree, "ROOT").TranslatePoint(new Point(100, 16), window)!.Value;
             window.MouseDown(start, MouseButton.Left); window.MouseMove(target);
             window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control | (redo ? RawInputModifiers.Shift : RawInputModifiers.None));
@@ -265,7 +322,7 @@ public sealed class NativeLayerTreeTests
             var original = await renderer.FlushAsync(); using var expected = SKBitmap.Decode(original!.ImageBytes);
             before = renderer.Metrics!;
             var handle = Assert.Single(tree.GetVisualDescendants().OfType<Border>(), row => AutomationProperties.GetAutomationId(row) == "drag-OUTSIDE");
-            var start = handle.TranslatePoint(new Point(8, 12), window)!.Value; var target = Row(tree, "TARGET").TranslatePoint(new Point(100, 16), window)!.Value;
+            var start = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, window)!.Value; var target = Row(tree, "TARGET").TranslatePoint(new Point(100, 16), window)!.Value;
             window.MouseDown(start, MouseButton.Left); window.MouseMove(start + new Vector(6, 0)); window.MouseMove(target); window.MouseUp(target, MouseButton.Left);
             Assert.Equal("TARGET", WMControlTree.FindParent(editor.Draft, "OUTSIDE")?.ID); Assert.Equal(history + 1, editor.HistoryCount);
             await Settled(window, renderer); Assert.Equal(before.DecodeCount, renderer.Metrics!.DecodeCount);
@@ -423,7 +480,7 @@ public sealed class NativeLayerTreeTests
             Assert.False(tree.MoveLayer("OTHER", "INNER", 0)); Assert.False(tree.MoveLayer("OUTSIDE", null, -1));
             Assert.False(tree.MoveLayer("OUTSIDE", null, 100)); Assert.False(tree.MoveLayer("OUTSIDE", null, 1));
             var handle = Assert.Single(tree.GetVisualDescendants().OfType<Border>(), row => AutomationProperties.GetAutomationId(row) == "drag-OUTSIDE");
-            var start = handle.TranslatePoint(new Point(8, 12), window)!.Value; var target = Row(tree, "ROOT").TranslatePoint(new Point(100, 16), window)!.Value;
+            var start = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, window)!.Value; var target = Row(tree, "ROOT").TranslatePoint(new Point(100, 16), window)!.Value;
             window.MouseDown(start, MouseButton.Left); window.MouseMove(target); window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); window.MouseUp(target, MouseButton.Left);
             Assert.Null(WMControlTree.FindParent(editor.Draft, "OUTSIDE")); Assert.Equal(history, editor.HistoryCount); Assert.Equal(metrics, renderer.Metrics);
             Click(Button(tree, "lock-OUTSIDE")); history = editor.HistoryCount; metrics = renderer.Metrics;
@@ -543,7 +600,7 @@ public sealed class NativeLayerTreeTests
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!; var history = editor.HistoryCount;
             Click(Button(tree, "collapse-ROOT")); await Task.Delay(30);
             var handle = Assert.Single(tree.GetVisualDescendants().OfType<Border>(), item => AutomationProperties.GetAutomationId(item) == "drag-OUTSIDE");
-            var start = handle.TranslatePoint(new Point(8, 12), window)!.Value; var target = Row(tree, "ROOT").TranslatePoint(new Point(90, 16), window)!.Value;
+            var start = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, window)!.Value; var target = Row(tree, "ROOT").TranslatePoint(new Point(90, 16), window)!.Value;
             window.MouseDown(start, MouseButton.Left); window.MouseMove(target);
             await Until(() => tree.GetVisualDescendants().OfType<Border>().Any(item => AutomationProperties.GetAutomationId(item) == "layer-row-INNER-LINE"));
             await Until(() => Row(tree, "ROOT").BoxShadow.Count == 1);
@@ -602,7 +659,7 @@ public sealed class NativeLayerTreeTests
             var (tree, surface, renderer) = await Ready(window); var history = surface.Editor!.HistoryCount;
             var viewport = tree.GetVisualDescendants().OfType<ScrollViewer>().Single();
             var handle = Assert.Single(tree.GetVisualDescendants().OfType<Border>(), item => AutomationProperties.GetAutomationId(item) == "drag-OUTSIDE");
-            var start = handle.TranslatePoint(new Point(8, 12), window)!.Value;
+            var start = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, window)!.Value;
             var edge = viewport.TranslatePoint(new Point(100, viewport.Bounds.Height - 5), window)!.Value;
             window.MouseDown(start, MouseButton.Left); window.MouseMove(edge); await Until(() => viewport.Offset.Y > 20);
             window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); window.MouseUp(edge, MouseButton.Left);
@@ -878,7 +935,7 @@ public sealed class NativeLayerTreeTests
     private static void StartDrag(DesignerLayerTree tree, Window window, string id, Point destination)
     {
         var grip = tree.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "drag-" + id);
-        var start = grip.TranslatePoint(new Point(8, 12), window)!.Value;
+        var start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(destination);
     }

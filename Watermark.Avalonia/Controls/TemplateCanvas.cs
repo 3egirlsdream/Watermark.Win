@@ -899,6 +899,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         ClearPreview(); Editor = null; controls.Clear();
         foreach (var cursor in desktopCursors.Values) cursor.Dispose();
         desktopCursors.Clear();
+        desktopHandCursors.Dispose();
     }
     private sealed record ViewportGesture(double Zoom, Vector Pan, Point Midpoint, double Distance);
 }

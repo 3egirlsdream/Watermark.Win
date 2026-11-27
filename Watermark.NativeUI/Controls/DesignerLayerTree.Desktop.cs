@@ -17,8 +17,42 @@ public sealed partial class DesignerLayerTree
     private const double AddTriggerWidth = 74.09375;
     private const double AddMenuWidth = 127;
     private static readonly Thickness MenuShadowInsets = new(16, 12, 16, 36);
+    private readonly DesktopHandCursors desktopHandCursors = new();
+    private Border? activeDesktopGrip;
     private ContextMenu? desktopAddMenu;
     private ContextMenu? desktopContextMenu;
+
+    private bool UsesWindowsDesktopStyle => !MobileStyle && OperatingSystem.IsWindows();
+
+    private void ConfigureWindowsLayerGrip(Border grip, bool locked)
+    {
+        grip.Height = 10;
+        grip.VerticalAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(grip, locked ? "图层已锁定" : "拖动图层");
+        if (locked) return;
+
+        grip.PointerEntered += (_, e) =>
+        {
+            if (!disposed && e.Pointer.Type != PointerType.Touch && activeDesktopGrip != grip)
+                grip.Cursor = desktopHandCursors.Get(grip, grabbing: false);
+        };
+    }
+
+    private void SetWindowsLayerGripPressed(Border grip)
+    {
+        activeDesktopGrip = grip;
+        var cursor = desktopHandCursors.Get(this, grabbing: true);
+        grip.Cursor = cursor;
+        SetCurrentValue(CursorProperty, cursor);
+    }
+
+    private void ResetWindowsLayerGrip()
+    {
+        if (activeDesktopGrip is not { } grip) return;
+        activeDesktopGrip = null;
+        grip.Cursor = desktopHandCursors.Get(this, grabbing: false);
+        ClearValue(CursorProperty);
+    }
 
     private static void SetDesktopRowFocusStyle(Border row) => row.FocusAdorner = new FuncTemplate<Control>(() => new Border
     {

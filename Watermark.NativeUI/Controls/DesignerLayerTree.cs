@@ -174,13 +174,15 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             }
             grid.Children.Add(toggle);
         }
-        var gripSize = MobileStyle ? 14 : 11;
+        var gripSize = MobileStyle ? 14 : UsesWindowsDesktopStyle ? 10 : 11;
         var grip = new PhosphorIcon("dots-six") { Width = gripSize, Height = gripSize, RenderTransform = new RotateTransform(90), RenderTransformOrigin = RelativePoint.Center,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(grip, Brush("#98A2AF"));
-        var drag = new Border { Width = MobileStyle ? 22 : 16, Background = Brushes.Transparent, Cursor = new Cursor(node.IsLocked ? StandardCursorType.No : StandardCursorType.SizeAll), Child = grip, Opacity = node.IsLocked ? .45 : 1 };
+        var drag = new Border { Width = MobileStyle ? 22 : 16, Background = Brushes.Transparent, Child = grip, Opacity = node.IsLocked ? .45 : 1 };
+        if (node.IsLocked || !UsesWindowsDesktopStyle) drag.Cursor = new Cursor(node.IsLocked ? StandardCursorType.No : StandardCursorType.SizeAll);
+        if (UsesWindowsDesktopStyle) ConfigureWindowsLayerGrip(drag, node.IsLocked);
         AutomationProperties.SetAutomationId(drag, "drag-" + id); AutomationProperties.SetName(drag, node.IsLocked ? "图层已锁定" : "拖动图层");
-        drag.PointerPressed += (_, e) => StartDrag(id, e); Grid.SetColumn(drag, 1); grid.Children.Add(drag);
+        drag.PointerPressed += (_, e) => StartDrag(id, drag, e); Grid.SetColumn(drag, 1); grid.Children.Add(drag);
         var symbol = new PhosphorIcon(NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
         if (!MobileStyle) symbol.HorizontalAlignment = HorizontalAlignment.Left;
         TextElement.SetForeground(symbol, Brush(MobileStyle ? "#697789" : selected ? "#164F9B" : "#3D4959"));
@@ -194,6 +196,8 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             {
                 renameBox.MinWidth = 0;
                 renameBox.LineHeight = 18;
+                if (UsesWindowsDesktopStyle)
+                    renameBox.FontFamily = NativeCssSystemFonts.Resolve(DesktopColorTypography.Family, FontWeight.Normal);
                 renameBox.Classes.Add("desktop-layer-name");
             }
             AutomationProperties.SetName(renameBox, "图层名称"); var input = renameBox;
@@ -276,7 +280,18 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     {
         if (!CanEdit || Find(id) is null) return;
         editor!.Select(id); editingId = id; Refresh();
-        if (renameBox is { } input) Dispatcher.UIThread.Post(() => { if (ReferenceEquals(renameBox, input)) { input.Focus(); input.SelectAll(); } });
+        if (renameBox is { } input) Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(renameBox, input)) return;
+            input.Focus();
+            if (UsesWindowsDesktopStyle)
+            {
+                var end = input.Text?.Length ?? 0;
+                input.SelectionStart = input.SelectionEnd = end;
+                input.CaretIndex = end;
+            }
+            else input.SelectAll();
+        });
     }
 
     public void CommitPendingRename()
@@ -398,6 +413,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     public void Dispose()
     {
         if (disposed) return; disposed = true; mobileMenu.IsOpen = false; CloseDesktopMenus(); EndDrag();
+        desktopHandCursors.Dispose();
         if (editor is not null) editor.Changed -= CancelDocumentDrag;
         editor = null;
     }
