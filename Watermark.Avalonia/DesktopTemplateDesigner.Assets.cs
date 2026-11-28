@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -13,7 +14,7 @@ public sealed partial class DesktopTemplateDesigner
     private readonly IWMPosterAssetLibrary? posterAssets;
     private readonly Func<string, Stream?>? openAssetPreview;
     private DesktopPosterAssetEditor? assetEditor;
-    private IInputElement? assetReturnFocus;
+    private NavigationMethod assetReturnNavigation;
     private Task assetDisposal = Task.CompletedTask;
 
     private void OpenAssetEditor(IWMControl target)
@@ -29,7 +30,8 @@ public sealed partial class DesktopTemplateDesigner
             Func<string, Stream?> preview = owned is null ? openAssetPreview ?? (_ => null) : owned.Surfaces.OpenRead;
             var panel = new DesktopPosterAssetEditor(editor, target, library, preview, owned);
             assetEditor = panel;
-            assetReturnFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            assetReturnNavigation = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused
+                && focused.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
             panel.Notice += ShowToast;
             panel.CloseRequested += CloseAssetEditor;
             panel.CropVisibilityChanged += show =>
@@ -68,12 +70,15 @@ public sealed partial class DesktopTemplateDesigner
         InvalidateMeasure();
         assetDisposal = Task.WhenAll(assetDisposal, panel.DisposeAsync().AsTask());
         RefreshToolbar();
-        var returnFocus = assetReturnFocus;
-        assetReturnFocus = null;
-        if (!closing && !disposing && editor.SelectedControlId == panel.TargetControlId)
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (assetEditor is null && !disposing && returnFocus?.Focus() != true) canvas.Focus();
-            });
+        var targetId = panel.TargetControlId;
+        var navigation = assetReturnNavigation;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (assetEditor is not null || closing || disposing || editor.SelectedControlId != targetId) return;
+            // Cancel and confirm rebuild the inspector, replacing the button that opened the drawer.
+            var choose = inspector.GetVisualDescendants().OfType<InspectorResourceField>().FirstOrDefault()?.Choose;
+            if (choose is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } || (!choose.IsFocused && !choose.Focus(navigation)))
+                canvas.Focus();
+        });
     }
 }

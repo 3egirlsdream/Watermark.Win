@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -373,6 +374,97 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             if (designer.IsVisible)
             {
                 canvas.CancelGesture();
+                editor.MarkSaved();
+                await designer.RequestCloseAsync();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task FullInstanceEditor_FindsPackagedAssetsInTheIndexedTemplateFolder()
+    {
+        await using var context = await OpenAsync();
+        var library = Field<WMNativeTemplateLibraryHost>(context.Window, "templateLibrary");
+        var document = Global.ReadConfig(Global.CanvasSerialize(context.Original));
+        document.ID = "REBUNDLED-TEMPLATE";
+        document.Name = "改名目录的套用模板";
+        document.Path = Path.Combine(root, "source.png");
+        const string folder = "renamed-poster-package";
+        await library.Store.SaveAsync(document, library.TemplatesRoot, folder, () => Task.CompletedTask);
+        var config = Path.Combine(library.TemplatesRoot, folder, "config.json");
+        var configBytes = await File.ReadAllBytesAsync(config);
+        const string assetName = "from-renamed-package.png";
+        var asset = Path.Combine(library.TemplatesRoot, folder, assetName);
+        using (var bitmap = new SKBitmap(110, 60))
+        {
+            bitmap.Erase(SKColors.DeepSkyBlue);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            await File.WriteAllBytesAsync(asset, png.ToArray());
+        }
+        await library.Library.RefreshChangedAsync();
+        var sidebar = Field<TemplateLibraryControls>(context.Window, "templateSidebar");
+        await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用模板 改名目录的套用模板"));
+        Click(sidebar, "应用模板 改名目录的套用模板");
+        await Until(() => context.Session.Editor?.Draft.ID == document.ID && context.Surface.CurrentFrame is not null);
+        var original = context.Host.Controller.State;
+        var before = context.Host.Metrics.Snapshot();
+        Click(context.Window, "完整编辑");
+        await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
+        var designer = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+        var editor = Field<WMTemplateEditorState>(designer, "editor");
+        try
+        {
+            await Until(() => Field<Task>(designer, "renderTask").IsCompleted && Field<TemplateCanvas>(designer, "canvas").CurrentFrame is not null);
+            editor.Select("LOGO");
+            NativeDesignerTestAccess.OpenFullProperties(designer);
+            var chooser = ByName<Button>(designer, "选择图片素材");
+            Assert.True(chooser.Focus(NavigationMethod.Tab));
+            Click(designer, "选择图片素材");
+            var panel = Assert.Single(designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
+            Click(panel, "模板素材");
+            await Until(() => !Field<bool>(panel, "loading"));
+            var card = ByName<Button>(panel, "选择素材 " + Path.GetFileNameWithoutExtension(assetName));
+            Assert.Same(original, context.Host.Controller.State);
+            AssertStages(before, context.Host.Metrics.Snapshot(), 0);
+
+            var originalLogoPath = Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, "LOGO")).Path;
+            card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(asset, Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, "LOGO")).Path);
+            Click(panel, "取消替换素材");
+            await Until(() => !chooser.IsAttachedToVisualTree());
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Equal(originalLogoPath, Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, "LOGO")).Path);
+            Assert.Same(original, context.Host.Controller.State);
+            Assert.True(ByName<Button>(designer, "选择图片素材").IsFocused);
+
+            context.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            context.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            panel = Assert.Single(designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
+            Click(panel, "模板素材");
+            await Until(() => !Field<bool>(panel, "loading"));
+            Click(panel, "选择素材 " + Path.GetFileNameWithoutExtension(assetName));
+            Click(panel, "下一步");
+            Click(panel, "完成");
+            await Until(() => !designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>().Any() && Field<Task>(designer, "renderTask").IsCompleted);
+            Assert.Same(original, context.Host.Controller.State);
+            var rendered = context.Host.Metrics.Snapshot();
+            Click(designer, "应用到工作台");
+            await Until(() => !designer.IsVisible);
+
+            var applied = context.Host.Controller.State;
+            Assert.Equal(original.CurrentMediaId, applied.CurrentMediaId);
+            Assert.Equal(original.History.Count + 1, applied.History.Count);
+            AssertStages(rendered, context.Host.Metrics.Snapshot(), 0);
+            var saved = Global.ReadConfig(applied.TemplateEdit!.CanvasJson!);
+            var savedLogo = Assert.IsType<WMLogo>(WMControlTree.Find(saved, "LOGO"));
+            Assert.Equal(await File.ReadAllBytesAsync(asset), await File.ReadAllBytesAsync(savedLogo.Path));
+            Assert.Equal(configBytes, await File.ReadAllBytesAsync(config));
+            Assert.False(File.Exists(library.ConfigPath(document.ID)));
+        }
+        finally
+        {
+            if (designer.IsVisible)
+            {
                 editor.MarkSaved();
                 await designer.RequestCloseAsync();
             }

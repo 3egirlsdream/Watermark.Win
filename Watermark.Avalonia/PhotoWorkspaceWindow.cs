@@ -1293,7 +1293,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
             var instance = new NativeTemplateInstancePresenter(appliedSession.BeginInstanceDesign(editor), previewPixels);
             try
             {
-                OpenDesigner(new DesktopTemplateDesigner(WMTemplateEditorState.Create(editor.Draft).Draft, applyInstance: async draft =>
+                var configPath = templateLibrary.Library.Templates.FirstOrDefault(template => template.ID == editor.Draft.ID)?.Path;
+                OpenDesigner(new DesktopTemplateDesigner(WMTemplateEditorState.Create(editor.Draft).Draft, configPath: configPath, applyInstance: async draft =>
                 { await instance.CommitAsync(draft); ThrowWorkspaceError(); ShowToast("当前图片模板已应用"); }, resources: application.Resources, instancePreview: instance));
             }
             catch { await instance.DisposeAsync(); throw; }
