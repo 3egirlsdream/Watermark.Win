@@ -126,6 +126,8 @@ Windows 实窗使用实际 `MainWindow`、隔离合成模板，在 1100×850、�
 
 真实设计器拖动缩放从 1.2 调到 2.39，并同步更新锁定比例下的纵向缩放。再按右方向键到 2.40。拖动和按键各增加一条历史和一次合成，解码、布局、编码计数一致。工具栏撤销两次后，序列化模板的 SHA-256 恢复原值。前后坐标、键盘和运行计数位于 `artifacts/test-results/windows-inspector-range/validation.json`。
 
+同一图层的数值字段因取消或撤销而重建时，焦点回到对应的滑轨或输入框。Windows x64 在 200% 缩放下使用实际键盘验证，滑轨 Ctrl+Z 恢复 1.20 后可直接按右键调到 1.21，输入 2 后按 Esc 可直接用上键调到 1.22。控件重建前后均为 30 DIP 高，垂直中心一致。取消没有新增历史，确认后两轴保存为 1.22，保存期间解码、合成和编码计数保持一致。V2 保存原件通过严格校验，读回渲染与保存时预览一致。记录位于 `artifacts/test-results/windows-inspector-numeric-focus/windows-designer.json`。
+
 Windows 滑轨按原版的十进制步进计算最后一个可达刻度。整体缩放按 End 为 3.99、字号为 24.9、字距为 2.95，数字框仍可输入标注上限 4、25 和 3。直接输入上限会填满轨道，滑块保留在最后一个刻度。已达末端时重复按 End 或向右键，保留已有数值且不会增加历史和预览处理。
 
 Windows 200% 缩放实窗对照十组范围，匹配 150 个键盘、数字输入和鼠标拖动状态，覆盖翻页、Home、End、方向键、数值、焦点和轨道进度。实际将容器拖入新父级后，在完整属性中按 End 使两轴同步为 3.99，新增一条历史、一次光栅化和一次合成，解码、布局和编码计数保持一致。重复按键和保存复用该预览，撤销恢复 1.2，重做恢复 3.99。V2 文件读回确认了父级、顺序和两轴缩放，严格校验通过的归一化配置与保存原件生成的预览逐字节一致。记录位于 `artifacts/test-results/windows-inspector-range-keys/comparison.json`、`artifacts/test-results/windows-inspector-range-keys/workflow.json` 和 `artifacts/test-results/windows-inspector-range-keys/readback.json`。

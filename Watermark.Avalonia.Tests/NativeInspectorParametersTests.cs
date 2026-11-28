@@ -188,6 +188,70 @@ public sealed class NativeInspectorParametersTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DesktopNumericField_ContinuesReceivingKeysAfterEscapeOrUndo(bool fromRange)
+    {
+        var editor = Editor("container");
+        using var inspector = new TemplateInspector();
+        inspector.Display(editor);
+        var window = new Window { Width = 300, Height = 900, Content = inspector };
+        window.Show();
+        try
+        {
+            Pump();
+            var original = Global.CanvasSerialize(editor.Draft);
+            var field = Number(inspector, "水平缩放");
+            var input = field.Number.GetVisualDescendants().OfType<TextBox>().Single();
+            var initial = field.Track.Value;
+            if (fromRange)
+            {
+                Assert.True(field.Track.Focus(NavigationMethod.Tab));
+                Press(PhysicalKey.ArrowRight);
+                Assert.Equal(initial + .01, field.Track.Value, 8);
+                Assert.True(editor.Undo());
+            }
+            else
+            {
+                Assert.True(input.Focus(NavigationMethod.Tab));
+                field.Number.Value = 1.77m;
+                Assert.True(editor.IsTransactionActive);
+                Press(PhysicalKey.Escape);
+            }
+
+            Pump();
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.False(editor.IsTransactionActive);
+            field = Number(inspector, "水平缩放");
+            Assert.Equal(initial, field.Track.Value, 8);
+            if (fromRange)
+            {
+                Assert.True(field.Track.IsFocused);
+                Press(PhysicalKey.ArrowRight);
+            }
+            else
+            {
+                input = field.Number.GetVisualDescendants().OfType<TextBox>().Single();
+                Assert.True(input.IsFocused);
+                Press(PhysicalKey.ArrowUp);
+                Press(PhysicalKey.Enter);
+            }
+
+            Assert.Equal(initial + .01, editor.Draft.Children[0].Style.Transform.ScaleX, 8);
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.False(editor.IsTransactionActive);
+        }
+        finally { window.Close(); }
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Pump();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(.1, 4, .01, 1.2, 1.59, 3.99, 3.59)]
     [InlineData(-100, 100, .1, 2, 22, 99.9, 79.8)]
     [InlineData(.1, 25, .1, 2, 4.5, 24.9, 22.3)]

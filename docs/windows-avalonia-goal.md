@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2510 项（原生 1741、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2509 项用例，新增一项 V2 模板文件与重开像素的回归。Windows x64 和 ARM64 自包含发布成功。门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-v2-template-file/final-release-gate/757e53a5cff14c6f9705f2ed90ac7121/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-v2-template-file/case-names.json` 和 `artifacts/test-results/windows-v2-template-file/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2512 项（原生 1743、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2510 项用例，新增两项数值框取消和滑轨撤销后的键盘焦点回归。Windows x64 和 ARM64 自包含发布成功。门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-inspector-numeric-focus/final-release-gate/7743ea0003f047e99ed0645d42dc26df/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-inspector-numeric-focus/case-names.json` 和 `artifacts/test-results/windows-inspector-numeric-focus/publish-validation.json`。
 
 GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 

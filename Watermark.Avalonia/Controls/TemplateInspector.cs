@@ -154,7 +154,9 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             body.Margin = new Thickness(0, 0, 0, 18);
         }
         var node = Selected;
-        var focusedOption = !MobileStyle && node?.ID == displayedNode?.ID ? CaptureOptionFocus() : null;
+        var preserveFocus = !MobileStyle && node?.ID == displayedNode?.ID;
+        var focusedOption = preserveFocus ? CaptureOptionFocus() : null;
+        var focusedNumeric = preserveFocus ? CaptureNumericFocus() : null;
         var locked = node?.IsLocked == true;
         var lockChanged = !MobileStyle && node is not null && ReferenceEquals(node, displayedNode) && locked != displayedNodeLocked;
         var restoreAfterCancel = preserveColorPalettes is { } restored && ReferenceEquals(restored.Draft, editor.Draft) && restored.Selection == editor.SelectedControlId;
@@ -196,6 +198,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         }
         finally { building = false; }
         if (focusedOption is { } focus) RestoreOptionFocus(focus);
+        if (focusedNumeric is { } numeric) RestoreNumericFocus(numeric);
     }
 
     private bool UsesCompactLayerProperties(IWMControl? node) => CompactDesktopLayerProperties && !MobileStyle
@@ -219,6 +222,36 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             control.Classes.Contains("inspector-options") && AutomationProperties.GetName(control) == focus.Group);
         owner?.GetVisualDescendants().OfType<RadioButton>().FirstOrDefault(button =>
             button.IsEffectivelyEnabled && AutomationProperties.GetName(button) == focus.Option)?.Focus(focus.Navigation);
+    }
+
+    private (string Label, bool Slider, NavigationMethod Navigation)? CaptureNumericFocus()
+    {
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Control focused) return null;
+        var field = numericFields.OfType<InspectorNumericField>().FirstOrDefault(item => item.IsVisualAncestorOf(focused));
+        return field is not null && AutomationProperties.GetName(field.Track) is { } label
+            ? (label, ReferenceEquals(focused, field.Track), focused.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer)
+            : null;
+    }
+
+    private void RestoreNumericFocus((string Label, bool Slider, NavigationMethod Navigation) focus)
+    {
+        var field = numericFields.OfType<InspectorNumericField>().FirstOrDefault(item =>
+            item.IsEffectivelyEnabled && item.IsEffectivelyVisible && AutomationProperties.GetName(item.Track) == focus.Label);
+        if (field is null) return;
+        if (focus.Slider)
+        {
+            field.Track.Focus(focus.Navigation);
+            return;
+        }
+        var focusManager = TopLevel.GetTopLevel(this)?.FocusManager;
+        var fallback = focusManager?.GetFocusedElement();
+        Dispatcher.UIThread.Post(() =>
+        {
+            // NumericUpDown creates its editable text box during the next layout.
+            if (disposed || !numericFields.Contains(field) || !field.IsEffectivelyEnabled || !field.IsEffectivelyVisible
+                || focusManager?.GetFocusedElement() is { } current && !ReferenceEquals(current, fallback)) return;
+            field.Number.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.Focus(focus.Navigation);
+        }, DispatcherPriority.Loaded);
     }
 
     private void Write(string label, Action mutation, WMTemplateChangeKind kind = LayoutPaint,
