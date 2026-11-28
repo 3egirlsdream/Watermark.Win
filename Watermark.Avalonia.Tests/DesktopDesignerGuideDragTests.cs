@@ -278,6 +278,46 @@ public sealed class DesktopDesignerGuideDragTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DesktopLineSelection_PaintsTheOriginalWhiteEdgeOutsideTheBlueOutline(bool vertical)
+    {
+        await using var scene = await Scene.OpenAsync(vertical, document =>
+        {
+            document.BackgroundColor = "#446688FF";
+            ((WMLine)document.Children.Single()).Thickness = 3;
+        });
+        var canvas = scene.Canvas;
+        canvas.SetZoom(.12);
+        var frame = canvas.CurrentFrame!;
+        var bounds = frame.Layers.Single().Bounds;
+        var origin = new Point(bounds.X, bounds.Y).Transform(canvas.ViewTransform);
+        var along = vertical ? new Vector(0, 1) : new Vector(1, 0);
+        var across = vertical ? new Vector(1, 0) : new Vector(0, 1);
+        var midpoint = origin + along * ((vertical ? bounds.Height : bounds.Width) * canvas.Zoom * .25);
+        var draft = Global.CanvasSerialize(scene.Editor.Draft);
+        var metrics = scene.Renderer.Metrics;
+        const int scale = 8;
+        using var pixels = RenderCanvasPixels(canvas, scale);
+        var edge = Sample(1.25);
+        var halo = Sample(1.75);
+        var beyond = Sample(2.5);
+        Assert.True(edge.Blue - edge.Red > 140, $"Expected the selection color, actual {edge}");
+        Assert.True(halo.Red >= 224 && halo.Green >= 225 && halo.Blue >= 226,
+            $"Expected the half-DIP white edge, actual {halo}");
+        Assert.True(halo.Red - beyond.Red > 25, $"Expected the white edge to end, farther color {beyond}");
+        Assert.Same(frame, canvas.CurrentFrame);
+        Assert.Equal(metrics, scene.Renderer.Metrics);
+        Assert.Equal(draft, Global.CanvasSerialize(scene.Editor.Draft));
+
+        SKColor Sample(double offset)
+        {
+            var p = midpoint + across * offset;
+            return pixels.GetPixel((int)(p.X * scale), (int)(p.Y * scale));
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false, .319, 179.872009, 88.5)]
     [InlineData(false, .22, 123.359985, 61.5)]
     [InlineData(false, .12, 67.559998, 33.5)]
@@ -526,6 +566,53 @@ public sealed class DesktopDesignerGuideDragTests
         Assert.Equal(metrics.EncodeCount, afterCancellation.EncodeCount);
 
         static SKColor ShadowPixel(SKBitmap bitmap, Point position) => bitmap.GetPixel((int)(position.X * 2), (int)(position.Y * 2));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DesktopLineResize_HidesTheHoverHaloAfterPointerMovementAndRestoresItOnRelease(bool vertical)
+    {
+        await using var scene = await Scene.OpenAsync(vertical);
+        var canvas = scene.Canvas;
+        canvas.SetZoom(.319);
+        var along = vertical ? new Vector(0, 1) : new Vector(1, 0);
+        var across = vertical ? new Vector(1, 0) : new Vector(0, 1);
+        var (_, end) = Endpoints();
+        var target = canvas.TranslatePoint(end, scene.Window)!.Value;
+        scene.Window.MouseMove(target);
+        var idle = HaloContrast();
+        Assert.InRange(idle, 15, 70);
+        scene.Window.MouseDown(target, MouseButton.Left);
+        scene.Window.KeyPressQwerty(PhysicalKey.AltLeft, RawInputModifiers.Alt);
+        var moved = target + along * 15;
+        scene.Window.MouseMove(moved, RawInputModifiers.LeftMouseButton | RawInputModifiers.Alt);
+        await scene.SettleAsync();
+        Assert.True(scene.Editor.IsTransactionActive);
+        Assert.InRange(HaloContrast(), -5, 5);
+        scene.Window.MouseUp(moved, MouseButton.Left, RawInputModifiers.Alt);
+        scene.Window.KeyReleaseQwerty(PhysicalKey.AltLeft, RawInputModifiers.None);
+        await scene.SettleAsync();
+        Assert.InRange(HaloContrast(), 15, 70);
+        Assert.Equal(2, scene.Editor.HistoryCount);
+
+        (Point Start, Point End) Endpoints()
+        {
+            var bounds = canvas.CurrentFrame!.Layers.Single().Bounds;
+            var lengths = vertical ? (bounds.Height, bounds.Width) : (bounds.Width, bounds.Height);
+            var offset = Math.Max(lengths.Item2 * canvas.Zoom, 1) / 2;
+            var start = new Point(bounds.X, bounds.Y).Transform(canvas.ViewTransform) + across * offset;
+            return (start, start + along * (lengths.Item1 * canvas.Zoom));
+        }
+
+        int HaloContrast()
+        {
+            using var image = RenderCanvasPixels(canvas);
+            var (start, end) = Endpoints();
+            return Red(start - across * 8) - Red(end - across * 8);
+
+            int Red(Point p) => image.GetPixel((int)(p.X * 2), (int)(p.Y * 2)).Red;
+        }
     }
 
     private static SKBitmap RenderCanvasPixels(TemplateCanvas canvas, int scale = 2)

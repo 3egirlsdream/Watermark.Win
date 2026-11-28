@@ -7,6 +7,7 @@ namespace Watermark.Avalonia.Controls;
 public sealed partial class TemplateCanvas
 {
     private static readonly IBrush selectionBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#1769E0"));
+    private static readonly Pen selectionEdgeHalo = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#DBFFFFFF")), .5);
     private static readonly BoxShadows handleShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 1, Blur = 3 });
     private static readonly BoxShadows rotationShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 2, Blur = 5 });
     private static readonly IBrush handleHoverBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#291769E0"));
@@ -131,10 +132,17 @@ public sealed partial class TemplateCanvas
         var bounds = DesktopOverlayBounds(selected.Bounds); var matrix = SelectionMatrix(bounds);
         var corners = ProjectCorners(bounds, matrix);
         var pen = new Pen(selectionBrush, 1);
-        for (var index = 0; index < corners.Length; index++) context.DrawLine(pen, corners[index], corners[(index + 1) % corners.Length]);
+        for (var index = 0; index < corners.Length; index++)
+        {
+            var start = corners[index];
+            var end = corners[(index + 1) % corners.Length];
+            if (UsesDesktopSelectionShadow) DrawDesktopSelectionEdge(context, start, end);
+            else context.DrawLine(pen, start, end);
+        }
         if (IsLocked(selected)) return;
         Point? rotationCenter = null;
         var desktopGuides = HasDesktopAlignmentGuides;
+        var showGripHover = lastDragPoint is null;
         if (LiveControl(bounds.ControlId)?.Style.Position == WMPosition.Absolute)
         {
             rotationCenter = RotationPoint(bounds).Transform(matrix);
@@ -150,7 +158,7 @@ public sealed partial class TemplateCanvas
             var radius = ResizeHandleRadius(name);
             var border = MobileStyle ? 2 : 1.5;
             var grip = new Rect(-size.Width / 2, -size.Height / 2, size.Width, size.Height);
-            var hovered = hoveredDesktopGrip == name;
+            var hovered = showGripHover && hoveredDesktopGrip == name;
             using (context.PushTransform(handleRotation * Matrix.CreateTranslation(center.X, center.Y)))
             {
                 if (hovered) DrawDesktopGripHover(context, grip, radius);
@@ -166,12 +174,25 @@ public sealed partial class TemplateCanvas
             context.DrawLine(pen, new Point(bounds.Width / 2, 0).Transform(matrix), rotation);
             var radius = MobileStyle ? 6 : DesktopRotationRadius;
             var grip = new Rect(rotation.X - radius, rotation.Y - radius, radius * 2, radius * 2);
-            var hovered = hoveredDesktopGrip == "rotate";
+            var hovered = showGripHover && hoveredDesktopGrip == "rotate";
             if (hovered) DrawDesktopGripHover(context, grip, radius);
             context.DrawRectangle(selectionBrush, new Pen(Brushes.White, 2), grip.Deflate(1), radius - 1, radius - 1, hovered ? default : rotationShadow);
             if (!hovered) context.DrawEllipse(null, pen, rotation, radius + .5, radius + .5);
         }
 
+    }
+
+    private static void DrawDesktopSelectionEdge(DrawingContext context, Point start, Point end)
+    {
+        var edge = (Vector)(end - start);
+        // Moveable paints each side in order, including the half-DIP extension
+        // at its ends and an outer white shadow that can overlap the prior side.
+        var rect = new Rect(-.5, -.5, edge.Length + 1, 1);
+        using (context.PushTransform(Matrix.CreateRotation(Math.Atan2(edge.Y, edge.X)) * Matrix.CreateTranslation(start.X, start.Y)))
+        {
+            context.DrawRectangle(null, selectionEdgeHalo, rect.Inflate(.25));
+            context.DrawRectangle(selectionBrush, null, rect);
+        }
     }
 
     private static Point[] ProjectCorners(WMDesignBounds bounds, Matrix matrix) =>

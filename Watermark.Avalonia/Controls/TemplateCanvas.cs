@@ -590,7 +590,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         {
             // Windows can send a move at the press position while the button
             // is down. A tap must leave snapping and boundary constraints idle.
-            if (lastDragPoint is null && point == origin) return;
+            if (lastDragPoint is null)
+            {
+                if (point == origin) return;
+                // Moveable keeps the regular grip shadow once the pointer travels.
+                if (hoveredDesktopGrip is not null) InvalidateVisual();
+            }
             lastDragPoint = point;
         }
         UpdateLayerGesture(point, e.KeyModifiers);
