@@ -270,6 +270,7 @@ public sealed class MultiFrameControls : UserControl
         var ink = primary ? "#FFFFFF" : "#1F2937";
         var text = Text(label, 14, 21, ink, 500);
         text.Padding = new Thickness(1.25, 0, 0, 0);
+        text.KeepFractionalLeftPadding = true;
         var button = new DesktopRippleButton
         {
             Classes = { "workspace-toolbar-button", "desktop-action" }, ReleasePointerFocusOnClick = true,

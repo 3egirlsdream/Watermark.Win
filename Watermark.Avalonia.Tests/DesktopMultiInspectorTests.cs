@@ -421,6 +421,38 @@ public sealed class DesktopMultiInspectorTests
     }
 
     [AvaloniaFact]
+    public void MultiInspector_FooterPaintsGlyphsAtTheFractionalBrowserInset()
+    {
+        var view = new MultiFrameControls();
+        view.Present(State("many") with { Mode = WMWorkspaceMode.MultiFrame });
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var buttons = view.GetVisualDescendants().OfType<Button>()
+                .Where(button => AutomationProperties.GetAutomationId(button) is "multi-preview" or "multi-apply").ToArray();
+            Assert.Equal(2, buttons.Length);
+            foreach (var button in buttons)
+            {
+                var label = Assert.IsType<NativeCssTextBlock>(button.Content);
+                var recording = new DrawingGroup();
+                using (var context = recording.Open())
+                    label.Render(context);
+
+                var run = Assert.IsType<DrawingGroup>(Assert.Single(recording.Children));
+                Assert.IsType<GlyphRunDrawing>(Assert.Single(run.Children));
+                Assert.Equal(1.25, run.Transform!.Value.M31, 6);
+                Assert.Equal(57.25, label.Bounds.Width, 6);
+                Assert.Equal(89.25, button.Bounds.Width, 6);
+                Assert.Equal(16, label.TranslatePoint(default, button)!.Value.X, 6);
+                Assert.Equal(18, label.TranslatePoint(new Point(0, label.Bounds.Height / 2), button)!.Value.Y, 6);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void MultiInspector_FooterRetainsKeyboardFocusAndReleasesPointerFocusOnlyOnClick()
     {
         var state = State("many") with { Mode = WMWorkspaceMode.MultiFrame };

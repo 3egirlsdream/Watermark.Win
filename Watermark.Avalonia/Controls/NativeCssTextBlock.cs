@@ -19,6 +19,13 @@ public sealed class NativeCssTextBlock : TextBlock
     public bool KeepCollapsedLineWidth { get; set; }
     public bool PreserveLastLineAtNaturalHeight { get; set; }
     internal bool UseCjkQuoteWrapping { get; set; }
+    internal bool KeepFractionalLeftPadding { get; set; }
+
+    protected override void RenderTextLayout(DrawingContext context, Point origin)
+    {
+        // TextBlock rounds padding at paint time. Match the fractional inset measured by the CSS label.
+        base.RenderTextLayout(context, KeepFractionalLeftPadding ? new Point(Padding.Left, origin.Y) : origin);
+    }
 
     protected override TextLayout CreateTextLayout(string? text)
     {
