@@ -1,4 +1,5 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Watermark.Avalonia.Controls">
   <Styles.Resources>
     <ControlTheme x:Key="CropButtonTheme" TargetType="Button">
       <Setter Property="Template">
@@ -239,6 +240,12 @@
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorColor.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/CompactFontStyle.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/TemplateLibrary.axaml" />
+    <Style Selector="CheckBox.desktop-media-selection /template/ controls|DesktopAccountFocusOutline">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="CheckBox.desktop-media-selection:focus-visible /template/ controls|DesktopAccountFocusOutline">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopAuxiliaryShell.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/ResourceLibrary.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/TemplateMarket.axaml" />

@@ -89,6 +89,53 @@ public sealed class DesktopChromeWorkspaceTests
     }
 
     [AvaloniaFact]
+    public void MediaSelectionKeyboardOutlineDoesNotMoveOrActivateThePhoto()
+    {
+        using var pixels = Pixels();
+        var strip = new DesktopMediaStrip();
+        strip.Present(Media()[..2], "one", new HashSet<string>(), _ => pixels);
+        var toggled = new List<string>();
+        var activated = new List<string>();
+        strip.Toggled += toggled.Add;
+        strip.Selected += activated.Add;
+        var window = new Window { Content = strip, Width = 274, Height = 126 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var check = strip.GetVisualDescendants().OfType<CheckBox>().Last();
+            var square = Assert.Single(check.GetVisualDescendants(), element =>
+                AutomationProperties.GetAutomationId(element) == "desktop-media-checkbox-square");
+            var squarePosition = square.TranslatePoint(default, window);
+            Assert.Null(check.FocusAdorner);
+            var outline = Assert.Single(check.GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
+            Assert.False(outline.IsVisible);
+
+            Assert.True(check.Focus(NavigationMethod.Tab));
+            window.UpdateLayout();
+            Assert.True(outline.IsVisible);
+            Assert.Equal(new Size(22, 22), outline.Bounds.Size);
+            Assert.Equal(default(Point), outline.TranslatePoint(default, check));
+            Assert.Equal(squarePosition, square.TranslatePoint(default, window));
+            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Assert.Equal(["two"], toggled);
+            Assert.Empty(activated);
+            Assert.True(outline.IsVisible);
+
+            var thumbnail = strip.GetVisualDescendants().OfType<Button>().First(button => button is not CheckBox);
+            Assert.True(thumbnail.Focus(NavigationMethod.Tab));
+            var center = Center(check, window);
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            Assert.False(outline.IsVisible);
+            Assert.Equal(["two", "two"], toggled);
+            Assert.Empty(activated);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void FeatureRail_ChangesModeOnceAndKeepsTheColorCapabilityGuard()
     {
         var view=new DesktopFeatureRail();var events=new List<WMWorkspaceMode>();view.ModeRequested+=events.Add;var window=new Window{Width=60,Height=430,Content=view};view.Present(WMWorkspaceMode.Template,false,true);window.Show();window.UpdateLayout();

@@ -91,7 +91,12 @@ public sealed class DesktopMediaStrip : UserControl
         button.Click += (_, _) => { if (items.TryGetValue(id, out var current) && ReferenceEquals(current.Image, button)) Selected?.Invoke(id); }; AutomationProperties.SetName(button, name); ToolTip.SetTip(button, name);
         button.Styles.Add(new Style(selector => selector.OfType<Button>()) { Setters = { new Setter(BackgroundProperty, Brushes.White) } });
         button.Styles.Add(new Style(selector => selector.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(BackgroundProperty, Brush("#F0F5FF")) } });
-        var check = new CheckBox { Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(7, 7, 0, 0), Padding = new Thickness(0), Template = SelectionTemplate() };
+        var check = new CheckBox
+        {
+            Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(7, 7, 0, 0), Padding = new Thickness(0),
+            Template = SelectionTemplate(), FocusAdorner = null, Classes = { "desktop-media-selection" }
+        };
         AutomationProperties.SetName(check, "选择 " + name); check.IsCheckedChanged += (_, _) => { if (!syncing && items.TryGetValue(id, out var current) && ReferenceEquals(current.Selection, check)) Toggled?.Invoke(id); };
         var starText = Text("星轨", 11, "#FFFFFF", 720); starText.LineHeight = 16.5;
         var star = new Border { Child = starText, Background = Brush("#E61677FF"), CornerRadius = new CornerRadius(999), Padding = new Thickness(7, 3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 7, 7), IsHitTestVisible = false };
@@ -107,7 +112,16 @@ public sealed class DesktopMediaStrip : UserControl
         square.Bind(Border.BackgroundProperty, new Binding(nameof(ToggleButton.IsChecked)) { Source = parent, Converter = new FuncValueConverter<bool?, IBrush>(selected => selected == true ? Brush("#2F81FF") : Brushes.White) });
         square.Bind(Border.BorderBrushProperty, new Binding(nameof(ToggleButton.IsChecked)) { Source = parent, Converter = new FuncValueConverter<bool?, IBrush>(selected => selected == true ? Brush("#2F81FF") : Brush("#767676")) });
         mark.Bind(IsVisibleProperty, new Binding(nameof(ToggleButton.IsChecked)) { Source = parent, Converter = new FuncValueConverter<bool?, bool>(selected => selected == true) });
-        return new Border { Child = icon, Background = Brush("#DBFFFFFF"), CornerRadius = new CornerRadius(6), BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 1, Blur = 4, Color = Color.Parse("#291F2937") }) };
+        var frame = new Border
+        {
+            Child = icon, Background = Brush("#DBFFFFFF"), CornerRadius = new CornerRadius(6),
+            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 1, Blur = 4, Color = Color.Parse("#291F2937") })
+        };
+        var outline = new DesktopAccountFocusOutline
+        {
+            TargetCornerRadius = new CornerRadius(3), SnapToDevicePixels = true, IsHitTestVisible = false
+        };
+        return new Grid { Children = { frame, outline } };
     });
     private static void Id(Control control, string id) => AutomationProperties.SetAutomationId(control, id);
     private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));

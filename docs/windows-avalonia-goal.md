@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2516 项（原生 1747、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2514 项用例，新增素材区分隔条焦点和侧栏搜索占位字两项回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-workbench-composition/final-release-gate/4cdd8e03905846c980661131415bc602/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-workbench-composition/case-names.json` 和 `artifacts/test-results/windows-workbench-composition/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2517 项（原生 1748、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2516 项用例，新增素材勾选框的焦点位置及独立操作回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-workbench-photo-selection/final-release-gate/b7086775695044c78fc2e9cd926502bd/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-workbench-photo-selection/case-names.json` 和 `artifacts/test-results/windows-workbench-photo-selection/publish-validation.json`。
 
 GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -239,6 +239,8 @@ Windows 工作台预览区的拖入提示与实际接收共用状态检查。200
 Windows 系统照片选择器恢复「照片与 RAW」「普通照片」「RAW 照片」三个筛选，普通照片继续支持 WebP。200% 缩放实窗核对了 PNG、JPG 和 CR3 在对应列表中的显示。文件选择器和拖入共用原有导入管道。批次提交前遇到损坏照片、元数据读取失败或会话替换时，清理本批暂存副本、预览代理和 RAW 高精度文件，保留原照片及已有素材。实窗用损坏 JPG 验证底部错误提示和零残留，重试两张合成照片只新增一条历史，每张各解码和编码一次。撤销、重做和重开会话复用同一批文件。记录位于 `artifacts/test-results/windows-photo-import/validation.json`。
 
 素材栏溢出时按原版 Windows WebView2 预留 10 DIP 滚动槽，滚动箭头每次移动 40 DIP。12 张缩略图在 371 DIP 宽时保持两列，372 DIP 起显示三列。内容完全可见时不占用槽位。Windows 200% 缩放实窗验证滚动箭头、拖动滑块、选择第 12 张照片、单独勾选导出，以及把素材栏从 126 拉高至 220 DIP。两档高度下最后一张缩略图的坐标和滚动距离与原版一致，当前预览切换复用了缓存，解码、重放、编码和历史计数保持一致。回归基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopMediaStripOverflowBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-media-strip-overflow/validation.json`。
+
+有照片和模板的工作台在 900、1121 和 1280 DIP 下与完整原版 WebView2 页面逐项对照。每档检查 35 处，包括模板缩略图、有效预览范围、照片卡片和勾选框，最大坐标差为 0.015125 DIP。导出勾选框的键盘焦点采用原版 2 DIP 深色圆角描边及 1 DIP 白边，四条直边采样像素一致，圆角抗锯齿仍有差异。Windows 200% 缩放实窗中，空格和鼠标勾选都保留当前照片、预览和历史。随后切换照片并单独应用模板，只新增一条历史，提交复用已生成的预览。截图与逐项记录位于 `artifacts/test-results/windows-workbench-photo-selection/check-focus-comparison.png` 和 `artifacts/test-results/windows-workbench-photo-selection/validation.json`。
 
 模板侧栏沿用原版 2 DIP 蓝色键盘焦点环和 2 DIP 外偏移。Windows 200% 实窗对照焦点环矩形，最大差异为 0.006 DIP。取消预览、切换照片、撤销和重做时，外圈高亮随当前照片的模板更新，卡片、缩略图和模板库渲染计数保持一致。工作台位图缓存同时核对预览版本和发布地址，避免把上一张照片的位图挂到下一张照片的缓存键。实窗验证两张不同颜色的照片，切换后显示当前照片的实际像素。第二张首次显示只增加一次界面位图解码，返回、撤销和重做复用已有位图，共享渲染的解码、重放和编码计数一致。记录位于 `artifacts/test-results/windows-template-selection/validation.json`。
 
