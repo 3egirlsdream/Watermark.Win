@@ -277,6 +277,50 @@ public sealed class NativeLayerTreeTests
         finally { await Close(window); }
     }
 
+    [AvaloniaTheory]
+    [InlineData("0\t123456789", 13.921875, 73.71875)]
+    [InlineData("012\t34567\t89", 27.84375, 84.0859375)]
+    [InlineData("宽度\t包含\t两处制表符", 27.84375, 115.6875)]
+    public async Task WindowsLayerRenameUsesTheOriginalTabStopsWithoutChangingTheName(string name, double firstTabStop, double width)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var document = BrowserLayerDocument();
+        WMControlTree.Find(document, "LAST")!.Name = name;
+        var window = new MainWindow(document);
+        window.Show();
+        try
+        {
+            var (tree, surface, renderer) = await Ready(window);
+            var editor = surface.Editor!;
+            var original = Global.CanvasSerialize(editor.Draft);
+            var metrics = renderer.Metrics;
+            tree.BeginRename("LAST");
+            DrainLayout(window);
+            var input = Row(tree, "LAST").GetVisualDescendants().OfType<TextBox>().Single();
+            var presenter = input.GetVisualDescendants().OfType<TextPresenter>().Single();
+            Assert.Equal(name.Length, input.CaretIndex);
+            Assert.Equal(name, input.Text);
+            Assert.InRange(Math.Abs(presenter.TextLayout.WidthIncludingTrailingWhitespace - width), 0, .02);
+
+            window.KeyPressQwerty(PhysicalKey.Home, RawInputModifiers.None);
+            var tabIndex = name.IndexOf('\t');
+            for (var index = 1; index <= tabIndex + 1; index++)
+            {
+                window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+                Assert.Equal(index, input.CaretIndex);
+            }
+            Assert.InRange(Math.Abs(presenter.TextLayout.HitTestTextPosition(input.CaretIndex).X - firstTabStop), 0, .02);
+            window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.Shift);
+            Assert.Equal("\t", input.SelectedText);
+
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(metrics, renderer.Metrics);
+        }
+        finally { await Close(window); }
+    }
+
     [AvaloniaFact]
     public async Task WindowsLayerRenameRevealsATextCaretScrolledOutOfTheLayerList()
     {
