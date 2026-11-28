@@ -223,7 +223,7 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
         {
             WMTemplateStore.EnsureSafeTemplateId(templateId);
             var root = Path.GetFullPath(templateLibrary.TemplatesRoot);
-            var target = ResolveDownloadTarget(root, templateId);
+            var target = await templateLibrary.ResolveCurrentPackageFolderAsync(templateId, cancellationToken).ConfigureAwait(false);
             var existingFingerprint = await ReadDownloadTargetAsync(target, cancellationToken).ConfigureAwait(false);
             if (existingFingerprint is not null && !await confirm(
                     "确认覆盖", "本地已存在这个模板，是否用市场版本覆盖？").ConfigureAwait(false))
@@ -264,7 +264,7 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             if (!IsCurrentAccount(userId)) return ChangedDownloadAccount();
             if (!string.Equals(userId, template.UserId, StringComparison.Ordinal))
             {
-                await VerifyDownloadTargetAsync(target, existingFingerprint, cancellationToken).ConfigureAwait(false);
+                await VerifyDownloadTargetAsync(templateId, target, existingFingerprint, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!IsCurrentAccount(userId)) return ChangedDownloadAccount();
                 var registration = await downloadApi.RegisterMarketDownloadAsync(templateId, userId, cancellationToken).ConfigureAwait(false);
@@ -276,7 +276,7 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             await templateLibrary.UpdateFilesAsync(async _ =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await VerifyDownloadTargetAsync(target, existingFingerprint, cancellationToken).ConfigureAwait(false);
+                await VerifyDownloadTargetAsync(templateId, target, existingFingerprint, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!IsCurrentAccount(userId)) return;
                 WMTemplateStore.PublishStagedDirectory(contents, target);
@@ -304,8 +304,11 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
         }
     }
 
-    private static async Task VerifyDownloadTargetAsync(string target, string? expectedFingerprint, CancellationToken token)
+    private async Task VerifyDownloadTargetAsync(string templateId, string target, string? expectedFingerprint, CancellationToken token)
     {
+        var currentTarget = await templateLibrary.ResolveCurrentPackageFolderAsync(templateId, token).ConfigureAwait(false);
+        if (Path.GetRelativePath(target, currentTarget) != ".")
+            throw new IOException("下载期间本地模板已更改，请重新确认覆盖。");
         var currentFingerprint = await ReadDownloadTargetAsync(target, token).ConfigureAwait(false);
         if (!string.Equals(expectedFingerprint, currentFingerprint, StringComparison.Ordinal))
             throw new IOException("下载期间本地模板已更改，请重新确认覆盖。");
@@ -317,22 +320,6 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
         return Directory.Exists(target)
             ? await WMTemplateLibraryService.CreateFingerprintAsync(target, token).ConfigureAwait(false)
             : null;
-    }
-
-    private string ResolveDownloadTarget(string root, string templateId)
-    {
-        var standard = Path.Combine(root, templateId);
-        if (Directory.Exists(standard) || File.Exists(standard)) return standard;
-        var indexed = templateLibrary.Templates
-            .Where(item => string.Equals(item.ID, templateId, StringComparison.OrdinalIgnoreCase))
-            .Select(item => Path.GetDirectoryName(item.Path))
-            .Where(Directory.Exists).ToArray();
-        return indexed.Length switch
-        {
-            0 => standard,
-            1 => indexed[0]!,
-            _ => throw new InvalidDataException("本地存在多个相同标识的模板，无法确认覆盖位置。")
-        };
     }
 
     private static void ValidateDownloadedResourcePaths(WMCanvas document, string contents)

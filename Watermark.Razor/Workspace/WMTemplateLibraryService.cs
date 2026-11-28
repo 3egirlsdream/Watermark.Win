@@ -2,6 +2,8 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Watermark.Editor;
 using Watermark.Shared.Models;
 
@@ -90,6 +92,52 @@ public class WMTemplateLibraryService : IAsyncDisposable
         var relative = Path.GetRelativePath(templatesRoot, directory);
         return relative is not ("." or "..") && !Path.IsPathRooted(relative) && Path.GetFileName(relative) == relative
             ? relative : null;
+    }
+
+    internal async Task<string> ResolveCurrentPackageFolderAsync(string templateId, CancellationToken token)
+    {
+        var root = Path.GetFullPath(templatesRoot);
+        var standard = Path.Combine(root, templateId);
+        if (!Directory.Exists(root)) return standard;
+
+        string? matchingFolder = null;
+        var standardContainsAnotherTemplate = false;
+        foreach (var folder in EnumeratePackageFolders(root))
+        {
+            token.ThrowIfCancellationRequested();
+            // The preview index may predate a package copied or renamed in Explorer.
+            var id = await ReadPackageIdAsync(Path.Combine(folder.FullName, "config.json"), token).ConfigureAwait(false);
+            if (string.Equals(id, templateId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (matchingFolder is not null)
+                    throw new IOException("本地存在多个相同标识的模板，无法确认覆盖位置。");
+                matchingFolder = folder.FullName;
+            }
+            else if (!string.IsNullOrWhiteSpace(id) && Path.GetRelativePath(standard, folder.FullName) == ".")
+                standardContainsAnotherTemplate = true;
+        }
+
+        if (matchingFolder is not null) return matchingFolder;
+        if (standardContainsAnotherTemplate)
+            throw new IOException("模板保存目录已被其他模板占用。");
+        return standard;
+    }
+
+    private static async Task<string?> ReadPackageIdAsync(string config, CancellationToken token)
+    {
+        try
+        {
+            await using var stream = new FileStream(config, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using var reader = new StreamReader(stream, leaveOpen: true);
+            using var json = new JsonTextReader(reader) { DateParseHandling = DateParseHandling.None };
+            var package = await JObject.LoadAsync(json, token).ConfigureAwait(false);
+            return package.GetValue("ID", StringComparison.OrdinalIgnoreCase) is JValue id ? id.Value<string>() : null;
+        }
+        catch (Exception ex) when (ex is JsonException or FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
     }
 
     public IReadOnlyList<WMTemplateList> Templates
@@ -275,11 +323,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
     {
         Directory.CreateDirectory(templatesRoot);
         Directory.CreateDirectory(previewRoot);
-        var folders = new DirectoryInfo(templatesRoot)
-            .EnumerateDirectories()
-            .Where(folder => !folder.Name.StartsWith(".", StringComparison.Ordinal)
-                || !folder.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && !folder.Name.EndsWith(".backup", StringComparison.OrdinalIgnoreCase))
-            .Where(folder => File.Exists(Path.Combine(folder.FullName, "config.json")))
+        var folders = EnumeratePackageFolders(templatesRoot)
             .ToDictionary(folder => folder.Name, StringComparer.OrdinalIgnoreCase);
 
         string[] removed;
@@ -291,6 +335,12 @@ public class WMTemplateLibraryService : IAsyncDisposable
             await RefreshEntryAsync(pair.Key, pair.Value.FullName, cancellationToken).ConfigureAwait(false);
         Changed.Invoke();
     }
+
+    private static IEnumerable<DirectoryInfo> EnumeratePackageFolders(string root) => new DirectoryInfo(root)
+        .EnumerateDirectories()
+        .Where(folder => !folder.Name.StartsWith(".", StringComparison.Ordinal)
+            || !folder.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && !folder.Name.EndsWith(".backup", StringComparison.OrdinalIgnoreCase))
+        .Where(folder => File.Exists(Path.Combine(folder.FullName, "config.json")));
 
     private async Task RemoveEntryAsync(string key)
     {

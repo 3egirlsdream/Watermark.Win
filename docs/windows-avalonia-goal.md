@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2550 项（原生 1780、Razor 573、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2549 项用例及原断言，新增一项市场登记期间保留本地编辑的回归，并在既有下载冲突用例中核对登记请求。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-market-registration/final-release-gate/4f3cf9ff0c854e4b92b7ff963b4f67e9/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-market-registration/case-names.json` 和 `artifacts/test-results/windows-market-registration/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2554 项（原生 1780、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2550 项用例及原断言，新增四项市场下载目录冲突及重试回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-market-folder-identity/final-release-gate/4abd0a75c8bc4417ae58681eec6c9cf7/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-market-folder-identity/case-names.json` 和 `artifacts/test-results/windows-market-folder-identity/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -271,6 +271,8 @@ Windows 系统照片选择器恢复「照片与 RAW」「普通照片」「RAW �
 市场下载在模板库同卷暂存 ZIP，复用模板文档和资源校验后再替换本地目录。Windows 200% 缩放实窗使用隔离服务验证了取消覆盖、网络中断后重试、市场卡片下载状态、本地列表刷新和设计器打开。取消及失败时，原配置 SHA-256 一致。重试成功后可见新模板及包内 Logo，临时目录已清理。回归同时覆盖旧版模板配置逐字节保留、配置缺失或损坏、模板 ID 不一致和下载期间发生的本地修改。实窗记录位于 `artifacts/test-results/windows-market-download/validation.json`。生产下载授权和记录写入仍待集成验收。
 
 下载登记前重新核对本地模板，已发生的编辑冲突会终止登记。登记返回后，落盘前再次确认本地状态，以保留等待期间的编辑。Windows 200% 工作台实窗通过实际 API 客户端和隔离的 HTTP 响应验证取消覆盖、授权拒绝、本地编辑冲突、登记失败和重试成功。覆盖确认按钮内的文字中心为 32 × 18 DIP，提示位于窗口底部居中。成功后，从工作台库进入设计器读回 V2 配置及内嵌 Logo。关闭工作台会取消正在等待的下载请求，保留原配置并清理暂存目录。实窗记录位于 `artifacts/test-results/windows-market-registration/workspace-validation.json` 和 `artifacts/test-results/windows-market-registration/workspace-close-validation.json`。
+
+市场覆盖下载按磁盘配置中的模板 ID 定位目标，登记和落盘前均复核目录与内容。Windows 200% 工作台实窗分别验证了同 ID 模板在下载中和登记等待期间进入归档目录，两组重试都先确认覆盖，再更新原归档目录，并从设计器读回 V2 模板和包内 Logo。默认目录属于其他模板或库中存在多个同 ID 模板时，保留原配置和目录。实窗记录位于 `artifacts/test-results/windows-market-folder-identity/workspace-validation-archive.json` 和 `artifacts/test-results/windows-market-folder-identity/workspace-validation-late.json`。
 
 市场下载和上传覆盖使用原版 Win WebView2 的 420 DIP 客户区确认框。四组基准覆盖窄窗、信息和警告样式。Windows 200% 缩放实窗对照弹框、Phosphor 图标、正文、按钮及居中文字的 7 组矩形，下载和上传的坐标一致。Esc 和遮罩点击保留确认框，Tab 在两个按钮间循环。取消下载回到同一张市场卡片，取消上传回到原表单，预览生成和发布请求均为零。再次确认后，隔离服务收到一份新版本，更新前后本地模板哈希一致。坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopConfirmationBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-market-confirm/validation.json`。
 

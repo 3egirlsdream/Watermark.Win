@@ -152,6 +152,103 @@ public sealed class WMTemplateMarketDownloadFlowTests
         fixture.AssertNoTemporaryDirectories();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Download_UsesTheCurrentFolderOfAnUnindexedTemplateOnRetry(bool appearsDuringRegistration)
+    {
+        await using var fixture = new Fixture();
+        var folder = Path.Combine(fixture.TemplatesRoot, "模板归档");
+        var config = Path.Combine(folder, "config.json");
+        var local = Global.CanvasSerialize(Document("刚放入模板库的版本"));
+        var archive = CreateArchive(Global.CanvasSerialize(Document("市场版本")));
+        if (appearsDuringRegistration)
+        {
+            fixture.Transport.OnRegister = async () =>
+            {
+                await AddLocalAsync();
+                return new API<bool> { success = true };
+            };
+        }
+        else
+        {
+            fixture.Transport.OnCopy = async (destination, token) =>
+            {
+                await AddLocalAsync();
+                await destination.WriteAsync(archive, token);
+            };
+        }
+
+        var result = await fixture.Service.DownloadAsync(fixture.Item);
+
+        Assert.Equal(WMTemplateMarketplaceStatus.Failed, result.Status);
+        Assert.Contains("本地模板已更改", result.Message);
+        Assert.Equal(appearsDuringRegistration ? new[] { "authorize", "archive", "register" } : new[] { "authorize", "archive" }, fixture.Events);
+        Assert.Equal(local, await File.ReadAllTextAsync(config));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(fixture.LocalConfig)));
+        Assert.Empty(fixture.Library.Templates);
+        fixture.AssertNoTemporaryDirectories();
+
+        fixture.Events.Clear();
+        fixture.Transport.OnCopy = async (destination, token) => await destination.WriteAsync(archive, token);
+        fixture.Transport.OnRegister = () => Task.FromResult(new API<bool> { success = true });
+        var retried = await fixture.Service.DownloadAsync(fixture.Item);
+
+        Assert.True(retried.IsSuccess, retried.Message);
+        Assert.Equal(new[] { "confirm", "authorize", "archive", "register" }, fixture.Events);
+        Assert.Equal(config, Assert.Single(fixture.Library.Templates).Path);
+        Assert.Equal("市场版本", (await WMTemplateDocument.LoadAsync(config)).Name);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(fixture.LocalConfig)));
+        fixture.AssertNoTemporaryDirectories();
+
+        async Task AddLocalAsync()
+        {
+            Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(config, local);
+        }
+    }
+
+    [Fact]
+    public async Task Download_DoesNotConfirmAnOverwriteOfAnUnrelatedPackageInTheStandardFolder()
+    {
+        await using var fixture = new Fixture();
+        var unrelated = Document("这个目录里的其他模板");
+        unrelated.ID = "UNRELATED";
+        var original = Global.CanvasSerialize(unrelated);
+        Directory.CreateDirectory(Path.GetDirectoryName(fixture.LocalConfig)!);
+        await File.WriteAllTextAsync(fixture.LocalConfig, original);
+
+        var result = await fixture.Service.DownloadAsync(fixture.Item);
+
+        Assert.Equal(WMTemplateMarketplaceStatus.Failed, result.Status);
+        Assert.Contains("其他模板", result.Message);
+        Assert.Empty(fixture.Events);
+        Assert.Equal(original, await File.ReadAllTextAsync(fixture.LocalConfig));
+        fixture.AssertNoTemporaryDirectories();
+    }
+
+    [Fact]
+    public async Task Download_DoesNotSelectTheStandardFolderWhenThereAreTwoCopiesOfTheTemplate()
+    {
+        await using var fixture = new Fixture();
+        await fixture.SeedLocalAsync();
+        var alternative = Path.Combine(fixture.TemplatesRoot, "另一份本地模板");
+        Directory.CreateDirectory(alternative);
+        var config = Path.Combine(alternative, "config.json");
+        var original = await File.ReadAllTextAsync(fixture.LocalConfig);
+        var duplicate = Global.CanvasSerialize(Document("另一份本地模板"));
+        await File.WriteAllTextAsync(config, duplicate);
+
+        var result = await fixture.Service.DownloadAsync(fixture.Item);
+
+        Assert.Equal(WMTemplateMarketplaceStatus.Failed, result.Status);
+        Assert.Contains("多个相同标识", result.Message);
+        Assert.Empty(fixture.Events);
+        Assert.Equal(original, await File.ReadAllTextAsync(fixture.LocalConfig));
+        Assert.Equal(duplicate, await File.ReadAllTextAsync(config));
+        fixture.AssertNoTemporaryDirectories();
+    }
+
     [Fact]
     public async Task Cancellation_RemovesPartialArchiveAndLeavesTheOldConfigVisible()
     {
