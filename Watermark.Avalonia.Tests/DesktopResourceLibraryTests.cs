@@ -3,7 +3,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Xunit;
@@ -98,6 +101,65 @@ public sealed class DesktopResourceLibraryTests
                     if (Math.Abs(expectedValue - value) > .05) differences.Add($"{label}.{name}: {value} vs {expectedValue}");
                 }
             }
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(900)]
+    [InlineData(1087)]
+    [InlineData(1280)]
+    public async Task ResourceCommands_CenterTheDownloadCaptionAndPaintTheWebViewKeyboardOutline(int viewportWidth)
+    {
+        await using var page = new ResourceLibraryControls(new Assets(false), (_, _) => Task.FromResult(false));
+        page.SetDesktopViewportWidth(viewportWidth);
+        var window = new Window { Content = page, Width = viewportWidth - (viewportWidth <= 960 ? 154 : 184), Height = 644 };
+        window.Show();
+        try
+        {
+            await page.ActivateAsync();
+            CheckOutline(Named("个人图标"));
+            CheckOutline(Named("字体库"));
+            CheckOutline(Named("刷新资源"));
+            CheckOutline(Named("删除资源 图标 1.png"));
+            await page.SelectKindAsync(WMResourceKind.Font);
+            var download = Named("下载字体 字体 2.otf");
+            CheckOutline(download);
+
+            var caption = Assert.Single(download.GetVisualDescendants().OfType<TextBlock>());
+            var center = caption.TranslatePoint(new Point(caption.Bounds.Width / 2, caption.Bounds.Height / 2), download)!.Value;
+            Assert.Equal(download.Bounds.Width / 2, center.X, 6);
+            Assert.Equal(download.Bounds.Height / 2 - .75, center.Y, 6);
+        }
+        finally { window.Close(); }
+
+        Button Named(string name) => Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+            button => AutomationProperties.GetName(button) == name);
+
+        void CheckOutline(Button button)
+        {
+            window.UpdateLayout();
+            var outline = Assert.Single(button.GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
+            Assert.False(outline.IsVisible);
+            var size = button.Bounds.Size;
+            Assert.True(button.Focus(NavigationMethod.Tab));
+            window.UpdateLayout();
+            Assert.True(outline.IsVisible);
+            Assert.Equal(size, button.Bounds.Size);
+
+            var scale = window.RenderScaling;
+            using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(page.Bounds.Size, scale), new Vector(96 * scale, 96 * scale));
+            bitmap.Render(page);
+            using var stream = new MemoryStream();
+            bitmap.Save(stream);
+            stream.Position = 0;
+            using var pixels = SKBitmap.Decode(stream);
+            var top = button.TranslatePoint(new Point(button.Bounds.Width / 2, 0), page)!.Value;
+            var x = (int)Math.Round(top.X * scale);
+            var y = (int)Math.Round((top.Y - 1) * scale);
+            var dark = new SKColor(16, 16, 16);
+            Assert.All(Enumerable.Range(y, (int)Math.Round(2 * scale)), row => Assert.Equal(dark, pixels.GetPixel(x, row)));
+            Assert.NotEqual(dark, pixels.GetPixel(x, y - 1));
+            Assert.NotEqual(dark, pixels.GetPixel(x, y + (int)Math.Round(2 * scale)));
         }
     }
 

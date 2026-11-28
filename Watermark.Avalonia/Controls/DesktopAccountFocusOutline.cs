@@ -11,11 +11,14 @@ public sealed class DesktopAccountFocusOutline : Control
         AvaloniaProperty.Register<DesktopAccountFocusOutline, CornerRadius>(nameof(TargetCornerRadius));
     public static readonly StyledProperty<double> InsetProperty =
         AvaloniaProperty.Register<DesktopAccountFocusOutline, double>(nameof(Inset));
+    public static readonly StyledProperty<bool> SnapToDevicePixelsProperty =
+        AvaloniaProperty.Register<DesktopAccountFocusOutline, bool>(nameof(SnapToDevicePixels));
 
     private static readonly Pen Halo = new(Brushes.White, 3);
     private static readonly Pen Outline = new(new SolidColorBrush(Color.Parse("#101010")), 2);
 
-    static DesktopAccountFocusOutline() => AffectsRender<DesktopAccountFocusOutline>(TargetCornerRadiusProperty, InsetProperty);
+    static DesktopAccountFocusOutline() => AffectsRender<DesktopAccountFocusOutline>(
+        TargetCornerRadiusProperty, InsetProperty, SnapToDevicePixelsProperty);
 
     public CornerRadius TargetCornerRadius
     {
@@ -29,10 +32,23 @@ public sealed class DesktopAccountFocusOutline : Control
         set => SetValue(InsetProperty, value);
     }
 
+    public bool SnapToDevicePixels
+    {
+        get => GetValue(SnapToDevicePixelsProperty);
+        set => SetValue(SnapToDevicePixelsProperty, value);
+    }
+
     public override void Render(DrawingContext context)
     {
         // The control's margin reserves room for the strokes within its drawing bounds.
         var ring = new Rect(Bounds.Size).Deflate(2 + Inset);
+        if (SnapToDevicePixels && TopLevel.GetTopLevel(this) is { RenderScaling: var scale } window
+            && this.TranslatePoint(default, window) is { } origin)
+        {
+            double Snap(double edge, double offset) => Math.Round((edge + offset) * scale) / scale - offset;
+            ring = new Rect(new Point(Snap(ring.Left, origin.X), Snap(ring.Top, origin.Y)),
+                new Point(Snap(ring.Right, origin.X), Snap(ring.Bottom, origin.Y)));
+        }
         var radius = Math.Max(2, TargetCornerRadius.TopLeft - Inset);
         context.DrawRectangle(null, Halo, ring.Inflate(.5), radius + .5, radius + .5);
         context.DrawRectangle(null, Outline, ring, radius, radius);

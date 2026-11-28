@@ -1,4 +1,5 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Watermark.Avalonia.Controls">
   <Styles.Resources>
     <ControlTheme x:Key="DesktopCompactCommandTheme" TargetType="Button">
       <Setter Property="FocusAdorner" Value="{x:Null}" />
@@ -13,6 +14,9 @@
             </Border>
             <Border Name="KeyboardOutline" IsVisible="False" IsHitTestVisible="False" Margin="-1"
                     BorderThickness="1" BorderBrush="#101010" CornerRadius="{TemplateBinding CornerRadius}" />
+            <controls:DesktopAccountFocusOutline Name="ResourceFocusOutline" Margin="-2" IsVisible="False"
+                                                 TargetCornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False"
+                                                 SnapToDevicePixels="True" />
           </Grid>
         </ControlTemplate>
       </Setter>
@@ -63,7 +67,10 @@
   <Style Selector="Button.resource-command:focus-visible">
     <Setter Property="ZIndex" Value="1" />
   </Style>
-  <Style Selector="Button.resource-command:focus-visible /template/ Border#KeyboardOutline">
+  <Style Selector="Button.resource-import:focus-visible /template/ Border#KeyboardOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Button.resource-command:not(.resource-import):focus-visible /template/ controls|DesktopAccountFocusOutline#ResourceFocusOutline">
     <Setter Property="IsVisible" Value="True" />
   </Style>
   <Style Selector="ScrollViewer.resource-library-scroll /template/ ScrollBar:vertical">

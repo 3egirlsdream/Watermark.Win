@@ -211,7 +211,14 @@ public sealed partial class ResourceLibraryControls
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = variant == "resource-import" ? 6 : 5, VerticalAlignment = VerticalAlignment.Center };
         if (icon is not null) row.Children.Add(new PhosphorIcon(icon) { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center });
-        if (label is not null) row.Children.Add(new NativeCssTextBlock { Text = label, LineHeight = variant == "resource-download" ? 15 : 16.5, VerticalAlignment = VerticalAlignment.Center });
+        if (label is not null)
+        {
+            var caption = new NativeCssTextBlock { Text = label, LineHeight = variant == "resource-download" ? 15 : 16.5,
+                VerticalAlignment = VerticalAlignment.Center };
+            // Match the direct text baseline of the WebView button at the same line height.
+            if (variant == "resource-download") caption.RenderTransform = new TranslateTransform(0, -.75);
+            row.Children.Add(caption);
+        }
         var button = new Button { Content = row, Height = 28, MinHeight = 0, MinWidth = 0, Padding = new Thickness(variant == "resource-tab" ? 11 : 0, 0),
             BorderThickness = new Thickness(0), FontSize = 11, CornerRadius = new CornerRadius(5), ClipToBounds = false,
             VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
