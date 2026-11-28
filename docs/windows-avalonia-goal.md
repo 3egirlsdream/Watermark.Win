@@ -22,7 +22,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 Windows CI 在上传前逐包调用 `scripts/Test-AvaloniaWindowsPackage.ps1`，检查 Avalonia 入口、内置 .NET 10、PE 架构及原生影像 DLL 哈希。Windows 本机从含空格和中文的目录发布，两种架构均通过产物校验。x64 通过发布包中的可执行文件创建隔离工作台会话，显示并关闭实际的启动更新提示后正常退出。六种错误产物均被拒绝。记录位于 `artifacts/test-results/windows-release-entry/`，发布及启动命令见 [Windows 构建](../README.md#windows)。
 
-最新 Windows .NET 10 Release 门禁通过 2572 项（原生 1798、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，上一轮 2571 项全部保留，新增颜色属性的字体、键盘焦点及按压样式回归。两种 Windows 自包含发布包通过校验，x64 启动和关闭已实测。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-inspector-color-focus/final-release-gate/bdf34c74d2084945b7181ef4da94b25f/summary.json`，用例及发布核对位于 `artifacts/test-results/windows-inspector-color-focus/case-names.json` 和 `artifacts/test-results/windows-inspector-color-focus/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2577 项（原生 1803、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，上一轮 2572 项全部保留，新增五项模板拖放回归。两种 Windows 自包含发布包通过校验，x64 启动和关闭已实测。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-template-drop/verified-release-gate/46af504d909e476b875f37ec7e6920d1/summary.json`，用例及发布核对位于 `artifacts/test-results/windows-template-drop/case-names.json` 和 `artifacts/test-results/windows-template-drop/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -81,6 +81,8 @@ V2 数值滑轨、数字框、单位与标题按 Windows WebView2 实测对齐�
 Windows 实窗验证了从实际目录打开模板、浏览模板素材、裁剪后保存、移出外部源图、重新打开和导出预览。新资源写入模板相对路径，旧 Logo 和裁剪参数保持一致，保存时和重新打开后的 1080×810 预览像素完全相同。记录位于 `artifacts/test-results/windows-designer-persistence/validation.json`。
 
 Windows 实窗通过系统文件选择器导入一份含默认主图和相对路径素材的旧版 `config.json`。模板库预览正常，打开编辑器时磁盘中的配置仍为 V1。拖动旧版图层并按 Ctrl+S 后，模板库副本保存为 V2，源配置、包内素材和默认主图的哈希一致。记录位于 `artifacts/test-results/windows-template-config-import/validation.json`。
+
+Windows「我的模板」可拖入 JSON 配置和含 `config.json` 的目录。拖放和文件选择器共用模板库导入和同 ID 替换确认，同一份配置随目录和文件一起拖入时只导入一次。Windows 200% 缩放实窗以独立进程提供原生文件拖放，验证配置、目录、普通文件、取消替换和确认替换。两颗确认按钮的文字中心均为 (32, 18) DIP。导入后读回 V2 配置、关联素材及预览，预览和源模板逐字节一致。模板导入期间的工作台图像处理计数保持一致。照片预览区另用跨进程拖放按顺序导入两张照片，每张各解码、编码一次。真实系统文件选择器与拖放导入相同测试模板时，配置、素材和预览哈希一致。资源管理器窗口直拖因桌面工具的目标窗口限制仍待实测。记录位于 `artifacts/test-results/windows-template-drop/validation.json` 和 `artifacts/test-results/windows-template-drop/picker.json`。
 
 设计器导出预览时核对选择器、预览和输出是否仍属于发起导出的文档。Windows 200% 缩放实窗用延迟的选择器结果复现旧版路径：从 V1 模板发起导出，换到另一份模板后，迟到的结果曾把新模板的 JPEG 写进已有文件。修正后原文件逐字节保持，新模板可以重新发起导出。另在实窗经原生输入路由拖动 V1 容器 33 × 20 DIP，保存为 V2 后重开，位移、相对素材路径和素材哈希一致。导出 1080 × 810 JPEG 仅新增一次编码，解码、布局、栅格化和合成次数保持一致。记录位于 `artifacts/test-results/windows-template-preview-owner/validation.json`。
 

@@ -51,6 +51,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private readonly Func<string,bool,IWMPhotoPicker> photoPickers;
     private bool pickingPhotoFiles;
     private bool importingTemplate;
+    private Task? templateImport;
     private bool importingDroppedPhotos;
     private DesktopTemplateDesignerDialog? designerDialog;
     private bool openingDesigner;
@@ -334,6 +335,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         Grid.SetRowSpan(libraryPage, 2); root.Children.Add(libraryPage);
         RefreshAccount();
         ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
+        if (OperatingSystem.IsWindows()) ConfigureTemplateDrop();
         var templateOptions = new StackPanel { Spacing = 12 };
         scope.ItemsSource = new[] { new Option<WMApplyScope>(WMApplyScope.Selected, "选中图片"), new Option<WMApplyScope>(WMApplyScope.Current, "当前图片") };
         scope.SelectedIndex = 0; AutomationProperties.SetName(scope, "应用范围"); templateOptions.Children.Add(scope);
@@ -473,6 +475,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 foreach (var commonImage in commonImageDialogs.ToArray()) await commonImage.DisposeAsync();
                 if (designerDialog is { } activeDesigner
                     && !await activeDesigner.Designer.RequestCloseAsync(waitForSave: true)) return;
+                if (templateImport is { } pendingImport) await pendingImport;
                 startupWorkspaceLoad?.Cancel();
                 await accountButton.DisposeAsync();
                 // Cancel navigation targets before draining settings commands which
@@ -873,25 +876,6 @@ public sealed partial class PhotoWorkspaceWindow : Window
             overlayRoot.Children.Remove(dialog); await dialog.DisposeAsync();
             if (ReferenceEquals(designerDialog, dialog)) designerDialog = null;
         }
-    }
-
-    private async Task ImportTemplateAsync()
-    {
-        if (importingTemplate) return;
-        importingTemplate = true;
-        try
-        {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "导入模板 config.json", FileTypeFilter = [new FilePickerFileType("模板") { Patterns = ["*.json"] }] });
-            string? path;
-            try { path = files.FirstOrDefault()?.TryGetLocalPath(); }
-            finally { foreach (var file in files.Distinct<IStorageFile>(ReferenceEqualityComparer.Instance)) file.Dispose(); }
-            if (path is null || closed || closing) return;
-            var imported = await templateLibrary.ImportWithConfirmationAsync(path, name => Dispatcher.UIThread.InvokeAsync(
-                () => closed || closing ? Task.FromResult(false) : ConfirmAsync("替换模板", $"替换本机“{name}”？")));
-            if (imported is null || closed || closing) return;
-            RefreshLibrary(); ShowToast("模板已导入");
-        }
-        finally { importingTemplate = false; }
     }
 
     private async Task DeleteTemplateAsync(WMTemplateList item)

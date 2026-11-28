@@ -69,6 +69,13 @@ public static class NativePhotoPicker
         ThrowReleaseErrors(errors);
     }
 
+    internal static void ReleaseStorageItems(IEnumerable<IStorageItem> items)
+    {
+        var errors = new List<Exception>();
+        ReleaseItems(items, errors);
+        if (errors.Count > 0) ThrowReleaseErrors(errors);
+    }
+
     private static void ReleaseItems(IEnumerable<IStorageItem> items, List<Exception> errors)
     {
         foreach (var item in items.Distinct<IStorageItem>(ReferenceEqualityComparer.Instance))
