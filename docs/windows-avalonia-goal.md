@@ -20,11 +20,13 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2561 项（原生 1787、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，用例名单与上轮一致。扩展了 JPEG 质量滑轨的翻页、边界、点击和焦点回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-quality-keyboard/verified-release-gate/c0e849d4689f448ba37fd3eb0ac0c0cf/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-export-quality-keyboard/case-names.json` 和 `artifacts/test-results/windows-export-quality-keyboard/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2563 项（原生 1789、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，原有 2561 项全部保留，新增两项 Shift 拖拽回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-stationary-modifier/final-release-gate/f3d474fb28d14a9ba77ea245e6cdc795/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-stationary-modifier/case-names.json` 和 `artifacts/test-results/windows-designer-stationary-modifier/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
 画布拖拽漏收松手事件时，首次没有按键的移动沿用原版位置并结束手势。Windows 200% 缩放实窗核对了分割线移动、拉伸和按住 Shift 的旋转，迟到的松手复用已提交的预览。四组都验证了一次撤销、重做和 V2 保存重开。普通松手事件仍保留原版的 64 DIP 跳变限制。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
+
+原版拖动分割线时只在指针移动到新坐标时应用新的 Shift 状态。从子图层起拖已选父容器时，位置始终跟随实际指针。Windows 200% 缩放实窗对照六组手势，核对历史、子图层位置、V2 保存重开和预览图哈希。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
 
 Windows 鼠标拖动时失去指针捕获，画布按原版在松手前提交一次。Windows 200% 缩放实窗对照容器移动、远处跳变、缩放和旋转共四组，保存重开后的外接框最大相差 0.009 DIP。每组验证撤销、重做、保存重开、子分割线层级与迟到松手的预览复用。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
 

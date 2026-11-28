@@ -103,6 +103,69 @@ public sealed class DesktopDesignerGuideDragTests
     }
 
     [AvaloniaFact]
+    public async Task DesktopDrag_ShiftChangesTranslationOnlyOnceThePointerMoves()
+    {
+        const RawInputModifiers held = RawInputModifiers.LeftMouseButton;
+        var travel = new Vector(33, 20);
+        foreach (var (initialShift, continueMoving) in new[] { (false, false), (true, false), (false, true) })
+        {
+            await using var scene = await Scene.OpenAsync();
+            var original = Global.CanvasSerialize(scene.Editor.Draft);
+            var start = scene.LineCenter();
+            var pointer = start + travel;
+            var before = scene.Renderer.Metrics!;
+            var history = scene.Editor.HistoryCount;
+            var firstModifiers = initialShift ? RawInputModifiers.Shift : RawInputModifiers.None;
+            var nextModifiers = initialShift ? RawInputModifiers.None : RawInputModifiers.Shift;
+            scene.Window.MouseDown(start, MouseButton.Left, firstModifiers);
+            scene.Window.MouseMove(pointer, held | firstModifiers);
+            await scene.SettleAsync();
+            var expected = initialShift ? new Vector(100, 60) * scene.Canvas.Zoom : travel;
+            scene.AssertMovement(expected);
+            var moved = Global.CanvasSerialize(scene.Editor.Draft);
+            var preview = scene.Canvas.CurrentFrame;
+            var metrics = scene.Renderer.Metrics!;
+            Assert.Equal(before.CompositeCount + 1, metrics.CompositeCount);
+
+            scene.Window.MouseMove(pointer, held | nextModifiers);
+            await scene.SettleAsync();
+            scene.AssertMovement(expected);
+            Assert.Equal(moved, Global.CanvasSerialize(scene.Editor.Draft));
+            Assert.Same(preview, scene.Canvas.CurrentFrame);
+            Assert.Equal(metrics, scene.Renderer.Metrics);
+            Assert.Equal(history, scene.Editor.HistoryCount);
+
+            if (continueMoving)
+            {
+                pointer += new Vector(12, 9);
+                expected = new Vector(140, 90) * scene.Canvas.Zoom;
+                scene.Window.MouseMove(pointer, held | nextModifiers);
+                await scene.SettleAsync();
+                scene.AssertMovement(expected);
+                Assert.Equal(metrics.CompositeCount, scene.Renderer.Metrics!.CompositeCount);
+            }
+
+            scene.Window.MouseUp(pointer, MouseButton.Left, nextModifiers);
+            await scene.SettleAsync();
+            scene.AssertMovement(expected);
+            var committedMetrics = scene.Renderer.Metrics!;
+            Assert.Equal(before.DecodeCount, committedMetrics.DecodeCount);
+            Assert.Equal(before.EncodeCount, committedMetrics.EncodeCount);
+            Assert.Equal(metrics.CompositeCount + (continueMoving ? 1 : 0), committedMetrics.CompositeCount);
+            Assert.Equal(metrics.LayoutCount, committedMetrics.LayoutCount);
+            Assert.Equal(metrics.LayerRasterCount, committedMetrics.LayerRasterCount);
+            Assert.Equal(history + 1, scene.Editor.HistoryCount);
+            var committed = Global.CanvasSerialize(scene.Editor.Draft);
+            Assert.True(scene.Editor.Undo());
+            await scene.SettleAsync();
+            Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+            Assert.True(scene.Editor.Redo());
+            await scene.SettleAsync();
+            Assert.Equal(committed, Global.CanvasSerialize(scene.Editor.Draft));
+        }
+    }
+
+    [AvaloniaFact]
     public async Task DesktopDrag_UsesTheReleaseWhenThereIsNoIntermediateMove()
     {
         await using var scene = await Scene.OpenAsync();

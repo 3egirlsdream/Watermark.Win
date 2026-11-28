@@ -142,7 +142,7 @@ public sealed partial class TemplateCanvas
         if (IsLocked(selected)) return;
         Point? rotationCenter = null;
         var desktopGuides = HasDesktopAlignmentGuides;
-        var showGripHover = lastDragPoint is null;
+        var showGripHover = lastDragMove is null;
         if (LiveControl(bounds.ControlId)?.Style.Position == WMPosition.Absolute)
         {
             rotationCenter = RotationPoint(bounds).Transform(matrix);

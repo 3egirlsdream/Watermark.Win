@@ -36,7 +36,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private IPointer? activePointer;
     private WMTemplateEditorState? gestureEditor;
     private string? pendingNestedHit;
-    private Point? lastDragPoint;
+    private (Point Position, KeyModifiers Modifiers)? lastDragMove;
     private const double NestedTapDistance = 6, MaximumReleaseTravel = 64;
     private const double DesktopMinimumResizeDip = 8;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
@@ -244,7 +244,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         EndSnapping();
         gestureEditor = null; gestureBounds = null; handle = null;
         nestedSideResize = null;
-        pendingNestedHit = null; lastDragPoint = null;
+        pendingNestedHit = null; lastDragMove = null;
         if (UsesDesktopSelectionShadow && owner is not null) InvalidateVisual();
         var committed = false;
         if (owner?.IsTransactionActive == true)
@@ -596,15 +596,20 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         if (gestureBounds is null) return;
         // A move at the press position must leave snapping and constraints idle.
-        if (!DesktopDesignerViewport || lastDragPoint is not null || point != origin)
+        if (!DesktopDesignerViewport || lastDragMove is not null || point != origin)
         {
+            var modifiers = e.KeyModifiers;
             if (DesktopDesignerViewport)
             {
                 // Moveable keeps the regular grip shadow once the pointer travels.
-                if (lastDragPoint is null && hoveredDesktopGrip is not null) InvalidateVisual();
-                lastDragPoint = point;
+                if (lastDragMove is null && hoveredDesktopGrip is not null) InvalidateVisual();
+                // Translation uses the Shift state of the last distinct position. Alt can still refresh the guides.
+                if (!MobileStyle && e.Pointer.Type != PointerType.Touch && handle is null
+                    && lastDragMove is { } last && last.Position == point)
+                    modifiers = (modifiers & ~KeyModifiers.Shift) | (last.Modifiers & KeyModifiers.Shift);
+                lastDragMove = (point, modifiers);
             }
-            UpdateLayerGesture(point, e.KeyModifiers);
+            UpdateLayerGesture(point, modifiers);
             e.Handled = true;
         }
         if (DesktopDesignerViewport && !MobileStyle && e.Pointer.Type != PointerType.Touch
@@ -631,10 +636,13 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (nestedSideResize?.LastMove == move) return;
         var inverse = gestureParentView.Invert();
         var delta = point.Transform(inverse) - origin.Transform(inverse);
-        if (handle is null && modifiers.HasFlag(KeyModifiers.Shift))
-            delta = new Point(Math.Floor(delta.X / 10 + .5) * 10, Math.Floor(delta.Y / 10 + .5) * 10);
+        // A parent dragged through its child follows the original raw pointer displacement.
         if (handle is null && pendingNestedHit is null)
+        {
+            if (modifiers.HasFlag(KeyModifiers.Shift))
+                delta = new Point(Math.Floor(delta.X / 10 + .5) * 10, Math.Floor(delta.Y / 10 + .5) * 10);
             delta = SnapTranslation(b, delta, modifiers.HasFlag(KeyModifiers.Alt));
+        }
         var t = b.Transform;
         var rotation = t.Rotation;
         if (handle == "rotate")
@@ -924,7 +932,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (DesktopDesignerViewport && gestureBounds is not null && handle is null)
         {
             // Only reject a release jump when there is a previously observed move.
-            var useRelease = lastDragPoint is { } last
+            var useRelease = lastDragMove?.Position is { } last
                 ? last != point && ((Vector)(point - last)).Length <= MaximumReleaseTravel
                 : pointerType != PointerType.Touch && point != origin;
             if (useRelease) UpdateLayerGesture(point, modifiers);
@@ -938,7 +946,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (!ReferenceEquals(activePointer, e.Pointer) && !touches.ContainsKey(e.Pointer.Id)) return;
         if (!DesktopDesignerViewport || MobileStyle || e.Pointer.Type == PointerType.Touch || disposed
             || !IsEffectivelyEnabled || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } window
-            || gestureEditor?.IsTransactionActive != true || lastDragPoint is not { } last)
+            || gestureEditor?.IsTransactionActive != true || lastDragMove?.Position is not { } last)
         {
             CancelGesture();
             return;

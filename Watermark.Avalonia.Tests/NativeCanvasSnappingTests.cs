@@ -102,6 +102,7 @@ public sealed partial class NativeCanvasSnappingTests
     [AvaloniaTheory]
     [InlineData("tap")]
     [InlineData("drag")]
+    [InlineData("drag-with-shift")]
     [InlineData("return-to-child")]
     [InlineData("escape")]
     [InlineData("capture-lost")]
@@ -120,6 +121,8 @@ public sealed partial class NativeCanvasSnappingTests
         var childBefore = WMControlTree.Find(f.Editor.Draft, "CHILD")!.Style.Transform.OffsetXPercent;
         var history = f.Editor.HistoryCount;
         var revision = f.Editor.CurrentRevision;
+        var drag = action is "drag" or "drag-with-shift";
+        var modifiers = action == "drag-with-shift" ? KeyModifiers.Shift : KeyModifiers.None;
 
         Send(f, pointer, start, InputElement.PointerPressedEvent);
         Send(f, pointer, start + new Vector(3, 4), InputElement.PointerMovedEvent);
@@ -148,17 +151,22 @@ public sealed partial class NativeCanvasSnappingTests
         var scale = f.Canvas.ViewTransform.M11;
         var nearCenter = (bounds.ParentHeight / 2 - bounds.Y - bounds.Height / 2) * scale + 3;
         var displacement = action is "tap" or "return-to-child" ? new Vector(5, 0) : new Vector(18, nearCenter);
-        if (action == "drag")
-            Send(f, pointer, start + displacement - new Vector(12, 3), InputElement.PointerMovedEvent);
-        Send(f, pointer, start + displacement, InputElement.PointerReleasedEvent);
+        if (drag)
+        {
+            var preview = displacement - new Vector(12, 3);
+            Send(f, pointer, start + preview, InputElement.PointerMovedEvent, modifiers);
+            Assert.Equal(preview.X, (CurrentRect(f).X - bounds.X) * scale, 4);
+            Assert.Equal(preview.Y, (CurrentRect(f).Y - bounds.Y) * scale, 4);
+        }
+        Send(f, pointer, start + displacement, InputElement.PointerReleasedEvent, modifiers);
 
         Assert.False(f.Canvas.IsInteracting);
         Assert.False(f.Editor.IsTransactionActive);
         Assert.Equal(action is "tap" or "return-to-child" ? "CHILD" : "NODE", f.Editor.SelectedControlId);
-        Assert.Equal(history + (action is "drag" or "capture-lost" ? 1 : 0), f.Editor.HistoryCount);
-        if (action is "drag" or "capture-lost")
+        Assert.Equal(history + (drag || action == "capture-lost" ? 1 : 0), f.Editor.HistoryCount);
+        if (drag || action == "capture-lost")
         {
-            var committed = action == "drag" ? displacement : new Vector(6, 0);
+            var committed = drag ? displacement : new Vector(6, 0);
             Assert.Equal(committed.X, (CurrentRect(f).X - bounds.X) * scale, 4);
             Assert.Equal(committed.Y, (CurrentRect(f).Y - bounds.Y) * scale, 4);
             Assert.Equal(childBefore, WMControlTree.Find(f.Editor.Draft, "CHILD")!.Style.Transform.OffsetXPercent);
