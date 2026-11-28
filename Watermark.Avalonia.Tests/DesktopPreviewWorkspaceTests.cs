@@ -441,7 +441,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var canvas = Field<TemplateCanvas>(window, "appliedCanvas"); await Until(() => canvas.IsEffectivelyVisible && canvas.CurrentFrame is not null); window.UpdateLayout();
         var layer = canvas.CurrentFrame!.Layers.Single(item => item.NodeId == "LINE"); var position = canvas.ViewTransform.Transform(new Point(layer.Bounds.X + layer.Bounds.Width / 2, layer.Bounds.Y + layer.Bounds.Height / 2));
         var from = canvas.TranslatePoint(position, window)!.Value; var events = new List<bool>(); Field<DesktopPreviewControls>(window, "previewPane").ComparisonRequested += events.Add;
-        var editor = canvas.Editor!; var before = Global.CanvasSerialize(editor.Draft); window.MouseDown(from, MouseButton.Left); Assert.True(canvas.IsInteracting); window.MouseMove(from + new Vector(12, 8)); window.MouseUp(from + new Vector(12, 8), MouseButton.Left);
+        var editor = canvas.Editor!; var before = Global.CanvasSerialize(editor.Draft); window.MouseDown(from, MouseButton.Left); Assert.True(canvas.IsInteracting); window.MouseMove(from + new Vector(12, 8), RawInputModifiers.LeftMouseButton); window.MouseUp(from + new Vector(12, 8), MouseButton.Left);
         Assert.False(canvas.IsInteracting); Assert.Empty(events); Assert.False(fixture.Host.Controller.State.IsComparingOriginal); Assert.NotEqual(before, Global.CanvasSerialize(editor.Draft));
     }
 

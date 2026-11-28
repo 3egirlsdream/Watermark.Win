@@ -586,20 +586,31 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
         }
         if (gestureBounds is null) return;
-        if (DesktopDesignerViewport)
+        // A move at the press position must leave snapping and constraints idle.
+        if (!DesktopDesignerViewport || lastDragPoint is not null || point != origin)
         {
-            // Windows can send a move at the press position while the button
-            // is down. A tap must leave snapping and boundary constraints idle.
-            if (lastDragPoint is null)
+            if (DesktopDesignerViewport)
             {
-                if (point == origin) return;
                 // Moveable keeps the regular grip shadow once the pointer travels.
-                if (hoveredDesktopGrip is not null) InvalidateVisual();
+                if (lastDragPoint is null && hoveredDesktopGrip is not null) InvalidateVisual();
+                lastDragPoint = point;
             }
-            lastDragPoint = point;
+            UpdateLayerGesture(point, e.KeyModifiers);
+            e.Handled = true;
         }
-        UpdateLayerGesture(point, e.KeyModifiers);
-        e.Handled = true;
+        if (DesktopDesignerViewport && !MobileStyle && e.Pointer.Type != PointerType.Touch
+            && e.GetCurrentPoint(this).Properties is
+            {
+                IsLeftButtonPressed: false, IsMiddleButtonPressed: false, IsRightButtonPressed: false,
+                IsXButton1Pressed: false, IsXButton2Pressed: false, IsBarrelButtonPressed: false
+            })
+        {
+            // Moveable consumes the first unbuttoned move, then settles the gesture.
+            FinishActiveLayerPointer(e, point);
+            if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
+            TrackDesktopCursor(e);
+            e.Handled = true;
+        }
     }
 
     private void UpdateLayerGesture(Point point, KeyModifiers modifiers)
@@ -835,33 +846,32 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
         }
         else if (ReferenceEquals(activePointer, e.Pointer))
-        {
-            activePointer = null; panning = false;
-            var point = e.GetPosition(this);
-            if (pendingNestedHit is { } child && ((Vector)(point - origin)).Length < NestedTapDistance)
-            {
-                var owner = Editor;
-                FinishLayerGesture(false);
-                if (ReferenceEquals(Editor, owner) && frame?.Layers.FirstOrDefault(layer => layer.NodeId == child) is { } layer
-                    && IsLayerVisible(layer)) owner?.Select(child);
-            }
-            else
-            {
-                if (DesktopDesignerViewport && gestureBounds is not null && handle is null)
-                {
-                    // The terminal event may be the first position after pointer-down.
-                    // Only reject a release jump when there is a previously observed move.
-                    var useRelease = lastDragPoint is { } last
-                        ? last != point && ((Vector)(point - last)).Length <= MaximumReleaseTravel
-                        : e.Pointer.Type != PointerType.Touch && point != origin;
-                    if (useRelease) UpdateLayerGesture(point, e.KeyModifiers);
-                }
-                FinishLayerGesture(true);
-            }
-        }
+            FinishActiveLayerPointer(e, e.GetPosition(this));
         if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
         TrackDesktopCursor(e);
         e.Handled = true;
+    }
+
+    private void FinishActiveLayerPointer(PointerEventArgs e, Point point)
+    {
+        activePointer = null; panning = false;
+        if (pendingNestedHit is { } child && ((Vector)(point - origin)).Length < NestedTapDistance)
+        {
+            var owner = Editor;
+            FinishLayerGesture(false);
+            if (ReferenceEquals(Editor, owner) && frame?.Layers.FirstOrDefault(layer => layer.NodeId == child) is { } layer
+                && IsLayerVisible(layer)) owner?.Select(child);
+            return;
+        }
+        if (DesktopDesignerViewport && gestureBounds is not null && handle is null)
+        {
+            // Only reject a release jump when there is a previously observed move.
+            var useRelease = lastDragPoint is { } last
+                ? last != point && ((Vector)(point - last)).Length <= MaximumReleaseTravel
+                : e.Pointer.Type != PointerType.Touch && point != origin;
+            if (useRelease) UpdateLayerGesture(point, e.KeyModifiers);
+        }
+        FinishLayerGesture(true);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)

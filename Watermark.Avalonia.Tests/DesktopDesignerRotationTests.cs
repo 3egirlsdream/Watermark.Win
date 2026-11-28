@@ -45,14 +45,14 @@ public sealed class DesktopDesignerRotationTests
             var end = start + new Vector(dx, dy);
             var modifiers = shift ? RawInputModifiers.Shift : RawInputModifiers.None;
             window.MouseDown(start, MouseButton.Left, modifiers);
-            window.MouseMove(end, modifiers);
+            window.MouseMove(end, modifiers | RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var rotated = Global.CanvasSerialize(editor.Draft);
             var drawing = canvas.CurrentFrame;
             if (shift)
             {
                 end += new Vector(.02, .02);
-                window.MouseMove(end, modifiers);
+                window.MouseMove(end, modifiers | RawInputModifiers.LeftMouseButton);
                 await Settled(window);
                 Assert.Same(drawing, canvas.CurrentFrame);
                 Assert.Equal(rotated, Global.CanvasSerialize(editor.Draft));
@@ -130,7 +130,7 @@ public sealed class DesktopDesignerRotationTests
                 await renderGate.WaitAsync();
                 try
                 {
-                    window.MouseMove(destination);
+                    window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
                     Assert.Same(preparedFrame, canvas.CurrentFrame);
                     Assert.Equal(1, editor.HistoryCount);
                     var moved = RedArtwork(canvas);
@@ -215,7 +215,7 @@ public sealed class DesktopDesignerRotationTests
             try
             {
                 window.MouseDown(start, MouseButton.Left);
-                window.MouseMove(moved);
+                window.MouseMove(moved, RawInputModifiers.LeftMouseButton);
                 Assert.NotEqual(original, Global.CanvasSerialize(editor.Draft));
                 if (intermediatePublished)
                 {
@@ -223,7 +223,7 @@ public sealed class DesktopDesignerRotationTests
                     Assert.True(Assert.Single(canvas.CurrentFrame!.Layers).Bounds.Transform.OffsetXPercent
                         > bounds.Transform.OffsetXPercent);
                 }
-                window.MouseMove(start);
+                window.MouseMove(start, RawInputModifiers.LeftMouseButton);
                 window.MouseUp(start, MouseButton.Left);
             }
             finally
@@ -244,7 +244,7 @@ public sealed class DesktopDesignerRotationTests
 
             window.MouseDown(start, MouseButton.Left);
             Assert.True(editor.IsTransactionActive);
-            window.MouseMove(moved);
+            window.MouseMove(moved, RawInputModifiers.LeftMouseButton);
             window.MouseUp(moved, MouseButton.Left);
             await Settled(window);
             Assert.Equal(2, editor.HistoryCount);
@@ -290,14 +290,14 @@ public sealed class DesktopDesignerRotationTests
             var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
             var start = canvas.TranslatePoint(center.Transform(canvas.ViewTransform), window)!.Value;
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(start + new Vector(24, 0));
+            window.MouseMove(start + new Vector(24, 0), RawInputModifiers.LeftMouseButton);
             Assert.True(canvas.DefersLayerTransformRender);
 
             using var middle = Assert.IsType<WMNativeDesignFrame>(
                 await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()));
             canvas.Present(middle, editor.CurrentRevision);
             var end = returnToStart ? start : start + new Vector(48, 0);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
 
             // Stage the render result, then publish it inside the transaction-end
             // event to exercise completion without relying on worker timing.

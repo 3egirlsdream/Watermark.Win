@@ -66,7 +66,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var initialMetrics = renderer.Metrics!;
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var preparedFrame = canvas.CurrentFrame;
             var exact = FindBounds(canvas, "LINE");
@@ -96,7 +96,7 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.Equal(initialMetrics.EncodeCount, prepared.EncodeCount);
             var liveDraft = Global.CanvasSerialize(editor.Draft);
             end += vertical ? new Vector(2, 0) : new Vector(0, 2);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.Equal(liveDraft, Global.CanvasSerialize(editor.Draft));
             Assert.Same(preparedFrame, canvas.CurrentFrame);
@@ -187,7 +187,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var initialMetrics = renderer.Metrics!;
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
 
             var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
@@ -422,7 +422,7 @@ public sealed class DesktopDesignerNestedResizeTests
                 .Transform(Local(bounds) * canvas.ViewTransform), window)!.Value;
             var end = start + new Vector(0, 34);
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.True(editor.IsTransactionActive);
             var held = renderer.Metrics!;
@@ -563,7 +563,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var end = start + new Vector(0, travel);
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var shown = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
                 .GetMethod("SelectionLayer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
@@ -679,7 +679,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var startInk = LastInkRow();
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.True(editor.IsTransactionActive);
             var exact = FindBounds(canvas, "TEXT");
@@ -792,7 +792,7 @@ public sealed class DesktopDesignerNestedResizeTests
             using var before = Capture();
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var preparedFrame = canvas.CurrentFrame;
             var afterSibling = FindBounds(canvas, "POST");
@@ -838,7 +838,7 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.Equal(initial.EncodeCount, prepared.EncodeCount);
             var draft = Global.CanvasSerialize(editor.Draft);
             end += vertical ? new Vector(0, .02) : new Vector(.02, 0);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.Same(preparedFrame, canvas.CurrentFrame);
             Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
@@ -940,7 +940,7 @@ public sealed class DesktopDesignerNestedResizeTests
             using var before = Capture();
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.True(editor.IsTransactionActive);
             Assert.Equal(1, editor.HistoryCount);
@@ -1041,7 +1041,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var baseline = renderer.Metrics!;
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var after = FindBounds(canvas, "NODE");
             var activeLength = vertical ? after.Height : after.Width;
@@ -1059,7 +1059,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var liveMetrics = renderer.Metrics!;
 
             end += vertical ? new Vector(0, 5) : new Vector(5, 0);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.Same(liveFrame, canvas.CurrentFrame);
             window.MouseUp(end, MouseButton.Left);
@@ -1125,14 +1125,14 @@ public sealed class DesktopDesignerNestedResizeTests
             var beforeMetrics = renderer.Metrics!;
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var draft = Global.CanvasSerialize(editor.Draft);
             var rendered = canvas.CurrentFrame;
             var movedMetrics = renderer.Metrics!;
             // This pointer move stays within the same viewport pixel step.
             end += new Vector(Math.Sign(dx) * .02, Math.Sign(dy) * .02);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.Same(rendered, canvas.CurrentFrame);
             Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
@@ -1335,7 +1335,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var initialMetrics = renderer.Metrics!;
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var movedMetrics = renderer.Metrics!;
             var movedDraft = Global.CanvasSerialize(editor.Draft);
@@ -1435,7 +1435,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var beforeDrag = renderer.Metrics!;
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
 
             var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
@@ -1518,7 +1518,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var initialMetrics = renderer.Metrics!;
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(start + delta);
+            window.MouseMove(start + delta, RawInputModifiers.LeftMouseButton);
             await Settled(window);
 
             var resized = FindBounds(canvas, "NODE");
@@ -1532,7 +1532,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var draft = Global.CanvasSerialize(editor.Draft);
             var frame = canvas.CurrentFrame;
             var end = start + delta * 2;
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.Same(frame, canvas.CurrentFrame);
             Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
@@ -1597,7 +1597,7 @@ public sealed class DesktopDesignerNestedResizeTests
             var cross = corner ? default : vertical ? new Vector(3, 0) : new Vector(0, 3);
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(start + direction * 34 + cross);
+            window.MouseMove(start + direction * 34 + cross, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var metrics = renderer.Metrics!;
@@ -1607,7 +1607,7 @@ public sealed class DesktopDesignerNestedResizeTests
 
             foreach (var distance in new[] { 48, 60, 72, 48 })
             {
-                window.MouseMove(start + direction * distance + cross);
+                window.MouseMove(start + direction * distance + cross, RawInputModifiers.LeftMouseButton);
                 await Settled(window);
                 Assert.Same(frame, canvas.CurrentFrame);
                 Assert.Equal(clamped, Global.CanvasSerialize(editor.Draft));
@@ -1722,7 +1722,7 @@ public sealed class DesktopDesignerNestedResizeTests
             using var before = CaptureArtwork(canvas);
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.True(editor.IsTransactionActive);
             Assert.Equal(1, editor.HistoryCount);

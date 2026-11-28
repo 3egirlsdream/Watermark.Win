@@ -47,7 +47,7 @@ public sealed class DesktopDesignerGuideDragTests
         var start = scene.LineCenter();
 
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(start + move);
+        scene.Window.MouseMove(start + move, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         scene.AssertMovement(expected);
         Assert.Equal(1, scene.Editor.HistoryCount);
@@ -67,7 +67,7 @@ public sealed class DesktopDesignerGuideDragTests
             Assert.Empty(scene.Guides());
             scene.AssertMovement(expected);
             scene.Window.KeyReleaseQwerty(PhysicalKey.AltLeft, RawInputModifiers.None);
-            scene.Window.MouseMove(start + move);
+            scene.Window.MouseMove(start + move, RawInputModifiers.LeftMouseButton);
             Assert.Single(scene.Guides());
         }
         scene.Window.MouseUp(start + move, MouseButton.Left);
@@ -93,7 +93,7 @@ public sealed class DesktopDesignerGuideDragTests
         await using var scene = await Scene.OpenAsync();
         var start = scene.LineCenter();
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(start + new Vector(35, 26));
+        scene.Window.MouseMove(start + new Vector(35, 26), RawInputModifiers.LeftMouseButton);
         scene.Window.MouseUp(start + new Vector(35 + lastTravel, 26), MouseButton.Left);
         await scene.SettleAsync();
         scene.AssertMovement(new Vector(expectedX, 26));
@@ -143,6 +143,100 @@ public sealed class DesktopDesignerGuideDragTests
     }
 
     [AvaloniaTheory]
+    [InlineData(4, 3, 34, 23)]
+    [InlineData(65, 3, 95, 23)]
+    public async Task DesktopDrag_EndsOnTheFirstMoveWithoutAnyButtonPressed(
+        double terminalX, double terminalY, double expectedX, double expectedY)
+    {
+        await using var scene = await Scene.OpenAsync();
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var metrics = scene.Renderer.Metrics!;
+        var start = scene.LineCenter();
+        var moved = start + new Vector(30, 20);
+        var last = moved + new Vector(terminalX, terminalY);
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+
+        scene.Canvas.RaiseEvent(new PointerPressedEventArgs(scene.Canvas, pointer, scene.Window, start, 1,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
+        Move(moved, RawInputModifiers.LeftMouseButton);
+        scene.AssertMovement(new Vector(30, 20));
+        Assert.True(scene.Editor.IsTransactionActive);
+        Move(last, RawInputModifiers.None);
+        Assert.False(scene.Editor.IsTransactionActive);
+        Assert.False(scene.Canvas.IsInteracting);
+        Assert.Null(pointer.Captured);
+        Move(last + new Vector(120, 70), RawInputModifiers.None);
+        scene.Canvas.RaiseEvent(new PointerReleasedEventArgs(scene.Canvas, pointer, scene.Window, last, 5,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased),
+            KeyModifiers.None, MouseButton.Left));
+        await scene.SettleAsync();
+
+        scene.AssertMovement(new Vector(expectedX, expectedY));
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        Assert.Empty(scene.Guides());
+        var after = scene.Renderer.Metrics!;
+        Assert.Equal(metrics.CompositeCount + 1, after.CompositeCount);
+        Assert.Equal(metrics.DecodeCount, after.DecodeCount);
+        Assert.Equal(metrics.LayerRasterCount, after.LayerRasterCount);
+        Assert.Equal(metrics.EncodeCount, after.EncodeCount);
+        Assert.True(scene.Editor.Undo());
+        await scene.SettleAsync();
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+
+        void Move(Point position, RawInputModifiers buttons) =>
+            scene.Canvas.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scene.Canvas, pointer,
+                scene.Window, position, 2,
+                new PointerPointProperties(buttons, PointerUpdateKind.Other), KeyModifiers.None));
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopLineResize_UsesTheFirstMoveWithoutAnyButtonPressedBeforeSettling()
+    {
+        await using var scene = await Scene.OpenAsync();
+        var original = Global.CanvasSerialize(scene.Editor.Draft);
+        var before = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+        var start = scene.LineCenter() + new Vector(before.Width * scene.Canvas.Zoom / 2, 0);
+        var metrics = scene.Renderer.Metrics!;
+        var terminal = start + new Vector(34, 23);
+
+        scene.Window.MouseDown(start, MouseButton.Left);
+        scene.Window.MouseMove(start + new Vector(30, 20), RawInputModifiers.LeftMouseButton);
+        await scene.SettleAsync();
+        Assert.True(scene.Editor.IsTransactionActive);
+        Assert.Equal(168, scene.Canvas.CurrentFrame!.Layers.Single().Bounds.Width * scene.Canvas.Zoom, 6);
+        var first = scene.Renderer.Metrics!;
+        Assert.Equal(metrics.LayoutCount + 1, first.LayoutCount);
+        Assert.Equal(metrics.LayerRasterCount + 1, first.LayerRasterCount);
+        Assert.Equal(metrics.CompositeCount + 1, first.CompositeCount);
+
+        scene.Window.MouseMove(terminal, RawInputModifiers.None);
+        Assert.False(scene.Editor.IsTransactionActive);
+        Assert.False(scene.Canvas.IsInteracting);
+        await scene.SettleAsync();
+        var rendered = scene.Renderer.Metrics!;
+        Assert.Equal(metrics.DecodeCount, rendered.DecodeCount);
+        Assert.Equal(first.LayoutCount + 1, rendered.LayoutCount);
+        Assert.Equal(first.LayerRasterCount + 1, rendered.LayerRasterCount);
+        Assert.Equal(first.CompositeCount + 1, rendered.CompositeCount);
+        Assert.Equal(metrics.EncodeCount, rendered.EncodeCount);
+
+        scene.Window.MouseMove(terminal + new Vector(120, 70), RawInputModifiers.None);
+        scene.Window.MouseUp(terminal, MouseButton.Left);
+        await scene.SettleAsync();
+
+        var after = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
+        Assert.Equal(172, after.Width * scene.Canvas.Zoom, 6);
+        Assert.Equal(before.X, after.X, 6);
+        Assert.Equal(before.Y, after.Y, 6);
+        Assert.Equal(before.Height, after.Height, 6);
+        Assert.Equal(2, scene.Editor.HistoryCount);
+        Assert.Equal(rendered, scene.Renderer.Metrics);
+        Assert.True(scene.Editor.Undo());
+        await scene.SettleAsync();
+        Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
+    }
+
+    [AvaloniaTheory]
     [InlineData(false, false, 0.319)]
     [InlineData(false, true, 0.319)]
     [InlineData(false, false, 0.22)]
@@ -168,7 +262,7 @@ public sealed class DesktopDesignerGuideDragTests
         var end = start + (vertical ? new Vector(9, inward) : new Vector(inward, 9));
 
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         AssertSize();
         Assert.Equal(1, scene.Editor.HistoryCount);
@@ -256,7 +350,7 @@ public sealed class DesktopDesignerGuideDragTests
         var start = scene.Canvas.TranslatePoint(localStart, scene.Window)!.Value;
         var end = start + along * 12 + across * 7;
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         scene.Window.MouseUp(end, MouseButton.Left);
         await scene.SettleAsync();
         var resized = scene.Canvas.CurrentFrame!.Layers.Single().Bounds;
@@ -656,7 +750,7 @@ public sealed class DesktopDesignerGuideDragTests
 
         scene.Window.MouseMove(east);
         scene.Window.MouseDown(east, MouseButton.Left);
-        scene.Window.MouseMove(east);
+        scene.Window.MouseMove(east, RawInputModifiers.LeftMouseButton);
         scene.Window.MouseUp(east, MouseButton.Left);
         await scene.SettleAsync();
 
@@ -666,7 +760,7 @@ public sealed class DesktopDesignerGuideDragTests
 
         var moved = east + new Vector(14, 0);
         scene.Window.MouseDown(east, MouseButton.Left);
-        scene.Window.MouseMove(moved);
+        scene.Window.MouseMove(moved, RawInputModifiers.LeftMouseButton);
         scene.Window.MouseUp(moved, MouseButton.Left);
         await scene.SettleAsync();
         Assert.Equal(history + 1, scene.Editor.HistoryCount);
@@ -720,7 +814,7 @@ public sealed class DesktopDesignerGuideDragTests
         var end = start + new Vector(pointerDelta[0].GetDouble(), pointerDelta[1].GetDouble());
 
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         scene.Window.MouseUp(end, MouseButton.Left);
         await scene.SettleAsync();
@@ -739,7 +833,7 @@ public sealed class DesktopDesignerGuideDragTests
         start = scene.LineCenter() + along * (length / 2 + 2) + across * 5;
         end = start + along * 12 + across * 7;
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         scene.Window.MouseUp(end, MouseButton.Left);
         await scene.SettleAsync();
         Assert.Equal(length + 12, DisplayLength(), 5);
@@ -779,7 +873,7 @@ public sealed class DesktopDesignerGuideDragTests
         var width = scene.Canvas.CurrentFrame!.CanvasWidth * scene.Canvas.Zoom;
         var move = new Vector(width * .08 + .5, 0);
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(start + move);
+        scene.Window.MouseMove(start + move, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         var spacing = Assert.Single(scene.Guides().Where(guide => guide.IsGap));
         Assert.Equal("x", spacing.Axis);
@@ -807,7 +901,7 @@ public sealed class DesktopDesignerGuideDragTests
         var delta = sample.GetProperty("pointerDelta");
         var move = new Vector(delta[0].GetDouble(), delta[1].GetDouble());
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(start + move);
+        scene.Window.MouseMove(start + move, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
 
         var paper = scene.Canvas.ViewTransform.Transform(default(Point));
@@ -912,11 +1006,11 @@ public sealed class DesktopDesignerGuideDragTests
 
         scene.Window.MouseDown(start, MouseButton.Left);
         if (holdAlt) scene.Window.KeyPressQwerty(PhysicalKey.AltLeft, RawInputModifiers.Alt);
-        scene.Window.MouseMove(start + (vertical ? new Vector(2, 0) : new Vector(0, 2)));
+        scene.Window.MouseMove(start + (vertical ? new Vector(2, 0) : new Vector(0, 2)), RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
         Assert.Equal(before, scene.Renderer.Metrics);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         var preparedFrame = scene.Canvas.CurrentFrame;
         if (showsGuides) Assert.Equal(vertical ? "y" : "x", Assert.Single(scene.Guides()).Axis);
@@ -932,7 +1026,7 @@ public sealed class DesktopDesignerGuideDragTests
         // Travel within the snap range or perpendicular to the line retains the same draft and frame.
         var snapped = Global.CanvasSerialize(scene.Editor.Draft);
         end += vertical == showsGuides ? new Vector(0, 1) : new Vector(1, 0);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         Assert.Equal(snapped, Global.CanvasSerialize(scene.Editor.Draft));
         Assert.Same(preparedFrame, scene.Canvas.CurrentFrame);
@@ -990,7 +1084,7 @@ public sealed class DesktopDesignerGuideDragTests
         var before = scene.Renderer.Metrics!;
 
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         var guide = Assert.Single(scene.Guides());
         Assert.Equal(vertical ? "y" : "x", guide.Axis);
@@ -1052,7 +1146,7 @@ public sealed class DesktopDesignerGuideDragTests
         var delta = sample.GetProperty("pointerDelta");
         var end = start + new Vector(delta[0].GetDouble(), delta[1].GetDouble());
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         Assert.Equal(sample.GetProperty("axes").EnumerateArray().Select(axis => axis.GetString()),
             scene.Guides().Select(guide => guide.Axis).Order());
@@ -1112,7 +1206,7 @@ public sealed class DesktopDesignerGuideDragTests
         var before = scene.Renderer.Metrics!;
 
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         if (atParentEdge) Assert.Contains(scene.Guides(), guide => guide.Axis == (vertical ? "y" : "x"));
         else Assert.Empty(scene.Guides());
@@ -1137,7 +1231,7 @@ public sealed class DesktopDesignerGuideDragTests
         Assert.Equal(before.CompositeCount + 1, prepared.CompositeCount);
         Assert.Equal(before.EncodeCount, prepared.EncodeCount);
         end += vertical ? new Vector(2, 0) : new Vector(0, 2);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
         Assert.Equal(prepared, scene.Renderer.Metrics);
         scene.Window.MouseUp(end, MouseButton.Left);

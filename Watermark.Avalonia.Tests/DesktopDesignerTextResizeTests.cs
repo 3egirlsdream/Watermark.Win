@@ -48,13 +48,13 @@ public sealed class DesktopDesignerTextResizeTests
             var end = start + new Vector(dx, dy);
 
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var resized = Global.CanvasSerialize(editor.Draft);
             var frame = canvas.CurrentFrame;
             var liveMetrics = renderer.Metrics!;
             end += new Vector(Math.Sign(dx) * .02, 0);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             Assert.Same(frame, canvas.CurrentFrame);
             Assert.Equal(resized, Global.CanvasSerialize(editor.Draft));
@@ -134,8 +134,8 @@ public sealed class DesktopDesignerTextResizeTests
             var motion = sample.GetProperty("pointerDelta");
             var delta = new Vector(motion[0].GetDouble(), motion[1].GetDouble());
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(start + delta / 2);
-            window.MouseMove(start + delta);
+            window.MouseMove(start + delta / 2, RawInputModifiers.LeftMouseButton);
+            window.MouseMove(start + delta, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var liveMetrics = renderer.Metrics!;
@@ -193,7 +193,7 @@ public sealed class DesktopDesignerTextResizeTests
             var before = Bounds(canvas);
             var start = canvas.TranslatePoint(new Point(before.Width, before.Height).Transform(LayerView(before, canvas)), window)!.Value;
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(start + new Vector(34, 0));
+            window.MouseMove(start + new Vector(34, 0), RawInputModifiers.LeftMouseButton);
             await Settled(window);
 
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
@@ -202,7 +202,7 @@ public sealed class DesktopDesignerTextResizeTests
             var frame = canvas.CurrentFrame;
             foreach (var distance in new[] { 48, 60, 72, 48 })
             {
-                window.MouseMove(start + new Vector(distance, 0));
+                window.MouseMove(start + new Vector(distance, 0), RawInputModifiers.LeftMouseButton);
                 await Settled(window);
                 Assert.Same(frame, canvas.CurrentFrame);
                 Assert.Equal(clamped, Global.CanvasSerialize(editor.Draft));
@@ -252,14 +252,14 @@ public sealed class DesktopDesignerTextResizeTests
             var diagonal = new Point(before.Width - inset, before.Height - inset).Transform(matrix) - default(Point).Transform(matrix);
             var start = canvas.TranslatePoint(pointer, window)!.Value;
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(start + (Vector)diagonal * firstTravel);
+            window.MouseMove(start + (Vector)diagonal * firstTravel, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var liveMetrics = renderer.Metrics!;
             var clamped = Global.CanvasSerialize(editor.Draft);
 
             var end = start + (Vector)diagonal * secondTravel;
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             window.MouseUp(end, MouseButton.Left);
             await Settled(window);
 

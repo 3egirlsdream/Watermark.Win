@@ -160,7 +160,7 @@ public sealed class DesktopDesignerLayerHitTests
             var initialDraft = Global.CanvasSerialize(editor.Draft);
             var end = Overlap + new Vector(15, 9);
             window.MouseDown(Overlap, MouseButton.Left);
-            window.MouseMove(end);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             await Settled(window);
             var moved = renderer.Metrics!;
             var frame = canvas.CurrentFrame!;

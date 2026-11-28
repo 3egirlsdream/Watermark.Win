@@ -147,7 +147,7 @@ public sealed class NativeAppliedTemplateTests : IDisposable
                 (surface.Bounds.Height - layout.CanvasHeight * scale) / 2 + (bounds.Y + bounds.Height / 2) * scale);
             var before = host.Metrics.Snapshot(); var count = session.Editor!.HistoryCount;
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(start + new Vector(30, 20)); window.MouseMove(start + new Vector(60, 40));
+            window.MouseMove(start + new Vector(30, 20), RawInputModifiers.LeftMouseButton); window.MouseMove(start + new Vector(60, 40), RawInputModifiers.LeftMouseButton);
             window.MouseUp(start + new Vector(60, 40), MouseButton.Left);
             Assert.Equal(count + 1, session.Editor.HistoryCount);
             Assert.False(session.Editor.IsTransactionActive);

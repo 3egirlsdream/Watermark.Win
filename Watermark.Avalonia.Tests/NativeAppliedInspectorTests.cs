@@ -348,7 +348,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             Assert.True(canvas.IsInteracting);
             foreach (var offset in new[] { 12, 24 })
             {
-                context.Window.MouseMove(start - new Vector(offset, 0));
+                context.Window.MouseMove(start - new Vector(offset, 0), RawInputModifiers.LeftMouseButton);
                 await Field<Task>(designer, "renderTask").WaitAsync(TimeSpan.FromSeconds(15));
                 Assert.True(editor.IsTransactionActive);
                 Assert.True(canvas.IsInteracting);
@@ -767,7 +767,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         var preview = context.Host.Controller.State.PreviewUrl;
 
         context.Window.MouseDown(from, MouseButton.Left);
-        context.Window.MouseMove(to);
+        context.Window.MouseMove(to, RawInputModifiers.LeftMouseButton);
         await context.Session.WaitForPreviewAsync();
         Assert.True(editor.IsTransactionActive);
         Assert.Equal("NODE", editor.SelectedControlId);
@@ -849,7 +849,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         context.Window.MouseDown(from, MouseButton.Left);
         foreach (var offset in new[] { 12, 24 })
         {
-            context.Window.MouseMove(from + new Vector(offset, 0));
+            context.Window.MouseMove(from + new Vector(offset, 0), RawInputModifiers.LeftMouseButton);
             await context.Session.WaitForPreviewAsync();
             Assert.True(context.Editor.IsTransactionActive);
             Assert.Same(frame, canvas.CurrentFrame);
@@ -934,7 +934,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             destination = rotate
                 ? centerInWindow + (Vector)Matrix.CreateRotation(offset * Math.PI / 48).Transform((Point)(from - centerInWindow))
                 : from + new Vector(offset, 0);
-            context.Window.MouseMove(destination);
+            context.Window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
             await context.Session.WaitForPreviewAsync();
             Assert.True(context.Editor.IsTransactionActive);
             Assert.Same(frame, canvas.CurrentFrame);
@@ -948,7 +948,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         if (outcome == "cancel") canvas.CancelGesture();
         else
         {
-            if (outcome == "return") context.Window.MouseMove(destination = from);
+            if (outcome == "return") context.Window.MouseMove(destination = from, RawInputModifiers.LeftMouseButton);
             context.Window.MouseUp(destination, MouseButton.Left);
         }
         await context.Session.WaitForPreviewAsync();

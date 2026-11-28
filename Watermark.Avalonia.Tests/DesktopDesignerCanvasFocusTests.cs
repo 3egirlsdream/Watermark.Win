@@ -45,7 +45,7 @@ public sealed class DesktopDesignerCanvasFocusTests
         var start = scene.Canvas.TranslatePoint(line, scene.Window)!.Value;
         var end = start + new Vector(46, 13);
         scene.Window.MouseDown(start, MouseButton.Left);
-        scene.Window.MouseMove(end);
+        scene.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         scene.Window.MouseUp(end, MouseButton.Left);
         await scene.SettleAsync();
         Assert.Equal(2, scene.Editor.HistoryCount);

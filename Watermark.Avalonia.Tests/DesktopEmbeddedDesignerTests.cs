@@ -124,8 +124,8 @@ public sealed class DesktopEmbeddedDesignerTests
         var metrics = scene.Renderer.Metrics!; var bounds = canvas.CurrentFrame!.Layers.Single().Bounds;
         var local = canvas.ViewTransform.Transform(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
         var start = canvas.TranslatePoint(local, scene.Window)!.Value;
-        scene.Window.MouseDown(start, MouseButton.Left); scene.Window.MouseMove(start + new Vector(20, 10));
-        scene.Window.MouseMove(start + new Vector(40, 20)); scene.Window.MouseUp(start + new Vector(40, 20), MouseButton.Left);
+        scene.Window.MouseDown(start, MouseButton.Left); scene.Window.MouseMove(start + new Vector(20, 10), RawInputModifiers.LeftMouseButton);
+        scene.Window.MouseMove(start + new Vector(40, 20), RawInputModifiers.LeftMouseButton); scene.Window.MouseUp(start + new Vector(40, 20), MouseButton.Left);
         await scene.Settled(); Assert.Equal(history + 1, scene.Editor.HistoryCount); Assert.False(scene.Editor.IsTransactionActive);
         Assert.NotEqual(0, scene.Editor.Draft.Children[0].Style.Transform.OffsetXPercent);
         var after = scene.Renderer.Metrics!; Assert.Equal(metrics.DecodeCount, after.DecodeCount);
