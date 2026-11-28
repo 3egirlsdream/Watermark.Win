@@ -45,7 +45,13 @@ public sealed class MultiFrameControls : UserControl
         var heading=new Grid{ColumnDefinitions=new("*,Auto")};var title=new StackPanel{Spacing=3,HorizontalAlignment=HorizontalAlignment.Left};
         var kicker=Text("MULTI-FRAME",11,16.5,"#7B8492",760);var caption=Text("多帧影像",15,18.75,"#182131",760);title.Children.Add(kicker);title.Children.Add(caption);heading.Children.Add(title);
         var pill=new Border{Child=count,Padding=new Thickness(8,4),Background=Brush("#1F2F81FF"),BorderBrush=Brush("#472F81FF"),BorderThickness=new(1),CornerRadius=new(999),VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(pill,1);heading.Children.Add(pill);content.Children.Add(heading);
-        var hint=Text("可直接应用，或先用 1600px 代理预览；“应用合成”始终重新生成全分辨率 16-bit 母版。",12,17.4,"#64748B");hint.TextWrapping=TextWrapping.Wrap;hint.Margin=new Thickness(0,2,0,12);var hintCard=Card(hint,12);content.Children.Add(hintCard);
+        var hint = Text("可直接应用，或先用 1600px 代理预览；“应用合成”始终重新生成全分辨率 16-bit 母版。", 12, 17.4, "#64748B");
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.UseCjkQuoteWrapping = true;
+        hint.PreserveLastLineAtNaturalHeight = true;
+        hint.Margin = new Thickness(0, 2, 0, 12);
+        var hintCard = Card(hint, 12);
+        content.Children.Add(hintCard);
         var capabilityBody=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=12};var capabilityTitle=Text("配准能力受限",16,24,"#31577F",700);capabilityTitle.TextWrapping=TextWrapping.Wrap;capability.TextWrapping=TextWrapping.Wrap;capability.HorizontalAlignment=HorizontalAlignment.Left;capabilityBody.Children.Add(capabilityTitle);Grid.SetColumn(capability,1);capabilityBody.Children.Add(capability);
         capabilityCard=Card(capabilityBody,0);capabilityCard.Padding=new Thickness(12,10);capabilityCard.Background=Brush("#EEF5FF");capabilityCard.BorderBrush=Brush("#C9DFFB");capabilityCard.Margin=new Thickness(0,14,0,0);capabilityCard.IsVisible=false;workspace.Children.Add(capabilityCard);
         var modes=new StackPanel{Spacing=10};starTrail=Mode("星轨","Maximum · 不对齐",WMStackMode.StarTrail);staticSky=Mode("银河堆栈","星点配准 · Sigma",WMStackMode.StaticSky);modes.Children.Add(starTrail);modes.Children.Add(staticSky);var modeLayout=new Border{Child=modes,Padding=new Thickness(0,12)};workspace.Children.Add(modeLayout);

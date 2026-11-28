@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2558 项（原生 1784、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，保留上轮全部用例和现有断言，在原多帧回归中补充正文及素材行的文字渲染模式检查。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-text/verified-release-gate/c481323ede344e139eacf9a39e12d404/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-multiframe-text/case-names.json` 和 `artifacts/test-results/windows-multiframe-text/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2559 项（原生 1785、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，保留上轮全部用例和现有断言，新增根据 WebView2 实测断行编写的多帧说明宽度回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-quote-wrap/verified-release-gate/ccd932b7dc1c4fc4ab247d8a3c52ed34/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-multiframe-quote-wrap/case-names.json` 和 `artifacts/test-results/windows-multiframe-quote-wrap/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -364,7 +364,9 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 
 Windows 多帧面板的正文、数值框和页脚采用原版 WebView2 实屏测得的灰度抗锯齿，素材名称和角色按钮沿用实测的子像素绘制。15 处实屏样本中，三个复选框标签的字宽与原版一致，字缘的平均最大 RGB 色道差由 7.21–8.38 降至 2.84–3.66，素材名称和两个角色按钮的采样像素与修改前一致。「应用合成」按钮去除了彩色字缘，笔画像素的平均最大 RGB 色道差从 12.41 增至 13.77。x64 发布实窗复测 24 个交互状态，并验证保存、读回和取消复用预览且图像处理计数一致。对照记录位于 `artifacts/test-results/windows-multiframe-text/validation.json` 和 `artifacts/test-results/windows-multiframe-text/text-comparison.png`。
 
-277 DIP 宽的说明文字在两版使用相同字体、字号、行高和可用宽度。WebView2 首行保留「应用合成」的右引号，当前原生首行在「合」后换行。独立调用实际发布包的 Avalonia 11.3.23 断行器时缺少右引号后的原版断行点，Avalonia 12.1.4 的隔离探针返回该点。当前工作台的换行差异仍待修正。记录位于 `artifacts/test-results/windows-multiframe-text/reference-hint-wrap.json`、`artifacts/test-results/windows-multiframe-text/native-hint-wrap.json` 和同目录的两个 `linebreak-positions` 报告。[Avalonia 11.3.23 断行规则](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/Avalonia.Base/Media/TextFormatting/Unicode/LineBreakEnumerator.cs#L571-L620)
+多帧说明沿用原版的中文引号断行位置。原生按现有字形宽度排版，将引号类别用于计算换行，显示、无障碍和业务文案均保留原字。Windows 200% 缩放下，260–600 DIP 侧栏的 24 次宽度变化中，x64 发布实窗与 WebView2 每行文字完全一致，修复 9 次提前换行或末行缺失。说明的矩形最大差异为 0.004688 DIP，仍使用 12 DIP 字号和 17.4 DIP 行高。540 DIP 下两次 Avalonia 的说明区像素逐字节一致。工作台实窗复测配置保存、读回和取消，复用预览且图像处理计数一致。证据位于 `artifacts/test-results/windows-multiframe-quote-wrap/validation.json` 和 `artifacts/test-results/windows-multiframe-quote-wrap/wrap-comparison.png`。旧版引号断行探针记录位于 `artifacts/test-results/windows-multiframe-text/linebreak-positions.json`。[Unicode 断行规则](https://www.unicode.org/reports/tr14/#LB19)
+
+多帧页脚两颗按钮在 340 DIP、200% 缩放的原版和原生实窗中，文字起点和每字 14 DIP 的字符间距一致。独立绘制探针在同一窗口将字形向右移动 0.25 DIP 后，两颗按钮的平均最大 RGB 色道差分别从 14.45 和 13.77 降至 6.02 和 5.50。其余窗口尺寸和交互状态待核对。记录位于 `artifacts/test-results/windows-multiframe-quote-wrap/footer-raster-origin-audit.json`。
 
 多帧「高级设置」的整行可点击，空格和回车切换展开状态，键盘焦点保留在标题。即使侧栏已滚到底部，展开时也保持当前滚动位置。展开后 Tab 进入「对齐」，收起后 Tab 跳到「预览合成」。收起时关闭下拉列表，合成期间仍可查看设置。Windows 200% 实窗对照三档窗口的 33 个状态，标题、控件和设置区域的最大坐标差为 0.046875 DIP。展开和收起三角形的实色像素范围一致，字形和边缘仍有抗锯齿差异。工作台从多帧切到预设并返回后，设置恢复收起，侧栏回到顶部，已保存的 2.4、7.1 和 4 保持不变，预览、历史和处理计数一致。对照图和记录位于 `artifacts/test-results/windows-multiframe-disclosure/disclosure-comparison.png` 和 `artifacts/test-results/windows-multiframe-disclosure/disclosure-validation.json`。
 

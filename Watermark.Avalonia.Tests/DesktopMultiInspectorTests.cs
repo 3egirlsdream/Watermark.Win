@@ -50,6 +50,49 @@ public sealed class DesktopMultiInspectorTests
         var mode=sky?WMStackMode.StaticSky:WMStackMode.StarTrail;var draft=new WMMultiFrameDraft(mode,media.ToDictionary(m=>m.Id,m=>(WMFrameRole?)(m.Id=="media-3"?WMFrameRole.Dark:WMFrameRole.Light)),sky,true,sky){Advanced=WMMultiFrameAdvancedDraft.CreateDefault(mode) with{ReferenceMediaId=empty?null:"media-1"}};
         return new WMWorkspaceState{Media=media,Message="正在处理合成帧",MultiFrameTool=new(draft,new(WMImagingFeature.StarTrail,true,true,!name.StartsWith("unavailable"),long.MaxValue,long.MaxValue,name.StartsWith("unavailable")?"此设备暂不支持星点配准":null),name.StartsWith("busy"))};
     }
+
+    [AvaloniaFact]
+    public void MultiInspector_HintKeepsQuotesWithTheirTextAndAllLinesVisibleDuringResize()
+    {
+        const string original = "可直接应用，或先用 1600px 代理预览；“应用合成”始终重新生成全分辨率 16-bit 母版。";
+        var cases = new (int Width, int[] LineEnds)[]
+        {
+            (340, [28, 49]), (335, [26, 49]), (336, [28, 49]), (290, [22, 46, 49]),
+            (260, [20, 37, 49]), (310, [25, 49]), (350, [29, 49]), (540, [49]), (340, [28, 49])
+        };
+        var view = new MultiFrameControls();
+        view.Present(State("many"));
+        var window = new Window { Content = view, Width = cases[0].Width, Height = 480 };
+        window.Show();
+        try
+        {
+            foreach (var (width, lineEnds) in cases)
+            {
+                window.Width = width;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var hint = view.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(item => AutomationProperties.GetAutomationId(item) == "multi-hint");
+                Assert.Equal(width - 63, hint.Bounds.Width, 3);
+                Assert.Equal(original, hint.Text);
+                Assert.Equal(12, hint.FontSize);
+                Assert.Equal(17.4, hint.LineHeight);
+                var lines = hint.TextLayout.TextLines;
+                Assert.Equal(lineEnds.Length, lines.Count);
+                var start = 0;
+                for (var index = 0; index < lines.Count; index++)
+                {
+                    var text = string.Concat(lines[index].TextRuns.Select(run => run.Text.ToString())).TrimEnd('\n', '\r');
+                    Assert.Equal(original[start..lineEnds[index]], text);
+                    Assert.Equal(17.4, lines[index].Height, 3);
+                    start = lineEnds[index];
+                }
+                Assert.Equal(lines.Count * hint.LineHeight, hint.Bounds.Height, 3);
+            }
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public async Task MultiInspector_ProgressRunsOnlyWhileTheVisibleStackIsBusy()
     {
