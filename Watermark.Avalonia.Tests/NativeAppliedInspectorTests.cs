@@ -881,6 +881,103 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaTheory]
+    [InlineData("e", false, 95, 105)]
+    [InlineData("e", true, 95, 103)]
+    [InlineData("w", false, 95, 103)]
+    [InlineData("w", true, 95, 103)]
+    [InlineData("n", false, 66, 74)]
+    [InlineData("n", true, 66, 74)]
+    [InlineData("s", false, 66, 74)]
+    [InlineData("s", true, 66, 74)]
+    public async Task AppliedCanvas_LineResizeMatchesTheWebViewCommitAndKeepsTheOppositeEnd(
+        string handle, bool alt, double halfwayLength, double finalLength)
+    {
+        var vertical = handle is "n" or "s";
+        var leading = handle is "n" or "w";
+        await using var context = await OpenAsync(document =>
+        {
+            document.Children.Clear();
+            document.Children.Add(new WMLine
+            {
+                ID = "NODE", Name = "分割线", PNode = new(0, "0"), Thickness = 4,
+                Orientation = vertical ? Watermark.Shared.Enums.Orientation.Vertical : Watermark.Shared.Enums.Orientation.Horizontal,
+                Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(35),
+                    Width = vertical ? WMStyleLength.Auto() : WMStyleLength.Percent(25),
+                    Height = vertical ? WMStyleLength.Percent(25) : WMStyleLength.Auto() }
+            });
+        });
+        await context.SelectAsync("NODE");
+        var canvas = context.Surface;
+        Assert.True(canvas.SnappingEnabled);
+        const double zoom = .729;
+        canvas.SetZoom(zoom);
+        context.Window.UpdateLayout();
+        var frame = canvas.CurrentFrame!;
+        var bounds = Assert.Single(frame.Layers, layer => layer.NodeId == "NODE").Bounds;
+        var grip = vertical ? new Point(bounds.X + bounds.Width / 2, bounds.Y + (leading ? 0 : bounds.Height))
+            : new Point(bounds.X + (leading ? 0 : bounds.Width), bounds.Y + bounds.Height / 2);
+        var start = canvas.TranslatePoint(grip.Transform(canvas.ViewTransform), context.Window)!.Value;
+        var direction = leading ? -1 : 1;
+        var modifiers = alt ? RawInputModifiers.Alt : RawInputModifiers.None;
+        var selectionLayer = typeof(TemplateCanvas).GetMethod("SelectionLayer", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var preview = context.Host.Controller.State.PreviewUrl;
+        var metrics = context.Host.Metrics.Snapshot();
+        var history = context.Editor.HistoryCount;
+        var imageHistory = context.Host.Controller.State.History.Count;
+        var trail = vertical ? bounds.ParentHeight : bounds.ParentWidth;
+
+        context.Window.MouseDown(start, MouseButton.Left, modifiers);
+        foreach (var (distance, length) in new[] { (8, halfwayLength), (16, finalLength) })
+        {
+            context.Window.MouseMove(DragPoint(distance), RawInputModifiers.LeftMouseButton | modifiers);
+            await context.Session.WaitForPreviewAsync();
+            var selection = Assert.IsType<WMDesignSceneLayer>(selectionLayer.Invoke(canvas, null)).Bounds;
+            CheckGeometry(selection, length);
+            Assert.True(context.Editor.IsTransactionActive);
+            Assert.Equal(history, context.Editor.HistoryCount);
+            Assert.Same(frame, canvas.CurrentFrame);
+            Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
+            AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
+        }
+
+        context.Window.MouseUp(DragPoint(16), MouseButton.Left, modifiers);
+        await context.Session.WaitForPreviewAsync();
+        await Until(() => !ReferenceEquals(frame, canvas.CurrentFrame));
+        CheckGeometry(Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "NODE").Bounds, finalLength);
+        Assert.False(context.Editor.IsTransactionActive);
+        Assert.Equal(history + 1, context.Editor.HistoryCount);
+        var prepared = context.Host.Controller.State.PreviewUrl;
+        var settled = context.Host.Metrics.Snapshot();
+        AssertStages(metrics, settled, 1);
+        await context.Session.CommitAsync();
+        Assert.Equal(imageHistory + 1, context.Host.Controller.State.History.Count);
+        Assert.Equal(prepared, context.Host.Controller.State.PreviewUrl);
+        AssertStages(settled, context.Host.Metrics.Snapshot(), 0);
+        var restored = Global.ReadConfig(context.Host.Controller.State.TemplateEdit!.CanvasJson!);
+        Assert.Equal(2, restored.LayoutSchemaVersion);
+        var line = Assert.IsType<WMLine>(Assert.Single(restored.Children));
+        Assert.Equal("0", line.PNode.PID);
+        Assert.Equal(0, line.PNode.SEQ);
+        Assert.Equal(4, line.Thickness);
+        var crossAxis = vertical ? line.Style.Width : line.Style.Height;
+        var resizeAxis = vertical ? line.Style.Height : line.Style.Width;
+        Assert.True(crossAxis.IsAuto);
+        Assert.Equal(0, crossAxis.Value);
+        Assert.Equal(WMStyleLength.Percent(0).Unit, resizeAxis.Unit);
+        Assert.Equal(finalLength, resizeAxis.Value * trail * zoom / 100, 6);
+
+        Point DragPoint(int distance) => start + (vertical ? new Vector(0, distance * direction) : new Vector(distance * direction, 0));
+        double FixedEnd(WMDesignBounds box) => vertical ? box.Y + (leading ? box.Height : 0) : box.X + (leading ? box.Width : 0);
+        void CheckGeometry(WMDesignBounds box, double length)
+        {
+            Assert.Equal(length, (vertical ? box.Height : box.Width) * zoom, 6);
+            Assert.Equal(FixedEnd(bounds), FixedEnd(box), 6);
+            Assert.Equal(vertical ? bounds.X : bounds.Y, vertical ? box.X : box.Y, 6);
+            Assert.Equal(vertical ? bounds.Width : bounds.Height, vertical ? box.Width : box.Height, 6);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("absolute", "commit")]
     [InlineData("flow", "commit")]
     [InlineData("rotate", "commit")]
