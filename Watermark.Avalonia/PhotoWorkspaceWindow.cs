@@ -1420,6 +1420,14 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 moreButton.Focus();
                 return;
             }
+            // Returning to the open workbench keeps its live edits and jobs.
+            if (selection == initial.SessionId && host.Controller.State.Recovery is null
+                && sessions.Any(entry => entry.Id == selection && !entry.RequiresRecovery))
+            {
+                ShowLibrary(false);
+                moreButton.Focus();
+                return;
+            }
             await SettleWorkspaceBeforeSwitchAsync();
             if (!IsWorkspaceSwitchCurrent(initial.SessionGeneration)) return;
             showingExport = false;

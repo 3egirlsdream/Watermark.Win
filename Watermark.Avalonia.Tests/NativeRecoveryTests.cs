@@ -388,18 +388,33 @@ public sealed class NativeRecoveryTests : IDisposable
         {
             await WaitAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true);
             await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red)]);
-            var id = host.Controller.State.SessionId!; File.Delete(host.Controller.State.Media[0].Artifact.FilePath);
+            var id = host.Controller.State.SessionId!;
+            var artifact = host.Controller.State.Media[0].Artifact.FilePath;
+            var originalBytes = await File.ReadAllBytesAsync(artifact);
+            File.Delete(artifact);
             Click(window.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == "我的模板" && button.IsEffectivelyVisible));
             var more = Button(window, "更多");
-            Assert.Single(more.ContextMenu!.Items.OfType<MenuItem>(), item => item.Header as string == "最近工作台")
-                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            await WaitAsync(() => window.OwnedWindows.Any());
-            var sessions = window.OwnedWindows.Single(); window.UpdateLayout(); sessions.UpdateLayout();
-            var list = sessions.GetVisualDescendants().OfType<ListBox>().Single();
-            list.SelectedItem = list.Items.OfType<ListBoxItem>().Single(item => item.Tag as string == id);
-            Click(Assert.Single(sessions.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开"));
+            var recent = Assert.Single(more.ContextMenu!.Items.OfType<MenuItem>(), item => item.Header as string == "最近工作台");
+            await OpenCurrentAsync();
             await WaitAsync(() => window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Any(control => control.IsEffectivelyVisible));
             Assert.Equal(id, host.Controller.State.SessionId); Assert.Equal(WMWorkspaceOpenStatus.MissingMedia, host.Controller.State.Recovery!.Status);
+
+            await File.WriteAllBytesAsync(artifact, originalBytes);
+            await OpenCurrentAsync();
+            await WaitAsync(() => host.Controller.State.Recovery is null && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+            Assert.Equal(id, host.Controller.State.SessionId);
+            Assert.Single(host.Controller.State.Media);
+
+            async Task OpenCurrentAsync()
+            {
+                recent.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await WaitAsync(() => window.OwnedWindows.Any());
+                var sessions = window.OwnedWindows.Single(); window.UpdateLayout(); sessions.UpdateLayout();
+                var list = sessions.GetVisualDescendants().OfType<ListBox>().Single();
+                list.SelectedItem = list.Items.OfType<ListBoxItem>().Single(item => item.Tag as string == id);
+                Click(Assert.Single(sessions.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开"));
+                await WaitAsync(() => !window.OwnedWindows.Any() && NativeDesignerTestAccess.Field(window, "switchingWorkspace") is false);
+            }
         }
         finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
     }
@@ -477,6 +492,57 @@ public sealed class NativeRecoveryTests : IDisposable
         }
 
         static void Invoke(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
+    [AvaloniaFact]
+    public async Task RecentSessions_SelectingTheCurrentWorkspaceKeepsTheUnappliedColorGrade()
+    {
+        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"));
+        window.Show();
+        try
+        {
+            await WaitAsync(() => WorkbenchInitialized(window));
+            var host = WorkbenchHost(window);
+            await host.Controller.ImportMediaAsync([Photo("color.png", SKColors.Coral)]);
+            Click(Button(window, "工作模式 调色"));
+            await WaitAsync(() => host.Controller.State.Mode == WMWorkspaceMode.ColorGrade
+                && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+            var originalPreview = host.Controller.State.PreviewUrl;
+            await host.Controller.UpdateColorDraftAsync(new WMColorRecipe
+            {
+                Grade = new WMColorGradeSettings { Exposure = .6f }
+            });
+            await WaitAsync(() => host.Controller.State.TransientEditMode == WMWorkspaceMode.ColorGrade
+                && host.Controller.State.PreviewUrl != originalPreview
+                && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+            var before = host.Controller.State;
+            var more = Button(window, "更多");
+            Assert.True(more.Focus(NavigationMethod.Tab));
+            var command = Assert.Single(more.ContextMenu!.Items.OfType<MenuItem>(), item => Equals(item.Header, "最近工作台"));
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitAsync(() => window.OwnedWindows.Any());
+            var dialog = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
+            dialog.UpdateLayout();
+            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
+            var current = Assert.Single(list.Items.OfType<ListBoxItem>(), item => Equals(item.Tag, before.SessionId));
+            list.SelectedItem = current;
+            Assert.True(current.Focus());
+            dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await WaitAsync(() => !window.OwnedWindows.Any() && NativeDesignerTestAccess.Field(window, "switchingWorkspace") is false);
+
+            Assert.Equal(before.SessionGeneration, host.Controller.State.SessionGeneration);
+            Assert.Equal(before.History, host.Controller.State.History);
+            Assert.Equal(before.PreviewUrl, host.Controller.State.PreviewUrl);
+            Assert.Equal(before.ColorGradeTool.Draft, host.Controller.State.ColorGradeTool.Draft);
+            Assert.Equal(WMWorkspaceMode.ColorGrade, host.Controller.State.TransientEditMode);
+            Assert.True(more.IsFocused);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            window.Close();
+            await WaitAsync(() => !window.IsVisible);
+        }
     }
 
     [AvaloniaFact]

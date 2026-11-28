@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2502 项（原生 1734、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2500 项用例，新增两项设置读取失败后仍可新建或恢复工作台的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-workbench-settings-startup/final-release-gate/f03b531bf84a4aafb16321dc145316ab/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-workbench-settings-startup/case-names.json` 和 `artifacts/test-results/windows-workbench-settings-startup/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2504 项（原生 1736、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2502 项用例，新增两项回归，覆盖从「最近工作台」返回当前会话时的调色草稿和进行中的导出。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-recent-current-workbench/final-release-gate/6e03e6d6369e4d9eb99ad935c9a04502/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-recent-current-workbench/case-names.json` 和 `artifacts/test-results/windows-recent-current-workbench/publish-validation.json`。
 
 GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -223,6 +223,8 @@ Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗�
 全量门禁捕获了会话恢复收尾时关闭窗口的竞态。确认后若新的工作台仍在打开，窗口记录关闭请求，等恢复结束再执行。回归在新会话发布时触发关闭，验证原会话按确认删除、新会话成功保存及原始照片保留。
 
 「最近工作台」沿用桌面客户区弹层、Phosphor 图标和居中的页脚按钮。旧 Windows 工作台没有对应的独立弹窗。Windows 200% 缩放实窗显示 18 个会话，长列表使用 11 DIP 滚动条。滚动后按 Esc 保持当前会话并将焦点还给「更多」。方向键和回车能打开正常会话，点击和双击分别验证了版本不兼容和素材缺失的恢复提示。浏览及打开这些样本期间，解码、重放和编码计数保持一致，源图和高版本清单的哈希保持一致。回归覆盖连续触发命令只打开一个弹层、空列表、取消及恢复。实窗记录位于 `artifacts/test-results/windows-recent-sessions/validation.json`。
+
+从「最近工作台」选中当前正常会话时，直接返回工作台并将焦点还给「更多」。Windows x64 实窗在 200% 缩放下用回车验证，调色草稿和当前预览保持原样，两张 JPEG 继续导出，首张文件字节不变。返回期间解码、重放、编码和 GPU 上传计数保持一致。回归还覆盖当前会话素材缺失时显示恢复卡片、补回素材之后重新打开同一会话。实窗结果位于 `artifacts/test-results/windows-recent-current-workbench/windows-color.json` 和 `artifacts/test-results/windows-recent-current-workbench/windows-export.json`。
 
 Windows 应用启动沿用旧桌面的会话选择规则，从最近五个可打开的会话中恢复第一个照片工作台。模板设计草稿仍从设计器入口打开。200% 缩放实窗关闭首个进程后自动恢复两张照片、当前选中项和两条编辑历史。恢复、撤销和重做的预览像素哈希分别与保存时的对应状态一致，三次操作的解码、重放和编码计数均为零。只有高版本会话时首次启动创建一个空工作台，第二次启动复用该会话。源照片与高版本清单的哈希保持一致。实窗记录位于 `artifacts/test-results/windows-startup-resume/validation.json`。
 

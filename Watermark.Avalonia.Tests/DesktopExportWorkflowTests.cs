@@ -519,14 +519,14 @@ public sealed partial class DesktopExportPanelTests
             var bytes = await File.ReadAllBytesAsync(saved.Path);
             if (openRecent)
             {
-                var choosing = await OpenRecentsAsync();
+                var choosing = await OpenRecentsAsync(fixture);
                 Click(Assert.Single(choosing.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "取消"));
                 await Until(() => !fixture.Switching && !fixture.Window.OwnedWindows.Any() && ByName(fixture.Window, "更多").IsFocused);
                 Assert.Equal(previous.SessionGeneration, controller.State.SessionGeneration);
                 Assert.True(controller.State.ExportTool.IsBusy);
                 Assert.False(canceled.Task.IsCompleted);
 
-                choosing = await OpenRecentsAsync();
+                choosing = await OpenRecentsAsync(fixture);
                 var list = Assert.Single(choosing.GetVisualDescendants().OfType<ListBox>());
                 list.SelectedItem = Assert.Single(list.Items.OfType<ListBoxItem>(), item => item.Tag as string == targetId);
                 Click(Assert.Single(choosing.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开"));
@@ -555,15 +555,66 @@ public sealed partial class DesktopExportPanelTests
             release.TrySetResult();
             foreach (var dialog in fixture.Window.OwnedWindows.ToArray()) dialog.Close();
         }
+    }
 
-        async Task<WorkspaceSessionsWindow> OpenRecentsAsync()
+    [AvaloniaFact]
+    public async Task OpeningCurrentHealthyWorkspaceFromRecentsKeepsTheActiveExportAndItsResults()
+    {
+        await using var fixture = await ExportFixture.CreateAsync(2);
+        var controller = fixture.Host.Controller;
+        var initial = controller.State;
+        var secondWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Sink.BeforeSave = async token =>
         {
-            InvokeWorkspaceMenu(fixture.Window, "最近工作台");
-            await Until(() => fixture.Window.OwnedWindows.Any(window => window.IsVisible));
-            var dialog = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(fixture.Window.OwnedWindows));
-            dialog.UpdateLayout();
-            return dialog;
+            if (fixture.Sink.Attempts.Count != 2) return;
+            using var registration = token.Register(() => canceled.TrySetResult());
+            secondWrite.TrySetResult();
+            await release.Task;
+            token.ThrowIfCancellationRequested();
+        };
+
+        Click(ByName(fixture.View, "导出 2 张照片"));
+        try
+        {
+            await secondWrite.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var first = Assert.Single(fixture.Sink.Saved);
+            var bytes = await File.ReadAllBytesAsync(first.Path);
+            var dialog = await OpenRecentsAsync(fixture);
+            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = Assert.Single(list.Items.OfType<ListBoxItem>(), item => Equals(item.Tag, initial.SessionId));
+            Click(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开"));
+            await Until(() => canceled.Task.IsCompleted || !fixture.Switching && !fixture.Window.OwnedWindows.Any());
+
+            Assert.False(canceled.Task.IsCompleted);
+            Assert.True(ByName(fixture.Window, "更多").IsFocused);
+            Assert.True(fixture.View.IsEffectivelyVisible);
+            Assert.Equal(initial.SessionId, controller.State.SessionId);
+            Assert.Equal(initial.SessionGeneration, controller.State.SessionGeneration);
+            Assert.Equal(initial.PreviewUrl, controller.State.PreviewUrl);
+            Assert.True(controller.State.ExportTool.IsBusy);
+
+            release.SetResult();
+            await fixture.ExportedAsync(2);
+            Assert.All(controller.State.ExportTool.Results, result => Assert.Equal(WMExportItemStatus.Succeeded, result.Status));
+            Assert.Equal(2, fixture.Sink.Attempts.Count);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(first.Path));
         }
+        finally
+        {
+            release.TrySetResult();
+            foreach (var dialog in fixture.Window.OwnedWindows.ToArray()) dialog.Close();
+        }
+    }
+
+    private static async Task<WorkspaceSessionsWindow> OpenRecentsAsync(ExportFixture fixture)
+    {
+        InvokeWorkspaceMenu(fixture.Window, "最近工作台");
+        await Until(() => fixture.Window.OwnedWindows.Any(window => window.IsVisible));
+        var dialog = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(fixture.Window.OwnedWindows));
+        dialog.UpdateLayout();
+        return dialog;
     }
 
     [AvaloniaFact]
