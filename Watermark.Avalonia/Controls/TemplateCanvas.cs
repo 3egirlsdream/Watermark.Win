@@ -767,13 +767,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         var sideResize = logoSideResize;
         originAdjustment = sideResize is null ? null : (sideResize.OriginAdjustment.X, sideResize.OriginAdjustment.Y);
+        var snapAfterResize = CanSnap && !alt;
         var corner = directionX != 0 && directionY != 0;
         var textCorner = corner && control is WMText;
         if (DesktopDesignerViewport && textCorner)
         {
             var result = DesktopTextCornerDimensions(bounds, delta, directionX, directionY);
             // Guide proximity can be displayed, but the text ratio follows pointer travel.
-            SnapResize(bounds, result.Width, result.Height, default, true, gestureTextInset, alt, attract: false);
+            SnapResize(bounds, result.Width, result.Height, default, true, gestureTextInset, snapAfterResize, attract: false);
             return result;
         }
 
@@ -808,7 +809,19 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var requestedHeight = height;
         var steppedLine = SnappingEnabled && resizeViewportScale > 0 && control is WMLine;
         var snapLineEndpoint = steppedLine && control.Style.Position == WMPosition.Absolute;
-        (width, height) = SnapResize(bounds, width, height, minimumSize, ratioLocked, inset, alt, desktopLine: snapLineEndpoint);
+        // Moveable resolves the first request using the previous resize callback's
+        // guide setting. The current Alt state applies to layout feedback.
+        var snapBeforeResize = sideResize is null ? snapAfterResize : HasSnapContext && !sideResize.PreviousMoveUsedAlt;
+        (width, height) = SnapResize(bounds, width, height, minimumSize, ratioLocked, inset, snapBeforeResize, desktopLine: snapLineEndpoint);
+        if (sideResize is not null)
+        {
+            sideResize.PreviousMoveUsedAlt = alt || snapAltPressed;
+            if (!snapAfterResize && snapBeforeResize)
+            {
+                snapStep = null;
+                ClearSnapGuides();
+            }
+        }
         if (steppedLine)
         {
             // The viewport size advances in whole DIPs during both free and
@@ -824,14 +837,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             // Feed the layout correction back into the pointer request before
             // reapplying the same guides. Rendering uses only the final sizes.
             (width, height) = SnapResize(bounds, Math.Max(minimumSize.Width, requestedWidth + correction.Width),
-                Math.Max(minimumSize.Height, requestedHeight + correction.Height), minimumSize, ratioLocked, inset, alt);
+                Math.Max(minimumSize.Height, requestedHeight + correction.Height), minimumSize, ratioLocked, inset, snapAfterResize);
         }
         else if (resizeViewportScale > 0 && sideResize is not null
             && MacCanvasResize.FindSteppedSideCorrection(bounds, interaction with { Width = width, Height = height },
                 resizeViewportScale, DesktopMinimumResizeDip) is { } side)
         {
             (width, height) = SnapResize(bounds, Math.Max(minimumSize.Width, requestedWidth + side.Width),
-                Math.Max(minimumSize.Height, requestedHeight + side.Height), minimumSize, ratioLocked, inset, alt);
+                Math.Max(minimumSize.Height, requestedHeight + side.Height), minimumSize, ratioLocked, inset, snapAfterResize);
             sideResize.SizeAdjustment += new Vector(side.Width, side.Height);
             sideResize.OriginAdjustment += new Vector(side.OriginX, side.OriginY);
             originAdjustment = (sideResize.OriginAdjustment.X, sideResize.OriginAdjustment.Y);

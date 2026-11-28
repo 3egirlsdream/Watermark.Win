@@ -214,6 +214,8 @@ Windows 200% 实窗在 31.9% 和 22% 画布缩放下，对照非等比父容器�
 
 横向实窗样本用两段不同的超限行程得到同一配置。回归覆盖容器和 Logo 的横纵手柄，并确认同一次拖拽继续越过限制时复用草稿和预览。每次有效调整新增一次布局、栅格化和合成，松手及保存复用结果。三份 V2 配置重开后，外接框与配置哈希一致。另在实窗调整双色 Logo 的宽度，移走外部源图后从模板内相对路径重开，两个颜色取样点仍与保存时一致。记录位于 `artifacts/test-results/windows-designer-oversized-side/validation.json`。
 
+在 .NET 10 隔离诊断中，将原版末次拖动请求送入现有的共享尺寸处理，再以预览框的尺寸和位移提交，两组已越界容器的选框与保存坐标均在 0.00005 DIP 内复现。该结果验证了共享几何处理，Windows Avalonia 的此类拖动入口仍使用上面记录的单轴限制。对照位于 `artifacts/test-results/windows-designer-logo-alt-snap/oversized-save-geometry-reference.json`。
+
 绝对定位 Logo 的边手柄和解锁角点沿用 1 DIP 步进，边手柄只改变操作轴。Windows 200% 实窗中，右侧手柄、自由角点和 8 × 8 DIP 下限与原版的布局坐标一致。两版 132 × 49 DIP 的宽幅结果在四角内侧都显示素材颜色。Avalonia 完整属性中的比例锁定沿用当前 Logo 框比例，20 DIP 水平角点拖动保持 5∶3。原版在 900 DIP 桌面参照窗口隐藏「缩放」工具，该样本使用默认自由缩放。比例开关保留当前帧、模板字节和历史。两档缩放下验证撤销和保存。移走合成源图后，重开仍可从模板内的相对资源路径加载同一图像，并恢复 88 × 46.2 DIP 尺寸。拖拽、松手和保存期间复用已解码的素材。记录位于 `artifacts/test-results/windows-designer-logo-resize/validation.json` 和 `artifacts/test-results/windows-designer-logo-lock-audit/validation.json`。
 
 独立 Logo 在角点和侧边拖动期间复用原位图。Windows 200% 实窗对照原版右下角和右侧手柄，按下至松手前均显示同一份 355 × 215 像素的图层位图。两组拖动及最终选框坐标与原版一致，双色图案的分界差小于 0.51 DIP，色带内采样的 RGB 一致。右侧手柄的实时框高度取整为 67 DIP，松手后恢复原高 66.99 DIP。每次拖动只新增一次布局、栅格化和合成，松手和保存复用结果。另在实窗打开完整属性并开启比例锁定，拖动中两轴倍率均约为 1.17913，选框保持 5∶3。回归覆盖上侧、锁比例角点、合成容器与取消。在保存重开前移走源图，模板使用内部资源恢复 129 × 66.99 DIP 图框，配置和资源哈希一致。记录位于 `artifacts/test-results/windows-designer-logo-live-raster/validation.json`。
@@ -222,7 +224,7 @@ Windows 200% 实窗在 31.9% 和 22% 画布缩放下，对照非等比父容器�
 
 同一次拖动内连续越过上边界后再折返，后续指针位置继续使用前一步测得的尺寸和选框原点。Windows 200% 缩放实窗用隔离探针对照四步越界折返轨迹，选框和保存后的位置、尺寸最大相差 0.0032 DIP，两版均保存约 8 DIP 高度。右侧手柄在父容器内往返四步，最大差异为 0.0013 DIP。每次有效移动只生成一份预览，重复坐标、松手和保存复用已有结果。每次拖动新增一条历史，新手势和取消后重试均从初始布局开始。撤销、重做、V2 重开及移走外部源图后的模板资源读取均已核对。越界和边界内的实窗记录位于 `artifacts/test-results/windows-designer-logo-continued-resize/validation.json` 和 `artifacts/test-results/windows-designer-logo-continued-resize/interior-resize-validation.json`。
 
-22% 画布缩放时，按住 Alt 开始同一拖动的首步吸附仍有差异。原版 WebView2 首次请求 30 DIP 高度，Avalonia 首次计算 26 DIP，折返后两版都保存约 8 DIP 高度，横向位置相差约 2.36 DIP。隔离诊断中，原版首步前预先关闭吸附时，四步选框最大相差 0.0022 DIP。Avalonia 探针仅在首步保留吸附时，与原版常规 Alt 操作的最大差异为 0.0014 DIP。该对照位于 `artifacts/test-results/windows-designer-logo-continued-resize/first-resize-snap-difference-22.json`。
+嵌套 Logo 缩放沿用原版的 Alt 时序。每次指针移动先使用上一轮吸附状态，随后按当前 Alt 状态进行边界重算。吸附检测沿活动边的两个端点与中点，参考线采用原版的布局取整。Windows 200% 实窗覆盖 22% 缩放下拖前已按住 Alt、拖动中松开再按下，以及 31.9% 缩放的右侧手柄。隔离探针使用同一组输入，两版 16 个选框的位置和尺寸最大相差 0.0014 DIP，保存重开最大相差 0.0004 DIP。持有 Alt 的取样中无参考线显示。重复坐标、相同布局、松手和保存复用预览，每次拖动新增一条历史。撤销、重做和从相对路径恢复 Logo 均已验证。记录见 `artifacts/test-results/windows-designer-logo-alt-snap/validation.json`。
 
 连续布局中的容器也按 1 DIP 步长换算尺寸，父容器的内边距、间距和同级顺序继续参与布局。Windows 200% 实窗在 31.9% 和 22% 画布缩放下对照横向及纵向的六次拖拽。选中容器和前后同级的最终布局坐标差小于 0.0001 DIP。前方图层保持位置，后方图层沿排列方向移动。拖拽新增一次布局和合成，同一步内的后续指针移动、松手及保存复用当前结果。两个 V2 样本重开后保留连续定位方式、图层顺序、尺寸和配置哈希。最终布局记录位于 `artifacts/test-results/windows-designer-flow-resize/validation.json`。
 

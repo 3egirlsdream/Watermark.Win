@@ -1487,16 +1487,36 @@ public sealed class DesktopDesignerNestedResizeTests
     [InlineData("n", -3, -15, 49, 26, -7.33637, -10.0352, true)]
     public Task RotatedLogoSideResize_UsesTheOriginalProjectedOrigin(string handle, int dx, int dy,
         double previewWidth, double previewHeight, double offsetX, double offsetY, bool useAlt) =>
-        VerifyRotatedLogoSideResize(handle, dx, dy, previewWidth, previewHeight, offsetX, offsetY, useAlt, continuePastBoundary: false);
+        VerifyRotatedLogoSideResize(handle, dx, dy, previewWidth, previewHeight, offsetX, offsetY, useAlt);
 
     [AvaloniaFact]
     public Task RotatedLogoSideResize_CarriesBoundaryCorrectionsThroughTheReturnDrag() =>
-        VerifyRotatedLogoSideResize("n", -3, -15, 49, 26, -7.33637, -10.0352, useAlt: true, continuePastBoundary: true);
+        VerifyRotatedLogoSideResize("n", -3, -15, 49, 26, -7.33637, -10.0352, useAlt: true,
+            remainingMoves:
+            [
+                (new Vector(-5, -23), 7.69742, 7.5098, 49, 26),
+                (new Vector(-8, -30), 12.49833, 7.5211, 48.9794, 26.4333),
+                (new Vector(0, -8), 16.73755, 6.92310, 49, 8.00001)
+            ]);
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RotatedLogoSideResize_WithAltUsesOriginalGuideTiming(bool sendAltKeyDown) =>
+        VerifyRotatedLogoSideResize("n", -3, -15, 34, 15, -7.62569, -6.98822, useAlt: true,
+            zoom: .22, positionTolerance: .0014, sendAltKeyDown: sendAltKeyDown,
+            remainingMoves:
+            [
+                (new Vector(-5, -23), 4.78293, 5.20955, 34, 18),
+                (new Vector(-8, -30), 8.53742, 5.20962, 33.9507, 18.208),
+                (new Vector(0, -8), 9.278256, 4.88363, 34, 8.00004)
+            ]);
 
     private static async Task VerifyRotatedLogoSideResize(string handle, int dx, int dy,
-        double previewWidth, double previewHeight, double offsetX, double offsetY, bool useAlt, bool continuePastBoundary)
+        double previewWidth, double previewHeight, double offsetX, double offsetY, bool useAlt,
+        double zoom = .319, double positionTolerance = .001, bool sendAltKeyDown = false,
+        (Vector Travel, double X, double Y, double Width, double Height)[]? remainingMoves = null)
     {
-        const double zoom = .319;
         var path = CreateLogo();
         var logo = Assert.IsType<WMLogo>(CreateNode("logo", path));
         logo.Percent = 10;
@@ -1531,15 +1551,21 @@ public sealed class DesktopDesignerNestedResizeTests
             var initial = renderer.Metrics!;
 
             var modifiers = useAlt ? RawInputModifiers.Alt : RawInputModifiers.None;
+            if (sendAltKeyDown)
+            {
+                Assert.True(canvas.Focus());
+                window.KeyPressQwerty(PhysicalKey.AltLeft, modifiers);
+            }
             window.MouseDown(start, MouseButton.Left, modifiers);
             window.MouseMove(end, RawInputModifiers.LeftMouseButton | modifiers);
             await Settled(window);
+            if (useAlt) Assert.Empty((System.Collections.IEnumerable)NativeDesignerTestAccess.Field(canvas, "snapGuides"));
 
             var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
             var selection = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("Selection")!.GetValue(held)).Bounds;
             var live = (selection.X * zoom, selection.Y * zoom, selection.Width * zoom, selection.Height * zoom);
-            Assert.True(Math.Abs(live.Item1 - (before.X * zoom + offsetX)) < .001
-                && Math.Abs(live.Item2 - (before.Y * zoom + offsetY)) < .001
+            Assert.True(Math.Abs(live.Item1 - (before.X * zoom + offsetX)) < positionTolerance
+                && Math.Abs(live.Item2 - (before.Y * zoom + offsetY)) < positionTolerance
                 && Math.Abs(live.Item3 - previewWidth) < .001 && Math.Abs(live.Item4 - previewHeight) < .001,
                 $"WebView2 origin and size {(before.X * zoom + offsetX, before.Y * zoom + offsetY, previewWidth, previewHeight)}, Avalonia {live}");
             Assert.True(editor.IsTransactionActive);
@@ -1556,16 +1582,10 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.Equal(initial.CompositeCount + 1, prepared.CompositeCount);
             Assert.Equal(initial.EncodeCount, prepared.EncodeCount);
 
-            if (continuePastBoundary)
+            if (remainingMoves is not null)
             {
                 // These are consecutive moves in one original WebView2 gesture.
-                var steps = new[]
-                {
-                    (new Vector(-5, -23), 7.69742, 7.5098, 49d, 26d),
-                    (new Vector(-8, -30), 12.49833, 7.5211, 48.9794, 26.4333),
-                    (new Vector(0, -8), 16.73755, 6.92310, 49d, 8.00001)
-                };
-                foreach (var (travel, x, y, width, height) in steps)
+                foreach (var (travel, x, y, width, height) in remainingMoves)
                 {
                     end = start + travel;
                     window.MouseMove(end, RawInputModifiers.LeftMouseButton | modifiers);
@@ -1599,7 +1619,7 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.True(editor.Undo());
             await Settled(window);
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
-            if (continuePastBoundary)
+            if (remainingMoves is not null)
             {
                 // A new gesture starts from the restored layout, including after cancellation.
                 for (var attempt = 0; attempt < 2; attempt++)
@@ -1607,7 +1627,7 @@ public sealed class DesktopDesignerNestedResizeTests
                     window.MouseDown(start, MouseButton.Left, modifiers);
                     window.MouseMove(start + new Vector(dx, dy), RawInputModifiers.LeftMouseButton | modifiers);
                     await Settled(window);
-                    Assert.Equal(26, FindBounds(canvas, "NODE").Height * zoom, 6);
+                    Assert.Equal(previewHeight, FindBounds(canvas, "NODE").Height * zoom, 6);
                     canvas.CancelGesture();
                     await Settled(window);
                     Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
@@ -1617,6 +1637,7 @@ public sealed class DesktopDesignerNestedResizeTests
         }
         finally
         {
+            if (sendAltKeyDown) window.KeyReleaseQwerty(PhysicalKey.AltLeft, RawInputModifiers.None);
             canvas.CancelGesture();
             editor.MarkSaved();
             await window.RequestCloseAsync();

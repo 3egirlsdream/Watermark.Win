@@ -37,7 +37,8 @@ public sealed partial class TemplateCanvas
         return new Rect(left, top, corners.Max(point => point.X) - left, corners.Max(point => point.Y) - top);
     }
     private static double Anchor(Rect rect, bool vertical, int anchor) => vertical ? rect.Left + rect.Width * anchor / 2 : rect.Top + rect.Height * anchor / 2;
-    private bool CanSnap => SnappingEnabled && !snapAltPressed && snapContext is not null;
+    private bool HasSnapContext => SnappingEnabled && snapContext is not null;
+    private bool CanSnap => HasSnapContext && !snapAltPressed;
 
     private void BeginSnapping(WMDesignBounds bounds)
     {
@@ -64,8 +65,9 @@ public sealed partial class TemplateCanvas
             }
             return false;
         }
+        var roundOrigins = desktopContainerCornerView.HasValue || logoSideResize is not null;
         var targets = frame.Layers.Where(layer => IsLayerVisible(layer) && !MovesWithSelection(layer))
-            .Select(layer => new SnapTarget(layer.NodeId, Rectangle(layer.Bounds, World(layer.Bounds, roundOrigins: desktopContainerCornerView.HasValue) * view))).ToArray();
+            .Select(layer => new SnapTarget(layer.NodeId, Rectangle(layer.Bounds, World(layer.Bounds, roundOrigins) * view))).ToArray();
         var start = new Point().Transform(view); var end = new Point(frame.CanvasWidth, frame.CanvasHeight).Transform(view);
         snapContext = new(new Rect(start, end), targets);
     }
@@ -170,14 +172,15 @@ public sealed partial class TemplateCanvas
     }
 
     private (double Width, double Height) SnapResize(WMDesignBounds bounds, double width, double height,
-        Size minimumSize, bool ratioLocked, double inset, bool alt, bool attract = true, bool desktopLine = false)
+        Size minimumSize, bool ratioLocked, double inset, bool snapping, bool attract = true, bool desktopLine = false)
     {
         snapStep = null;
-        if (!CanSnap || alt) { ClearSnapGuides(); return (width, height); }
+        if (!snapping) { ClearSnapGuides(); return (width, height); }
         var changesWidth = handle!.Contains('w') || handle.Contains('e'); var changesHeight = handle.Contains('n') || handle.Contains('s');
         // Moveable measures from integer layout offsets while persistence uses
         // the original fixed anchor.
-        var resizeView = desktopLine ? World(bounds, roundOrigins: true) * view : gestureWorldView;
+        var desktopSide = logoSideResize is not null;
+        var resizeView = desktopLine || desktopSide ? World(bounds, roundOrigins: true) * view : gestureWorldView;
         var rect = ResizeRectangle(bounds, width, height, resizeView);
         var widthProbe = ResizeRectangle(bounds, width + 1, height, resizeView);
         var heightProbe = ResizeRectangle(bounds, width, height + 1, resizeView);
@@ -190,7 +193,7 @@ public sealed partial class TemplateCanvas
         var anchors = desktopLine ? edgeSnapAnchors : allSnapAnchors;
         var xAllowed = Enumerable.Range(0, 3).Select(anchor => anchors[anchor] && CanChange(Coefficients(true, anchor))).ToArray();
         var yAllowed = Enumerable.Range(0, 3).Select(anchor => anchors[anchor] && CanChange(Coefficients(false, anchor))).ToArray();
-        var candidates = SnapCandidates(rect, edgeTargetsOnly: desktopContainerCornerView.HasValue || desktopLine);
+        var candidates = SnapCandidates(rect, edgeTargetsOnly: desktopContainerCornerView.HasValue || desktopLine || desktopSide);
         // Element guides are measured from the selected proxy's client box.
         // Align that measurement to the integer layout origin before stepping.
         Point? elementLayoutOffset = desktopLine && bounds.ParentId is not null
@@ -200,6 +203,8 @@ public sealed partial class TemplateCanvas
         if (!attract) return (width, height);
         if (desktopContainerCornerView is { } cornerView)
             return SnapDesktopContainerCorner(bounds, width, height, minimumSize, cornerView, candidates);
+        if (desktopSide)
+            return SnapDesktopLogoSide(bounds, width, height, minimumSize, resizeView, candidates);
         var x = Nearest(rect, candidates, true, xAllowed, usePaperSteps: desktopLine, elementLayoutOffset: elementLayoutOffset?.X);
         var y = Nearest(rect, candidates, false, yAllowed, usePaperSteps: desktopLine, elementLayoutOffset: elementLayoutOffset?.Y);
         var correction = new Vector(); var attracted = false;
@@ -248,6 +253,58 @@ public sealed partial class TemplateCanvas
         }
     }
 
+    private (double Width, double Height) SnapDesktopLogoSide(WMDesignBounds bounds, double width, double height,
+        Size minimum, Matrix resizeView, IReadOnlyList<SnapCandidate> candidates)
+    {
+        var horizontal = handle is "e" or "w";
+        var sign = handle is "w" or "n" ? -1 : 1;
+        var origin = new Point().Transform(resizeView);
+        var fixedPoint = horizontal ? new Point(sign < 0 ? bounds.Width : 0, bounds.Height / 2)
+            : new Point(bounds.Width / 2, sign < 0 ? bounds.Height : 0);
+        var fixedCenter = fixedPoint.Transform(resizeView);
+        var axis = (horizontal ? new Point(sign, 0) : new Point(0, sign)).Transform(resizeView) - origin;
+        var crossAxis = (horizontal ? new Point(0, height) : new Point(width, 0)).Transform(resizeView) - origin;
+        var movingCenter = fixedCenter + axis * (horizontal ? width : height);
+        var angle = (Math.Atan2(axis.Y, axis.X) * 180 / Math.PI + 180) % 180;
+        var correction = 0d;
+
+        // The side handle checks its two endpoints and midpoint along the resize axis.
+        for (var index = -1; index <= 1; index++)
+        {
+            var offset = ResizePointOffset(movingCenter + crossAxis * (.5 * index), candidates);
+            var snapToVertical = Math.Abs(offset.Y) < Math.Abs(offset.X) && (angle <= 87 || angle >= 93);
+            var change = snapToVertical ? offset.X / axis.X
+                : offset.Y != 0 && angle is >= 3 and <= 177 ? offset.Y / axis.Y : 0;
+            if (Math.Abs(change) > Math.Abs(correction)) correction = change;
+        }
+        return horizontal ? (Math.Max(minimum.Width, width + correction), height)
+            : (width, Math.Max(minimum.Height, height + correction));
+    }
+
+    private Vector ResizePointOffset(Point point, IReadOnlyList<SnapCandidate> candidates)
+    {
+        var x = 0d;
+        var y = 0d;
+        var nearestX = double.PositiveInfinity;
+        var nearestY = double.PositiveInfinity;
+        foreach (var candidate in candidates)
+        {
+            var distance = DesktopGuidePosition(candidate) - (candidate.Vertical ? point.X : point.Y);
+            if (Math.Abs(distance) > SnapDistance) continue;
+            if (candidate.Vertical && Math.Abs(distance) < nearestX)
+            {
+                x = distance;
+                nearestX = Math.Abs(distance);
+            }
+            else if (!candidate.Vertical && Math.Abs(distance) < nearestY)
+            {
+                y = distance;
+                nearestY = Math.Abs(distance);
+            }
+        }
+        return new Vector(x, y);
+    }
+
     private (double Width, double Height) SnapDesktopContainerCorner(
         WMDesignBounds bounds, double width, double height, Size minimumSize,
         Matrix cornerView, IReadOnlyList<SnapCandidate> candidates)
@@ -267,7 +324,7 @@ public sealed partial class TemplateCanvas
         // Resize first considers the three moving corners and then aligns
         // the active corner using the resulting dimensions.
         var corner = Position(directionX, directionY, width + widthChange, height + heightChange);
-        var correction = Offset(corner);
+        var correction = ResizePointOffset(corner, candidates);
         if (correction == default && widthChange == 0 && heightChange == 0) return (width, height);
         var local = ((Point)correction).Transform(inverse) - inverseOrigin;
         return (Math.Max(minimumSize.Width, Math.Round(width + widthChange + directionX * local.X, 9)),
@@ -276,37 +333,12 @@ public sealed partial class TemplateCanvas
         Point Position(int x, int y, double w, double h) =>
             fixedCorner + (new Point(x * w, y * h).Transform(cornerView) - cornerOrigin);
 
-        Vector Offset(Point point)
-        {
-            var x = 0d;
-            var y = 0d;
-            var nearestX = double.PositiveInfinity;
-            var nearestY = double.PositiveInfinity;
-            foreach (var candidate in candidates)
-            {
-                var coordinate = DesktopGuidePosition(candidate);
-                var distance = coordinate - (candidate.Vertical ? point.X : point.Y);
-                if (Math.Abs(distance) > SnapDistance) continue;
-                if (candidate.Vertical && Math.Abs(distance) < nearestX)
-                {
-                    x = distance;
-                    nearestX = Math.Abs(distance);
-                }
-                else if (!candidate.Vertical && Math.Abs(distance) < nearestY)
-                {
-                    y = distance;
-                    nearestY = Math.Abs(distance);
-                }
-            }
-            return new Vector(x, y);
-        }
-
         void ConsiderCorner(int x, int y)
         {
             var corner = Position(x, y, width, height);
             var vector = corner - fixedCorner;
             var angle = (Math.Atan2(vector.Y, vector.X) * 180 / Math.PI + 180) % 180;
-            var offset = Offset(corner);
+            var offset = ResizePointOffset(corner, candidates);
             // Skip the guide that runs along the corner's resize direction.
             var snapToVertical = Math.Abs(offset.X) > Math.Abs(offset.Y) && (angle <= 87 || angle >= 93);
             if (!snapToVertical && (offset.Y == 0 || angle < 3 || angle > 177)) return;

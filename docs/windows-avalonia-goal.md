@@ -20,13 +20,15 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2536 项（原生 1767、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2535 项用例和原断言，新增嵌套 Logo 连续越界折返回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-logo-continued-resize/final-release-gate/4b7f06a767f84253bfe004513c939979/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-logo-continued-resize/case-names.json` 和 `artifacts/test-results/windows-designer-logo-continued-resize/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2538 项（原生 1769、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2536 项用例和原断言，新增两项嵌套 Logo 的 Alt 吸附回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-logo-alt-snap/final-release-gate/fc63fe66d5574fe38ecad47d6b6e0ffe/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-logo-alt-snap/case-names.json` 和 `artifacts/test-results/windows-designer-logo-alt-snap/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
 画布拖拽漏收松手事件时，首次没有按键的移动沿用原版位置并结束手势。Windows 200% 缩放实窗核对了分割线移动、拉伸和按住 Shift 的旋转，迟到的松手复用已提交的预览。四组都验证了一次撤销、重做和 V2 保存重开。普通松手事件仍保留原版的 64 DIP 跳变限制。详见 [拖拽参考线](windows-designer-shell.md#拖拽参考线)。
 
 嵌套 Logo 的侧边手柄按原版换算旋转父容器内的选框位置，保留未操作轴的保存尺寸。连续越界、折返及边界内来回拖动都沿用同一次手势的尺寸和位置修正。Windows 200% 缩放实窗验证高度从此前的 25 DIP 校正到原版的 8 DIP，重复的鼠标坐标复用草稿和预览。撤销、重做和 V2 保存重开保留模板内相对路径素材。记录见 [桌面设计器核对记录](windows-designer-shell.md)。
+
+嵌套 Logo 的边手柄吸附使用活动边端点、中点和原版参考线取整。按住 Alt 开始拖动，以及拖动中松开再按下时，边界重算使用原版的状态切换时机。Windows 200% 缩放实窗核对两档画布缩放、四组输入和保存重开，保存坐标最大相差 0.0004 DIP。记录位于 `artifacts/test-results/windows-designer-logo-alt-snap/validation.json`。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 

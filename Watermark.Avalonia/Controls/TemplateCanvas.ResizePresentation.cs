@@ -19,6 +19,7 @@ public sealed partial class TemplateCanvas
     {
         public Vector SizeAdjustment { get; set; }
         public Vector OriginAdjustment { get; set; }
+        public bool PreviousMoveUsedAlt { get; set; }
         public (Point Position, KeyModifiers Modifiers, bool CanSnap)? LastMove { get; set; }
     }
 
