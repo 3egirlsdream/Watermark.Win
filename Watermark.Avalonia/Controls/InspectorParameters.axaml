@@ -24,7 +24,7 @@
     <Setter Property="LineHeight" Value="18" />
   </Style>
   <Style Selector="NumericUpDown.export-quality-value /template/ TextBox#PART_TextBox">
-    <Setter Property="Height" Value="28" />
+    <Setter Property="Height" Value="{Binding Height, RelativeSource={RelativeSource TemplatedParent}}" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="LineHeight" Value="18" />
   </Style>

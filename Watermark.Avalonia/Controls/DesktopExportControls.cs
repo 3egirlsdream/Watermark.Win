@@ -57,7 +57,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private BoxShadows runHighlightShadow = CssElevation(11, 24, Color.Parse("#4D1769E0"));
     private BoxShadows resolutionShadow = CssElevation(3, 9, Color.Parse("#1A1C2C42"));
     private readonly Border surface;
-    private readonly Border panel;
+    private readonly Border[] pixelBorders;
+    private readonly Grid overviewLayout;
     private readonly TextBlock runText = Text("导出 0 张照片", 12, Brushes.White, 800);
     private readonly TextBlock hint = Text("完成后保存到设备默认图片目录", 8, Brush("#6F7B8F"));
     private readonly Border progressBox;
@@ -111,7 +112,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         AutomationProperties.SetAutomationId(pending, "desktop-export-pending");
         var sections = new StackPanel { Spacing = 10, Margin = new Thickness(10, 0, 10, 4) };
         AutomationProperties.SetAutomationId(sections, "desktop-export-body");
-        sections.Children.Add(Overview());
+        var (overviewFrame, overviewContent, overviewOutline, overviewIcon) = BuildOverview();
+        overviewLayout = overviewContent;
+        sections.Children.Add(overviewFrame);
 
         var formatGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 7 };
         foreach (var (value, label, mark, subtitle) in new[] { (WMExportFormat.Jpeg8, "JPEG", "JPG", "通用 · 文件更小"), (WMExportFormat.Png16, "PNG 16", "PNG", "无损 · 保留细节"), (WMExportFormat.Tiff16, "TIFF 16", "TIF", "专业 · 后期流程") })
@@ -141,13 +144,24 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             var button = Command(label, surface, 93, 13, "export-option");
             button.Classes.Add("export-format");
             button.Padding = new Thickness(9, 10); button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            button.SizeChanged += (_, _) => content.Height = Math.Max(0, button.Bounds.Height - button.Padding.Top - button.Padding.Bottom - button.BorderThickness.Top - button.BorderThickness.Bottom);
+            button.BorderThickness = new Thickness(1);
+            button.SizeChanged += (_, _) => UpdateContentHeight();
+            button.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == BorderThicknessProperty || change.Property == PaddingProperty) UpdateContentHeight();
+            };
+            void UpdateContentHeight()
+            {
+                var inset = button.Padding.Top + button.Padding.Bottom + button.BorderThickness.Top + button.BorderThickness.Bottom;
+                content.Height = Math.Max(0, button.Bounds.Height - inset);
+            }
             button.Click += (_, _) => { if (value == WMExportFormat.Jpeg8 || value == WMExportFormat.Png16 && canPng || value == WMExportFormat.Tiff16 && canTiff) Change(draft with { Format = value }); };
             var frame = new Border { Child = button, CornerRadius = new CornerRadius(13), Background = Brushes.Transparent, RenderTransform = new TranslateTransform() };
             RenderOptions.SetRequiresFullOpacityHandling(frame, true);
             Grid.SetColumn(frame, formats.Count); formatGrid.Children.Add(frame); formats[value] = (button, check, markBox, markText, small);
         }
-        sections.Children.Add(Section("文件格式", "选择兼容性或高精度工作流", formatGrid));
+        var formatSection = Section("文件格式", "选择兼容性或高精度工作流", formatGrid);
+        sections.Children.Add(formatSection);
         var qualityNumber = new NativeNumberInput(wholeNumbers: false, updateWhileTyping: true)
         {
             ClipValueToMinMax = true,
@@ -199,10 +213,13 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 source == customSize || customSize.IsVisualAncestorOf(source)) return;
             e.Handled = customSize.FocusEditor(NavigationMethod.Pointer);
         }, RoutingStrategies.Bubble);
-        custom.Children.Add(new Border { Child = number, MinHeight = 38, Background = Brush("#F2F5F9"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(0, 0, 9, 0), HorizontalAlignment = HorizontalAlignment.Right }); Grid.SetColumn(custom.Children[1], 1);
-        AutomationProperties.SetAutomationId(custom.Children[1], "desktop-export-custom-number");
+        var customNumberFrame = new Border { Child = number, MinHeight = 38, Background = Brush("#F2F5F9"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(0, 0, 9, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        Grid.SetColumn(customNumberFrame, 1);
+        custom.Children.Add(customNumberFrame);
+        AutomationProperties.SetAutomationId(customNumberFrame, "desktop-export-custom-number");
         customRow = new Border { Child = custom, BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 11, 0, 0), IsVisible = false }; sizeBody.Children.Add(customRow);
-        sections.Children.Add(Section("输出尺寸", "按照片最长边等比缩放", sizeBody, resolutionValue));
+        var sizeSection = Section("输出尺寸", "按照片最长边等比缩放", sizeBody, resolutionValue);
+        sections.Children.Add(sizeSection);
         var destinationGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 7 };
         foreach (var (value, label, icon, subtitle) in new[] { (WMExportDestinationKind.PlatformDefault, "默认目录", "folder-open", "快速保存"), (WMExportDestinationKind.SystemPicker, "选择位置", "magnifying-glass", "点击选择文件夹") })
         {
@@ -221,13 +238,15 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             Grid.SetColumn(check, 2);
             content.Children.Add(check);
             var button = Command(label, content, 58, 13, "export-option"); button.Cursor = handCursor; button.Padding = new Thickness(9, 8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.Click += (_, _) => { if (!disposed) DestinationRequested?.Invoke(value); };
+            button.BorderThickness = new Thickness(1);
             Grid.SetColumn(button, destinations.Count); destinationGrid.Children.Add(button); destinations[value] = (button, check, small);
         }
         var destinationBody = new StackPanel { Spacing = 12 }; destinationBody.Children.Add(destinationGrid);
         var directoryContent = new Grid { ColumnDefinitions = new ColumnDefinitions("18,*"), ColumnSpacing = 7 }; var directoryIcon = Icon("folder-open", 24, Accent); directoryIcon.HorizontalAlignment = HorizontalAlignment.Left; directoryContent.Children.Add(directoryIcon); directory.TextTrimming = TextTrimming.CharacterEllipsis; directory.TextWrapping = TextWrapping.NoWrap; directory.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(directory, 1); directoryContent.Children.Add(directory);
         directoryRow = new Border { Child = directoryContent, MinHeight = 34, Padding = new Thickness(9, 6), Background = Brush("#F4F7FB"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), IsVisible = false }; destinationBody.Children.Add(directoryRow);
         AutomationProperties.SetAutomationId(directoryRow, "desktop-export-directory");
-        sections.Children.Add(Section("保存位置", "决定每次导出后的保存方式", destinationBody));
+        var destinationSection = Section("保存位置", "决定每次导出后的保存方式", destinationBody);
+        sections.Children.Add(destinationSection);
         var retryForeground = Brush("#0E57C5");
         retryText = Text("仅重试失败的 0 张", 11, retryForeground, 750);
         retryText.FontFamily = NativeCssSystemFonts.Resolve(FontFamily, retryText.FontWeight);
@@ -304,7 +323,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         AutomationProperties.SetAutomationId(footerFrame, "desktop-export-actions");
         var footerSpace = new FooterSpace(footerFrame);
         var panelBody = new StackPanel(); panelBody.Children.Add(sections); panelBody.Children.Add(footerSpace);
-        panel = new Border { Child = panelBody, Margin = new Thickness(0, 4, 0, 0), Background = Brush("#F6F8FB"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), ClipToBounds = true };
+        var panel = new Border { Child = panelBody, Margin = new Thickness(0, 4, 0, 0), Background = Brush("#F6F8FB"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), ClipToBounds = true };
+        pixelBorders = [panel, pending, overviewOutline, overviewIcon, formatSection, qualitySection, sizeSection, destinationSection,
+            Quality.NumberFrame, customNumberFrame, directoryRow, progressBox];
         AutomationProperties.SetAutomationId(panel, "desktop-export-panel"); body.Children.Add(panel);
         var scroll = new ScrollViewer
         {
@@ -408,7 +429,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
     private static extern int SystemParametersInfo(uint action, uint param, out int value, uint flags);
 
-    private Border Overview()
+    private (Border Frame, Grid Content, Border Outline, Border IconFrame) BuildOverview()
     {
         var radius = new CornerRadius(17);
         var layout = new Grid
@@ -417,13 +438,14 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             Margin = new Thickness(14, 13), ClipToBounds = true
         };
         var iconTint = Brush("#1CFFFFFF");
-        layout.Children.Add(new Border
+        var iconFrame = new Border
         {
             Child = Icon("images", 24, Brush("#7FB1FF")),
             Width = 42, Height = 42, Background = iconTint, BackgroundSizing = BackgroundSizing.OuterBorderEdge,
             BorderBrush = iconTint, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(13), VerticalAlignment = VerticalAlignment.Center
-        });
+        };
+        layout.Children.Add(iconFrame);
         var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         copy.Children.Add(Text("本次输出", 10, Brush("#9DAABD"), 700));
         copy.Children.Add(overview);
@@ -450,25 +472,33 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             GradientStops = [new(Color.Parse("#474491FF"), 0), new(Color.Parse("#004491FF"), 1)]
         };
         var glowLayer = new Border { Background = glow, CornerRadius = radius, IsHitTestVisible = false };
-        glowLayer.SizeChanged += (_, _) =>
+        var outline = new Border { BorderBrush = Brush("#14FFFFFF"), BorderThickness = new Thickness(1), CornerRadius = radius, IsHitTestVisible = false };
+        glowLayer.SizeChanged += (_, _) => UpdateGradients();
+        outline.PropertyChanged += (_, change) =>
         {
+            if (change.Property == Border.BorderThicknessProperty) UpdateGradients();
+        };
+
+        void UpdateGradients()
+        {
+            var border = outline.BorderThickness.Left;
             // CSS positions gradients inside the border and paints them underneath it.
-            var width = Math.Max(0, glowLayer.Bounds.Width - 2);
-            var height = Math.Max(0, glowLayer.Bounds.Height - 2);
+            var width = Math.Max(0, glowLayer.Bounds.Width - 2 * border);
+            var height = Math.Max(0, glowLayer.Bounds.Height - 2 * border);
             // CSS 135deg keeps a 45-degree vector even in a wide overview card.
-            gradient.StartPoint = new RelativePoint(1 + (width - height) / 4, 1 + (height - width) / 4, RelativeUnit.Absolute);
-            gradient.EndPoint = new RelativePoint(1 + (3 * width + height) / 4, 1 + (3 * height + width) / 4, RelativeUnit.Absolute);
-            glow.Center = glow.GradientOrigin = new RelativePoint(1 + width * .92, 1 + height * .08, RelativeUnit.Absolute);
+            gradient.StartPoint = new RelativePoint(border + (width - height) / 4, border + (height - width) / 4, RelativeUnit.Absolute);
+            gradient.EndPoint = new RelativePoint(border + (3 * width + height) / 4, border + (3 * height + width) / 4, RelativeUnit.Absolute);
+            glow.Center = glow.GradientOrigin = new RelativePoint(border + width * .92, border + height * .08, RelativeUnit.Absolute);
             var glowRadius = Math.Sqrt(Math.Pow(width * .92, 2) + Math.Pow(height * .92, 2)) * .34;
             glow.RadiusX = glow.RadiusY = new RelativeScalar(glowRadius, RelativeUnit.Absolute);
-        };
+        }
         var surface = new Grid
         {
             Children =
             {
                 new Border { Background = gradient, CornerRadius = radius, IsHitTestVisible = false },
                 glowLayer,
-                new Border { BorderBrush = Brush("#14FFFFFF"), BorderThickness = new Thickness(1), CornerRadius = radius, IsHitTestVisible = false },
+                outline,
                 layout
             }
         };
@@ -478,7 +508,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             BoxShadow = CssElevation(12, 26, Color.Parse("#21142234"))
         };
         AutomationProperties.SetAutomationId(frame, "desktop-export-overview");
-        return frame;
+        return (frame, layout, outline, iconFrame);
     }
 
     private void Change(WMExportDraft next) { if (disposed || syncing || next == draft) return; draft = next; DraftChanged?.Invoke(next); }
@@ -611,9 +641,16 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         if (borderWidth != width)
         {
             borderWidth = width;
+            var border = new Thickness(width);
             surface.BorderThickness = new Thickness(width, 0, 0, 0);
-            panel.BorderThickness = new Thickness(width);
-            foreach (Border row in results.Children) row.BorderThickness = new Thickness(width);
+            customRow.BorderThickness = new Thickness(0, width, 0, 0);
+            foreach (var frame in pixelBorders) frame.BorderThickness = border;
+            foreach (Border row in results.Children) row.BorderThickness = border;
+            foreach (var format in formats.Values) format.Button.BorderThickness = border;
+            foreach (var destination in destinations.Values) destination.Button.BorderThickness = border;
+            overviewLayout.Margin = new Thickness(13 + width, 12 + width);
+            Quality.Number.Margin = new Thickness(8 + width, 0);
+            Quality.Number.Height = Quality.Number.MinHeight = 30 - 2 * width;
         }
         return base.MeasureOverride(availableSize);
     }
@@ -739,7 +776,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     {
         var button = new Button { Content = content, MinWidth = 0, MinHeight = height, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(radius), Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { styleClass } }; AutomationProperties.SetName(button, name); return button;
     }
-    private static void StyleChoice(Button button, bool selected) { button.Background = Brush(selected ? "#EEF5FF" : "#F6F8FB"); button.BorderBrush = Brush(selected ? "#9E1769E0" : "#001769E0"); button.BorderThickness = new Thickness(1); }
+    private static void StyleChoice(Button button, bool selected) { button.Background = Brush(selected ? "#EEF5FF" : "#F6F8FB"); button.BorderBrush = Brush(selected ? "#9E1769E0" : "#001769E0"); }
     private static Border Section(string title, string subtitle, Control content, TextBlock? output = null)
     {
         var layout = new StackPanel { Spacing = 12 }; var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var copy = new StackPanel { Spacing = 2 }; var name = Text(title, 12, Brush("#172033"), 700); name.LineHeight = 15; copy.Children.Add(name); copy.Children.Add(Text(subtitle, 9, Brush("#6F7B8F"))); heading.Children.Add(copy);

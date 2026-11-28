@@ -663,6 +663,14 @@ public sealed class DesktopExportBrowserGeometryTests
             var arrows = outerBar.GetVisualDescendants().OfType<RepeatButton>()
                 .Where(button => button.Name is "PART_LineUpButton" or "PART_LineDownButton").ToArray();
             Assert.Equal(2, arrows.Length);
+            var cards = new[] { "文件格式", "图片质量", "输出尺寸", "保存位置" }.Select(title =>
+                view.GetVisualDescendants().OfType<Border>().Single(card =>
+                    AutomationProperties.GetAutomationId(card) == "desktop-export-" + title)).ToArray();
+            var initialHeights = cards.Select(card => card.Bounds.Height).ToArray();
+            var overview = view.GetVisualDescendants().OfType<Border>().Single(card =>
+                AutomationProperties.GetAutomationId(card) == "desktop-export-overview");
+            var initialOverviewHeight = overview.Bounds.Height;
+            var initialExtent = outer.Extent.Height;
             var platform = window.PlatformImpl!;
             var notifyDpiChange = Assert.IsType<Action<double>>(
                 platform.GetType().GetProperty(nameof(TopLevel.ScalingChanged))?.GetValue(platform));
@@ -685,6 +693,20 @@ public sealed class DesktopExportBrowserGeometryTests
                 Assert.Equal(300, outer.Offset.Y);
                 Assert.Equal(40, list.Offset.Y);
                 var border = borderPixels / scale;
+                var borderDelta = 2 * (1 - border);
+                var overviewHeight = Math.Max(82, initialOverviewHeight - borderDelta);
+                for (var i = 0; i < cards.Length; i++)
+                {
+                    Assert.Equal(new Thickness(border), cards[i].BorderThickness);
+                    Assert.Equal(initialHeights[i] - (i == 3 ? 2 : 1) * borderDelta, cards[i].Bounds.Height, 6);
+                }
+                Assert.Equal(overviewHeight, overview.Bounds.Height, 6);
+                Assert.Equal(initialExtent - (initialOverviewHeight - overviewHeight) - 6 * borderDelta, outer.Extent.Height, 6);
+                var destination = Button("默认目录");
+                var destinationIcon = Assert.IsType<PhosphorIcon>(((Grid)destination.Content!).Children[0]);
+                Assert.Equal(new Thickness(border), destination.BorderThickness);
+                Assert.Equal(destination.Bounds.Height / 2,
+                    destinationIcon.TranslatePoint(new Point(0, destinationIcon.Bounds.Height / 2), destination)!.Value.Y, 6);
                 Assert.All(Rows(), row =>
                 {
                     Assert.Equal(new Thickness(border), Assert.IsType<Border>(row).BorderThickness);
@@ -1051,6 +1073,25 @@ public sealed class DesktopExportBrowserGeometryTests
             Key(PhysicalKey.ArrowUp);
             Assert.Equal(61, drafts[^1].Quality);
             Assert.Equal(6, drafts.Count);
+
+            var platform = window.PlatformImpl!;
+            var notifyDpiChange = Assert.IsType<Action<double>>(
+                platform.GetType().GetProperty(nameof(TopLevel.ScalingChanged))?.GetValue(platform));
+            foreach (var (scale, physicalBorder) in new[] { (1.25, 1), (1.5, 1), (1.75, 1), (2.0, 2), (1.0, 1) })
+            {
+                notifyDpiChange(scale);
+                Update();
+                var border = physicalBorder / scale;
+                Assert.Equal(new Thickness(border), sizeFrame.BorderThickness);
+                Assert.Equal(new Thickness(border), qualityFrame.BorderThickness);
+                Assert.Equal(16.5, size.Bounds.Height);
+                Assert.Equal(30 - 2 * border, quality.Bounds.Height, 6);
+                Assert.Equal(sizeFrame.Bounds.Height / 2, Center(size).Y - sizeFrame.TranslatePoint(default, window)!.Value.Y, 6);
+                Assert.Equal(qualityFrame.Bounds.Height / 2, Center(quality).Y - qualityFrame.TranslatePoint(default, window)!.Value.Y, 6);
+                Assert.Equal(8 + border, quality.TranslatePoint(default, qualityFrame)!.Value.X, 6);
+                Assert.True(quality.IsFocused);
+                Assert.Equal(6, drafts.Count);
+            }
         }
         finally { window.Close(); }
 
