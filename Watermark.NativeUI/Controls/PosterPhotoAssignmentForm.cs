@@ -256,7 +256,32 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if(ReferenceEquals(pointer,e.Pointer)){var from=dragIndex;var target=moved?rows.Children.Take(selection.Sources.Count).Select((row,index)=>(row,index)).FirstOrDefault(item=>item.row.Bounds.Contains(e.GetPosition(rows))):(row:(Control?)null,index:-1);EndDrag();if(target.row is not null)Move(from,target.index);e.Handled=true;}base.OnPointerReleased(e);
+        if (ReferenceEquals(pointer, e.Pointer))
+        {
+            var from = dragIndex;
+            var target = moved ? DropIndex(e) : -1;
+            EndDrag();
+            if (target >= 0 && target < selection.Sources.Count) Move(from, target);
+            e.Handled = true;
+        }
+        base.OnPointerReleased(e);
+    }
+
+    private int DropIndex(PointerReleasedEventArgs e)
+    {
+        Control? row;
+        if (desktopDialog)
+        {
+            // A captured pointer can be released over a row clipped by either scroll viewer.
+            if (dragRoot is not { } root || root.InputHitTest(e.GetPosition(root)) is not Visual hit) return -1;
+            row = hit.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(control => ReferenceEquals(control.GetVisualParent(), rows));
+        }
+        else
+        {
+            var position = e.GetPosition(rows);
+            row = rows.Children.FirstOrDefault(child => child.Bounds.Contains(position));
+        }
+        return row is null ? -1 : rows.Children.IndexOf(row);
     }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e){if(ReferenceEquals(pointer,e.Pointer))EndDrag();base.OnPointerCaptureLost(e);}
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e){EndDrag();base.OnDetachedFromVisualTree(e);}

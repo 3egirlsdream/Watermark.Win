@@ -175,6 +175,57 @@ public sealed class PosterPhotoAssignmentFormTests
         }
         finally{form.Dispose();window.Close();await form.PendingDisposal;}
     }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DesktopDropOutsideTheListDoesNotReorderRowsHiddenBehindTheHeaderOrFooter(bool above)
+    {
+        var sources = Enumerable.Range(0, 12).Select(index => new Source($"photo-{index}.png")).ToArray();
+        await using var selection = new WMNativePhotoSelection(sources);
+        var originalOrder = selection.Sources.ToArray();
+        using var form = new PosterPhotoAssignmentForm(selection, sources.Length, new Picker());
+        var background = new Button();
+        var root = new Grid { Children = { background } };
+        var window = new Window { Width = 982, Height = 625, Content = root };
+        window.Show();
+        await using var dialog = new DesktopPosterPhotoAssignmentDialog(window, background, form);
+        root.Children.Add(dialog);
+        try
+        {
+            Pump(window);
+            var list = Assert.IsType<ScrollViewer>(Id(form, "poster-assignment-list"));
+            list.Offset = new Vector(0, 220);
+            Pump(window);
+            var viewport = BoundsInWindow(list);
+            var adjacent = BoundsInWindow(Id(form, above ? "poster-assignment-header" : "poster-assignment-footer"));
+            var frames = Enumerable.Range(0, sources.Length).Select(index => Id(form, $"poster-assignment-item-{index}")).ToArray();
+            var origin = frames.First(frame => viewport.Deflate(new Thickness(4)).Contains(BoundsInWindow(frame)));
+            var hidden = frames.Select(BoundsInWindow).Select(frame => frame.Intersect(adjacent)).First(area => area.Height > 12);
+            var from = BoundsInWindow(origin).Center;
+            var target = new Point(from.X, hidden.Center.Y);
+            Assert.False(viewport.Contains(target));
+            Assert.True(adjacent.Contains(target));
+
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(from + new Vector(0, 12));
+            Assert.Equal(.56, origin.Opacity);
+            window.MouseMove(target);
+            Pump(window);
+            Assert.Contains(frames, frame => !ReferenceEquals(frame, origin) && BoundsInWindow(frame).Contains(target));
+            window.MouseUp(target, MouseButton.Left);
+            Pump(window);
+
+            Assert.Equal(originalOrder, selection.Sources);
+            Assert.True(dialog.IsOpen);
+            Assert.Equal(1, origin.Opacity);
+            Assert.All(sources, source => Assert.Equal(0, source.Opens));
+        }
+        finally { window.Close(); }
+
+        Rect BoundsInWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+    }
+
     private static Control Id(Control root,string id)=>root.GetVisualDescendants().OfType<Control>().Single(c=>AutomationProperties.GetAutomationId(c)==id);
     private static Button Button(Control root,string name)=>root.GetVisualDescendants().OfType<Button>().Single(c=>AutomationProperties.GetName(c)==name);
     private static void Pump(Window window){Dispatcher.UIThread.RunJobs();window.UpdateLayout();AvaloniaHeadlessPlatform.ForceRenderTimerTick();Dispatcher.UIThread.RunJobs();window.UpdateLayout();}
