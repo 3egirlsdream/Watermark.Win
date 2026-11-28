@@ -82,17 +82,47 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task ImportTemplatePathsAsync(string[] configs)
     {
+        var imported = 0;
+        var skipped = 0;
+        var failed = 0;
+        (string File, string Message)? firstFailure = null;
+        var cancelled = false;
         foreach (var path in configs)
         {
             if (closed || closing) return;
-            await RunAsync(async () =>
+            try
             {
-                var imported = await templateLibrary.ImportWithConfirmationAsync(path, name => Dispatcher.UIThread.InvokeAsync(
+                var id = await templateLibrary.ImportWithConfirmationAsync(path, name => Dispatcher.UIThread.InvokeAsync(
                     () => closed || closing ? Task.FromResult(false) : ConfirmAsync("替换模板", $"替换本机“{name}”？")));
-                if (imported is null || closed || closing) return;
-                RefreshLibrary();
-                ShowToast("模板已导入");
-            });
+                if (id is null) skipped++;
+                else imported++;
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+                skipped++;
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                firstFailure ??= (Path.GetFileName(path), ex.Message);
+            }
         }
+
+        if (closed || closing) return;
+        if (imported > 0) RefreshLibrary();
+        if (configs.Length == 1)
+        {
+            if (firstFailure is { } failure) ShowToast(failure.Message, true);
+            else if (imported == 1) ShowToast("模板已导入");
+            else if (cancelled) ShowToast("已取消");
+            return;
+        }
+
+        var summary = $"已导入 {imported} 个模板";
+        if (skipped > 0) summary += $"，跳过 {skipped} 个";
+        if (firstFailure is { } initial)
+            ShowToast($"{summary}，失败 {failed} 个。首个失败文件为“{initial.File}”。{initial.Message}", true);
+        else if (imported > 0) ShowToast(summary + "。");
     }
 }

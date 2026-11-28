@@ -7,6 +7,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using SkiaSharp;
@@ -15,6 +16,7 @@ using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
+using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 
@@ -106,6 +108,49 @@ public sealed class DesktopTemplateDropTests
         await fixture.WaitForImportAsync();
         Assert.Empty(fixture.Library.Library.Templates);
         Assert.Empty(fixture.Host.Controller.State.Media);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, "已导入 1 个模板，跳过 1 个，失败 1 个。")]
+    [InlineData(true, "已导入 2 个模板，失败 1 个。")]
+    public async Task LibraryDrop_MixedBatchRetainsFailuresAfterLaterImports(bool replace, string summary)
+    {
+        await using var fixture = await Workbench.OpenAsync();
+        var existing = fixture.WriteTemplate("初版", "SAME", "已安装");
+        await fixture.Library.ImportAsync(existing);
+        var installed = fixture.Library.ConfigPath("SAME");
+        var originalConfig = File.ReadAllBytes(installed);
+        var malformed = Path.Combine(fixture.Root, "无效模板.json");
+        File.WriteAllText(malformed, "{}");
+        var replacement = fixture.WriteTemplate("新版", "SAME", "拖入替换");
+        var next = fixture.WriteTemplate("新模板", "NEXT", "随后导入");
+        using var transfer = Transfer(Storage<IStorageFile>(malformed), Storage<IStorageFile>(replacement), Storage<IStorageFile>(next));
+        Assert.Equal(DragDropEffects.Copy, fixture.Drag(transfer, RawDragEventType.Drop, DragDropEffects.Copy));
+        var toast = Field<NativeToast>(fixture.Window, "toast");
+
+        try
+        {
+            var actionId = replace ? "desktop-confirm-accept" : "desktop-confirm-cancel";
+            Button? action = null;
+            await Until(() => (action = fixture.Window.OwnedWindows.Where(child => child.Title == "替换模板")
+                .SelectMany(child => child.GetVisualDescendants().OfType<Button>())
+                .SingleOrDefault(button => AutomationProperties.GetAutomationId(button) == actionId)) is { Bounds.Width: > 0 });
+            Assert.Equal(originalConfig, File.ReadAllBytes(installed));
+            Assert.False(File.Exists(fixture.Library.ConfigPath("NEXT")));
+            Assert.False(toast.IsVisible);
+            action!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await fixture.WaitForImportAsync();
+
+            if (replace) Assert.Equal("拖入替换", await AssertStoredAsync(installed, replacement));
+            else Assert.Equal(originalConfig, File.ReadAllBytes(installed));
+            Assert.Equal("随后导入", await AssertStoredAsync(fixture.Library.ConfigPath("NEXT"), next));
+            Assert.Equal(new[] { "NEXT", "SAME" }, fixture.Library.Library.Templates.Select(item => item.ID).Order());
+            Assert.True(toast.IsVisible);
+            Assert.Equal(Color.Parse("#B34434"), Assert.IsAssignableFrom<ISolidColorBrush>(toast.Background).Color);
+            Assert.Equal(summary + "首个失败文件为“无效模板.json”。模板配置缺少 ID。", Assert.IsAssignableFrom<TextBlock>(toast.Child).Text);
+            Assert.Empty(fixture.Host.Controller.State.History);
+        }
+        finally { foreach (var modal in fixture.Window.OwnedWindows.ToArray()) modal.Close(); }
     }
 
     [AvaloniaFact]
