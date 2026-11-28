@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2519 项（原生 1750、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2518 项用例，新增套用模板页脚按钮的按下、禁用和位置回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-footer-states/final-release-gate/5d55b594a01f4a578543b20d2e669a28/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-footer-states/case-names.json` 和 `artifacts/test-results/windows-applied-footer-states/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2523 项（原生 1754、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2519 项用例，新增连续布局横竖分割线在两档缩放下调整长度的四项回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-flow-line-resize/final-release-gate/f2ca8cdcb83f499492cd5ef011dc1768/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-flow-line-resize/case-names.json` 和 `artifacts/test-results/windows-flow-line-resize/publish-validation.json`。
 
 通过 GitHub REST API 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -158,7 +158,7 @@ Windows 设计器在静止、拖动及松手后统一从当前视口的层叠画
 
 Logo 在拖动中保留原位图，按选框的两轴倍率变换，松手后显示已准备好的新尺寸。Windows 200% 实窗对照右下角和右侧手柄，两组拖动及提交的选框坐标均与原版一致，图案色带分界差小于 0.51 DIP。侧边的实时框按原版取整，最终配置保留垂直轴尺寸。撤销、重做和移走源图后重开验证了同一嵌入资源和 V2 配置。记录见 [画布指针](windows-designer-shell.md#画布指针)。
 
-直属横线和竖线现在在拖动中保留原位图，选框长度按原版 1 DIP 步进。提交保留现有长度精度和原回归断言。Windows 实窗的两个拖动样本提交长度仍分别与原版相差 0.192 和 0.356 DIP。12% 画布缩放复测确认两版的拖动选框均为 64 DIP，松手时 Avalonia 保留回归要求的 63.84 DIP。详见 [画布指针](windows-designer-shell.md#画布指针)。
+直属横线和竖线在拖动中保留原位图，选框长度按原版 1 DIP 步进。早期实窗探针显式关闭画布的 `SnappingEnabled` 属性，用于保留原有精确长度回归。该设置下两个拖动样本的提交长度分别与原版相差 0.192 和 0.356 DIP，12% 缩放样本保留断言要求的 63.84 DIP。常规桌面路径与 Alt 临时隐藏参考线的路径均有原版尺寸步进回归。详见 [画布指针](windows-designer-shell.md#画布指针)。
 
 横向和纵向连续布局的子容器采用同样的尺寸步进。Windows 实窗核对内边距、间距、同级重排、撤销和保存重开。六次拖拽与原版的最终布局坐标差小于 0.0001 DIP。父容器统一合成时，拖动期间保留原画布；独立位图和透明分组只缩放所选分支。Windows 实窗核对独立图层的实时变换，两组后方色块均在松手后移动 10.5 DIP，双方各阶段的色块右边缘相差小于 0.003 DIP。松手与保存复用已准备的布局和合成。详见 [画布指针](windows-designer-shell.md#画布指针)。
 

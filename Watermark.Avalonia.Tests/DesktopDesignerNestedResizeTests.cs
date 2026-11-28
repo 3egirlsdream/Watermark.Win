@@ -1188,7 +1188,92 @@ public sealed class DesktopDesignerNestedResizeTests
         }
     };
 
-    private static WMCanvas CreateFlowDesign(WMContainer node, bool vertical)
+    [AvaloniaTheory]
+    [InlineData(false, .319, 12, 61, 59.2212)]
+    [InlineData(true, .319, 12, 41, 39.1319)]
+    [InlineData(false, .22, 8, 42, 40.7753)]
+    [InlineData(true, .22, 8, 28, 26.7243)]
+    public async Task FlowLineResize_CommitsTheViewportStepAndReflowsTheFollowingLayer(
+        bool vertical, double zoom, double travel, double heldLength, double committedLength)
+    {
+        var line = new WMLine
+        {
+            ID = "NODE", PNode = new(1, "PARENT"), Thickness = 3,
+            Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal,
+            Style = new() { Position = WMPosition.Static, Flex = WMFlex.None,
+                Width = vertical ? WMStyleLength.Auto() : WMStyleLength.Percent(31.4),
+                Height = vertical ? WMStyleLength.Percent(30.2) : WMStyleLength.Auto() }
+        };
+        var window = new MainWindow(CreateFlowDesign(line, vertical)) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("NODE");
+            canvas.SetZoom(zoom);
+            var original = Global.CanvasSerialize(editor.Draft);
+            var before = FindBounds(canvas, "NODE");
+            var sibling = FindBounds(canvas, "POST");
+            var parent = FindBounds(canvas, "PARENT");
+            var grip = vertical ? new Point(before.Width / 2, before.Height) : new Point(before.Width, before.Height / 2);
+            var from = canvas.TranslatePoint(grip.Transform(Local(before) * Local(parent) * canvas.ViewTransform), window)!.Value;
+            var to = from + (vertical ? new Vector(3, travel) : new Vector(travel, 3));
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var initial = renderer.Metrics!;
+
+            window.MouseDown(from, MouseButton.Left);
+            window.KeyPressQwerty(PhysicalKey.AltLeft, RawInputModifiers.Alt);
+            window.MouseMove(to, RawInputModifiers.LeftMouseButton | RawInputModifiers.Alt);
+            await Settled(window);
+            var moved = renderer.Metrics!;
+            var prepared = canvas.CurrentFrame;
+            Assert.Equal(initial.DecodeCount, moved.DecodeCount);
+            Assert.Equal(initial.LayoutCount + 1, moved.LayoutCount);
+            Assert.Equal(initial.CompositeCount + 1, moved.CompositeCount);
+            Assert.Equal(initial.EncodeCount, moved.EncodeCount);
+            var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
+            Assert.NotNull(held);
+            var selection = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("Selection")!.GetValue(held)).Bounds;
+            Assert.Equal(heldLength, (vertical ? selection.Height : selection.Width) * zoom, 6);
+            var after = FindBounds(canvas, "NODE");
+            var following = FindBounds(canvas, "POST");
+            Assert.InRange(Math.Abs(committedLength - (vertical ? after.Height : after.Width) * zoom), 0, .00006);
+            Assert.Equal((before.X, before.Y), (after.X, after.Y));
+            Assert.Equal(vertical ? before.Width : before.Height, vertical ? after.Width : after.Height, 6);
+            Assert.Equal(vertical ? after.Height - before.Height : after.Width - before.Width,
+                vertical ? following.Y - sibling.Y : following.X - sibling.X, 6);
+
+            var draft = Global.CanvasSerialize(editor.Draft);
+            window.MouseUp(to, MouseButton.Left, RawInputModifiers.Alt);
+            window.KeyReleaseQwerty(PhysicalKey.AltLeft, RawInputModifiers.None);
+            await Settled(window);
+            var released = canvas.CurrentFrame!;
+            Assert.Equal(prepared!.BaseSurfaceKey, released.BaseSurfaceKey);
+            Assert.Equal(prepared.Layers.Select(layer => layer.SurfaceKey), released.Layers.Select(layer => layer.SurfaceKey));
+            var committed = renderer.Metrics!;
+            Assert.True(committed.CacheHitCount >= moved.CacheHitCount);
+            Assert.Equal(moved with { CacheHitCount = committed.CacheHitCount }, committed);
+            Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
+            var resized = Assert.IsType<WMLine>(WMControlTree.Find(editor.Draft, "NODE"));
+            Assert.Equal(("PARENT", 1, WMPosition.Static), (resized.PNode!.PID, resized.PNode.SEQ, resized.Style.Position));
+            Assert.Equal(3, resized.Thickness);
+            Assert.True((vertical ? resized.Style.Width : resized.Style.Height).IsAuto);
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.True(editor.Undo());
+            await Settled(window);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    private static WMCanvas CreateFlowDesign(IWMControl node, bool vertical)
     {
         var document = CreateDesign(node);
         var parent = (WMContainer)document.Children[0];

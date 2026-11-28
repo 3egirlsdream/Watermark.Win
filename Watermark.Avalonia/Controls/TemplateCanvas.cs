@@ -768,9 +768,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         var requestedWidth = width;
         var requestedHeight = height;
-        var desktopLine = SnappingEnabled && resizeViewportScale > 0 && control is WMLine { Style.Position: WMPosition.Absolute };
-        (width, height) = SnapResize(bounds, width, height, minimumSize, ratioLocked, inset, alt, desktopLine: desktopLine);
-        if (desktopLine)
+        var steppedLine = SnappingEnabled && resizeViewportScale > 0 && control is WMLine;
+        var snapLineEndpoint = steppedLine && control.Style.Position == WMPosition.Absolute;
+        (width, height) = SnapResize(bounds, width, height, minimumSize, ratioLocked, inset, alt, desktopLine: snapLineEndpoint);
+        if (steppedLine)
         {
             // The viewport size advances in whole DIPs during both free and
             // guided resize. Cross-axis movement keeps a stationary length.
