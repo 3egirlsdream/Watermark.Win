@@ -498,6 +498,64 @@ public sealed partial class NativePreferencesTests
         finally { window.Close(); await WaitAsync(() => !window.IsVisible); if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WorkbenchStartup_SettingsReadFailureStillAllowsOpeningAndUsingThePhotoSession(bool resumeRecent)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "wm-startup-settings", Guid.NewGuid().ToString("N"));
+        string? savedId = null;
+        if (resumeRecent)
+        {
+            await using var previous = new WMNativeWorkspaceHost(root);
+            savedId = await previous.CreateAsync();
+        }
+
+        var settingsRead = new TaskCompletionSource<WMAppSettingsState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var settings = new Settings { Load = _ => settingsRead.Task };
+        var services = new NativeApplicationServices(new Membership(), settings, new Cache(), new Updates(), new Resources(), new External());
+        var photo = Convert.FromBase64String(PngData(SKColors.Coral).Split(',')[1]);
+        var window = new PhotoWorkspaceWindow(workingRoot: root, accounts: new Accounts(false), applicationServices: services,
+            photoPickerFactory: (_, _) => new StartupPhotoPicker(photo), resumeRecentOnStartup: resumeRecent);
+        var host = (WMNativeWorkspaceHost)NativeDesignerTestAccess.Field(window, "host");
+        var startupMethod = typeof(PhotoWorkspaceWindow).GetMethod("InitializeWorkbenchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        // Use the installed app's startup path with an isolated workspace and settings service.
+        var startup = (Task)startupMethod.Invoke(window, [true, resumeRecent])!;
+        window.Show();
+        try
+        {
+            settingsRead.SetException(new IOException("设置文件读取失败"));
+            await startup.WaitAsync(TimeSpan.FromSeconds(15));
+            var current = host.Controller.State;
+            Assert.NotNull(current.SessionId);
+            if (resumeRecent) Assert.Equal(savedId, current.SessionId);
+            Assert.Empty(current.Media);
+            Assert.Single(Directory.EnumerateFiles(root, "manifest.json", SearchOption.AllDirectories));
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text =>
+                text.IsEffectivelyVisible && text.Text?.Contains("设置文件读取失败", StringComparison.Ordinal) == true);
+
+            Click(window, "导入图片");
+            await WaitAsync(() => host.Controller.State.Media.Count == 1 && host.Controller.State.PreviewUrl is not null);
+            Assert.Equal(current.SessionId, host.Controller.State.SessionId);
+            Assert.Equal("启动验收.png", Assert.Single(host.Controller.State.Media).DisplayName);
+        }
+        finally
+        {
+            settingsRead.TrySetCanceled();
+            window.Close();
+            await WaitAsync(() => !window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    private sealed class StartupPhotoPicker(byte[] photo) : IWMPhotoPicker
+    {
+        public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken cancellationToken = default,
+            WMPhotoPickerPresentation presentation = WMPhotoPickerPresentation.SystemPhotoPicker) =>
+            Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>(
+                [new WMPhotoImportSource("启动验收.png", _ => Task.FromResult<Stream>(new MemoryStream(photo)), "image/png")]);
+    }
+
     private static PreferencesControls Preferences(Settings? settings = null, Cache? cache = null, Updates? updates = null, External? external = null, Func<string, string, Task<bool>>? confirm = null) => new(new Accounts(), settings ?? new(), cache ?? new(), updates ?? new(), external ?? new(), confirm ?? ((_, _) => Task.FromResult(true)));
     private static Button Button(Control view, string name) => Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == name);
     private static void Click(Control view, string name) => Click(Button(view, name));

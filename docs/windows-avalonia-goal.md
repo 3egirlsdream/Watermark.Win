@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2500 项（原生 1732、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2497 项用例，新增三项资源库取消导入和重复激活标签的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-resource-load-continuity/final-release-gate/b26d5b5fa8b94eb6843faa65cb8f0fe4/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-resource-load-continuity/case-names.json` 和 `artifacts/test-results/windows-resource-load-continuity/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2502 项（原生 1734、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2500 项用例，新增两项设置读取失败后仍可新建或恢复工作台的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-workbench-settings-startup/final-release-gate/f03b531bf84a4aafb16321dc145316ab/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-workbench-settings-startup/case-names.json` 和 `artifacts/test-results/windows-workbench-settings-startup/publish-validation.json`。
 
 GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -225,6 +225,8 @@ Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗�
 「最近工作台」沿用桌面客户区弹层、Phosphor 图标和居中的页脚按钮。旧 Windows 工作台没有对应的独立弹窗。Windows 200% 缩放实窗显示 18 个会话，长列表使用 11 DIP 滚动条。滚动后按 Esc 保持当前会话并将焦点还给「更多」。方向键和回车能打开正常会话，点击和双击分别验证了版本不兼容和素材缺失的恢复提示。浏览及打开这些样本期间，解码、重放和编码计数保持一致，源图和高版本清单的哈希保持一致。回归覆盖连续触发命令只打开一个弹层、空列表、取消及恢复。实窗记录位于 `artifacts/test-results/windows-recent-sessions/validation.json`。
 
 Windows 应用启动沿用旧桌面的会话选择规则，从最近五个可打开的会话中恢复第一个照片工作台。模板设计草稿仍从设计器入口打开。200% 缩放实窗关闭首个进程后自动恢复两张照片、当前选中项和两条编辑历史。恢复、撤销和重做的预览像素哈希分别与保存时的对应状态一致，三次操作的解码、重放和编码计数均为零。只有高版本会话时首次启动创建一个空工作台，第二次启动复用该会话。源照片与高版本清单的哈希保持一致。实窗记录位于 `artifacts/test-results/windows-startup-resume/validation.json`。
+
+启动读取本地设置失败时通过底部 Toast 提示，并继续新建或恢复工作台。Windows x64 自包含发布包在独立数据目录中直接启动，验证了首次创建设置、损坏设置后启动空工作台，以及损坏设置后恢复原工作台。三次均正常关闭且只保留一份工作台清单，损坏设置字节未发生变化。使用发布程序集的 Windows 200% 实窗另验证三组状态下均可导入照片和打开旧版模板。已有会话的原照片和两条历史保留，V1 模板在编辑器内升级为 V2，磁盘源配置哈希一致。记录位于 `artifacts/test-results/windows-workbench-settings-startup/`。
 
 照片勾选状态以会话清单的 `selectedMediaIds` 为准，明确保存的空列表在重新打开后保持为空。缺少该字段时读取兼容素材记录中的勾选状态。Windows 200% 缩放实窗验证了取消两张照片的勾选、关闭进程、重新启动、重做和撤销裁切。当前照片和历史均保留，重新运行的工作台在用户实际导出前没有新增解码、重放或编码。随后只勾选蓝色样本，真实保存服务仅生成一张 600 × 340 JPEG，中心像素与蓝色源图一致。记录位于 `artifacts/test-results/windows-empty-photo-selection/validation.json`。
 

@@ -14,7 +14,16 @@ public sealed partial class PhotoWorkspaceWindow
         var token = startup.Token;
         try
         {
-            if (loadInstalledSettings) await application.Settings.LoadAsync(token);
+            if (loadInstalledSettings)
+            {
+                try { await application.Settings.LoadAsync(token); }
+                catch (Exception ex)
+                {
+                    token.ThrowIfCancellationRequested();
+                    ShowToast($"读取设置失败：{ex.Message}", true);
+                }
+            }
+            token.ThrowIfCancellationRequested();
             var restored = false;
             if (resumeRecent)
             {
