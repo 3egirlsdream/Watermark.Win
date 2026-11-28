@@ -108,6 +108,27 @@ public class WMTemplateLibraryService : IAsyncDisposable
         }
     }
 
+    public WMTemplateList? FindPackage(string? templateId, string? libraryFolder)
+    {
+        if (templateId is null) return null;
+        lock (entries)
+        {
+            if (libraryFolder is not null)
+                return entries.TryGetValue(libraryFolder, out var entry) && entry.TemplateId == templateId
+                    ? entry.ToTemplateList() : null;
+
+            // Older workspaces stored the ID alone. It identifies a package only when unique.
+            WMTemplateLibraryEntry? match = null;
+            foreach (var candidate in entries.Values)
+            {
+                if (candidate.TemplateId != templateId) continue;
+                if (match is not null) return null;
+                match = candidate;
+            }
+            return match?.ToTemplateList();
+        }
+    }
+
     public async Task<IReadOnlyList<WMTemplateList>> GetOrRefreshAsync(
         bool force = false,
         CancellationToken cancellationToken = default)

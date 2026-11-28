@@ -26,7 +26,7 @@ public sealed partial class DesktopTemplateDesigner
         try
         {
             var library = posterAssets ?? (owned = new WMNativePosterAssetLibrary(
-                NativePhotoPicker.ForWindow(HostWindow, "选择素材照片"), templateDirectory));
+                NativePhotoPicker.ForWindow(HostWindow, "选择素材照片"), templateDirectory, allowDefaultTemplateDirectory: applyInstance is null));
             Func<string, Stream?> preview = owned is null ? openAssetPreview ?? (_ => null) : owned.Surfaces.OpenRead;
             var panel = new DesktopPosterAssetEditor(editor, target, library, preview, owned);
             assetEditor = panel;

@@ -472,6 +472,129 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task InstanceEditor_UsesTheChosenPackageWhenLocalTemplatesShareAnId()
+    {
+        const string chosen = "chosen-folder";
+        const string otherCommand = "应用模板 A other package";
+        const string chosenCommand = "应用模板 Z chosen package";
+        string sessionId, selectedMediaId;
+        byte[] committedPreview;
+        await using (var context = await OpenAsync())
+        {
+            var library = Field<WMNativeTemplateLibraryHost>(context.Window, "templateLibrary");
+            var document = Global.ReadConfig(Global.CanvasSerialize(context.Original));
+            document.ID = "DUPLICATE-LOCAL-TEMPLATE";
+            document.Name = "A other package";
+            document.Path = Path.Combine(root, "source.png");
+            await library.Store.SaveAsync(document, library.TemplatesRoot, "other-folder", () => Task.CompletedTask);
+            document.Name = "Z chosen package";
+            await library.Store.SaveAsync(document, library.TemplatesRoot, chosen, () => Task.CompletedTask);
+            File.Copy(document.Path, Path.Combine(library.TemplatesRoot, "other-folder", "other-image.png"));
+            var bluePhoto = Path.Combine(library.TemplatesRoot, chosen, "chosen-image.png");
+            using (var bitmap = new SKBitmap(110, 60))
+            {
+                bitmap.Erase(SKColors.DeepSkyBlue);
+                using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+                await File.WriteAllBytesAsync(bluePhoto, png.ToArray());
+            }
+            await library.Library.RefreshChangedAsync();
+            Assert.Equal("A other package", library.Library.Templates.First(item => item.ID == document.ID).Canvas.Name);
+            var controller = context.Host.Controller;
+            await controller.ImportMediaAsync([new WMPhotoImportSource("second.png", _ => Task.FromResult<Stream>(File.OpenRead(bluePhoto)))]);
+            controller.SetApplyScope(WMApplyScope.Current);
+            var sidebar = Field<TemplateLibraryControls>(context.Window, "templateSidebar");
+            await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == chosenCommand));
+            Click(sidebar, chosenCommand);
+            await Until(() => context.Session.Editor?.Draft.Name == "Z chosen package" && context.Surface.CurrentFrame is not null);
+            Assert.Equal("#ff3b82f6", Card(chosenCommand).BorderBrush?.ToString());
+            Assert.Equal("#2964748b", Card(otherCommand).BorderBrush?.ToString());
+
+            var editor = context.Editor;
+            editor.Mutate("改名", () => editor.Draft.Name = "Edited instance", WMTemplateChangeKind.Selection);
+            await context.Session.WaitForPreviewAsync();
+            Assert.Equal(chosen, controller.State.TemplateEdit!.LibraryFolder);
+            var before = controller.State;
+            await InspectAssetsAsync(context.Window, apply: true);
+            Assert.Equal(before.History.Count + 1, controller.State.History.Count);
+            Assert.Equal(chosen, controller.State.TemplateEdit!.LibraryFolder);
+            sessionId = Assert.IsType<string>(controller.State.SessionId);
+            selectedMediaId = Assert.IsType<string>(controller.State.CurrentMediaId);
+            committedPreview = Preview(context.Host);
+            await controller.SelectMediaAsync(controller.State.Media.Single(media => media.Id != selectedMediaId).Id);
+            Assert.Null(controller.State.TemplateEdit);
+            await controller.SelectMediaAsync(selectedMediaId);
+            Assert.Equal(chosen, controller.State.TemplateEdit!.LibraryFolder);
+            Assert.Equal(committedPreview, Preview(context.Host));
+
+            Border Card(string command) => ByName<Button>(sidebar, command).GetVisualAncestors().OfType<Border>()
+                .First(border => AutomationProperties.GetAutomationId(border) == "template-sidebar-card");
+        }
+
+        var reopened = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "workbench"));
+        reopened.Show();
+        try
+        {
+            await Until(() => Field<bool>(reopened, "initialized"));
+            var host = Field<WMNativeWorkspaceHost>(reopened, "host");
+            Assert.True(await host.OpenAsync(sessionId));
+            Assert.Equal(selectedMediaId, host.Controller.State.CurrentMediaId);
+            Assert.Equal(chosen, host.Controller.State.TemplateEdit!.LibraryFolder);
+            Assert.Equal(committedPreview, Preview(host));
+            Click(reopened, "应用所选模板");
+            var session = Field<WMNativeAppliedTemplateSession>(reopened, "appliedSession");
+            await Until(() => session.Editor?.Draft.Name == "Edited instance" && Field<TemplateCanvas>(reopened, "appliedCanvas").CurrentFrame is not null);
+            await InspectAssetsAsync(reopened);
+
+            var library = Field<WMNativeTemplateLibraryHost>(reopened, "templateLibrary");
+            Directory.Move(Path.Combine(library.TemplatesRoot, chosen), Path.Combine(root, "offline-package"));
+            await library.Library.RefreshChangedAsync();
+            Assert.Single(library.Library.Templates, item => item.ID == host.Controller.State.TemplateId);
+            await InspectAssetsAsync(reopened, assetsExpected: false);
+            Assert.Equal(committedPreview, Preview(host));
+        }
+        finally { reopened.Close(); await Until(() => !reopened.IsVisible); }
+
+        async Task InspectAssetsAsync(PhotoWorkspaceWindow window, bool apply = false, bool assetsExpected = true)
+        {
+            await Until(() => Field<DesktopTemplateDesignerDialog?>(window, "designerDialog") is null);
+            Click(window, "完整编辑");
+            await Until(() => window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
+            var designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+            var editor = Field<WMTemplateEditorState>(designer, "editor");
+            try
+            {
+                await Until(() => Field<Task>(designer, "renderTask").IsCompleted && Field<TemplateCanvas>(designer, "canvas").CurrentFrame is not null);
+                editor.Select("LOGO");
+                NativeDesignerTestAccess.OpenFullProperties(designer);
+                Click(designer, "选择图片素材");
+                var panel = Assert.Single(designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
+                Click(panel, "模板素材");
+                await Until(() => !Field<bool>(panel, "loading"));
+                var assetCommands = panel.GetVisualDescendants().OfType<Button>()
+                    .Select(button => AutomationProperties.GetName(button)).Where(name => name?.StartsWith("选择素材 ") == true).ToArray();
+                Assert.DoesNotContain("选择素材 other-image", assetCommands);
+                if (assetsExpected) Assert.Contains("选择素材 chosen-image", assetCommands);
+                else Assert.Empty(assetCommands);
+                if (apply)
+                {
+                    Click(panel, "取消替换素材");
+                    await Until(() => Field<Task>(designer, "renderTask").IsCompleted);
+                    Click(designer, "应用到工作台");
+                    await Until(() => !designer.IsVisible);
+                }
+            }
+            finally
+            {
+                if (designer.IsVisible)
+                {
+                    editor.MarkSaved();
+                    await designer.RequestCloseAsync();
+                }
+            }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task FullInstanceEditor_DoesNotAttachAnOlderDraftToAReplacementPreview()
     {
         await using var context = await OpenAsync();

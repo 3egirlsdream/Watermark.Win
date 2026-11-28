@@ -8,17 +8,23 @@ public sealed class WMNativePosterAssetLibrary : IWMPosterAssetLibrary, IAsyncDi
     private readonly WMObjectUrlRegistry urls;
     private readonly WMPosterAssetLibrary library;
     private readonly string? templateDirectory;
+    private readonly bool allowDefaultTemplateDirectory;
     public WMNativeSurfaceBackend Surfaces { get; } = new();
     public WMWorkspacePerformanceCounters Metrics { get; } = new();
-    public WMNativePosterAssetLibrary(IWMPhotoPicker photos, string? templateDirectory = null)
+    public WMNativePosterAssetLibrary(IWMPhotoPicker photos, string? templateDirectory = null, bool allowDefaultTemplateDirectory = true)
     {
         this.templateDirectory = templateDirectory;
+        this.allowDefaultTemplateDirectory = allowDefaultTemplateDirectory;
         urls = new(Surfaces, Metrics); library = new(photos, urls, Metrics);
     }
     public Task<IReadOnlyList<WMPosterAssetReference>> ListAsync(WMPosterAssetSource source, string templateId, CancellationToken cancellationToken = default)
-        => source == WMPosterAssetSource.Template && templateDirectory is not null
-            ? library.ListTemplateDirectoryAsync(templateDirectory, cancellationToken)
-            : library.ListAsync(source, templateId, cancellationToken);
+    {
+        if (source != WMPosterAssetSource.Template) return library.ListAsync(source, templateId, cancellationToken);
+        if (templateDirectory is not null) return library.ListTemplateDirectoryAsync(templateDirectory, cancellationToken);
+        if (allowDefaultTemplateDirectory) return library.ListAsync(source, templateId, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<IReadOnlyList<WMPosterAssetReference>>([]);
+    }
     public Task<IReadOnlyList<WMPosterAssetReference>> ImportFromDeviceAsync(CancellationToken cancellationToken = default)
         => library.ImportFromDeviceAsync(cancellationToken);
     public Task RememberUseAsync(WMPosterAssetReference asset, CancellationToken cancellationToken = default)

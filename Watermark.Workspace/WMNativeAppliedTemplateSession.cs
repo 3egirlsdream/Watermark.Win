@@ -12,6 +12,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     private readonly HashSet<Task> pending = [];
     private CancellationTokenSource? latest;
     private string? templateId;
+    private string? libraryFolder;
     private string? requestedJson;
     private string? loadedJson;
     private string? submittedJson;
@@ -41,6 +42,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         if (Editor is null || owner != nextOwner || !OwnsEdit(edit))
         {
             Detach(); owner = nextOwner; templateId = edit.TemplateId; loadedJson = requestedJson = edit.CanvasJson;
+            libraryFolder = edit.LibraryFolder;
             loadedPrimaryPath = requestedPrimaryPath = edit.DefaultPrimaryPath;
             var canvas = Global.ReadConfig(edit.CanvasJson!); canvas.Path = edit.DefaultPrimaryPath ?? "";
             Editor = WMTemplateEditorState.Create(canvas);
@@ -62,7 +64,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         if (requestedJson == json && SamePrimaryPath(requestedPrimaryPath, Editor.Draft.Path) && !change.Kind.HasFlag(WMTemplateChangeKind.Resource)) return;
         requestedJson = json; requestedPrimaryPath = Editor.Draft.Path;
         latest?.Cancel(); latest?.Dispose(); latest = new CancellationTokenSource();
-        var task = PreviewAsync(new(templateId, json, Editor.Draft.Path), owner!, latest.Token);
+        var task = PreviewAsync(new(templateId, json, Editor.Draft.Path) { LibraryFolder = libraryFolder }, owner!, latest.Token);
         lock (gate) pending.Add(task);
         _ = ObserveAsync(task);
     }
@@ -124,7 +126,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
 
     private bool OwnsEdit(WMWorkspaceTemplateEdit edit)
     {
-        return edit.TemplateId == templateId && (MatchesEdit(loadedJson, loadedPrimaryPath)
+        return edit.TemplateId == templateId && edit.LibraryFolder == libraryFolder && (MatchesEdit(loadedJson, loadedPrimaryPath)
             || MatchesEdit(requestedJson, requestedPrimaryPath) || MatchesEdit(submittedJson, submittedPrimaryPath));
         bool MatchesEdit(string? json, string? primaryPath) =>
             edit.CanvasJson == json && SamePrimaryPath(edit.DefaultPrimaryPath, primaryPath);
@@ -141,7 +143,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
         try
         {
             if (editor.IsTransactionActive) editor.CommitTransaction();
-            var edit = new WMWorkspaceTemplateEdit(preview.TemplateId, Global.CanvasSerialize(editor.Draft), editor.Draft.Path);
+            var edit = preview with { CanvasJson = Global.CanvasSerialize(editor.Draft), DefaultPrimaryPath = editor.Draft.Path };
             var scope = controller.State.ApplyScope;
             Changed?.Invoke();
             await WaitForPreviewAsync();
@@ -178,7 +180,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     {
         latest?.Cancel(); latest?.Dispose(); latest = null;
         if (Editor is not null) Editor.DetailedChanged -= OnEditorChanged;
-        Editor = null; owner = null; templateId = requestedJson = loadedJson = submittedJson = null;
+        Editor = null; owner = null; templateId = libraryFolder = requestedJson = loadedJson = submittedJson = null;
         requestedPrimaryPath = loadedPrimaryPath = submittedPrimaryPath = null;
     }
     public async ValueTask DisposeAsync()

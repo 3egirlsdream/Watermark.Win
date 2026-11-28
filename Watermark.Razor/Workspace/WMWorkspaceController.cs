@@ -1143,10 +1143,11 @@ public sealed partial class WMWorkspaceController
         // geometry.
         var previewCanvas = WMTemplateEditorState.Create(canvas).Draft;
         var defaultPath = Path.Combine(Global.AppPath.TemplatesFolder, edit.TemplateId, "default.jpg");
-        return new WMWorkspaceTemplateEdit(
-            edit.TemplateId,
-            Global.CanvasSerialize(previewCanvas),
-            edit.DefaultPrimaryPath ?? (File.Exists(defaultPath) ? defaultPath : ""));
+        return edit with
+        {
+            CanvasJson = Global.CanvasSerialize(previewCanvas),
+            DefaultPrimaryPath = edit.DefaultPrimaryPath ?? (File.Exists(defaultPath) ? defaultPath : "")
+        };
     }
 
     public Task CommitTemplateAsync(
@@ -1207,6 +1208,7 @@ public sealed partial class WMWorkspaceController
                     if (canvas is null) throw new InvalidOperationException("所选模板已不存在。");
                     (selection, snapshotDirectory) = await templateSnapshots.PrepareSelectionAsync(
                         context.Session, templateId, canvas, context.Token, edit.DefaultPrimaryPath).ConfigureAwait(false);
+                    selection = selection with { LibraryFolder = edit.LibraryFolder };
                 }
                 var updated = AppendTransaction(
                     context.Session with { TemplateIdsByMediaId = overrides },
@@ -4582,7 +4584,10 @@ public sealed partial class WMWorkspaceController
         var selection = media is null ? null : GetEffectiveTemplateSelection(value, media);
         return new WMWorkspaceTemplateEdit(
             templateId, selection?.CanvasJson,
-            WMTemplateSnapshotService.ResolveDefaultPrimaryPath(value, selection?.DefaultPrimaryResource));
+            WMTemplateSnapshotService.ResolveDefaultPrimaryPath(value, selection?.DefaultPrimaryResource))
+        {
+            LibraryFolder = selection?.LibraryFolder
+        };
     }
 
     private static WMColorRecipe? GetEffectiveColorRecipe(WMWorkspaceSession value, string? mediaId)

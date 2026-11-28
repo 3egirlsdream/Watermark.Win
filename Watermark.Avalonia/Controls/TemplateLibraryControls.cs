@@ -25,7 +25,6 @@ public sealed partial class TemplateLibraryControls : UserControl
     private readonly StackPanel emptyState = new() { Spacing = 8, MinHeight = 360, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top };
     private IReadOnlyList<WMTemplateList> templates = [];
     private Func<string, Bitmap?> image = _ => null;
-    private string? selectedId;
     private bool mutationBusy;
     private readonly List<Button> headingMutations = [];
     private readonly Dictionary<(string Id, string Path), PageCard> pageCards = [];
@@ -99,10 +98,11 @@ public sealed partial class TemplateLibraryControls : UserControl
         return new Border { Child = pageHeading, Background = Brushes.White, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(26, 22, 26, 18) };
     }
 
-    public void Present(IReadOnlyList<WMTemplateList> items, string? selected, Func<string, Bitmap?> imageProvider, bool canUndoDelete = false)
+    public void Present(IReadOnlyList<WMTemplateList> items, string? selected, Func<string, Bitmap?> imageProvider, bool canUndoDelete = false,
+        string? selectedConfigPath = null)
     {
-        templates = items; selectedId = selected; image = imageProvider; undo.IsVisible = canUndoDelete;
-        if (sidebar) { RefreshSidebar(); return; }
+        templates = items; image = imageProvider; undo.IsVisible = canUndoDelete;
+        if (sidebar) { selectedSidebarKey = SidebarKeyForSelection(selected, selectedConfigPath); RefreshSidebar(); return; }
         if (pageActions is not null && pageActions.ColumnDefinitions.Count != (canUndoDelete ? 4 : 3))
             pageActions.ColumnDefinitions = new ColumnDefinitions(canUndoDelete ? "*,Auto,Auto,Auto" : "*,Auto,Auto");
         Rebuild();

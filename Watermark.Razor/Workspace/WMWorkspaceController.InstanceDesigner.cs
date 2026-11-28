@@ -54,7 +54,7 @@ public sealed partial class WMWorkspaceController
         var geometry = WMCropPlanner.CreatePlan(GetEffectiveCropSettings(snapshot, snapshot.CurrentMediaId), artifact.Width, artifact.Height);
         return new WMTemplateInstanceDesignerSession(this, Matches,
             (edit, version, token) => RenderInstancePreviewAsync(edit, version, token),
-            (edit, accepted, token) => CommitTemplateCoreAsync(edit, scope, token, ownerGeneration, snapshot.CurrentMediaId, snapshot.Revision,
+            (edit, accepted, token) => CommitTemplateCoreAsync(edit with { LibraryFolder = sourceEdit.LibraryFolder }, scope, token, ownerGeneration, snapshot.CurrentMediaId, snapshot.Revision,
                 ownsInstance: Matches, onInstanceAccepted: accepted),
             ownerToken, (geometry.OutputWidth, geometry.OutputHeight));
 

@@ -14,7 +14,8 @@ public sealed partial class TemplateLibraryControls
     private static readonly IBrush ActiveSidebarCardBorder = Brush("#3B82F6");
     private static readonly IBrush IdleSidebarCardBorder = Brush("#2964748B");
     private static readonly BoxShadows ActiveSidebarCardShadow = new(new BoxShadow { Spread = 1, Color = global::Avalonia.Media.Color.Parse("#593B82F6") });
-    private readonly Dictionary<string, SidebarCard> sidebarCards = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Id, string Path), SidebarCard> sidebarCards = new();
+    private (string Id, string Path)? selectedSidebarKey;
     private ScrollViewer? sidebarScroll;
 
     private void CreateSidebar()
@@ -55,12 +56,17 @@ public sealed partial class TemplateLibraryControls
     {
         var filtered = templates.Where(item => string.IsNullOrWhiteSpace(search.Text) || (item.Canvas.Name ?? "").Contains(search.Text, StringComparison.OrdinalIgnoreCase)).OrderBy(item=>item.Canvas.Name).ToArray();
         count.Text = filtered.Length.ToString();
-        var ids = filtered.Select(item=>item.ID).ToHashSet(StringComparer.Ordinal);
-        foreach (var id in sidebarCards.Keys.Where(id=>!ids.Contains(id)).ToArray()) { cards.Children.Remove(sidebarCards[id].Root); sidebarCards.Remove(id); }
+        var keys = filtered.Select(item => (item.ID, item.Path)).ToHashSet();
+        foreach (var key in sidebarCards.Keys.Where(key => !keys.Contains(key)).ToArray())
+        {
+            cards.Children.Remove(sidebarCards[key].Root);
+            sidebarCards.Remove(key);
+        }
         for (var i=0;i<filtered.Length;i++)
         {
             var item = filtered[i];
-            if (!sidebarCards.TryGetValue(item.ID,out var row)) { row = CreateSidebarCard(item); sidebarCards.Add(item.ID,row); }
+            var key = (item.ID, item.Path);
+            if (!sidebarCards.TryGetValue(key, out var row)) { row = CreateSidebarCard(item); sidebarCards.Add(key, row); }
             row.Item = item; row.Name.Text = item.Canvas.Name;
             var slots = WMPosterAssetSlots.OrderedPhotoSlots(item.Canvas).Count;
             row.Capability.Text = (item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布") + (slots == 0 ? " · 无照片槽" : $" · {slots} 个照片槽");
@@ -71,7 +77,7 @@ public sealed partial class TemplateLibraryControls
                 if (row.Preview.Child is not Image current || !ReferenceEquals(current.Source,bitmap)) row.Preview.Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill };
             }
             else if (row.Preview.Child is not PhosphorIcon) row.Preview.Child = Icon("image",16,"#7B8492");
-            row.SetSelected(item.ID == selectedId);
+            row.SetSelected(key == selectedSidebarKey);
             if (cards.Children.IndexOf(row.Root) != i) { cards.Children.Remove(row.Root); cards.Children.Insert(i,row.Root); }
             Grid.SetColumn(row.Root,i%2); Grid.SetRow(row.Root,i/2);
         }
@@ -79,14 +85,24 @@ public sealed partial class TemplateLibraryControls
         ResizeSidebar();
     }
 
-    public void UpdateSidebarSelection(string? selected)
+    public void UpdateSidebarSelection(string? selected, string? configPath = null)
     {
-        if (!sidebar || selectedId == selected) return;
-        if (selectedId is { } previous && sidebarCards.TryGetValue(previous, out var previousCard))
+        if (!sidebar) return;
+        var next = SidebarKeyForSelection(selected, configPath);
+        if (selectedSidebarKey == next) return;
+        if (selectedSidebarKey is { } previous && sidebarCards.TryGetValue(previous, out var previousCard))
             previousCard.SetSelected(false);
-        selectedId = selected;
-        if (selected is not null && sidebarCards.TryGetValue(selected, out var selectedCard))
+        selectedSidebarKey = next;
+        if (next is { } key && sidebarCards.TryGetValue(key, out var selectedCard))
             selectedCard.SetSelected(true);
+    }
+
+    private (string Id, string Path)? SidebarKeyForSelection(string? selected, string? configPath)
+    {
+        if (selected is null) return null;
+        if (configPath is not null) return (selected, configPath);
+        return templates.Where(item => item.ID == selected).Take(2).ToArray() is [{ } match]
+            ? (match.ID, match.Path) : null;
     }
 
     private SidebarCard CreateSidebarCard(WMTemplateList item)
@@ -96,7 +112,8 @@ public sealed partial class TemplateLibraryControls
         var capability = SidebarText("",10,14,"#6F7B8D"); capability.TextTrimming = TextTrimming.CharacterEllipsis;
         var body = new Grid { RowDefinitions = new("Auto,24,14"), RowSpacing = 6 }; body.Children.Add(preview); Grid.SetRow(name,1); body.Children.Add(name); Grid.SetRow(capability,2); body.Children.Add(capability);
         SidebarCard? row = null;
-        bool Current() => row is not null && row.Root.IsEffectivelyVisible && row.Root.IsEffectivelyEnabled && sidebarCards.TryGetValue(item.ID,out var current) && ReferenceEquals(row,current);
+        bool Current() => row is not null && row.Root.IsEffectivelyVisible && row.Root.IsEffectivelyEnabled
+            && sidebarCards.TryGetValue((item.ID, item.Path), out var current) && ReferenceEquals(row, current);
         var apply = SidebarButton("应用模板",body,()=> { if(Current()) ApplyRequested?.Invoke(row!.Item); }); apply.HorizontalContentAlignment = HorizontalAlignment.Stretch; apply.Background = Brushes.Transparent; apply.CornerRadius = new(6);
         apply.HorizontalAlignment = HorizontalAlignment.Stretch;
         apply.VerticalAlignment = VerticalAlignment.Stretch;

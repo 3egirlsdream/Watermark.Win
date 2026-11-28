@@ -808,7 +808,8 @@ public sealed partial class PhotoWorkspaceWindow : Window
                 if(image.Source is Bitmap bitmap&&bitmaps.Contains(bitmap))image.Source=null;
             foreach(var pair in retired){templateBitmaps.Remove(pair.Key);pair.Value.Dispose();}
         }
-        templateSidebar.Present(items, host.Controller.State.TemplateId, Image, undoDeleteToken is not null);
+        var selectedPackage = FindTemplatePackage(host.Controller.State);
+        templateSidebar.Present(items, selectedPackage?.ID, Image, undoDeleteToken is not null, selectedPackage?.Path);
         // The original full library exposes recovery in the bottom toast. The
         // workbench sidebar retains its existing fallback for a dismissed notice.
         if (templatePage.IsVisible) templatePage.Present(items, null, Image);
@@ -1016,8 +1017,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
         normalSettings.IsVisible = !showingExport && !cropping && !coloring && !stacking && !collaging;
         collageControls.IsVisible = !showingExport && collaging;
         cropSettings.IsVisible = !showingExport && cropping; colorControls.IsVisible = !showingExport && coloring; multiFrameControls.IsVisible = !showingExport && stacking;
-        templateSidebar.UpdateSidebarSelection(state.TemplateId);
-        normalSettings.Present(templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == state.TemplateId)?.Canvas.Name
+        var selectedPackage = FindTemplatePackage(state);
+        templateSidebar.UpdateSidebarSelection(selectedPackage?.ID, selectedPackage?.Path);
+        normalSettings.Present(selectedPackage?.Canvas.Name
             ?? (state.TemplateId is null ? null : "已应用模板"), getTemplate is not null || state.TemplateId is not null);
         syncingWorkspaceScope = true;
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
@@ -1293,7 +1295,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
             var instance = new NativeTemplateInstancePresenter(appliedSession.BeginInstanceDesign(editor), previewPixels);
             try
             {
-                var configPath = templateLibrary.Library.Templates.FirstOrDefault(template => template.ID == editor.Draft.ID)?.Path;
+                var configPath = FindTemplatePackage(host.Controller.State)?.Path;
                 OpenDesigner(new DesktopTemplateDesigner(WMTemplateEditorState.Create(editor.Draft).Draft, configPath: configPath, applyInstance: async draft =>
                 { await instance.CommitAsync(draft); ThrowWorkspaceError(); ShowToast("当前图片模板已应用"); }, resources: application.Resources, instancePreview: instance));
             }
@@ -1541,6 +1543,9 @@ public sealed partial class PhotoWorkspaceWindow : Window
             && current.SessionId == expected.SessionId && current.SessionGeneration == expected.SessionGeneration;
     }
 
+    private WMTemplateList? FindTemplatePackage(WMWorkspaceState state) =>
+        templateLibrary.Library.FindPackage(state.TemplateId, state.TemplateEdit?.LibraryFolder);
+
     private async Task ApplyTemplateAsync()
     {
         var requested = selectedTemplate;
@@ -1565,17 +1570,23 @@ public sealed partial class PhotoWorkspaceWindow : Window
             }
             requested = refreshed;
         }
+        var libraryFolder = requested is null ? null : Path.GetFileName(Path.GetDirectoryName(requested.Path));
         var template = requested?.Canvas ?? getTemplate?.Invoke();
         if (template is null && initial.TemplateEdit is { CanvasJson.Length: > 0 } current)
         {
             template = Global.ReadConfig(current.CanvasJson);
             template.Path = current.DefaultPrimaryPath ?? "";
+            libraryFolder = current.LibraryFolder;
         }
-        template ??= templateLibrary.Library.Templates.FirstOrDefault(item => item.ID == initial.TemplateId)?.Canvas;
+        if (template is null && FindTemplatePackage(initial) is { } package)
+        {
+            template = package.Canvas;
+            libraryFolder = Path.GetFileName(Path.GetDirectoryName(package.Path));
+        }
         if (template is null) { ShowToast("请先选择模板"); return; }
         await appliedSession.StopPendingPreviewAsync();
         if (!IsCurrentApplication(initial.Mode)) return;
-        var edit = WMWorkspaceTemplateEdit.FromCanvas(template, template.Path);
+        var edit = WMWorkspaceTemplateEdit.FromCanvas(template, template.Path) with { LibraryFolder = libraryFolder };
         await host.Controller.SetModeAsync(WMWorkspaceMode.Template);
         if (!IsCurrentApplication(WMWorkspaceMode.Template)) return;
         var currentState = host.Controller.State;

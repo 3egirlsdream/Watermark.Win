@@ -296,13 +296,19 @@ public sealed record WMWorkspaceTemplateSelection(
     string? TemplateId,
     string? CanvasJson,
     // null reads legacy selections; empty explicitly clears the fallback image.
-    string? DefaultPrimaryResource = null);
+    string? DefaultPrimaryResource = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LibraryFolder { get; init; }
+}
 
 public sealed record WMWorkspaceTemplateEdit(
     string? TemplateId,
     string? CanvasJson,
     string? DefaultPrimaryPath = null)
 {
+    public string? LibraryFolder { get; init; }
+
     // Runtime editor state only. Durable selections store a session-relative resource,
     // and the template JSON continues to omit WMCanvas.Path.
     public static WMWorkspaceTemplateEdit FromCanvas(WMCanvas canvas, string? defaultPrimaryPath = null) =>

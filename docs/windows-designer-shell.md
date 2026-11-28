@@ -28,6 +28,8 @@ Windows 200% 缩放实窗使用两张隔离照片。打开设计器沿用工作�
 
 「完整编辑」使用本地模板库索引中的配置路径查找「模板素材」。Windows x64 在 200% 缩放实窗中从改名的模板包选取图标，取消后焦点回到新生成的「资源库」按钮，空格可直接重开。再次选取、裁剪并应用到工作台后，只更新当前照片，写入一条历史并复用已生成的预览。模板包配置、包内素材以及两张原照片的哈希保持一致。切换照片后再返回，仍显示已应用的图标。实窗记录位于 `artifacts/test-results/windows-instance-template-assets/windows-workbench.json`。
 
+本地存在两个同 ID 模板包时，侧栏分别显示两张卡片，仅高亮所选卡片。工作台历史保存所选包的本地目录名。Windows x64 在 200% 缩放实窗中实际选取后一张卡片，从该包裁剪图标后只应用到当前照片。新进程重开会话，照片、历史与预览哈希一致，「模板素材」继续显示原包内容。移出该包后，素材列表为空，已应用预览仍从工作台快照加载。实窗记录位于 `artifacts/test-results/windows-library-package-provenance/commit.json` 和 `artifacts/test-results/windows-library-package-provenance/reopen.json`。
+
 ## Windows 图层拖拽落点
 
 原版图层树通过可见 WebView2 的 `/layer-tree` 参照页测量。248px 面板内，目标容器首个子图层前的插入区从 `x=5` 起，宽 238px、高 5px。蓝色提示线从 `x=31` 起，宽 206px、高 2px，并在插入区内垂直居中。行首和行尾使用 2px 内侧蓝线，移到容器中间显示浅蓝底和 1px 内描边。
