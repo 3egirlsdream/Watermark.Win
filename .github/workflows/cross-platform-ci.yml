@@ -377,12 +377,14 @@ jobs:
         run: |
           $CMakeDirectory = Split-Path (Get-Command cmake -ErrorAction Stop).Source
           ./native/tests/verify-desktop-packaging.ps1 -CMakeDirectory $CMakeDirectory
-      - name: Publish Windows x64 and ARM64
+      - name: Publish and verify Windows x64 and ARM64 packages
         shell: pwsh
         run: |
           foreach ($runtime in 'win-x64', 'win-arm64') {
-            dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj --configuration Release --framework net10.0 --runtime $runtime --self-contained true --output "artifacts/windows-publish/$runtime"
+            $package = "artifacts/windows-publish/$runtime"
+            dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj --configuration Release --framework net10.0 --runtime $runtime --self-contained true --output $package
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            ./scripts/Test-AvaloniaWindowsPackage.ps1 -PackageDirectory $package -Runtime $runtime -ReportPath "artifacts/test-results/avalonia-windows-ci/packages/$runtime.json"
           }
       - name: Upload Windows .NET 10 test results
         if: always()

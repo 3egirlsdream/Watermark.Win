@@ -18,7 +18,9 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore
 ```
 
-该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
+该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。在 Windows 本机验证过相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
+
+Windows CI 在上传前逐包调用 `scripts/Test-AvaloniaWindowsPackage.ps1`，检查 Avalonia 入口、内置 .NET 10、PE 架构及原生影像 DLL 哈希。Windows 本机从含空格和中文的目录发布，两种架构均通过产物校验。x64 通过发布包中的可执行文件创建隔离工作台会话，显示并关闭实际的启动更新提示后正常退出。六种错误产物均被拒绝。记录位于 `artifacts/test-results/windows-release-entry/`，发布及启动命令见 [Windows 构建](../README.md#windows)。
 
 最新 Windows .NET 10 Release 门禁通过 2563 项（原生 1789、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，原有 2561 项全部保留，新增两项 Shift 拖拽回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-stationary-modifier/final-release-gate/f3d474fb28d14a9ba77ea245e6cdc795/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-stationary-modifier/case-names.json` 和 `artifacts/test-results/windows-designer-stationary-modifier/publish-validation.json`。
 

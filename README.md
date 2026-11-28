@@ -250,9 +250,9 @@ git submodule update --init --recursive
 
 ## 开发环境
 
-- .NET 8 SDK
+- Windows Avalonia 桌面：.NET 10 SDK，发布包校验使用 PowerShell 7.4 或更新版本
+- 现有 MAUI 宿主：.NET 8 SDK
 - macOS：Xcode 与 Command Line Tools
-- Windows：Visual Studio 2022 或更新版本，安装 .NET 桌面开发和 MAUI 工作负载
 - Android：Android SDK；原生依赖要求的最低 API 为 24
 - 推荐 IDE：Visual Studio、Visual Studio Code 或 JetBrains Rider
 
@@ -309,6 +309,17 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 dotnet build Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 --no-restore
 ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore
 ```
+
+发布时选择目标设备架构。解压或复制整份发布目录后，双击 `Watermark.Avalonia.exe` 启动工作台。自包含包内置 .NET 10。
+
+```powershell
+$runtime = 'win-x64' # ARM64 设备用 win-arm64
+$package = "artifacts/windows-publish/$runtime"
+dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r $runtime --self-contained true -o $package
+./scripts/Test-AvaloniaWindowsPackage.ps1 -PackageDirectory $package -Runtime $runtime
+```
+
+在同架构 Windows 桌面上可为校验命令追加 `-Launch`，用独立临时配置验证工作台启动、创建会话和正常关闭。出现启动更新提示时，校验会关闭该提示再关闭工作台。可用 `-ReportPath` 保存检查结果。升级旧版时，可用模板设计器的打开或导入入口读取原安装目录 `Templates` 下的配置。
 
 ## 原生影像依赖
 
