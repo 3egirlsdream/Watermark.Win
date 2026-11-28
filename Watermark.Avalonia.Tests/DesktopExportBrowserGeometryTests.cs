@@ -1012,6 +1012,17 @@ public sealed class DesktopExportBrowserGeometryTests
             var size = Editor(view.CustomSize);
             var quality = Editor(view.Quality.Number);
             var qualityFrame = Assert.Single(((Grid)view.Quality.Number.Parent!).Children.OfType<Border>());
+            var slider = view.Quality.Track;
+            var rail = slider.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_ContinuousRail");
+            var thumb = Assert.Single(slider.GetVisualDescendants().OfType<Thumb>());
+            var surface = thumb.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_ThumbSurface");
+            Assert.True(rail.IsVisible);
+            Assert.False(rail.IsHitTestVisible);
+            Assert.False(thumb.ClipToBounds);
+            var segments = slider.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "PART_TrackSegment").ToArray();
+            Assert.Equal(2, segments.Length);
+            Assert.All(segments, segment => Assert.False(segment.IsVisible));
+            AssertProgress(.8);
             Assert.Equal(16.5, size.Bounds.Height);
             Assert.Equal(28, quality.Bounds.Height);
             Assert.Null(size.FocusAdorner);
@@ -1067,9 +1078,11 @@ public sealed class DesktopExportBrowserGeometryTests
             Assert.True(quality.IsFocused);
             Assert.Equal(84, drafts[^1].Quality);
             Assert.Equal(84, view.Quality.Track.Value);
+            AssertProgress(.6);
             Type(quality, "59");
             Assert.Equal(60, drafts[^1].Quality);
             Assert.Equal(60, view.Quality.Track.Value);
+            AssertProgress(0);
             Key(PhysicalKey.ArrowUp);
             Assert.Equal(61, drafts[^1].Quality);
             Assert.Equal(6, drafts.Count);
@@ -1089,8 +1102,47 @@ public sealed class DesktopExportBrowserGeometryTests
                 Assert.Equal(sizeFrame.Bounds.Height / 2, Center(size).Y - sizeFrame.TranslatePoint(default, window)!.Value.Y, 6);
                 Assert.Equal(qualityFrame.Bounds.Height / 2, Center(quality).Y - qualityFrame.TranslatePoint(default, window)!.Value.Y, 6);
                 Assert.Equal(8 + border, quality.TranslatePoint(default, qualityFrame)!.Value.X, 6);
+                Assert.Equal(4, rail.Bounds.Height);
+                Assert.Equal(15, surface.Bounds.Height);
+                Assert.Equal(Center(slider).Y, Center(thumb).Y, 6);
+                Assert.Equal(Center(slider).Y - 1, Center(rail).Y, 6);
+                Assert.Equal(Center(slider).Y - 1, Center(surface).Y, 6);
                 Assert.True(quality.IsFocused);
                 Assert.Equal(6, drafts.Count);
+            }
+
+            slider.Focus(NavigationMethod.Tab);
+            Update();
+            Assert.True(slider.IsFocused);
+            Assert.Equal(3, surface.BoxShadow[1].Spread);
+            Key(PhysicalKey.ArrowRight);
+            Assert.Equal(62, drafts[^1].Quality);
+            Assert.Equal("62", quality.Text);
+            AssertProgress(.05);
+
+            window.FocusManager.ClearFocus();
+            var start = Center(surface);
+            var finish = start + new Vector((slider.Bounds.Width - thumb.Bounds.Width) / 2, 0);
+            window.MouseMove(start);
+            Update();
+            Assert.Equal(3, surface.BoxShadow[1].Spread);
+            Assert.Equal(Color.Parse("#142878E5"), surface.BoxShadow[1].Color);
+            window.MouseDown(start, MouseButton.Left);
+            Update();
+            Assert.Equal(4, surface.BoxShadow[1].Spread);
+            window.MouseMove(finish, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(finish, MouseButton.Left);
+            Update();
+            Assert.Equal(82, drafts[^1].Quality);
+            Assert.Equal("82", quality.Text);
+            AssertProgress(.55);
+            Assert.Equal(8, drafts.Count);
+
+            void AssertProgress(double fraction)
+            {
+                var stops = Assert.IsType<LinearGradientBrush>(rail.Background).GradientStops;
+                Assert.Equal(fraction, stops[1].Offset, 6);
+                Assert.Equal(fraction, stops[2].Offset, 6);
             }
         }
         finally { window.Close(); }

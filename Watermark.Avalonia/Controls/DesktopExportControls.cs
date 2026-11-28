@@ -170,7 +170,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             Classes = { "export-quality-value" }
         };
         Quality = new InspectorNumericField(qualityNumber, "JPEG 图片质量", 92, 60, 100, 1, value => Change(draft with { Quality = (int)Math.Round(value) }),
-            () => { }, () => { }, () => { }, showLabel: false);
+            () => { }, () => { }, () => { }, showLabel: false, useContinuousRail: true);
         qualityNumber.Margin = new Thickness(9, 0);
         qualityNumber.Height = qualityNumber.MinHeight = 28;
         qualityNumber.HorizontalContentAlignment = HorizontalAlignment.Right;

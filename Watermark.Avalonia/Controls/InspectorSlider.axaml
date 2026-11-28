@@ -59,23 +59,26 @@
   <Style Selector="Slider.inspector-range">
     <Setter Property="Theme" Value="{StaticResource InspectorSliderTheme}" />
   </Style>
-  <Style Selector="Slider.template-inspector-range /template/ Thumb /template/ Border#PART_ThumbSurface">
+  <Style Selector="Slider.continuous-inspector-range /template/ Thumb">
+    <Setter Property="ClipToBounds" Value="False" />
+  </Style>
+  <Style Selector="Slider.continuous-inspector-range /template/ Thumb /template/ Border#PART_ThumbSurface">
     <Setter Property="Margin" Value="0,-1,0,1" />
   </Style>
-  <Style Selector="Slider.template-inspector-range /template/ Border#PART_ContinuousRail">
+  <Style Selector="Slider.continuous-inspector-range /template/ Border#PART_ContinuousRail">
     <Setter Property="IsVisible" Value="True" />
     <Setter Property="Margin" Value="0,-1,0,1" />
   </Style>
-  <Style Selector="Slider.template-inspector-range /template/ RepeatButton /template/ Border#PART_TrackSegment">
+  <Style Selector="Slider.continuous-inspector-range /template/ RepeatButton /template/ Border#PART_TrackSegment">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="Slider.template-inspector-range:pointerover /template/ Thumb /template/ Border#PART_ThumbSurface">
+  <Style Selector="Slider.continuous-inspector-range:pointerover /template/ Thumb /template/ Border#PART_ThumbSurface">
     <Setter Property="BoxShadow" Value="0 2 6 0 #3D2878E5, 0 0 0 3 #142878E5" />
   </Style>
-  <Style Selector="Slider.template-inspector-range:pressed /template/ Thumb /template/ Border#PART_ThumbSurface">
+  <Style Selector="Slider.continuous-inspector-range:pressed /template/ Thumb /template/ Border#PART_ThumbSurface">
     <Setter Property="BoxShadow" Value="0 2 6 0 #3D2878E5, 0 0 0 4 #1F2878E5" />
   </Style>
-  <Style Selector="Slider.template-inspector-range:focus-visible /template/ Thumb /template/ Border#PART_ThumbSurface">
+  <Style Selector="Slider.continuous-inspector-range:focus-visible /template/ Thumb /template/ Border#PART_ThumbSurface">
     <Setter Property="BoxShadow" Value="0 1 4 0 #2E0F172A, 0 0 0 3 #2E2878E5" />
   </Style>
 </Styles>

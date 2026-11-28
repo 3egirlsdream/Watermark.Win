@@ -34,7 +34,7 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
 
     internal InspectorNumericField(NumericUpDown? number, string label, double value, double min, double max, double step,
         Action<double> changed, Action begin, Action end, Action cancel, string unit = "", bool showLabel = true,
-        bool desktopInspector = false)
+        bool desktopInspector = false, bool useContinuousRail = false)
     {
         this.begin = begin; this.end = end; this.cancel = cancel;
         var stepText = step.ToString("0.########", CultureInfo.InvariantCulture);
@@ -59,10 +59,13 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         Track.Classes.Add("inspector-range");
         if (desktopInspector)
         {
-            Track.Classes.Add("template-inspector-range");
             Track.SmallChange = step;
             Track.LargeChange = Math.Max(step, (max - min) / 10);
             Track.ZIndex = 1;
+        }
+        if (desktopInspector || useContinuousRail)
+        {
+            Track.Classes.Add("continuous-inspector-range");
             Track.FocusAdorner = null;
             rangeGradient =
             [
