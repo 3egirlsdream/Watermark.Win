@@ -264,6 +264,9 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             if (!IsCurrentAccount(userId)) return ChangedDownloadAccount();
             if (!string.Equals(userId, template.UserId, StringComparison.Ordinal))
             {
+                await VerifyDownloadTargetAsync(target, existingFingerprint, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsCurrentAccount(userId)) return ChangedDownloadAccount();
                 var registration = await downloadApi.RegisterMarketDownloadAsync(templateId, userId, cancellationToken).ConfigureAwait(false);
                 if (!registration.success)
                     throw new IOException(registration.message?.content ?? "无法更新市场下载记录。");
@@ -273,9 +276,7 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             await templateLibrary.UpdateFilesAsync(async _ =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var currentFingerprint = await ReadDownloadTargetAsync(target, cancellationToken).ConfigureAwait(false);
-                if (!string.Equals(existingFingerprint, currentFingerprint, StringComparison.Ordinal))
-                    throw new IOException("下载期间本地模板已更改，请重新确认覆盖。");
+                await VerifyDownloadTargetAsync(target, existingFingerprint, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!IsCurrentAccount(userId)) return;
                 WMTemplateStore.PublishStagedDirectory(contents, target);
@@ -301,6 +302,13 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             TryDeleteDirectory(staging);
             ActiveDownloads.TryRemove(templateId, out _);
         }
+    }
+
+    private static async Task VerifyDownloadTargetAsync(string target, string? expectedFingerprint, CancellationToken token)
+    {
+        var currentFingerprint = await ReadDownloadTargetAsync(target, token).ConfigureAwait(false);
+        if (!string.Equals(expectedFingerprint, currentFingerprint, StringComparison.Ordinal))
+            throw new IOException("下载期间本地模板已更改，请重新确认覆盖。");
     }
 
     private static async Task<string?> ReadDownloadTargetAsync(string target, CancellationToken token)

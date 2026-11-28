@@ -127,6 +127,28 @@ public sealed class WMTemplateMarketDownloadFlowTests
         Assert.Contains("本地模板已更改", result.Message);
         Assert.Equal("刚刚保存的编辑", (await WMTemplateDocument.LoadAsync(fixture.LocalConfig)).Name);
         Assert.Equal(1, fixture.Events.Count(eventName => eventName == "archive"));
+        Assert.DoesNotContain("register", fixture.Events);
+        fixture.AssertNoTemporaryDirectories();
+    }
+
+    [Fact]
+    public async Task Download_PreservesAnEditSavedWhileWaitingForRegistration()
+    {
+        await using var fixture = new Fixture();
+        await fixture.SeedLocalAsync();
+        var edited = Global.CanvasSerialize(Document("登记期间保存的模板"));
+        fixture.Transport.OnRegister = async () =>
+        {
+            await File.WriteAllTextAsync(fixture.LocalConfig, edited);
+            return new API<bool> { success = true };
+        };
+
+        var result = await fixture.Service.DownloadAsync(fixture.Item);
+
+        Assert.Equal(WMTemplateMarketplaceStatus.Failed, result.Status);
+        Assert.Contains("本地模板已更改", result.Message);
+        Assert.Equal(new[] { "confirm", "authorize", "archive", "register" }, fixture.Events);
+        Assert.Equal(edited, await File.ReadAllTextAsync(fixture.LocalConfig));
         fixture.AssertNoTemporaryDirectories();
     }
 
