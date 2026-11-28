@@ -426,6 +426,16 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         saveCompletion = completion;
         RefreshToolbar();
         try { return await SaveCoreAsync(); }
+        catch (WMTemplateValidationException ex)
+        {
+            if (ex.Errors.FirstOrDefault()?.ControlId is { } id)
+            {
+                if (id == editor.Draft.ID) editor.Select(null);
+                else if (WMControlTree.Find(editor.Draft, id) is not null) editor.Select(id);
+            }
+            ShowToast(ex.Message, true);
+            return false;
+        }
         finally { saving = false; RefreshToolbar(); completion.TrySetResult(); }
     }
 

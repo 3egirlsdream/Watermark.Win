@@ -244,6 +244,82 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         Assert.Equal("保存并退出的新名称", Global.ReadConfig(await File.ReadAllTextAsync(fixture.Config)).Name);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TemplateValidation_SelectsTheLayerWithTheMissingAssetAndPreservesTheSavedTemplate(bool saveAndExit)
+    {
+        const string brokenId = "invalid-background-layer";
+        const string otherId = "other-layer";
+        await using var fixture = await CreateAsync(configure: canvas =>
+        {
+            var first = Assert.IsType<WMContainer>(WMControlTree.Add(canvas, typeof(WMContainer), null));
+            first.ID = brokenId;
+            var other = WMControlTree.Add(canvas, typeof(WMContainer), null);
+            other.ID = otherId;
+        });
+        var window = fixture.Window;
+        var editor = fixture.Editor;
+        await new WMTemplateStore().SaveAsync(editor.Draft, root);
+        var saved = await File.ReadAllBytesAsync(fixture.Config);
+        var broken = Assert.IsType<WMContainer>(WMControlTree.Find(editor.Draft, brokenId));
+        editor.Mutate("更换背景图片", () => broken.Path = Path.Combine(root, "missing-background.png"));
+        editor.Select(otherId);
+        await fixture.Settled();
+        var invalid = Global.CanvasSerialize(editor.Draft);
+        var history = editor.HistoryCount;
+        var metrics = fixture.Metrics;
+        Task<bool>? closing = null;
+        Control? prompt = null;
+
+        if (saveAndExit)
+        {
+            closing = window.RequestCloseAsync();
+            prompt = Assert.Single(ExitPrompts(window));
+            Click(prompt, "保存并退出");
+        }
+        else
+        {
+            Assert.True(window.GetVisualDescendants().OfType<TemplateCanvas>().Single().Focus());
+            Save(window, keyboard: true);
+        }
+
+        await fixture.WaitForSaveCount(1);
+        Assert.Equal(brokenId, editor.SelectedControlId);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible
+            && text.Text == "必需图片资源不存在或路径无效。");
+        Assert.Equal(saved, await File.ReadAllBytesAsync(fixture.Config));
+        Assert.True(editor.IsDirty);
+        Assert.Equal(history, editor.HistoryCount);
+        Assert.Equal(invalid, Global.CanvasSerialize(editor.Draft));
+        Assert.Equal(metrics.CompositeCount, fixture.Metrics.CompositeCount);
+        Assert.Equal(metrics.DecodeCount, fixture.Metrics.DecodeCount);
+        Assert.Equal(metrics.EncodeCount, fixture.Metrics.EncodeCount);
+        if (prompt is not null)
+        {
+            Assert.Same(prompt, Assert.Single(ExitPrompts(window)));
+            Click(prompt, "继续编辑");
+            Assert.False(await closing!.WaitAsync(TimeSpan.FromSeconds(15)));
+        }
+
+        await fixture.Settled();
+        var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
+        inspector.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "desktop-container-properties-toggle")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(inspector, "清除背景图片");
+        await fixture.Settled();
+        Save(window, keyboard: false);
+        await fixture.Saved.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(2, fixture.Calls);
+        Assert.False(editor.IsDirty);
+        var reopened = await WMTemplateDocument.LoadAsync(fixture.Config);
+        Assert.Empty(Assert.IsType<WMContainer>(WMControlTree.Find(reopened, brokenId)).Path ?? "");
+        Assert.NotNull(WMControlTree.Find(reopened, otherId));
+
+        static void Click(Control root, string name) => root.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
     [AvaloniaFact]
     public async Task ExitPrompt_MatchesTheOriginalLayoutAndKeepsKeyboardFocusInside()
     {
