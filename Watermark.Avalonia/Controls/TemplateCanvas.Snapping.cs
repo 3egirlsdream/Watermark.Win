@@ -65,7 +65,7 @@ public sealed partial class TemplateCanvas
             }
             return false;
         }
-        var roundOrigins = desktopContainerCornerView.HasValue || logoSideResize is not null;
+        var roundOrigins = desktopContainerCornerView.HasValue || nestedSideResize is not null;
         var targets = frame.Layers.Where(layer => IsLayerVisible(layer) && !MovesWithSelection(layer))
             .Select(layer => new SnapTarget(layer.NodeId, Rectangle(layer.Bounds, World(layer.Bounds, roundOrigins) * view))).ToArray();
         var start = new Point().Transform(view); var end = new Point(frame.CanvasWidth, frame.CanvasHeight).Transform(view);
@@ -179,7 +179,7 @@ public sealed partial class TemplateCanvas
         var changesWidth = handle!.Contains('w') || handle.Contains('e'); var changesHeight = handle.Contains('n') || handle.Contains('s');
         // Moveable measures from integer layout offsets while persistence uses
         // the original fixed anchor.
-        var desktopSide = logoSideResize is not null;
+        var desktopSide = nestedSideResize is not null;
         var resizeView = desktopLine || desktopSide ? World(bounds, roundOrigins: true) * view : gestureWorldView;
         var rect = ResizeRectangle(bounds, width, height, resizeView);
         var widthProbe = ResizeRectangle(bounds, width + 1, height, resizeView);
@@ -204,7 +204,7 @@ public sealed partial class TemplateCanvas
         if (desktopContainerCornerView is { } cornerView)
             return SnapDesktopContainerCorner(bounds, width, height, minimumSize, cornerView, candidates);
         if (desktopSide)
-            return SnapDesktopLogoSide(bounds, width, height, minimumSize, resizeView, candidates);
+            return SnapDesktopNestedSide(bounds, width, height, minimumSize, resizeView, candidates);
         var x = Nearest(rect, candidates, true, xAllowed, usePaperSteps: desktopLine, elementLayoutOffset: elementLayoutOffset?.X);
         var y = Nearest(rect, candidates, false, yAllowed, usePaperSteps: desktopLine, elementLayoutOffset: elementLayoutOffset?.Y);
         var correction = new Vector(); var attracted = false;
@@ -253,7 +253,7 @@ public sealed partial class TemplateCanvas
         }
     }
 
-    private (double Width, double Height) SnapDesktopLogoSide(WMDesignBounds bounds, double width, double height,
+    private (double Width, double Height) SnapDesktopNestedSide(WMDesignBounds bounds, double width, double height,
         Size minimum, Matrix resizeView, IReadOnlyList<SnapCandidate> candidates)
     {
         var horizontal = handle is "e" or "w";

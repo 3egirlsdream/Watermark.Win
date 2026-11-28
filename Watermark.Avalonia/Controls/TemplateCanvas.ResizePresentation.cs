@@ -13,10 +13,11 @@ public sealed partial class TemplateCanvas
     private ResizePresentation? resizePresentation;
     private long? presentedEditorRevision;
     private LayeredCanvasPresentation? nativePresentation;
-    private LogoSideResize? logoSideResize;
+    private NestedSideResize? nestedSideResize;
 
-    private sealed class LogoSideResize
+    private sealed class NestedSideResize(bool startsOutsideParent)
     {
+        public bool StartsOutsideParent { get; } = startsOutsideParent;
         public Vector SizeAdjustment { get; set; }
         public Vector OriginAdjustment { get; set; }
         public bool PreviousMoveUsedAlt { get; set; }

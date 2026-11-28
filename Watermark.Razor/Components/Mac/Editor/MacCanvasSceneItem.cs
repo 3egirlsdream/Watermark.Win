@@ -726,16 +726,19 @@ public static class MacCanvasResize
     }
 
     public static (double Width, double Height, double OriginX, double OriginY)? FindSteppedSideCorrection(
-        WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength)
+        WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength,
+        bool includePerpendicularAxis)
     {
         var directionX = interaction.Handle == "w" ? -1 : interaction.Handle == "e" ? 1 : 0;
         var directionY = interaction.Handle == "n" ? -1 : interaction.Handle == "s" ? 1 : 0;
         var (width, height, originX, originY) = GetSteppedSideRequest(bounds, interaction, viewportScale, minimumViewportLength);
         if (ResizeFitsParent(bounds, directionX, directionY, width, height)) return null;
         var preview = PreviewSteppedResize(bounds, interaction, viewportScale, minimumViewportLength, constrainPosition: true);
-        var widthChange = directionX != 0 ? preview.Width - width : 0;
-        var heightChange = directionY != 0 ? preview.Height - height : 0;
-        if (Math.Max(Math.Abs(widthChange), Math.Abs(heightChange)) * viewportScale <= ResizeFeedbackThresholdDip) return null;
+        var widthChange = directionX != 0 || includePerpendicularAxis ? preview.Width - width : 0;
+        var heightChange = directionY != 0 || includePerpendicularAxis ? preview.Height - height : 0;
+        if (Math.Abs(widthChange) * viewportScale <= ResizeFeedbackThresholdDip) widthChange = 0;
+        if (Math.Abs(heightChange) * viewportScale <= ResizeFeedbackThresholdDip) heightChange = 0;
+        if (widthChange == 0 && heightChange == 0) return null;
 
         // Moveable's second anchor calculation uses the translated proxy from
         // the first pass. Carry its residual translation into the final origin.

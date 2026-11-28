@@ -1646,12 +1646,17 @@ public sealed class DesktopDesignerNestedResizeTests
     }
 
     [AvaloniaTheory]
-    [InlineData("container", true)]
-    [InlineData("container", false)]
-    [InlineData("logo", true)]
-    [InlineData("logo", false)]
-    public async Task DesktopSideResize_FitsAnOversizedRotatedChildUsingItsUnchangedPerpendicularSize(string kind, bool horizontal)
+    [InlineData("container", true, true)]
+    [InlineData("container", false, true)]
+    [InlineData("logo", true, true)]
+    [InlineData("logo", false, true)]
+    [InlineData("container", true, false)]
+    [InlineData("container", false, false)]
+    [InlineData("logo", true, false)]
+    [InlineData("logo", false, false)]
+    public async Task DesktopSideResize_MatchesTheOriginalPreviewAndSavedBoundsOfAnOversizedChild(string kind, bool horizontal, bool useAlt)
     {
+        const double zoom = .319;
         var imagePath = kind == "logo" ? CreateLogo() : null;
         var node = CreateNode(kind, imagePath);
         var (x, y, width, height) = horizontal ? (5d, 32.5, 330d, 145d) : (60d, 2.5, 220d, 205d);
@@ -1671,53 +1676,104 @@ public sealed class DesktopDesignerNestedResizeTests
         {
             await Settled(window);
             editor.Select("NODE");
-            canvas.SetZoom(.319);
-            canvas.SnappingEnabled = false;
+            canvas.SetZoom(zoom);
             var original = Global.CanvasSerialize(editor.Draft);
             var before = FindBounds(canvas, "NODE");
             Assert.True(ParentBox(before).Height > before.ParentHeight);
             var parent = FindBounds(canvas, "PARENT");
             var grip = horizontal ? new Point(before.Width, before.Height / 2) : new Point(before.Width / 2, 0);
             var start = canvas.TranslatePoint(grip.Transform(Local(before) * Local(parent) * canvas.ViewTransform), window)!.Value;
-            var delta = horizontal ? new Vector(15, 4) : new Vector(-3, -15);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
-            var initialMetrics = renderer.Metrics!;
+            var metrics = renderer.Metrics!;
+            var modifiers = useAlt ? RawInputModifiers.Alt : RawInputModifiers.None;
+            // WebView2 snapshots at 31.9% zoom, including the return to the first pointer location.
+            (Vector Travel, double X, double Y, double Width, double Height)[] moves = (horizontal, useAlt) switch
+            {
+                (true, true) =>
+                [
+                    (new(15, 4), 2.269296, 14.56267, 97, 38),
+                    (new(30, 8), 1.82382, 15.12888, 102.464, 36.7322),
+                    (new(37, 10), 1.82382, 15.12888, 102.464, 36.7322),
+                    (new(-4, -1), 4.87842, 18.91363, 65, 38),
+                    (new(15, 4), 3.32925, 16.33025, 84, 38)
+                ],
+                (true, false) =>
+                [
+                    (new(15, 4), 2.269296, 14.56267, 97, 38),
+                    (new(30, 8), 1.330625, 14.26437, 97, 33),
+                    (new(37, 10), 2.59503, 15.21614, 104, 33),
+                    (new(-4, -1), 8.30662, 17.43328, 51, 33),
+                    (new(15, 4), 5.02486, 21.0853, 87, 33)
+                ],
+                _ =>
+                [
+                    (new(-3, -15), 34.2957, 7.75342, 44.6835, 51.4832),
+                    (new(-6, -30), 38.3749, 7.36781, 36, 53),
+                    (new(-8, -37), 39.748, 6.22659, 32.7221, 54.5368),
+                    (new(1, 4), useAlt ? 46.6239 : 46.1047, useAlt ? 48.0468 : 44.949,
+                        33, useAlt ? 14 : 17),
+                    (new(-3, -15), 43.3359, 28.4275, 33, 33)
+                ]
+            };
 
-            window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(start + delta, RawInputModifiers.LeftMouseButton);
-            await Settled(window);
+            window.MouseDown(start, MouseButton.Left, modifiers);
+            for (var index = 0; index < moves.Length; index++)
+            {
+                var (travel, expectedX, expectedY, expectedWidth, expectedHeight) = moves[index];
+                var frame = canvas.CurrentFrame;
+                var previousDraft = Global.CanvasSerialize(editor.Draft);
+                window.MouseMove(start + travel, RawInputModifiers.LeftMouseButton | modifiers);
+                await Settled(window);
 
-            var resized = FindBounds(canvas, "NODE");
-            var box = ParentBox(resized);
-            Assert.Equal(horizontal ? before.Height : before.Width, horizontal ? resized.Height : resized.Width, 7);
-            Assert.Equal(before.ParentHeight, box.Height, 6);
-            Assert.InRange(box.Top, -.000001, .000001);
-            Assert.InRange(box.Left, -.000001, before.ParentWidth - box.Width + .000001);
-            Assert.Equal((.88, 1.12, -18d), (resized.Transform.ScaleX, resized.Transform.ScaleY, resized.Transform.Rotation));
+                var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
+                var preview = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("Selection")!.GetValue(held)).Bounds;
+                var resized = FindBounds(canvas, "NODE");
+                Assert.InRange(Math.Abs(preview.X * zoom - expectedX), 0, .003);
+                Assert.InRange(Math.Abs(preview.Y * zoom - expectedY), 0, .003);
+                Assert.InRange(Math.Abs(preview.Width * zoom - expectedWidth), 0, .001);
+                Assert.InRange(Math.Abs(preview.Height * zoom - expectedHeight), 0, .001);
+                Assert.Equal(preview.X, resized.X, 7);
+                Assert.Equal(preview.Y, resized.Y, 7);
+                Assert.Equal(horizontal ? preview.Width : preview.Height, horizontal ? resized.Width : resized.Height, 7);
+                Assert.Equal(horizontal ? before.Height : before.Width, horizontal ? resized.Height : resized.Width, 7);
+                Assert.Equal(TransformValues(before.Transform), TransformValues(resized.Transform));
+                var currentParent = FindBounds(canvas, "PARENT");
+                Assert.Equal((parent.X, parent.Y, parent.Width, parent.Height),
+                    (currentParent.X, currentParent.Y, currentParent.Width, currentParent.Height));
+                Assert.Equal(TransformValues(parent.Transform), TransformValues(currentParent.Transform));
+
+                var next = renderer.Metrics!;
+                var unchanged = horizontal && useAlt && index == 2;
+                if (unchanged)
+                {
+                    Assert.Same(frame, canvas.CurrentFrame);
+                    Assert.Equal(previousDraft, Global.CanvasSerialize(editor.Draft));
+                }
+                var delta = unchanged ? 0 : 1;
+                Assert.Equal(metrics.DecodeCount, next.DecodeCount);
+                Assert.Equal(metrics.LayoutCount + delta, next.LayoutCount);
+                Assert.Equal(metrics.LayerRasterCount + delta, next.LayerRasterCount);
+                Assert.Equal(metrics.CompositeCount + delta, next.CompositeCount);
+                Assert.Equal(metrics.EncodeCount, next.EncodeCount);
+                window.MouseMove(start + travel, RawInputModifiers.LeftMouseButton | modifiers);
+                await Settled(window);
+                Assert.Equal(next, renderer.Metrics);
+                metrics = next;
+            }
 
             var draft = Global.CanvasSerialize(editor.Draft);
-            var frame = canvas.CurrentFrame;
-            var end = start + delta * 2;
-            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
-            await Settled(window);
-            Assert.Same(frame, canvas.CurrentFrame);
-            Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
-            var liveMetrics = renderer.Metrics!;
-            Assert.Equal(initialMetrics.DecodeCount, liveMetrics.DecodeCount);
-            Assert.Equal(initialMetrics.LayoutCount + 1, liveMetrics.LayoutCount);
-            Assert.Equal(initialMetrics.LayerRasterCount + 1, liveMetrics.LayerRasterCount);
-            Assert.Equal(initialMetrics.CompositeCount + 1, liveMetrics.CompositeCount);
-            Assert.Equal(initialMetrics.EncodeCount, liveMetrics.EncodeCount);
-
-            window.MouseUp(end, MouseButton.Left);
+            window.MouseUp(start + moves[^1].Travel, MouseButton.Left, modifiers);
             await Settled(window);
             Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
             Assert.Equal(2, editor.HistoryCount);
             var released = renderer.Metrics!;
-            Assert.Equal(liveMetrics with { CacheHitCount = released.CacheHitCount }, released);
+            Assert.Equal(metrics with { CacheHitCount = released.CacheHitCount }, released);
             Assert.True(editor.Undo());
             await Settled(window);
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.True(editor.Redo());
+            await Settled(window);
+            Assert.Equal(draft, Global.CanvasSerialize(editor.Draft));
         }
         finally
         {
@@ -1729,6 +1785,9 @@ public sealed class DesktopDesignerNestedResizeTests
 
         static Rect ParentBox(WMDesignBounds bounds) =>
             new Rect(new Size(bounds.Width, bounds.Height)).TransformToAABB(Local(bounds));
+
+        static (double OffsetX, double OffsetY, double Rotation, double ScaleX, double ScaleY) TransformValues(WMTransform transform) =>
+            (transform.OffsetXPercent, transform.OffsetYPercent, transform.Rotation, transform.ScaleX, transform.ScaleY);
     }
 
     [AvaloniaTheory]

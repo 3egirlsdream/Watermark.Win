@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2538 项（原生 1769、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2536 项用例和原断言，新增两项嵌套 Logo 的 Alt 吸附回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-logo-alt-snap/final-release-gate/fc63fe66d5574fe38ecad47d6b6e0ffe/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-logo-alt-snap/case-names.json` 和 `artifacts/test-results/windows-designer-logo-alt-snap/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2542 项（原生 1773、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，上一轮 2534 个用例保留原名，四项越界缩放迁移回归更新为八项原版行为对照。Razor 和共享的 769 项原断言保留。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-designer-oversized-legacy-side/final-release-gate/cb3e2edfb5e740c3a2534673e780e7a8/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-designer-oversized-legacy-side/case-names.json` 和 `artifacts/test-results/windows-designer-oversized-legacy-side/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -29,6 +29,8 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 嵌套 Logo 的侧边手柄按原版换算旋转父容器内的选框位置，保留未操作轴的保存尺寸。连续越界、折返及边界内来回拖动都沿用同一次手势的尺寸和位置修正。Windows 200% 缩放实窗验证高度从此前的 25 DIP 校正到原版的 8 DIP，重复的鼠标坐标复用草稿和预览。撤销、重做和 V2 保存重开保留模板内相对路径素材。记录见 [桌面设计器核对记录](windows-designer-shell.md)。
 
 嵌套 Logo 的边手柄吸附使用活动边端点、中点和原版参考线取整。按住 Alt 开始拖动，以及拖动中松开再按下时，边界重算使用原版的状态切换时机。Windows 200% 缩放实窗核对两档画布缩放、四组输入和保存重开，保存坐标最大相差 0.0004 DIP。记录位于 `artifacts/test-results/windows-designer-logo-alt-snap/validation.json`。
+
+已越界的子容器和 Logo 侧边缩放现在按 WebView2 实测区分拖动选框和保存尺寸。实时两轴可临时收缩，V2 仅保存操作轴及选框原点。Windows 实窗验证单步、连续越界和折返，覆盖默认吸附、Alt、撤销、重做及关闭重开。四个迁移专用用例原先要求保存后的外接框始终贴合父级，已按原版数据更新，并扩展为八组回归。详见 [桌面设计器核对记录](windows-designer-shell.md)。
 
 全量门禁发现 Windows 回归的界面准备时序。会话恢复用例在卡片完成布局后再点击确认，EXIF 用例在导入预览实际显示后再采集解码计数，旧目录模板用例在编辑器画布发布首帧后再操作属性栏。新建模板用例在动画实际启动和恢复后再检查时钟，延迟保存调色风格用例在新草稿名称显示后再让保存完成。保留原有界面、文件、预览及处理计数断言。
 
