@@ -39,7 +39,8 @@ public sealed class DesktopAppliedTemplateFooter : Border
         scope = new CheckBox
         {
             Content = scopeLabel, Height = 18, MinHeight = 0, Padding = default,
-            HorizontalAlignment = HorizontalAlignment.Stretch, Template = ScopeTemplate()
+            HorizontalAlignment = HorizontalAlignment.Stretch, Template = ScopeTemplate(),
+            ClipToBounds = false, FocusAdorner = null, Classes = { "applied-scope-check" }
         };
         Id(scope, "applied-scope");
         Id(scopeLabel, "applied-scope-label");
@@ -103,6 +104,16 @@ public sealed class DesktopAppliedTemplateFooter : Border
         { Source = parent, Converter = new FuncValueConverter<bool?, IBrush>(value => value == true ? Brush("#1769D2") : Brush("#767676")) });
         check.Bind(IsVisibleProperty, new Binding(nameof(ToggleButton.IsChecked))
         { Source = parent, Converter = new FuncValueConverter<bool?, bool>(value => value == true) });
+        var outline = new DesktopAccountFocusOutline
+        {
+            Margin = new Thickness(-4), TargetCornerRadius = new CornerRadius(3),
+            SnapToDevicePixels = true, IsHitTestVisible = false
+        };
+        var indicator = new Grid
+        {
+            Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center,
+            Children = { square, outline }
+        };
         var text = new ContentPresenter { Name = "PART_ContentPresenter", VerticalContentAlignment = VerticalAlignment.Center };
         names.Register(text.Name, text);
         text.Bind(ContentPresenter.ContentProperty, new TemplateBinding(ContentControl.ContentProperty), BindingPriority.Template);
@@ -110,7 +121,7 @@ public sealed class DesktopAppliedTemplateFooter : Border
         return new Grid
         {
             Background = Brushes.Transparent, ColumnDefinitions = new ColumnDefinitions("16,*"), ColumnSpacing = 8,
-            Children = { square, text }
+            Children = { indicator, text }
         };
     });
 

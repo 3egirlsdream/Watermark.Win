@@ -2,7 +2,9 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
@@ -47,6 +49,60 @@ public sealed class DesktopAppliedTemplateBrowserTests
             Assert.False(Find(footer, "applied-apply").IsEffectivelyEnabled);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void ScopeCheckboxKeepsTheKeyboardOutlineOnTheSquareAndPreservesFooterLayout()
+    {
+        var footer = new DesktopAppliedTemplateFooter { VerticalAlignment = VerticalAlignment.Top };
+        var changes = new List<WMApplyScope>();
+        var commands = new List<string>();
+        footer.ScopeChanged += changes.Add;
+        footer.CancelRequested += () => commands.Add("cancel");
+        footer.FullEditorRequested += () => commands.Add("edit");
+        footer.ApplyRequested += () => commands.Add("apply");
+        footer.Present(WMApplyScope.Current, 2, ready: true, busy: false);
+        var window = new Window { Width = 310, Height = 220, Content = footer };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var scope = Assert.IsType<CheckBox>(Find(footer, "applied-scope"));
+            var square = Find(footer, "applied-scope-box");
+            var label = Find(footer, "applied-scope-label");
+            var apply = Find(footer, "applied-apply");
+            var initialGeometry = new[] { Bounds(square), Bounds(label), Bounds(apply) };
+            var outline = Assert.Single(scope.GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
+            Assert.Null(scope.FocusAdorner);
+            Assert.False(scope.ClipToBounds);
+            Assert.False(outline.IsVisible);
+
+            Assert.True(Find(footer, "applied-cancel").Focus(NavigationMethod.Tab));
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            window.UpdateLayout();
+            Assert.True(scope.IsFocused && outline.IsVisible);
+            Assert.Equal(Bounds(square).Inflate(4), Bounds(outline));
+            Assert.Equal(initialGeometry, new[] { Bounds(square), Bounds(label), Bounds(apply) });
+
+            Press(PhysicalKey.Space);
+            Assert.Equal([WMApplyScope.Selected], changes);
+            Assert.Empty(commands);
+            footer.Present(WMApplyScope.Selected, 2, ready: true, busy: false);
+            window.UpdateLayout();
+            Assert.True(scope.IsFocused && outline.IsVisible);
+            Assert.Equal("应用模板到 2 张图片", Assert.IsAssignableFrom<TextBlock>(Find(footer, "applied-apply-label")).Text);
+            Press(PhysicalKey.Tab);
+            Assert.False(outline.IsVisible);
+            Assert.True(Find(footer, "applied-cancel").IsFocused);
+        }
+        finally { window.Close(); }
+
+        Rect Bounds(Control element) => new(element.TranslatePoint(default, footer)!.Value, element.Bounds.Size);
+        void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+        }
     }
 
     [AvaloniaFact]

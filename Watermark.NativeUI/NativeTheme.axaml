@@ -246,6 +246,12 @@
     <Style Selector="CheckBox.desktop-media-selection:focus-visible /template/ controls|DesktopAccountFocusOutline">
       <Setter Property="IsVisible" Value="True" />
     </Style>
+    <Style Selector="CheckBox.applied-scope-check /template/ controls|DesktopAccountFocusOutline">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="CheckBox.applied-scope-check:focus-visible /template/ controls|DesktopAccountFocusOutline">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopAuxiliaryShell.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/ResourceLibrary.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/TemplateMarket.axaml" />
