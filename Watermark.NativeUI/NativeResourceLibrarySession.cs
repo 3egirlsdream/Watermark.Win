@@ -79,7 +79,11 @@ public sealed class NativeResourceLibrarySession(IWMResourceLibraryService resou
     private Task MutateAsync(Func<WMResourceKind, CancellationToken, Task<WMResourceResult?>> work)
     {
         if (disposed || !active || IsBusy) return Task.CompletedTask;
-        loading?.Cancel(); var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); mutation = cancellation; var kind = Kind;
+        // Selection and confirmation can end without writing. A successful
+        // mutation supersedes the current list when it requests the reload below.
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        mutation = cancellation;
+        var kind = Kind;
         return Track(async () =>
         {
             IsBusy = true; Changed?.Invoke();

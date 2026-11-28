@@ -53,8 +53,8 @@ public sealed partial class ResourceLibraryControls
 
         var toolbar = new Grid { ColumnDefinitions = new("Auto,*,28"), ColumnSpacing = 14 };
         var tabs = new StackPanel { Orientation = Orientation.Horizontal };
-        var logoButton = ManagementCommand("个人图标", "image", "个人图标", "resource-tab", () => SelectKindAsync(WMResourceKind.Logo));
-        var fontButton = ManagementCommand("字体库", "text-aa", "字体库", "resource-tab", () => SelectKindAsync(WMResourceKind.Font));
+        var logoButton = ManagementCommand("个人图标", "image", "个人图标", "resource-tab", () => SelectManagementKindAsync(WMResourceKind.Logo));
+        var fontButton = ManagementCommand("字体库", "text-aa", "字体库", "resource-tab", () => SelectManagementKindAsync(WMResourceKind.Font));
         tabs.Children.Add(logoButton); tabs.Children.Add(fontButton);
         var tabFrame = new Border { Child = tabs, Background = Brush("#EEF1F5"), CornerRadius = new CornerRadius(7),
             Padding = new Thickness(3), VerticalAlignment = VerticalAlignment.Center };
@@ -76,6 +76,9 @@ public sealed partial class ResourceLibraryControls
         DetachedFromVisualTree += (_, _) => spinnerTimer?.Stop();
         return (importButton, logoButton, fontButton, refreshButton);
     }
+
+    private Task SelectManagementKindAsync(WMResourceKind selected) =>
+        selected == kind ? Task.CompletedTask : SelectKindAsync(selected);
 
     private Border CreateManagementCard(WMResourceItem item)
     {

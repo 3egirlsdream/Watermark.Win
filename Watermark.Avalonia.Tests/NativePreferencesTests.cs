@@ -6,8 +6,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using SkiaSharp;
@@ -308,6 +310,123 @@ public sealed partial class NativePreferencesTests
             var bitmap = Assert.Single(view.GetVisualDescendants().OfType<Image>()).Source; await view.ReloadAsync(); Assert.Same(bitmap, Assert.Single(view.GetVisualDescendants().OfType<Image>()).Source);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResourceLibrary_CancelingAnImportAllowsTheInitialListToFinish(bool listFinishesBeforePicker)
+    {
+        var firstList = new TaskCompletionSource<IReadOnlyList<WMResourceItem>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var selection = new TaskCompletionSource<IReadOnlyList<IStorageFile>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pickerShown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var original = new WMResourceItem("logo.png", "logo.png", WMResourceKind.Logo, true, PngData(SKColors.Coral));
+        var requests = 0;
+        CancellationToken listToken = default;
+        var resources = new Resources
+        {
+            List = (_, token) =>
+            {
+                requests++;
+                listToken = token;
+                return firstList.Task;
+            }
+        };
+        await using var view = new ResourceLibraryControls(resources, (_, _) => Task.FromResult(false));
+        var window = new Window { Content = view, Width = 950, Height = 650 };
+        var storage = DispatchProxy.Create<IStorageProvider, DesktopDesignerPreviewExportTests.Picker>();
+        ((DesktopDesignerPreviewExportTests.Picker)storage).Open = () =>
+        {
+            pickerShown.TrySetResult();
+            return selection.Task;
+        };
+        typeof(TopLevel).GetField("_storageProvider", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, storage);
+        window.Show();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var loading = view.ActivateAsync();
+            var import = Button(view, "导入图标");
+            Click(import);
+            await pickerShown.Task.WaitAsync(timeout.Token);
+            Assert.False(import.IsEnabled);
+            if (listFinishesBeforePicker)
+            {
+                firstList.SetResult([original]);
+                await loading.WaitAsync(timeout.Token);
+            }
+
+            selection.SetResult([]);
+            await WaitAsync(() => import.IsEnabled);
+            if (!listFinishesBeforePicker) firstList.SetResult([original]);
+            await loading.WaitAsync(timeout.Token);
+            window.UpdateLayout();
+
+            Assert.Equal(1, requests);
+            Assert.False(listToken.IsCancellationRequested);
+            Assert.True(Button(view, "删除资源 logo.png").IsEffectivelyEnabled);
+            Assert.NotNull(Assert.Single(view.GetVisualDescendants().OfType<Image>()).Source);
+        }
+        finally
+        {
+            firstList.TrySetResult([]);
+            selection.TrySetResult([]);
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ResourceLibrary_ReselectingActiveTabsKeepsTheListAndFocusUntilExplicitRefresh()
+    {
+        var requests = new List<WMResourceKind>();
+        var cloud = new TaskCompletionSource<IReadOnlyList<WMResourceItem>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logo = new WMResourceItem("logo", "logo.png", WMResourceKind.Logo, true, PngData(SKColors.Coral));
+        var font = new WMResourceItem("font", "font.otf", WMResourceKind.Font, false);
+        var resources = new Resources
+        {
+            List = (kind, _) =>
+            {
+                requests.Add(kind);
+                return kind == WMResourceKind.Logo ? Task.FromResult<IReadOnlyList<WMResourceItem>>([logo]) : cloud.Task;
+            }
+        };
+        await using var view = new ResourceLibraryControls(resources, (_, _) => Task.FromResult(false));
+        var window = new Window { Content = view, Width = 950, Height = 650 };
+        window.Show();
+        try
+        {
+            await view.ActivateAsync();
+            var logoTab = Button(view, "个人图标");
+            var bitmap = Assert.Single(view.GetVisualDescendants().OfType<Image>()).Source;
+            Assert.True(logoTab.Focus(NavigationMethod.Tab));
+            Click(logoTab);
+            Assert.Equal(WMResourceKind.Logo, Assert.Single(requests));
+            Assert.True(logoTab.IsFocused);
+            Assert.Same(bitmap, Assert.Single(view.GetVisualDescendants().OfType<Image>()).Source);
+
+            var fontTab = Button(view, "字体库");
+            Assert.True(fontTab.Focus(NavigationMethod.Tab));
+            Click(fontTab);
+            Click(fontTab);
+            Assert.Equal([WMResourceKind.Logo, WMResourceKind.Font], requests);
+            cloud.SetResult([font]);
+            await WaitAsync(() => view.GetVisualDescendants().OfType<Button>().Any(b =>
+                b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "下载字体 font.otf"));
+            var download = Button(view, "下载字体 font.otf");
+
+            Click(fontTab);
+            Assert.Equal(2, requests.Count);
+            Assert.True(fontTab.IsFocused);
+            Assert.Same(download, Button(view, "下载字体 font.otf"));
+            Click(view, "刷新资源");
+            Assert.Equal([WMResourceKind.Logo, WMResourceKind.Font, WMResourceKind.Font], requests);
+            Assert.Same(download, Button(view, "下载字体 font.otf"));
+        }
+        finally
+        {
+            cloud.TrySetResult([]);
+            window.Close();
+        }
     }
 
     [Fact]
