@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2558 项（原生 1784、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2556 项用例及原断言，新增两项撤销删除的磁盘冲突和归档恢复回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-template-undo-folder/final-release-gate/0f5bd3ccb9414b85a08a698397abf416/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-template-undo-folder/case-names.json` 和 `artifacts/test-results/windows-template-undo-folder/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2558 项（原生 1784、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，解析器升级前后的全部用例与断言一致。升级前的门禁新增两项撤销删除的磁盘冲突和归档恢复回归。升级后的第一次运行停滞，随后使用详细日志和卡住诊断在相同用例范围内完成复跑。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-template-json-runtime/diagnostic-release-gate/0aa14109da21450892ed3f9d9302bbf9/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-template-json-runtime/case-names.json` 和 `artifacts/test-results/windows-template-json-runtime/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -81,6 +81,8 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 模板目录名和配置 ID 不一致时，编辑、保存、删除和撤销删除沿用所选模板包的目录。Windows 200% 缩放实窗确认，从侧栏拖动 Logo 并按 Ctrl+S 后，新进程可通过「我的模板」重开同一文件，保留位移和素材，模板库复用保存后的缩略图。系统文件选择器和覆盖确认完成后，导入结果写入同一目录，仅重放和编码被替换的模板预览各一次，其余模板和导入源的文件哈希一致。回归覆盖取消、目标发生变化时拒绝覆盖、重试，以及删除撤销后文件和素材字节一致。记录位于 `artifacts/test-results/windows-renamed-template-folder/validation.json`。
 
 撤销删除时读取磁盘上模板包的实际 ID。资源管理器刚复制进来的同 ID 模板会阻止恢复，移走副本或将其换成其他模板后可从侧栏重试。恢复时同时检查原目录是否可用，默认目录里的不同 ID 模板可与归档目录中的恢复结果共存。Windows 200% 缩放实窗通过「我的模板」确认删除、Toast 撤销和侧栏重试，恢复的 V2 配置和 Logo 哈希一致，可再次打开设计器。两次删除确认的按钮文字中心均为 (32, 18) DIP。记录位于 `artifacts/test-results/windows-template-undo-folder/workspace-validation.json`。
+
+.NET 10 编辑器引用 Newtonsoft.Json 13.0.3，Windows x64 和 ARM64 独立发布包均随附该版本及 MIT 许可证。Windows .NET 10 宿主的 NuGet 依赖审计未报告已知漏洞。x64 实窗加载实际打包的程序集，升级前后的三个模板配置、一个 Logo 和四个 JPEG 缩略图逐字节一致。直接构建固定提交的共享子模块仍会收到其旧传递依赖的 NuGet 告警。核对记录位于 `artifacts/test-results/windows-template-json-runtime/template-byte-parity.json` 和 `artifacts/test-results/windows-template-json-runtime/nuget-app-audit.json`。[Newtonsoft.Json 公告](https://github.com/advisories/GHSA-5crp-9r3c-p9vr)
 
 本地导入与市场下载共用磁盘定位。即使模板库索引尚未刷新，导入也会按配置 ID 找到已归档的模板并显示替换确认。确认期间出现另一份同 ID 模板时，中止覆盖并保留两份原配置。Windows 发布版实窗验证取消、重复目录冲突、确认后重试和打开 V2 模板内嵌的 Logo，三次弹窗的按钮文字中心一致。另从工作台菜单通过 Windows 文件选择器打开测试配置并到达替换确认。记录位于 `artifacts/test-results/windows-template-import-folder/workspace-validation.json` 和 `artifacts/test-results/windows-template-import-folder/picker-entry-observation.json`。
 
