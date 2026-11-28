@@ -136,6 +136,74 @@ public sealed class NativeTemplateFileUpdateTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(root, "Cache", "template-trash")));
     }
 
+    [Fact]
+    public async Task ConfirmedImport_FindsAnUnindexedFolderOnDiskAndUpdatesItInPlace()
+    {
+        await using var host = new WMNativeTemplateLibraryHost(root);
+        var local = Document();
+        await host.Store.SaveAsync(local, host.TemplatesRoot);
+        var originalFolder = Path.Combine(host.TemplatesRoot, local.ID);
+        var archivedFolder = Path.Combine(host.TemplatesRoot, "归档目录");
+        Directory.Move(originalFolder, archivedFolder);
+        var archivedConfig = Path.Combine(archivedFolder, "config.json");
+        var original = await File.ReadAllTextAsync(archivedConfig);
+        Assert.Empty(host.Library.Templates);
+
+        var incoming = Document();
+        incoming.ID = local.ID;
+        incoming.Name = "新导入版本";
+        var source = Path.Combine(root, "selected.json");
+        await File.WriteAllTextAsync(source, Global.CanvasSerialize(incoming));
+        Assert.Null(await host.ImportWithConfirmationAsync(source, _ => Task.FromResult(false)));
+        Assert.Equal(original, await File.ReadAllTextAsync(archivedConfig));
+        Assert.False(Directory.Exists(originalFolder));
+
+        var confirmations = 0;
+        var imported = await host.ImportWithConfirmationAsync(source, name =>
+        {
+            Assert.Equal(incoming.Name, name);
+            confirmations++;
+            return Task.FromResult(true);
+        });
+        Assert.Equal(1, confirmations);
+        Assert.Equal(local.ID, imported);
+        Assert.Equal(incoming.Name, (await WMTemplateDocument.LoadAsync(archivedConfig)).Name);
+        Assert.Equal(archivedConfig, Assert.Single(host.Library.Templates).Path);
+        Assert.False(Directory.Exists(originalFolder));
+    }
+
+    [Fact]
+    public async Task ConfirmedImport_PreservesBothFoldersWhenADuplicateAppearsDuringConfirmation()
+    {
+        await using var host = new WMNativeTemplateLibraryHost(root);
+        var local = Document();
+        await host.Store.SaveAsync(local, host.TemplatesRoot);
+        var standard = host.ConfigPath(local.ID);
+        var original = await File.ReadAllTextAsync(standard);
+        var duplicateFolder = Path.Combine(host.TemplatesRoot, "新放入的同标识目录");
+        var duplicateConfig = Path.Combine(duplicateFolder, "config.json");
+        var incoming = Document();
+        incoming.ID = local.ID;
+        incoming.Name = "即将导入";
+        var source = Path.Combine(root, "selected.json");
+        await File.WriteAllTextAsync(source, Global.CanvasSerialize(incoming));
+
+        await Assert.ThrowsAsync<IOException>(() => host.ImportWithConfirmationAsync(source, async _ =>
+        {
+            Directory.CreateDirectory(duplicateFolder);
+            await File.WriteAllTextAsync(duplicateConfig, original);
+            return true;
+        }));
+        Assert.Equal(original, await File.ReadAllTextAsync(standard));
+        Assert.Equal(original, await File.ReadAllTextAsync(duplicateConfig));
+        Assert.Empty(Directory.EnumerateDirectories(host.TemplatesRoot, ".*"));
+
+        Directory.Move(duplicateFolder, Path.Combine(root, "保留在库外的副本"));
+        Assert.Equal(local.ID, await host.ImportWithConfirmationAsync(source, _ => Task.FromResult(true)));
+        Assert.Equal(incoming.Name, (await WMTemplateDocument.LoadAsync(standard)).Name);
+        Assert.Equal(standard, Assert.Single(host.Library.Templates).Path);
+    }
+
     private static async Task<(WMCanvas Canvas, string Path)> AddRenamedTemplateAsync(WMNativeTemplateLibraryHost host)
     {
         var local = Document();

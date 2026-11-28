@@ -40,9 +40,14 @@ public sealed class WMNativeTemplateLibraryHost : IAsyncDisposable
         // The confirmation refers to this parsed document. Subsequent edits to
         // the selected JSON must not change which library entry is overwritten.
         var canvas = await WMTemplateDocument.LoadAsync(configPath, token).ConfigureAwait(false);
-        var target = ResolveImportFolder(canvas.ID);
+        WMTemplateStore.EnsureSafeTemplateId(canvas.ID);
+        var targetDirectory = await Library.ResolveCurrentPackageFolderAsync(canvas.ID, token).ConfigureAwait(false);
+        var target = Path.GetFileName(targetDirectory);
         var expected = await FingerprintAsync(target, token).ConfigureAwait(false);
-        var targetConfig = Path.Combine(TemplatesRoot, target, "config.json");
+        var targetConfig = Path.Combine(targetDirectory, "config.json");
+        if (!File.Exists(targetConfig) && Library.Templates.Any(item =>
+                string.Equals(item.ID, canvas.ID, StringComparison.OrdinalIgnoreCase) && File.Exists(item.Path)))
+            throw new IOException("这个文件夹中的模板已更换，请刷新模板库后重新导入。");
         if (File.Exists(targetConfig))
         {
             var installed = await WMTemplateDocument.LoadAsync(targetConfig, token).ConfigureAwait(false);
@@ -53,25 +58,13 @@ public sealed class WMNativeTemplateLibraryHost : IAsyncDisposable
 
         await Library.UpdateFilesAsync(cancellation => Store.SaveAsync(canvas, TemplatesRoot, target, async () =>
         {
-            if (!string.Equals(target, ResolveImportFolder(canvas.ID), StringComparison.Ordinal)
+            var currentDirectory = await Library.ResolveCurrentPackageFolderAsync(canvas.ID, cancellation).ConfigureAwait(false);
+            if (Path.GetRelativePath(targetDirectory, currentDirectory) != "."
                 || !string.Equals(expected, await FingerprintAsync(target, cancellation).ConfigureAwait(false), StringComparison.Ordinal))
                 throw new IOException("导入期间本地模板已更改，请重新确认替换。");
             cancellation.ThrowIfCancellationRequested();
         }), token).ConfigureAwait(false);
         return canvas.ID;
-    }
-
-    private string ResolveImportFolder(string id)
-    {
-        if (File.Exists(ConfigPath(id))) return id;
-        var matches = Library.Templates.Where(item => string.Equals(item.ID, id, StringComparison.OrdinalIgnoreCase) && File.Exists(item.Path))
-            .Select(item => Library.FolderNameForConfig(item.Path)).OfType<string>().ToArray();
-        return matches.Length switch
-        {
-            0 => id,
-            1 => matches[0],
-            _ => throw new IOException("本地存在多个相同标识的模板，无法确认替换位置。")
-        };
     }
 
     private async Task<string?> FingerprintAsync(string folder, CancellationToken token)

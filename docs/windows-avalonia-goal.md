@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2554 项（原生 1780、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2550 项用例及原断言，新增四项市场下载目录冲突及重试回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-market-folder-identity/final-release-gate/4abd0a75c8bc4417ae58681eec6c9cf7/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-market-folder-identity/case-names.json` 和 `artifacts/test-results/windows-market-folder-identity/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2556 项（原生 1782、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2554 项用例及原断言，新增两项本地导入目录定位及确认期间出现同 ID 副本的回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-template-import-folder/final-release-gate/768a46fd0cae4f489838a078bf88c4ab/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-template-import-folder/case-names.json` 和 `artifacts/test-results/windows-template-import-folder/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -78,7 +78,9 @@ Windows 实窗通过系统文件选择器导入一份含默认主图和相对路
 
 设计器在选中文件并成功读取配置后，再确认当前未保存的草稿。新建模板或再次请求打开时，早先返回的选择会释放文件句柄。Windows 200% 缩放实窗通过延迟模拟选择器验证两种请求替换，以及在选择器等待期间拖动图层后继续编辑和放弃更改。继续编辑保留序列化配置和撤销记录，放弃后才载入所选模板。旧预览仍在等待时，关闭设计器会阻止文档切换，原回归断言保留。记录位于 `artifacts/test-results/windows-template-open-owner/validation.json`。
 
-模板目录名和配置 ID 不一致时，编辑、保存、删除、撤销删除和导入覆盖沿用模板库索引中的目录。Windows 200% 缩放实窗确认，从侧栏拖动 Logo 并按 Ctrl+S 后，新进程可通过「我的模板」重开同一文件，保留位移和素材，模板库复用保存后的缩略图。系统文件选择器和覆盖确认完成后，导入结果写入同一目录，仅重放和编码被替换的模板预览各一次，其余模板和导入源的文件哈希一致。回归覆盖取消、目标发生变化时拒绝覆盖、重试，以及删除撤销后文件和素材字节一致。记录位于 `artifacts/test-results/windows-renamed-template-folder/validation.json`。
+模板目录名和配置 ID 不一致时，编辑、保存、删除和撤销删除沿用所选模板包的目录。Windows 200% 缩放实窗确认，从侧栏拖动 Logo 并按 Ctrl+S 后，新进程可通过「我的模板」重开同一文件，保留位移和素材，模板库复用保存后的缩略图。系统文件选择器和覆盖确认完成后，导入结果写入同一目录，仅重放和编码被替换的模板预览各一次，其余模板和导入源的文件哈希一致。回归覆盖取消、目标发生变化时拒绝覆盖、重试，以及删除撤销后文件和素材字节一致。记录位于 `artifacts/test-results/windows-renamed-template-folder/validation.json`。
+
+本地导入与市场下载共用磁盘定位。即使模板库索引尚未刷新，导入也会按配置 ID 找到已归档的模板并显示替换确认。确认期间出现另一份同 ID 模板时，中止覆盖并保留两份原配置。Windows 发布版实窗验证取消、重复目录冲突、确认后重试和打开 V2 模板内嵌的 Logo，三次弹窗的按钮文字中心一致。另从工作台菜单通过 Windows 文件选择器打开测试配置并到达替换确认。记录位于 `artifacts/test-results/windows-template-import-folder/workspace-validation.json` 和 `artifacts/test-results/windows-template-import-folder/picker-entry-observation.json`。
 
 只替换默认主图也会显示未保存状态，并触发关闭确认。实窗验证了保存后移出源图、撤销并保存和重做并保存。主图与引用原图的 Logo 分别读取正确的文件，三次保存复用各自的当前帧。运行时照片路径继续参与历史，原测试对其未保存状态的断言也保持通过。记录位于 `artifacts/test-results/windows-designer-primary-history/validation.json`。
 
