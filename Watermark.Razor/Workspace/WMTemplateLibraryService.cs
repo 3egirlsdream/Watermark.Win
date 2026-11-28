@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json;
@@ -96,24 +97,18 @@ public class WMTemplateLibraryService : IAsyncDisposable
 
     internal async Task<string> ResolveCurrentPackageFolderAsync(string templateId, CancellationToken token)
     {
-        var root = Path.GetFullPath(templatesRoot);
-        var standard = Path.Combine(root, templateId);
-        if (!Directory.Exists(root)) return standard;
-
+        var standard = Path.GetFullPath(Path.Combine(templatesRoot, templateId));
         string? matchingFolder = null;
         var standardContainsAnotherTemplate = false;
-        foreach (var folder in EnumeratePackageFolders(root))
+        await foreach (var (folder, id) in EnumerateCurrentPackageIdsAsync(token).ConfigureAwait(false))
         {
-            token.ThrowIfCancellationRequested();
-            // The preview index may predate a package copied or renamed in Explorer.
-            var id = await ReadPackageIdAsync(Path.Combine(folder.FullName, "config.json"), token).ConfigureAwait(false);
             if (string.Equals(id, templateId, StringComparison.OrdinalIgnoreCase))
             {
                 if (matchingFolder is not null)
                     throw new IOException("本地存在多个相同标识的模板，无法确认覆盖位置。");
-                matchingFolder = folder.FullName;
+                matchingFolder = folder;
             }
-            else if (!string.IsNullOrWhiteSpace(id) && Path.GetRelativePath(standard, folder.FullName) == ".")
+            else if (Path.GetRelativePath(standard, folder) == ".")
                 standardContainsAnotherTemplate = true;
         }
 
@@ -121,6 +116,28 @@ public class WMTemplateLibraryService : IAsyncDisposable
         if (standardContainsAnotherTemplate)
             throw new IOException("模板保存目录已被其他模板占用。");
         return standard;
+    }
+
+    internal async Task<bool> HasCurrentPackageAsync(string templateId, CancellationToken token)
+    {
+        await foreach (var (_, id) in EnumerateCurrentPackageIdsAsync(token).ConfigureAwait(false))
+            if (string.Equals(id, templateId, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private async IAsyncEnumerable<(string Folder, string Id)> EnumerateCurrentPackageIdsAsync(
+        [EnumeratorCancellation] CancellationToken token)
+    {
+        var root = Path.GetFullPath(templatesRoot);
+        if (!Directory.Exists(root)) yield break;
+
+        // The preview index may predate a package copied or renamed in Explorer.
+        foreach (var folder in EnumeratePackageFolders(root))
+        {
+            token.ThrowIfCancellationRequested();
+            var id = await ReadPackageIdAsync(Path.Combine(folder.FullName, "config.json"), token).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(id)) yield return (folder.FullName, id);
+        }
     }
 
     private static async Task<string?> ReadPackageIdAsync(string config, CancellationToken token)

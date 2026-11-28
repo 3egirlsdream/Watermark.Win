@@ -196,6 +196,67 @@ public sealed partial class DesktopTemplateDeletionTests
         Assert.Equal(original, await File.ReadAllBytesAsync(fixture.Config("DELETE-A")));
     }
 
+    [AvaloniaFact]
+    public async Task RestoreConflict_DetectsAnUnindexedCopyAndCanRetryAfterItsIdChanges()
+    {
+        await using var fixture = await Fixture.CreateAsync(renameFirstFolder: true);
+        var original = fixture.Host.Library.Templates.Single(item => item.ID == "DELETE-A");
+        var originalBytes = await File.ReadAllBytesAsync(original.Path);
+        var logoPath = Assert.IsType<WMLogo>(original.Canvas.Children.Single()).Path;
+        var logoBytes = await File.ReadAllBytesAsync(logoPath);
+        await fixture.DeleteAsync("甲模板");
+
+        var otherFolder = Path.Combine(fixture.Host.TemplatesRoot, "从资源管理器拷入的模板");
+        Directory.CreateDirectory(otherFolder);
+        var otherConfig = Path.Combine(otherFolder, "config.json");
+        var duplicate = Global.CanvasSerialize(Document(original.ID, "新的同 ID 模板"));
+        await File.WriteAllTextAsync(otherConfig, duplicate);
+        Assert.Null(fixture.Host.Library.FindPackage(original.ID, null));
+
+        Click(fixture.ToastAction());
+        await UntilAsync(() => fixture.Message.Contains("同 ID", StringComparison.Ordinal) || File.Exists(original.Path));
+        Assert.Contains("同 ID", fixture.Message);
+        Assert.False(File.Exists(original.Path));
+        Assert.Equal(duplicate, await File.ReadAllTextAsync(otherConfig));
+
+        await fixture.Host.Library.RefreshChangedAsync();
+        Assert.Equal(otherConfig, fixture.Host.Library.FindPackage(original.ID, null)?.Path);
+        var unrelated = Global.CanvasSerialize(Document("RESTORE-OTHER", "另一个模板"));
+        await File.WriteAllTextAsync(otherConfig, unrelated);
+        Assert.Equal(otherConfig, fixture.Host.Library.FindPackage(original.ID, null)?.Path);
+
+        Click(Button(fixture.Window, "返回工作台"));
+        Click(Button(fixture.Window, "工作模式 预设"));
+        await UntilAsync(() => fixture.Sidebar.IsEffectivelyVisible);
+        Click(Button(fixture.Sidebar, "撤销删除"));
+        await UntilAsync(() => File.Exists(original.Path) && fixture.Message == "模板已恢复");
+        Assert.Equal(original.Path, fixture.Host.Library.FindPackage(original.ID, null)?.Path);
+        Assert.Equal(originalBytes, await File.ReadAllBytesAsync(original.Path));
+        Assert.Equal(logoBytes, await File.ReadAllBytesAsync(logoPath));
+        Assert.Equal(unrelated, await File.ReadAllTextAsync(otherConfig));
+        Assert.False(File.Exists(fixture.Config(original.ID)));
+    }
+
+    [AvaloniaFact]
+    public async Task RestoreToAnArchivedFolder_PreservesAnUnrelatedPackageInTheStandardFolder()
+    {
+        await using var fixture = await Fixture.CreateAsync(renameFirstFolder: true);
+        var original = fixture.Host.Library.Templates.Single(item => item.ID == "DELETE-A");
+        var originalBytes = await File.ReadAllBytesAsync(original.Path);
+        await fixture.DeleteAsync("甲模板");
+
+        var occupied = fixture.Config(original.ID);
+        Directory.CreateDirectory(Path.GetDirectoryName(occupied)!);
+        var unrelated = Global.CanvasSerialize(Document("RESTORE-OTHER", "不同 ID 的模板"));
+        await File.WriteAllTextAsync(occupied, unrelated);
+
+        Click(fixture.ToastAction());
+        await UntilAsync(() => fixture.Message == "模板已恢复" || fixture.Message.Contains("同 ID", StringComparison.Ordinal));
+        Assert.Equal("模板已恢复", fixture.Message);
+        Assert.Equal(originalBytes, await File.ReadAllBytesAsync(original.Path));
+        Assert.Equal(unrelated, await File.ReadAllTextAsync(occupied));
+    }
+
     [AvaloniaTheory]
     [InlineData(760)]
     [InlineData(1100)]

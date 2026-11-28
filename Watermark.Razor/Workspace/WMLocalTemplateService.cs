@@ -166,16 +166,17 @@ public sealed class WMLocalTemplateService
         }
         try
         {
-            await templateLibrary.UpdateFilesAsync(_ =>
+            await templateLibrary.UpdateFilesAsync(async cancellation =>
             {
                 if (!Directory.Exists(item.TrashPath))
                     throw new DirectoryNotFoundException("回收区中的模板已不存在。");
-                if (Directory.Exists(item.OriginalPath) || Directory.Exists(Path.Combine(templatesRoot, item.TemplateId))
-                    || templateLibrary.Templates.Any(template => string.Equals(template.ID, item.TemplateId, StringComparison.OrdinalIgnoreCase) && File.Exists(template.Path)))
+                if (await templateLibrary.HasCurrentPackageAsync(item.TemplateId, cancellation).ConfigureAwait(false))
                     throw new IOException("同 ID 模板已存在，请先移走新模板再恢复。");
+                if (Path.Exists(item.OriginalPath))
+                    throw new IOException("模板的原目录已被占用，请先移走现有文件再恢复。");
+                cancellation.ThrowIfCancellationRequested();
                 Directory.Move(item.TrashPath, item.OriginalPath);
                 templateLibrary.Invalidate(item.TemplateId);
-                return Task.CompletedTask;
             }, cancellationToken).ConfigureAwait(false);
             return new WMLocalTemplateResult(
                 WMTemplateMarketplaceStatus.Succeeded,
