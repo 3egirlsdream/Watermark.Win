@@ -11,15 +11,16 @@
 - 复用现有渲染入口、资源所有权和缓存；交互不重复解码、渲染或编码。
 - 在 master 提交本任务改动，不推送。
 
-Windows 测试入口：
+Windows 本地和 CI 使用同一组 .NET 10 验收命令。
 
 ```powershell
+dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore
 ```
 
-该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。原多框架脚本保留作历史/其他任务用途，不作为当前目标的验收要求。
+该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2497 项（原生 1729、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2494 项用例，新增三档窗宽的资源库按钮焦点和下载文字居中回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-resource-command-centering/final-release-gate/5adbad124e22499ca071e2cbf4dd8f53/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-resource-command-centering/case-names.json` 和 `artifacts/test-results/windows-resource-command-centering/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2500 项（原生 1732、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2497 项用例，新增三项资源库取消导入和重复激活标签的回归。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-resource-load-continuity/final-release-gate/b26d5b5fa8b94eb6843faa65cb8f0fe4/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-resource-load-continuity/case-names.json` 和 `artifacts/test-results/windows-resource-load-continuity/publish-validation.json`。
 
 GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -184,6 +185,8 @@ Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗�
 「图标与字体」按整窗宽度使用原版的 4、5、6 列图标网格和 2、3 列字体网格。实窗使用原生文件选择器导入合成 PNG，核对副本内容、删除取消及删除确认。字体切换和下载后的计数及按钮通过离线样本验收。原版 WebView2 测量、实际窗口和测试门禁记录位于 `artifacts/test-results/windows-resource-library-validation.json`。
 
 资源库的两个标签、刷新、删除和下载按钮使用 WebView2 的 2 DIP 深色键盘焦点描边与 1 DIP 白色外缘。描边单独对齐物理像素，按钮和 16 DIP Phosphor 图标的布局不受影响。Windows 200% 缩放实窗对照 900、1087、1280 DIP 三档宽度，焦点直边的深色像素宽度一致，位置最多相差一个物理像素。「下载」文字的左右着墨位置一致，上下边缘最多相差一个物理像素。三档窗口都用空格切换字体、下载一次并取消删除，列表数量更新。导入按钮继续显示 Avalonia 的键盘焦点，WebView2 的文件输入焦点藏在透明输入区。圆角和字形边缘仍有抗锯齿差异。记录与截图位于 `artifacts/test-results/windows-resource-command-centering/`。
+
+资源库独立处理正在加载的列表和导入选择。取消导入后首次列表继续完成，成功写入时用一次刷新替换仍在等待的旧查询。重复激活已选图标或字体标签时，卡片、位图和键盘焦点保持一致。Windows 200% 缩放实窗从实际系统选择器取消导入，再用键盘切换标签和显式刷新。合成 PNG 通过共享存储导入后，回读哈希与源图片一致，原图标哈希保持一致，旧查询的结果没有覆盖两张图标的新列表。记录位于 `artifacts/test-results/windows-resource-load-continuity/native-validation.json`。
 
 图片工作台预览工具栏在 Windows 实窗核对 274、369、370 DIP 的预览区。原图对比按钮文字分别为三行、两行和一行，键盘聚焦时完整显示黑色圆角边框。EXIF 按钮使用原版的悬停和聚焦底色，20 DIP Phosphor 图标保持居中。用合成 JPEG 验证原图对比、打开 EXIF 和 Esc 关闭后的焦点恢复。对比、缩放窗口及查看 EXIF 期间共用原有预览，解码和编码计数保持不变。记录位于 `artifacts/test-results/windows-preview-toolbar-validation.json`。
 

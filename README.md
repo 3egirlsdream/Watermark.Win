@@ -8,7 +8,7 @@
 
 ## Avalonia / .NET 10 迁移（进行中）
 
-当前 Windows 验收使用 `./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore`，只运行三个 `net10.0` 测试程序集并排除原生移动页面专用用例，不构建 Android/iOS，也不运行 .NET 8。下文跨框架与移动端记录均为此前已完成的历史证据，不再作为当前阶段的必跑门禁。
+当前 Windows 本地验收与 CI 使用 `./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore`。门禁覆盖三个 `net10.0` 测试程序集的 Windows 桌面与共享用例。跨框架与移动端记录属于历史验收。当前范围与最新结果见 [Windows 当前目标](docs/windows-avalonia-goal.md)。
 
 早期一轮 Windows .NET 10 门禁通过 1706 项，零失败、零跳过，三个程序集与原生 Skia 后端均已核对，Windows x64 发布通过。修复隐藏模板页持有已释放预览位图的问题，先清除图片引用再回收缓存，关闭窗口也遵循相同顺序。两项回归覆盖模板页可见、隐藏及关闭。裁切提交在历史更新时立即进入预览处理中，直到唯一一次新预览完成才恢复就绪。新增同步状态检查，保留原桌面解码、重放、编码各一次的断言。记录位于 `artifacts/test-results/windows-desktop-priority-validation.json`，最新结果见 [Windows 当前目标](docs/windows-avalonia-goal.md)。
 
@@ -183,7 +183,7 @@ Windows ARM64 原生库已用 MSVC 19.51.36256 从当前源代码重新构建，
 
 实拍 RAW 验证：先显式运行 `pwsh -File native/tests/fetch-raw-fixtures.ps1` 下载 [raw.pixls.us](https://raw.pixls.us/) 的四个 CC0 样本并验证锁定哈希，再运行 `dotnet run --project Watermark.Avalonia.RawChecks -c Release -- --output artifacts/test-results/native-raw-checks.json`。可用 `--samples` 指定已有样本目录；哈希不一致立即失败且不覆盖已有文件。此程序使用独立临时会话，保留输出和 JSON 调用计数供复核，不访问线上账户。普通构建和单测不下载照片，也不将未运行的实拍检查视为通过。
 
-完整 Release 验证入口：`pwsh -File scripts/test-avalonia.ps1`，已还原依赖时可追加 `-NoRestore`。它不传测试过滤器，必须取得原生 .NET 10、Razor 与共享层 .NET 8/10 共五组 TRX，要求全部执行且通过、零跳过；逐项比较两个 TFM 的原测试用例名称、数量及重复项，避免仅比较通过数量。结果写入独立目录并生成 `summary.json`，失败、缺组、重复或用例不一致均阻止通过；另有 9 项结果校验检查。Windows CI 先使用 SDK 8 编译旧 WPF 宿主，再固定 SDK 10 执行同一全量 Release 验证、47 项原生打包检查和 Avalonia 发布，并保存 TRX/摘要。此入口已在本机通过，尚未向 GitHub 推送或运行远程工作流；Linux 的既有无原生后端子集不替代此全量门禁。
+历史跨框架验收入口为 `pwsh -File scripts/test-avalonia.ps1`，覆盖原生 .NET 10 以及 Razor 和共享层的 .NET 8/10。当前 Windows CI 使用 SDK 10、专用 Windows 门禁和原生打包校验，并上传两种架构的自包含包、三组 TRX 和摘要。
 
 macOS 独立验收流程位于 `.github/workflows/avalonia-macos.yml`：使用匹配架构的 `macos-15` / `macos-15-intel`，显式下载并验证锁定源包，构建桌面 dylib 并执行 CTest，再运行同一无过滤全量测试、四相机 RAW 验收与对应 RID 发布，保存 TRX、计数报告、dylib 和发布产物。原跨端工作流也已移除退役的 `macos-14`。此流程尚未推送或远程执行，不代表 macOS 已通过；需要既有私有子模块 SSH 密钥和 known-hosts 配置。
 
@@ -302,10 +302,12 @@ Release APK 使用项目本机的正式签名。首次打包前，请从
 
 ### Windows
 
-在 Windows 开发环境运行：
+在装有 .NET 10 SDK 的 Windows 开发环境构建并验收 Avalonia 桌面版。
 
 ```powershell
-dotnet build Watermark.Win/Watermark.Win.csproj -c Debug
+dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
+dotnet build Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 --no-restore
+./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore
 ```
 
 ## 原生影像依赖
