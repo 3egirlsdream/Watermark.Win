@@ -654,6 +654,57 @@ public sealed class DesktopExportBrowserGeometryTests
             Button("仅重试失败的 1 张").Focus(NavigationMethod.Tab);
             Key(PhysicalKey.Tab);
             Assert.True(Button("导出选中图片").IsFocused);
+
+            view.Present(state, true, true);
+            Update();
+            var outerBar = VerticalBar(outer);
+            var outerThumb = Assert.Single(outerBar.GetVisualDescendants().OfType<Thumb>());
+            var resultThumb = Assert.Single(thumb.GetVisualDescendants().OfType<Thumb>());
+            var arrows = outerBar.GetVisualDescendants().OfType<RepeatButton>()
+                .Where(button => button.Name is "PART_LineUpButton" or "PART_LineDownButton").ToArray();
+            Assert.Equal(2, arrows.Length);
+            var platform = window.PlatformImpl!;
+            var notifyDpiChange = Assert.IsType<Action<double>>(
+                platform.GetType().GetProperty(nameof(TopLevel.ScalingChanged))?.GetValue(platform));
+            outer.Offset = new Vector(0, 300);
+            list.Offset = new Vector(0, 40);
+            Update();
+
+            foreach (var (scale, outerPixels, innerPixels, borderPixels) in new[]
+                     { (1.25, 13, 13, 1), (1.75, 18, 19, 1), (2.0, 20, 22, 2), (1.5, 15, 16, 1), (1.0, 10, 11, 1) })
+            {
+                notifyDpiChange(scale);
+                Update();
+                Assert.Equal(scale, window.RenderScaling);
+                Assert.Equal(outerPixels, outerBar.Bounds.Width * scale, 6);
+                Assert.Equal(outerPixels, outerThumb.Bounds.Width * scale, 6);
+                Assert.All(arrows, arrow => Assert.Equal(outerPixels, arrow.Bounds.Width * scale, 6));
+                Assert.Equal(innerPixels, thumb.Bounds.Width * scale, 6);
+                Assert.Equal(innerPixels, resultThumb.Bounds.Width * scale, 6);
+                Assert.Equal(list.Bounds.Width - innerPixels / scale, list.Viewport.Width, 6);
+                Assert.Equal(300, outer.Offset.Y);
+                Assert.Equal(40, list.Offset.Y);
+                var border = borderPixels / scale;
+                Assert.All(Rows(), row =>
+                {
+                    Assert.Equal(new Thickness(border), Assert.IsType<Border>(row).BorderThickness);
+                    Assert.Equal(46.5 + 2 * border, row.Bounds.Height, 6);
+                    Assert.Equal(list.Viewport.Width, row.Bounds.Width, 6);
+                    var icon = Assert.Single(row.GetVisualDescendants().OfType<PhosphorIcon>());
+                    Assert.Equal(row.Bounds.Height / 2, icon.TranslatePoint(new Point(0, icon.Bounds.Height / 2), row)!.Value.Y, 6);
+                });
+            }
+
+            notifyDpiChange(1.25);
+            view.Present(state with { ExportTool = state.ExportTool with { Results = items[..2] } }, true, true);
+            Update();
+            Assert.False(thumb.IsEffectivelyVisible);
+            Assert.Equal(list.Bounds.Width, list.Viewport.Width, 6);
+            Assert.All(Rows(), row => Assert.Equal(new Thickness(.8), Assert.IsType<Border>(row).BorderThickness));
+            view.Present(state, true, true);
+            Update();
+            Assert.True(thumb.IsEffectivelyVisible);
+            Assert.All(Rows(), row => Assert.Equal(new Thickness(.8), Assert.IsType<Border>(row).BorderThickness));
         }
         finally { window.Close(); }
 
@@ -664,6 +715,8 @@ public sealed class DesktopExportBrowserGeometryTests
         Control[] Rows() => view.GetVisualDescendants().OfType<Control>().Where(c =>
             AutomationProperties.GetAutomationId(c)?.StartsWith("desktop-export-result-", StringComparison.Ordinal) == true).ToArray();
         static TextBlock[] Labels(Control row) => row.GetVisualDescendants().OfType<TextBlock>().ToArray();
+        static ScrollBar VerticalBar(ScrollViewer scroll) => scroll.GetVisualDescendants().OfType<ScrollBar>()
+            .Single(bar => bar.TemplatedParent == scroll && bar.Orientation == global::Avalonia.Layout.Orientation.Vertical);
         Button Button(string name) => view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
         void Key(PhysicalKey key)
         {

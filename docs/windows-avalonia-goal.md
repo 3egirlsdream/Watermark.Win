@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2561 项（原生 1787、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，用例名单与上轮一致。扩展了多帧素材列表的 DPI、按钮居中、滚动及增减行回归，以及「最近工作台」关闭后即刻重开的回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-material-dpi/verified-release-gate/4da9411067844c91a2d2a048dcacb9e4/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-multiframe-material-dpi/case-names.json` 和 `artifacts/test-results/windows-multiframe-material-dpi/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2561 项（原生 1787、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，用例名单与上轮一致。扩展了导出面板在五档 DPI 下的滑块、箭头、边框、结果行和滚动位置回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-fractional-dpi/verified-release-gate/288e1471ee034811a28ada8aa9d12243/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-export-fractional-dpi/case-names.json` 和 `artifacts/test-results/windows-export-fractional-dpi/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -374,7 +374,9 @@ Windows 多帧侧栏按原版预留细滚动条的整物理像素宽度。125% �
 
 多帧素材列表使用原版的物理像素宽度。11 DIP 滚动条和 1 DIP 边框向下取整，滑块命中宽度随滚动条调整。角色组内按钮和「参考」垂直居中，末行无分隔线。x64 发布实窗在两档侧栏、五档缩放下对照 140 个素材行，行高、行宽及角色组相对行右缘分别最大相差 0.000004、0.011 和 0.017 DIP。125% 和 175% 下，拖动素材滑块仅改变素材列表滚动位置。在工作台用键盘选 Dark 和参考照后保存并读回，再用鼠标改回 Light 并取消，恢复已保存的角色和参考照，预览、历史及处理计数一致。正式 x64 程序在隔离数据目录两次正常启动、关闭，第二次恢复同一会话。测试报告、截图及启动记录位于 `artifacts/test-results/windows-multiframe-material-dpi/`。
 
-导出侧栏的外层滚动条、内层结果滚动条和结果行边框也按物理像素取整。两档侧栏和五档 DPI 的 10 组实测发现，125% 时原版两条滚动条均为 10.4 DIP，Avalonia 分别为 10 和 11 DIP。该差异在导出面板仍待修正。记录位于 `artifacts/test-results/windows-multiframe-material-dpi/export-scrollbar-diagnostic.json`。
+导出侧栏和结果列表的滚动条占用与原版相同的物理像素宽度，滑块和外层箭头的命中宽度随缩放调整。侧栏、面板和结果行边框按原版取整，固定操作区的裁剪随面板边框更新。x64 发布实窗用完整桌面视口、310 与 340 DIP 侧栏在 100%、125%、150%、175%、200% 下对照了 80 个结果行。125% 下两条滚动条均为 13 个物理像素。行高最大差异小于 0.000004 DIP，图标相对行中心最大差异小于 0.00005 DIP。按实际视口宽度核对，行宽最大差异小于 0.00001 DIP。外层完整滚动范围仍相差最多 4.9 DIP。
+
+125% 和 175% 下，实窗拖动两条滑块时各自只改变对应的滚动位置。工作台实际导出八张照片并仅重试两张失败照片，重试前后列表停在 40 DIP，解码、编码和预览地址创建的计数一致。校验包含实际保存名、尺寸、源文件哈希和先前导出的文件哈希。对照截图、两档工作台结果和验证报告位于 `artifacts/test-results/windows-export-fractional-dpi/`。
 
 多帧「高级设置」的整行可点击，空格和回车切换展开状态，键盘焦点保留在标题。即使侧栏已滚到底部，展开时也保持当前滚动位置。展开后 Tab 进入「对齐」，收起后 Tab 跳到「预览合成」。收起时关闭下拉列表，合成期间仍可查看设置。Windows 200% 实窗对照三档窗口的 33 个状态，标题、控件和设置区域的最大坐标差为 0.046875 DIP。展开和收起三角形的实色像素范围一致，字形和边缘仍有抗锯齿差异。工作台从多帧切到预设并返回后，设置恢复收起，侧栏回到顶部，已保存的 2.4、7.1 和 4 保持不变，预览、历史和处理计数一致。对照图和记录位于 `artifacts/test-results/windows-multiframe-disclosure/disclosure-comparison.png` 和 `artifacts/test-results/windows-multiframe-disclosure/disclosure-validation.json`。
 
@@ -414,7 +416,7 @@ Windows 200% 缩放实窗逐项对照了主工具栏七个按钮的 Tab 焦点�
 
 导出重试按钮使用原版 2 DIP 深色键盘焦点描边和外侧白边，24 DIP Phosphor 图标与文字一起居中。Windows 200% 缩放对照两档短窗的 26 个状态，按钮、图标和文字矩形最大差值为 0.25 DIP，横向最大差值为 0.00394 DIP。悬停和按住时保留尺寸和配色，鼠标点按已由键盘聚焦的按钮保留描边，禁用时整颗按钮按 50% 不透明度合成。按钮内侧采样实色及直边描边位置一致，禁用图标采样颜色最大相差一个通道单位，字形和圆角仍有抗锯齿差异。工作台实窗验证鼠标只启动一次重试、禁用时点击无效，并在取消后以空格只重试仍失败的照片。已保存的 JPEG、历史和处理计数保持一致。对照图和实窗记录位于 `artifacts/test-results/windows-export-retry/`。
 
-导出结果列表最多显示 144 DIP，高度溢出时预留 11 DIP 滚动条，短列表占满行宽。成功和失败都使用原版深色 Phosphor 图标，文件名按原版粗体绘制，长名称和错误说明保留单行省略。Windows 200% 缩放对照两档宽度的 24 个状态，列表和行内容最大坐标差为 0.25 DIP，滚动条圆角和字形仍有抗锯齿差异。溢出时 Tab 进入列表，方向键滚动 40 DIP、翻页键滚动 126 DIP，Home 和 End 到列表两端，短列表在 Tab 时跳过。8 张照片的实窗验证鼠标滚轮只滚动结果列表，重试只保存 2 张失败照片，原行顺序和 40 DIP 滚动位置保持不变。同名文件显示实际保存的文件名，源文件和此前的成片哈希一致，解码、重放和编码计数未增加。对照图和实窗记录位于 `artifacts/test-results/windows-export-results/`。
+导出结果列表最多显示 144 DIP。高度溢出时，11 DIP 滚动条按当前缩放向下取整到物理像素，短列表占满行宽。成功和失败都使用原版深色 Phosphor 图标，文件名按原版粗体绘制，长名称和错误说明保留单行省略。Windows 200% 缩放对照两档宽度的 24 个状态，列表和行内容最大坐标差为 0.25 DIP，滚动条圆角和字形仍有抗锯齿差异。溢出时 Tab 进入列表，方向键滚动 40 DIP、翻页键滚动 126 DIP，Home 和 End 到列表两端，短列表在 Tab 时跳过。8 张照片的实窗验证鼠标滚轮只滚动结果列表，重试只保存 2 张失败照片，原行顺序和 40 DIP 滚动位置保持不变。同名文件显示实际保存的文件名，源文件和此前的成片哈希一致，解码、重放和编码计数未增加。对照图和实窗记录位于 `artifacts/test-results/windows-export-results/`。
 
 导出页脚主按钮沿用原版的焦点、按下和禁用样式。「取消导出」仅键盘聚焦时保持深色且无阴影，鼠标悬停时变蓝。键盘焦点与悬停上移 1 DIP，按住时回到原位，两个状态均移除额外描边。Windows 启用动画时，背景、阴影和位置采用 140 毫秒过渡。Windows 200% 缩放实窗对照 310 和 340 DIP 两档侧栏的 36 个状态，按钮、24 DIP Phosphor 图标和文字中心最大相差 0.25 DIP，文字中心横向最大相差 0.00391 DIP。按钮内侧采样一致，底部阴影采样的 RGB 通道最大相差 2，字形和圆角仍有抗锯齿差异。工作台实窗验证按住空格期间等待，松开时各触发一次导出和取消。取消保留已保存的 JPEG，后续仅重试剩余失败项，原图、历史和重试前后的处理计数一致。对照图及实窗记录位于 `artifacts/test-results/windows-export-primary/`。
 

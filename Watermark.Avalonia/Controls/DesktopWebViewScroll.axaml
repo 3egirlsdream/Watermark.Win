@@ -41,7 +41,8 @@
       <Setter Property="Margin" Value="0" />
     </Style>
     <Style Selector="^ /template/ Thumb">
-      <Setter Property="Width" Value="11" />
+      <Setter Property="Width" Value="NaN" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="Template">
         <ControlTemplate>
           <Grid Background="Transparent">
@@ -50,10 +51,6 @@
         </ControlTemplate>
       </Setter>
     </Style>
-  </Style>
-  <Style Selector="ScrollViewer.desktop-webview-scroll.frame-list-scroll /template/ ScrollBar:vertical /template/ Thumb">
-    <Setter Property="Width" Value="NaN" />
-    <Setter Property="HorizontalAlignment" Value="Stretch" />
   </Style>
   <Style Selector="ScrollViewer.desktop-thin-scroll /template/ ScrollBar">
     <Setter Property="Background" Value="#FCFCFC" />
@@ -144,6 +141,12 @@
         <Setter Property="Margin" Value="0,0,1,0" />
       </Style>
     </Style>
+  </Style>
+  <Style Selector="ScrollViewer.export-outer-scroll /template/ ScrollBar:vertical /template/ Thumb,
+                   ScrollViewer.export-outer-scroll /template/ ScrollBar:vertical /template/ RepeatButton#PART_LineUpButton,
+                   ScrollViewer.export-outer-scroll /template/ ScrollBar:vertical /template/ RepeatButton#PART_LineDownButton">
+    <Setter Property="Width" Value="NaN" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
   </Style>
   <Style Selector="ScrollViewer.desktop-media-scroll /template/ ScrollBar:vertical">
     <Setter Property="Width" Value="10" />

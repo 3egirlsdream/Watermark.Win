@@ -434,30 +434,6 @@ public sealed class MultiFrameControls : UserControl
     private static IBrush Brush(string c)=>new SolidColorBrush(Color.Parse(c));
     private static string FormatBytes(long n)=>n>=1024L*1024*1024?$"{n/1024d/1024d/1024d:0.0} GB":$"{n/1024d/1024d:0} MB";
     private static void Id(Control c,string id)=>AutomationProperties.SetAutomationId(c,id);
-    private sealed class DevicePixelScrollViewer(double scrollbarWidth, MidpointRounding rounding) : ScrollViewer
-    {
-        private ScrollBar? verticalScrollbar;
-        protected override Type StyleKeyOverride => typeof(ScrollViewer);
-
-        protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
-        {
-            base.OnApplyTemplate(e);
-            verticalScrollbar = e.NameScope.Find<ScrollBar>("PART_VerticalScrollBar");
-        }
-
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            if (verticalScrollbar is { } bar)
-            {
-                // The original outer and frame-list scrollbars reserve whole device pixels.
-                var scale = LayoutHelper.GetLayoutScale(this);
-                var width = Math.Round(scrollbarWidth * scale, rounding) / scale;
-                bar.SetCurrentValue(WidthProperty, width);
-            }
-            return base.MeasureOverride(availableSize);
-        }
-    }
-
     private sealed class SummaryPanel:Panel
     {
         private readonly double[] widths=new double[4];

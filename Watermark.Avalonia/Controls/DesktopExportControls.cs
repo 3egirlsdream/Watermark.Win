@@ -56,6 +56,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private BoxShadows runShadow = CssElevation(9, 20, Color.Parse("#3B1769E0"));
     private BoxShadows runHighlightShadow = CssElevation(11, 24, Color.Parse("#4D1769E0"));
     private BoxShadows resolutionShadow = CssElevation(3, 9, Color.Parse("#1A1C2C42"));
+    private readonly Border surface;
+    private readonly Border panel;
     private readonly TextBlock runText = Text("导出 0 张照片", 12, Brushes.White, 800);
     private readonly TextBlock hint = Text("完成后保存到设备默认图片目录", 8, Brush("#6F7B8F"));
     private readonly Border progressBox;
@@ -64,6 +66,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private readonly StackPanel results = new() { Spacing = 6 };
     private readonly ScrollViewer resultScroll;
     private readonly Grid resultArea;
+    private double borderWidth = 1;
     private WMExportDraft draft = WMExportDraft.Default;
     private bool syncing, busy, transient, disposed;
     private int selected, failed;
@@ -301,7 +304,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         AutomationProperties.SetAutomationId(footerFrame, "desktop-export-actions");
         var footerSpace = new FooterSpace(footerFrame);
         var panelBody = new StackPanel(); panelBody.Children.Add(sections); panelBody.Children.Add(footerSpace);
-        var panel = new Border { Child = panelBody, Margin = new Thickness(0, 4, 0, 0), Background = Brush("#F6F8FB"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), ClipToBounds = true };
+        panel = new Border { Child = panelBody, Margin = new Thickness(0, 4, 0, 0), Background = Brush("#F6F8FB"), BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), ClipToBounds = true };
         AutomationProperties.SetAutomationId(panel, "desktop-export-panel"); body.Children.Add(panel);
         var scroll = new ScrollViewer
         {
@@ -313,11 +316,12 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AllowAutoHide = false,
             IsTabStop = false,
-            Classes = { "desktop-thin-scroll" }
+            Classes = { "desktop-thin-scroll", "export-outer-scroll" }
         };
         AutomationProperties.SetAutomationId(scroll, "desktop-export-scroll");
         var layout = new ExportLayout(scroll, resultScroll, footerFrame, footerSpace, panel);
-        Content = new Border { BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(1, 0, 0, 0), Child = layout };
+        surface = new Border { BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(1, 0, 0, 0), Child = layout };
+        Content = surface;
         Quality.GotFocus += (_, _) => layout.RevealAboveFooter(Quality);
         customSize.GotFocus += (_, _) => layout.RevealAboveFooter(custom);
         PropertyChanged += (_, change) =>
@@ -552,7 +556,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 Grid.SetColumn(copy, 1);
                 row.Children.Add(copy);
                 var frame = new Border { Child = row, Padding = new Thickness(9), Background = Brushes.White,
-                    BackgroundSizing = BackgroundSizing.OuterBorderEdge, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12) };
+                    BackgroundSizing = BackgroundSizing.OuterBorderEdge, BorderBrush = Edge, BorderThickness = new Thickness(borderWidth), CornerRadius = new CornerRadius(12) };
                 AutomationProperties.SetAutomationId(frame, "desktop-export-result-" + results.Children.Count); results.Children.Add(frame);
             }
             runText.Text = busy ? "取消导出" : $"导出 {selected} 张照片";
@@ -599,10 +603,23 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         e.Handled = true;
     }
 
-    private sealed class ExportResultScrollViewer : ScrollViewer
+    protected override Size MeasureOverride(Size availableSize)
     {
-        protected override Type StyleKeyOverride => typeof(ScrollViewer);
+        var scale = LayoutHelper.GetLayoutScale(this);
+        // CSS one-DIP borders round down while keeping at least one device pixel.
+        var width = Math.Max(1, Math.Floor(scale)) / scale;
+        if (borderWidth != width)
+        {
+            borderWidth = width;
+            surface.BorderThickness = new Thickness(width, 0, 0, 0);
+            panel.BorderThickness = new Thickness(width);
+            foreach (Border row in results.Children) row.BorderThickness = new Thickness(width);
+        }
+        return base.MeasureOverride(availableSize);
+    }
 
+    private sealed class ExportResultScrollViewer() : DevicePixelScrollViewer(11, MidpointRounding.ToNegativeInfinity)
+    {
         protected override void OnScrollChanged(ScrollChangedEventArgs e)
         {
             Focusable = ScrollBarMaximum.Y > 0;
@@ -804,6 +821,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 ClearScrollbarHover();
                 verticalScrollBar = e.NameScope.Find<ScrollBar>("PART_VerticalScrollBar");
                 if (verticalScrollBar is not null) verticalScrollBar.PointerExited += LeaveScrollbar;
+                if (!repeatTrackPages) UpdateOuterWidth();
                 UpdatePageStep();
             };
             scroll.ScrollChanged += (_, e) =>
@@ -829,6 +847,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
                 if (scrollbarThumbDrag?.Pointer == e.Pointer) EndScrollbarThumbDrag();
             }, RoutingStrategies.Bubble, handledEventsToo: true);
         }
+
+        public void UpdateOuterWidth() =>
+            DevicePixelScrollViewer.SetVerticalScrollbarWidth(scroll, verticalScrollBar, 10, MidpointRounding.AwayFromZero);
 
         private void UpdatePageStep()
         {
@@ -1258,7 +1279,8 @@ public sealed class DesktopExportControls : UserControl, IDisposable
     private sealed class ExportLayout : Panel
     {
         private readonly ScrollViewer scroll, resultScroll;
-        private readonly Control footer, footerSpace, panel;
+        private readonly Control footer, footerSpace;
+        private readonly Border panel;
         private readonly ExportScrollbar outerScrollbar;
         private readonly ExportScrollbar? resultScrollbar;
 
@@ -1275,7 +1297,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             });
         }
 
-        public ExportLayout(ScrollViewer scroll, ScrollViewer resultScroll, Control footer, Control footerSpace, Control panel)
+        public ExportLayout(ScrollViewer scroll, ScrollViewer resultScroll, Control footer, Control footerSpace, Border panel)
         {
             this.scroll = scroll; this.resultScroll = resultScroll; this.footer = footer; this.footerSpace = footerSpace; this.panel = panel;
             Children.Add(scroll); Children.Add(footer);
@@ -1362,15 +1384,19 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         }
         protected override Size MeasureOverride(Size availableSize)
         {
+            outerScrollbar.UpdateOuterWidth();
             scroll.Measure(availableSize); return scroll.DesiredSize;
         }
         protected override Size ArrangeOverride(Size finalSize)
         {
             scroll.Arrange(new Rect(finalSize));
             var natural = footerSpace.TranslatePoint(default, this) ?? default; var panelTop = panel.TranslatePoint(default, this)?.Y ?? 0;
-            var top = Math.Max(panelTop + 1, Math.Min(natural.Y, finalSize.Height - 18 - footer.DesiredSize.Height));
+            var border = panel.BorderThickness.Top;
+            var clipTop = panelTop + border;
+            var radius = panel.CornerRadius.TopLeft - border;
+            var top = Math.Max(clipTop, Math.Min(natural.Y, finalSize.Height - 18 - footer.DesiredSize.Height));
             footer.Arrange(new Rect(natural.X, top, footerSpace.Bounds.Width, footer.DesiredSize.Height));
-            footer.Clip = new RectangleGeometry(new Rect(0, panelTop + 1 - top, footerSpace.Bounds.Width, Math.Max(0, panel.Bounds.Height - 2)), 19, 19);
+            footer.Clip = new RectangleGeometry(new Rect(0, clipTop - top, footerSpace.Bounds.Width, Math.Max(0, panel.Bounds.Height - 2 * border)), radius, radius);
             return finalSize;
         }
     }
