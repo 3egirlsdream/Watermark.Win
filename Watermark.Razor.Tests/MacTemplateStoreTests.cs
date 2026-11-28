@@ -1,3 +1,5 @@
+using Newtonsoft.Json.Linq;
+using SkiaSharp;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Enums;
 using Watermark.Shared.Models;
@@ -8,6 +10,89 @@ namespace Watermark.Razor.Tests;
 public sealed class WMTemplateStoreTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task SaveForEditor_WritesCanonicalV2LayoutAndReopensWithIdenticalPixels()
+    {
+        Directory.CreateDirectory(root);
+        var logoFile = Path.Combine(root, "logo.png");
+        using (var bitmap = new SKBitmap(48, 30))
+        {
+            bitmap.Erase(SKColors.CornflowerBlue);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            await File.WriteAllBytesAsync(logoFile, png.ToArray());
+        }
+
+        var canvas = new WMCanvas
+        {
+            LayoutSchemaVersion = 2, BackgroundColor = "#f0e0d0", ImageProperties = new() { Show = false },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }
+        };
+        var container = new WMContainer
+        {
+            PNode = new(0, "0"), BackgroundColor = "#345678", Angle = 59,
+            Margin = new WMThickness(12), Transform = new WMTransform { Rotation = 59 }, Style = Absolute(8, 15, 60, 48)
+        };
+        container.Style.Transform.OffsetXPercent = 9;
+        container.Style.Transform.Rotation = 7;
+        var text = new WMText
+        {
+            PNode = new(0, container.ID), FontColor = "#ffffff", BorderColor = "#547F2670",
+            Percent = 17, LetterSpacing = .4, Exifs = [new WMExifConfigInfo { Prefix = "Watermark", SeparatorAfter = "" }],
+            Style = new WMStyle { Margin = new WMThickness(3) }
+        };
+        var logo = new WMLogo { PNode = new(2, "0"), Percent = 9, Path = logoFile, Style = Absolute(79, 22, 12, 16) };
+        var line = new WMLine { PNode = new(1, "0"), Orientation = Orientation.Horizontal, Thickness = 3, Color = "#383838", Style = Absolute(12, 78, 52, 4) };
+        line.LengthPercent = 52;
+        container.Controls.Add(text);
+        canvas.Children.AddRange([container, line, logo]);
+        var renderer = new WatermarkHelper();
+        var before = (await renderer.GenerationDesignPreviewAsync(canvas, null)).ImageBytes;
+        Assert.NotEmpty(before);
+
+        var store = new WMTemplateStore();
+        await store.SaveForEditorAsync(canvas, root);
+        var config = Path.Combine(root, canvas.ID, "config.json");
+        var saved = await File.ReadAllTextAsync(config);
+        var json = JObject.Parse(saved);
+        Assert.Equal("#f0e0d0FF", (string?)json["BackgroundColor"]);
+        foreach (var name in new[] { "Containers", "Texts", "Logos", "Lines" })
+        {
+            var node = Assert.IsType<JObject>(Assert.Single(Assert.IsType<JArray>(json[name])));
+            Assert.Null(node.Property("Margin"));
+            Assert.Null(node.Property("Transform"));
+            Assert.NotNull(node["Style"]?["Margin"]);
+            Assert.NotNull(node["Style"]?["Transform"]);
+        }
+        var savedContainer = Assert.IsType<JObject>(json["Containers"]![0]);
+        foreach (var field in new[] { "Angle", "ContainerAlignment", "HeightPercent", "HorizontalAlignment", "Orientation", "VerticalAlignment", "WidthPercent", "XOffset", "YOffset" })
+            Assert.Null(savedContainer.Property(field));
+        Assert.Equal("#345678FF", (string?)savedContainer["BackgroundColor"]);
+        Assert.Equal("#ffffffFF", (string?)json["Texts"]![0]!["FontColor"]);
+        Assert.Equal("#547F2670", (string?)json["Texts"]![0]!["BorderColor"]);
+        Assert.Null(json["Texts"]![0]!["Percent"]);
+        Assert.Equal("#383838FF", (string?)json["Lines"]![0]!["Color"]);
+        Assert.Equal(9, (double?)json["Logos"]![0]!["Percent"]);
+        Assert.Equal("#345678", container.BackgroundColor);
+        Assert.Equal(59, container.Angle);
+        Assert.Equal(17, text.Percent);
+
+        var reopened = await Watermark.Editor.WMTemplateDocument.LoadAsync(config);
+        Assert.Equal(new[] { container.ID, line.ID, logo.ID }, reopened.Children.Select(control => control.ID));
+        Assert.Equal(text.ID, Assert.Single(Assert.IsType<WMContainer>(reopened.Children[0]).Controls).ID);
+        Assert.Equal(9, reopened.Children[0].Style.Transform.OffsetXPercent);
+        Assert.Equal(7, reopened.Children[0].Style.Transform.Rotation);
+        Assert.Equal(await File.ReadAllBytesAsync(logoFile), await File.ReadAllBytesAsync(Assert.IsType<WMLogo>(reopened.Children[2]).Path));
+        Assert.Equal(before, (await renderer.GenerationDesignPreviewAsync(reopened, null)).ImageBytes);
+        await store.SaveForEditorAsync(reopened, root);
+        Assert.Equal(saved, await File.ReadAllTextAsync(config));
+
+        static WMStyle Absolute(double left, double top, double width, double height) => new()
+        {
+            Position = WMPosition.Absolute, Left = WMStyleLength.Percent(left), Top = WMStyleLength.Percent(top),
+            Width = WMStyleLength.Percent(width), Height = WMStyleLength.Percent(height)
+        };
+    }
 
     [Fact]
     public async Task Save_PackagesAllExifFragmentFontOverrides_WithoutChangingTheDraftPaths()

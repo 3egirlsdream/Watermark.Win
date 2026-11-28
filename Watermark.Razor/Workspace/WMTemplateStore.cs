@@ -59,7 +59,7 @@ public sealed class WMTemplateStore
 
             var target = Path.Combine(staging, "config.json");
             var temporary = target + ".tmp";
-            await File.WriteAllTextAsync(temporary, Global.CanvasSerialize(persistedCanvas));
+            await File.WriteAllTextAsync(temporary, Global.CanvasSerializeTemplateFile(persistedCanvas));
             try
             {
                 if (Directory.Exists(target))

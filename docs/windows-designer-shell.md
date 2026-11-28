@@ -98,7 +98,9 @@ Windows WebView2 与 Avalonia 实窗使用相同的 1103×848 DIP 客户区和 2
 
 图层列表的行内名称框在保存与退出前使用同一个重命名提交入口。名称仍在输入框中时，Ctrl+S 和工具栏保存会写入当前名称。只改名称也会触发未保存确认，选择「继续编辑」后焦点回到对应图层。200% 缩放的 Windows 实窗验证了 Ctrl+S、名称撤销和重做、关闭确认、继续编辑、拖入容器、保存退出，以及新进程通过模板库重开。名称提交和保存沿用当前画布帧，换父单独新增一条历史和一次合成。V2 配置保留两个名称、正确的父级和同级顺序。记录见 `artifacts/test-results/windows-layer-rename/validation.json`。
 
-保存时发现缺失素材会按原版选择首个出错图层，并在底部显示校验错误。Windows x64 实窗在 200% 缩放下拖动另一图层，再分别用 Ctrl+S 和「保存并退出」验证错误定位。两次失败均保留原配置字节、草稿、历史和预览，「保存并退出」保留同一弹层。继续编辑后从对应属性栏清除失效背景图片，保存没有新增解码、合成或编码。关闭并重开后，V2 位移和预览哈希一致。原始配置仍带有旧版兼容字段，严格校验使用单独的归一化样本，原样本和归一化样本生成的预览字节一致。实窗及读回记录位于 `artifacts/test-results/windows-designer-save-validation/windows-designer.json` 和 `artifacts/test-results/windows-designer-save-validation/readback.json`。
+保存时发现缺失素材会按原版选择首个出错图层，并在底部显示校验错误。Windows x64 实窗在 200% 缩放下拖动另一图层，再分别用 Ctrl+S 和「保存并退出」验证错误定位。两次失败均保留原配置字节、草稿、历史和预览，「保存并退出」保留同一弹层。继续编辑后从对应属性栏清除失效背景图片，保存没有新增解码、合成或编码。关闭并重开后，V2 位移和预览哈希一致。该次严格校验使用了单独的归一化样本。实窗及读回记录位于 `artifacts/test-results/windows-designer-save-validation/windows-designer.json` 和 `artifacts/test-results/windows-designer-save-validation/readback.json`。
+
+模板保存直接写入 V2 布局字段，位置、外边距和变换由 `Style` 保存。六位画布、容器、文字和分割线颜色以原有效果写入不透明 Alpha。Windows x64 实窗在 200% 缩放下分别打开 V1、V2 模板，拖拽图层并保存，重开后的位移和预览哈希与保存时一致。两份保存原件均通过 V2 严格校验，保存期间解码、合成和编码计数保持一致。回归还逐项核对了容器、文字、图标和分割线混排的层级、素材字节及再次保存的稳定性。记录位于 `artifacts/test-results/windows-v2-template-file/windows-designer-v1.json` 和 `artifacts/test-results/windows-v2-template-file/windows-designer-v2.json`。
 
 ## 删除带子图层的容器
 

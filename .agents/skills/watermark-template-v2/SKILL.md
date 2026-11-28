@@ -83,7 +83,7 @@ description: 为「轻影 / Watermark」生成、修改、解释和校验 Layout
 - 画布尺寸手柄的默认语义是 Resize：修改 `Style.Width/Height`，文字左右手柄只修改文本框宽度，角点修改 `FontSize` 并让高度继续保持 Auto；文字实时框按内容尺寸缩放，`BorderWidth/BorderPadding` 作为固定 inset 不随字号缩放。Logo 的侧边手柄只改变被拖动轴并让图片填满新尺寸，角点在比例锁定开启时才等比调整。`Style.Transform.ScaleX/Y` 只用于 Absolute 节点的高级整体缩放，不要用 Scale 代替普通尺寸调整。
 - 分割线只有长度和粗细两种尺寸：横线长度写 `Style.Width`、竖线长度写 `Style.Height`，另一轴保持 Auto 并由 `Thickness` 决定。横线只提供左右长度手柄，竖线只提供上下长度手柄；单轴 Resize 必须保持垂直轴位置和对侧锚点，不能把指针的垂直轴抖动写入位置。透明拖动命中区只改善细线操作，不得改变 Bounds、线条粗细或持久化配置。
 
-若使用 C# 构建对象，直接创建节点、完整设置 `WMStyle`，并通过 `Global.CanvasSerialize` 生成扁平 JSON。
+若使用 C# 构建对象，直接创建节点、完整设置 `WMStyle`，并通过 `Global.CanvasSerializeTemplateFile` 生成扁平 JSON。编辑器通过 `WMTemplateStore` 保存配置及素材。
 
 ### 4. 校验
 

@@ -62,7 +62,7 @@ WMCanvasSerialize
 
 ### 当前序列化器与交付格式的区别
 
-`Global.CanvasSerialize` 和 `WMTemplateStore` 当前仍会序列化 `IWMControl` 的旧版节点顶层 `Margin`、`Transform`，即使 `LayoutSchemaVersion=2`。这些兼容字段不是 V2 的布局入口；严格交付校验器会拒绝它们。制作新的 V2 配置时，应仅移除节点顶层的这两个旧字段，完整保留 `Style.Margin`、`Style.Transform`，再读回并核对真实渲染；不要把原始序列化输出直接当成严格校验通过的交付文件。不要对尚未迁移的旧版模板执行这一步。
+`WMTemplateStore` 通过 `Global.CanvasSerializeTemplateFile` 写入模板文件。V2 文件省略节点顶层的 `Margin`、`Transform`、容器的旧定位和布局字段及文字的旧 `Percent`，完整保留 `Style.Margin`、`Style.Transform` 与 Logo 的回退尺寸。写入时为六位画布、容器、文字及分割线颜色补上不透明 Alpha。撤销、预览缓存和旧模板读取沿用现有序列化和迁移入口。生成文件后仍需运行严格校验并读回渲染。
 
 代码构建的 Logo 在显式设置 `Style.Width/Height` 后仍可能保留默认 `Percent=0`；新交付配置应显式给出正数业务回退值，并保持实际布局使用的 Style 尺寸。已有两节点隔离样例已验证规范化前后 1080×720 像素完全一致，但其他模板仍需各自核对，不能由此承诺任意模板等价。
 
