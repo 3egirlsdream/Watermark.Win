@@ -295,6 +295,7 @@ public sealed class DesktopMultiInspectorTests
             window.MouseDown(point, MouseButton.Left);
             Update();
             Assert.Equal(Color.Parse("#67A3FF"), Assert.IsAssignableFrom<ISolidColorBrush>(mark.Background).Color);
+            Assert.Null(window.FocusManager!.GetFocusedElement());
             Assert.Equal(2, changes.Count);
             window.MouseUp(point, MouseButton.Left);
             Update();
@@ -303,6 +304,55 @@ public sealed class DesktopMultiInspectorTests
             Assert.Equal(3, changes.Count);
             Assert.False(changes[^1].NormalizeExposure);
             Assert.Equal(Color.Parse("#4F4F4F"), Assert.IsAssignableFrom<ISolidColorBrush>(mark.BorderBrush).Color);
+
+            window.MouseDown(point, MouseButton.Left);
+            Update();
+            Assert.Null(window.FocusManager.GetFocusedElement());
+            Assert.True(normalize.IsPressed);
+            var outside = point - new Vector(0, 24);
+            window.MouseMove(outside);
+            window.MouseUp(outside, MouseButton.Left);
+            Update();
+            Assert.Null(window.FocusManager.GetFocusedElement());
+            Assert.False(normalize.IsPressed);
+            Assert.Equal(3, changes.Count);
+
+            var markPoint = mark.TranslatePoint(new Point(6.5, 6.5), window)!.Value;
+            window.MouseDown(markPoint, MouseButton.Left);
+            Update();
+            Assert.True(normalize.IsFocused);
+            Assert.False(outline.IsVisible);
+            Assert.Equal(3, changes.Count);
+            window.MouseUp(markPoint, MouseButton.Left);
+            Update();
+            Assert.Equal(4, changes.Count);
+            Assert.True(changes[^1].NormalizeExposure);
+
+            var textPoint = label.TranslatePoint(new Point(label.Bounds.Width / 2, label.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(textPoint, MouseButton.Left);
+            Update();
+            Assert.Null(window.FocusManager.GetFocusedElement());
+            Assert.Equal(4, changes.Count);
+            window.MouseUp(textPoint, MouseButton.Left);
+            Update();
+            Assert.True(normalize.IsFocused);
+            Assert.Equal(5, changes.Count);
+            Assert.False(changes[^1].NormalizeExposure);
+            Key(PhysicalKey.Enter);
+            Assert.True(normalize.IsFocused);
+            Assert.True(outline.IsVisible);
+            Assert.Equal(5, changes.Count);
+            window.MouseDown(markPoint, MouseButton.Left);
+            Update();
+            Assert.True(normalize.IsFocused && outline.IsVisible);
+            window.MouseUp(markPoint, MouseButton.Left);
+            Update();
+            Assert.True(normalize.IsFocused && outline.IsVisible);
+            Assert.Equal(6, changes.Count);
+            Assert.True(changes[^1].NormalizeExposure);
+            Key(PhysicalKey.Tab);
+            Assert.False(outline.IsVisible);
+            Assert.True(repair.IsFocused && Outline(repair).IsVisible);
         }
         finally { window.Close(); }
 

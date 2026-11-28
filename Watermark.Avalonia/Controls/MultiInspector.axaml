@@ -90,7 +90,8 @@
         <Grid ColumnDefinitions="13,*" ColumnSpacing="5" Background="Transparent">
           <Grid Width="13" Height="13" VerticalAlignment="Center">
             <Border Name="Box" Width="13" Height="13" Background="White" BorderBrush="#767676" BorderThickness="1" CornerRadius="2" />
-            <Path Name="Tick" IsVisible="False" Fill="White" Data="M 1.9,7.3 L 3.35,5.6 L 5.32,7.45 L 9.35,2.05 L 11.55,3.45 L 5.57,10.95 Z" />
+            <Path Name="Tick" IsVisible="False" IsHitTestVisible="False" Stroke="White" StrokeThickness="2.08"
+                  Data="M 2.6,6.5 L 5.2,9.1 L 10.4,2.6" />
             <controls:DesktopAccountFocusOutline Name="CheckFocusOutline" Margin="-4" TargetCornerRadius="3"
                                                   IsHitTestVisible="False" IsVisible="False" />
           </Grid>
@@ -99,7 +100,11 @@
       </ControlTemplate>
     </Setter>
   </Style>
-  <Style Selector="CheckBox.multi-check:checked /template/ Border#Box"><Setter Property="Background" Value="#2F81FF" /><Setter Property="BorderBrush" Value="#2F81FF" /></Style>
+  <Style Selector="CheckBox.multi-check:checked /template/ Border#Box">
+    <Setter Property="Background" Value="#2F81FF" />
+    <Setter Property="BorderBrush" Value="#2F81FF" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
   <Style Selector="CheckBox.multi-check:checked /template/ Path#Tick"><Setter Property="IsVisible" Value="True" /></Style>
   <Style Selector="CheckBox.multi-check:pointerover:not(:disabled):not(:checked) /template/ Border#Box">
     <Setter Property="BorderBrush" Value="#4F4F4F" />
@@ -116,4 +121,5 @@
     <Setter Property="BorderBrush" Value="#67A3FF" />
   </Style>
   <Style Selector="CheckBox.multi-check:focus-visible /template/ controls|DesktopAccountFocusOutline#CheckFocusOutline"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="CheckBox.multi-check:keyboard-focus /template/ controls|DesktopAccountFocusOutline#CheckFocusOutline"><Setter Property="IsVisible" Value="True" /></Style>
 </Styles>

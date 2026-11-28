@@ -323,7 +323,22 @@ public sealed class MultiFrameControls : UserControl
         Id(row, "multi-number-label");
         return row;
     }
-    private static CheckBox Check(string name){var c=new CheckBox{Content=Text(name,12,18,"#526074"),Height=18,MinHeight=0,Padding=new(0),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Classes={"multi-check"}};AutomationProperties.SetName(c,name);Id(c,"multi-check");return c;}
+    private static CheckBox Check(string name)
+    {
+        var check = new DesktopMultiFrameCheckBox
+        {
+            Content = Text(name, 12, 18, "#526074"),
+            Height = 18,
+            MinHeight = 0,
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Classes = { "multi-check" }
+        };
+        AutomationProperties.SetName(check, name);
+        Id(check, "multi-check");
+        return check;
+    }
     private void Change(WMMultiFrameDraft next){if(updating||busy||!IsEffectivelyVisible||!IsEffectivelyEnabled)return;draft=Copy(next);DraftChanged?.Invoke(Copy(draft));}
     private static void PresentModeSelection(Button button, bool selected)
     {
