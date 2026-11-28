@@ -12,8 +12,12 @@ try {
     $Sdk = & dotnet --version
     if ($LASTEXITCODE -ne 0 -or [int]($Sdk -split '[.-]')[0] -lt 10) { throw 'Windows Avalonia requires .NET SDK 10 or newer.' }
     & (Join-Path $PSScriptRoot 'Test-AvaloniaSkiaSource.ps1') -ReportPath (Join-Path $RunDirectory 'avalonia-skia-source.json')
+    if (-not $NoRestore) {
+        & dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
+        if ($LASTEXITCODE -ne 0) { throw 'Windows Avalonia .NET 10 restore failed.' }
+    }
     $Arguments = @('test','Watermark.Avalonia.slnx','--configuration',$Configuration,'--framework','net10.0','--filter','FullyQualifiedName!~Watermark.Avalonia.Tests.Mobile','-m:1','--verbosity','minimal','--logger','trx','--results-directory',$RunDirectory)
-    if ($NoRestore) { $Arguments += '--no-restore' }
+    $Arguments += '--no-restore'
     & dotnet @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Windows .NET 10 tests failed. Results: $RunDirectory" }
     $Summary = & (Join-Path $PSScriptRoot 'Get-AvaloniaTestResults.ps1') -RunDirectory $RunDirectory -Profile WindowsNet10

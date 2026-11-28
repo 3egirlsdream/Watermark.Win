@@ -1605,7 +1605,7 @@ public sealed class DesktopExportBrowserGeometryTests
     private static string FindRepository()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-            if (File.Exists(Path.Combine(directory.FullName, "Watermark.sln"))) return directory.FullName;
+            if (File.Exists(Path.Combine(directory.FullName, "Watermark.Avalonia.slnx"))) return directory.FullName;
         throw new DirectoryNotFoundException();
     }
 }

@@ -26,7 +26,7 @@ description: 为「轻影 / Watermark」生成、修改、解释和校验 Layout
 - `Watermark.Shared/Models/WMLayoutEngine.cs`
 - `Watermark.Shared/Models/WatermarkHelper.cs`
 - `Watermark.Shared/Models/Global.cs`
-- `Watermark.Razor/Workspace/WMTemplateValidator.cs`
+- `Watermark.Editor/WMTemplateValidator.cs`
 
 ## 工作流
 

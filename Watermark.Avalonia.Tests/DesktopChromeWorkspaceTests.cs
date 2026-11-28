@@ -249,5 +249,5 @@ public sealed class DesktopChromeWorkspaceTests
     private static WMWorkspaceMedia[] Media()=>Enumerable.Range(0,4).Select(i=>new WMWorkspaceMedia{Id=new[]{"one","two","three","four"}[i],DisplayName=$"image-{i}.jpg",OriginalReference="never-read.jpg",Artifact=new WMImageArtifact{Id=$"fixture-{i}",FilePath="never-read.jpg"},IsSelected=i%2==0}).ToArray();
     private static Bitmap Pixels(){using var bitmap=new SKBitmap(240,160);bitmap.Erase(SKColors.Coral);using var encoded=bitmap.Encode(SKEncodedImageFormat.Png,100);using var stream=new MemoryStream(encoded.ToArray());return new Bitmap(stream);}
     private static Point Center(Control control,Control root)=>control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),root)!.Value;
-    private static string Repository(){for(var dir=new DirectoryInfo(AppContext.BaseDirectory);dir is not null;dir=dir.Parent)if(File.Exists(Path.Combine(dir.FullName,"Watermark.sln")))return dir.FullName;throw new DirectoryNotFoundException();}
+    private static string Repository(){for(var dir=new DirectoryInfo(AppContext.BaseDirectory);dir is not null;dir=dir.Parent)if(File.Exists(Path.Combine(dir.FullName,"Watermark.Avalonia.slnx")))return dir.FullName;throw new DirectoryNotFoundException();}
 }

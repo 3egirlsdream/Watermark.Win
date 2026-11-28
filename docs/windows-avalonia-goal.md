@@ -5,11 +5,11 @@
 以最新上游代码为基线，使用 Avalonia + .NET 10 完整重构 Windows 桌面版本。现有功能全部实现，包括模板设计、拖拽与配置、图片/EXIF、预览和批量导出、素材分配、模板管理及其余桌面入口。保持模板编辑兼容与原模板测试断言，界面严格对照当前版本，尤其核对 Phosphor Regular/Light 图标、按钮和文本框的水平/垂直居中。
 
 - 暂停移动端专用开发、Android/iOS 构建、设备与模拟器验收；已完成的改动保留，不继续扩展移动端需求。
-- 只验证 .NET 10，不再运行 .NET 8 测试或跨 .NET 8/10 的对等门禁。保留已有 .NET 8 项目/测试定义，不删除或降低原断言。
-- Windows 验收包括原生桌面/共享控件、原 Razor 模板与共享业务的 .NET 10 测试；不运行原生移动页面专用测试。不得用筛除 Windows 功能测试或跳过失败用例来取得通过。
+- 本分支只验证 .NET 10。旧宿主与原测试定义保留在 `master` 的拆分基线 `34ac743`。
+- Windows 验收包括原生桌面和共享控件、工作台模板回归与共享业务的 .NET 10 测试。原生移动页面专用测试另行执行。
 - 不验证 Mac，沿用用户此前豁免。
 - 复用现有渲染入口、资源所有权和缓存；交互不重复解码、渲染或编码。
-- 在 master 提交本任务改动，不推送。
+- 新版本的拆分提交位于 `codex/avalonia-next`。
 
 Windows 本地和 CI 使用同一组 .NET 10 验收命令。
 
@@ -18,11 +18,15 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore
 ```
 
-该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。在 Windows 本机验证过相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
+该入口使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 上传 TRX、摘要及 x64、ARM64 自包含包。
+
+拆分后的 Windows Release 门禁通过 2432 项，零失败、零跳过。逐项比对 TRX，1805 项原生桌面测试和 197 项共享测试完整保留，另有 430 项原工作台测试迁入 `Watermark.Workspace.Tests`。x64 和 ARM64 自包含包通过校验，x64 实测启动、创建会话和退出。完整结果位于 `artifacts/test-results/avalonia-next-final/408cf0139ffd4a34ae9ccf7cb717f143/summary.json`，发布校验记录位于 `artifacts/test-results/avalonia-next-packages/`。
+
+以下记录来自拆分前的 Windows 验收。其中使用旧版界面的对照工具可从基线 `34ac743` 查阅。
 
 Windows CI 在上传前逐包调用 `scripts/Test-AvaloniaWindowsPackage.ps1`，检查 Avalonia 入口、内置 .NET 10、PE 架构及原生影像 DLL 哈希。Windows 本机从含空格和中文的目录发布，两种架构均通过产物校验。x64 通过发布包中的可执行文件创建隔离工作台会话，显示并关闭实际的启动更新提示后正常退出。六种错误产物均被拒绝。记录位于 `artifacts/test-results/windows-release-entry/`，发布及启动命令见 [Windows 构建](../README.md#windows)。
 
-最新 Windows .NET 10 Release 门禁通过 2579 项（原生 1805、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，上一轮 2577 项全部保留，新增两项混合模板拖放回归。两种 Windows 自包含发布包通过校验，x64 启动和关闭已实测。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-template-drop-results/final-release-gate/7cea15acda604563bae36865474c4f49/summary.json`，用例及发布核对位于 `artifacts/test-results/windows-template-drop-results/case-names.json` 和 `artifacts/test-results/windows-template-drop-results/publish-validation.json`。
+拆分前的 Windows .NET 10 Release 门禁通过 2579 项（原生 1805、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，上一轮 2577 项全部保留，新增两项混合模板拖放回归。两种 Windows 自包含发布包通过校验，x64 启动和关闭已实测。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-template-drop-results/final-release-gate/7cea15acda604563bae36865474c4f49/summary.json`，用例及发布核对位于 `artifacts/test-results/windows-template-drop-results/case-names.json` 和 `artifacts/test-results/windows-template-drop-results/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 

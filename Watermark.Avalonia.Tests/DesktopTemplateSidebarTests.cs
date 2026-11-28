@@ -144,5 +144,5 @@ public sealed class DesktopTemplateSidebarTests
     }
 
     private static Bitmap Pixels(){using var image=new SKBitmap(240,160);image.Erase(SKColors.Coral);using var bytes=image.Encode(SKEncodedImageFormat.Png,100);using var stream=new MemoryStream(bytes.ToArray());return new Bitmap(stream);}
-    private static string Repository(){for(var d=new DirectoryInfo(AppContext.BaseDirectory);d is not null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"Watermark.sln")))return d.FullName;throw new DirectoryNotFoundException();}
+    private static string Repository(){for(var d=new DirectoryInfo(AppContext.BaseDirectory);d is not null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"Watermark.Avalonia.slnx")))return d.FullName;throw new DirectoryNotFoundException();}
 }

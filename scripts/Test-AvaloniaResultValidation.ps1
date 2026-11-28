@@ -25,9 +25,7 @@ function Change-First([string]$Directory, [scriptblock]$Mutation) {
 }
 try {
     $Valid = & $Verifier -RunDirectory $Source -Profile $Profile
-    $ExpectedGroups = if ($Profile -eq 'WindowsNet10') { 3 } else { 5 }
-    $ExpectedParity = if ($Profile -eq 'WindowsNet10') { 0 } else { 2 }
-    if ($Valid.groups.Count -ne $ExpectedGroups -or $Valid.passed -le 0 -or $Valid.parityVerified.Count -ne $ExpectedParity) { throw 'Valid test results were rejected.' }
+    if ($Valid.groups.Count -ne 3 -or $Valid.passed -le 0) { throw 'Valid test results were rejected.' }
     $Checks++
     Assert-Rejected 'missing-framework' { param($Directory) Remove-Item -LiteralPath (Get-ChildItem -LiteralPath $Directory -Filter '*.trx' | Select-Object -First 1).FullName } 'Missing required test assembly/framework'
     Assert-Rejected 'skipped' { param($Directory) Change-First $Directory { param($Document) $Document.TestRun.ResultSummary.Counters.notExecuted = '1' } } 'Incomplete or skipped tests'
@@ -36,17 +34,7 @@ try {
     Assert-Rejected 'duplicate' { param($Directory) Copy-Item -LiteralPath (Get-ChildItem -LiteralPath $Directory -Filter '*.trx' | Select-Object -First 1).FullName -Destination (Join-Path $Directory 'duplicate.trx') } 'Unexpected or duplicate test assembly/framework'
     Assert-Rejected 'missing-definitions' { param($Directory) Change-First $Directory { param($Document) $Node = $Document.TestRun.TestDefinitions.UnitTest[0]; $Node.ParentNode.RemoveChild($Node) | Out-Null } } 'Missing test definitions'
     Assert-Rejected 'wrong-framework' { param($Directory) Change-First $Directory { param($Document) $Document.TestRun.TestDefinitions.UnitTest[0].TestMethod.codeBase = 'unknown.dll' } } 'Unexpected or duplicate test assembly/framework'
-    if ($Profile -eq 'Full') { Assert-Rejected 'different-cases' {
-        param($Directory)
-        foreach ($File in Get-ChildItem -LiteralPath $Directory -Filter '*.trx') {
-            [xml]$Document = [IO.File]::ReadAllText($File.FullName)
-            if ($Document.TestRun.TestDefinitions.UnitTest[0].TestMethod.codeBase -match 'net10\.0[/\\]Watermark.Razor.Tests.dll$') {
-                $Document.TestRun.TestDefinitions.UnitTest[0].name += ' (different .NET 10 case)'
-                $Document.Save($File.FullName)
-            }
-        }
-    } 'Test cases differ between .NET 8 and .NET 10' }
-    else { Assert-Rejected 'mobile-case' {
+    if ($Profile -eq 'WindowsNet10') { Assert-Rejected 'mobile-case' {
         param($Directory)
         foreach ($File in Get-ChildItem -LiteralPath $Directory -Filter '*.trx') {
             [xml]$Document = [IO.File]::ReadAllText($File.FullName)

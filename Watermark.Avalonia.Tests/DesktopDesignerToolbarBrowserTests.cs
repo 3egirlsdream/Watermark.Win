@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -23,9 +22,8 @@ public sealed class DesktopDesignerToolbarBrowserTests
     [Fact]
     public void BrowserBaseline_StillUsesUnmodifiedOriginalToolbarAndHostStyles()
     {
-        using var baseline = Baseline(); var root = Repository();
-        foreach (var source in baseline.RootElement.GetProperty("sourceSha256").EnumerateObject())
-            Assert.Equal(source.Value.GetString(), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root, source.Name)))).ToLowerInvariant());
+        using var baseline = Baseline();
+        LegacyBrowserBaseline.AssertSourceHashes(baseline);
     }
 
     [AvaloniaTheory]
@@ -287,5 +285,4 @@ public sealed class DesktopDesignerToolbarBrowserTests
     private static void Pump(Window window) { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
     private static JsonDocument Baseline() => JsonDocument.Parse(typeof(DesktopDesignerToolbarBrowserTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopDesignerToolbarBrowserBaseline.json")!);
     private static JsonDocument InteractionBaseline() => JsonDocument.Parse(typeof(DesktopDesignerToolbarBrowserTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopDesignerToolbarInteractionBrowserBaseline.json")!);
-    private static string Repository() { for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent) if (File.Exists(Path.Combine(dir.FullName, "Watermark.sln"))) return dir.FullName; throw new DirectoryNotFoundException(); }
 }

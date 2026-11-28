@@ -27,7 +27,7 @@
     <BundleResource Include="../THIRD-PARTY-NOTICES" Link="THIRD-PARTY-NOTICES" />
     <BundleResource Include="../native/third_party/avalonia-skia-11.3.23/licence.md" Link="licenses/Avalonia-MIT.txt" />
     <BundleResource Include="../native/third_party/avalonia-skia-11.3.23/NOTICE.md" Link="licenses/Avalonia-NOTICE.txt" />
-    <BundleResource Include="../Watermark.Razor/wwwroot/vendor/phosphor/LICENSE" Link="licenses/Phosphor-LICENSE" />
+    <BundleResource Include="../Watermark.NativeUI/Assets/Phosphor-LICENSE" Link="licenses/Phosphor-LICENSE" />
     <BundleResource Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" Link="licenses/LibRaw-CDDL-1.0.txt" />
     <BundleResource Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" Link="licenses/LibRaw-COPYRIGHT.txt" />
     <BundleResource Include="../native/third_party/tiff-4.7.2/LICENSE.md" Link="licenses/LibTIFF-4.7.2.txt" />

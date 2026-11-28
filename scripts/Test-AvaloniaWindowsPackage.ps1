@@ -18,6 +18,12 @@ $Dependencies = Get-Content -LiteralPath (Join-Path $Package 'Watermark.Avalonia
 if ($Dependencies.runtimeTarget.name -ne ".NETCoreApp,Version=v10.0/$Runtime") {
     throw "The dependency manifest does not target $Runtime."
 }
+$LegacyDependencies = @($Dependencies.libraries.PSObject.Properties.Name | Where-Object {
+    $_ -match '^Watermark\.(Razor|Win|Andorid|Web)[./]|^Microsoft\.(Maui|Web\.WebView2|AspNetCore\.Components\.WebView)[./]'
+})
+if ($LegacyDependencies.Count -ne 0) {
+    throw "The Windows package contains legacy dependencies: $($LegacyDependencies -join ', ')."
+}
 foreach ($Name in 'Watermark.Avalonia.dll','Watermark.NativeUI.dll','Avalonia.Win32.dll','Avalonia.Skia.dll','THIRD-PARTY-NOTICES','licenses/Avalonia-MIT.txt','licenses/Phosphor-LICENSE') {
     if (!(Test-Path -LiteralPath (Join-Path $Package $Name) -PathType Leaf)) { throw "Missing '$Name' in the Windows package." }
 }

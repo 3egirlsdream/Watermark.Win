@@ -10,7 +10,6 @@
     <ApplicationVersion>10</ApplicationVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <DefineConstants>$(DefineConstants);WM_AVALONIA_ANDROID</DefineConstants>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
     <PublishTrimmed>false</PublishTrimmed>
@@ -28,16 +27,11 @@
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="8.3.1.1" ExcludeAssets="all" />
     <PackageReference Include="Chi.MauiBinding.Android.AliPay" Version="15.8.11" />
     <ProjectReference Include="../Watermark.MobileUI/Watermark.MobileUI.csproj" />
-    <!-- One platform implementation serves the old and native hosts. The native branch has no MAUI dependency. -->
-    <Compile Include="../Watermark.Andorid/Platforms/Android/WMAndroidPhotoPicker.cs" Link="Platform/WMAndroidPhotoPicker.cs" />
-    <Compile Include="../Watermark.Andorid/Platforms/Android/WMAndroidExportSink.cs" Link="Platform/WMAndroidExportSink.cs" />
-    <Compile Include="../Watermark.Andorid/Models/UpgradeService.cs" Link="Platform/UpgradeService.cs" />
-    <AndroidResource Include="../Watermark.Andorid/Resources/AppIcon/appicon-512.png" LogicalName="drawable/wm_app_icon.png" Link="Resources/drawable/wm_app_icon.png" />
-    <AndroidResource Include="../Watermark.Andorid/Platforms/Android/Resources/xml/update_provider_paths.xml" LogicalName="xml/update_provider_paths.xml" Link="Resources/xml/update_provider_paths.xml" />
+    <AndroidResource Include="../Watermark.MobileUI/Assets/app-icon.png" LogicalName="drawable/wm_app_icon.png" Link="Resources/drawable/wm_app_icon.png" />
     <AndroidAsset Include="../THIRD-PARTY-NOTICES" LogicalName="THIRD-PARTY-NOTICES" Link="Assets/THIRD-PARTY-NOTICES" />
     <AndroidAsset Include="../native/third_party/avalonia-skia-11.3.23/licence.md" LogicalName="licenses/Avalonia-MIT.txt" Link="Assets/licenses/Avalonia-MIT.txt" />
     <AndroidAsset Include="../native/third_party/avalonia-skia-11.3.23/NOTICE.md" LogicalName="licenses/Avalonia-NOTICE.txt" Link="Assets/licenses/Avalonia-NOTICE.txt" />
-    <AndroidAsset Include="../Watermark.Razor/wwwroot/vendor/phosphor/LICENSE" LogicalName="licenses/Phosphor-LICENSE" Link="Assets/licenses/Phosphor-LICENSE" />
+    <AndroidAsset Include="../Watermark.NativeUI/Assets/Phosphor-LICENSE" LogicalName="licenses/Phosphor-LICENSE" Link="Assets/licenses/Phosphor-LICENSE" />
     <AndroidAsset Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" LogicalName="licenses/LibRaw-CDDL-1.0.txt" Link="Assets/licenses/LibRaw-CDDL-1.0.txt" />
     <AndroidAsset Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" LogicalName="licenses/LibRaw-COPYRIGHT.txt" Link="Assets/licenses/LibRaw-COPYRIGHT.txt" />
     <AndroidAsset Include="../native/third_party/tiff-4.7.2/LICENSE.md" LogicalName="licenses/LibTIFF-4.7.2.txt" Link="Assets/licenses/LibTIFF-4.7.2.txt" />

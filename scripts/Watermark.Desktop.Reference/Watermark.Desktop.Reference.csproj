@@ -1,5 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../Watermark.Razor/Watermark.Razor.csproj" /></ItemGroup>
-  <ItemGroup><Compile Include="../../Watermark.Avalonia.Tests/Fixtures/DesktopColorInspectorSamples.cs" Link="DesktopColorInspectorSamples.cs" /></ItemGroup>
-</Project>

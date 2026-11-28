@@ -19,7 +19,7 @@ existing_abi() {
     -P "$ROOT/native/cmake/ReadArtifactAbi.cmake" 2>&1
 }
 
-APPLE_ABI="${WMI_APPLE_ARTIFACT_ABI:-$(existing_abi maccatalyst)}"
+APPLE_ABI="${WMI_APPLE_ARTIFACT_ABI:-$(existing_abi iosDevice)}"
 ANDROID_ABI="${WMI_ANDROID_ARTIFACT_ABI:-$(existing_abi androidArm64V8a)}"
 WINDOWS_X64_ABI="${WMI_WINDOWS_X64_ARTIFACT_ABI:-${WMI_WINDOWS_ARTIFACT_ABI:-$(existing_abi windowsX64)}}"
 WINDOWS_ARM64_ABI="${WMI_WINDOWS_ARM64_ARTIFACT_ABI:-${WMI_WINDOWS_ARTIFACT_ABI:-$(existing_abi windowsArm64)}}"
@@ -63,11 +63,6 @@ append_artifact() {
   artifact_entries+=("$entry, \"nativeAbiVersion\": $artifact_abi, \"binarySha256\": \"$sha\" }")
 }
 
-append_artifact \
-  "maccatalyst" \
-  "maccatalyst/Watermark.Imaging.Native.xcframework/ios-arm64_x86_64-maccatalyst/libWatermark.Imaging.Native.a" \
-  '["arm64", "x86_64"]' \
-  "$APPLE_ABI"
 append_artifact \
   "iosDevice" \
   "ios/Watermark.Imaging.Native.xcframework/ios-arm64/libWatermark.Imaging.Native-device.a" \

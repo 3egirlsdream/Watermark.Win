@@ -74,7 +74,7 @@ the pinned LibRaw/LibTIFF source trees. Run:
 native/scripts/build-native-apple.sh
 ```
 
-This produces Mac Catalyst arm64/x86_64 and iOS device/simulator static
+This produces iOS device/simulator static
 XCFrameworks. `build-libraw-apple.sh` remains a compatibility entry and calls
 the same builder.
 
@@ -251,6 +251,5 @@ Native verification
 The CMake suite covers ABI/capabilities, processor lifecycle, pixel formats,
 alpha passthrough, cancellation and the existing alignment/WM16 functionality.
 The managed suite additionally checks OCIO parameter semantics, session
-migration and the shared preview/export pipeline. Application UI validation for
-mobile must be performed in the Android emulator rather than using Mac Catalyst
-as a substitute.
+migration and the shared preview/export pipeline. Validate the mobile UI on the
+target platform's emulator, simulator or device.

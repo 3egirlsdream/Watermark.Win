@@ -3,10 +3,9 @@
   <Project Path="Watermark.Shared/Tests/Watermark.Shared.Tests.csproj" />
   <Project Path="Watermark.Editor/Watermark.Editor.csproj" />
   <Project Path="Watermark.Workspace/Watermark.Workspace.csproj" />
+  <Project Path="Watermark.Workspace.Tests/Watermark.Workspace.Tests.csproj" />
   <Project Path="Watermark.NativeUI/Watermark.NativeUI.csproj" />
   <Project Path="Watermark.MobileUI/Watermark.MobileUI.csproj" />
-  <Project Path="Watermark.Razor/Watermark.Razor.csproj" />
-  <Project Path="Watermark.Razor.Tests/Watermark.Razor.Tests.csproj" />
   <Project Path="Watermark.Avalonia/Watermark.Avalonia.csproj" />
   <Project Path="Watermark.Avalonia.GpuChecks/Watermark.Avalonia.GpuChecks.csproj" />
   <Project Path="Watermark.Avalonia.RawChecks/Watermark.Avalonia.RawChecks.csproj" />

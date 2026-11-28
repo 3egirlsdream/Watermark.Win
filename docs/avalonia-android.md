@@ -28,7 +28,7 @@ python native/scripts/verify-android-page-sizes.py `
 
 Windows 构建器新增 LibRaw CMake 包装，读取上游完整 reentrant 库源码列表，不维护另一份解码器清单。旧 Unix 构建脚本也使用同样的 16KB 链接参数。Skia 来源锁为 `native/skia-android.lock.json`，产物哈希为 `native/artifacts/android/skia-manifest.json`；影像库继续更新原 `native/artifacts/manifest.json`。
 
-现有跨平台 CI 的 Android Release 分支增加原生宿主与 APK 验证，使用 SDK/workload set 10.0.401、Java 21 和 Python 3.12。该 CI 修改尚未推送或执行；本机使用 SDK 10.0.400 / Android workload 36.1.69。
+Android Avalonia 工作流可手动触发，使用 SDK/workload set 10.0.401、Java 21 和 Python 3.12 检查 Release APK 的 16KB 对齐。
 
 ## 设备运行检查
 

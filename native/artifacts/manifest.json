@@ -86,15 +86,6 @@
     }
   },
   "artifacts": {
-    "maccatalyst": {
-      "path": "maccatalyst/Watermark.Imaging.Native.xcframework/ios-arm64_x86_64-maccatalyst/libWatermark.Imaging.Native.a",
-      "architectures": [
-        "arm64",
-        "x86_64"
-      ],
-      "nativeAbiVersion": 4,
-      "binarySha256": "b84d97fc532fb1e0ec910bd8beff7242f77d2d8c55dd2b11994fbf6c2d01000e"
-    },
     "iosDevice": {
       "path": "ios/Watermark.Imaging.Native.xcframework/ios-arm64/libWatermark.Imaging.Native-device.a",
       "architectures": [

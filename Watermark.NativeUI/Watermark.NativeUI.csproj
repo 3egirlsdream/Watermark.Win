@@ -15,7 +15,6 @@
     <!-- Preserve source locations and namespaces while desktop and mobile share controls. -->
     <Compile Include="../Watermark.Avalonia/Controls/**/*.cs" Link="Controls/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../Watermark.Avalonia/Rendering/**/*.cs" Link="Rendering/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="../Watermark.Razor/Components/Compatibility/WmPhosphorIconPaths.g.cs" Link="Icons/PhosphorPaths.cs" />
     <AvaloniaResource Include="../Watermark.Avalonia/Controls/**/*.axaml" Link="Controls/%(RecursiveDir)%(Filename)%(Extension)" />
     <AvaloniaResource Include="Assets/Cursors/*.png" />
     <EmbeddedResource Include="Assets/Cursors/Chromium-LICENSE.txt" />

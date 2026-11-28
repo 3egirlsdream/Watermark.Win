@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -21,8 +20,8 @@ public sealed class DesktopTextFieldLibraryTests
     [Fact]
     public void OriginalBrowserBaseline_StillUsesUnmodifiedRazorAndHostStyles()
     {
-        using var json=Baseline();var root=Repository();
-        foreach(var p in json.RootElement.GetProperty("sourceSha256").EnumerateObject())Assert.Equal(p.Value.GetString(),Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root,p.Name)))).ToLowerInvariant());
+        using var baseline = Baseline();
+        LegacyBrowserBaseline.AssertSourceHashes(baseline);
     }
 
     [AvaloniaTheory]
@@ -92,6 +91,5 @@ public sealed class DesktopTextFieldLibraryTests
     private static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void Pump(Window w){Dispatcher.UIThread.RunJobs();w.UpdateLayout();AvaloniaHeadlessPlatform.ForceRenderTimerTick();Dispatcher.UIThread.RunJobs();w.UpdateLayout();}
     private static JsonDocument Baseline()=>JsonDocument.Parse(typeof(DesktopTextFieldLibraryTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopTextContentBrowserBaseline.json")!);
-    private static string Repository(){for(var d=new DirectoryInfo(AppContext.BaseDirectory);d is not null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"Watermark.sln")))return d.FullName;throw new DirectoryNotFoundException();}
     private static void RectEqual(Control control,Window window,JsonElement e){var r=new Rect(control.TranslatePoint(default,window)!.Value,control.Bounds.Size);foreach(var(axis,value)in new[]{("x",r.X),("y",r.Y),("width",r.Width),("height",r.Height)})Assert.InRange(Math.Abs(value-e.GetProperty(axis).GetDouble()),0,.03);}
 }

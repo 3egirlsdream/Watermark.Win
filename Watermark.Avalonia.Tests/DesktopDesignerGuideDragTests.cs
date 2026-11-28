@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Headless;
@@ -22,11 +21,7 @@ public sealed class DesktopDesignerGuideDragTests
     public void BrowserDragBaseline_UsesTheOriginalCanvasAndMoveableSources()
     {
         using var baseline = Baseline();
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Watermark.sln"))) directory = directory.Parent;
-        Assert.NotNull(directory);
-        foreach (var source in baseline.RootElement.GetProperty("sourceSha256").EnumerateObject())
-            Assert.Equal(source.Value.GetString(), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(directory.FullName, source.Name)))).ToLowerInvariant());
+        LegacyBrowserBaseline.AssertSourceHashes(baseline);
     }
 
     [AvaloniaTheory]

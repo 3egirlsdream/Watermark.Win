@@ -6,14 +6,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <ApplicationIcon>../Watermark.Win/app.ico</ApplicationIcon>
+    <ApplicationIcon>Assets/app.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
-    <AvaloniaResource Include="../Watermark.Win/app.ico" Link="Assets/app.ico" />
-    <EmbeddedResource Include="../Watermark.Razor/Parts/IconVip.razor" LogicalName="Account.Vip.svg" />
-    <EmbeddedResource Include="../Watermark.Razor/Parts/IconVipExpired.razor" LogicalName="Account.Expired.svg" />
-    <EmbeddedResource Include="../Watermark.Razor/Parts/IconCoin.razor" LogicalName="Account.Coin.svg" />
+    <AvaloniaResource Include="Assets/app.ico" />
+    <EmbeddedResource Include="Assets/Account/Vip.svg" LogicalName="Account.Vip.svg" />
+    <EmbeddedResource Include="Assets/Account/Expired.svg" LogicalName="Account.Expired.svg" />
+    <EmbeddedResource Include="Assets/Account/Coin.svg" LogicalName="Account.Coin.svg" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
@@ -24,7 +24,7 @@
     <Compile Remove="Controls/**/*.cs;Rendering/**/*.cs" />
     <AvaloniaXaml Remove="Controls/**/*.axaml" />
     <AvaloniaResource Remove="Controls/**/*.axaml" />
-    <Content Include="../Watermark.Razor/wwwroot/vendor/phosphor/LICENSE" Link="licenses/Phosphor-LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Watermark.NativeUI/Assets/Phosphor-LICENSE" Link="licenses/Phosphor-LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../Watermark.NativeUI/Assets/Cursors/Chromium-LICENSE.txt" Link="licenses/Chromium-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../THIRD-PARTY-NOTICES" Link="THIRD-PARTY-NOTICES" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../native/third_party/avalonia-skia-11.3.23/licence.md" Link="licenses/Avalonia-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

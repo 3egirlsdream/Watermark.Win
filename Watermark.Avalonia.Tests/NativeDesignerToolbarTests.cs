@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -22,11 +21,7 @@ public sealed class NativeDesignerToolbarTests
     public void ResponsiveBrowserBaseline_UsesOriginalDesignerAndCanvasSources()
     {
         using var baseline = ResponsiveBaseline();
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Watermark.sln"))) root = root.Parent;
-        Assert.NotNull(root);
-        foreach (var source in baseline.RootElement.GetProperty("sourceSha256").EnumerateObject())
-            Assert.Equal(source.Value.GetString(), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root.FullName, source.Name)))).ToLowerInvariant());
+        LegacyBrowserBaseline.AssertSourceHashes(baseline);
     }
 
     [AvaloniaTheory]

@@ -50,7 +50,7 @@ Phosphor Icons Core 2.1.1
 Source: https://github.com/phosphor-icons/core
 License: MIT
 Only the regular and light SVG path data listed in scripts/phosphor-icons.txt is
-generated into the shared Watermark.Razor icon layer. The complete license text
+generated into the shared Watermark.NativeUI icon layer. The complete license text
 is included under wwwroot/vendor/phosphor/LICENSE.
 
 MetadataExtractor 2.9.1

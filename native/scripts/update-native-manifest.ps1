@@ -46,7 +46,6 @@ $Manifest.generatedAtUtc = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
 $Manifest.dependencyLockSha256 = (Get-FileHash $DependencyLock -Algorithm SHA256).Hash.ToLowerInvariant()
 
 $RequiredArtifactKeys = @(
-    "maccatalyst",
     "iosDevice",
     "iosSimulator",
     "androidArm64V8a",

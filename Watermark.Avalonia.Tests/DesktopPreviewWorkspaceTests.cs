@@ -927,7 +927,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
     private static byte[] Read(WMNativeWorkspaceHost host) { using var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!); using var buffer = new MemoryStream(); stream!.CopyTo(buffer); return buffer.ToArray(); }
     private static global::Avalonia.Media.Imaging.Bitmap Bitmap() { using var bitmap = new SKBitmap(240, 160); bitmap.Erase(SKColors.Coral); using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100); using var stream = new MemoryStream(bytes.ToArray()); return new global::Avalonia.Media.Imaging.Bitmap(stream); }
     private static async Task Until(Func<bool> condition) { var deadline = DateTime.UtcNow.AddSeconds(15); while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10); Assert.True(condition()); }
-    private static string Repository() { for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent) if (File.Exists(Path.Combine(dir.FullName, "Watermark.sln"))) return dir.FullName; throw new DirectoryNotFoundException(); }
+    private static string Repository() { for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent) if (File.Exists(Path.Combine(dir.FullName, "Watermark.Avalonia.slnx"))) return dir.FullName; throw new DirectoryNotFoundException(); }
     private sealed class Fixture : IAsyncDisposable
     {
         public string Root = Path.Combine(Path.GetTempPath(), "watermark-desktop-preview", Guid.NewGuid().ToString("N"));

@@ -9,9 +9,8 @@ const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const manifestPath = path.join(repositoryRoot, "scripts", "phosphor-icons.txt");
 const outputPath = path.join(
     repositoryRoot,
-    "Watermark.Razor",
-    "Components",
-    "Compatibility",
+    "Watermark.NativeUI",
+    "Icons",
     "WmPhosphorIconPaths.g.cs");
 const packageVersion = "2.1.1";
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "wm-phosphor-"));

@@ -6,8 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Watermark.NativeUI/Watermark.NativeUI.csproj" />
-    <AvaloniaResource Include="../Watermark.Razor/wwwroot/img/create/*.webp" Link="Assets/Create/%(Filename)%(Extension)" />
-    <AvaloniaResource Include="../Watermark.Razor/wwwroot/legal/privacy-policy.html" Link="Assets/Legal/privacy-policy.html" />
-    <AvaloniaResource Include="../Watermark.Andorid/Resources/AppIcon/appicon-512.png" Link="Assets/app-icon.png" />
+    <AvaloniaResource Include="Assets/Create/*.webp" />
+    <AvaloniaResource Include="Assets/Legal/privacy-policy.html" />
+    <AvaloniaResource Include="Assets/app-icon.png" />
   </ItemGroup>
 </Project>
