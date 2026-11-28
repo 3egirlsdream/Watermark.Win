@@ -243,6 +243,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             && resizePresentation is { IsTransformGesture: true, DraftRevision: not null };
         EndSnapping();
         gestureEditor = null; gestureBounds = null; handle = null;
+        logoSideResize = null;
         pendingNestedHit = null; lastDragPoint = null;
         if (UsesDesktopSelectionShadow && owner is not null) InvalidateVisual();
         var committed = false;
@@ -482,7 +483,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (Editor is not { IsTransactionActive: false } owner || frame is null || IsLocked(hit)) return;
         gestureBounds = hit.Bounds;
         if (UsesDesktopSelectionShadow) InvalidateVisual();
-        var text = LiveControl(hit.NodeId) as WMText;
+        var control = LiveControl(hit.NodeId);
+        var text = control as WMText;
+        if (DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch } && handle?.Length == 1
+            && control is WMLogo { Style.Position: WMPosition.Absolute } && hit.Bounds.ParentId is not null
+            && MacCanvasResize.StartsInsideParent(hit.Bounds))
+            logoSideResize = new LogoSideResize();
         gestureFontSize = text?.FontSize ?? 0;
         gestureTextInset = text is { EnableBorder: true }
             ? 2d * (text.BorderWidth + text.BorderPadding) * frame.CanvasWidth / 1080d : 0;
@@ -618,6 +624,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (gestureBounds is not { } b || Editor is not { } owner) return;
         var control = WMControlTree.Find(owner.Draft, b.ControlId);
         if (control is null) return;
+        var move = (point, modifiers, CanSnap);
+        if (logoSideResize?.LastMove == move) return;
         var inverse = gestureParentView.Invert();
         var delta = point.Transform(inverse) - origin.Transform(inverse);
         if (handle is null && modifiers.HasFlag(KeyModifiers.Shift))
@@ -672,7 +680,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             else
             {
                 var (resize, originAdjustment) = ResolveResize(handle);
-                // Every pointer update is relative to pointer-down, not the previous update.
+                // Resolve the layout from pointer-down dimensions and this gesture's measured edge corrections.
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
                 double? textCornerInset = DesktopDesignerViewport && control is WMText && handle.Length == 2
                     ? gestureTextInset : null;
@@ -687,6 +695,15 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     boxPreview = PreviewBoxResize(b, resize, inverse, resizeViewportScale, absolute, out var projected, originAdjustment);
                     if (commitsProjectedOrigin && projected)
                         projectedOrigin = (boxPreview.X, boxPreview.Y);
+                    if (logoSideResize is { } side)
+                    {
+                        var request = MacCanvasResize.GetSteppedSideRequest(b, resize, resizeViewportScale, DesktopMinimumResizeDip);
+                        // The next request uses the difference between Moveable's unprojected drag
+                        // origin and the proxy's displayed translation.
+                        side.OriginAdjustment += new Vector(request.OriginX - (boxPreview.X - b.X),
+                            request.OriginY - (boxPreview.Y - b.Y));
+                        side.LastMove = move;
+                    }
                 }
                 var applied = MacCanvasResize.Apply(control, b, resize,
                     textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale, projectedOrigin);
@@ -748,7 +765,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         WMDesignBounds bounds, IWMControl control, Point delta, int directionX, int directionY, bool alt,
         MacCanvasInteraction interaction, double resizeViewportScale, out (double X, double Y)? originAdjustment)
     {
-        originAdjustment = null;
+        var sideResize = logoSideResize;
+        originAdjustment = sideResize is null ? null : (sideResize.OriginAdjustment.X, sideResize.OriginAdjustment.Y);
         var corner = directionX != 0 && directionY != 0;
         var textCorner = corner && control is WMText;
         if (DesktopDesignerViewport && textCorner)
@@ -773,8 +791,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             var scale = minimum / Math.Max(.01, Math.Min(bounds.Width, bounds.Height));
             minimumSize = new Size(bounds.Width * scale, bounds.Height * scale);
         }
-        var width = directionX == 0 ? bounds.Width : Math.Max(minimumSize.Width, bounds.Width + directionX * dx);
-        var height = directionY == 0 ? bounds.Height : Math.Max(minimumSize.Height, bounds.Height + directionY * dy);
+        var width = directionX == 0 ? bounds.Width : Math.Max(minimumSize.Width,
+            bounds.Width + directionX * dx + (sideResize?.SizeAdjustment.X ?? 0));
+        var height = directionY == 0 ? bounds.Height : Math.Max(minimumSize.Height,
+            bounds.Height + directionY * dy + (sideResize?.SizeAdjustment.Y ?? 0));
         var inset = control is WMText ? gestureTextInset : 0;
         var contentWidth = Math.Max(.01, bounds.Width - inset);
         var contentHeight = Math.Max(.01, bounds.Height - inset);
@@ -806,14 +826,15 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             (width, height) = SnapResize(bounds, Math.Max(minimumSize.Width, requestedWidth + correction.Width),
                 Math.Max(minimumSize.Height, requestedHeight + correction.Height), minimumSize, ratioLocked, inset, alt);
         }
-        else if (resizeViewportScale > 0 && !corner && bounds.ParentId is not null
-            && control is WMLogo { Style.Position: WMPosition.Absolute }
+        else if (resizeViewportScale > 0 && sideResize is not null
             && MacCanvasResize.FindSteppedSideCorrection(bounds, interaction with { Width = width, Height = height },
                 resizeViewportScale, DesktopMinimumResizeDip) is { } side)
         {
             (width, height) = SnapResize(bounds, Math.Max(minimumSize.Width, requestedWidth + side.Width),
                 Math.Max(minimumSize.Height, requestedHeight + side.Height), minimumSize, ratioLocked, inset, alt);
-            originAdjustment = (side.OriginX, side.OriginY);
+            sideResize.SizeAdjustment += new Vector(side.Width, side.Height);
+            sideResize.OriginAdjustment += new Vector(side.OriginX, side.OriginY);
+            originAdjustment = (sideResize.OriginAdjustment.X, sideResize.OriginAdjustment.Y);
         }
         return (width, height, GreaterResizeRatio((width - inset) / contentWidth, (height - inset) / contentHeight));
 

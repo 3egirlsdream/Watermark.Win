@@ -1485,8 +1485,16 @@ public sealed class DesktopDesignerNestedResizeTests
     [InlineData("w", -14, -1, 63, 17, -9.43472, 8.57326, true)]
     [InlineData("s", -4, 12, 49, 33, 2.18033, -.712892, false)]
     [InlineData("n", -3, -15, 49, 26, -7.33637, -10.0352, true)]
-    public async Task RotatedLogoSideResize_UsesTheOriginalProjectedOrigin(string handle, int dx, int dy,
-        double previewWidth, double previewHeight, double offsetX, double offsetY, bool useAlt)
+    public Task RotatedLogoSideResize_UsesTheOriginalProjectedOrigin(string handle, int dx, int dy,
+        double previewWidth, double previewHeight, double offsetX, double offsetY, bool useAlt) =>
+        VerifyRotatedLogoSideResize(handle, dx, dy, previewWidth, previewHeight, offsetX, offsetY, useAlt, continuePastBoundary: false);
+
+    [AvaloniaFact]
+    public Task RotatedLogoSideResize_CarriesBoundaryCorrectionsThroughTheReturnDrag() =>
+        VerifyRotatedLogoSideResize("n", -3, -15, 49, 26, -7.33637, -10.0352, useAlt: true, continuePastBoundary: true);
+
+    private static async Task VerifyRotatedLogoSideResize(string handle, int dx, int dy,
+        double previewWidth, double previewHeight, double offsetX, double offsetY, bool useAlt, bool continuePastBoundary)
     {
         const double zoom = .319;
         var path = CreateLogo();
@@ -1548,6 +1556,40 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.Equal(initial.CompositeCount + 1, prepared.CompositeCount);
             Assert.Equal(initial.EncodeCount, prepared.EncodeCount);
 
+            if (continuePastBoundary)
+            {
+                // These are consecutive moves in one original WebView2 gesture.
+                var steps = new[]
+                {
+                    (new Vector(-5, -23), 7.69742, 7.5098, 49d, 26d),
+                    (new Vector(-8, -30), 12.49833, 7.5211, 48.9794, 26.4333),
+                    (new Vector(0, -8), 16.73755, 6.92310, 49d, 8.00001)
+                };
+                foreach (var (travel, x, y, width, height) in steps)
+                {
+                    end = start + travel;
+                    window.MouseMove(end, RawInputModifiers.LeftMouseButton | modifiers);
+                    await Settled(window);
+                    selection = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("Selection")!.GetValue(held)).Bounds;
+                    Assert.InRange(Math.Abs(selection.X * zoom - x), 0, .006);
+                    Assert.InRange(Math.Abs(selection.Y * zoom - y), 0, .006);
+                    Assert.InRange(Math.Abs(selection.Width * zoom - width), 0, .001);
+                    Assert.InRange(Math.Abs(selection.Height * zoom - height), 0, .001);
+                    var next = renderer.Metrics!;
+                    Assert.Equal(prepared.DecodeCount, next.DecodeCount);
+                    Assert.Equal(prepared.LayoutCount + 1, next.LayoutCount);
+                    Assert.Equal(prepared.CompositeCount + 1, next.CompositeCount);
+                    Assert.Equal(prepared.EncodeCount, next.EncodeCount);
+                    window.MouseMove(end, RawInputModifiers.LeftMouseButton | modifiers);
+                    await Settled(window);
+                    Assert.Equal(next, renderer.Metrics);
+                    prepared = next;
+                }
+                canonical = FindBounds(canvas, "NODE");
+                Assert.Equal(before.Width, canonical.Width, 7);
+                Assert.Equal(8, canonical.Height * zoom, 6);
+            }
+
             window.MouseUp(end, MouseButton.Left, modifiers);
             await Settled(window);
             Assert.Equal(canonical, FindBounds(canvas, "NODE"));
@@ -1557,6 +1599,21 @@ public sealed class DesktopDesignerNestedResizeTests
             Assert.True(editor.Undo());
             await Settled(window);
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            if (continuePastBoundary)
+            {
+                // A new gesture starts from the restored layout, including after cancellation.
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    window.MouseDown(start, MouseButton.Left, modifiers);
+                    window.MouseMove(start + new Vector(dx, dy), RawInputModifiers.LeftMouseButton | modifiers);
+                    await Settled(window);
+                    Assert.Equal(26, FindBounds(canvas, "NODE").Height * zoom, 6);
+                    canvas.CancelGesture();
+                    await Settled(window);
+                    Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+                    Assert.False(canvas.IsInteracting);
+                }
+            }
         }
         finally
         {

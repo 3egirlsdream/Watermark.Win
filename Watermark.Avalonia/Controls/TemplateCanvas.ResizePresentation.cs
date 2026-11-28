@@ -13,6 +13,14 @@ public sealed partial class TemplateCanvas
     private ResizePresentation? resizePresentation;
     private long? presentedEditorRevision;
     private LayeredCanvasPresentation? nativePresentation;
+    private LogoSideResize? logoSideResize;
+
+    private sealed class LogoSideResize
+    {
+        public Vector SizeAdjustment { get; set; }
+        public Vector OriginAdjustment { get; set; }
+        public (Point Position, KeyModifiers Modifiers, bool CanSnap)? LastMove { get; set; }
+    }
 
     private sealed class LayeredCanvasPresentation(WMNativeScenePresentation source) : IDisposable
     {

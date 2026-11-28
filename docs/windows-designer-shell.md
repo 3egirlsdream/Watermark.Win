@@ -220,7 +220,9 @@ Windows 200% 实窗在 31.9% 和 22% 画布缩放下，对照非等比父容器�
 
 嵌套 Logo 的侧边手柄使用旋转父容器的坐标系计算选框原点，保存时保留未操作轴的原始尺寸。Windows 200% 缩放实窗通过隔离探针对照原版 WebView2 的四个边手柄和一个触及父容器上边界的样本，拖动中与保存后的位置和尺寸最大相差 0.0011 DIP。边界样本的原版选框高度从首次请求的 32 DIP 调整为 26 DIP，Avalonia 在同一次指针更新中算出最终尺寸与原点。每组新增一次布局、栅格化和合成及一条撤销历史。松手和保存复用预览。移走外部源图后，新进程从模板相对路径恢复 Logo，配置和素材哈希一致。记录位于 `artifacts/test-results/windows-designer-nested-logo-origin/validation.json`。
 
-同一次拖动内连续越过上边界后再折返，原版会沿用前一步测量得到的尺寸修正。四步对照中，首次触边的尺寸和位置一致，折返保存的高度在 WebView2 为 8 DIP，在 Avalonia 为 25 DIP。逐步坐标和原版事件记录位于 `artifacts/test-results/windows-designer-nested-logo-origin/continued-resize-difference.json` 和同目录的 `webview-one-move-north-limit-continued.json`。
+同一次拖动内连续越过上边界后再折返，后续指针位置继续使用前一步测得的尺寸和选框原点。Windows 200% 缩放实窗用隔离探针对照四步越界折返轨迹，选框和保存后的位置、尺寸最大相差 0.0032 DIP，两版均保存约 8 DIP 高度。右侧手柄在父容器内往返四步，最大差异为 0.0013 DIP。每次有效移动只生成一份预览，重复坐标、松手和保存复用已有结果。每次拖动新增一条历史，新手势和取消后重试均从初始布局开始。撤销、重做、V2 重开及移走外部源图后的模板资源读取均已核对。越界和边界内的实窗记录位于 `artifacts/test-results/windows-designer-logo-continued-resize/validation.json` 和 `artifacts/test-results/windows-designer-logo-continued-resize/interior-resize-validation.json`。
+
+22% 画布缩放时，按住 Alt 开始同一拖动的首步吸附仍有差异。原版 WebView2 首次请求 30 DIP 高度，Avalonia 首次计算 26 DIP，折返后两版都保存约 8 DIP 高度，横向位置相差约 2.36 DIP。隔离诊断中，原版首步前预先关闭吸附时，四步选框最大相差 0.0022 DIP。Avalonia 探针仅在首步保留吸附时，与原版常规 Alt 操作的最大差异为 0.0014 DIP。该对照位于 `artifacts/test-results/windows-designer-logo-continued-resize/first-resize-snap-difference-22.json`。
 
 连续布局中的容器也按 1 DIP 步长换算尺寸，父容器的内边距、间距和同级顺序继续参与布局。Windows 200% 实窗在 31.9% 和 22% 画布缩放下对照横向及纵向的六次拖拽。选中容器和前后同级的最终布局坐标差小于 0.0001 DIP。前方图层保持位置，后方图层沿排列方向移动。拖拽新增一次布局和合成，同一步内的后续指针移动、松手及保存复用当前结果。两个 V2 样本重开后保留连续定位方式、图层顺序、尺寸和配置哈希。最终布局记录位于 `artifacts/test-results/windows-designer-flow-resize/validation.json`。
 

@@ -730,23 +730,32 @@ public static class MacCanvasResize
     {
         var directionX = interaction.Handle == "w" ? -1 : interaction.Handle == "e" ? 1 : 0;
         var directionY = interaction.Handle == "n" ? -1 : interaction.Handle == "s" ? 1 : 0;
-        var minimum = minimumViewportLength / viewportScale;
-        var width = Math.Max(minimum, RoundViewportLength(interaction.Width, viewportScale));
-        var height = Math.Max(minimum, RoundViewportLength(interaction.Height, viewportScale));
-        // An oversized child follows the saved-axis fitting policy.
-        if (ResizeFitsParent(bounds, directionX, directionY, width, height)
-            || !ResizeFitsParent(bounds, 0, 0, bounds.Width, bounds.Height)) return null;
+        var (width, height, originX, originY) = GetSteppedSideRequest(bounds, interaction, viewportScale, minimumViewportLength);
+        if (ResizeFitsParent(bounds, directionX, directionY, width, height)) return null;
         var preview = PreviewSteppedResize(bounds, interaction, viewportScale, minimumViewportLength, constrainPosition: true);
         var widthChange = directionX != 0 ? preview.Width - width : 0;
         var heightChange = directionY != 0 ? preview.Height - height : 0;
         if (Math.Max(Math.Abs(widthChange), Math.Abs(heightChange)) * viewportScale <= ResizeFeedbackThresholdDip) return null;
 
-        var (centerX, centerY) = ResizeCenterDelta(bounds, directionX, directionY, width, height);
         // Moveable's second anchor calculation uses the translated proxy from
         // the first pass. Carry its residual translation into the final origin.
         return (widthChange, heightChange,
-            centerX - (width - bounds.Width) / 2 - (preview.X - bounds.X),
-            centerY - (height - bounds.Height) / 2 - (preview.Y - bounds.Y));
+            originX - (preview.X - bounds.X), originY - (preview.Y - bounds.Y));
+    }
+
+    public static bool StartsInsideParent(WMDesignBounds bounds) =>
+        ResizeFitsParent(bounds, 0, 0, bounds.Width, bounds.Height);
+
+    public static (double Width, double Height, double OriginX, double OriginY) GetSteppedSideRequest(
+        WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength)
+    {
+        var directionX = interaction.Handle == "w" ? -1 : interaction.Handle == "e" ? 1 : 0;
+        var directionY = interaction.Handle == "n" ? -1 : interaction.Handle == "s" ? 1 : 0;
+        var minimum = minimumViewportLength / viewportScale;
+        var width = Math.Max(minimum, RoundViewportLength(interaction.Width, viewportScale));
+        var height = Math.Max(minimum, RoundViewportLength(interaction.Height, viewportScale));
+        var (centerX, centerY) = ResizeCenterDelta(bounds, directionX, directionY, width, height);
+        return (width, height, centerX - (width - bounds.Width) / 2, centerY - (height - bounds.Height) / 2);
     }
 
     public static WMDesignBounds PreviewSteppedResize(
