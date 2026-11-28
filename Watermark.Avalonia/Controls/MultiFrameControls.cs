@@ -199,7 +199,7 @@ public sealed class MultiFrameControls : UserControl
         Frame? row=null;
         bool Current()=>!busy&&IsEffectivelyVisible&&IsEffectivelyEnabled&&rows.TryGetValue(id,out var current)&&ReferenceEquals(current,row);
         void Role(WMFrameRole? role){if(Current())Change(draft with{Roles=new Dictionary<string,WMFrameRole?>(draft.Roles,StringComparer.Ordinal){[id]=role}});}
-        var name=Text("",16,24,"#263244",700);name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
+        var name=Text("",16,24,"#263244",700,TextRenderingMode.SubpixelAntialias);name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
         var light=RoleButton("Light",()=>Role(WMFrameRole.Light));var dark=RoleButton("Dark",()=>Role(WMFrameRole.Dark));var reference=RoleButton("参考",()=>{if(Current())Change(draft with{Advanced=Advanced with{ReferenceMediaId=Advanced.ReferenceMediaId==id?null:id}});});reference.MinWidth=39;reference.CornerRadius=new(7);
         var roles = new StackPanel { Orientation = Orientation.Horizontal, Children = { light, dark } };
         // Keep the segmented fill and focus rings inside the one-DIP border.
@@ -250,7 +250,7 @@ public sealed class MultiFrameControls : UserControl
     {
         var button = Button(label, action);
         button.Classes.Add("multi-frame-role");
-        var text = Text(label, 11, 14.5, "#64748B");
+        var text = Text(label, 11, 14.5, "#64748B", rendering: TextRenderingMode.SubpixelAntialias);
         text.RenderTransform = new TranslateTransform(0, -.25);
         button.Content = text;
         button.CornerRadius = default;
@@ -291,6 +291,7 @@ public sealed class MultiFrameControls : UserControl
             CornerRadius = new CornerRadius(7), FontSize = 12, Foreground = Brush("#1F2937"),
             HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Center
         };
+        SetWindowsTextRendering(input);
         AutomationProperties.SetName(input, label);
         input.ValueChanged += (_, _) =>
         {
@@ -303,6 +304,7 @@ public sealed class MultiFrameControls : UserControl
     {
         var choice = new NativeSelect { ContentBoxLayout = true, UseDesktopOptionOutline = true, Height = 34,
             VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, -18, 0), ClipToBounds = false };
+        SetWindowsTextRendering(choice);
         choice.Trigger.Classes.AddRange(["desktop-dialog-button", "desktop-select-outline"]);
         choice.Trigger.ClearValue(ThemeProperty);
         choice.Trigger.FocusAdorner = null;
@@ -353,7 +355,29 @@ public sealed class MultiFrameControls : UserControl
         button.BorderBrush = Brush(selected ? "#2F81FF" : "#2E64748B");
         if (button.Content is TextBlock text) text.Foreground = selected ? Brushes.White : Brush("#64748B");
     }
-    private static NativeCssTextBlock Text(string value,double size,double line,string color,int weight=400)=>new(){Text=value,FontFamily=weight==700?NativeCssSystemFonts.Resolve(Families,FontWeight.Bold):Families,FontSize=size,LineHeight=line,Foreground=Brush(color),FontWeight=(FontWeight)weight};
+    private static NativeCssTextBlock Text(string value, double size, double line, string color, int weight = 400,
+        TextRenderingMode rendering = TextRenderingMode.Antialias)
+    {
+        var text = new NativeCssTextBlock
+        {
+            Text = value,
+            FontFamily = weight == 700 ? NativeCssSystemFonts.Resolve(Families, FontWeight.Bold) : Families,
+            FontSize = size,
+            LineHeight = line,
+            Foreground = Brush(color),
+            FontWeight = (FontWeight)weight
+        };
+        SetWindowsTextRendering(text, rendering);
+        return text;
+    }
+
+    // WebView2 uses grayscale in the inspector and subpixel text in its frame list.
+    // Keep the rendering mode off common ancestors so it does not override the frame text.
+    private static void SetWindowsTextRendering(Visual element, TextRenderingMode mode = TextRenderingMode.Antialias)
+    {
+        if (OperatingSystem.IsWindows())
+            RenderOptions.SetTextRenderingMode(element, mode);
+    }
     private static Border Card(Control child,double padding)=>new(){Child=child,Padding=new(padding),Background=Brushes.White,BorderBrush=Brush("#2964748B"),BorderThickness=new(1),CornerRadius=new(8)};
     private static WMMultiFrameDraft Copy(WMMultiFrameDraft d)=>d with{Roles=new Dictionary<string,WMFrameRole?>(d.Roles,StringComparer.Ordinal)};
     private static IBrush Brush(string c)=>new SolidColorBrush(Color.Parse(c));

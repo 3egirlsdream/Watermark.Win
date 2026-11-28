@@ -271,6 +271,13 @@ public sealed class DesktopMultiInspectorTests
             Assert.Equal(new Size(13, 13), mark.Bounds.Size);
             Assert.Equal(2.5, mark.TranslatePoint(default, normalize)!.Value.Y);
             Assert.Equal(new Point(18, 0), label.TranslatePoint(default, normalize)!.Value);
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Equal(TextRenderingMode.Antialias, RenderOptions.GetTextRenderingMode(label));
+                var frameName = view.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => AutomationProperties.GetAutomationId(text) == "multi-frame-name");
+                Assert.Equal(TextRenderingMode.SubpixelAntialias, RenderOptions.GetTextRenderingMode(frameName));
+            }
 
             var iterations = view.GetVisualDescendants().OfType<NumericUpDown>().Last()
                 .GetVisualDescendants().OfType<TextBox>().Single();
