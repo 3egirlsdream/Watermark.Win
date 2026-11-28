@@ -78,9 +78,9 @@ public sealed class DesktopPreviewBackdropTests
             for (var i = 0; i < 12; i++) { await Tick(); using var frame = Capture(window); Assert.Equal(first.GetPixel((int)p.X, (int)p.Y), frame.GetPixel((int)p.X, (int)p.Y)); }
             Assert.True(Frames(view) > start + 5);
             parent.IsVisible = false; await Tick(); var hidden = Frames(view); await Tick(); Assert.Equal(hidden, Frames(view));
-            parent.IsVisible = true; await Tick(); Assert.True(Frames(view) > hidden);
+            parent.IsVisible = true; await WaitForFrame(view, hidden); Assert.True(Frames(view) > hidden);
             view.Present("one", true, "模板预览", false, false, true); await Tick(); var idle = Frames(view); await Tick(); Assert.Equal(idle, Frames(view));
-            view.Present("one", true, "模板预览", true, false, true); await Tick(); Assert.True(Frames(view) > idle);
+            view.Present("one", true, "模板预览", true, false, true); await WaitForFrame(view, idle); Assert.True(Frames(view) > idle);
             view.Dispose(); await Tick(); var disposed = Frames(view); await Tick(); Assert.Equal(disposed, Frames(view));
             Assert.Same(bitmap, image.Source); Assert.Equal(240, bitmap.PixelSize.Width);
         }
@@ -88,6 +88,12 @@ public sealed class DesktopPreviewBackdropTests
     }
 
     private static async Task Tick() { AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); await Task.Delay(20); }
+    private static async Task WaitForFrame(Control view, long previous)
+    {
+        // A headless render tick can run before the composition update for the visible card is submitted.
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        do { await Tick(); } while (Frames(view) <= previous && DateTime.UtcNow < deadline);
+    }
     private static Control Id(Control root, string id) => root.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == id);
     private static long Frames(Control root) { var b = Id(root, "desktop-preview-backdrop"); return (long)b.GetType().GetProperty("Frames")!.GetValue(b)!; }
     private static SKBitmap Render(Control control, int scale)
