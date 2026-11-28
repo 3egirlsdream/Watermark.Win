@@ -483,6 +483,23 @@ public sealed class NativeRecoveryTests : IDisposable
             await WaitAsync(() => !window.OwnedWindows.Any() && host.Controller.State.Media.Count == 1);
             Assert.Equal(previous, host.Controller.State.SessionId);
             Assert.Null(host.Controller.State.Recovery);
+
+            Invoke(recent);
+            await WaitAsync(() => window.OwnedWindows.Any());
+            var dismissed = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
+            var reopenRequests = 0;
+            dismissed.PropertyChanged += (_, change) =>
+            {
+                if (change.Property != Visual.IsVisibleProperty || dismissed.IsVisible) return;
+                reopenRequests++;
+                Invoke(recent);
+                Invoke(recent);
+            };
+            dismissed.Close();
+            Assert.Equal(1, reopenRequests);
+            await WaitAsync(() => window.OwnedWindows.Any(owned => !ReferenceEquals(owned, dismissed)));
+            Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
+            Assert.Equal(previous, host.Controller.State.SessionId);
         }
         finally
         {

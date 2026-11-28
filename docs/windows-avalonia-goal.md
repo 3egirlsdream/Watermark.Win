@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2561 项（原生 1787、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，保留上轮全部用例和现有断言，新增多帧侧栏的 DPI 切换和滚动布局回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-scrollbar-dpi/verified-release-gate/5919881ffb064f11bd661cfd6a1dab6e/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-multiframe-scrollbar-dpi/case-names.json` 和 `artifacts/test-results/windows-multiframe-scrollbar-dpi/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2561 项（原生 1787、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，用例名单与上轮一致。扩展了多帧素材列表的 DPI、按钮居中、滚动及增减行回归，以及「最近工作台」关闭后即刻重开的回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-material-dpi/verified-release-gate/4da9411067844c91a2d2a048dcacb9e4/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-multiframe-material-dpi/case-names.json` 和 `artifacts/test-results/windows-multiframe-material-dpi/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -248,6 +248,8 @@ Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗�
 
 「最近工作台」沿用桌面客户区弹层、Phosphor 图标和居中的页脚按钮。旧 Windows 工作台没有对应的独立弹窗。Windows 200% 缩放实窗显示 18 个会话，长列表使用 11 DIP 滚动条。滚动后按 Esc 保持当前会话并将焦点还给「更多」。方向键和回车能打开正常会话，点击和双击分别验证了版本不兼容和素材缺失的恢复提示。浏览及打开这些样本期间，解码、重放和编码计数保持一致，源图和高版本清单的哈希保持一致。回归覆盖连续触发命令只打开一个弹层、空列表、取消及恢复。实窗记录位于 `artifacts/test-results/windows-recent-sessions/validation.json`。
 
+弹窗关闭后若立即再次打开「最近工作台」，请求会等待前一个弹窗清理完毕。重复命令只打开一个弹窗，工作台已切换或关闭时会丢弃过期请求。全量首轮在第二次打开时超时，回归通过在弹窗变为不可见的同一时刻触发两次命令复现。x64 发布实窗连续五轮验证 Esc、快速重开和焦点回到「更多」，会话和处理计数一致。失败回归和实窗记录位于 `artifacts/test-results/windows-multiframe-material-dpi/recent-before-fix.trx` 和 `recent-reopen.json`。
+
 从「最近工作台」选中当前正常会话时，直接返回工作台并将焦点还给「更多」。Windows x64 实窗在 200% 缩放下用回车验证，调色草稿和当前预览保持原样，两张 JPEG 继续导出，首张文件字节不变。返回期间解码、重放、编码和 GPU 上传计数保持一致。回归还覆盖当前会话素材缺失时显示恢复卡片、补回素材之后重新打开同一会话。实窗结果位于 `artifacts/test-results/windows-recent-current-workbench/windows-color.json` 和 `artifacts/test-results/windows-recent-current-workbench/windows-export.json`。
 
 Windows 应用启动沿用旧桌面的会话选择规则，从最近五个可打开的会话中恢复第一个照片工作台。模板设计草稿仍从设计器入口打开。200% 缩放实窗关闭首个进程后自动恢复两张照片、当前选中项和两条编辑历史。恢复、撤销和重做的预览像素哈希分别与保存时的对应状态一致，三次操作的解码、重放和编码计数均为零。只有高版本会话时首次启动创建一个空工作台，第二次启动复用该会话。源照片与高版本清单的哈希保持一致。实窗记录位于 `artifacts/test-results/windows-startup-resume/validation.json`。
@@ -370,7 +372,9 @@ Windows 多帧面板的正文、数值框和页脚采用原版 WebView2 实屏�
 
 Windows 多帧侧栏按原版预留细滚动条的整物理像素宽度。125% 时为 13 像素，175% 时为 18 像素。x64 发布实窗在两档侧栏宽度完成 14 次 DPI 状态核对，滚动条宽度与 WebView2 最大相差 0.000009 DIP，两颗页脚按钮的横坐标最大相差 0.010002 DIP，纵坐标最大相差 0.479 DIP。切换 DPI 时外层侧栏和素材列表各自保留滚动位置。窗口增高后外层滚动条隐藏并释放空间，缩短后恢复。125%、175% 下实窗点按箭头及拖动滑块时，只有外层侧栏滚动，草稿不变。工作台复测代理预览复用及 16 位母版。原版四档窗口和五档 DPI 的测量位于 `artifacts/test-results/windows-multiframe-fractional-padding/scrollbar-reference.json`，发布版的对照图和记录位于 `artifacts/test-results/windows-multiframe-scrollbar-dpi/`。
 
-素材列表另有一套缩放规则。原版 15 组实测中，11 DIP 的列表滚动条和 1 DIP 的边框均向下取整到物理像素，分数 DPI 下会缩短素材行并改变角色按钮位置。独立原生探针按实测规则绘制后，在两档侧栏、五档缩放下校正了全部 140 个素材行的高度。角色组相对行右缘最大相差 0.017 DIP。310 DIP 侧栏在 125% 缩放时实际客户区还相差 0.4 DIP，其余九组的行宽最大相差 0.011 DIP。这项素材列表调整尚未接入产品。记录位于 `artifacts/test-results/windows-multiframe-scrollbar-dpi/frame-reference.json` 和 `frame-prototype-with-pane-border.json`。
+多帧素材列表使用原版的物理像素宽度。11 DIP 滚动条和 1 DIP 边框向下取整，滑块命中宽度随滚动条调整。角色组内按钮和「参考」垂直居中，末行无分隔线。x64 发布实窗在两档侧栏、五档缩放下对照 140 个素材行，行高、行宽及角色组相对行右缘分别最大相差 0.000004、0.011 和 0.017 DIP。125% 和 175% 下，拖动素材滑块仅改变素材列表滚动位置。在工作台用键盘选 Dark 和参考照后保存并读回，再用鼠标改回 Light 并取消，恢复已保存的角色和参考照，预览、历史及处理计数一致。正式 x64 程序在隔离数据目录两次正常启动、关闭，第二次恢复同一会话。测试报告、截图及启动记录位于 `artifacts/test-results/windows-multiframe-material-dpi/`。
+
+导出侧栏的外层滚动条、内层结果滚动条和结果行边框也按物理像素取整。两档侧栏和五档 DPI 的 10 组实测发现，125% 时原版两条滚动条均为 10.4 DIP，Avalonia 分别为 10 和 11 DIP。该差异在导出面板仍待修正。记录位于 `artifacts/test-results/windows-multiframe-material-dpi/export-scrollbar-diagnostic.json`。
 
 多帧「高级设置」的整行可点击，空格和回车切换展开状态，键盘焦点保留在标题。即使侧栏已滚到底部，展开时也保持当前滚动位置。展开后 Tab 进入「对齐」，收起后 Tab 跳到「预览合成」。收起时关闭下拉列表，合成期间仍可查看设置。Windows 200% 实窗对照三档窗口的 33 个状态，标题、控件和设置区域的最大坐标差为 0.046875 DIP。展开和收起三角形的实色像素范围一致，字形和边缘仍有抗锯齿差异。工作台从多帧切到预设并返回后，设置恢复收起，侧栏回到顶部，已保存的 2.4、7.1 和 4 保持不变，预览、历史和处理计数一致。对照图和记录位于 `artifacts/test-results/windows-multiframe-disclosure/disclosure-comparison.png` 和 `artifacts/test-results/windows-multiframe-disclosure/disclosure-validation.json`。
 

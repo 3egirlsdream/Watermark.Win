@@ -51,6 +51,10 @@
       </Setter>
     </Style>
   </Style>
+  <Style Selector="ScrollViewer.desktop-webview-scroll.frame-list-scroll /template/ ScrollBar:vertical /template/ Thumb">
+    <Setter Property="Width" Value="NaN" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
   <Style Selector="ScrollViewer.desktop-thin-scroll /template/ ScrollBar">
     <Setter Property="Background" Value="#FCFCFC" />
     <Setter Property="SmallChange" Value="40" />

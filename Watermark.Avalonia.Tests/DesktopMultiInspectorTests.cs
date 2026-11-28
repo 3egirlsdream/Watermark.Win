@@ -423,8 +423,9 @@ public sealed class DesktopMultiInspectorTests
     [AvaloniaFact]
     public void MultiInspector_ScrollbarReservesWholeDevicePixelsAtFractionalDpi()
     {
+        var state = State("many") with { Mode = WMWorkspaceMode.MultiFrame };
         var view = new MultiFrameControls();
-        view.Present(State("many") with { Mode = WMWorkspaceMode.MultiFrame });
+        view.Present(state);
         var window = new Window { Content = view, Width = 340, Height = 480 };
         window.Show();
         try
@@ -432,13 +433,14 @@ public sealed class DesktopMultiInspectorTests
             UpdateLayout();
             var pane = view.GetVisualDescendants().OfType<ScrollViewer>()
                 .Single(scroll => AutomationProperties.GetAutomationId(scroll) == "multi-scroll");
-            var frames = view.GetVisualDescendants().OfType<Border>()
-                .Single(border => AutomationProperties.GetAutomationId(border) == "multi-frames")
-                .GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var frameList = view.GetVisualDescendants().OfType<Border>()
+                .Single(border => AutomationProperties.GetAutomationId(border) == "multi-frames");
+            var frames = frameList.GetVisualDescendants().OfType<ScrollViewer>().Single();
             var preview = view.GetVisualDescendants().OfType<Button>()
                 .Single(button => AutomationProperties.GetAutomationId(button) == "multi-preview");
             var bar = VerticalBar(pane);
             var frameBar = VerticalBar(frames);
+            var thumb = frameBar.GetVisualDescendants().OfType<Thumb>().Single();
             var startingX = preview.TranslatePoint(default, view)!.Value.X;
             var platform = window.PlatformImpl!;
             var notifyDpiChange = Assert.IsType<Action<double>>(
@@ -447,7 +449,8 @@ public sealed class DesktopMultiInspectorTests
             frames.Offset = new Vector(0, 40);
             UpdateLayout();
 
-            foreach (var (scale, widthInPixels) in new[] { (1.25, 13), (1.75, 18), (2.0, 20), (1.5, 15), (1.0, 10) })
+            foreach (var (scale, widthInPixels, frameWidthInPixels, borderInPixels) in new[]
+                     { (1.25, 13, 13, 1), (1.75, 18, 19, 1), (2.0, 20, 22, 2), (1.5, 15, 16, 1), (1.0, 10, 11, 1) })
             {
                 notifyDpiChange(scale);
                 UpdateLayout();
@@ -456,15 +459,43 @@ public sealed class DesktopMultiInspectorTests
                 Assert.Equal(startingX + 10 - widthInPixels / scale, preview.TranslatePoint(default, view)!.Value.X, 6);
                 Assert.Equal(150, pane.Offset.Y);
                 Assert.Equal(40, frames.Offset.Y);
-                Assert.Equal(11, frameBar.Bounds.Width);
+                Assert.Equal(frameWidthInPixels, frameBar.Bounds.Width * scale, 6);
+                Assert.Equal(frameWidthInPixels, thumb.Bounds.Width * scale, 6);
+                Assert.Equal(borderInPixels, frameList.BorderThickness.Left * scale, 6);
+                CheckFrameRows(borderInPixels / scale, state.Media.Count);
             }
 
             notifyDpiChange(1.25);
+            view.Present(state with { Media = state.Media.Take(4).ToArray() });
+            UpdateLayout();
+            Assert.False(frameBar.IsEffectivelyVisible);
+            CheckFrameRows(.8, 4);
+            view.Present(state);
+            UpdateLayout();
+            Assert.True(frameBar.IsEffectivelyVisible);
+            CheckFrameRows(.8, state.Media.Count);
             window.Height = 1100;
             UpdateLayout();
             Assert.False(bar.IsEffectivelyVisible);
             Assert.Equal(0, pane.Offset.Y);
             Assert.Equal(startingX + 10, preview.TranslatePoint(default, view)!.Value.X, 6);
+
+            void CheckFrameRows(double border, int count)
+            {
+                var rows = frames.GetVisualDescendants().OfType<Border>()
+                    .Where(row => AutomationProperties.GetAutomationId(row) == "multi-frame-row").ToArray();
+                Assert.Equal(count, rows.Length);
+                Assert.Equal(37 + 3 * border, rows[0].Bounds.Height, 6);
+                Assert.Equal(37 + 2 * border, rows[^1].Bounds.Height, 6);
+                var role = rows[^1].GetVisualDescendants().OfType<Border>()
+                    .Single(control => AutomationProperties.GetAutomationId(control) == "multi-role-toggle");
+                var reference = rows[^1].GetVisualDescendants().OfType<Button>()
+                    .Single(control => AutomationProperties.GetAutomationId(control) == "multi-reference-button");
+                Assert.Equal(25 + 2 * border, role.Bounds.Height, 6);
+                Assert.Equal(25, reference.Bounds.Height, 6);
+                Assert.Equal(role.TranslatePoint(new Point(0, role.Bounds.Height / 2), rows[^1])!.Value.Y,
+                    reference.TranslatePoint(new Point(0, reference.Bounds.Height / 2), rows[^1])!.Value.Y, 6);
+            }
         }
         finally { window.Close(); }
 

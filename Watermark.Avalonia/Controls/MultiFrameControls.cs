@@ -16,12 +16,14 @@ namespace Watermark.Avalonia.Controls;
 public sealed class MultiFrameControls : UserControl
 {
     private sealed record Option<T>(T Value,string Label){public override string ToString()=>Label;}
-    private sealed record Frame(Border Root,TextBlock Name,Button Light,Button Dark,Button Reference,MenuItem Exclude);
+    private sealed record Frame(Border Root, Border RoleFrame, RectangleGeometry RoleClip, TextBlock Name,
+        Button Light, Button Dark, Button Reference, MenuItem Exclude);
     private static readonly FontFamily Families=new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
     private readonly StackPanel content=new(){Spacing=10,Margin=new Thickness(14,14,12,32),VerticalAlignment=VerticalAlignment.Top},workspace=new(),frames=new(),advanced=new(){Spacing=10};
     private readonly Dictionary<string,Frame> rows=new(StringComparer.Ordinal);
     private readonly TextBlock count=Text("0 张",12,18,"#155FCF",760),capability=Text("",16,24,"#31577F"),progressText=Text("",12,18,"#1F2937");
     private readonly SummaryPanel summary=new();
+    private readonly Border surface, frameList;
     private readonly Border capabilityCard;
     private readonly Border advancedCard;
     private readonly Border progressLayout;
@@ -33,6 +35,7 @@ public sealed class MultiFrameControls : UserControl
     private readonly MenuItem save,discard,export,cancel,automatic;
     private WMMultiFrameDraft draft=new(WMStackMode.StarTrail,new Dictionary<string,WMFrameRole?>(),false,true,false);
     private bool updating,busy;
+    private double frameBorderWidth = 1;
     private (string? Id, long Generation, WMWorkspaceMode Mode)? numberContext;
     private bool hadTransientEdits;
     private WMMultiFrameAdvancedDraft Advanced=>draft.Advanced??WMMultiFrameAdvancedDraft.CreateDefault(draft.Mode);
@@ -56,8 +59,15 @@ public sealed class MultiFrameControls : UserControl
         capabilityCard=Card(capabilityBody,0);capabilityCard.Padding=new Thickness(12,10);capabilityCard.Background=Brush("#EEF5FF");capabilityCard.BorderBrush=Brush("#C9DFFB");capabilityCard.Margin=new Thickness(0,14,0,0);capabilityCard.IsVisible=false;workspace.Children.Add(capabilityCard);
         var modes=new StackPanel{Spacing=10};starTrail=Mode("星轨","Maximum · 不对齐",WMStackMode.StarTrail);staticSky=Mode("银河堆栈","星点配准 · Sigma",WMStackMode.StaticSky);modes.Children.Add(starTrail);modes.Children.Add(staticSky);var modeLayout=new Border{Child=modes,Padding=new Thickness(0,12)};workspace.Children.Add(modeLayout);
         var summaryLayout=new Border{Child=summary,Padding=new Thickness(0,0,0,12)};workspace.Children.Add(summaryLayout);
-        var frameScroll=new ScrollViewer{Content=frames,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AllowAutoHide=false,Classes={"desktop-webview-scroll","frame-list-scroll"}};
-        var frameList=Card(frameScroll,0);frameList.MinHeight=96;frameList.MaxHeight=310;workspace.Children.Add(frameList);
+        var frameScroll = new DevicePixelScrollViewer(11, MidpointRounding.ToNegativeInfinity)
+        {
+            Content = frames,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            AllowAutoHide = false,
+            Classes = { "desktop-webview-scroll", "frame-list-scroll" }
+        };
+        frameList=Card(frameScroll,0);frameList.MinHeight=96;frameList.MaxHeight=310;workspace.Children.Add(frameList);
         alignment.ItemsSource=new[]{new Option<WMAlignmentMode>(WMAlignmentMode.None,"不对齐"),new Option<WMAlignmentMode>(WMAlignmentMode.Stars,"星点配准")};
         reduction.ItemsSource=new[]{new Option<WMReductionMode>(WMReductionMode.Maximum,"最大值 Maximum"),new Option<WMReductionMode>(WMReductionMode.Lighten,"变亮 Lighten"),new Option<WMReductionMode>(WMReductionMode.WinsorizedMean,"Winsorized Mean"),new Option<WMReductionMode>(WMReductionMode.SigmaClippedMean,"Sigma-Clipped Mean")};
         advanced.Children.Add(ChoiceLabel("对齐",alignment));advanced.Children.Add(ChoiceLabel("合成算法",reduction));
@@ -68,7 +78,7 @@ public sealed class MultiFrameControls : UserControl
         reduction.SelectionChanged += CommitReduction;
         reduction.SelectionReselected += CommitReduction;
         normalize.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{NormalizeExposure=normalize.IsChecked==true});};repair.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{RepairHotPixels=repair.IsChecked==true});};crop.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{AutoCrop=crop.IsChecked==true});};
-        var scroll = new SidebarScrollViewer
+        var scroll = new DevicePixelScrollViewer(10, MidpointRounding.AwayFromZero)
         {
             Content = content,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -143,13 +153,35 @@ public sealed class MultiFrameControls : UserControl
             Children = { preview, apply }
         };
         var footer=new Border{Child=actions,Padding=new Thickness(0,14),BorderBrush=Brush("#2464748B"),BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,16,0,0)};workspace.Children.Add(footer);content.Children.Add(workspace);
-        Content=new Border{Child=scroll,Background=Brush("#F7F8FA"),BorderBrush=Brush("#1A1F2937"),BorderThickness=new Thickness(1,0,0,0)};
+        surface=new Border{Child=scroll,Background=Brush("#F7F8FA"),BorderBrush=Brush("#1A1F2937"),BorderThickness=new Thickness(1,0,0,0)};
+        Content=surface;
         // Native configuration commands remain available without extra layout rows.
         // The original toolbar also retains export and active-job cancellation.
         save=Menu("保存素材角色与参数",()=>SaveRequested?.Invoke());discard=Menu("取消未保存配置",()=>DiscardRequested?.Invoke());export=Menu("导出成片",()=>ExportRequested?.Invoke());cancel=Menu("取消合成",()=>CancelRequested?.Invoke());
         automatic=Menu("自动选择合成算法",()=>Change(draft with{Advanced=Advanced with{AutomaticReduction=!Advanced.AutomaticReduction}}));
         ContextMenu=new ContextMenu{ItemsSource=new object[]{save,discard,export,new Separator(),automatic,cancel}};
         Id(this,"multi-inspector");Id(scroll,"multi-scroll");Id(content,"multi-block");Id(heading,"multi-heading");Id(kicker,"multi-kicker");Id(caption,"multi-title");Id(pill,"multi-count");Id(hintCard,"multi-hint-card");Id(hint,"multi-hint");Id(workspace,"multi-workspace");Id(capabilityCard,"multi-capability");Id(capabilityTitle,"multi-capability-title");Id(capability,"multi-capability-message");Id(modeLayout,"multi-modes");Id(summaryLayout,"multi-summary");Id(frameList,"multi-frames");Id(advancedCard,"multi-advanced");Id(toggle,"multi-advanced-toggle");Id(advancedLayout,"multi-advanced-grid");Id(progressLayout,"multi-progress");Id(progressHeading,"multi-progress-heading");Id(progress,"multi-progress-bar");Id(footer,"multi-footer");Id(preview,"multi-preview");Id(apply,"multi-apply");
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var scale = LayoutHelper.GetLayoutScale(this);
+        // The original one-DIP CSS borders keep at least one physical pixel and round down.
+        var borderWidth = Math.Max(1, Math.Floor(scale)) / scale;
+        if (frameBorderWidth != borderWidth)
+        {
+            frameBorderWidth = borderWidth;
+            surface.BorderThickness = new Thickness(borderWidth, 0, 0, 0);
+            frameList.BorderThickness = new Thickness(borderWidth);
+            var lastRow = frames.Children.LastOrDefault();
+            foreach (var row in rows.Values)
+            {
+                row.Root.BorderThickness = new Thickness(0, 0, 0, row.Root == lastRow ? 0 : borderWidth);
+                row.RoleFrame.BorderThickness = new Thickness(borderWidth);
+                row.RoleClip.RadiusX = row.RoleClip.RadiusY = row.RoleFrame.CornerRadius.TopLeft - borderWidth;
+            }
+        }
+        return base.MeasureOverride(availableSize);
     }
 
     private void CommitAlignment(object? sender, EventArgs args)
@@ -203,7 +235,7 @@ public sealed class MultiFrameControls : UserControl
             var item=media[i];if(!rows.TryGetValue(item.Id,out var row)){row=CreateFrame(item.Id);rows.Add(item.Id,row);}
             row.Name.Text=item.DisplayName;ToolTip.SetTip(row.Name,item.DisplayName);
             var index=frames.Children.IndexOf(row.Root);if(index!=i){if(index>=0)frames.Children.RemoveAt(index);frames.Children.Insert(i,row.Root);}
-            row.Root.BorderThickness=new Thickness(0,0,0,i==media.Count-1?0:1);
+            row.Root.BorderThickness=new Thickness(0,0,0,i==media.Count-1?0:frameBorderWidth);
             Selected(row.Light,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Light);Selected(row.Dark,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Dark);Selected(row.Reference,Advanced.ReferenceMediaId==item.Id);
             foreach(var(button,label)in new[]{(row.Light,"Light"),(row.Dark,"Dark"),(row.Reference,"参考")})AutomationProperties.SetName(button,item.DisplayName+" "+label);
             row.Exclude.Header=item.DisplayName+" 排除";AutomationProperties.SetName(row.Exclude,item.DisplayName+" 排除");
@@ -217,15 +249,18 @@ public sealed class MultiFrameControls : UserControl
         var name=Text("",16,24,"#263244",700,TextRenderingMode.SubpixelAntialias);name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
         var light=RoleButton("Light",()=>Role(WMFrameRole.Light));var dark=RoleButton("Dark",()=>Role(WMFrameRole.Dark));var reference=RoleButton("参考",()=>{if(Current())Change(draft with{Advanced=Advanced with{ReferenceMediaId=Advanced.ReferenceMediaId==id?null:id}});});reference.MinWidth=39;reference.CornerRadius=new(7);
         var roles = new StackPanel { Orientation = Orientation.Horizontal, Children = { light, dark } };
-        // Keep the segmented fill and focus rings inside the one-DIP border.
-        var roleClip = new RectangleGeometry(default, 6, 6);
+        // Keep the segmented fill and focus rings inside the border at the current DPI.
+        const double roleCornerRadius = 7;
+        var innerRadius = roleCornerRadius - frameBorderWidth;
+        var roleClip = new RectangleGeometry(default, innerRadius, innerRadius);
         roles.Clip = roleClip;
         roles.SizeChanged += (_, e) => roleClip.Rect = new Rect(e.NewSize);
         var roleFrame = Card(roles, 0);
-        roleFrame.CornerRadius = new CornerRadius(7);
+        roleFrame.CornerRadius = new CornerRadius(roleCornerRadius);
+        roleFrame.BorderThickness = new Thickness(frameBorderWidth);
         roleFrame.BorderBrush = Brush("#2E64748B");
         var grid=new Grid{ColumnDefinitions=new("*,Auto,Auto"),ColumnSpacing=5,Margin=new Thickness(7,6)};grid.Children.Add(name);Grid.SetColumn(roleFrame,1);grid.Children.Add(roleFrame);Grid.SetColumn(reference,2);grid.Children.Add(reference);reference.VerticalAlignment=VerticalAlignment.Center;
-        var root=new Border{Child=grid,BorderBrush=Brush("#1A64748B")};var exclude=Menu("排除",()=>Role(null));root.ContextMenu=new ContextMenu{ItemsSource=new[]{exclude}};row=new(root,name,light,dark,reference,exclude);
+        var root=new Border{Child=grid,BorderBrush=Brush("#1A64748B")};var exclude=Menu("排除",()=>Role(null));root.ContextMenu=new ContextMenu{ItemsSource=new[]{exclude}};row=new(root,roleFrame,roleClip,name,light,dark,reference,exclude);
         Id(root,"multi-frame-row");Id(name,"multi-frame-name");Id(roleFrame,"multi-role-toggle");Id(light,"multi-role-button");Id(dark,"multi-role-button");Id(reference,"multi-reference-button");return row;
     }
     private Button Mode(string label,string detail,WMStackMode mode)
@@ -399,9 +434,8 @@ public sealed class MultiFrameControls : UserControl
     private static IBrush Brush(string c)=>new SolidColorBrush(Color.Parse(c));
     private static string FormatBytes(long n)=>n>=1024L*1024*1024?$"{n/1024d/1024d/1024d:0.0} GB":$"{n/1024d/1024d:0} MB";
     private static void Id(Control c,string id)=>AutomationProperties.SetAutomationId(c,id);
-    private sealed class SidebarScrollViewer : ScrollViewer
+    private sealed class DevicePixelScrollViewer(double scrollbarWidth, MidpointRounding rounding) : ScrollViewer
     {
-        private const double ScrollbarWidth = 10;
         private ScrollBar? verticalScrollbar;
         protected override Type StyleKeyOverride => typeof(ScrollViewer);
 
@@ -415,9 +449,9 @@ public sealed class MultiFrameControls : UserControl
         {
             if (verticalScrollbar is { } bar)
             {
-                // WebView2 reserves whole device pixels for the thin scrollbar at each monitor scale.
+                // The original outer and frame-list scrollbars reserve whole device pixels.
                 var scale = LayoutHelper.GetLayoutScale(this);
-                var width = Math.Round(ScrollbarWidth * scale, MidpointRounding.AwayFromZero) / scale;
+                var width = Math.Round(scrollbarWidth * scale, rounding) / scale;
                 bar.SetCurrentValue(WidthProperty, width);
             }
             return base.MeasureOverride(availableSize);

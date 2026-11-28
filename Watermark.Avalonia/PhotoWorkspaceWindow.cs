@@ -142,6 +142,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
     private int refreshQueued;
     private bool initialized;
     private bool switchingWorkspace;
+    private (WorkspaceSessionsWindow Window, Task Completion)? recentSessionDialog;
     private bool leavingWorkspace;
     private bool closing;
     private bool closed;
@@ -1407,16 +1408,27 @@ public sealed partial class PhotoWorkspaceWindow : Window
 
     private async Task OpenRecentAsync()
     {
+        // The owner may receive another command while the dismissed overlay is still being cleaned up.
+        if (recentSessionDialog is { } dismissed && !dismissed.Window.IsVisible)
+        {
+            var generation = host.Controller.State.SessionGeneration;
+            await dismissed.Completion;
+            if (!IsWorkspaceSwitchCurrent(generation)) return;
+        }
         if (!CanSwitchWorkspace()) return;
         switchingWorkspace = true;
         var initial = host.Controller.State;
+        TaskCompletionSource? dialogCompletion = null;
         try
         {
             moreMenu.Close();
             moreButton.Focus();
             var sessions = await host.Sessions.ListRecentEntriesAsync(20);
             if (!IsWorkspaceSwitchCurrent(initial.SessionGeneration)) return;
-            var selection = await new WorkspaceSessionsWindow(sessions, initial.SessionId).ShowInWorkbenchAsync(this);
+            var dialog = new WorkspaceSessionsWindow(sessions, initial.SessionId);
+            dialogCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            recentSessionDialog = (dialog, dialogCompletion.Task);
+            var selection = await dialog.ShowInWorkbenchAsync(this);
             if (!IsWorkspaceSwitchCurrent(initial.SessionGeneration)) return;
             if (selection is null)
             {
@@ -1438,7 +1450,12 @@ public sealed partial class PhotoWorkspaceWindow : Window
             if (!await host.OpenAsync(selection) && !closing && !closed && host.Controller.State.Recovery is null)
                 ShowToast(host.Controller.State.ErrorMessage ?? "无法打开工作台", true);
         }
-        finally { FinishWorkspaceSwitch(); }
+        finally
+        {
+            recentSessionDialog = null;
+            try { FinishWorkspaceSwitch(); }
+            finally { dialogCompletion?.SetResult(); }
+        }
     }
 
     private async Task CreateWorkspaceAsync()
