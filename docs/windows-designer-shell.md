@@ -194,6 +194,8 @@ Windows 200% 实窗在 31.9% 和 22% 画布缩放下，对照非等比父容器�
 
 嵌套绝对定位容器也采用 1 DIP 步长。父容器旋转和非等比缩放时，先将指针行程转换为子容器的布局坐标，再计算新宽高。Windows 200% 实窗验证普通子容器 67 × 17 DIP、旋转子容器 66 × 26 DIP，以及 22% 下边手柄将宽度调整到 48 DIP。普通容器保存后的 V2 位置和尺寸字段与 WebView2 相差不足 0.00006 个百分点。Avalonia 使用起点和目标坐标计算，每次实窗拖拽只新增一次布局、栅格化与合成，松手和保存复用已有结果。普通容器与边手柄的历史采样位于 `artifacts/test-results/windows-designer-nested-container-resize/validation.json`。
 
+初始位于父容器内的子容器拖过边界再折返时，侧边手柄连续应用前一步的尺寸和位置修正。Windows 200% 实窗对照了右侧、上侧、默认吸附及 Alt，共四组和 20 次移动。选框坐标和尺寸最大相差 0.00323 DIP，保存结果最大相差 0.00170 DIP。每次有效移动只生成一份预览，重复坐标、松手和保存复用已有结果。四组回归均验证了一次撤销，实窗另核对重做和关闭重开后的 V2 配置。记录位于 `artifacts/test-results/windows-designer-container-side-replay/validation.json`。
+
 绝对定位容器在拖动时保留手势开始的场景。独立位图围绕栅格裁剪范围变换，透明分组沿自身坐标轴变换子图层，父容器统一合成时只更新选框。两个独立绘制样本的文字在拖动中拉伸，松手后回到正常字宽。父容器统一合成的样本中，两版文字都在松手后才重排。拖动样本各新增一次布局、栅格化与合成，松手和保存复用结果。实窗核对撤销、重做和三个 V2 配置的重开哈希。回归还覆盖根级容器及取消。记录位于 `artifacts/test-results/windows-designer-absolute-live-layers/current/validation.json`。
 
 旋转或非等比缩放的父容器会将拖动选框的原点位移投影到父容器坐标系。达到父容器边界时，选框继续使用边界计算出的锚点。Windows 200% 实窗对照 31.9% 与 22% 缩放下的右侧、顶部和右下角手柄，四组拖动中选框的局部坐标误差小于 0.001 DIP，画布包围盒误差小于 0.013 DIP。另在 67 × 17 DIP 的透明分组样本中核对了拖动时的子文字边界，两版测量一致。拖动预览记录位于 `artifacts/test-results/windows-designer-rotated-resize-origin/validation.json`。

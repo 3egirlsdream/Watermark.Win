@@ -490,8 +490,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             && hit.Bounds.ParentId is not null)
         {
             var startsOutsideParent = !MacCanvasResize.StartsInsideParent(hit.Bounds);
-            if (startsOutsideParent || control is WMLogo)
-                nestedSideResize = new NestedSideResize(startsOutsideParent);
+            nestedSideResize = new NestedSideResize(startsOutsideParent);
         }
         gestureFontSize = text?.FontSize ?? 0;
         gestureTextInset = text is { EnableBorder: true }

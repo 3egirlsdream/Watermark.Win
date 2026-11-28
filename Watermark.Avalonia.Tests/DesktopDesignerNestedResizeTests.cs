@@ -1646,6 +1646,114 @@ public sealed class DesktopDesignerNestedResizeTests
     }
 
     [AvaloniaTheory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task DesktopContainerSideResize_CarriesParentLimitsThroughTheReturnDrag(bool horizontal, bool useAlt)
+    {
+        const double zoom = .319;
+        var child = CreateNode("container", null);
+        child.Style.Left = WMStyleLength.Percent(45d / 340 * 100);
+        child.Style.Top = WMStyleLength.Percent(55d / 210 * 100);
+        child.Style.Width = WMStyleLength.Percent(152.432 / 340 * 100);
+        child.Style.Transform = new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 };
+        var document = CreateDesign(child);
+        document.Children[0].Style.Transform = new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 };
+        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        window.Show();
+        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
+        var editor = canvas.Editor!;
+        try
+        {
+            await Settled(window);
+            editor.Select("NODE");
+            canvas.SetZoom(zoom);
+            var original = Global.CanvasSerialize(editor.Draft);
+            var before = FindBounds(canvas, "NODE");
+            var grip = horizontal ? new Point(before.Width, before.Height / 2) : new Point(before.Width / 2, 0);
+            var start = canvas.TranslatePoint(grip.Transform(
+                Local(before) * Local(FindBounds(canvas, "PARENT")) * canvas.ViewTransform), window)!.Value;
+            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
+            var metrics = renderer.Metrics!;
+            var modifiers = useAlt ? RawInputModifiers.Alt : RawInputModifiers.None;
+
+            // The final pointer location matches the first. Moveable still uses the corrections from the intermediate moves.
+            (Vector Travel, double X, double Y, double Width, double Height)[] moves = (horizontal, useAlt) switch
+            {
+                (true, true) =>
+                [
+                    (new(15, 4), 12.75386, 15.79625, 63, 17),
+                    (new(50, 8), 11.28321, 12.28793, 86.3003, 16.995),
+                    (new(70, 10), 6.90333, 12.24726, 86, 17),
+                    (new(-4, -1), 18.17954, 14.92132, 13, 17),
+                    (new(15, 4), 18.01806, 21.54527, 31, 17)
+                ],
+                (true, false) =>
+                [
+                    (new(15, 4), 12.75386, 15.79625, 63, 17),
+                    (new(50, 8), 11.28321, 12.28793, 86.3003, 16.995),
+                    (new(70, 10), 6.90572, 9.66388, 67, 17),
+                    (new(-4, -1), 19.59652, 18.340785, 8, 17),
+                    (new(15, 4), 19.25229, 23.96771, 12, 17)
+                ],
+                _ =>
+                [
+                    (new(-3, -15), 7.01863, 7.5098, 49, 26),
+                    (new(-5, -23), 7.69742, 7.5098, 49, 26),
+                    (new(-8, -30), 12.49833, 7.5211, 48.9794, 26.4333),
+                    (new(0, -8), 16.73755, 6.9231, 49, 8),
+                    (new(-3, -15), 20.65908, 19.51857, 49, 12)
+                ]
+            };
+            window.MouseDown(start, MouseButton.Left, modifiers);
+            foreach (var (travel, x, y, width, height) in moves)
+            {
+                window.MouseMove(start + travel, RawInputModifiers.LeftMouseButton | modifiers);
+                await Settled(window);
+
+                var held = NativeDesignerTestAccess.Field(canvas, "resizePresentation");
+                var preview = Assert.IsType<WMDesignSceneLayer>(held.GetType().GetProperty("Selection")!.GetValue(held)).Bounds;
+                Assert.InRange(Math.Abs(preview.X * zoom - x), 0, .004);
+                Assert.InRange(Math.Abs(preview.Y * zoom - y), 0, .004);
+                Assert.InRange(Math.Abs(preview.Width * zoom - width), 0, .001);
+                Assert.InRange(Math.Abs(preview.Height * zoom - height), 0, .001);
+                var next = renderer.Metrics!;
+                Assert.Equal(metrics.DecodeCount, next.DecodeCount);
+                Assert.Equal(metrics.LayoutCount + 1, next.LayoutCount);
+                Assert.Equal(metrics.LayerRasterCount + 1, next.LayerRasterCount);
+                Assert.Equal(metrics.CompositeCount + 1, next.CompositeCount);
+                Assert.Equal(metrics.EncodeCount, next.EncodeCount);
+                window.MouseMove(start + travel, RawInputModifiers.LeftMouseButton | modifiers);
+                await Settled(window);
+                Assert.Equal(next, renderer.Metrics);
+                metrics = next;
+            }
+
+            window.MouseUp(start + moves[^1].Travel, MouseButton.Left, modifiers);
+            await Settled(window);
+            var resized = FindBounds(canvas, "NODE");
+            Assert.InRange(Math.Abs(resized.X * zoom - moves[^1].X), 0, .004);
+            Assert.InRange(Math.Abs(resized.Y * zoom - moves[^1].Y), 0, .004);
+            Assert.Equal(horizontal ? moves[^1].Width : moves[^1].Height, (horizontal ? resized.Width : resized.Height) * zoom, 6);
+            Assert.Equal(horizontal ? before.Height : before.Width, horizontal ? resized.Height : resized.Width, 7);
+            Assert.Equal((.88, 1.12, -18d), (resized.Transform.ScaleX, resized.Transform.ScaleY, resized.Transform.Rotation));
+            Assert.Equal(2, editor.HistoryCount);
+            var released = renderer.Metrics!;
+            Assert.Equal(metrics with { CacheHitCount = released.CacheHitCount }, released);
+            Assert.True(editor.Undo());
+            await Settled(window);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.CancelGesture();
+            editor.MarkSaved();
+            await window.RequestCloseAsync();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("container", true, true)]
     [InlineData("container", false, true)]
     [InlineData("logo", true, true)]
