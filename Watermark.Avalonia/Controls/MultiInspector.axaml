@@ -2,7 +2,6 @@
         xmlns:controls="using:Watermark.Avalonia.Controls">
   <Styles.Resources>
     <SplineEasing x:Key="MultiFrameModeEase" X1="0.25" Y1="0.1" X2="0.25" Y2="1" />
-    <SplineEasing x:Key="MultiFrameElevationEase" X1="0.4" Y1="0" X2="0.2" Y2="1" />
     <ControlTheme x:Key="MultiFrameModeTheme" TargetType="Button">
       <Setter Property="FocusAdorner" Value="{x:Null}" />
       <Setter Property="ClipToBounds" Value="False" />
@@ -83,24 +82,6 @@
   <Style Selector="Button.multi-mode"><Setter Property="Theme" Value="{StaticResource MultiFrameModeTheme}" /></Style>
   <Style Selector="controls|NativeCssTextBlock.multi-mode-detail"><Setter Property="Foreground" Value="#7B8492" /></Style>
   <Style Selector="Button.multi-mode:disabled controls|NativeCssTextBlock.multi-mode-detail"><Setter Property="Foreground" Value="#A3AAB5" /></Style>
-  <Style Selector="Button.multi-frame-action:disabled">
-    <Setter Property="Opacity" Value="0.38" />
-  </Style>
-  <Style Selector="Button.multi-frame-primary /template/ Border#PART_WorkspaceButtonFrame">
-    <Setter Property="BoxShadow" Value="0 3 1 -2 #33000000, 0 2 2 0 #24000000, 0 1 5 0 #1F000000" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.28" Easing="{StaticResource MultiFrameElevationEase}" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Button.multi-frame-primary:pressed /template/ Border#PART_WorkspaceButtonFrame">
-    <Setter Property="BoxShadow" Value="0 5 5 -3 #33000000, 0 8 10 1 #24000000, 0 3 14 2 #1F000000" />
-  </Style>
-  <Style Selector="Button.multi-frame-primary:disabled /template/ Border#PART_WorkspaceButtonFrame">
-    <Setter Property="Transitions" Value="{x:Null}" />
-    <Setter Property="BoxShadow" Value="none" />
-  </Style>
   <Style Selector="CheckBox.multi-check">
     <Setter Property="ClipToBounds" Value="False" />
     <Setter Property="FocusAdorner" Value="{x:Null}" />

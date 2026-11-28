@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2518 项（原生 1749、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2517 项用例，新增套用模板范围勾选框的键盘焦点及独立操作回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-workbench-applied-focus/final-release-gate/3e09d5e91e7b47a89aed73265d62cf93/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-workbench-applied-focus/case-names.json` 和 `artifacts/test-results/windows-workbench-applied-focus/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2519 项（原生 1750、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2518 项用例，新增套用模板页脚按钮的按下、禁用和位置回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-footer-states/final-release-gate/5d55b594a01f4a578543b20d2e669a28/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-applied-footer-states/case-names.json` 和 `artifacts/test-results/windows-applied-footer-states/publish-validation.json`。
 
 通过 GitHub REST API 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -199,6 +199,10 @@ Windows 画布焦点使用原版 2 DIP 半透明蓝色内描边。初次从窗�
 套用模板时的操作区按旧版 WebView2 对齐画布外框、素材栏、分隔线、属性栏和两行页脚。Windows 200% 缩放实窗覆盖 900、1040、1280 DIP 三种宽度，以及当前图片、两张选中和选中范围为空三种状态。已比较的控件和文字框坐标最大差异为 0.014 DIP。原版 28 DIP 等待指示器和 2 DIP 进度线由浏览器坐标回归覆盖。实窗拖动 V2 图层写入一条草稿历史，解码、重放和编码各增加一次。切换作用范围、把素材栏从 126 拖到 180 DIP、提交到两张照片均复用同一预览，提交新增一条工作台历史。完整编辑返回后仍可取消预览。位置与交互记录位于 `artifacts/test-results/windows-applied-template-panel/validation.json`。
 
 「同时应用到已选」的键盘焦点框围绕 16 DIP 勾选框，保留整行可点击和空格切换。Windows 200% 缩放实窗在 900、1121、1280 DIP 对照原版。三档窗口的 24 × 24 DIP 焦点区域像素一致，包括圆角、2 DIP 深色描边和 1 DIP 白边。每档核对工具栏、图标、预览、素材栏和页脚等 24 处布局，坐标最大相差 0.0165 DIP，聚焦前后各控件位置保持一致。实窗拖动 V2 分割线生成一条草稿历史。切换照片后原照片保持未应用状态，新照片以原始配置打开模板。确认应用只为新照片新增一条工作台历史，并复用其预览。对照图及记录位于 `artifacts/test-results/windows-workbench-applied-focus/`。
+
+「取消预览」「完整编辑」和「应用模板」共用桌面波纹及待提交样式。按住主按钮时阴影加深，三条命令在提交期间以 38% 不透明度显示，主按钮移除阴影。Windows 200% 缩放实窗在 900 和 1280 DIP 对照 22 个状态。按钮与文字框位置最大相差 0.0045 DIP，按钮内侧取样的 RGB 一致。主按钮阴影校正了 DPI 偏移与模糊后，静止和按下时的取样色道最多相差 1，提交结束重新启用时最多相差 5。实窗验证拖出按钮再松手不会触发操作，空格应用一次后新增一条历史并复用原预览，解码、重放和编码计数保持一致。对照图及记录位于 `artifacts/test-results/windows-applied-footer-states/`。
+
+多帧页脚使用同一 DPI 阴影校正。Windows 200% 缩放实窗复核正常和禁用状态，按钮、文字、焦点和触发次数与上一版 Avalonia 一致。「应用合成」阴影静止时和按下时的取样色道与原版 WebView2 分别最多相差 1 和 3。记录位于 `artifacts/test-results/windows-applied-footer-states/multiframe/validation.json`。
 
 临时模板预览期间切换、移除或追加照片后，工作台按当前照片的已保存模板、裁切和调色刷新右栏，并等待对应预览。Windows 200% 缩放实窗用两张采用不同模板、裁切及曝光的合成照片验证切换、移除当前、移除其他和追加四条路径。切换和移除均复用缓存像素及位图。追加只解码和编码新增照片各一次，当前照片复用缓存。切换不增加历史，移除和追加各增加一条历史，原图哈希一致。截图与记录位于 `artifacts/test-results/windows-current-photo-settings/`。
 

@@ -106,6 +106,64 @@ public sealed class DesktopAppliedTemplateBrowserTests
     }
 
     [AvaloniaFact]
+    public void FooterCommandsShowPressedAndBusyFeedbackWithoutMovingOrActivating()
+    {
+        var footer = new DesktopAppliedTemplateFooter { VerticalAlignment = VerticalAlignment.Top };
+        var committed = 0;
+        footer.ApplyRequested += () => committed++;
+        footer.Present(WMApplyScope.Current, 2, ready: true, busy: false);
+        var window = new Window { Width = 339, Height = 220, Content = footer };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var commands = new[] { "applied-cancel", "applied-full-editor", "applied-apply" }
+                .Select(id => Assert.IsAssignableFrom<Button>(Find(footer, id))).ToArray();
+            var apply = commands[2];
+            var frame = Assert.Single(apply.GetVisualDescendants().OfType<Border>(),
+                border => border.Name == "PART_WorkspaceButtonFrame");
+            frame.Transitions = null;
+            foreach (var command in commands) command.Transitions = null;
+            var label = Find(footer, "applied-apply-label");
+            var geometry = new[] { Bounds(apply), Bounds(label) };
+            Assert.Equal(3, frame.BoxShadow.Count);
+            Assert.Equal(3, frame.BoxShadow[0].OffsetY);
+            var point = Bounds(apply).Center;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            Assert.True(apply.IsPressed);
+            Assert.Equal(5, frame.BoxShadow[0].OffsetY);
+            Assert.Equal(0, committed);
+            var outside = new Point(2, 190);
+            window.MouseMove(outside);
+            window.MouseUp(outside, MouseButton.Left);
+            Assert.False(apply.IsPressed);
+            Assert.Equal(0, committed);
+
+            footer.Present(WMApplyScope.Current, 2, ready: true, busy: true, allowScopeChangeWhileBusy: true);
+            window.UpdateLayout();
+            Assert.All(commands, command =>
+            {
+                Assert.False(command.IsEffectivelyEnabled);
+                Assert.Equal(.38, command.Opacity);
+            });
+            Assert.True(Find(footer, "applied-scope").IsEffectivelyEnabled);
+            Assert.Equal(0, frame.BoxShadow.Count);
+            Assert.Equal(geometry, new[] { Bounds(apply), Bounds(label) });
+
+            footer.Present(WMApplyScope.Current, 2, ready: true, busy: false);
+            Assert.All(commands, command => Assert.Equal(1, command.Opacity));
+            Assert.Equal(3, frame.BoxShadow[0].OffsetY);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Assert.Equal(1, committed);
+        }
+        finally { window.Close(); }
+
+        Rect Bounds(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+    }
+
+    [AvaloniaFact]
     public void AppliedPreviewMatchesOriginalPreparingAndProgressStates()
     {
         using var baseline = ReadBaseline();

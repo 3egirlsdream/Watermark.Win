@@ -1,6 +1,7 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:Watermark.Avalonia.Controls">
   <Styles.Resources>
+    <SplineEasing x:Key="DesktopActionEase" X1="0.4" Y1="0" X2="0.2" Y2="1" />
     <ControlTheme x:Key="CropButtonTheme" TargetType="Button">
       <Setter Property="Template">
         <ControlTemplate>
@@ -18,8 +19,8 @@
       <Setter Property="FocusAdorner" Value="{x:Null}" />
       <Setter Property="Template">
         <ControlTemplate>
-          <Border Name="PART_WorkspaceButtonFrame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+          <controls:DesktopActionFrame Name="PART_WorkspaceButtonFrame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                       BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
             <Grid Name="PART_InteractionLayers">
               <Border Name="PART_InteractionTint" Background="{TemplateBinding Foreground}"
                       CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False">
@@ -45,7 +46,7 @@
                 </ContentPresenter.Transitions>
               </ContentPresenter>
             </Grid>
-          </Border>
+          </controls:DesktopActionFrame>
         </ControlTemplate>
       </Setter>
       <Style Selector="^ /template/ Border#PART_InteractionTint">
@@ -109,6 +110,31 @@
     </Style>
     <Style Selector="Button.workspace-toolbar-button, Button.desktop-confirm-action, Button.designer-command, Button.desktop-sidebar-masa">
       <Setter Property="Theme" Value="{StaticResource WorkspaceToolbarButtonTheme}" />
+    </Style>
+    <Style Selector="Button.desktop-confirm-action.desktop-action">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.28" Easing="{StaticResource DesktopActionEase}" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.desktop-action:disabled">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
+    <Style Selector="Button.desktop-elevated-action /template/ controls|DesktopActionFrame#PART_WorkspaceButtonFrame">
+      <Setter Property="CssBoxShadow" Value="0 3 1 -2 #33000000, 0 2 2 0 #24000000, 0 1 5 0 #1F000000" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BoxShadowsTransition Property="CssBoxShadow" Duration="0:0:0.28" Easing="{StaticResource DesktopActionEase}" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.desktop-elevated-action:pressed /template/ controls|DesktopActionFrame#PART_WorkspaceButtonFrame">
+      <Setter Property="CssBoxShadow" Value="0 5 5 -3 #33000000, 0 8 10 1 #24000000, 0 3 14 2 #1F000000" />
+    </Style>
+    <Style Selector="Button.desktop-elevated-action:disabled /template/ controls|DesktopActionFrame#PART_WorkspaceButtonFrame">
+      <Setter Property="Transitions" Value="{x:Null}" />
+      <Setter Property="CssBoxShadow" Value="none" />
     </Style>
     <Style Selector="Button.desktop-sidebar-card">
       <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />

@@ -55,17 +55,12 @@ public sealed class DesktopAppliedTemplateFooter : Border
         cancel.Click += (_, _) => CancelRequested?.Invoke();
         fullEditor.Click += (_, _) => FullEditorRequested?.Invoke();
         apply.Click += (_, _) => ApplyRequested?.Invoke();
-        var applyFrame = new Border
-        {
-            Child = apply, CornerRadius = new CornerRadius(4),
-            BoxShadow = BoxShadows.Parse("0 3 1 -2 #33000000, 0 2 2 0 #24000000, 0 1 5 0 #1F000000")
-        };
         Grid.SetColumn(fullEditor, 1);
-        Grid.SetRow(applyFrame, 1);
+        Grid.SetRow(apply, 1);
         var actions = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("36,36"),
-            ColumnSpacing = 8, RowSpacing = 8, Children = { cancel, fullEditor, applyFrame }
+            ColumnSpacing = 8, RowSpacing = 8, Children = { cancel, fullEditor, apply }
         };
         Id(actions, "applied-actions");
         Child = new StackPanel { Spacing = 10, Children = { scope, actions } };
@@ -135,15 +130,17 @@ public sealed class DesktopAppliedTemplateFooter : Border
         label.Padding = new Thickness(label.LetterSpacing / 2, 0);
         label.TextAlignment = TextAlignment.Center;
         Id(label, "applied-" + id + "-label");
-        var button = new Button
+        var button = new DesktopRippleButton
         {
             Height = 36, MinHeight = 36, MinWidth = 64, CornerRadius = new CornerRadius(4),
             Padding = new Thickness(16, 0), BorderThickness = default,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = primary ? Brush("#4318FF") : Brushes.Transparent, Foreground = Brush(color),
-            Content = label, Classes = { "desktop-confirm-action" }
+            ClipToBounds = false, Content = label, Classes = { "desktop-confirm-action", "desktop-action" }
         };
+        RenderOptions.SetRequiresFullOpacityHandling(button, true);
+        button.Classes.Set("desktop-elevated-action", primary);
         Id(button, "applied-" + id);
         AutomationProperties.SetName(button, text);
         return button;

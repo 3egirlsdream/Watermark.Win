@@ -266,14 +266,14 @@ public sealed class MultiFrameControls : UserControl
         text.Padding = new Thickness(1.25, 0, 0, 0);
         var button = new DesktopRippleButton
         {
-            Classes = { "workspace-toolbar-button", "multi-frame-action" }, ReleasePointerFocusOnClick = true,
+            Classes = { "workspace-toolbar-button", "desktop-action" }, ReleasePointerFocusOnClick = true,
             MinWidth = 0, MinHeight = 0, BorderThickness = new Thickness(0), Padding = new Thickness(16, 0),
             Height = 36, CornerRadius = new CornerRadius(4), ClipToBounds = false, Foreground = Brush(ink),
             Background = primary ? Brush("#4318FF") : Brushes.Transparent, Content = text,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
         };
         RenderOptions.SetRequiresFullOpacityHandling(button, true);
-        button.Classes.Set("multi-frame-primary", primary);
+        button.Classes.Set("desktop-elevated-action", primary);
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => { if (button.IsEffectivelyVisible && button.IsEffectivelyEnabled) action(); };
         return button;
