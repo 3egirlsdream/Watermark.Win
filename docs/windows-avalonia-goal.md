@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2504 项（原生 1736、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2502 项用例，新增两项回归，覆盖从「最近工作台」返回当前会话时的调色草稿和进行中的导出。Windows x64 和 ARM64 自包含发布成功。x64 实窗、门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-recent-current-workbench/final-release-gate/6e03e6d6369e4d9eb99ad935c9a04502/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-recent-current-workbench/case-names.json` 和 `artifacts/test-results/windows-recent-current-workbench/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2505 项（原生 1737、Razor 571、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2504 项用例，新增一项重新进入诊断页的回归。Windows x64 和 ARM64 自包含发布成功。门禁和两种发布包中的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-diagnostics-return/final-release-gate/a4fef811b1f24624aec1acab27d7e6a2/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-diagnostics-return/case-names.json` 和 `artifacts/test-results/windows-diagnostics-return/publish-validation.json`。
 
 GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -271,6 +271,10 @@ Windows 系统照片选择器恢复「照片与 RAW」「普通照片」「RAW �
 固定共享图标和按 EXIF 品牌自动选择的图标，统一以渲染器实际读取的文件内容计算缩略图、成片、预览和导出的缓存键。Windows 200% 缩放实窗验证同路径、同大小、同修改时间替换品牌图标后，缩略图和成片一起更新。移走品牌文件后，两处都显示模板自带的回退图，相邻卡片继续复用已有缩略图。每种成片只重放和编码各一次。重复应用、撤销、重做和重开会话均复用已有成片。旧缓存随版本刷新，历史成片文件保留原始字节。记录位于 `artifacts/test-results/windows-shared-logo-refresh/validation.json`。
 
 设置页按原版 WebView2 五组视口对齐页头、卡片、复选框、滑条、16 DIP 图标和按钮。980 DIP 使用单栏，981 DIP 起使用双栏。Windows 实窗核对了短窗滚动、点击解释文字切换增强 EXIF、点击滑条并用方向键调节线程、保存落盘和重新进入读回。线程数保留直接键入。键盘聚焦使用 1 DIP 深色外描边，保存按钮的图标和文字位置保持一致。诊断与日志通过「更多 → 工作台 → 诊断与日志」打开。布局坐标基准位于 `Watermark.Avalonia.Tests/Fixtures/DesktopSettingsBrowserBaseline.json`，实窗记录位于 `artifacts/test-results/windows-settings-workbench/save-reload-session.json`。
+
+切离「诊断与日志」时取消旧的报告导出。保存窗口仍在关闭期间重新进入时，收尾完成后自动读取新的后端能力与日志。回归验证关闭旧请求期间禁止重复导出、页面最后显示新快照，也验证旧请求迟到的结果不会弹出提示。
+
+Windows x64 实窗在 200% 缩放下使用系统保存对话框验证了取消和保存。导出 JSON 包含原生 ABI 和预览性能记录，测试邮箱、令牌、照片路径和会话 ID 已脱敏。清除本地日志后已导出的报告字节保持一致。导出按钮与 Phosphor 图标的垂直中心均为 29 DIP。返回工作台时仍显示同一份照片和历史，解码、编码及预览地址创建次数保持一致。实窗记录位于 `artifacts/test-results/windows-diagnostics-return/windows-system-picker.json`。
 
 「重置图标库」在同卷暂存、解包并检查内置图片，成功后才替换图标目录。下载失败、损坏包和下载取消保留个人图标，重置期间排队的导入在目录替换结束后保存。Windows 200% 缩放实窗验证取消确认后焦点回到原按钮，下载失败显示底部错误提示，关闭工作台会取消下载并清理暂存目录。使用正式发布包验证 34 个图标的原文件名和字节保持一致，其中 13 个旧 `.png` 文件按实际 JPEG 内容读取。安装后资源列表自动更新，引用自动品牌图标的模板缩略图只重放和编码各一次。实窗和文件校验位于 `artifacts/test-results/windows-logo-reset/validation.json`。
 

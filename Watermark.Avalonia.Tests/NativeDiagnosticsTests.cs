@@ -130,6 +130,49 @@ public sealed class NativeDiagnosticsTests : IDisposable
         finally { window.Close(); await page.DisposeAsync(); }
     }
     [AvaloniaFact]
+    public async Task ReopeningDiagnosticsRefreshesAfterTheCanceledReportFinishes()
+    {
+        var capabilities = new BlockingCapabilities();
+        var exporter = new Reports();
+        await using var page = new DiagnosticsControls(new(capabilities, new WMWorkspaceTraceStore(root), exporter));
+        var notices = new List<string>();
+        page.Notice += (message, _) => notices.Add(message);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            var first = page.ActivateAsync();
+            Assert.Single(capabilities.Calls).SetResult(Snapshot("previous visit"));
+            await first;
+            var exporting = page.ExportAsync();
+            await UntilAsync(() => exporter.Paths.Count == 1);
+
+            page.Deactivate();
+            Assert.True(exporter.Token.IsCancellationRequested);
+            var reopened = page.ActivateAsync();
+            Assert.Single(capabilities.Calls);
+            Assert.False(Button(page, "导出诊断日志").IsEnabled);
+
+            exporter.Complete.SetResult(new(true, "canceled-visit.json"));
+            await UntilAsync(() => capabilities.Calls.Count == 2);
+            Assert.False(Button(page, "导出诊断日志").IsEnabled);
+            capabilities.Calls[1].SetResult(Snapshot("current visit"));
+            await Task.WhenAll(exporting, reopened);
+            window.UpdateLayout();
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "current visit");
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "previous visit");
+            Assert.True(Button(page, "重新检测").IsEnabled);
+            Assert.Empty(notices);
+        }
+        finally
+        {
+            foreach (var capture in capabilities.Calls) capture.TrySetResult(Snapshot());
+            exporter.Complete.TrySetResult(new(false, null));
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task FailedRefresh_CanRetryWithoutLeavingAStuckSpinnerOrExportingOverTheFailure()
     {
         var capabilities = new Capabilities { Failure = true }; var exporter = new Reports(); await using var page = new DiagnosticsControls(new(capabilities, new WMWorkspaceTraceStore(root), exporter));

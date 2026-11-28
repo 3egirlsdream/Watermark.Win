@@ -9,7 +9,7 @@ public sealed class NativeDiagnosticsSession(NativeDiagnosticsServices services)
     private readonly object gate = new();
     private readonly HashSet<Task> pending = [];
     private CancellationTokenSource? refreshCancellation, operationCancellation;
-    private bool active, disposed;
+    private bool active, disposed, refreshAfterOperation;
     private Task? disposal;
     public WMImagingDiagnosticSnapshot? Snapshot { get; private set; }
     public IReadOnlyList<WMWorkspaceTraceEvent> Traces { get; private set; } = [];
@@ -23,11 +23,20 @@ public sealed class NativeDiagnosticsSession(NativeDiagnosticsServices services)
     public Task ActivateAsync()
     {
         if (disposed) return Task.CompletedTask;
-        active = true; return RefreshAsync();
+        active = true;
+        // A canceled save picker may still be closing when the page is opened again.
+        if (operationCancellation?.IsCancellationRequested == true)
+        {
+            refreshAfterOperation = true;
+            return Task.CompletedTask;
+        }
+        return RefreshAsync();
     }
     public void Deactivate()
     {
-        active = false; refreshCancellation?.Cancel(); operationCancellation?.Cancel();
+        active = false;
+        refreshAfterOperation = false;
+        refreshCancellation?.Cancel(); operationCancellation?.Cancel();
     }
     public Task RefreshAsync()
     {
@@ -97,7 +106,11 @@ public sealed class NativeDiagnosticsSession(NativeDiagnosticsServices services)
             finally
             {
                 operationCancellation = null; IsBusy = false; Operation = null;
-                cancellation.Dispose(); if (!disposed) Changed?.Invoke();
+                cancellation.Dispose();
+                var refresh = refreshAfterOperation;
+                refreshAfterOperation = false;
+                if (refresh) await RefreshAsync();
+                else if (!disposed) Changed?.Invoke();
             }
         });
     }
