@@ -296,7 +296,7 @@ public sealed partial class PhotoWorkspaceWindow : Window
         recoveryControls.RecoveryRequested += async request => await RunAsync(() => RecoverWorkspaceAsync(request));
         previewColumn = new Grid { RowDefinitions = new RowDefinitions("*,7,126") }; previewColumn.Children.Add(stage);
         previewColumn.RowDefinitions[2].MinHeight = 96; previewColumn.RowDefinitions[2].MaxHeight = 220;
-        mediaSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush("#F7F8FA"), Height = 7 };
+        mediaSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush("#F7F8FA"), Height = 7, Focusable = false };
         Grid.SetRow(mediaSplitter, 1); previewColumn.Children.Add(mediaSplitter); Grid.SetRow(mediaPane, 2); previewColumn.Children.Add(mediaPane);
         mediaDivider = new Border
         {

@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2514 项（原生 1745、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2513 项用例，新增一项同 ID 模板包的卡片选择、切换照片和会话重开回归。加载卡片的动画回归等待实际合成帧，原像素和帧计数断言保留。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-library-package-provenance/final-release-gate/fac0553b6ac54e8a922741709201af05/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-library-package-provenance/case-names.json` 和 `artifacts/test-results/windows-library-package-provenance/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2516 项（原生 1747、Razor 572、共享 197），零失败、零跳过。逐项对照 TRX，保留上一轮全部 2514 项用例，新增素材区分隔条焦点和侧栏搜索占位字两项回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-workbench-composition/final-release-gate/4cdd8e03905846c980661131415bc602/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-workbench-composition/case-names.json` 和 `artifacts/test-results/windows-workbench-composition/publish-validation.json`。
 
 GitHub 接口本轮确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连仍在 TLS 握手时失败。
 
@@ -349,6 +349,8 @@ Windows 刷新账号时记录发起请求的账号和本地凭据版本。退出
 移除最后一张照片或撤销首次导入时，工作台随素材变更清空预览，并释放当次照片的预览、原图和缩略图地址。延迟返回的原图对比请求在撤销后仍会失效。Windows 200% 缩放实窗使用键盘验证首次导入的撤销重做、原图对比期间移除，以及恢复后再次移除。三次空状态的导入按钮坐标均与初始空工作台一致，照片预览地址均为零。恢复裁切和重做导入复用缓存像素，解码、重放、编码和位图读取次数保持一致，已保存的会话历史及原图哈希一致。截图和记录位于 `artifacts/test-results/windows-empty-workspace-preview/`。
 
 主工作台工具栏使用原版 44 DIP 外壳、28 DIP 按钮、16 DIP 单图标及 18 DIP 图文按钮图标。导出回到原版紫色、圆角和三层阴影。Windows WebView2 和原生实窗在 200% 缩放下对照了 900、982、1280 DIP 客户区宽度及空工作台、匿名、登录、调色和多帧五组状态。按钮和图标的坐标一致。模式标题行的坐标误差至多 0.235 DIP，「登录」文字框的横坐标误差为 0.531 DIP。固定对比及移除选中图片位于「更多 → 工作台」，取消任务在可取消时出现，右侧按钮坐标保持一致。实际鼠标点击子菜单可切换裁剪预览与原图，解码、重放和编码计数一致。回归通过共享控制器验证移除后的撤销和取消导出后的再次导出。坐标和实窗序列位于 `artifacts/test-results/windows-workspace-toolbar/`。
+
+空工作台在 Windows 200% 缩放下，与原版 `MainViewOSX` 完整页面对照了 900、1120、1121 和 1280 DIP 客户区。每档测量 25 处区域和控件，覆盖 1120 DIP 分栏断点、工具栏按钮及图标、侧栏搜索框、空预览、素材区和属性卡片，坐标最大相差 0.0125 DIP。「搜索模板」的 319 个实色像素与原版一致，聚焦时位置和颜色保持一致，字缘仍有抗锯齿差异。素材区分隔条沿用原版仅鼠标拖动的操作，Tab 经过该区域时不会停在分隔条。实窗拖到 180 DIP 时，手柄和素材区一起移动，没有新增解码、重放或编码。截图和逐项记录位于 `artifacts/test-results/windows-workbench-composition/overview-comparison.png` 和 `artifacts/test-results/windows-workbench-composition/validation.json`。
 
 主工具栏文字复测校正了游客「登录」字样的横向位置，以及两行模式文字在 1.1 倍行高内的字形位置。多帧副标题使用实际字形的小数宽度。Windows WebView2 和原生实窗在 200% 缩放下重新核对五组状态，「登录」文字框、按钮和图标矩形一致，标题和副标题矩形最大差值为 0.005625 DIP。两行文字的首个深色像素行一致，字形边缘仍有像素差异。实际 Tab、回车、Esc 验证账号菜单和焦点恢复，随后切到多帧仍复用原预览，解码、重放和编码计数保持一致。记录位于 `artifacts/test-results/windows-toolbar-captions/validation.json`。
 

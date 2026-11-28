@@ -47,6 +47,31 @@ public sealed class DesktopTemplateSidebarTests
     }
 
     [AvaloniaFact]
+    public void SearchPlaceholderKeepsTheOriginalForegroundWhenFocused()
+    {
+        var sidebar = new TemplateLibraryControls(true);
+        var window = new Window { Content = sidebar, Width = 260, Height = 600 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var input = sidebar.GetVisualDescendants().OfType<TextBox>().Single();
+            var placeholder = input.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "PART_Watermark");
+            var originalBounds = placeholder.Bounds;
+            Assert.Equal("搜索模板", placeholder.Text);
+            Assert.Equal("#ff757575", placeholder.Foreground?.ToString());
+            Assert.Equal(1, placeholder.Opacity);
+            Assert.True(input.Focus(NavigationMethod.Tab));
+            window.UpdateLayout();
+            Assert.True(placeholder.IsEffectivelyVisible);
+            Assert.Equal("#ff757575", placeholder.Foreground?.ToString());
+            Assert.Equal(1, placeholder.Opacity);
+            Assert.Equal(originalBounds, placeholder.Bounds);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task TemplateSidebar_DispatchesCurrentRowsPreservesScrollAndPixels_AndRejectsStaleActions()
     {
         using var pixels=Pixels();var items=DesktopTemplateSidebarSamples.Create("many");var view=new TemplateLibraryControls(true);var events=new List<string>();WMTemplateList? applied=null,edited=null;

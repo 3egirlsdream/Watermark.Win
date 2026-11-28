@@ -33,7 +33,8 @@ public sealed partial class TemplateLibraryControls
         var commands = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8, Height = 32 };
         commands.Children.Add(SidebarAction("我的模板", () => OpenLibraryRequested?.Invoke())); var market = SidebarAction("模板市场", () => OpenMarketRequested?.Invoke()); Grid.SetColumn(market,1); commands.Children.Add(market);
         var actions = new Border { Child = commands, Padding = new Thickness(12,0,12,10) }; Grid.SetRow(actions,1); root.Children.Add(actions);
-        search.Classes.Add("template-library-search"); search.FocusAdorner = null; search.MinWidth = search.MinHeight = 0; search.Height = 18; search.FontSize = 12; search.Padding = new(0); search.BorderThickness = new(0); search.Background = Brushes.Transparent; search.Foreground = Brush("#1F2937"); search.VerticalContentAlignment = VerticalAlignment.Center; search.VerticalAlignment = VerticalAlignment.Center;
+        search.Classes.Add("template-library-search"); search.Classes.Add("template-sidebar-search-input");
+        search.FocusAdorner = null; search.MinWidth = search.MinHeight = 0; search.Height = 18; search.FontSize = 12; search.Padding = new(0); search.BorderThickness = new(0); search.Background = Brushes.Transparent; search.Foreground = Brush("#1F2937"); search.VerticalContentAlignment = VerticalAlignment.Center; search.VerticalAlignment = VerticalAlignment.Center;
         // Preserve the original search glyph's advance while using the required Phosphor icon.
         var searchIcon = Icon("magnifying-glass", 9.2265625, "#7B8492");
         var searchGlyph = new Grid { Width = 9.2265625, Height = 24 }; searchGlyph.Children.Add(searchIcon);

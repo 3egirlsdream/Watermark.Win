@@ -5,6 +5,10 @@
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
+  <Style Selector="TextBox.template-sidebar-search-input /template/ TextBlock#PART_Watermark">
+    <Setter Property="Foreground" Value="#757575" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
   <Style Selector="Button.template-library-command, Button.template-sidebar-apply-command">
     <Setter Property="FocusAdorner" Value="{x:Null}" />
     <Setter Property="ClipToBounds" Value="False" />

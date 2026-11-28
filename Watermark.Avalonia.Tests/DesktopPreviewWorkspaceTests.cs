@@ -209,6 +209,20 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_FilmstripGripDoesNotCaptureKeyboardFocus()
+    {
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var splitter = Field<GridSplitter>(window, "mediaSplitter");
+        var search = Field<TemplateLibraryControls>(window, "templateSidebar").GetVisualDescendants().OfType<TextBox>().Single();
+        Assert.True(search.Focus(NavigationMethod.Tab));
+        Assert.False(splitter.Focus(NavigationMethod.Tab));
+        window.MouseDown(Center(splitter, window), MouseButton.Left);
+        window.MouseUp(Center(splitter, window), MouseButton.Left);
+        Assert.False(splitter.IsFocused);
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_MediaGripUsesTheSameDividerAndHoverAcrossPreviewModes()
     {
         await using var fixture = await Fixture.Open();
