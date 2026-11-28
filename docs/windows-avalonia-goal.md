@@ -22,7 +22,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 Windows CI 在上传前逐包调用 `scripts/Test-AvaloniaWindowsPackage.ps1`，检查 Avalonia 入口、内置 .NET 10、PE 架构及原生影像 DLL 哈希。Windows 本机从含空格和中文的目录发布，两种架构均通过产物校验。x64 通过发布包中的可执行文件创建隔离工作台会话，显示并关闭实际的启动更新提示后正常退出。六种错误产物均被拒绝。记录位于 `artifacts/test-results/windows-release-entry/`，发布及启动命令见 [Windows 构建](../README.md#windows)。
 
-最新 Windows .NET 10 Release 门禁通过 2571 项（原生 1797、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，上一轮 2563 项全部保留，新增八项套用工作台的分割线拖拽回归。两种 Windows 自包含发布包通过校验，x64 启动和关闭已实测。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-applied-line-commit/verified-release-gate/5234340d6f9d4468a1a12c895d29f92f/summary.json`，用例及发布核对位于 `artifacts/test-results/windows-applied-line-commit/case-names.json` 和 `artifacts/test-results/windows-applied-line-commit/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2572 项（原生 1798、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，上一轮 2571 项全部保留，新增颜色属性的字体、键盘焦点及按压样式回归。两种 Windows 自包含发布包通过校验，x64 启动和关闭已实测。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-inspector-color-focus/final-release-gate/bdf34c74d2084945b7181ef4da94b25f/summary.json`，用例及发布核对位于 `artifacts/test-results/windows-inspector-color-focus/case-names.json` 和 `artifacts/test-results/windows-inspector-color-focus/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -65,6 +65,8 @@ Windows 鼠标拖动时失去指针捕获，画布按原版在松手前提交一
 当前桌面设计器的已验证范围与待修差异见 [属性面板核对记录](windows-designer-inspector.md)；局部组件通过不改变上述整版完成标准。
 
 模板色相、透明度及工作台调色滑轨恢复了按下即定位和继续拖动的原版操作。Windows 200% 缩放实窗验证 RGBA 保留、Esc 取消、保存 V2 配置、模板单次撤销及工作台曝光应用和撤销。详见 [任意颜色浮层](windows-designer-inspector.md#任意颜色浮层)。
+
+模板颜色属性的色块、展开按钮和常用色恢复原版键盘焦点描边及按压配色，颜色代码采用 WebView2 实测的 NSimSun。Windows 200% 缩放实窗在两档宽度对照 22 个状态，已测控件和图标坐标一致。实测直接输入 RGBA、选色、撤销和保存读回。详见 [色盘与键盘焦点](windows-designer-inspector.md#展开与锁定色盘)。
 
 V2 数值滑轨、数字框、单位与标题按 Windows WebView2 实测对齐。Windows 200% 实窗验证拖动及 0.01 步长键盘调整各新增一条历史，比例锁定同步另一轴，撤销和 Esc 可恢复原模板。四组测量和测试范围见 [数值滑轨与撤销](windows-designer-inspector.md#数值滑轨输入框和撤销)。
 

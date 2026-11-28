@@ -16,6 +16,9 @@ namespace Watermark.Avalonia.Controls;
 internal sealed class DesktopInspectorColorPresentation : IDisposable
 {
     private static readonly string[] Colors = ["#FFFFFF", "#F5F7FA", "#DCE3EC", "#9AA6B5", "#111827", "#000000", "#2563EB", "#06B6D4", "#10B981", "#84CC16", "#F59E0B", "#EF4444", "#EC4899", "#8B5CF6", "#7C3AED", "#92400E"];
+    private static readonly FontFamily ColorCodeFont = OperatingSystem.IsWindows()
+        ? new("NSimSun, SimSun, Consolas, Courier New, monospace")
+        : new("Consolas, Courier New, monospace");
     private readonly InspectorColorField owner;
     private readonly Action<string> changed;
     private readonly Action begin, end, cancel, validated;
@@ -46,7 +49,7 @@ internal sealed class DesktopInspectorColorPresentation : IDisposable
         var row=new Grid{ColumnDefinitions=new("34,*,30"),ColumnSpacing=6,UseLayoutRounding=false};owner.Children.Add(row);Id(row,"inspector-color-row");
         fill=new Border{Width=32,Height=32,CornerRadius=new(6),BorderThickness=new(3),BorderBrush=Brushes.White};
         Swatch=Command("打开"+label+"色盘",fill);Swatch.Width=Swatch.Height=34;Swatch.CornerRadius=new(7);Swatch.BorderThickness=new(1);Swatch.BorderBrush=Brush("#C8D0DA");row.Children.Add(Swatch);
-        Hex=new TextBox{Text=(committed??"#FFFFFFFF").ToUpperInvariant(),FontFamily=new("Consolas, Courier New, monospace"),FontSize=11,LineHeight=16.5,Height=34,MinHeight=0,MinWidth=0,Padding=new(8,0),BorderThickness=new(0),VerticalContentAlignment=VerticalAlignment.Center,Foreground=Brush("#2E3A4A"),Classes={"inspector-color-hex"}};
+        Hex=new TextBox{Text=(committed??"#FFFFFFFF").ToUpperInvariant(),FontFamily=ColorCodeFont,FontSize=11,LineHeight=16.5,Height=34,MinHeight=0,MinWidth=0,Padding=new(8,0),BorderThickness=new(0),VerticalContentAlignment=VerticalAlignment.Center,Foreground=Brush("#2E3A4A"),Classes={"inspector-color-hex"}};
         AutomationProperties.SetName(Hex,label); hexSurface=new Border{Child=Hex,Background=Brushes.White,BorderBrush=Brush("#CFD6DF"),BorderThickness=new(1),CornerRadius=new(6),ClipToBounds=false};
         // The outer border owns all 34px. The editable native child occupies its content box.
         Hex.Height=32;Grid.SetColumn(hexSurface,1);row.Children.Add(hexSurface);Id(hexSurface,"inspector-color-input");
@@ -57,8 +60,8 @@ internal sealed class DesktopInspectorColorPresentation : IDisposable
         var body=new StackPanel{Spacing=10};inline=new Border{Child=body,Background=Brushes.White,BorderBrush=Brush("#D2D9E2"),BorderThickness=new(1),CornerRadius=new(9),Padding=new(10),BoxShadow=BoxShadows.Parse("0 8 24 0 #1F1E293B"),IsVisible=false,UseLayoutRounding=false};owner.Children.Add(inline);Id(inline,"inspector-color-palette");AutomationProperties.SetName(inline,label+" 色盘");
         var main=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10};body.Children.Add(main);
         nativeFill=new Border{Width=56,Height=42,CornerRadius=new(7),BorderBrush=Brushes.White,BorderThickness=new(4)};
-        var native=Command("选择"+label,nativeFill);native.Width=58;native.Height=44;native.CornerRadius=new(8);native.BorderThickness=new(1);native.BorderBrush=Brush("#CBD3DD");main.Children.Add(native);Id(native,"inspector-color-native");
-        var copy=new StackPanel{Spacing=2,VerticalAlignment=VerticalAlignment.Center};rgb=Text("",12,18,"#202C3A",700);rgb.FontFamily=new("Consolas, Courier New, monospace");copy.Children.Add(rgb);copy.Children.Add(Text("点击色块打开系统色盘",10,15,"#7A8797"));main.Children.Add(copy);
+        var native=Command("选择"+label,nativeFill, keyboardOutline:false);native.Width=58;native.Height=44;native.CornerRadius=new(8);native.BorderThickness=new(1);native.BorderBrush=Brush("#CBD3DD");main.Children.Add(native);Id(native,"inspector-color-native");
+        var copy=new StackPanel{Spacing=2,VerticalAlignment=VerticalAlignment.Center};rgb=Text("",12,18,"#202C3A",700);rgb.FontFamily=ColorCodeFont;copy.Children.Add(rgb);copy.Children.Add(Text("点击色块打开系统色盘",10,15,"#7A8797"));main.Children.Add(copy);
         var grid=new Grid{ColumnDefinitions=new("*,*,*,*,*,*,*,*"),RowDefinitions=new("28,28"),ColumnSpacing=6,RowSpacing=6,UseLayoutRounding=false};body.Children.Add(grid);Id(grid,"inspector-quick-colors");
         foreach(var (hex,index) in Colors.Select((c,i)=>(c,i)))
         {
@@ -151,9 +154,16 @@ internal sealed class DesktopInspectorColorPresentation : IDisposable
     private static string? Normalize(string? value){if(string.IsNullOrWhiteSpace(value))return null;var hex=value.Trim();if(!hex.StartsWith('#'))hex="#"+hex;return hex.Length is 7 or 9&&hex[1..].All(Uri.IsHexDigit)?hex:null;}
     private static Color Parse(string value)=>Color.FromArgb(value.Length==9?Convert.ToByte(value[7..9],16):(byte)255,Convert.ToByte(value[1..3],16),Convert.ToByte(value[3..5],16),Convert.ToByte(value[5..7],16));
     private static string Rgba(Color value)=>$"#{value.R:X2}{value.G:X2}{value.B:X2}{value.A:X2}";
-    private static Button Command(string name,object? content)
+    private static Button Command(string name, object? content, bool keyboardOutline = true)
     {
-        var button=new Button{Content=content,MinWidth=0,MinHeight=0,Padding=new(0),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,UseLayoutRounding=false,Classes={"color-action"}};
-        button.Styles.Add(new Style(s=>s.OfType<Button>().Class(":disabled")){Setters={new Setter(Visual.OpacityProperty,1d)}});AutomationProperties.SetName(button,name);return button;
+        var button = new Button
+        {
+            Content = content, MinWidth = 0, MinHeight = 0, Padding = default, UseLayoutRounding = false,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            Classes = { "inspector-color-command" }
+        };
+        if (keyboardOutline) button.Classes.Add("desktop-browser-outline");
+        AutomationProperties.SetName(button, name);
+        return button;
     }
 }

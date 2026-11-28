@@ -1,4 +1,8 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Button.inspector-color-command">
+    <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
   <!-- A separate CSS-sized surface owns the hex field border and focus ring. -->
   <Style Selector="TextBox.inspector-color-hex /template/ Border#PART_BorderElement, TextBox.inspector-color-hex:pointerover /template/ Border#PART_BorderElement, TextBox.inspector-color-hex:focus /template/ Border#PART_BorderElement, TextBox.inspector-color-hex:disabled /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Opacity" Value="1" />

@@ -3,11 +3,14 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
@@ -163,6 +166,104 @@ public sealed class DesktopInspectorColorTests
             Assert.Equal(int.Parse(expected.GetProperty("fontWeight").GetString()!, CultureInfo.InvariantCulture), (int)text.FontWeight);
             var color = Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(text.Foreground).Color;
             Assert.Equal($"rgb({color.R}, {color.G}, {color.B})", expected.GetProperty("color").GetString());
+        }
+    }
+
+    [AvaloniaFact]
+    public void PaletteButtons_KeepTheWebViewFocusOrderAndAppearanceWithoutMovingContent()
+    {
+        var writes = new List<string>();
+        using var field = new InspectorColorField("背景颜色", "#20406080", writes.Add,
+            () => { }, () => { }, () => { }, _ => { }, desktopStyle: true);
+        var before = new Button { Content = "上一项" };
+        var window = new Window
+        {
+            Width = 265, Height = 500, UseLayoutRounding = false,
+            Content = new StackPanel { Children = { before, field } }
+        };
+        window.Show();
+        try
+        {
+            Pump();
+            var expand = Named<Button>(field, "展开色盘");
+            var row = Id(field, "inspector-color-row");
+            var hex = Assert.IsType<Border>(Id(field, "inspector-color-input"));
+            // The Windows WebView2 monospace fallback gives nine glyphs a 49.5 DIP advance.
+            if (OperatingSystem.IsWindows() && FontManager.Current.TryGetGlyphTypeface(
+                    new Typeface("NSimSun"), out var face) && face.FamilyName == "NSimSun")
+            {
+                using var text = new TextLayout(field.Hex.Text, new Typeface(field.Hex.FontFamily), field.Hex.FontSize, field.Hex.Foreground);
+                Assert.Equal(49.5, text.Width, 4);
+            }
+            var icon = RectInRow((Control)expand.Content!);
+            Assert.Equal(new Rect(242, 9, 16, 16), icon);
+            Assert.True(before.Focus(NavigationMethod.Pointer));
+            Press(PhysicalKey.Tab);
+            Assert.Same(field.Swatch, window.FocusManager!.GetFocusedElement());
+            AssertOutline(field.Swatch, true);
+            Press(PhysicalKey.Tab);
+            Assert.Same(field.Hex, window.FocusManager.GetFocusedElement());
+            AssertOutline(field.Swatch, false);
+            Assert.Equal("#ff2d6cdf", hex.BorderBrush!.ToString());
+            Press(PhysicalKey.Tab);
+            Assert.Same(expand, window.FocusManager.GetFocusedElement());
+            AssertOutline(expand, true);
+            Press(PhysicalKey.Enter);
+            Assert.True(field.IsPaletteOpen);
+            AssertOutline(expand, true);
+            Assert.Equal(icon, RectInRow((Control)expand.Content!));
+
+            var system = Assert.IsType<Button>(Id(field, "inspector-color-native"));
+            Press(PhysicalKey.Tab);
+            Assert.Same(system, window.FocusManager.GetFocusedElement());
+            Assert.Empty(system.GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
+            Assert.Null(system.FocusAdorner);
+            Assert.Equal("#ffcbd3dd", Presenter(system).BorderBrush!.ToString());
+            var quick = Named<Button>(field, "使用颜色 #FFFFFF");
+            Press(PhysicalKey.Tab);
+            Assert.Same(quick, window.FocusManager.GetFocusedElement());
+            AssertOutline(quick, true);
+            Assert.Equal("White", Presenter(quick).BorderBrush!.ToString());
+            Assert.Equal(2, Presenter(quick).BorderThickness.Top);
+            Assert.Empty(writes);
+            Press(PhysicalKey.Enter);
+            Assert.Equal("#FFFFFF80", Assert.Single(writes));
+
+            var target = expand.TranslatePoint(new Point(15, 15), window)!.Value;
+            window.MouseMove(target, RawInputModifiers.None);
+            window.MouseDown(target, MouseButton.Left);
+            Pump();
+            Assert.True(expand.IsPressed);
+            Assert.Equal(1, expand.Opacity);
+            AssertOutline(expand, false);
+            Assert.Equal("#ffedf3fb", Presenter(expand).Background!.ToString());
+            Assert.Equal("#ffc8d0da", Presenter(expand).BorderBrush!.ToString());
+            Assert.Equal(icon, RectInRow((Control)expand.Content!));
+            window.MouseUp(target, MouseButton.Left);
+            Pump();
+            Assert.False(field.IsPaletteOpen);
+            Assert.Single(writes);
+
+            Rect RectInRow(Control control) => new(control.TranslatePoint(default, row)!.Value, control.Bounds.Size);
+        }
+        finally { window.Close(); }
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Pump();
+            window.UpdateLayout();
+        }
+
+        static ContentPresenter Presenter(Button button) => Assert.Single(button.GetVisualDescendants()
+            .OfType<ContentPresenter>(), child => child.Name == "PART_ContentPresenter");
+
+        static void AssertOutline(Button button, bool isVisible)
+        {
+            var outline = Assert.Single(button.GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
+            Assert.Equal(isVisible, outline.IsVisible);
+            Assert.Equal(1, outline.Inset);
         }
     }
 
