@@ -645,8 +645,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             ? zoom : 0;
         if (resizePresentation is { DeferLayout: true } borrowed && handle is { } resizeHandle)
         {
-            var resize = ResolveResize(resizeHandle);
-            var resized = PreviewContainerResize(b, resize, inverse, resizeViewportScale, constrainPosition: false, out _);
+            var (resize, _) = ResolveResize(resizeHandle);
+            var resized = PreviewBoxResize(b, resize, inverse, resizeViewportScale, constrainPosition: false, out _);
             UpdateLayerResizePresentation(borrowed, resized);
             borrowed.DeferredResize = resize with { Width = resized.Width, Height = resized.Height,
                 CenterDeltaX = resized.X - b.X + (resized.Width - b.Width) / 2,
@@ -671,39 +671,40 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             else
             {
-                var resize = ResolveResize(handle);
+                var (resize, originAdjustment) = ResolveResize(handle);
                 // Every pointer update is relative to pointer-down, not the previous update.
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
                 double? textCornerInset = DesktopDesignerViewport && control is WMText && handle.Length == 2
                     ? gestureTextInset : null;
                 var absolute = control.Style.Position == WMPosition.Absolute;
-                WMDesignBounds? containerPreview = null;
-                (double X, double Y)? projectedContainerOrigin = null;
+                WMDesignBounds? boxPreview = null;
+                (double X, double Y)? projectedOrigin = null;
                 var commitsProjectedOrigin = absolute && b.ParentId is not null;
-                if (resizeViewportScale > 0 && control is WMContainer && (resizePresentation is not null || commitsProjectedOrigin))
+                var steppedLogo = control is WMLogo && (!resize.KeepAspectRatio || handle.Length == 1);
+                if (resizeViewportScale > 0 && (control is WMContainer || steppedLogo)
+                    && (resizePresentation is not null || commitsProjectedOrigin))
                 {
-                    containerPreview = PreviewContainerResize(b, resize, inverse, resizeViewportScale, absolute, out var projected);
+                    boxPreview = PreviewBoxResize(b, resize, inverse, resizeViewportScale, absolute, out var projected, originAdjustment);
                     if (commitsProjectedOrigin && projected)
-                        projectedContainerOrigin = (containerPreview.X, containerPreview.Y);
+                        projectedOrigin = (boxPreview.X, boxPreview.Y);
                 }
                 var applied = MacCanvasResize.Apply(control, b, resize,
-                    textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale, projectedContainerOrigin);
+                    textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale, projectedOrigin);
                 var resized = b with { X = b.X + applied.CenterDeltaX - (applied.Width - b.Width) / 2,
                     Y = b.Y + applied.CenterDeltaY - (applied.Height - b.Height) / 2, Width = applied.Width, Height = applied.Height, Transform = control.Style.Transform };
                 if (resizePresentation is { } leaf && control is WMText or WMLogo or WMLine)
                 {
-                    if (control is WMLine || control is WMLogo && (!resize.KeepAspectRatio || handle.Length == 1))
+                    if (control is WMLine)
                     {
                         // The viewport proxy follows the handle step while the persisted dimensions
                         // use the control's canonical resize rules.
                         resized = MacCanvasResize.PreviewSteppedResize(b, resize, resizeViewportScale,
-                            DesktopMinimumResizeDip, constrainPosition: absolute,
-                            stepBothAxes: control is WMLogo);
+                            DesktopMinimumResizeDip, constrainPosition: absolute, stepBothAxes: false);
                     }
-                    UpdateLayerResizePresentation(leaf, resized);
+                    UpdateLayerResizePresentation(leaf, boxPreview ?? resized);
                     resized = leaf.Selection.Bounds;
                 }
-                else if (resizePresentation is { } held && containerPreview is { } preview)
+                else if (resizePresentation is { } held && boxPreview is { } preview)
                 {
                     UpdateLayerResizePresentation(held, preview);
                     resized = preview;
@@ -725,28 +726,29 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             ShowSnapGuides(Rectangle(b with { Transform = control.Style.Transform }, World(b with { Transform = control.Style.Transform }) * view), feedback: true);
         else if (handle != "rotate" && snapGuides.Count > 0) ShowSnapGuides(snapGuides[0].Moving, feedback: true);
 
-        MacCanvasInteraction ResolveResize(string direction)
+        (MacCanvasInteraction Resize, (double X, double Y)? OriginAdjustment) ResolveResize(string direction)
         {
             var directionX = direction.Contains('w') ? -1 : direction.Contains('e') ? 1 : 0;
             var directionY = direction.Contains('n') ? -1 : direction.Contains('s') ? 1 : 0;
             var (width, height, ratio) = ResizeDimensions(b, control, delta, directionX, directionY,
-                modifiers.HasFlag(KeyModifiers.Alt), interaction with { Handle = direction }, resizeViewportScale);
+                modifiers.HasFlag(KeyModifiers.Alt), interaction with { Handle = direction }, resizeViewportScale, out var originAdjustment);
             var centerDelta = Matrix.CreateRotation(t.Rotation * Math.PI / 180).Transform(new Point(
                 directionX * (width - b.Width) * t.ScaleX / 2,
                 directionY * (height - b.Height) * t.ScaleY / 2));
-            return interaction with
+            return (interaction with
             {
                 Width = width, Height = height, Handle = direction,
                 CenterDeltaX = centerDelta.X, CenterDeltaY = centerDelta.Y,
                 KeepAspectRatio = owner.IsLogoAspectRatioLocked(b.ControlId), ResizeRatio = ratio
-            };
+            }, originAdjustment);
         }
     }
 
     private (double Width, double Height, double Ratio) ResizeDimensions(
         WMDesignBounds bounds, IWMControl control, Point delta, int directionX, int directionY, bool alt,
-        MacCanvasInteraction interaction, double resizeViewportScale)
+        MacCanvasInteraction interaction, double resizeViewportScale, out (double X, double Y)? originAdjustment)
     {
+        originAdjustment = null;
         var corner = directionX != 0 && directionY != 0;
         var textCorner = corner && control is WMText;
         if (DesktopDesignerViewport && textCorner)
@@ -803,6 +805,15 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             // reapplying the same guides. Rendering uses only the final sizes.
             (width, height) = SnapResize(bounds, Math.Max(minimumSize.Width, requestedWidth + correction.Width),
                 Math.Max(minimumSize.Height, requestedHeight + correction.Height), minimumSize, ratioLocked, inset, alt);
+        }
+        else if (resizeViewportScale > 0 && !corner && bounds.ParentId is not null
+            && control is WMLogo { Style.Position: WMPosition.Absolute }
+            && MacCanvasResize.FindSteppedSideCorrection(bounds, interaction with { Width = width, Height = height },
+                resizeViewportScale, DesktopMinimumResizeDip) is { } side)
+        {
+            (width, height) = SnapResize(bounds, Math.Max(minimumSize.Width, requestedWidth + side.Width),
+                Math.Max(minimumSize.Height, requestedHeight + side.Height), minimumSize, ratioLocked, inset, alt);
+            originAdjustment = (side.OriginX, side.OriginY);
         }
         return (width, height, GreaterResizeRatio((width - inset) / contentWidth, (height - inset) / contentHeight));
 

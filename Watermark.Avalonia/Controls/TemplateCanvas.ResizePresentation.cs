@@ -121,8 +121,9 @@ public sealed partial class TemplateCanvas
         };
     }
 
-    private static WMDesignBounds PreviewContainerResize(WMDesignBounds bounds, MacCanvasInteraction resize,
-        Matrix inverseParentView, double viewportScale, bool constrainPosition, out bool projectedOrigin)
+    private static WMDesignBounds PreviewBoxResize(WMDesignBounds bounds, MacCanvasInteraction resize,
+        Matrix inverseParentView, double viewportScale, bool constrainPosition, out bool projectedOrigin,
+        (double X, double Y)? originAdjustment = null)
     {
         (double M11, double M12, double M21, double M22)? parentInverse = null;
         if (bounds.ParentId is not null)
@@ -136,7 +137,7 @@ public sealed partial class TemplateCanvas
         }
         return MacCanvasResize.PreviewSteppedResize(
             bounds, resize, viewportScale, DesktopMinimumResizeDip, out projectedOrigin, constrainPosition,
-            parentInverse: parentInverse);
+            parentInverse: parentInverse, originAdjustment: originAdjustment);
     }
 
     private void ApplyDeferredFlowResize(WMTemplateEditorState owner)

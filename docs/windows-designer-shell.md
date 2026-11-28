@@ -218,6 +218,10 @@ Windows 200% 实窗在 31.9% 和 22% 画布缩放下，对照非等比父容器�
 
 独立 Logo 在角点和侧边拖动期间复用原位图。Windows 200% 实窗对照原版右下角和右侧手柄，按下至松手前均显示同一份 355 × 215 像素的图层位图。两组拖动及最终选框坐标与原版一致，双色图案的分界差小于 0.51 DIP，色带内采样的 RGB 一致。右侧手柄的实时框高度取整为 67 DIP，松手后恢复原高 66.99 DIP。每次拖动只新增一次布局、栅格化和合成，松手和保存复用结果。另在实窗打开完整属性并开启比例锁定，拖动中两轴倍率均约为 1.17913，选框保持 5∶3。回归覆盖上侧、锁比例角点、合成容器与取消。在保存重开前移走源图，模板使用内部资源恢复 129 × 66.99 DIP 图框，配置和资源哈希一致。记录位于 `artifacts/test-results/windows-designer-logo-live-raster/validation.json`。
 
+嵌套 Logo 的侧边手柄使用旋转父容器的坐标系计算选框原点，保存时保留未操作轴的原始尺寸。Windows 200% 缩放实窗通过隔离探针对照原版 WebView2 的四个边手柄和一个触及父容器上边界的样本，拖动中与保存后的位置和尺寸最大相差 0.0011 DIP。边界样本的原版选框高度从首次请求的 32 DIP 调整为 26 DIP，Avalonia 在同一次指针更新中算出最终尺寸与原点。每组新增一次布局、栅格化和合成及一条撤销历史。松手和保存复用预览。移走外部源图后，新进程从模板相对路径恢复 Logo，配置和素材哈希一致。记录位于 `artifacts/test-results/windows-designer-nested-logo-origin/validation.json`。
+
+同一次拖动内连续越过上边界后再折返，原版会沿用前一步测量得到的尺寸修正。四步对照中，首次触边的尺寸和位置一致，折返保存的高度在 WebView2 为 8 DIP，在 Avalonia 为 25 DIP。逐步坐标和原版事件记录位于 `artifacts/test-results/windows-designer-nested-logo-origin/continued-resize-difference.json` 和同目录的 `webview-one-move-north-limit-continued.json`。
+
 连续布局中的容器也按 1 DIP 步长换算尺寸，父容器的内边距、间距和同级顺序继续参与布局。Windows 200% 实窗在 31.9% 和 22% 画布缩放下对照横向及纵向的六次拖拽。选中容器和前后同级的最终布局坐标差小于 0.0001 DIP。前方图层保持位置，后方图层沿排列方向移动。拖拽新增一次布局和合成，同一步内的后续指针移动、松手及保存复用当前结果。两个 V2 样本重开后保留连续定位方式、图层顺序、尺寸和配置哈希。最终布局记录位于 `artifacts/test-results/windows-designer-flow-resize/validation.json`。
 
 连续布局的横线和竖线在拖拽时以 1 DIP 步进，按住 Alt 隐藏参考线时仍使用相同步长。松手沿用父容器内边距换算长度和重排同级图层。Windows 200% 实窗在 31.9% 和 22% 画布缩放下对照四次拖拽，两版实时选框长度一致，松手后的分割线和前后同级坐标最大相差 0.00006 DIP。两个 V2 样本保存后在新进程重开，保留原层级、同级顺序及 3 像素粗细，配置哈希和重排结果一致。每次拖拽只新增一次布局、栅格化和合成，松手和保存复用结果。实窗记录位于 `artifacts/test-results/windows-flow-line-resize/validation.json`。

@@ -699,6 +699,7 @@ public static class MacCanvasResize
     private const double MaximumFontSize = 25;
     private const int ConstrainedLayoutDigits = 9;
     private const double NestedFitTolerance = 0.0001;
+    private const double ResizeFeedbackThresholdDip = 3;
 
     public static (double Width, double Height)? FindSteppedCornerCorrection(
         WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale)
@@ -717,12 +718,35 @@ public static class MacCanvasResize
 
         // The original repeats the resize once if laying out the proxy changed
         // a requested viewport length by more than three DIP.
-        const double threshold = 3;
         var widthChange = fitted.Width - width;
         var heightChange = fitted.Height - height;
-        if (Math.Abs(widthChange) * viewportScale <= threshold) widthChange = 0;
-        if (Math.Abs(heightChange) * viewportScale <= threshold) heightChange = 0;
+        if (Math.Abs(widthChange) * viewportScale <= ResizeFeedbackThresholdDip) widthChange = 0;
+        if (Math.Abs(heightChange) * viewportScale <= ResizeFeedbackThresholdDip) heightChange = 0;
         return widthChange == 0 && heightChange == 0 ? null : (widthChange, heightChange);
+    }
+
+    public static (double Width, double Height, double OriginX, double OriginY)? FindSteppedSideCorrection(
+        WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength)
+    {
+        var directionX = interaction.Handle == "w" ? -1 : interaction.Handle == "e" ? 1 : 0;
+        var directionY = interaction.Handle == "n" ? -1 : interaction.Handle == "s" ? 1 : 0;
+        var minimum = minimumViewportLength / viewportScale;
+        var width = Math.Max(minimum, RoundViewportLength(interaction.Width, viewportScale));
+        var height = Math.Max(minimum, RoundViewportLength(interaction.Height, viewportScale));
+        // An oversized child follows the saved-axis fitting policy.
+        if (ResizeFitsParent(bounds, directionX, directionY, width, height)
+            || !ResizeFitsParent(bounds, 0, 0, bounds.Width, bounds.Height)) return null;
+        var preview = PreviewSteppedResize(bounds, interaction, viewportScale, minimumViewportLength, constrainPosition: true);
+        var widthChange = directionX != 0 ? preview.Width - width : 0;
+        var heightChange = directionY != 0 ? preview.Height - height : 0;
+        if (Math.Max(Math.Abs(widthChange), Math.Abs(heightChange)) * viewportScale <= ResizeFeedbackThresholdDip) return null;
+
+        var (centerX, centerY) = ResizeCenterDelta(bounds, directionX, directionY, width, height);
+        // Moveable's second anchor calculation uses the translated proxy from
+        // the first pass. Carry its residual translation into the final origin.
+        return (widthChange, heightChange,
+            centerX - (width - bounds.Width) / 2 - (preview.X - bounds.X),
+            centerY - (height - bounds.Height) / 2 - (preview.Y - bounds.Y));
     }
 
     public static WMDesignBounds PreviewSteppedResize(
@@ -735,7 +759,8 @@ public static class MacCanvasResize
     public static WMDesignBounds PreviewSteppedResize(
         WMDesignBounds bounds, MacCanvasInteraction interaction, double viewportScale, double minimumViewportLength,
         out bool projectedOrigin, bool constrainPosition = false, bool stepBothAxes = true,
-        (double M11, double M12, double M21, double M22)? parentInverse = null)
+        (double M11, double M12, double M21, double M22)? parentInverse = null,
+        (double X, double Y)? originAdjustment = null)
     {
         projectedOrigin = false;
         var handle = interaction.Handle ?? string.Empty;
@@ -759,14 +784,17 @@ public static class MacCanvasResize
         var (centerX, centerY) = ResizeCenterDelta(bounds, directionX, directionY, constrained.Width, constrained.Height);
         var halfWidthChange = (constrained.Width - bounds.Width) / 2;
         var halfHeightChange = (constrained.Height - bounds.Height) / 2;
-        if (parentInverse is { } projection && constrained.Width == width && constrained.Height == height)
+        if ((parentInverse is not null || originAdjustment is not null) && constrained.Width == width && constrained.Height == height)
         {
             // Moveable projects the live origin delta through the parent axes.
             // A size limited by the parent uses its directly calculated anchor.
-            var originX = centerX - halfWidthChange;
-            var originY = centerY - halfHeightChange;
-            centerX = originX * projection.M11 + originY * projection.M21 + halfWidthChange;
-            centerY = originX * projection.M12 + originY * projection.M22 + halfHeightChange;
+            var originX = centerX - halfWidthChange + (originAdjustment?.X ?? 0);
+            var originY = centerY - halfHeightChange + (originAdjustment?.Y ?? 0);
+            if (parentInverse is { } projection)
+                (originX, originY) = (originX * projection.M11 + originY * projection.M21,
+                    originX * projection.M12 + originY * projection.M22);
+            centerX = originX + halfWidthChange;
+            centerY = originY + halfHeightChange;
             projectedOrigin = true;
         }
         if (constrainPosition)
@@ -796,7 +824,7 @@ public static class MacCanvasResize
         double? textCornerInset,
         bool normalizeParentLimit,
         double resizeViewportScale = 0,
-        (double X, double Y)? projectedContainerOrigin = null)
+        (double X, double Y)? projectedOrigin = null)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(bounds);
@@ -924,8 +952,8 @@ public static class MacCanvasResize
             : appliedInteraction;
         if (control.Style.Position == WMPosition.Absolute)
         {
-            if (control is WMContainer && bounds.ParentId is not null
-                && !normalizeAnchor && projectedContainerOrigin is { } origin)
+            if (control is WMContainer or WMLogo && bounds.ParentId is not null
+                && !normalizeAnchor && projectedOrigin is { } origin)
             {
                 // Keep the held box's projected origin with the precise saved dimensions.
                 appliedInteraction = appliedInteraction with
