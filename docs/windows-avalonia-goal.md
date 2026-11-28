@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2560 项（原生 1786、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，保留上轮全部用例和现有断言，新增多帧页脚文字绘制位置回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-fractional-padding/verified-release-gate/dc8502713d85448999932a9631ff6f5b/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-multiframe-fractional-padding/case-names.json` 和 `artifacts/test-results/windows-multiframe-fractional-padding/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2561 项（原生 1787、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，保留上轮全部用例和现有断言，新增多帧侧栏的 DPI 切换和滚动布局回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-multiframe-scrollbar-dpi/verified-release-gate/5919881ffb064f11bd661cfd6a1dab6e/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-multiframe-scrollbar-dpi/case-names.json` 和 `artifacts/test-results/windows-multiframe-scrollbar-dpi/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -368,7 +368,9 @@ Windows 多帧面板的正文、数值框和页脚采用原版 WebView2 实屏�
 
 多帧页脚两颗按钮绘制时保留原版 1.25 DIP 文字左内边距。Avalonia 的默认绘制会在 125% 缩放时将该内边距取为 1.6 DIP，在 200% 时取为 1 DIP。当前沿用原版按钮尺寸、文字居中和 MiSans Medium 字形，每字间距 14 DIP。Windows x64 发布实窗在 200% 缩放、310 与 340 DIP 侧栏对照常态、键盘聚焦、悬停、按下和禁用共 48 个按钮状态。修正后全部缩小了字形像素差异，启用状态下两颗按钮的平均最大 RGB 色道差由 12.54、11.70 降至 5.22、4.67。独立窗口验证 100% 到 200% 五档缩放的绘制内边距，与 WebView2 控制器实际渲染缩放及 DevTools 模拟分别对照。分数 DPI 下仍有滚动区域坐标和字形边缘差异。工作台实窗复测键盘预览、鼠标重复预览、应用和禁用，保留代理重用、16 位母版及原图哈希。对照图和记录位于 `artifacts/test-results/windows-multiframe-fractional-padding/`。[Avalonia TextBlock 绘制入口](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/Avalonia.Controls/TextBlock.cs#L540)
 
-原版多帧侧栏的细滚动条宽度按物理像素取整。WebView2 控制器在四档窗口和五档 DPI 的 20 组实测中，滚动条宽度与该规则最大相差 0.000009 DIP。125%、175% 时分别占用 10.4、10.286 DIP。独立原生窗口按实测宽度预留空间后，两颗页脚按钮的横坐标最大相差 0.011 DIP。产品仍待接入这项滚动区修正。测量位于 `artifacts/test-results/windows-multiframe-fractional-padding/scrollbar-reference.json` 和 `scrollbar-prototype.json`。
+Windows 多帧侧栏按原版预留细滚动条的整物理像素宽度。125% 时为 13 像素，175% 时为 18 像素。x64 发布实窗在两档侧栏宽度完成 14 次 DPI 状态核对，滚动条宽度与 WebView2 最大相差 0.000009 DIP，两颗页脚按钮的横坐标最大相差 0.010002 DIP，纵坐标最大相差 0.479 DIP。切换 DPI 时外层侧栏和素材列表各自保留滚动位置。窗口增高后外层滚动条隐藏并释放空间，缩短后恢复。125%、175% 下实窗点按箭头及拖动滑块时，只有外层侧栏滚动，草稿不变。工作台复测代理预览复用及 16 位母版。原版四档窗口和五档 DPI 的测量位于 `artifacts/test-results/windows-multiframe-fractional-padding/scrollbar-reference.json`，发布版的对照图和记录位于 `artifacts/test-results/windows-multiframe-scrollbar-dpi/`。
+
+素材列表另有一套缩放规则。原版 15 组实测中，11 DIP 的列表滚动条和 1 DIP 的边框均向下取整到物理像素，分数 DPI 下会缩短素材行并改变角色按钮位置。独立原生探针按实测规则绘制后，在两档侧栏、五档缩放下校正了全部 140 个素材行的高度。角色组相对行右缘最大相差 0.017 DIP。310 DIP 侧栏在 125% 缩放时实际客户区还相差 0.4 DIP，其余九组的行宽最大相差 0.011 DIP。这项素材列表调整尚未接入产品。记录位于 `artifacts/test-results/windows-multiframe-scrollbar-dpi/frame-reference.json` 和 `frame-prototype-with-pane-border.json`。
 
 多帧「高级设置」的整行可点击，空格和回车切换展开状态，键盘焦点保留在标题。即使侧栏已滚到底部，展开时也保持当前滚动位置。展开后 Tab 进入「对齐」，收起后 Tab 跳到「预览合成」。收起时关闭下拉列表，合成期间仍可查看设置。Windows 200% 实窗对照三档窗口的 33 个状态，标题、控件和设置区域的最大坐标差为 0.046875 DIP。展开和收起三角形的实色像素范围一致，字形和边缘仍有抗锯齿差异。工作台从多帧切到预设并返回后，设置恢复收起，侧栏回到顶部，已保存的 2.4、7.1 和 4 保持不变，预览、历史和处理计数一致。对照图和记录位于 `artifacts/test-results/windows-multiframe-disclosure/disclosure-comparison.png` 和 `artifacts/test-results/windows-multiframe-disclosure/disclosure-validation.json`。
 

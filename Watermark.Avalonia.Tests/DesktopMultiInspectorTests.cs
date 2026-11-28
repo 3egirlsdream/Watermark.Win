@@ -421,6 +421,64 @@ public sealed class DesktopMultiInspectorTests
     }
 
     [AvaloniaFact]
+    public void MultiInspector_ScrollbarReservesWholeDevicePixelsAtFractionalDpi()
+    {
+        var view = new MultiFrameControls();
+        view.Present(State("many") with { Mode = WMWorkspaceMode.MultiFrame });
+        var window = new Window { Content = view, Width = 340, Height = 480 };
+        window.Show();
+        try
+        {
+            UpdateLayout();
+            var pane = view.GetVisualDescendants().OfType<ScrollViewer>()
+                .Single(scroll => AutomationProperties.GetAutomationId(scroll) == "multi-scroll");
+            var frames = view.GetVisualDescendants().OfType<Border>()
+                .Single(border => AutomationProperties.GetAutomationId(border) == "multi-frames")
+                .GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var preview = view.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "multi-preview");
+            var bar = VerticalBar(pane);
+            var frameBar = VerticalBar(frames);
+            var startingX = preview.TranslatePoint(default, view)!.Value.X;
+            var platform = window.PlatformImpl!;
+            var notifyDpiChange = Assert.IsType<Action<double>>(
+                platform.GetType().GetProperty(nameof(TopLevel.ScalingChanged))?.GetValue(platform));
+            pane.Offset = new Vector(0, 150);
+            frames.Offset = new Vector(0, 40);
+            UpdateLayout();
+
+            foreach (var (scale, widthInPixels) in new[] { (1.25, 13), (1.75, 18), (2.0, 20), (1.5, 15), (1.0, 10) })
+            {
+                notifyDpiChange(scale);
+                UpdateLayout();
+                Assert.Equal(scale, window.RenderScaling);
+                Assert.Equal(widthInPixels, bar.Bounds.Width * scale, 6);
+                Assert.Equal(startingX + 10 - widthInPixels / scale, preview.TranslatePoint(default, view)!.Value.X, 6);
+                Assert.Equal(150, pane.Offset.Y);
+                Assert.Equal(40, frames.Offset.Y);
+                Assert.Equal(11, frameBar.Bounds.Width);
+            }
+
+            notifyDpiChange(1.25);
+            window.Height = 1100;
+            UpdateLayout();
+            Assert.False(bar.IsEffectivelyVisible);
+            Assert.Equal(0, pane.Offset.Y);
+            Assert.Equal(startingX + 10, preview.TranslatePoint(default, view)!.Value.X, 6);
+        }
+        finally { window.Close(); }
+
+        static ScrollBar VerticalBar(ScrollViewer scroll) => scroll.GetVisualDescendants().OfType<ScrollBar>()
+            .Single(bar => bar.TemplatedParent == scroll && bar.Orientation == global::Avalonia.Layout.Orientation.Vertical);
+
+        void UpdateLayout()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public void MultiInspector_FooterPaintsGlyphsAtTheFractionalBrowserInset()
     {
         var view = new MultiFrameControls();

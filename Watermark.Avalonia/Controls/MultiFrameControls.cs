@@ -68,7 +68,16 @@ public sealed class MultiFrameControls : UserControl
         reduction.SelectionChanged += CommitReduction;
         reduction.SelectionReselected += CommitReduction;
         normalize.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{NormalizeExposure=normalize.IsChecked==true});};repair.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{RepairHotPixels=repair.IsChecked==true});};crop.IsCheckedChanged+=(_,_)=>{if(!updating)Change(draft with{AutoCrop=crop.IsChecked==true});};
-        var scroll=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,AllowAutoHide=false,Classes={"desktop-thin-scroll"}};
+        var scroll = new SidebarScrollViewer
+        {
+            Content = content,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Top,
+            AllowAutoHide = false,
+            Classes = { "desktop-thin-scroll" }
+        };
         var choicePopups = new DesktopChoicePopupHost(this, scroll);
         choicePopups.Track(alignment);
         choicePopups.Track(reduction);
@@ -390,6 +399,31 @@ public sealed class MultiFrameControls : UserControl
     private static IBrush Brush(string c)=>new SolidColorBrush(Color.Parse(c));
     private static string FormatBytes(long n)=>n>=1024L*1024*1024?$"{n/1024d/1024d/1024d:0.0} GB":$"{n/1024d/1024d:0} MB";
     private static void Id(Control c,string id)=>AutomationProperties.SetAutomationId(c,id);
+    private sealed class SidebarScrollViewer : ScrollViewer
+    {
+        private const double ScrollbarWidth = 10;
+        private ScrollBar? verticalScrollbar;
+        protected override Type StyleKeyOverride => typeof(ScrollViewer);
+
+        protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+        {
+            base.OnApplyTemplate(e);
+            verticalScrollbar = e.NameScope.Find<ScrollBar>("PART_VerticalScrollBar");
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (verticalScrollbar is { } bar)
+            {
+                // WebView2 reserves whole device pixels for the thin scrollbar at each monitor scale.
+                var scale = LayoutHelper.GetLayoutScale(this);
+                var width = Math.Round(ScrollbarWidth * scale, MidpointRounding.AwayFromZero) / scale;
+                bar.SetCurrentValue(WidthProperty, width);
+            }
+            return base.MeasureOverride(availableSize);
+        }
+    }
+
     private sealed class SummaryPanel:Panel
     {
         private readonly double[] widths=new double[4];
