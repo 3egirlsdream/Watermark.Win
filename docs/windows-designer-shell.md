@@ -144,6 +144,8 @@ Windows 200% 缩放下，原版 WebView2 与原生画布的隔离探针各向选
 
 画布拖拽漏收松手事件时，首次没有按键的指针移动会更新图层并结束手势。Windows 200% 缩放实窗通过隔离探针向 WebView2 和 Avalonia 发送相同的指针事件，确认两次分割线移动分别停在 34 × 23 DIP 和 95 × 23 DIP，长度手柄从 168 DIP 调至 172 DIP 后提交。线条位置和长度的最大偏差小于 0.006 DIP。按住 Shift 的旋转样本从 60° 更新至 75° 后提交，借用的预览在提交时生成一份新画布帧。四组各新增一条历史，后续悬停、迟到的松手和保存复用各自的当前帧。原生验证撤销、重做及 V2 保存重开，保存和重开时的配置哈希分别一致。记录位于 `artifacts/test-results/windows-designer-missed-release/validation.json`。
 
+鼠标拖动时失去指针捕获，画布用现有手势事务提交最后有效的移动、缩放或旋转。Windows 捕获丢失通知缺少坐标，画布读取鼠标坐标并沿用 64 DIP 跳变上限。点击、禁用和 Esc 的取消由原生回归覆盖。两项 Avalonia 迁移用例原先预期回退已发生的编辑，现按 WebView2 实窗行为验证单次提交。Windows 200% 缩放下用实际鼠标触发四组捕获丢失，松手前完成提交。原版选框与 V2 保存重开的外接框最大相差 0.009 DIP，最大角度差小于 0.00035°。移动、远处跳变、缩放和旋转均验证撤销、重做、保存及新进程重开，子分割线的样式与父级关系保留。迟到的松手和保存均复用当前预览，解码及编码计数一致。记录位于 `artifacts/test-results/windows-v2-capture-loss/validation.json`。[Win32 捕获丢失消息](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-capturechanged)
+
 尺寸手柄沿用原版的 8 DIP 布局下限，并随视口缩放换算写入 V2 长度或尺寸。原版 WebView2 在 31.9% 和 22% 两档缩放分别测量左右手柄，分割线长度全部停在 8 DIP，固定端最大漂移为 0.0078125 DIP。Windows 200% 实窗拖动右端至下限，撤销后切到 22% 再拖左端，固定端与垂直位置均保持。保存、关闭、重开及回到同一缩放后长度、粗细和配置 SHA-256 一致，缩放与保存复用既有预览。回归覆盖横竖分割线、自由容器和锁定比例的 Logo，松手提交复用拖动中的相同渲染结果。记录位于 `artifacts/test-results/windows-designer-resize-minimum/validation.json`。
 
 8 DIP 分割线的两端按可见手柄大小响应桌面鼠标，线身热区只沿粗细方向扩展。Windows 200% 缩放实窗从中点拖动 30 × 18 DIP，位移与原版 WebView2 一致，长度保持 8 DIP。移动新增一条撤销历史和一次合成，未重复解码、布局、栅格化或编码。撤销、重做后拖右手柄，长度由 8 DIP 增至 20 DIP，左端与粗细保持。点击保存后关闭并重开，位置、长度与 V2 配置哈希一致。回归另覆盖竖线、旋转后的线和端点外的命中。记录位于 `artifacts/test-results/windows-designer-short-line/validation.json`。

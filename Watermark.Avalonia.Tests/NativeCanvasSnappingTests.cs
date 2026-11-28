@@ -138,7 +138,12 @@ public sealed partial class NativeCanvasSnappingTests
         if (action == "escape")
             f.Canvas.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         if (action == "capture-lost")
+        {
             pointer.Capture(null);
+            Assert.False(f.Canvas.IsInteracting);
+            Assert.False(f.Editor.IsTransactionActive);
+            Assert.Equal(history + 1, f.Editor.HistoryCount);
+        }
         var bounds = Bounds(f);
         var scale = f.Canvas.ViewTransform.M11;
         var nearCenter = (bounds.ParentHeight / 2 - bounds.Y - bounds.Height / 2) * scale + 3;
@@ -150,12 +155,18 @@ public sealed partial class NativeCanvasSnappingTests
         Assert.False(f.Canvas.IsInteracting);
         Assert.False(f.Editor.IsTransactionActive);
         Assert.Equal(action is "tap" or "return-to-child" ? "CHILD" : "NODE", f.Editor.SelectedControlId);
-        Assert.Equal(history + (action == "drag" ? 1 : 0), f.Editor.HistoryCount);
-        if (action == "drag")
+        Assert.Equal(history + (action is "drag" or "capture-lost" ? 1 : 0), f.Editor.HistoryCount);
+        if (action is "drag" or "capture-lost")
         {
-            Assert.Equal(displacement.X, (CurrentRect(f).X - bounds.X) * scale, 4);
-            Assert.Equal(displacement.Y, (CurrentRect(f).Y - bounds.Y) * scale, 4);
+            var committed = action == "drag" ? displacement : new Vector(6, 0);
+            Assert.Equal(committed.X, (CurrentRect(f).X - bounds.X) * scale, 4);
+            Assert.Equal(committed.Y, (CurrentRect(f).Y - bounds.Y) * scale, 4);
             Assert.Equal(childBefore, WMControlTree.Find(f.Editor.Draft, "CHILD")!.Style.Transform.OffsetXPercent);
+            var savedDraft = Global.CanvasSerialize(f.Editor.Draft);
+            Assert.True(f.Editor.Undo());
+            Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
+            Assert.True(f.Editor.Redo());
+            Assert.Equal(savedDraft, Global.CanvasSerialize(f.Editor.Draft));
             Assert.True(f.Editor.Undo());
         }
         Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));

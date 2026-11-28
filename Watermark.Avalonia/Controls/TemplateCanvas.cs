@@ -615,7 +615,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             })
         {
             // Moveable consumes the first unbuttoned move, then settles the gesture.
-            FinishActiveLayerPointer(e, point);
+            FinishActiveLayerPointer(e.Pointer.Type, point, e.KeyModifiers);
             if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
             TrackDesktopCursor(e);
             e.Handled = true;
@@ -904,13 +904,13 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
         }
         else if (ReferenceEquals(activePointer, e.Pointer))
-            FinishActiveLayerPointer(e, e.GetPosition(this));
+            FinishActiveLayerPointer(e.Pointer.Type, e.GetPosition(this), e.KeyModifiers);
         if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
         TrackDesktopCursor(e);
         e.Handled = true;
     }
 
-    private void FinishActiveLayerPointer(PointerEventArgs e, Point point)
+    private void FinishActiveLayerPointer(PointerType pointerType, Point point, KeyModifiers modifiers)
     {
         activePointer = null; panning = false;
         if (pendingNestedHit is { } child && ((Vector)(point - origin)).Length < NestedTapDistance)
@@ -926,8 +926,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             // Only reject a release jump when there is a previously observed move.
             var useRelease = lastDragPoint is { } last
                 ? last != point && ((Vector)(point - last)).Length <= MaximumReleaseTravel
-                : e.Pointer.Type != PointerType.Touch && point != origin;
-            if (useRelease) UpdateLayerGesture(point, e.KeyModifiers);
+                : pointerType != PointerType.Touch && point != origin;
+            if (useRelease) UpdateLayerGesture(point, modifiers);
         }
         FinishLayerGesture(true);
     }
@@ -935,7 +935,29 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        if (ReferenceEquals(activePointer, e.Pointer) || touches.ContainsKey(e.Pointer.Id)) CancelGesture();
+        if (!ReferenceEquals(activePointer, e.Pointer) && !touches.ContainsKey(e.Pointer.Id)) return;
+        if (!DesktopDesignerViewport || MobileStyle || e.Pointer.Type == PointerType.Touch || disposed
+            || !IsEffectivelyEnabled || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } window
+            || gestureEditor?.IsTransactionActive != true || lastDragPoint is not { } last)
+        {
+            CancelGesture();
+            return;
+        }
+
+        // Avalonia's capture-loss event has no coordinates. WebView2 carries the ending mouse position.
+        var point = last;
+        var modifiers = KeyModifiers.None;
+        if (e.Pointer.Type == PointerType.Mouse
+            && window.TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: not 0 }
+            && Win32Cursor.TryGetScreenPosition(out var screen))
+        {
+            modifiers = Win32Cursor.GetDragModifiers();
+            var cursor = this.PointToClient(screen);
+            if (((Vector)(cursor - last)).Length <= MaximumReleaseTravel) point = cursor;
+        }
+        // Moveable can process the final resize or rotation move before settling capture loss.
+        if (handle is not null && point != last) UpdateLayerGesture(point, modifiers);
+        FinishActiveLayerPointer(e.Pointer.Type, point, modifiers);
     }
 
     protected override Size ArrangeOverride(Size finalSize)

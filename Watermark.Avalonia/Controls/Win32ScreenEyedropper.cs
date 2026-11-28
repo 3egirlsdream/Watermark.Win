@@ -85,7 +85,7 @@ internal sealed class Win32ScreenEyedropper : IDisposable
 
     private static Color? ReadPixel()
     {
-        if (!GetCursorPos(out var point)) return null;
+        if (!Win32Cursor.TryGetScreenPosition(out var point)) return null;
         var dc = GetDC(0);
         if (dc == 0) return null;
         try
@@ -111,16 +111,12 @@ internal sealed class Win32ScreenEyedropper : IDisposable
         if (GetCursor() == cursor) SetCursor(previousCursor);
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ScreenPoint { public int X, Y; }
-
     [DllImport("user32.dll")] private static extern nint SetCapture(nint hwnd);
     [DllImport("user32.dll")] private static extern nint GetCapture();
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ReleaseCapture();
     [DllImport("user32.dll")] private static extern nint LoadCursorW(nint instance, nint cursor);
     [DllImport("user32.dll")] private static extern nint SetCursor(nint cursor);
     [DllImport("user32.dll")] private static extern nint GetCursor();
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetCursorPos(out ScreenPoint point);
     [DllImport("user32.dll")] private static extern nint GetDC(nint hwnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint hwnd, nint dc);
     [DllImport("gdi32.dll")] private static extern uint GetPixel(nint dc, int x, int y);

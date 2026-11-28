@@ -111,19 +111,33 @@ public sealed partial class NativeCanvasSnappingTests
         }
 
         var original = Global.CanvasSerialize(f.Editor.Draft);
+        var history = f.Editor.HistoryCount;
         var bottomRight = new Point(bounds.Width, bounds.Height).Transform(view);
         Send(f, pointer, bottomRight, InputElement.PointerPressedEvent);
         Send(f, pointer, bottomRight + new Vector(23, 19), InputElement.PointerMovedEvent);
         Assert.Equal(nameof(StandardCursorType.TopLeftCorner), f.Canvas.Cursor?.ToString());
+        var resized = Global.CanvasSerialize(f.Editor.Draft);
+        Assert.NotEqual(original, resized);
         pointer.Capture(null);
         Assert.Null(f.Canvas.Cursor);
         Assert.False(f.Editor.IsTransactionActive);
+        Assert.Equal(resized, Global.CanvasSerialize(f.Editor.Draft));
+        Assert.Equal(history + 1, f.Editor.HistoryCount);
+        Send(f, pointer, bottomRight + new Vector(60, 70), InputElement.PointerReleasedEvent);
+        Assert.Equal(resized, Global.CanvasSerialize(f.Editor.Draft));
+        Assert.Equal(history + 1, f.Editor.HistoryCount);
+        Assert.True(f.Editor.Undo());
         Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
 
         Send(f, pointer, bottomRight, InputElement.PointerMovedEvent);
         Assert.NotNull(f.Canvas.Cursor);
+        Send(f, pointer, bottomRight, InputElement.PointerPressedEvent);
+        Send(f, pointer, bottomRight + new Vector(23, 19), InputElement.PointerMovedEvent);
+        Assert.True(f.Editor.IsTransactionActive);
         f.Canvas.IsEnabled = false;
         Assert.Null(f.Canvas.Cursor);
+        Assert.False(f.Editor.IsTransactionActive);
+        Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
     }
 
     [AvaloniaFact]
