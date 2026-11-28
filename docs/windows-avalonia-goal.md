@@ -20,7 +20,7 @@ dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
 
 该入口只使用 `net10.0`，核对三个测试程序集、零失败、零跳过和原生 Skia 后端。Windows CI 配置为上传全部 TRX、摘要及 x64、ARM64 自包含包。本轮在 Windows 本机验证相同测试和发布命令，15 个项目的独立还原目标均为 `net10.0`，47 项原生打包检查全部通过。
 
-最新 Windows .NET 10 Release 门禁通过 2561 项（原生 1787、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，用例名单与上轮一致。扩展了 JPEG 质量滑轨的五档 DPI 和键鼠回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-quality-rail-dpi-fix/verified-release-gate/063f0edcb3c141bbba705094212cfcde/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-export-quality-rail-dpi-fix/case-names.json` 和 `artifacts/test-results/windows-export-quality-rail-dpi-fix/publish-validation.json`。
+最新 Windows .NET 10 Release 门禁通过 2561 项（原生 1787、Razor 577、共享 197），零失败、零跳过。逐项对照 TRX，用例名单与上轮一致。扩展了 JPEG 质量滑轨的翻页、边界、点击和焦点回归。Windows x64 和 ARM64 自包含发布成功。门禁、两种发布包与 x64 实窗使用的 Windows 宿主、原生控件、工作台、编辑器、共享和 Skia 程序集托管方法与资源一致。ARM64 设备运行仍待验收。门禁结果位于 `artifacts/test-results/windows-export-quality-keyboard/verified-release-gate/c0e849d4689f448ba37fd3eb0ac0c0cf/summary.json`，用例及发布核对结果位于 `artifacts/test-results/windows-export-quality-keyboard/case-names.json` 和 `artifacts/test-results/windows-export-quality-keyboard/publish-validation.json`。
 
 通过 GitHub 确认远端 `master` 仍指向 `5dfc0a2740d69c27084c96c677686d348b4c6cf1`，该提交已包含于当前重构历史。Git 直连获取仍在 TLS 握手时失败。
 
@@ -383,6 +383,8 @@ Windows 多帧侧栏按原版预留细滚动条的整物理像素宽度。125% �
 导出设置区的卡片、选项及输入框边框也按原版对齐物理像素，摘要渐变随边框更新。Windows x64 实窗对照 310、340 DIP 侧栏、五档 DPI 及常规结果、自定义尺寸与目录、进行中、待应用四种状态，共 40 组和 1310 个控件位置及尺寸样本。设置卡片、按钮图标和输入框的垂直几何最大差异小于 0.00011 DIP。外层连续布局的滚动范围最大差异小于 0.00011 DIP，原版的 `scrollHeight` 按整数报告，最大读数差为 0.45 DIP。对照及测量位于 `artifacts/test-results/windows-export-section-dpi/`。
 
 JPEG 质量使用连续渐变滑轨，滑块沿用原版 15 DIP 直径、垂直位置及悬停、按下和键盘焦点阴影。Windows x64 实窗以 340 DIP 侧栏对照 WebView2，100% 到 200% 五档缩放中，滑轨和滑块中心的最大差异从 2 个物理像素减至 0.5 个，边缘渲染仍有差异。原有数值回归增加了五档缩放的居中断言，并核对输入框、方向键和拖动对数值、草稿及滑轨填充的同步。前后测量分别位于 `artifacts/test-results/windows-export-quality-rail-dpi-diagnostic/quality-rail-diagnostic.json` 和 `artifacts/test-results/windows-export-quality-rail-dpi-fix/quality-rail-diagnostic.json`。125% 和 175% 发布版工作台复测确认键鼠编辑未增加预览处理，三种格式共六次实际导出的成片哈希与此前一致。记录位于 `artifacts/test-results/windows-export-quality-rail-dpi-fix/export-validation.json`。
+
+JPEG 质量滑轨的 Page Up 和 Page Down 每次调节 4 点，方向键每次调节 1 点，Home 和 End 到达两端。点击轨道直接跳到对应质量并保留键盘焦点。Windows 100% 到 200% 五档缩放下，70 个状态的质量值和焦点与 WebView2 一致。Avalonia 的输入框、草稿和填充随质量同步，继续向已到达的边界调节不会重复提交，侧栏滚动位置保持不变。逐项记录位于 `artifacts/test-results/windows-export-quality-keyboard/validation.json`。
 
 125% 和 175% 下的发布版工作台验证了两个数字输入框的垂直居中、焦点、方向键和滚轮编辑。调整设置不增加图像处理调用。两档 DPI 各实际写出 1234 × 740 PNG 16、1920 × 1152 JPEG 和原尺寸 2500 × 1500 TIFF 16。复核了位深、保存目录、源图哈希及两档 DPI 的成片哈希。记录位于 `artifacts/test-results/windows-export-section-dpi/export-validation.json`。
 

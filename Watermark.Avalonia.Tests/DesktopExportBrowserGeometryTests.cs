@@ -1138,6 +1138,48 @@ public sealed class DesktopExportBrowserGeometryTests
             AssertProgress(.55);
             Assert.Equal(8, drafts.Count);
 
+            quality.Focus(NavigationMethod.Tab);
+            Type(quality, "92");
+            slider.Focus(NavigationMethod.Tab);
+            Update();
+            CheckSlider(96, () => Key(PhysicalKey.PageUp));
+            CheckSlider(92, () => Key(PhysicalKey.PageDown));
+            CheckSlider(100, () => Key(PhysicalKey.End));
+            CheckSlider(100, () => Key(PhysicalKey.PageUp));
+            CheckSlider(96, () => Key(PhysicalKey.PageDown));
+            CheckSlider(60, () => Key(PhysicalKey.Home));
+            CheckSlider(60, () => Key(PhysicalKey.PageDown));
+            CheckSlider(61, () => Key(PhysicalKey.ArrowRight));
+            CheckSlider(60, () => Key(PhysicalKey.ArrowLeft));
+            window.FocusManager.ClearFocus();
+            CheckSlider(70, () => ClickRail(.25));
+            CheckSlider(74, () => Key(PhysicalKey.PageUp));
+            CheckSlider(90, () => ClickRail(.75));
+            CheckSlider(86, () => Key(PhysicalKey.PageDown));
+
+            void ClickRail(double fraction)
+            {
+                var point = slider.TranslatePoint(
+                    new Point(thumb.Bounds.Width / 2 + fraction * (slider.Bounds.Width - thumb.Bounds.Width), slider.Bounds.Height / 2 - 1),
+                    window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Update();
+            }
+
+            void CheckSlider(int expected, Action input)
+            {
+                var previous = slider.Value;
+                var draftCount = drafts.Count;
+                input();
+                Assert.True(slider.IsFocused);
+                Assert.Equal(expected, slider.Value);
+                Assert.Equal(expected, view.Quality.Number.Value);
+                Assert.Equal(expected, drafts[^1].Quality);
+                Assert.Equal(draftCount + (expected == previous ? 0 : 1), drafts.Count);
+                AssertProgress((expected - 60) / 40d);
+            }
+
             void AssertProgress(double fraction)
             {
                 var stops = Assert.IsType<LinearGradientBrush>(rail.Background).GradientStops;
