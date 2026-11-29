@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Watermark.Shared.Models;
 
@@ -15,7 +16,6 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
     private const long MaximumTraceBytes = 2L * 1024 * 1024;
     private const long MaximumLogBytes = 4L * 1024 * 1024;
     private const int MaximumReports = 5;
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly Regex WindowsPathPattern = new(
         @"(?<![A-Za-z0-9])[A-Za-z]:\\(?:[^\s\""'<>|]+\\?)+",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -62,7 +62,7 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
                 await TrimAsync(logPath, cancellationToken).ConfigureAwait(false);
             await File.AppendAllTextAsync(
                 logPath,
-                JsonSerializer.Serialize(safe, JsonOptions) + Environment.NewLine,
+                JsonSerializer.Serialize(safe, WMWorkspaceTraceJsonContext.Default.WMDiagnosticLogEvent) + Environment.NewLine,
                 Encoding.UTF8,
                 cancellationToken).ConfigureAwait(false);
         }
@@ -86,7 +86,7 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
                 await TrimAsync(tracePath, cancellationToken).ConfigureAwait(false);
             await File.AppendAllTextAsync(
                 tracePath,
-                JsonSerializer.Serialize(safe, JsonOptions) + Environment.NewLine,
+                JsonSerializer.Serialize(safe, WMWorkspaceTraceJsonContext.Default.WMWorkspaceTraceEvent) + Environment.NewLine,
                 Encoding.UTF8,
                 cancellationToken).ConfigureAwait(false);
         }
@@ -155,25 +155,22 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
         {
             await File.WriteAllTextAsync(
                 temporary,
-                JsonSerializer.Serialize(new
-                {
-                    schemaVersion = 2,
+                JsonSerializer.Serialize(new WMDiagnosticReport(
+                    2,
                     reportId,
                     generatedAtUtc,
-                    runtime = new
-                    {
-                        appVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString()
-                                     ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(),
-                        os = RuntimeInformation.OSDescription,
-                        framework = RuntimeInformation.FrameworkDescription,
-                        processArchitecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                        osArchitecture = RuntimeInformation.OSArchitecture.ToString(),
-                        processorCount = Environment.ProcessorCount,
-                        is64BitProcess = Environment.Is64BitProcess,
-                        workingSetBytes = Environment.WorkingSet,
-                        utcOffsetMinutes = (int)TimeZoneInfo.Local.GetUtcOffset(generatedAtUtc).TotalMinutes
-                    },
-                    imaging = imaging is null ? null : imaging with
+                    new WMDiagnosticRuntime(
+                        Assembly.GetEntryAssembly()?.GetName().Version?.ToString()
+                            ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(),
+                        RuntimeInformation.OSDescription,
+                        RuntimeInformation.FrameworkDescription,
+                        RuntimeInformation.ProcessArchitecture.ToString(),
+                        RuntimeInformation.OSArchitecture.ToString(),
+                        Environment.ProcessorCount,
+                        Environment.Is64BitProcess,
+                        Environment.WorkingSet,
+                        (int)TimeZoneInfo.Local.GetUtcOffset(generatedAtUtc).TotalMinutes),
+                    imaging is null ? null : imaging with
                     {
                         Platform = SanitizeText(imaging.Platform, 256) ?? "Unknown",
                         BackendVersion = SanitizeText(imaging.BackendVersion, 512) ?? "Unknown",
@@ -181,18 +178,15 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
                         Features = imaging.Features.Select(feature => feature with
                         { UnavailableReason = SanitizeText(feature.UnavailableReason, 1000) }).ToArray()
                     },
-                    summary = new
-                    {
-                        traceEventCount = latest.Count,
-                        logEventCount = logs.Count,
-                        errorCount = logs.Count(item => item.Level >= WMDiagnosticLogLevel.Error),
-                        warningCount = logs.Count(item => item.Level == WMDiagnosticLogLevel.Warning),
-                        canceledCount = latest.Count(item => item.Canceled),
-                        cacheHitCount = latest.Count(item => item.CacheHit)
-                    },
+                    new WMDiagnosticSummary(
+                        latest.Count,
+                        logs.Count,
+                        logs.Count(item => item.Level >= WMDiagnosticLogLevel.Error),
+                        logs.Count(item => item.Level == WMDiagnosticLogLevel.Warning),
+                        latest.Count(item => item.Canceled),
+                        latest.Count(item => item.CacheHit)),
                     logs,
-                    workspaceEvents = latest
-                }, new JsonSerializerOptions(JsonOptions) { WriteIndented = true }),
+                    latest), WMDiagnosticReportJsonContext.Default.WMDiagnosticReport),
                 Encoding.UTF8,
                 cancellationToken).ConfigureAwait(false);
             File.Move(temporary, reportPath, true);
@@ -324,13 +318,13 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
 
     private static WMWorkspaceTraceEvent? TryDeserialize(string line)
     {
-        try { return JsonSerializer.Deserialize<WMWorkspaceTraceEvent>(line, JsonOptions); }
+        try { return JsonSerializer.Deserialize(line, WMWorkspaceTraceJsonContext.Default.WMWorkspaceTraceEvent); }
         catch (JsonException) { return null; }
     }
 
     private static WMDiagnosticLogEvent? TryDeserializeLog(string line)
     {
-        try { return JsonSerializer.Deserialize<WMDiagnosticLogEvent>(line, JsonOptions); }
+        try { return JsonSerializer.Deserialize(line, WMWorkspaceTraceJsonContext.Default.WMDiagnosticLogEvent); }
         catch (JsonException) { return null; }
     }
 
@@ -353,3 +347,45 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
         try { if (File.Exists(path)) File.Delete(path); } catch { }
     }
 }
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(WMWorkspaceTraceEvent))]
+[JsonSerializable(typeof(WMDiagnosticLogEvent))]
+internal partial class WMWorkspaceTraceJsonContext : JsonSerializerContext
+{
+}
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = true)]
+[JsonSerializable(typeof(WMDiagnosticReport))]
+internal partial class WMDiagnosticReportJsonContext : JsonSerializerContext
+{
+}
+
+internal sealed record WMDiagnosticReport(
+    int SchemaVersion,
+    string ReportId,
+    DateTime GeneratedAtUtc,
+    WMDiagnosticRuntime Runtime,
+    WMImagingDiagnosticSnapshot? Imaging,
+    WMDiagnosticSummary Summary,
+    IReadOnlyList<WMDiagnosticLogEvent> Logs,
+    IReadOnlyList<WMWorkspaceTraceEvent> WorkspaceEvents);
+
+internal sealed record WMDiagnosticRuntime(
+    string? AppVersion,
+    string Os,
+    string Framework,
+    string ProcessArchitecture,
+    string OsArchitecture,
+    int ProcessorCount,
+    bool Is64BitProcess,
+    long WorkingSetBytes,
+    int UtcOffsetMinutes);
+
+internal sealed record WMDiagnosticSummary(
+    int TraceEventCount,
+    int LogEventCount,
+    int ErrorCount,
+    int WarningCount,
+    int CanceledCount,
+    int CacheHitCount);

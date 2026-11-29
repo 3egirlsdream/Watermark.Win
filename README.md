@@ -75,6 +75,17 @@ dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.
 ./scripts/Test-AvaloniaWindowsPackage.ps1 -PackageDirectory $package -Runtime $runtime
 ```
 
+Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面开发」和 Windows SDK。
+构建 ARM64 包时需要安装 ARM64 MSVC 工具。使用对应架构的 Windows 运行发布包检查。
+
+```powershell
+./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime win-x64 -Smoke -Launch
+./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime win-arm64 -Smoke
+```
+
+检查覆盖原生包架构、图片处理库校验、V2 模板保存与读取、旧模板读取、工作台恢复和批量 JPEG 导出。
+发布日志仍会列出 Newtonsoft.Json 模板兼容路径及其框架依赖的分析警告，发布脚本会拒绝新增的 AOT 或裁剪警告。
+
 在同架构 Windows 桌面上可为校验命令追加 `-Launch`，用独立临时配置验证工作台启动、创建会话和正常关闭。出现启动更新提示时，校验会关闭该提示再关闭工作台。可用 `-ReportPath` 保存检查结果。升级旧版时，可用模板设计器的打开或导入入口读取原安装目录 `Templates` 下的配置。
 
 ### 其他平台

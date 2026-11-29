@@ -5,8 +5,42 @@ namespace Watermark.Avalonia;
 internal static class Program
 {
     [STAThread]
-    public static void Main(string[] args) => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => LogFatal(e.ExceptionObject as Exception);
+        try
+        {
+#if WATERMARK_NATIVE_AOT
+            if (args is ["--verify-native-aot", var reportPath])
+            {
+                NativeAotSmoke.RunAsync(reportPath).GetAwaiter().GetResult();
+                return;
+            }
+#endif
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception ex)
+        {
+            LogFatal(ex);
+            throw;
+        }
+    }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
         .UsePlatformDetect().LogToTrace();
+
+    private static void LogFatal(Exception? ex)
+    {
+        if (ex is null) return;
+        try
+        {
+            var dir = Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "diagnostics");
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(Path.Combine(dir, "fatal-startup.log"),
+                $"[{DateTime.UtcNow:O}] {ex}{Environment.NewLine}");
+        }
+        catch
+        {
+        }
+    }
 }

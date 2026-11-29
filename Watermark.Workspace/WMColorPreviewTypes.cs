@@ -119,13 +119,10 @@ public sealed class WMColorPipelineCompiler(
             finally { entry.Gate.Release(); }
         }
         finally { ReleaseProcessor(entry); }
-        var material = JsonSerializer.Serialize(new
-        {
-            Pipeline = normalized.PipelineVersion,
-            Look = look?.CacheKey ?? "identity",
-            Shader = gpuProgram.ShaderCacheId,
-            Grade = normalized.Grade
-        });
+        var material = JsonSerializer.Serialize(
+            new WMColorProgramFingerprint(normalized.PipelineVersion, look?.CacheKey ?? "identity",
+                gpuProgram.ShaderCacheId, normalized.Grade),
+            WMWorkspaceOperationJsonContext.Default.WMColorProgramFingerprint);
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
         return new WMColorPipelineProgram(
             normalized.PipelineVersion,
@@ -146,8 +143,8 @@ public sealed class WMColorPipelineCompiler(
         var reference = recipe.ReferenceProfile.SourceHash;
         if (string.IsNullOrWhiteSpace(reference))
             reference = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-                JsonSerializer.Serialize(recipe.ReferenceProfile))));
-        var settings = JsonSerializer.Serialize(recipe.ReferenceMapping);
+                JsonSerializer.Serialize(recipe.ReferenceProfile, WMImageJsonContext.Default.WMColorReferenceProfile))));
+        var settings = JsonSerializer.Serialize(recipe.ReferenceMapping, WMImageJsonContext.Default.WMColorReferenceMappingSettings);
         var key = $"{source}|{reference}|{settings}|{recipe.MappingVersion}|{recipe.PipelineVersion}";
         var lazy = looks.GetOrAdd(key, _ =>
         {
@@ -274,3 +271,5 @@ public sealed record WMColorPreviewValidationRequest(
     byte[] ExpectedRgba,
     WMColorGpuProgram Program,
     int PipelineVersion = WMColorPipelineVersion.Current);
+
+internal sealed record WMColorProgramFingerprint(int Pipeline, string Look, string Shader, WMColorGradeSettings Grade);

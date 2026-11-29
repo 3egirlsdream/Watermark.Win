@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Watermark.Razor.Workspace;
 
@@ -9,7 +10,7 @@ namespace Watermark.Razor.Workspace;
 /// Session-local persistent artifact index with atomic writes and LRU cleanup of render cache files.
 /// Poster and derived media files are owned by the session and remain available for history.
 /// </summary>
-public sealed class WMArtifactCache : IWMArtifactCache
+public sealed partial class WMArtifactCache : IWMArtifactCache
 {
     private const int SchemaVersion = 1;
     private const string ArtifactDirectoryName = "artifacts";
@@ -18,11 +19,11 @@ public sealed class WMArtifactCache : IWMArtifactCache
         new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, int> ActiveLeases =
         new(StringComparer.Ordinal);
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
+    [JsonSerializable(typeof(CacheIndex))]
+    private sealed partial class CacheJsonContext : JsonSerializerContext
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = true
-    };
+    }
 
     public async Task<WMArtifactCacheEntry?> TryGetAsync(
         string sessionDirectory,
@@ -177,9 +178,9 @@ public sealed class WMArtifactCache : IWMArtifactCache
                 FileShare.Read,
                 64 * 1024,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
-            var index = await JsonSerializer.DeserializeAsync<CacheIndex>(
+            var index = await JsonSerializer.DeserializeAsync(
                 stream,
-                JsonOptions,
+                CacheJsonContext.Default.CacheIndex,
                 cancellationToken).ConfigureAwait(false);
             return index is { Version: SchemaVersion, Entries: not null }
                 ? index
@@ -216,7 +217,7 @@ public sealed class WMArtifactCache : IWMArtifactCache
                 await JsonSerializer.SerializeAsync(
                     stream,
                     index,
-                    JsonOptions,
+                    CacheJsonContext.Default.CacheIndex,
                     cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }

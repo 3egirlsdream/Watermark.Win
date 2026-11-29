@@ -20,8 +20,16 @@ env:
 
 jobs:
   windows:
-    name: Windows Avalonia .NET 10
-    runs-on: windows-latest
+    name: Windows Avalonia .NET 10 (${{ matrix.runtime }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: win-x64
+            runner: windows-latest
+          - runtime: win-arm64
+            runner: windows-11-arm
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
@@ -71,17 +79,21 @@ jobs:
           --roll-forward latestPatch
           --force
       - name: Restore the Windows test projects for .NET 10
+        if: matrix.runtime == 'win-x64'
         shell: pwsh
         run: dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
       - name: Test Windows desktop and shared code on .NET 10
+        if: matrix.runtime == 'win-x64'
         shell: pwsh
         run: ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore
       - name: Verify desktop native packaging contracts
+        if: matrix.runtime == 'win-x64'
         shell: pwsh
         run: |
           $CMakeDirectory = Split-Path (Get-Command cmake -ErrorAction Stop).Source
           ./native/tests/verify-desktop-packaging.ps1 -CMakeDirectory $CMakeDirectory
       - name: Publish and verify Windows x64 and ARM64 packages
+        if: matrix.runtime == 'win-x64'
         shell: pwsh
         run: |
           foreach ($runtime in 'win-x64', 'win-arm64') {
@@ -90,18 +102,31 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             ./scripts/Test-AvaloniaWindowsPackage.ps1 -PackageDirectory $package -Runtime $runtime -ReportPath "artifacts/test-results/avalonia-windows-ci/packages/$runtime.json"
           }
+      - name: Publish and run the Native AOT package
+        shell: pwsh
+        run: |
+          $runtime = '${{ matrix.runtime }}'
+          ./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime $runtime -Smoke -ReportPath "artifacts/test-results/avalonia-windows-ci/aot/$runtime.json"
       - name: Upload Windows .NET 10 test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: avalonia-windows-test-results
+          name: avalonia-windows-test-results-${{ matrix.runtime }}
           path: artifacts/test-results/avalonia-windows-ci/**
           if-no-files-found: error
           retention-days: 14
       - name: Upload Windows packages
+        if: matrix.runtime == 'win-x64'
         uses: actions/upload-artifact@v4
         with:
           name: avalonia-windows-packages
           path: artifacts/windows-publish/**
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the Native AOT package
+        uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-windows-aot-${{ matrix.runtime }}
+          path: artifacts/windows-aot/${{ matrix.runtime }}/**
           if-no-files-found: error
           retention-days: 14

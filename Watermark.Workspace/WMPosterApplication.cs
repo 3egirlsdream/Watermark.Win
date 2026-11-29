@@ -307,6 +307,7 @@ public sealed class WMPosterApplicationProcessor(
             inputIds,
             [artifactId],
             output,
+            WMWorkspaceOperationJsonContext.Default.WMPosterOutputPlan,
             batchId);
         var artifact = new WMImageArtifact
         {
@@ -340,7 +341,9 @@ public sealed class WMPosterApplicationProcessor(
         // metadata so an identical staged photo can reuse the same output after another pick.
         builder.Append("|exif:").Append(JsonSerializer.Serialize(canvas.Exif
             .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-            .Select(entry => new { entry.Key, Fields = entry.Value.OrderBy(field => field.Key, StringComparer.Ordinal) })));
+            .Select(entry => new WMPosterExifEntry(entry.Key,
+                entry.Value.OrderBy(field => field.Key, StringComparer.Ordinal).ToArray())).ToArray(),
+            WMWorkspaceOperationJsonContext.Default.WMPosterExifEntryArray));
         return Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }
@@ -356,3 +359,5 @@ public sealed class WMPosterApplicationProcessor(
         }
     }
 }
+
+internal sealed record WMPosterExifEntry(string Key, KeyValuePair<string, string>[] Fields);

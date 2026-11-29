@@ -5,7 +5,6 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
-using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -109,9 +108,9 @@ public sealed class DesktopMediaStrip : UserControl
         var square = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(2), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var mark = new PhosphorIcon("check") { Width = 12, Height = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; TextElement.SetForeground(mark, Brushes.White);
         var icon = new Grid { Width = 14, Height = 14 }; icon.Children.Add(square); icon.Children.Add(mark); Id(icon, "desktop-media-checkbox-square");
-        square.Bind(Border.BackgroundProperty, new Binding(nameof(ToggleButton.IsChecked)) { Source = parent, Converter = new FuncValueConverter<bool?, IBrush>(selected => selected == true ? Brush("#2F81FF") : Brushes.White) });
-        square.Bind(Border.BorderBrushProperty, new Binding(nameof(ToggleButton.IsChecked)) { Source = parent, Converter = new FuncValueConverter<bool?, IBrush>(selected => selected == true ? Brush("#2F81FF") : Brush("#767676")) });
-        mark.Bind(IsVisibleProperty, new Binding(nameof(ToggleButton.IsChecked)) { Source = parent, Converter = new FuncValueConverter<bool?, bool>(selected => selected == true) });
+        square.Bind(Border.BackgroundProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected == true ? Brush("#2F81FF") : Brushes.White));
+        square.Bind(Border.BorderBrushProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected == true ? Brush("#2F81FF") : Brush("#767676")));
+        mark.Bind(IsVisibleProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected == true));
         var frame = new Border
         {
             Child = icon, Background = Brush("#DBFFFFFF"), CornerRadius = new CornerRadius(6),

@@ -4,8 +4,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
-using Avalonia.Data;
-using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
@@ -118,7 +116,7 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
 
     private sealed class ExifValueBox : TextBox
     {
-        private static readonly FuncValueConverter<string?, string> VisibleCopy = new(value =>
+        private static string VisibleCopy(string? value)
         {
             if (string.IsNullOrEmpty(value)) return "";
             // Keep UTF-16 offsets identical to the EXIF value so selection and copy
@@ -128,7 +126,7 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
                 var interior = match.Index > 0 && match.Index + match.Length < value.Length;
                 return interior ? " " + new string('\u2060', match.Length - 1) : new string('\u2060', match.Length);
             });
-        });
+        }
 
         protected override Type StyleKeyOverride => typeof(TextBox);
 
@@ -136,10 +134,7 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
         {
             base.OnApplyTemplate(e);
             if (e.NameScope.Find<TextPresenter>("PART_TextPresenter") is { } presenter)
-                presenter.Bind(TextPresenter.TextProperty, new Binding(nameof(Text), BindingMode.OneWay)
-                {
-                    Source = this, Converter = VisibleCopy
-                });
+                presenter.Bind(TextPresenter.TextProperty, this.GetObservable(TextProperty, VisibleCopy));
         }
     }
 

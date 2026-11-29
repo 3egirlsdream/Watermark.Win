@@ -1,7 +1,6 @@
 #nullable enable
 
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Collections.Concurrent;
 using Watermark.Shared.Models;
 
@@ -11,11 +10,7 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
 {
     private const string ManifestFileName = "manifest.json";
     private const string LastGoodManifestFileName = "manifest.lastgood.bak";
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() }
-    };
+    private static readonly WMWorkspaceSessionJsonContext Json = WMWorkspaceSessionJsonContext.Default;
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> ManifestLocks =
         new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, int> ActiveSessionLeases =
@@ -449,7 +444,7 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                              temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                              64 * 1024, FileOptions.Asynchronous))
             {
-                await JsonSerializer.SerializeAsync(stream, persisted, JsonOptions, token).ConfigureAwait(false);
+                await JsonSerializer.SerializeAsync(stream, persisted, Json.WMWorkspaceSession, token).ConfigureAwait(false);
                 await stream.FlushAsync(token).ConfigureAwait(false);
             }
             if (File.Exists(path))
@@ -627,7 +622,8 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                         WMImageOperationKind.Template,
                         inputArtifactIds,
                         inputArtifactIds.Select(_ => Guid.NewGuid().ToString("N")),
-                        new WMWorkspaceTemplateSelection(session.TemplateId, canvasJson)));
+                        new WMWorkspaceTemplateSelection(session.TemplateId, canvasJson),
+                        WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection));
                 }
             }
             if (session.SchemaVersion == 1 && session.ColorRecipe is not null)
@@ -636,7 +632,8 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                     WMImageOperationKind.ColorGrade,
                     inputArtifactIds,
                     inputArtifactIds.Select(_ => Guid.NewGuid().ToString("N")),
-                    session.ColorRecipe));
+                    session.ColorRecipe,
+                    WMImageJsonContext.Default.WMColorRecipe));
             }
             baselineOperations = UpgradeColorOperations(baselineOperations).ToList();
             var migratedTransactions = session.SchemaVersion == 1
@@ -706,8 +703,9 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
             64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         try
         {
-            return await JsonSerializer.DeserializeAsync<WMWorkspaceSession>(stream, JsonOptions, token)
+            var deserialized = await JsonSerializer.DeserializeAsync(stream, Json.WMWorkspaceSession, token)
                 .ConfigureAwait(false);
+            return deserialized is null ? null : CoalesceDeserializedDefaults(deserialized);
         }
         catch (JsonException)
         {
@@ -746,6 +744,22 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         return (null, false);
     }
 
+    private static WMWorkspaceSession CoalesceDeserializedDefaults(WMWorkspaceSession session)
+        => session with
+        {
+            TemplateIdsByMediaId = session.TemplateIdsByMediaId ?? new Dictionary<string, string?>(),
+            ColorRecipesByMediaId = session.ColorRecipesByMediaId ?? new Dictionary<string, WMColorRecipe?>(),
+            CropSettingsByMediaId = session.CropSettingsByMediaId ?? new Dictionary<string, WMCropSettings>(),
+            Media = session.Media ?? [],
+            MediaCatalog = session.MediaCatalog ?? [],
+            ActiveMediaIds = session.ActiveMediaIds ?? [],
+            Artifacts = session.Artifacts ?? [],
+            CurrentArtifactIdsByMediaId = session.CurrentArtifactIdsByMediaId ?? new Dictionary<string, string>(),
+            Operations = session.Operations ?? [],
+            Transactions = session.Transactions ?? [],
+            RequiredFeatures = session.RequiredFeatures ?? []
+        };
+
     private static IReadOnlyList<string> FindMissingTemplateResources(WMWorkspaceSession session)
     {
         var missing = new HashSet<string>(StringComparer.Ordinal);
@@ -756,9 +770,7 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         {
             try
             {
-                var selection = JsonSerializer.Deserialize<WMWorkspaceTemplateSelection>(
-                    operation.ParametersJson,
-                    JsonOptions);
+                var selection = JsonSerializer.Deserialize(operation.ParametersJson, Json.WMWorkspaceTemplateSelection);
                 if (string.IsNullOrWhiteSpace(selection?.CanvasJson)) continue;
                 var defaultPath = WMTemplateSnapshotService.ResolveDefaultPrimaryPath(session, selection.DefaultPrimaryResource);
                 if (!string.IsNullOrWhiteSpace(defaultPath) && !File.Exists(defaultPath)) missing.Add(operation.Id);
@@ -947,11 +959,11 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         if (operation.Kind != WMImageOperationKind.ColorGrade) return operation;
         try
         {
-            var recipe = JsonSerializer.Deserialize<WMColorRecipe>(operation.ParametersJson, JsonOptions);
+            var recipe = JsonSerializer.Deserialize(operation.ParametersJson, Json.WMColorRecipe);
             recipe = UpgradeRecipe(recipe);
             return recipe is null
                 ? operation
-                : operation with { ParametersJson = JsonSerializer.Serialize(recipe, JsonOptions) };
+                : operation with { ParametersJson = JsonSerializer.Serialize(recipe, Json.WMColorRecipe) };
         }
         catch (JsonException)
         {

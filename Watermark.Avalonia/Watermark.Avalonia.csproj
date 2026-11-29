@@ -9,6 +9,20 @@
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <DefineConstants>$(DefineConstants);WATERMARK_NATIVE_AOT</DefineConstants>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <RdXmlFile Include="rd.xml" />
+    <TrimmerRootAssembly Include="Watermark.Shared" />
+    <TrimmerRootAssembly Include="Watermark.Editor" />
+    <TrimmerRootAssembly Include="Watermark.Workspace" />
+    <TrimmerRootAssembly Include="Watermark.NativeUI" />
+    <TrimmerRootAssembly Include="Watermark.Avalonia" />
+  </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/app.ico" />
     <EmbeddedResource Include="Assets/Account/Vip.svg" LogicalName="Account.Vip.svg" />
@@ -17,7 +31,6 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
-    <PackageReference Include="System.Management" Version="8.0.0" />
     <ProjectReference Include="../Watermark.Editor/Watermark.Editor.csproj" />
     <ProjectReference Include="../Watermark.Workspace/Watermark.Workspace.csproj" />
     <ProjectReference Include="../Watermark.NativeUI/Watermark.NativeUI.csproj" />

@@ -185,7 +185,7 @@ public sealed class WMWorkspacePreviewService(
                     }
                     else if (step.Operation.Kind == WMImageOperationKind.ColorGrade)
                     {
-                        var recipe = JsonSerializer.Deserialize<WMColorRecipe>(step.Operation.ParametersJson)
+                        var recipe = JsonSerializer.Deserialize(step.Operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                                      ?? throw new InvalidOperationException("无法恢复调色参数。");
                         next = colorProcessor.ApplyToBitmap(
                             current, plan.ColorInputArtifact, recipe, parallelOptions);
@@ -272,7 +272,7 @@ public sealed class WMWorkspacePreviewService(
         {
             var path = LayoutPath(imagePath);
             return File.Exists(path)
-                ? JsonSerializer.Deserialize<WMTemplateLayoutSnapshot>(File.ReadAllText(path))
+                ? JsonSerializer.Deserialize(File.ReadAllText(path), WMWorkspaceOperationJsonContext.Default.WMTemplateLayoutSnapshot)
                 : null;
         }
         catch { return null; }
@@ -289,7 +289,7 @@ public sealed class WMWorkspacePreviewService(
         {
             await File.WriteAllTextAsync(
                 temporary,
-                JsonSerializer.Serialize(layout),
+                JsonSerializer.Serialize(layout, WMWorkspaceOperationJsonContext.Default.WMTemplateLayoutSnapshot),
                 cancellationToken).ConfigureAwait(false);
             File.Move(temporary, path, true);
         }

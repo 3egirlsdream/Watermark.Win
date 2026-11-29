@@ -6,7 +6,6 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
-using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Watermark.Razor.Workspace;
@@ -93,12 +92,9 @@ public sealed class DesktopAppliedTemplateFooter : Border
         var check = new PhosphorIcon("check") { Width = 13, Height = 13, IsHitTestVisible = false };
         TextElement.SetForeground(check, Brushes.White);
         square.Child = check;
-        square.Bind(BackgroundProperty, new Binding(nameof(ToggleButton.IsChecked))
-        { Source = parent, Converter = new FuncValueConverter<bool?, IBrush>(value => value == true ? Brush("#1769D2") : Brushes.White) });
-        square.Bind(BorderBrushProperty, new Binding(nameof(ToggleButton.IsChecked))
-        { Source = parent, Converter = new FuncValueConverter<bool?, IBrush>(value => value == true ? Brush("#1769D2") : Brush("#767676")) });
-        check.Bind(IsVisibleProperty, new Binding(nameof(ToggleButton.IsChecked))
-        { Source = parent, Converter = new FuncValueConverter<bool?, bool>(value => value == true) });
+        square.Bind(BackgroundProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, value => value == true ? Brush("#1769D2") : Brushes.White));
+        square.Bind(BorderBrushProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, value => value == true ? Brush("#1769D2") : Brush("#767676")));
+        check.Bind(IsVisibleProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, value => value == true));
         var outline = new DesktopAccountFocusOutline
         {
             Margin = new Thickness(-4), TargetCornerRadius = new CornerRadius(3),

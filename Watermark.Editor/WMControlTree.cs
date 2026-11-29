@@ -319,14 +319,11 @@ public static class WMControlTree
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentNullException.ThrowIfNull(controlType);
-        if (controlType != typeof(WMContainer)
-            && controlType != typeof(WMText)
-            && controlType != typeof(WMLogo)
-            && controlType != typeof(WMLine))
-            throw new ArgumentException("控件类型无效。", nameof(controlType));
-
-        var control = (IWMControl?)Activator.CreateInstance(controlType)
-            ?? throw new ArgumentException("无法创建控件。", nameof(controlType));
+        IWMControl control = controlType == typeof(WMContainer) ? new WMContainer()
+            : controlType == typeof(WMText) ? new WMText()
+            : controlType == typeof(WMLogo) ? new WMLogo()
+            : controlType == typeof(WMLine) ? new WMLine()
+            : throw new ArgumentException("控件类型无效。", nameof(controlType));
         if (control is WMText text && text.Exifs.Count == 0)
         {
             // A newly inserted text layer must have measurable content so it can

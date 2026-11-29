@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Watermark.Shared.Enums;
 using Watermark.Shared.Models;
 
@@ -36,12 +37,13 @@ public interface IWMPendingMembershipStore
     Task DeleteAsync(string userId, string outTradeNo, CancellationToken token = default);
 }
 
-public sealed class WMPendingMembershipStore : IWMPendingMembershipStore
+public sealed partial class WMPendingMembershipStore : IWMPendingMembershipStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = true)]
+    [JsonSerializable(typeof(PendingMembershipState))]
+    private sealed partial class MembershipJsonContext : JsonSerializerContext
     {
-        WriteIndented = true
-    };
+    }
 
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly string path;
@@ -129,7 +131,7 @@ public sealed class WMPendingMembershipStore : IWMPendingMembershipStore
             await using var stream = new FileStream(
                 path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 16 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            return await JsonSerializer.DeserializeAsync<PendingMembershipState>(stream, JsonOptions, token)
+            return await JsonSerializer.DeserializeAsync(stream, MembershipJsonContext.Default.PendingMembershipState, token)
                        .ConfigureAwait(false)
                    ?? new PendingMembershipState();
         }
@@ -151,7 +153,7 @@ public sealed class WMPendingMembershipStore : IWMPendingMembershipStore
                              temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                              16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                await JsonSerializer.SerializeAsync(stream, state, JsonOptions, token).ConfigureAwait(false);
+                await JsonSerializer.SerializeAsync(stream, state, MembershipJsonContext.Default.PendingMembershipState, token).ConfigureAwait(false);
                 await stream.FlushAsync(token).ConfigureAwait(false);
             }
             File.Move(temporary, path, true);

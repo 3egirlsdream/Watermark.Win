@@ -149,7 +149,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
             steps.Add(new WMRenderPlanStep(CreateOperation(
                 WMImageOperationKind.Crop,
                 artifact.Id,
-                effective.CropSettings)));
+                effective.CropSettings, WMImageJsonContext.Default.WMCropSettings)));
         }
         var templateId = effective.TemplateId;
         if (!string.IsNullOrWhiteSpace(templateId))
@@ -162,7 +162,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
             steps.Add(new WMRenderPlanStep(CreateOperation(
                 WMImageOperationKind.Template,
                 steps.Count == 0 ? artifact.Id : steps[^1].Operation.OutputArtifactIds[0],
-                new WMTemplateOperationSettings(canvas))));
+                new WMTemplateOperationSettings(canvas), WMImageJsonContext.Default.WMTemplateOperationSettings)));
         }
 
         if (target.Purpose != WMRenderPurpose.InteractiveBase)
@@ -175,7 +175,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
                 steps.Add(new WMRenderPlanStep(CreateOperation(
                     WMImageOperationKind.ColorGrade,
                     steps.Count == 0 ? artifact.Id : steps[^1].Operation.OutputArtifactIds[0],
-                    recipe)));
+                    recipe, WMImageJsonContext.Default.WMColorRecipe)));
             }
         }
 
@@ -197,9 +197,10 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
     private static WMImageOperation CreateOperation<TSettings>(
         WMImageOperationKind kind,
         string inputArtifactId,
-        TSettings settings)
+        TSettings settings,
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<TSettings> typeInfo)
     {
-        var parameters = JsonSerializer.Serialize(settings);
+        var parameters = JsonSerializer.Serialize(settings, typeInfo);
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{kind}|{parameters}")))[..24];
         return new WMImageOperation
         {
@@ -301,8 +302,7 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
             {
                 if (operation.Kind == WMImageOperationKind.Template)
                 {
-                    var selection = JsonSerializer.Deserialize<WMWorkspaceTemplateSelection>(
-                        operation.ParametersJson);
+                    var selection = JsonSerializer.Deserialize(operation.ParametersJson, WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection);
                     if (selection is not null)
                     {
                         templateId = selection.TemplateId;
@@ -311,11 +311,11 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
                 }
                 else if (operation.Kind == WMImageOperationKind.ColorGrade)
                 {
-                    colorRecipe = JsonSerializer.Deserialize<WMColorRecipe>(operation.ParametersJson);
+                    colorRecipe = JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe);
                 }
                 else if (operation.Kind == WMImageOperationKind.Crop)
                 {
-                    cropSettings = JsonSerializer.Deserialize<WMCropSettings>(operation.ParametersJson)
+                    cropSettings = JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMCropSettings)
                                    ?? WMCropSettings.Identity;
                 }
             }

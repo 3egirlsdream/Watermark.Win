@@ -198,7 +198,7 @@ public sealed class WMPosterAssetLibrary(
             {
                 await File.WriteAllTextAsync(
                     temporary,
-                    JsonSerializer.Serialize(current),
+                    JsonSerializer.Serialize(current, WMWorkspaceOperationJsonContext.Default.ListString),
                     cancellationToken).ConfigureAwait(false);
                 File.Move(temporary, RecentPath, true);
             }
@@ -475,7 +475,7 @@ public sealed class WMPosterAssetLibrary(
         {
             if (!File.Exists(RecentPath)) return [];
             var json = await File.ReadAllTextAsync(RecentPath, cancellationToken).ConfigureAwait(false);
-            return JsonSerializer.Deserialize<List<string>>(json)?
+            return JsonSerializer.Deserialize(json, WMWorkspaceOperationJsonContext.Default.ListString)?
                 .Where(path => !string.IsNullOrWhiteSpace(path)
                                && File.Exists(path)
                                && IsAllowedRecentPath(Path.GetFullPath(path))

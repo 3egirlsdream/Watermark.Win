@@ -109,7 +109,8 @@ public sealed class WMCollageDerivedMediaProcessor(
             WMImageOperationKind.Collage,
             inputs.Select(item => item.Id),
             [artifactId],
-            settings);
+            settings,
+            WMWorkspaceOperationJsonContext.Default.WMCollageSettings);
         var artifact = new WMImageArtifact
         {
             Id = artifactId,

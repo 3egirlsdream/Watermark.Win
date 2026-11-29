@@ -67,7 +67,8 @@ public sealed partial class WMWorkspaceController
                 var mediaId = snapshot.CurrentMediaId!;
                 var overrides = new Dictionary<string,string?>(snapshot.TemplateIdsByMediaId, StringComparer.Ordinal) { [mediaId] = edit.TemplateId };
                 var previewSession = AppendTransaction(snapshot with { TemplateIdsByMediaId = overrides }, "预览模板", WMImageOperationKind.Template,
-                    [mediaId], new WMWorkspaceTemplateSelection(edit.TemplateId, edit.CanvasJson));
+                    [mediaId], new WMWorkspaceTemplateSelection(edit.TemplateId, edit.CanvasJson),
+                    WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection);
                 var (plan, _) = await CompileSettledPreviewPlanAsync(previewSession, mediaId, token).ConfigureAwait(false);
                 var product = await previewService.RenderAsync(plan, version, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested(); if (!Matches()) throw new OperationCanceledException("模板编辑会话已切换。", token);

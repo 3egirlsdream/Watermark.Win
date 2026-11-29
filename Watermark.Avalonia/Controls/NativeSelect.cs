@@ -100,7 +100,7 @@ public sealed class NativeSelect : ComboBox
             var root = new Panel(); root.Children.Add(trigger); root.Children.Add(popup); return root;
         });
         popup.PlacementTarget = this;
-        popup.Bind(Popup.IsOpenProperty,new Binding(nameof(IsDropDownOpen)) { Source = this, Mode = BindingMode.TwoWay });
+        popup[!Popup.IsOpenProperty] = this[(!IsDropDownOpenProperty).WithMode(BindingMode.TwoWay)];
         popup.Opened += (_,_) =>
         {
             if (!Available) { IsDropDownOpen = false; return; }
@@ -260,12 +260,12 @@ public sealed class NativeSelect : ComboBox
         {
             var presenter=new global::Avalonia.Controls.Presenters.ContentPresenter { Name="PART_ContentPresenter",HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Center };
             scope.Register("PART_ContentPresenter",presenter);
-            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.ContentProperty,new Binding(nameof(ContentControl.Content)){Source=parent});
-            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty,new Binding(nameof(Background)){Source=parent});
-            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.BorderBrushProperty,new Binding(nameof(BorderBrush)){Source=parent});
-            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.BorderThicknessProperty,new Binding(nameof(BorderThickness)){Source=parent});
-            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.CornerRadiusProperty,new Binding(nameof(CornerRadius)){Source=parent});
-            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.PaddingProperty,new Binding(nameof(Padding)){Source=parent});
+            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.ContentProperty,parent.GetObservable(ContentControl.ContentProperty));
+            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty,parent.GetObservable(BackgroundProperty));
+            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.BorderBrushProperty,parent.GetObservable(BorderBrushProperty));
+            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.BorderThicknessProperty,parent.GetObservable(BorderThicknessProperty));
+            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.CornerRadiusProperty,parent.GetObservable(CornerRadiusProperty));
+            presenter.Bind(global::Avalonia.Controls.Presenters.ContentPresenter.PaddingProperty,parent.GetObservable(PaddingProperty));
             return presenter;
         })) } };
         AutomationProperties.SetAutomationId(b,id);return b;

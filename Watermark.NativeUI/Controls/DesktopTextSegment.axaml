@@ -36,8 +36,8 @@
   </Style>
   <!-- Keep the original border when Fluent enters hover or focus. The separate outline has a 2px gap. -->
   <Style Selector="TextBox.text-composer-literal:pointerover /template/ Border#PART_BorderElement, TextBox.text-composer-literal:focus /template/ Border#PART_BorderElement, TextBox.text-segment-setting:pointerover /template/ Border#PART_BorderElement, TextBox.text-segment-setting:focus /template/ Border#PART_BorderElement">
-    <Setter Property="Background" Value="{ReflectionBinding Background, RelativeSource={RelativeSource FindAncestor, AncestorType=TextBox}}" />
-    <Setter Property="BorderBrush" Value="{ReflectionBinding BorderBrush, RelativeSource={RelativeSource FindAncestor, AncestorType=TextBox}}" />
+    <Setter Property="Background" Value="{CompiledBinding Background, RelativeSource={RelativeSource FindAncestor, AncestorType=TextBox}, DataType=TextBox}" />
+    <Setter Property="BorderBrush" Value="{CompiledBinding BorderBrush, RelativeSource={RelativeSource FindAncestor, AncestorType=TextBox}, DataType=TextBox}" />
     <Setter Property="BorderThickness" Value="1" />
   </Style>
   <Style Selector="TextBox.text-composer-literal.selected /template/ Border#PART_BorderElement">

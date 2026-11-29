@@ -344,7 +344,8 @@ public sealed partial class WMWorkspaceController
                     "应用模板",
                     WMImageOperationKind.Template,
                     mediaIds,
-                    selection);
+                    selection,
+                    WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection);
                 opened = NextRevision(opened);
                 await sessionStore.SaveAsync(opened, epochToken).ConfigureAwait(false);
             }
@@ -692,7 +693,7 @@ public sealed partial class WMWorkspaceController
                     Guid.NewGuid().ToString("N"),
                     WMWorkspaceJobKind.DerivedMedia,
                     WMWorkspaceJobStatus.Running,
-                    System.Text.Json.JsonSerializer.Serialize(request),
+                    System.Text.Json.JsonSerializer.Serialize(request, WMWorkspaceOperationJsonContext.Default.WMDerivedMediaRequest),
                     [],
                     now,
                     now);
@@ -942,7 +943,8 @@ public sealed partial class WMWorkspaceController
                 "裁切图片",
                 WMImageOperationKind.Crop,
                 [media.Id],
-                draft);
+                draft,
+                WMImageJsonContext.Default.WMCropSettings);
             updated = NextRevision(updated with
             {
                 Mode = context.Session.Mode == WMWorkspaceMode.Crop
@@ -1028,7 +1030,8 @@ public sealed partial class WMWorkspaceController
                         "调整颜色",
                         WMImageOperationKind.ColorGrade,
                         targetIds,
-                        pendingColor);
+                        pendingColor,
+                        WMImageJsonContext.Default.WMColorRecipe);
                 }
             }
             updated = NextRevision(updated with
@@ -1104,7 +1107,8 @@ public sealed partial class WMWorkspaceController
                 "预览模板",
                 WMImageOperationKind.Template,
                 targetIds,
-                new WMWorkspaceTemplateSelection(edit.TemplateId, edit.CanvasJson));
+                new WMWorkspaceTemplateSelection(edit.TemplateId, edit.CanvasJson),
+                WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection);
             intent = ++intentRevision;
             state = state with
             {
@@ -1215,7 +1219,8 @@ public sealed partial class WMWorkspaceController
                     templateId is null ? "移除模板" : "应用模板",
                     WMImageOperationKind.Template,
                     targetIds,
-                    selection);
+                    selection,
+                    WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection);
                 updated = NextRevision(updated);
                 var currentTemplate = GetEffectiveTemplateId(updated, updated.CurrentMediaId);
                 var intent = CommitSession(context.Epoch, updated, clearColorDraft: false, value => value with
@@ -2117,7 +2122,7 @@ public sealed partial class WMWorkspaceController
                     Guid.NewGuid().ToString("N"),
                     WMWorkspaceJobKind.DerivedMedia,
                     WMWorkspaceJobStatus.Running,
-                    System.Text.Json.JsonSerializer.Serialize(plan),
+                    System.Text.Json.JsonSerializer.Serialize(plan, WMWorkspaceOperationJsonContext.Default.WMPosterApplicationPlan),
                     [],
                     now,
                     now);
@@ -2527,7 +2532,8 @@ public sealed partial class WMWorkspaceController
                     WMWorkspaceJobKind.MultiFrame,
                     WMWorkspaceJobStatus.Running,
                     System.Text.Json.JsonSerializer.Serialize(new WMWorkspaceMultiFrameSelection(
-                        targetMediaId, lights, darks, normalizedSettings)),
+                        targetMediaId, lights, darks, normalizedSettings),
+                        WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection),
                     [],
                     DateTime.UtcNow,
                     DateTime.UtcNow);
@@ -2598,7 +2604,7 @@ public sealed partial class WMWorkspaceController
                     targetMediaId, lights, darks, normalizedSettings);
                 var recordedOperation = result.Operation with
                 {
-                    ParametersJson = System.Text.Json.JsonSerializer.Serialize(selection)
+                    ParametersJson = System.Text.Json.JsonSerializer.Serialize(selection, WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection)
                 };
                 var cursor = Math.Clamp(
                     checkpointSession.HistoryCursor, 0, checkpointSession.Transactions.Count);
@@ -3073,7 +3079,7 @@ public sealed partial class WMWorkspaceController
             Guid.NewGuid().ToString("N"),
             WMWorkspaceJobKind.Export,
             WMWorkspaceJobStatus.Running,
-            System.Text.Json.JsonSerializer.Serialize(request),
+            System.Text.Json.JsonSerializer.Serialize(request, WMWorkspaceOperationJsonContext.Default.WMExportRequest),
             [],
             DateTime.UtcNow,
             DateTime.UtcNow);
@@ -3349,7 +3355,8 @@ public sealed partial class WMWorkspaceController
                 "调整颜色",
                 WMImageOperationKind.ColorGrade,
                 targetIds,
-                recipe);
+                recipe,
+                WMImageJsonContext.Default.WMColorRecipe);
             updated = NextRevision(updated);
             var currentRecipe = GetEffectiveColorRecipe(updated, updated.CurrentMediaId);
             var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
@@ -4651,7 +4658,8 @@ public sealed partial class WMWorkspaceController
         string label,
         WMImageOperationKind kind,
         IReadOnlyList<string> mediaIds,
-        TSettings settings)
+        TSettings settings,
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<TSettings> typeInfo)
     {
         var targetIds = mediaIds.ToHashSet(StringComparer.Ordinal);
         var inputArtifactIds = value.Media
@@ -4662,7 +4670,8 @@ public sealed partial class WMWorkspaceController
             kind,
             inputArtifactIds,
             inputArtifactIds.Select(_ => Guid.NewGuid().ToString("N")),
-            settings);
+            settings,
+            typeInfo);
         var cursor = Math.Clamp(value.HistoryCursor, 0, value.Transactions.Count);
         var transactions = value.Transactions.Take(cursor).Append(new WMWorkspaceTransaction
         {
@@ -4764,7 +4773,7 @@ public sealed partial class WMWorkspaceController
                 try
                 {
                     selection = System.Text.Json.JsonSerializer
-                        .Deserialize<WMWorkspaceTemplateSelection>(operation.ParametersJson);
+                        .Deserialize(operation.ParametersJson, WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection);
                 }
                 catch (System.Text.Json.JsonException)
                 {
@@ -4778,7 +4787,7 @@ public sealed partial class WMWorkspaceController
                 WMColorRecipe? recipe;
                 try
                 {
-                    recipe = System.Text.Json.JsonSerializer.Deserialize<WMColorRecipe>(operation.ParametersJson);
+                    recipe = System.Text.Json.JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe);
                 }
                 catch (System.Text.Json.JsonException)
                 {
@@ -4792,7 +4801,7 @@ public sealed partial class WMWorkspaceController
                 WMCropSettings? crop;
                 try
                 {
-                    crop = System.Text.Json.JsonSerializer.Deserialize<WMCropSettings>(operation.ParametersJson);
+                    crop = System.Text.Json.JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMCropSettings);
                 }
                 catch (System.Text.Json.JsonException)
                 {
@@ -4808,7 +4817,7 @@ public sealed partial class WMWorkspaceController
                 try
                 {
                     selection = System.Text.Json.JsonSerializer
-                        .Deserialize<WMWorkspaceMultiFrameSelection>(operation.ParametersJson);
+                        .Deserialize(operation.ParametersJson, WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection);
                 }
                 catch (System.Text.Json.JsonException)
                 {
@@ -4869,7 +4878,7 @@ public sealed partial class WMWorkspaceController
             try
             {
                 return System.Text.Json.JsonSerializer
-                    .Deserialize<WMWorkspaceTemplateSelection>(operation.ParametersJson);
+                    .Deserialize(operation.ParametersJson, WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection);
             }
             catch (System.Text.Json.JsonException)
             {

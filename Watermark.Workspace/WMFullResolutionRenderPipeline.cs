@@ -167,7 +167,7 @@ public sealed class WMFastJpegExportService
                 }
                 else if (operation.Kind == WMImageOperationKind.ColorGrade)
                 {
-                    var recipe = JsonSerializer.Deserialize<WMColorRecipe>(operation.ParametersJson)
+                    var recipe = JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                         ?? throw new InvalidOperationException("无法恢复调色参数。");
                     next = colorProcessor.ApplyToBitmap(
                         current,
@@ -354,7 +354,7 @@ public sealed class WMFullResolutionRenderPipeline
             }
             if (step.Operation.Kind == WMImageOperationKind.ColorGrade)
             {
-                var recipe = JsonSerializer.Deserialize<WMColorRecipe>(step.Operation.ParametersJson);
+                var recipe = JsonSerializer.Deserialize(step.Operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe);
                 if (recipe is null) return false;
                 recipe.UpgradeToCurrentSchema();
                 if (recipe.PipelineVersion != WMColorPipelineVersion.OcioLinearSrgbV1) return false;
@@ -522,7 +522,7 @@ public sealed class WMFullResolutionRenderPipeline
                 }
                 else if (operation.Kind == WMImageOperationKind.ColorGrade)
                 {
-                    var recipe = JsonSerializer.Deserialize<WMColorRecipe>(operation.ParametersJson)
+                    var recipe = JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                         ?? throw new InvalidOperationException("无法恢复高精度调色参数。");
                     recipe.UpgradeToCurrentSchema();
                     currentPath = (await scheduler.RunAsync(parallelOptions => highPrecisionColorPipeline.Apply(
@@ -605,10 +605,10 @@ public sealed class WMFullResolutionRenderPipeline
         WMImageArtifact? runtimeArtifact = null)
     {
         if (operation.Kind == WMImageOperationKind.ColorGrade)
-            return JsonSerializer.Deserialize<WMColorRecipe>(operation.ParametersJson)
+            return JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                    ?? throw new InvalidOperationException("无法恢复调色参数。");
         if (operation.Kind == WMImageOperationKind.Crop)
-            return JsonSerializer.Deserialize<WMCropSettings>(operation.ParametersJson)
+            return JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMCropSettings)
                    ?? throw new InvalidOperationException("无法恢复裁切参数。");
         if (operation.Kind == WMImageOperationKind.Template)
         {
