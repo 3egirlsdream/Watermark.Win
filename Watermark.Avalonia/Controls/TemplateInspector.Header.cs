@@ -39,8 +39,24 @@ public sealed partial class TemplateInspector
             name.LineHeight = 19.5;
         }
         AutomationProperties.SetName(name, "名称"); nameInput = name; row.Children.Add(name);
-        var badge = new Border { Background = Brush("#E7ECF2"), CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 3), VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = node is null ? "画布" : HeaderTypeName(node), FontSize = 10, FontWeight = FontWeight.Bold, Foreground = Brush("#5E6B7B") } };
+        var badgeTint = node switch
+        {
+            WMContainer => StudioTheme.ContainerTint,
+            WMText => StudioTheme.TextTint,
+            WMLogo => StudioTheme.LogoTint,
+            WMLine => StudioTheme.LineTint,
+            _ => StudioTheme.InkSecondary
+        };
+        var badgeBg = node switch
+        {
+            WMContainer => Brush("#EFF6FF"),
+            WMText => Brush("#ECFDF5"),
+            WMLogo => Brush("#FFFBEB"),
+            WMLine => Brush("#F5F3FF"),
+            _ => Brush("#F1F5F9")
+        };
+        var badge = new Border { Background = badgeBg, CornerRadius = new CornerRadius(5), Padding = new Thickness(7, 3), VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = node is null ? "画布" : HeaderTypeName(node), FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = badgeTint } };
         if (!MobileStyle && badge.Child is TextBlock type)
         {
             type.Height = type.LineHeight = 15;

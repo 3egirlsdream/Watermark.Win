@@ -108,7 +108,7 @@ public sealed class ColorCurveEditor : Control, IDisposable
         context.DrawGeometry(null,new Pen(line,2.2*scale, lineCap:PenLineCap.Round),path);
         for(var i=0;i<points.Count;i++){var color=i==0||i==points.Count-1?Color.FromRgb((byte)(node.R*.9),(byte)(node.G*.9),(byte)(node.B*.9)):node;context.DrawEllipse(new SolidColorBrush(color),new Pen(i==selected&&IsKeyboardFocusWithin?new SolidColorBrush(Color.Parse("#5BA0FF")):Brushes.White,(i==selected&&IsKeyboardFocusWithin?3.5:2.4)*scale),Map(points[i]),7*scale,7*scale);}
         var labels=new SolidColorBrush(Color.Parse("#8CFFFFFF"));
-        foreach(var(text,x,y)in new[]{("0",18d,237d),("255",294d,237d),("0",3d,222d),("255",1d,24d)}){var t=new FormattedText(text,System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface(DesktopColorTypography.Family),9*scale,labels);context.DrawText(t,new Point(ox+x*scale,oy+(y-9)*scale));}
+        foreach(var(text,x,y)in new[]{("0",30d,237d),("255",292d,237d),("0",3d,207d),("255",1d,24d)}){var t=new FormattedText(text,System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface(DesktopColorTypography.Family),9*scale,labels);context.DrawText(t,new Point(ox+x*scale,oy+(y-9)*scale));}
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

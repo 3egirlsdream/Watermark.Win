@@ -88,10 +88,23 @@ public sealed partial class DesignerLayerTree
         ToolTip.SetTip(grip, locked ? "图层已锁定" : "拖动图层");
         if (locked) return;
 
-        // Handle the press before Avalonia focuses the closest focusable element.
+        // Allow dragging from anywhere on an unlocked row (except buttons/rename TextBox) as well as the grip.
         row.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (ReferenceEquals(e.Source, grip)) StartDrag(id, grip, e);
+            if (e.Source is Control source && !source.GetSelfAndVisualAncestors().Any(v => v is Button or TextBox))
+            {
+                if (e.ClickCount >= 2)
+                {
+                    BeginRename(id);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
+                {
+                    editor?.Select(id);
+                    StartDrag(id, grip, e);
+                }
+            }
         }, RoutingStrategies.Tunnel);
         grip.PointerEntered += (_, e) =>
         {
@@ -221,7 +234,7 @@ public sealed partial class DesignerLayerTree
     {
         var menu = new ContextMenu
         {
-            Width = (isAddMenu ? AddMenuWidth : 126) + MenuShadowInsets.Left + MenuShadowInsets.Right,
+            Width = (isAddMenu ? AddMenuWidth : 184) + MenuShadowInsets.Left + MenuShadowInsets.Right,
             UseLayoutRounding = false,
             FontFamily = DesktopColorTypography.Family,
             Placement = isAddMenu ? PlacementMode.BottomEdgeAlignedLeft : PlacementMode.BottomEdgeAlignedRight,

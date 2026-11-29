@@ -74,8 +74,8 @@
     </Style>
     <FluentTheme>
       <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Light" Accent="#2878E5" />
-        <ColorPaletteResources x:Key="Dark" Accent="#2878E5" />
+        <ColorPaletteResources x:Key="Light" Accent="#2563EB" />
+        <ColorPaletteResources x:Key="Dark" Accent="#2563EB" />
       </FluentTheme.Palettes>
     </FluentTheme>
     <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
@@ -196,7 +196,7 @@
       <Setter Property="Background" Value="#1B000000" />
     </Style>
     <Style Selector="Button.desktop-dialog-tint.desktop-dialog-primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#5A34FF" />
+      <Setter Property="Background" Value="#1D4ED8" />
     </Style>
     <Style Selector="Button.preview-compare, Button.preview-exif">
       <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />

@@ -1,22 +1,31 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
+using Watermark.Editor;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
 
 public sealed partial class TemplateCanvas
 {
-    private static readonly IBrush selectionBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#1769E0"));
+    private static readonly IBrush selectionBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#2563EB"));
+    private static readonly IBrush lockedBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#F59E0B"));
+    private static readonly Pen lockedSelectionPen = new(lockedBrush, 1.5, new DashStyle([4, 3], 0));
+    private static readonly Pen emptyContainerPen = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#7094A3B8")), 1, new DashStyle([4, 4], 0));
+    private static readonly IBrush stageDotBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#1FFFFFFF"));
+    private static readonly IBrush checkerLightBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#F8FAFC"));
+    private static readonly IBrush checkerDarkBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#E2E8F0"));
+    private static readonly IBrush hudBackgroundBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#EB0F172A"));
+    private static readonly Pen hudBorderPen = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#33FFFFFF")), 1);
     private static readonly Pen selectionEdgeHalo = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#DBFFFFFF")), .5);
     private static readonly BoxShadows handleShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 1, Blur = 3 });
     private static readonly BoxShadows rotationShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 2, Blur = 5 });
-    private static readonly IBrush handleHoverBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#291769E0"));
-    private static readonly Pen layerHoverOutline = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#AD1769E0")), 1);
+    private static readonly IBrush handleHoverBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#292563EB"));
+    private static readonly Pen layerHoverOutline = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#B82563EB")), 1);
     // CSS blur 5 has sigma 2.5. Avalonia's Skia shadow converts blur to sigma.
     private static readonly BoxShadows handleHoverShadow = new(new BoxShadow { Color = global::Avalonia.Media.Color.Parse("#380A2D60"), OffsetY = 2, Blur = 6.928 });
-    // The 36 DIP CSS blur has sigma 18. Skia's box-shadow radius uses
-    // sigma = 0.288675 × radius + 0.5 rather than half the radius.
-    private static readonly BoxShadows desktopPaperShadow = BoxShadows.Parse("0 12 60.622 #331F2937, 0 0 0 1 #33525F70");
+    // Soft elevated shadow around canvas paper on dark studio stage.
+    private static readonly BoxShadows desktopPaperShadow = BoxShadows.Parse("0 16 48 #66000000, 0 0 0 1 #33FFFFFF");
     private const double DesktopRotationRadius = 5.5;
 
     private Size ResizeHandleSize(string name) => MobileStyle ? new Size(12, 12) : name switch
@@ -97,13 +106,18 @@ public sealed partial class TemplateCanvas
 
     private void DrawDesktopHoveredLayers(DrawingContext context, string? selectedId)
     {
-        if (hoveredDesktopLayer is not { } hoveredId || PresentationFrame is not { } scene) return;
+        // Never paint stale frozen hover outlines while actively dragging, rotating, or resizing.
+        if (IsInteracting || hoveredDesktopLayer is not { } hoveredId || PresentationFrame is not { } scene) return;
         var layer = scene.Layers.FirstOrDefault(candidate => candidate.NodeId == hoveredId);
         while (layer is not null)
         {
             if (layer.NodeId != selectedId)
             {
-                var bounds = DesktopOverlayBounds(layer.Bounds);
+                var rawBounds = resizePresentation is { LiveBounds.Count: > 0 } held
+                    && held.LiveBounds.TryGetValue(layer.NodeId, out var live)
+                    ? live
+                    : layer.Bounds;
+                var bounds = DesktopOverlayBounds(rawBounds);
                 var rect = new Rect(0, 0, bounds.Width * zoom, bounds.Height * zoom);
                 var matrix = Matrix.CreateScale(1 / zoom, 1 / zoom) * World(bounds, useOverlayBounds: true) * view;
                 using (context.PushTransform(matrix))
@@ -131,15 +145,20 @@ public sealed partial class TemplateCanvas
     {
         var bounds = DesktopOverlayBounds(selected.Bounds); var matrix = SelectionMatrix(bounds);
         var corners = ProjectCorners(bounds, matrix);
-        var pen = new Pen(selectionBrush, 1);
+        var locked = IsLocked(selected);
+        var pen = locked ? lockedSelectionPen : new Pen(selectionBrush, 1);
         for (var index = 0; index < corners.Length; index++)
         {
             var start = corners[index];
             var end = corners[(index + 1) % corners.Length];
-            if (UsesDesktopSelectionShadow) DrawDesktopSelectionEdge(context, start, end);
+            if (!locked && UsesDesktopSelectionShadow) DrawDesktopSelectionEdge(context, start, end);
             else context.DrawLine(pen, start, end);
         }
-        if (IsLocked(selected)) return;
+        if (locked)
+        {
+            DrawLockedBadge(context, corners);
+            return;
+        }
         Point? rotationCenter = null;
         var desktopGuides = HasDesktopAlignmentGuides;
         var showGripHover = lastDragMove is null;
@@ -200,4 +219,80 @@ public sealed partial class TemplateCanvas
         default(Point).Transform(matrix), new Point(bounds.Width, 0).Transform(matrix),
         new Point(bounds.Width, bounds.Height).Transform(matrix), new Point(0, bounds.Height).Transform(matrix)
     ];
+
+    private static void DrawStudioStageGrid(DrawingContext context, Rect viewport)
+    {
+        const double step = 24;
+        for (var y = step / 2; y < viewport.Height; y += step)
+            for (var x = step / 2; x < viewport.Width; x += step)
+                context.FillRectangle(stageDotBrush, new Rect(x - 0.75, y - 0.75, 1.5, 1.5));
+    }
+
+    private bool IsTransparentTemplateBackground()
+    {
+        var bg = Editor?.Draft.BackgroundColor;
+        if (string.IsNullOrWhiteSpace(bg)) return true;
+        return WMTemplateColor.TryParse(bg, out var parsed) && parsed.Alpha < 255;
+    }
+
+    private static void DrawTransparencyCheckerboard(DrawingContext context, Rect paperRect)
+    {
+        using var clip = context.PushClip(paperRect);
+        context.FillRectangle(checkerLightBrush, paperRect);
+        const double tile = 10;
+        var cols = (int)Math.Ceiling(paperRect.Width / tile);
+        var rows = (int)Math.Ceiling(paperRect.Height / tile);
+        for (var r = 0; r < rows; r++)
+            for (var c = (r & 1); c < cols; c += 2)
+                context.FillRectangle(checkerDarkBrush, new Rect(paperRect.X + c * tile, paperRect.Y + r * tile, tile, tile));
+    }
+
+    private void DrawEmptyContainerWireframes(DrawingContext context, Rect surface, string? selectedId)
+    {
+        if (PresentationFrame is not { } scene || Editor is null) return;
+        using var clip = context.PushClip(surface.TransformToAABB(view));
+        foreach (var layer in scene.Layers)
+        {
+            if (layer.NodeId == selectedId || !IsLayerVisible(layer)) continue;
+            if (LiveControl(layer.NodeId) is not WMContainer container) continue;
+            if (container.Controls.Count > 0) continue;
+            if (!string.IsNullOrWhiteSpace(container.Path)) continue;
+            if (container.ContainerProperties is { EnableGaussianBlur: true, GaussianDeep: > 0 } or { EnableShadow: true }) continue;
+            if (WMTemplateColor.TryParse(container.BackgroundColor, out var color) && color.Alpha >= 24) continue;
+            var bounds = DesktopOverlayBounds(layer.Bounds);
+            if (bounds.Width * zoom < 4 || bounds.Height * zoom < 4) continue;
+            var corners = ProjectCorners(bounds, World(bounds, useOverlayBounds: true) * view);
+            for (var i = 0; i < 4; i++)
+                context.DrawLine(emptyContainerPen, corners[i], corners[(i + 1) % 4]);
+        }
+    }
+
+    private static void DrawLockedBadge(DrawingContext context, Point[] corners)
+    {
+        var left = corners.Min(p => p.X);
+        var top = corners.Min(p => p.Y);
+        var text = new FormattedText("已锁定", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(StudioTheme.UiFont, FontStyle.Normal, FontWeight.SemiBold), 10, Brushes.White);
+        var rect = new Rect(left, Math.Max(4, top - text.Height - 6), text.Width + 10, text.Height + 4);
+        context.DrawRectangle(lockedBrush, null, rect, 4, 4);
+        context.DrawText(text, new Point(rect.X + 5, rect.Y + 2));
+    }
+
+    private void DrawLiveGestureHud(DrawingContext context, WMDesignSceneLayer selected)
+    {
+        if (string.IsNullOrEmpty(liveGestureHud)) return;
+        var bounds = DesktopOverlayBounds(selected.Bounds);
+        var corners = ProjectCorners(bounds, SelectionMatrix(bounds));
+        var centerX = (corners.Min(p => p.X) + corners.Max(p => p.X)) / 2;
+        var bottomY = corners.Max(p => p.Y);
+        var text = new FormattedText(liveGestureHud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(StudioTheme.MonoFont, FontStyle.Normal, FontWeight.Medium), 11, Brushes.White);
+        var width = text.Width + 16;
+        var height = text.Height + 8;
+        var x = Math.Clamp(centerX - width / 2, 8, Math.Max(8, Bounds.Width - width - 8));
+        var y = bottomY + 14 + height <= Bounds.Height ? bottomY + 14 : Math.Max(8, corners.Min(p => p.Y) - height - 12);
+        var pill = new Rect(x, y, width, height);
+        context.DrawRectangle(hudBackgroundBrush, hudBorderPen, pill, 6, 6);
+        context.DrawText(text, new Point(pill.X + 8, pill.Y + 4));
+    }
 }

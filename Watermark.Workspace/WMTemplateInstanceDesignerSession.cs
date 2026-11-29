@@ -27,6 +27,11 @@ public sealed class WMTemplateInstanceDesignerSession : IAsyncDisposable
     public long LatestVersion { get { lock (gate) return version; } }
     public bool IsCurrent => !disposed && !completed && !lifetime.IsCancellationRequested && matches();
     public WMTemplateInstanceDesignerPreview? Current { get; private set; }
+    public WMNativeScenePresentation? TryAcquireScenePresentation(string? fingerprint) =>
+        controller.TryAcquireTemplateScenePresentation(fingerprint);
+
+    public Task<WMPreTemplateProxy> AcquireDesignSourceAsync(CancellationToken token = default) =>
+        controller.AcquireTemplateDesignSourceAsync(token);
     internal WMTemplateInstanceDesignerSession(WMWorkspaceController controller, Func<bool> matches,
         Func<WMWorkspaceTemplateEdit,long,CancellationToken,Task<WMTemplateInstancePreviewProduct>> render,
         Func<WMWorkspaceTemplateEdit,Action,CancellationToken,Task> commit, CancellationToken ownerToken, (int Width,int Height) sourceSize)
@@ -89,6 +94,23 @@ public sealed class WMTemplateInstanceDesignerSession : IAsyncDisposable
             if (committing || !IsCurrent) throw new OperationCanceledException("模板编辑会话已切换。",token);
             if (Current?.Version != version || renderedEdit != edit) throw new InvalidOperationException("最新实例预览尚未完成，暂不能应用。");
             committing = true; latest?.Cancel(); return committingTask = Task.Run(()=>CommitCoreAsync(edit,token));
+        }
+    }
+
+    /// <summary>
+    /// Commits a draft edited locally by <see cref="WMComponentDesignEngine"/> directly to the
+    /// workspace without requiring an intermediate monolithic workspace PNG preview render.
+    /// </summary>
+    public Task CommitDirectAsync(WMCanvas canvas, CancellationToken token = default)
+    {
+        var edit = WMWorkspaceTemplateEdit.FromCanvas(canvas, canvas.Path);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (committing || !IsCurrent) throw new OperationCanceledException("模板编辑会话已切换。", token);
+            committing = true;
+            latest?.Cancel();
+            return committingTask = Task.Run(() => CommitCoreAsync(edit, token));
         }
     }
     private async Task CommitCoreAsync(WMWorkspaceTemplateEdit edit, CancellationToken token)

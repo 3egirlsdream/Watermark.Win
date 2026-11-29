@@ -94,26 +94,46 @@ public sealed partial class TemplateCanvas
             if (gestureBounds is { } active)
             {
                 if (handle == "rotate") return PointerCursor.Grabbing;
-                if (handle is not null) return CursorForHandle(handle);
-                return LiveControl(active.ControlId) is WMLine ? PointerCursor.Move : PointerCursor.Default;
+                if (handle is not null) return CursorForHandle(handle, VisualRotationAngle(active));
+                return PointerCursor.Move;
             }
         }
         if (!pointerIsInside) return PointerCursor.Default;
         if (spacePressed) return PointerCursor.Grab;
 
-        if (hoveredGrip is not null) return CursorForHandle(hoveredGrip);
-        return hit is not null && LiveControl(hit.NodeId) is WMLine ? PointerCursor.Move : PointerCursor.Default;
+        if (hoveredGrip is not null && SelectionLayer() is { } selectedForCursor)
+            return CursorForHandle(hoveredGrip, VisualRotationAngle(selectedForCursor.Bounds));
+        return hit is not null && !IsLocked(hit) ? PointerCursor.Move : PointerCursor.Default;
     }
 
-    private static PointerCursor CursorForHandle(string grip) => grip switch
+    private double VisualRotationAngle(WMDesignBounds bounds)
     {
-        "e" or "w" => PointerCursor.Horizontal,
-        "n" or "s" => PointerCursor.Vertical,
-        "ne" or "sw" => PointerCursor.DiagonalUp,
-        "nw" or "se" => PointerCursor.DiagonalDown,
-        "rotate" => PointerCursor.Grab,
-        _ => PointerCursor.Default
-    };
+        if (frame is null) return 0;
+        var matrix = World(bounds, useOverlayBounds: true) * ViewMatrix();
+        return Math.Atan2(matrix.M12, matrix.M11) * 180 / Math.PI;
+    }
+
+    private static PointerCursor CursorForHandle(string grip, double rotationDegrees = 0)
+    {
+        if (grip == "rotate") return PointerCursor.Grab;
+        var baseAngle = grip switch
+        {
+            "e" or "w" => 0d,
+            "ne" or "sw" => -45d,
+            "n" or "s" => 90d,
+            "nw" or "se" => 45d,
+            _ => double.NaN
+        };
+        if (double.IsNaN(baseAngle)) return PointerCursor.Default;
+        var total = ((baseAngle + rotationDegrees) % 180 + 180) % 180;
+        return total switch
+        {
+            < 22.5 or >= 157.5 => PointerCursor.Horizontal,
+            < 67.5 => PointerCursor.DiagonalDown,
+            < 112.5 => PointerCursor.Vertical,
+            _ => PointerCursor.DiagonalUp
+        };
+    }
 
     private static Cursor CreateDesktopCursor(PointerCursor kind) =>
         new(kind switch

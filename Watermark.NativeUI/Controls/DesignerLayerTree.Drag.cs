@@ -26,18 +26,37 @@ public sealed partial class DesignerLayerTree
     private sealed record DropCandidate(Control View, string? Parent, int Index, string? IntoContainer, bool After);
 
     public bool MoveLayer(string controlId, string? parentId, int rawIndex) =>
-        MoveLayer(controlId, parentId, rawIndex, expandDestination: true);
+        MoveLayer(controlId, parentId, rawIndex, expandDestination: true, joinFlow: false);
 
-    private bool MoveLayer(string controlId, string? parentId, int rawIndex, bool expandDestination)
+    private bool MoveLayer(string controlId, string? parentId, int rawIndex, bool expandDestination, bool joinFlow = false)
     {
         if (!CanEdit || !ValidateDrop(controlId, parentId, rawIndex, out var index, out var changesOrder)
             || !changesOrder || GetFrame() is not { } frame) return false;
         try
         {
             var moved = false;
-            editor!.Mutate("移动图层", () => moved = WMControlTree.MovePreservingVisualBounds(editor.Draft, controlId, parentId, index,
-                frame.Layers.Select(layer => layer.Bounds).ToArray(), frame.CanvasWidth, frame.CanvasHeight),
-                WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order, [controlId]);
+            var convertToFlow = joinFlow && parentId is not null;
+            editor!.Mutate(convertToFlow ? "移入流式布局" : "移动图层", () =>
+            {
+                if (convertToFlow)
+                {
+                    moved = WMControlTree.Move(editor.Draft, controlId, parentId, index);
+                    if (moved && WMControlTree.Find(editor.Draft, controlId) is { } movedNode)
+                    {
+                        movedNode.Style.Position = WMPosition.Static;
+                        movedNode.Style.Top = null;
+                        movedNode.Style.Right = null;
+                        movedNode.Style.Bottom = null;
+                        movedNode.Style.Left = null;
+                        movedNode.Style.Transform = new WMTransform();
+                    }
+                }
+                else
+                {
+                    moved = WMControlTree.MovePreservingVisualBounds(editor.Draft, controlId, parentId, index,
+                        frame.Layers.Select(layer => layer.Bounds).ToArray(), frame.CanvasWidth, frame.CanvasHeight);
+                }
+            }, WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order, [controlId]);
             if (moved)
             {
                 if (expandDestination && parentId is not null) collapsed.Remove(parentId);
@@ -101,7 +120,8 @@ public sealed partial class DesignerLayerTree
                     // Commit a pending name before the move. On Windows only the hover timer expands the destination.
                     if (UsesWindowsDesktopStyle && renameBox is not null && GetFrame() is not null)
                         CommitPendingRename();
-                    PreserveWindowsLayerFocus(() => MoveLayer(id, drop.Parent, drop.Index, expandDestination: !UsesWindowsDesktopStyle));
+                    var joinFlow = drop.Parent is not null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+                    PreserveWindowsLayerFocus(() => MoveLayer(id, drop.Parent, drop.Index, expandDestination: !UsesWindowsDesktopStyle, joinFlow: joinFlow));
                 }
                 else if (UsesWindowsDesktopStyle)
                     PreserveWindowsLayerFocus(() => editor!.Select(id));

@@ -147,13 +147,19 @@ public sealed class MultiFrameControls : UserControl
         };
         workspace.Children.Add(progressLayout);
         preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),false);apply=ActionButton("应用合成",()=>ApplyRequested?.Invoke(),true);
-        var actions = new StackPanel
+        var actions = new Grid
         {
-            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8, Height = 38,
             Children = { preview, apply }
         };
-        var footer=new Border{Child=actions,Padding=new Thickness(0,14),BorderBrush=Brush("#2464748B"),BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,16,0,0)};workspace.Children.Add(footer);content.Children.Add(workspace);
-        surface=new Border{Child=scroll,Background=Brush("#F7F8FA"),BorderBrush=Brush("#1A1F2937"),BorderThickness=new Thickness(1,0,0,0)};
+        Grid.SetColumn(apply, 1);
+        var footer=new Border{Child=actions,Padding=new Thickness(12),Background=Brush("#FAFFFFFF"),BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(0,1,0,0),BoxShadow=BoxShadows.Parse("0 -8 24 0 #0F233142")};
+        content.Children.Add(workspace);
+        var shell = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        shell.Children.Add(scroll);
+        Grid.SetRow(footer, 1);
+        shell.Children.Add(footer);
+        surface=new Border{Child=shell,Background=StudioTheme.PanelSurface,BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(1,0,0,0)};
         Content=surface;
         // Native configuration commands remain available without extra layout rows.
         // The original toolbar also retains export and active-job cancellation.
@@ -203,12 +209,12 @@ public sealed class MultiFrameControls : UserControl
         {
             draft=Copy(state.MultiFrameTool.Draft);busy=state.MultiFrameTool.IsBusy||state.CanCancel;
             var lights=draft.Roles.Count(p=>p.Value==WMFrameRole.Light);var darks=draft.Roles.Count(p=>p.Value==WMFrameRole.Dark);var minimum=draft.Mode==WMStackMode.StarTrail?2:3;
-            count.Text=$"{lights} 张";summary.Present([($"{lights}"," Light"),($"{darks}"," Dark"),($"{minimum}"," 最少 Light"),(FormatBytes(state.Media.Sum(m=>m.Artifact.SourceFingerprint?.Length??0)*4)," 预计缓存")]);
+            count.Text=$"{lights} 张";summary.Present([($"{lights}","Light 帧"),($"{darks}","Dark 帧"),($"{minimum} 张","最少需求"),(FormatBytes(state.Media.Sum(m=>m.Artifact.SourceFingerprint?.Length??0)*4),"预计缓存")]);
             PresentModeSelection(starTrail, draft.Mode == WMStackMode.StarTrail);
             PresentModeSelection(staticSky, draft.Mode == WMStackMode.StaticSky);
             capabilityCard.IsVisible=state.MultiFrameTool.Capability is{IsAvailable:false};capability.Text=state.MultiFrameTool.Capability?.UnavailableReason;
             preview.IsEnabled=apply.IsEnabled=!busy&&lights>=minimum&&state.MultiFrameTool.Capability?.IsAvailable!=false;
-            foreach(var child in workspace.Children)if(child!=progressLayout&&child!=workspace.Children[^1]&&child!=advancedCard)child.IsEnabled=!busy;
+            foreach(var child in workspace.Children)if(child!=progressLayout&&child!=advancedCard)child.IsEnabled=!busy;
             advanced.IsEnabled = !busy;
             save.IsEnabled=discard.IsEnabled=!busy&&state.TransientEditMode==WMWorkspaceMode.MultiFrame;export.IsEnabled=!busy;cancel.IsEnabled=busy;automatic.IsEnabled=!busy;
             alignment.SelectedIndex=(int)Advanced.Alignment;reduction.SelectedIndex=(int)Advanced.Reduction;
@@ -246,7 +252,7 @@ public sealed class MultiFrameControls : UserControl
         Frame? row=null;
         bool Current()=>!busy&&IsEffectivelyVisible&&IsEffectivelyEnabled&&rows.TryGetValue(id,out var current)&&ReferenceEquals(current,row);
         void Role(WMFrameRole? role){if(Current())Change(draft with{Roles=new Dictionary<string,WMFrameRole?>(draft.Roles,StringComparer.Ordinal){[id]=role}});}
-        var name=Text("",16,24,"#263244",700,TextRenderingMode.SubpixelAntialias);name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
+        var name=Text("",12,18,"#1E293B",600,TextRenderingMode.SubpixelAntialias);name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
         var light=RoleButton("Light",()=>Role(WMFrameRole.Light));var dark=RoleButton("Dark",()=>Role(WMFrameRole.Dark));var reference=RoleButton("参考",()=>{if(Current())Change(draft with{Advanced=Advanced with{ReferenceMediaId=Advanced.ReferenceMediaId==id?null:id}});});reference.MinWidth=39;reference.CornerRadius=new(7);
         var roles = new StackPanel { Orientation = Orientation.Horizontal, Children = { light, dark } };
         // Keep the segmented fill and focus rings inside the border at the current DPI.
@@ -311,16 +317,18 @@ public sealed class MultiFrameControls : UserControl
     }
     private static Button ActionButton(string label, Action action, bool primary)
     {
-        var ink = primary ? "#FFFFFF" : "#1F2937";
-        var text = Text(label, 14, 21, ink, 500);
-        text.Padding = new Thickness(1.25, 0, 0, 0);
-        text.KeepFractionalLeftPadding = true;
+        var ink = primary ? "#FFFFFF" : "#334155";
+        var text = Text(label, 13, 18, ink, primary ? 600 : 500);
         var button = new DesktopRippleButton
         {
             Classes = { "workspace-toolbar-button", "desktop-action" }, ReleasePointerFocusOnClick = true,
-            MinWidth = 0, MinHeight = 0, BorderThickness = new Thickness(0), Padding = new Thickness(16, 0),
-            Height = 36, CornerRadius = new CornerRadius(4), ClipToBounds = false, Foreground = Brush(ink),
-            Background = primary ? Brush("#4318FF") : Brushes.Transparent, Content = text,
+            MinWidth = 0, MinHeight = 0,
+            BorderThickness = primary ? default : new Thickness(1),
+            BorderBrush = primary ? null : StudioTheme.BorderStrong,
+            Padding = new Thickness(12, 0),
+            Height = 38, CornerRadius = new CornerRadius(8), ClipToBounds = false, Foreground = Brush(ink),
+            Background = primary ? StudioTheme.Accent : StudioTheme.ChromeSurface, Content = text,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
         };
         RenderOptions.SetRequiresFullOpacityHandling(button, true);
@@ -434,34 +442,38 @@ public sealed class MultiFrameControls : UserControl
     private static IBrush Brush(string c)=>new SolidColorBrush(Color.Parse(c));
     private static string FormatBytes(long n)=>n>=1024L*1024*1024?$"{n/1024d/1024d/1024d:0.0} GB":$"{n/1024d/1024d:0} MB";
     private static void Id(Control c,string id)=>AutomationProperties.SetAutomationId(c,id);
-    private sealed class SummaryPanel:Panel
+    private sealed class SummaryPanel : Grid
     {
-        private readonly double[] widths=new double[4];
-        private string signature="";
-        public void Present((string Value,string Label)[] values)
+        private string signature = "";
+        public SummaryPanel()
         {
-            var next=string.Join('|',values.Select(v=>v.Value+v.Label));if(signature==next)return;signature=next;
-            Children.Clear();foreach(var(v,label)in values){var t=Text(v+label,16,24,"#64748B");t.TextWrapping=TextWrapping.Wrap;var normal=NativeCssFontWeight.SystemTypeface(Families,FontWeight.Normal);t.Inlines=new InlineCollection{new Run(v){FontWeight=FontWeight.Bold,FontFamily=NativeCssSystemFonts.Resolve(Families,FontWeight.Bold),Foreground=Brush("#1F2937")},new Run(label){FontFamily=normal.FontFamily,FontWeight=normal.Weight}};Id(t,"multi-summary-item");Children.Add(t);}
+            ColumnDefinitions = new ColumnDefinitions("*,*");
+            RowDefinitions = new RowDefinitions("Auto,Auto");
+            ColumnSpacing = 8;
+            RowSpacing = 8;
         }
-        protected override Size MeasureOverride(Size available)
+        public void Present((string Value, string Label)[] values)
         {
-            if(Children.Count==0)return default;
-            double total=0;for(var i=0;i<Children.Count;i++){Children[i].Measure(Size.Infinity);widths[i]=Children[i].DesiredSize.Width;total+=widths[i];}
-            var remaining=Math.Max(0,available.Width-18*(Children.Count-1));var frozen=new bool[Children.Count];var minima=new double[Children.Count];
-            for(var i=0;i<Children.Count;i++)
+            var next = string.Join('|', values.Select(v => v.Value + v.Label));
+            if (signature == next) return;
+            signature = next;
+            Children.Clear();
+            for (var i = 0; i < values.Length; i++)
             {
-                var text=(TextBlock)Children[i];foreach(System.Text.RegularExpressions.Match word in System.Text.RegularExpressions.Regex.Matches(text.Text??"",@"[\p{IsCJKUnifiedIdeographs}]|[^\s\p{IsCJKUnifiedIdeographs}]+"))
-                {var probe=Text(word.Value,16,24,"#64748B");probe.Measure(Size.Infinity);minima[i]=Math.Max(minima[i],probe.DesiredSize.Width);}
+                var (v, label) = values[i];
+                var valText = Text(v, 15, 20, "#0F172A", 700);
+                var lblText = Text(label, 11, 15, "#64748B", 500);
+                var stack = new StackPanel { Spacing = 2, Children = { valText, lblText } };
+                var card = new Border
+                {
+                    Child = stack, Background = StudioTheme.CardSurface, BorderBrush = StudioTheme.Border,
+                    BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 8)
+                };
+                Id(card, "multi-summary-item");
+                Grid.SetColumn(card, i % 2);
+                Grid.SetRow(card, i / 2);
+                Children.Add(card);
             }
-            while(true)
-            {
-                var basis=Enumerable.Range(0,Children.Count).Where(i=>!frozen[i]).Sum(i=>widths[i]);var factor=basis>0?Math.Min(1,remaining/basis):1;var changed=false;
-                for(var i=0;i<Children.Count;i++)if(!frozen[i]&&widths[i]*factor<minima[i]){frozen[i]=true;remaining-=minima[i];widths[i]=minima[i];changed=true;}
-                if(changed)continue;for(var i=0;i<Children.Count;i++)if(!frozen[i])widths[i]*=factor;break;
-            }
-            double height=0;
-            for(var i=0;i<Children.Count;i++){Children[i].Measure(new Size(widths[i],double.PositiveInfinity));height=Math.Max(height,Children[i].DesiredSize.Height);}return new Size(Math.Min(available.Width,total+18*(Children.Count-1)),height);
         }
-        protected override Size ArrangeOverride(Size final){double x=0;for(var i=0;i<Children.Count;i++){Children[i].Arrange(new Rect(x,0,widths[i],final.Height));x+=widths[i]+18;}return final;}
     }
 }

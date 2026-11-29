@@ -27,52 +27,36 @@ public sealed partial class ResourceLibraryControls
     private (Button Import, Button Logos, Button Fonts, Button Refresh) BuildManagementPage()
     {
         UseLayoutRounding = false;
-        global::Avalonia.Controls.Documents.TextElement.SetFontFamily(this,
-            new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif"));
-        var heading = new Grid { ColumnDefinitions = new("*,Auto") };
-        var headingCopy = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left };
-        var kickerLine = new Grid { Height = 24 };
-        kickerLine.Children.Add(new NativeCssTextBlock
-        {
-            Text = "ASSETS", Foreground = Brush("#8B96A6"), FontSize = 9, FontWeight = (FontWeight)780,
-            LetterSpacing = 1.08, LineHeight = 13.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 0, 0)
-        });
-        headingCopy.Children.Add(kickerLine);
-        headingCopy.Children.Add(new NativeCssTextBlock { Text = "图标与字体", FontSize = 21, FontWeight = FontWeight.Bold, LetterSpacing = -.42,
-            LineHeight = 25.2, Margin = new Thickness(0, 3, 0, 0), Foreground = Brush("#263244") });
-        headingCopy.Children.Add(new NativeCssTextBlock { Text = "统一管理模板设计器可用的本地图标和字体资源。", FontSize = 11,
-            LineHeight = 16.5, Foreground = Brush("#778397"), Margin = new Thickness(0, 5, 0, 0) });
-        heading.Children.Add(headingCopy);
-        var importButton = ManagementCommand("导入图标", "file-arrow-down", "导入图标", "resource-import", ImportAsync);
-        importButton.Height = 34; importButton.FontWeight = (FontWeight)720; importButton.Padding = new Thickness(13, 0);
-        importButton.CornerRadius = new CornerRadius(7); importButton.BorderThickness = new Thickness(1);
-        Grid.SetColumn(importButton, 1); heading.Children.Add(importButton);
-        var header = new Border { Child = heading, Padding = new Thickness(26, 22, 26, 18), Background = Brushes.White,
-            BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(0, 0, 0, 1) };
-        AutomationProperties.SetAutomationId(header, "resource-library-heading"); Children.Add(header);
+        global::Avalonia.Controls.Documents.TextElement.SetFontFamily(this, StudioTheme.UiFont);
+        RowDefinitions = new RowDefinitions("Auto,*");
 
-        var toolbar = new Grid { ColumnDefinitions = new("Auto,*,28"), ColumnSpacing = 14 };
+        var toolbar = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), ColumnSpacing = 12 };
         var tabs = new StackPanel { Orientation = Orientation.Horizontal };
         var logoButton = ManagementCommand("个人图标", "image", "个人图标", "resource-tab", () => SelectManagementKindAsync(WMResourceKind.Logo));
         var fontButton = ManagementCommand("字体库", "text-aa", "字体库", "resource-tab", () => SelectManagementKindAsync(WMResourceKind.Font));
         tabs.Children.Add(logoButton); tabs.Children.Add(fontButton);
-        var tabFrame = new Border { Child = tabs, Background = Brush("#EEF1F5"), CornerRadius = new CornerRadius(7),
+        var tabFrame = new Border { Child = tabs, Background = StudioTheme.SubtleSurface, CornerRadius = new CornerRadius(8),
             Padding = new Thickness(3), VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetAutomationId(tabFrame, "resource-library-tabs"); toolbar.Children.Add(tabFrame);
         summary.HorizontalAlignment = HorizontalAlignment.Left;
         Grid.SetColumn(summary, 1); toolbar.Children.Add(summary);
         var refreshButton = ManagementCommand("刷新资源", "arrows-clockwise", null, "resource-refresh", ReloadAsync);
-        refreshButton.Width = 28; Grid.SetColumn(refreshButton, 2); toolbar.Children.Add(refreshButton);
-        var bar = new Border { Child = toolbar, Background = Brushes.White, Padding = new Thickness(24, 0),
-            BorderBrush = Brush("#E2E6EC"), BorderThickness = new Thickness(0, 0, 0, 1) };
-        AutomationProperties.SetAutomationId(bar, "resource-library-toolbar"); Grid.SetRow(bar, 1); Children.Add(bar);
+        refreshButton.Width = 30; refreshButton.Height = 30; Grid.SetColumn(refreshButton, 2); toolbar.Children.Add(refreshButton);
+        var importButton = ManagementCommand("导入图标", "file-arrow-down", "导入图标", "resource-import", ImportAsync);
+        importButton.Height = 32; importButton.FontWeight = FontWeight.SemiBold; importButton.Padding = new Thickness(12, 0);
+        importButton.CornerRadius = new CornerRadius(8); importButton.BorderThickness = new Thickness(1);
+        importButton.Background = StudioTheme.Accent; importButton.BorderBrush = StudioTheme.Accent; importButton.Foreground = Brushes.White;
+        Grid.SetColumn(importButton, 3); toolbar.Children.Add(importButton);
+        var bar = new Border { Child = toolbar, Background = StudioTheme.ChromeSurface, Padding = new Thickness(24, 10),
+            BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 0, 0, 1) };
+        AutomationProperties.SetAutomationId(bar, "resource-library-toolbar"); Children.Add(bar);
 
         empty.Margin = new Thickness(0);
-        var body = new StackPanel { Margin = new Thickness(24, 20, 24, 28) };
+        var body = new StackPanel { Margin = new Thickness(24, 18, 24, 28) };
         body.Children.Add(empty); body.Children.Add(cards);
         var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, AllowAutoHide = false };
         scroll.Classes.Add("resource-library-scroll");
-        Grid.SetRow(scroll, 2); Children.Add(scroll);
+        Grid.SetRow(scroll, 1); Children.Add(scroll);
         DetachedFromVisualTree += (_, _) => spinnerTimer?.Stop();
         return (importButton, logoButton, fontButton, refreshButton);
     }
@@ -122,14 +106,46 @@ public sealed partial class ResourceLibraryControls
         }
     }
 
+    private static readonly DrawingBrush LogoCheckerboard = CreateCheckerboard();
+
+    private static DrawingBrush CreateCheckerboard()
+    {
+        var group = new DrawingGroup();
+        group.Children.Add(new GeometryDrawing { Brush = new SolidColorBrush(Color.Parse("#F8FAFC")), Geometry = new RectangleGeometry(new Rect(0, 0, 16, 16)) });
+        group.Children.Add(new GeometryDrawing { Brush = new SolidColorBrush(Color.Parse("#E2E8F0")), Geometry = new RectangleGeometry(new Rect(0, 0, 8, 8)) });
+        group.Children.Add(new GeometryDrawing { Brush = new SolidColorBrush(Color.Parse("#E2E8F0")), Geometry = new RectangleGeometry(new Rect(8, 8, 8, 8)) });
+        return new DrawingBrush { Drawing = group, TileMode = TileMode.Tile, Stretch = Stretch.None, DestinationRect = new RelativeRect(0, 0, 16, 16, RelativeUnit.Absolute) };
+    }
+
     private Border CreatePreview(WMResourceItem item)
     {
-        var picture = new Border { Background = Brush("#EEF1F5"), ClipToBounds = true };
-        global::Avalonia.Controls.Documents.TextElement.SetForeground(picture, Brush("#98A2B3"));
-        picture.Child = GetBitmap(item) is { } bitmap
-            ? new Image { Source = bitmap, Stretch = Stretch.Uniform }
-            : new PhosphorIcon(item.Kind == WMResourceKind.Logo ? "image" : "text-aa")
-            { Width = 34, Height = 34, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var isLogo = item.Kind == WMResourceKind.Logo;
+        var picture = new Border { Background = isLogo ? LogoCheckerboard : StudioTheme.SubtleSurface, ClipToBounds = true };
+        global::Avalonia.Controls.Documents.TextElement.SetForeground(picture, Brush("#94A3B8"));
+        if (GetBitmap(item) is { } bitmap)
+        {
+            picture.Child = new Image { Source = bitmap, Stretch = Stretch.Uniform, Margin = isLogo ? new Thickness(8) : default };
+        }
+        else if (isLogo)
+        {
+            picture.Child = new PhosphorIcon("image") { Width = 32, Height = 32, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        }
+        else
+        {
+            var displayName = Path.GetFileNameWithoutExtension(item.Name);
+            var specimen = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 6) };
+            specimen.Children.Add(new TextBlock
+            {
+                Text = displayName, FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkPrimary,
+                HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            specimen.Children.Add(new TextBlock
+            {
+                Text = "Aa Bb 0123 · 下载后可预览真实字形", FontSize = 10, Foreground = StudioTheme.InkMuted,
+                HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            picture.Child = specimen;
+        }
         AutomationProperties.SetAutomationId(picture, "resource-library-preview");
         return picture;
     }

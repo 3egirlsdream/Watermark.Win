@@ -14,12 +14,10 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
-    // WebView2 centers the font's taller line inside the 1.1 line-height box.
-    private static readonly Thickness ToolbarHeadingLeading = new(0, -1.5, 0, 1.5);
-    private readonly TextBlock modeTitle = new NativeCssTextBlock { Text = "模板预设", FontWeight = (FontWeight)760, FontSize = 13,
-        LineHeight = 14.296875, Height = 14.296875, Padding = ToolbarHeadingLeading, Foreground = Brush("#1F2937") };
-    private readonly TextBlock modeSubtitle = new NativeCssTextBlock { Text = "统一海报模板", FontSize = 11,
-        LineHeight = 12.09375, Height = 12.09375, Padding = ToolbarHeadingLeading, Foreground = Brush("#7B8492") };
+    private readonly TextBlock modeTitle = new NativeCssTextBlock { Text = "模板预设", FontWeight = FontWeight.SemiBold, FontSize = 13,
+        LineHeight = 16, Foreground = StudioTheme.InkPrimary };
+    private readonly TextBlock modeSubtitle = new NativeCssTextBlock { Text = "统一海报模板", FontSize = 10,
+        LineHeight = 13, Foreground = StudioTheme.InkMuted };
     private readonly Button history;
     private readonly ContextMenu historyMenu = CreateHistoryMenu();
     private WMWorkspaceState? historySnapshot;
@@ -53,17 +51,17 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var button = Command(icon, label, command);
         button.Classes.Add("workspace-toolbar-button");
-        button.Height = button.MinHeight = 28;
-        button.MinWidth = 50;
-        button.Padding = new(12.4375, 0);
+        button.Height = button.MinHeight = 30;
+        button.MinWidth = iconOnly ? 30 : 54;
+        button.Padding = iconOnly ? new(0) : new(11, 0);
         button.CornerRadius = new(7);
         button.FontSize = 12;
-        button.FontWeight = FontWeight.Medium;
-        button.Foreground = primary ? Brushes.White : Brush("#334155");
-        button.Background = primary ? Brush("#4318FF") : Brushes.Transparent;
+        button.FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium;
+        button.Foreground = primary ? Brushes.White : StudioTheme.InkPrimary;
+        button.Background = primary ? StudioTheme.Accent : Brushes.Transparent;
         button.VerticalAlignment = VerticalAlignment.Center;
         if (!primary) button.Classes.Add("workspace-toolbar-plain");
-        var iconSize = iconOnly ? 16 : 18;
+        var iconSize = iconOnly ? 16 : 16;
         var symbol = new PhosphorIcon(icon)
         {
             Width = iconSize, Height = iconSize, VerticalAlignment = VerticalAlignment.Center, DisabledForeground = button.Foreground
@@ -71,10 +69,9 @@ public sealed partial class PhotoWorkspaceWindow
         if (iconOnly) { button.Content = symbol; ToolTip.SetTip(button, label); }
         else
         {
-            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9.0703125, VerticalAlignment = VerticalAlignment.Center };
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             content.Children.Add(symbol);
-            var caption = new TextBlock { Text = label, LineHeight = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
-            if (label is "导入图片" or "历史" or "导出" or "更多") caption.Width = 12 * label.Length;
+            var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
             content.Children.Add(caption);
             button.Content = content;
         }

@@ -40,6 +40,8 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private readonly List<TextBlock> inputErrors = [];
     public bool MobileStyle { get; init; }
     public bool CompactDesktopLayerProperties { get; init; }
+    public bool WorkspaceQuickMode { get; init; }
+    private bool workspaceCanvasAdvancedOpen;
     public Func<NativeNumericRequest, INativeNumericPresentation>? NumericFactory { get; init; }
     private WMTemplateMobileInspectorSection? sectionFilter;
     public WMTemplateMobileInspectorSection? SectionFilter

@@ -25,15 +25,18 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     private readonly DesktopBackdropBlur backdrop = new();
     private readonly Grid emptyFrame;
     private readonly Border toolbar, originalBadge, busyFrame;
-    private readonly TextBlock mode = Text("模板预览", 12, "#3B4658", 720);
-    private readonly Button hold, exif;
+    private readonly TextBlock mode = Text("模板预览", 12, "#0F172A", 600);
+    private readonly Button hold, exif, stageThemeButton;
+    private readonly PhosphorIcon stageThemeIcon;
     private readonly DesktopLoadingSpinner spinner, appliedSpinner;
+    private bool darkStage;
     private readonly IBrush normalBackground = new LinearGradientBrush
     {
         StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-        GradientStops = [new(Color.Parse("#F4F6F8"), 0), new(Color.Parse("#E8ECF1"), 1)]
+        GradientStops = [new(Color.Parse("#F4F6F9"), 0), new(Color.Parse("#E6EBF2"), 1)]
     };
-    private readonly IBrush appliedBackground = Brush("#E9EDF2");
+    private readonly IBrush appliedBackground = Brush("#E9EDF3");
+    private readonly IBrush darkStageBackground = Brush("#222731");
     private IPointer? pointer;
     private Control? captureTarget;
     private Key? heldKey;
@@ -92,10 +95,24 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
             Name = "PreviewCompareFocusRing", BorderBrush = Brush("#101010"), BorderThickness = new Thickness(2),
             CornerRadius = hold.CornerRadius, IsHitTestVisible = false
         });
-        var exifIcon = new PhosphorIcon("info") { Width = 20, Height = 20 }; TextElement.SetForeground(exifIcon, Brush("#64748B"));
-        exif = Button("查看 EXIF", exifIcon, "preview-exif"); exif.Width = exif.Height = 28; exif.CornerRadius = new CornerRadius(6); exif.Click += (_, _) => { EndComparison(); if (!disposed) ExifRequested?.Invoke(); };
-        var commands = new PreviewToolbarLayout(mode, hold, exif);
-        toolbar = new Border { Child = commands, Background = Brush("#EBFFFFFF"), BorderBrush = Brush("#141F2937"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0), BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 8, Blur = 22, Color = Color.Parse("#1F1F2937") }) }; root.Children.Add(toolbar);
+        var exifIcon = new PhosphorIcon("info") { Width = 18, Height = 18 }; TextElement.SetForeground(exifIcon, StudioTheme.InkSecondary);
+        exif = Button("查看 EXIF", exifIcon, "preview-exif"); exif.Width = exif.Height = 28; exif.CornerRadius = new CornerRadius(999); exif.Click += (_, _) => { EndComparison(); if (!disposed) ExifRequested?.Invoke(); };
+        ToolTip.SetTip(exif, "查看照片 EXIF 信息");
+        var moonIcon = new PhosphorIcon("moon") { Width = 16, Height = 16 }; TextElement.SetForeground(moonIcon, StudioTheme.InkSecondary);
+        var sunIcon = new PhosphorIcon("sun") { Width = 16, Height = 16 }; TextElement.SetForeground(sunIcon, StudioTheme.InkSecondary);
+        stageThemeIcon = moonIcon;
+        stageThemeButton = Button("切换画布明暗背景", moonIcon, "preview-exif"); stageThemeButton.Width = stageThemeButton.Height = 28; stageThemeButton.CornerRadius = new CornerRadius(999);
+        ToolTip.SetTip(stageThemeButton, "切换深色 / 浅色画布背景");
+        stageThemeButton.Click += (_, _) =>
+        {
+            darkStage = !darkStage;
+            stageThemeButton.Content = darkStage ? sunIcon : moonIcon;
+            root.Background = darkStage ? darkStageBackground : (ambientGlow.IsVisible ? normalBackground : appliedBackground);
+            ambientGlow.Opacity = darkStage ? 0 : 1;
+        };
+        var divider = new Border { Width = 1, Height = 14, Background = StudioTheme.BorderStrong, Margin = new Thickness(2, 0), VerticalAlignment = VerticalAlignment.Center };
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { mode, hold, divider, stageThemeButton, exif } };
+        toolbar = new Border { Child = commands, Background = Brush("#F2FFFFFF"), BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(999), Padding = new Thickness(12, 4, 6, 4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0), BoxShadow = StudioTheme.FloatingShadow }; root.Children.Add(toolbar);
         AutomationProperties.SetAutomationId(toolbar, "desktop-preview-toolbar");
         originalBadge = new Border { Child = Text("原图", 11, "#FFFFFF"), Background = Brush("#C71F2937"), CornerRadius = new CornerRadius(999), Padding = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 14, 14), IsHitTestVisible = false }; root.Children.Add(originalBadge);
         AutomationProperties.SetAutomationId(originalBadge, "desktop-preview-original");
@@ -113,7 +130,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
             var radius = Math.Sqrt(Math.Pow(Bounds.Width * .5, 2) + Math.Pow(Bounds.Height * .58, 2)) * .34;
             glow.RadiusX = glow.RadiusY = new RelativeScalar(radius, RelativeUnit.Absolute);
             emptyFrame.Width = Math.Max(202, Math.Min(420, Math.Max(0, Bounds.Width - 44) * .7));
-            toolbar.MaxWidth = Bounds.Width / 2;
+            toolbar.MaxWidth = Math.Max(300, Bounds.Width - 32);
         };
         hold.AddHandler(KeyDownEvent, (_, args) => { if (args.Key is Key.Space or Key.Enter && canCompare && heldKey is null) { heldKey = args.Key; BeginComparison(); args.Handled = true; } }, RoutingStrategies.Tunnel);
         hold.AddHandler(KeyUpEvent, (_, args) => { if (args.Key == heldKey) { EndComparison(); args.Handled = true; } }, RoutingStrategies.Tunnel);
@@ -133,7 +150,6 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         bool applyingTemplate = false, bool appliedReady = true, bool updatingApplied = false)
     {
         if (disposed) return;
-        enableCompare &= !applyingTemplate;
         if (!string.Equals(mediaIdentity, identity, StringComparison.Ordinal) || !hasPreview || !enableCompare) EndComparison();
         mediaIdentity = identity; canCompare = hasPreview && enableCompare;
         var showBusy = hasPreview && busy && !applyingTemplate;
@@ -141,12 +157,13 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         var showAppliedProgress = applyingTemplate && updatingApplied;
         if (busyLayer.IsVisible != showBusy || appliedLoading.IsVisible != showPreparing || appliedProgress.IsVisible != showAppliedProgress)
             StopBusyAnimation(reset: true);
-        root.Background = applyingTemplate ? appliedBackground : normalBackground;
+        root.Background = darkStage ? darkStageBackground : (applyingTemplate ? appliedBackground : normalBackground);
         ambientGlow.IsVisible = !applyingTemplate;
-        mode.Text = label;
+        ambientGlow.Opacity = darkStage ? 0 : 1;
+        mode.Text = applyingTemplate ? "模板实时预览" : label;
         surface.IsVisible = hasPreview && (!applyingTemplate || original);
         emptyFrame.IsVisible = !hasPreview && !applyingTemplate;
-        toolbar.IsVisible = hasPreview && !applyingTemplate;
+        toolbar.IsVisible = hasPreview;
         originalBadge.IsVisible = hasPreview && original;
         busyLayer.IsVisible = busyFrame.IsVisible = showBusy;
         if (appliedLoading.IsVisible != showPreparing)

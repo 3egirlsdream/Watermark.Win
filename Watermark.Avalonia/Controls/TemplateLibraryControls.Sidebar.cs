@@ -31,7 +31,7 @@ public sealed partial class TemplateLibraryControls
         var heading = new Grid { ColumnDefinitions = new("*,Auto") }; heading.Children.Add(copy); Grid.SetColumn(create,1); heading.Children.Add(create);
         var header = new Border { Child = heading, Padding = new Thickness(14,16,14,10) }; root.Children.Add(header);
         var commands = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8, Height = 32 };
-        commands.Children.Add(SidebarAction("我的模板", () => OpenLibraryRequested?.Invoke())); var market = SidebarAction("模板市场", () => OpenMarketRequested?.Invoke()); Grid.SetColumn(market,1); commands.Children.Add(market);
+        commands.Children.Add(SidebarAction("我的模板", "grid-four", () => OpenLibraryRequested?.Invoke())); var market = SidebarAction("模板市场", "shopping-bag", () => OpenMarketRequested?.Invoke()); Grid.SetColumn(market,1); commands.Children.Add(market);
         var actions = new Border { Child = commands, Padding = new Thickness(12,0,12,10) }; Grid.SetRow(actions,1); root.Children.Add(actions);
         search.Classes.Add("template-library-search"); search.Classes.Add("template-sidebar-search-input");
         search.FocusAdorner = null; search.MinWidth = search.MinHeight = 0; search.Height = 18; search.FontSize = 12; search.Padding = new(0); search.BorderThickness = new(0); search.Background = Brushes.Transparent; search.Foreground = Brush("#1F2937"); search.VerticalContentAlignment = VerticalAlignment.Center; search.VerticalAlignment = VerticalAlignment.Center;
@@ -121,13 +121,15 @@ public sealed partial class TemplateLibraryControls
         apply.Classes.Remove("color-action");
         apply.Classes.Add("template-sidebar-apply-command");
         var editIcon = Icon("pencil",12,"#155FCF");
-        var editText = SidebarText("编辑",11,11,"#155FCF",760); editText.VerticalAlignment = VerticalAlignment.Center;
+        var editText = SidebarText("编辑",11,11,"#155FCF",760); editText.VerticalAlignment = VerticalAlignment.Center; editText.ClipToBounds = false; editText.CenterTightLineBox = true;
         var editCopy = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center }; editCopy.Children.Add(editIcon); editCopy.Children.Add(editText);
-        var edit = SidebarButton("编辑模板",editCopy,()=> { if(Current()) EditRequested?.Invoke(row!.Item); }); edit.Height = 24; edit.MinWidth = 50; edit.Padding = new Thickness(7,0); edit.BorderThickness = new(1); edit.BorderBrush = Brush("#6B2F81FF"); edit.Background = Brush("#EEF4FF"); edit.CornerRadius = new(6); edit.HorizontalAlignment = HorizontalAlignment.Right; edit.VerticalAlignment = VerticalAlignment.Top; edit.Margin = new Thickness(0,5,5,0);
+        var edit = SidebarButton("编辑模板",editCopy,()=> { if(Current()) EditRequested?.Invoke(row!.Item); }); edit.Height = 24; edit.MinWidth = 50; edit.Padding = new Thickness(7,0); edit.BorderThickness = new(1); edit.BorderBrush = StudioTheme.AccentBorder; edit.Background = Brush("#F2FFFFFF"); edit.CornerRadius = new(6); edit.HorizontalAlignment = HorizontalAlignment.Right; edit.VerticalAlignment = VerticalAlignment.Top; edit.Margin = new Thickness(0,5,5,0); edit.Opacity = 0;
         var layout = new Grid(); layout.Children.Add(apply); layout.Children.Add(edit);
         var card = new Border { Child = layout, Padding = new(7), BorderThickness = new(1), CornerRadius = new(8), Background = Brushes.White };
-        card.PointerEntered += (_,_)=> { card.Background = Brush("#F0F5FF"); edit.Background = Brush("#2F81FF"); edit.BorderBrush = Brush("#2F81FF"); editText.Foreground = Brushes.White; global::Avalonia.Controls.Documents.TextElement.SetForeground(editIcon,Brushes.White); };
-        card.PointerExited += (_,_)=> { card.Background = Brushes.White; edit.Background = Brush("#EEF4FF"); edit.BorderBrush = Brush("#6B2F81FF"); editText.Foreground = Brush("#155FCF"); global::Avalonia.Controls.Documents.TextElement.SetForeground(editIcon,Brush("#155FCF")); };
+        card.PointerEntered += (_,_)=> { card.Background = Brush("#F8FAFC"); edit.Opacity = 1; edit.Background = StudioTheme.Accent; edit.BorderBrush = StudioTheme.Accent; editText.Foreground = Brushes.White; global::Avalonia.Controls.Documents.TextElement.SetForeground(editIcon,Brushes.White); };
+        card.PointerExited += (_,_)=> { card.Background = Brushes.White; edit.Opacity = edit.IsFocused ? 1 : 0; edit.Background = Brush("#F2FFFFFF"); edit.BorderBrush = StudioTheme.AccentBorder; editText.Foreground = Brush("#155FCF"); global::Avalonia.Controls.Documents.TextElement.SetForeground(editIcon,Brush("#155FCF")); };
+        edit.GotFocus += (_, _) => edit.Opacity = 1;
+        edit.LostFocus += (_, _) => { if (!card.IsPointerOver) edit.Opacity = 0; };
         SidebarId(card,"template-sidebar-card"); SidebarId(apply,"template-sidebar-apply"); SidebarId(preview,"template-sidebar-preview"); SidebarId(name,"template-sidebar-name"); SidebarId(capability,"template-sidebar-capability"); SidebarId(edit,"template-sidebar-edit"); SidebarId(editIcon,"template-sidebar-edit-icon"); SidebarId(editText,"template-sidebar-edit-text");
         row = new SidebarCard(item,card,apply,edit,preview,name,capability); return row;
     }
@@ -142,10 +144,13 @@ public sealed partial class TemplateLibraryControls
             row.Preview.Clip = new RectangleGeometry(new Rect(0,0,imageWidth,imageWidth/1.45),6,6);
         }
     }
-    private Button SidebarAction(string text, Action action)
+    private Button SidebarAction(string text, string iconName, Action action)
     {
-        var copy = SidebarText(text,12,18,"#263247",680); copy.TextAlignment = TextAlignment.Center; copy.Padding = new Thickness(15d/14,0,0,0); copy.ClipToBounds = false;
-        var button = SidebarButton(text,copy,action); button.Height = 32; button.Padding = new Thickness(10,0); button.CornerRadius = new(7); button.Background = Brush("#EEF1F5"); button.ClipToBounds = true; SidebarHover(button); SidebarId(button,"template-sidebar-action"); return button;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(Icon(iconName, 14, "#475569"));
+        var copy = SidebarText(text,12,18,"#334155",600); copy.TextAlignment = TextAlignment.Center; copy.ClipToBounds = false;
+        row.Children.Add(copy);
+        var button = SidebarButton(text,row,action); button.Height = 32; button.Padding = new Thickness(8,0); button.CornerRadius = new(7); button.Background = StudioTheme.ChromeSurface; button.BorderBrush = StudioTheme.Border; button.BorderThickness = new Thickness(1); button.ClipToBounds = true; SidebarHover(button); SidebarId(button,"template-sidebar-action"); return button;
     }
     private Button SidebarButton(string name, Control content, Action action)
     {

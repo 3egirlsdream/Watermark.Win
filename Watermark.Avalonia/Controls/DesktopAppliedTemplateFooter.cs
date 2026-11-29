@@ -48,17 +48,18 @@ public sealed class DesktopAppliedTemplateFooter : Border
             if (!presenting) ScopeChanged?.Invoke(scope.IsChecked == true ? WMApplyScope.Selected : WMApplyScope.Current);
         };
 
-        cancel = Command("取消预览", "cancel", false, out _);
-        fullEditor = Command("完整编辑", "full-editor", false, out _);
-        apply = Command("应用模板", "apply", true, out applyLabel);
+        cancel = Command("取消预览", "cancel", false, subtle: false, out _);
+        fullEditor = Command("完整编辑", "full-editor", false, subtle: true, out _);
+        apply = Command("应用模板", "apply", true, subtle: false, out applyLabel);
         cancel.Click += (_, _) => CancelRequested?.Invoke();
         fullEditor.Click += (_, _) => FullEditorRequested?.Invoke();
         apply.Click += (_, _) => ApplyRequested?.Invoke();
         Grid.SetColumn(fullEditor, 1);
         Grid.SetRow(apply, 1);
+        Grid.SetColumnSpan(apply, 2);
         var actions = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("36,36"),
+            ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("34,38"),
             ColumnSpacing = 8, RowSpacing = 8, Children = { cancel, fullEditor, apply }
         };
         Id(actions, "applied-actions");
@@ -116,23 +117,24 @@ public sealed class DesktopAppliedTemplateFooter : Border
         };
     });
 
-    private static Button Command(string text, string id, bool primary, out TextBlock label)
+    private static Button Command(string text, string id, bool primary, bool subtle, out TextBlock label)
     {
-        var color = primary ? "#FFFFFF" : "#000000";
+        var color = primary ? "#FFFFFF" : subtle ? "#1D4ED8" : "#334155";
         label = Label(text, 16, color);
-        label.FontWeight = FontWeight.Medium;
-        label.LetterSpacing = 1.07142857;
-        // The CSS content box includes a final letter-spacing advance.
-        label.Padding = new Thickness(label.LetterSpacing / 2, 0);
+        label.FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium;
         label.TextAlignment = TextAlignment.Center;
         Id(label, "applied-" + id + "-label");
         var button = new DesktopRippleButton
         {
-            Height = 36, MinHeight = 36, MinWidth = 64, CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(16, 0), BorderThickness = default,
+            Height = primary ? 38 : 34, MinHeight = primary ? 38 : 34, MinWidth = 64,
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 0),
+            BorderThickness = primary ? default : new Thickness(1),
+            BorderBrush = primary ? null : subtle ? StudioTheme.AccentBorder : StudioTheme.BorderStrong,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Background = primary ? Brush("#4318FF") : Brushes.Transparent, Foreground = Brush(color),
+            Background = primary ? StudioTheme.Accent : subtle ? StudioTheme.AccentSoft : StudioTheme.ChromeSurface,
+            Foreground = Brush(color),
             ClipToBounds = false, Content = label, Classes = { "desktop-confirm-action", "desktop-action" }
         };
         RenderOptions.SetRequiresFullOpacityHandling(button, true);

@@ -43,7 +43,7 @@ public sealed partial class DesktopTemplateDesigner
             canvas.IsEnabled = false;
             inspector.IsVisible = false;
             canvasStage.Children.Add(panel.CropView);
-            editorWorkspace.Children.Add(At(panel, 0, 2));
+            editorWorkspace.Children.Add(At(panel, 0, 4));
             InvalidateMeasure();
             panel.Start();
             panel.FocusEntry();

@@ -20,11 +20,18 @@ public sealed class NativeCssTextBlock : TextBlock
     public bool PreserveLastLineAtNaturalHeight { get; set; }
     internal bool UseCjkQuoteWrapping { get; set; }
     internal bool KeepFractionalLeftPadding { get; set; }
+    internal bool CenterTightLineBox { get; set; }
 
     protected override void RenderTextLayout(DrawingContext context, Point origin)
     {
         // TextBlock rounds padding at paint time. Match the fractional inset measured by the CSS label.
-        base.RenderTextLayout(context, KeepFractionalLeftPadding ? new Point(Padding.Left, origin.Y) : origin);
+        var x = KeepFractionalLeftPadding ? Padding.Left : origin.X;
+        var y = origin.Y;
+        // CSS line-height smaller than the font's natural height applies negative half-leading rather than pinning the top.
+        if (CenterTightLineBox && !double.IsNaN(LineHeight) && LineHeight > 0
+            && TextLayout.TextLines is [{ OverhangAfter: > 0 } line])
+            y -= line.OverhangAfter / 2;
+        base.RenderTextLayout(context, new Point(x, y));
     }
 
     protected override TextLayout CreateTextLayout(string? text)

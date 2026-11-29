@@ -56,7 +56,7 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
         updated = mobilePresentation ? Text("", 10, "#8D8F89", mono: true) : DesktopText("", 10, 15, "#8D8F89", mono: true);
         summary = mobilePresentation ? Text("", 11, "#999A94", mono: true) : DesktopText("", 11, 16.5, "#999A94", mono: true);
         error = mobilePresentation ? Text("", 11, "#A84840") : DesktopText("", 11, 16.5, "#A84840");
-        title = mobilePresentation ? Text("运营看板", 38, serif: true, weight: FontWeight.SemiBold) : DesktopTitle("运营看板", 38, 39.9);
+        title = mobilePresentation ? Text("运营看板", 30, serif: false, weight: FontWeight.Bold) : DesktopTitle("运营看板", 24, 30);
         start = Date("起始日期", mobilePresentation, () => Session.Today);
         end = Date("结束日期", mobilePresentation, () => Session.Today);
         Children.Add(new DashboardPaper(mobilePresentation));
@@ -67,27 +67,27 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
             Children.Add(BuildDesktopScroll());
         }
         Children.Add(denied);
-        global::Avalonia.Controls.Documents.TextElement.SetForeground(this, Brush("#222A35"));
-        if (!mobilePresentation) global::Avalonia.Controls.Documents.TextElement.SetFontFamily(this, DesktopSans);
-        header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(44, 24, 44, 18), ColumnSpacing = 24 };
-        heading = new StackPanel { Spacing = mobilePresentation ? 7 : 0, HorizontalAlignment = mobilePresentation ? HorizontalAlignment.Stretch : HorizontalAlignment.Left };
-        var kicker = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        kicker.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = Brush("#F18C3C"), VerticalAlignment = VerticalAlignment.Center });
-        var kickerCopy = mobilePresentation ? Text("LIGHTFRAME OPERATIONS", 9, "#8A755C", mono: true) : DesktopText("LIGHTFRAME OPERATIONS", 9, 13.5, "#8A755C", mono: true);
-        if (!mobilePresentation) kickerCopy.LetterSpacing = 1.53;
+        global::Avalonia.Controls.Documents.TextElement.SetForeground(this, StudioTheme.InkPrimary);
+        if (!mobilePresentation) global::Avalonia.Controls.Documents.TextElement.SetFontFamily(this, StudioTheme.UiFont);
+        header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(32, 16, 32, 14), ColumnSpacing = 20 };
+        heading = new StackPanel { Spacing = mobilePresentation ? 6 : 0, HorizontalAlignment = mobilePresentation ? HorizontalAlignment.Stretch : HorizontalAlignment.Left };
+        var kicker = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+        kicker.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = StudioTheme.Accent, VerticalAlignment = VerticalAlignment.Center });
+        var kickerCopy = mobilePresentation ? Text("LITOGRAPH OPERATIONS", 9, "#64748B", mono: true) : DesktopText("LITOGRAPH OPERATIONS", 9, 13.5, "#64748B", mono: true);
+        if (!mobilePresentation) kickerCopy.LetterSpacing = 1.2;
         kicker.Children.Add(kickerCopy); heading.Children.Add(kicker);
-        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 }; titleRow.Children.Add(title);
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 }; titleRow.Children.Add(title);
         var chip = mobilePresentation
-            ? new Border { Child = Text("管理员", 10, "#2864FF"), Background = Brush("#E6EBFA"), Padding = new Thickness(8, 4), CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Center }
-            : new Border { Child = DesktopText("管理员", 12, 20, "#FFFFFF"), Background = Brush("#4318FF"), Width = 60, Height = 24,
-                CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Center };
+            ? new Border { Child = Text("管理员", 10, "#2563EB"), Background = StudioTheme.AccentSoft, Padding = new Thickness(8, 4), CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Center }
+            : new Border { Child = DesktopText("管理员", 11, 18, "#2563EB"), Background = StudioTheme.AccentSoft, BorderBrush = StudioTheme.AccentBorder, BorderThickness = new Thickness(1), Padding = new Thickness(10, 2),
+                CornerRadius = new CornerRadius(999), VerticalAlignment = VerticalAlignment.Center };
         titleRow.Children.Add(chip);
-        var subtitle = mobilePresentation ? Text("从流量抵达内容，再到会员转化的一体化观测面板。", 12, "#777973")
-            : DesktopText("从流量抵达内容，再到会员转化的一体化观测面板。", 12, 18, "#777973");
+        var subtitle = mobilePresentation ? Text("从流量抵达内容，再到会员转化的一体化观测面板。", 12, "#64748B")
+            : DesktopText("从流量抵达内容，再到会员转化的一体化观测面板。", 12, 18, "#64748B");
         if (!mobilePresentation)
         {
             titleRow.Margin = new Thickness(0, 3, 0, 0);
-            subtitle.Margin = new Thickness(0, 7, 0, 0);
+            subtitle.Margin = new Thickness(0, 4, 0, 0);
             ((TextBlock)chip.Child!).TextAlignment = TextAlignment.Center;
             ((TextBlock)chip.Child!).VerticalAlignment = VerticalAlignment.Center;
         }
@@ -96,7 +96,7 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
         refresh = Icon("刷新数据", "arrows-clockwise", () => Session.LoadAsync(true)); actions.Children.Add(refresh);
         if (showClose) actions.Children.Add(Icon("关闭看板", "x", () => ReturnRequested?.Invoke() ?? Task.CompletedTask));
         Grid.SetColumn(actions, 1); header.Children.Add(actions);
-        var headerTint = new Border { Child = header, Background = Brush("#D1F4F2EC"), BorderBrush = Brush("#1F222A35"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        var headerTint = new Border { Child = header, Background = Brush("#EBFFFFFF"), BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 0, 0, 1) };
         var headerSurface = mobilePresentation ? (Control)headerTint : BuildDesktopHeader(headerTint);
         shell.Children.Add(headerSurface);
         var body = mobilePresentation ? new Grid { RowDefinitions = new("Auto,Auto,Auto,Auto") } : shell;
@@ -532,31 +532,20 @@ public sealed partial class AdminDashboardControls : Grid, IAsyncDisposable
 
 internal sealed class DashboardPaper : Control
 {
-    private static readonly IBrush Paper = new SolidColorBrush(Color.Parse("#F4F2EC"));
+    private static readonly IBrush Paper = new SolidColorBrush(Color.Parse("#F4F6F9"));
     private readonly bool mobile;
-    private readonly DrawingBrush? desktopPattern;
 
     public DashboardPaper(bool mobile)
     {
         IsHitTestVisible = false;
         this.mobile = mobile;
-        if (mobile) return;
-        var tile = new DrawingGroup();
-        tile.Children.Add(new GeometryDrawing { Geometry = new RectangleGeometry(new Rect(0, 0, 28, 28)), Brush = Brushes.Transparent });
-        tile.Children.Add(new GeometryDrawing { Geometry = Geometry.Parse("M 0,0 L 1.155,0 0,2 Z"), Brush = new SolidColorBrush(Color.Parse("#57FFFFFF")) });
-        desktopPattern = new DrawingBrush
-        {
-            Drawing = tile, TileMode = TileMode.Tile, Stretch = Stretch.None,
-            DestinationRect = new RelativeRect(0, 0, 28, 28, RelativeUnit.Absolute)
-        };
     }
 
     public override void Render(DrawingContext context)
     {
         var rectangle = new Rect(Bounds.Size);
         context.FillRectangle(Paper, rectangle);
-        if (desktopPattern is not null) context.FillRectangle(desktopPattern, rectangle);
-        foreach (var (center, color, stop) in new[] { (new RelativePoint(.09, .04, RelativeUnit.Relative), "#142864FF", .25), (new RelativePoint(.91, .1, RelativeUnit.Relative), "#1AF18C3C", .22) })
+        foreach (var (center, color, stop) in new[] { (new RelativePoint(.09, .04, RelativeUnit.Relative), "#122563EB", .28), (new RelativePoint(.91, .1, RelativeUnit.Relative), "#0D6366F1", .24) })
         {
             var origin = center.Point;
             var farthestX = Math.Max(origin.X, 1 - origin.X) * Bounds.Width;
@@ -566,8 +555,5 @@ internal sealed class DashboardPaper : Control
             context.FillRectangle(new RadialGradientBrush { Center = center, GradientOrigin = center, RadiusX = radius, RadiusY = radius,
                 GradientStops = new GradientStops { new(Color.Parse(color), 0), new(Colors.Transparent, 1) } }, rectangle);
         }
-        if (!mobile) return;
-        var pen = new Pen(new SolidColorBrush(Color.Parse("#57FFFFFF")), 1);
-        for (var x = -Bounds.Height; x < Bounds.Width; x += 28) context.DrawLine(pen, new Point(x, 0), new Point(x + Bounds.Height * .577, Bounds.Height));
     }
 }

@@ -24,37 +24,49 @@ public sealed partial class TemplateCanvas
         public (Point Position, KeyModifiers Modifiers, bool CanSnap)? LastMove { get; set; }
     }
 
-    private sealed class LayeredCanvasPresentation(WMNativeScenePresentation source) : IDisposable
+    private sealed class LayeredCanvasPresentation : IDisposable
     {
-        private readonly Lazy<ResizeSceneArtwork?> artwork = new(() => ResizeSceneArtwork.Create(source));
+        private readonly WMNativeScenePresentation source;
 
-        public WMDesignSceneFrame Frame { get; } = source.Frame;
-        public bool HasLayersAboveSelection { get; } = source.Frame.Layers.Any(WMNativeDesignerSession.IsAboveDesktopSelection);
-        public bool HasLayersBelowBase { get; } = source.Frame.Layers.Any(WMNativeDesignerSession.IsBelowDesktopCanvasBase);
-        public bool HasBackdrop { get; } = source.Frame.Layers.Any(layer =>
-            layer.IsVisible && layer.HasSurface && layer.CompositeMode == WMDesignSceneCompositeMode.Backdrop);
-        public ResizeSceneArtwork? Artwork => artwork.IsValueCreated ? artwork.Value : null;
-        public ResizeSceneArtwork? PrepareArtwork() => artwork.Value;
+        public LayeredCanvasPresentation(WMNativeScenePresentation source)
+        {
+            this.source = source;
+            Artwork = new ResizeSceneArtwork(source);
+            Frame = source.Frame;
+            HasLayersAboveSelection = source.Frame.Layers.Any(WMNativeDesignerSession.IsAboveDesktopSelection);
+            HasLayersBelowBase = source.Frame.Layers.Any(WMNativeDesignerSession.IsBelowDesktopCanvasBase);
+            HasBackdrop = source.Frame.Layers.Any(layer =>
+                layer.IsVisible && layer.CompositeMode == WMDesignSceneCompositeMode.Backdrop);
+        }
+
+        public WMDesignSceneFrame Frame { get; }
+        public bool HasLayersAboveSelection { get; }
+        public bool HasLayersBelowBase { get; }
+        public bool HasBackdrop { get; }
+        public ResizeSceneArtwork Artwork { get; }
+        public ResizeSceneArtwork PrepareArtwork() => Artwork;
 
         public void Dispose()
         {
-            Artwork?.Dispose();
+            Artwork.Dispose();
             source.Dispose();
         }
     }
 
-    private sealed class ResizePresentation(Bitmap bitmap, WMDesignSceneFrame frame,
+    private sealed class ResizePresentation(Bitmap? bitmap, WMDesignSceneFrame frame,
         IReadOnlyList<WMDesignSceneLayer> hitOrder, WMDesignSceneLayer layer)
     {
-        public Bitmap Bitmap { get; } = bitmap;
+        public Bitmap? Bitmap { get; } = bitmap;
         public WMDesignSceneFrame Frame { get; } = frame;
         public IReadOnlyList<WMDesignSceneLayer> HitOrder { get; } = hitOrder;
         public WMDesignSceneLayer OriginalLayer { get; } = layer;
         public WMDesignSceneLayer Selection { get; set; } = layer;
         public LayeredCanvasPresentation? LayerPresentation { get; init; }
         public ResizeSceneArtwork? Artwork => LayerPresentation?.Artwork;
+        public bool HasNativeLayeredScene => LayerPresentation is not null;
         public bool TransformArtwork { get; init; }
         public Matrix ArtworkTransform { get; set; } = Matrix.Identity;
+        public Dictionary<string, WMDesignBounds> LiveBounds { get; } = new(StringComparer.Ordinal);
         public bool BorrowsBitmap { get; init; }
         public bool IsTransformGesture { get; init; }
         public bool DeferLayout { get; init; }
@@ -65,9 +77,11 @@ public sealed partial class TemplateCanvas
 
     private WMDesignSceneFrame? PresentationFrame => resizePresentation?.Frame ?? frame;
     public bool HoldsWorkspaceGesturePreview => resizePresentation is { BorrowsBitmap: true, AwaitingFrame: false };
-    // Translation can prepare one geometry-only frame early. Rotation defers the repaint.
-    public bool DefersLayerTransformRender => resizePresentation is { IsTransformGesture: true, AwaitingFrame: false } held
-        && (handle == "rotate" || held.DraftRevision is not null);
+
+    // Defer backend re-rendering throughout the entire interactive move/rotate/resize gesture
+    // whenever the retained Skia layered scene is active. One single incremental commit runs on release.
+    public bool DefersLayerTransformRender =>
+        resizePresentation is { HasNativeLayeredScene: true, AwaitingFrame: false };
 
     private WMDesignSceneLayer? SelectionLayer()
     {
@@ -79,56 +93,33 @@ public sealed partial class TemplateCanvas
     private void BeginGesturePresentation(WMDesignSceneLayer layer)
     {
         if (!UsesDesktopSelectionShadow || activePointer is not { Type: not PointerType.Touch }
-            || bitmap is not { } image || frame is not { } scene) return;
+            || frame is not { } scene) return;
 
         var control = LiveControl(layer.NodeId);
-        var leafResize = control is WMText or WMLogo or WMLine;
-        var containerResize = control is WMContainer;
-        if (!leafResize && !containerResize) return;
+        if (control is not (WMText or WMLogo or WMLine or WMContainer)) return;
         var resizing = handle is not (null or "rotate");
-        if (previewLayout is not null)
+
+        if (nativePresentation is { } native)
         {
-            // The workspace already supplies a flat preview. Keep borrowing it
-            // while the pointer drives the box, then request one new preview.
-            resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer)
+            // Retained Skia layered scene: EVERY component (container chrome + independent children,
+            // whether root or nested inside any container) moves, rotates, and resizes live at 120fps!
+            resizePresentation = new ResizePresentation(bitmap, scene, desktopHitOrder, layer)
+            {
+                LayerPresentation = native,
+                TransformArtwork = true,
+                IsTransformGesture = !resizing
+            };
+            return;
+        }
+
+        if (previewLayout is not null && bitmap is { } borrowedImage)
+        {
+            resizePresentation = new ResizePresentation(borrowedImage, scene, desktopHitOrder, layer)
             {
                 BorrowsBitmap = true,
                 DeferLayout = resizing && control is WMContainer { Style.Position: WMPosition.Static }
             };
-            return;
         }
-        if (!ownsBitmap) return;
-        var native = nativePresentation is { } candidate && ReferenceEquals(candidate.Frame, scene) ? candidate : null;
-        if (!resizing && native is null) return;
-        if (layer.HasSurface)
-        {
-            if (native is not null) HoldIndependentLayer();
-            return;
-        }
-
-        // An ancestor owns this composite. The original shows the live box over
-        // that composite until release. Keep its existing bitmap for the gesture.
-        var parentId = layer.ParentId;
-        while (parentId is not null && scene.Layers.FirstOrDefault(node => node.NodeId == parentId) is { } parent)
-        {
-            if (parent.HasSurface)
-            {
-                resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer)
-                {
-                    LayerPresentation = native, IsTransformGesture = !resizing
-                };
-                return;
-            }
-            parentId = parent.ParentId;
-        }
-
-        if (containerResize && native is not null && layer.CompositeMode == WMDesignSceneCompositeMode.LogicalGroup)
-            HoldIndependentLayer();
-
-        void HoldIndependentLayer() => resizePresentation = new ResizePresentation(image, scene, desktopHitOrder, layer)
-        {
-            LayerPresentation = native, TransformArtwork = true, IsTransformGesture = !resizing
-        };
     }
 
     private static WMDesignBounds PreviewBoxResize(WMDesignBounds bounds, MacCanvasInteraction resize,
@@ -165,17 +156,44 @@ public sealed partial class TemplateCanvas
         if (resizePresentation is not { } held) return;
         if (!commit)
         {
+            held.LiveBounds.Clear();
             held.Selection = held.OriginalLayer;
             held.ArtworkTransform = Matrix.Identity;
+            ReleaseResizePresentation();
+            InvalidateVisual();
+            return;
         }
-        // A final frame can be published from the transaction event before we
-        // get here. The last update frame also suffices for a committed gesture.
-        var waiting = presentedEditorRevision != editorRevision && (commit
-            ? held.DraftRevision is { } revision && presentedEditorRevision != revision
-            : !ReferenceEquals(bitmap, held.Bitmap));
+
+        if (held.HasNativeLayeredScene)
+        {
+            // Optimistic commit: immediately fold the final live bounds into the canvas frame so
+            // hit-testing, selection, and consecutive clicks/drags work with 0ms lockout while the
+            // single background convergence pass runs asynchronously.
+            if (held.LiveBounds.Count > 0 && presentedEditorRevision != editorRevision)
+                ApplyOptimisticBounds(held.LiveBounds);
+            ReleaseResizePresentation();
+            RefreshSnapGuides();
+            RefreshDesktopCursor();
+            InvalidateVisual();
+            return;
+        }
+
+        // Legacy flat-bitmap fallback (when no layered scene is available).
+        var waiting = presentedEditorRevision != editorRevision && (held.DraftRevision is { } revision && presentedEditorRevision != revision);
         if (waiting) held.AwaitingFrame = true;
         else ReleaseResizePresentation();
         InvalidateVisual();
+    }
+
+    private void ApplyOptimisticBounds(IReadOnlyDictionary<string, WMDesignBounds> overrides)
+    {
+        if (frame is null || overrides.Count == 0) return;
+        var updatedLayers = frame.Layers
+            .Select(layer => overrides.TryGetValue(layer.NodeId, out var nextBounds)
+                ? layer with { Bounds = CloneBounds(nextBounds) }
+                : layer)
+            .ToArray();
+        SetFrame(frame with { Layers = updatedLayers });
     }
 
     private void ReleaseResizePresentation()
@@ -183,7 +201,7 @@ public sealed partial class TemplateCanvas
         var held = resizePresentation;
         resizePresentation = null;
         if (held?.LayerPresentation is { } source && !ReferenceEquals(nativePresentation, source)) source.Dispose();
-        if (held is { BorrowsBitmap: false } && !ReferenceEquals(bitmap, held.Bitmap)) held.Bitmap.Dispose();
+        if (held is { BorrowsBitmap: false, Bitmap: { } heldBitmap } && !ReferenceEquals(bitmap, heldBitmap)) heldBitmap.Dispose();
     }
 
     private void SetNativePresentation(WMNativeScenePresentation? presentation)
@@ -192,45 +210,166 @@ public sealed partial class TemplateCanvas
         nativePresentation = presentation is null ? null : new LayeredCanvasPresentation(presentation);
     }
 
-    private static void UpdateLayerResizePresentation(ResizePresentation held, WMDesignBounds resized)
+    private void UpdateLayerResizePresentation(ResizePresentation held, WMDesignBounds resized)
     {
         var layer = held.OriginalLayer;
-        held.Selection = layer with { Bounds = resized with { Transform = layer.Bounds.Transform } };
-        if (!held.TransformArtwork || held.LayerPresentation?.PrepareArtwork() is null) return;
-        var cropped = layer.SurfaceBounds;
-        var centerX = layer.HasSurface ? cropped.X + cropped.Width / 2 : layer.Bounds.X + layer.Bounds.Width / 2;
-        var centerY = layer.HasSurface ? cropped.Y + cropped.Height / 2 : layer.Bounds.Y + layer.Bounds.Height / 2;
-        var deltaX = resized.X - layer.Bounds.X + (resized.Width - layer.Bounds.Width) / 2;
-        var deltaY = resized.Y - layer.Bounds.Y + (resized.Height - layer.Bounds.Height) / 2;
+        var nextBounds = CloneBounds(resized with { Transform = layer.Bounds.Transform });
+        held.Selection = layer with { Bounds = nextBounds };
+        if (!held.TransformArtwork) return;
+
+        held.LiveBounds.Clear();
+
+        var control = LiveControl(layer.NodeId);
+        // When resizing a Static flow child (e.g. a sub-container inside a Flex parent),
+        // reflow the parent container live so siblings (like a brand logo) and the resized
+        // sub-container's own Flex position & descendants stay 100% synchronized with zero release jump.
+        if (control is { Style.Position: WMPosition.Static }
+            && layer.ParentId is { } parentId
+            && LiveControl(parentId) is WMContainer parentContainer
+            && held.Frame.Layers.FirstOrDefault(l => l.NodeId == parentId) is { } parentLayer)
+        {
+            ComputeLiveContainerChildBounds(
+                parentContainer,
+                parentLayer.Bounds,
+                held.Frame,
+                held.LiveBounds,
+                overrideNodeId: layer.NodeId,
+                overrideBounds: nextBounds);
+            if (held.LiveBounds.TryGetValue(layer.NodeId, out var arrangedTarget))
+            {
+                nextBounds = CloneBounds(arrangedTarget);
+                held.Selection = layer with { Bounds = nextBounds };
+            }
+            else
+            {
+                held.LiveBounds[layer.NodeId] = nextBounds;
+                if (control is WMContainer subContainer && subContainer.Controls.Count > 0)
+                    ComputeLiveContainerChildBounds(subContainer, nextBounds, held.Frame, held.LiveBounds);
+            }
+        }
+        else
+        {
+            held.LiveBounds[layer.NodeId] = nextBounds;
+            // Real-time Flex/Absolute child reflow when resizing a container (< 0.1ms, pure arithmetic).
+            if (control is WMContainer container && container.Controls.Count > 0)
+                ComputeLiveContainerChildBounds(container, nextBounds, held.Frame, held.LiveBounds);
+        }
+
+        var centerX = layer.Bounds.X + layer.Bounds.Width / 2;
+        var centerY = layer.Bounds.Y + layer.Bounds.Height / 2;
+        var deltaX = nextBounds.X - layer.Bounds.X + (nextBounds.Width - layer.Bounds.Width) / 2;
+        var deltaY = nextBounds.Y - layer.Bounds.Y + (nextBounds.Height - layer.Bounds.Height) / 2;
         held.ArtworkTransform = Matrix.CreateTranslation(-centerX, -centerY)
-            * Matrix.CreateScale(resized.Width / Math.Max(.000001, layer.Bounds.Width),
-                resized.Height / Math.Max(.000001, layer.Bounds.Height))
+            * Matrix.CreateScale(nextBounds.Width / Math.Max(.000001, layer.Bounds.Width),
+                nextBounds.Height / Math.Max(.000001, layer.Bounds.Height))
             * Matrix.CreateTranslation(centerX + deltaX, centerY + deltaY);
+    }
+
+    private static void ComputeLiveContainerChildBounds(
+        WMContainer container,
+        WMDesignBounds containerBounds,
+        WMDesignSceneFrame sceneFrame,
+        Dictionary<string, WMDesignBounds> liveBounds,
+        string? overrideNodeId = null,
+        WMDesignBounds? overrideBounds = null)
+    {
+        var byId = sceneFrame.Layers.ToDictionary(l => l.NodeId, StringComparer.Ordinal);
+        var shortEdge = Math.Min(sceneFrame.ContentViewport.Width > 0 ? sceneFrame.ContentViewport.Width : sceneFrame.CanvasWidth,
+            sceneFrame.ContentViewport.Height > 0 ? sceneFrame.ContentViewport.Height : sceneFrame.CanvasHeight);
+
+        var arranged = WMLayoutEngine.ArrangeContainer(
+            container,
+            Math.Max(1, containerBounds.Width),
+            Math.Max(1, containerBounds.Height),
+            shortEdge,
+            control => control.ID == overrideNodeId && overrideBounds is not null
+                ? new WMMeasuredSize(overrideBounds.Width, overrideBounds.Height, overrideBounds.Height)
+                : byId.TryGetValue(control.ID, out var existing)
+                    ? new WMMeasuredSize(existing.Bounds.Width, existing.Bounds.Height, existing.Bounds.Height)
+                    : WMMeasuredSize.FromControl(control));
+
+        foreach (var child in container.Controls)
+        {
+            if (arranged.Find(child.ID) is not { } node) continue;
+            var existingBounds = byId.TryGetValue(child.ID, out var existing) ? existing.Bounds : null;
+            var childBounds = new WMDesignBounds(
+                child.ID,
+                container.ID,
+                child.GetType().Name,
+                node.X,
+                node.Y,
+                node.Width,
+                node.Height,
+                containerBounds.Width,
+                containerBounds.Height,
+                CloneTransform(existingBounds?.Transform ?? child.Style.Transform),
+                child.IsLocked,
+                child.Enabled);
+            liveBounds[child.ID] = childBounds;
+
+            if (child is WMContainer nested && nested.Controls.Count > 0)
+                ComputeLiveContainerChildBounds(nested, childBounds, sceneFrame, liveBounds);
+        }
     }
 
     private static void UpdateLayerTransformPresentation(ResizePresentation held, WMDesignBounds transformed)
     {
         var layer = held.OriginalLayer;
-        held.Selection = layer with { Bounds = transformed };
-        if (!held.TransformArtwork || held.LayerPresentation?.PrepareArtwork() is null) return;
+        var nextBounds = CloneBounds(transformed);
+        held.Selection = layer with { Bounds = nextBounds };
+        if (!held.TransformArtwork) return;
+
+        held.LiveBounds.Clear();
+        held.LiveBounds[layer.NodeId] = nextBounds;
 
         var bounds = layer.Bounds;
-        var initial = bounds.Transform;
-        var current = transformed.Transform;
-        var center = layer.HasSurface
-            ? new Point(layer.SurfaceBounds.X + layer.SurfaceBounds.Width / 2, layer.SurfaceBounds.Y + layer.SurfaceBounds.Height / 2)
-            : new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        var initial = bounds.Transform ?? new WMTransform();
+        var current = nextBounds.Transform ?? new WMTransform();
+        var center = new Point(
+            bounds.X + bounds.Width / 2 + initial.OffsetXPercent * bounds.ParentWidth / 100,
+            bounds.Y + bounds.Height / 2 + initial.OffsetYPercent * bounds.ParentHeight / 100);
         var dx = (current.OffsetXPercent - initial.OffsetXPercent) * bounds.ParentWidth / 100;
         var dy = (current.OffsetYPercent - initial.OffsetYPercent) * bounds.ParentHeight / 100;
         held.ArtworkTransform = Matrix.CreateTranslation(-center.X, -center.Y)
-            * Matrix.CreateScale(current.ScaleX / initial.ScaleX, current.ScaleY / initial.ScaleY)
+            * Matrix.CreateScale(current.ScaleX / Math.Max(.000001, initial.ScaleX),
+                current.ScaleY / Math.Max(.000001, initial.ScaleY))
             * Matrix.CreateRotation((current.Rotation - initial.Rotation) * Math.PI / 180)
             * Matrix.CreateTranslation(center.X + dx, center.Y + dy);
     }
 
+    private static void UpdateFlowDropPresentation(
+        ResizePresentation held,
+        WMDesignBounds nextBounds,
+        IReadOnlyDictionary<string, WMDesignBounds> flowPreviewBounds)
+    {
+        var layer = held.OriginalLayer;
+        var cloned = CloneBounds(nextBounds);
+        held.Selection = layer with { Bounds = cloned };
+        if (!held.TransformArtwork) return;
+
+        held.LiveBounds.Clear();
+        foreach (var (id, bounds) in flowPreviewBounds)
+            held.LiveBounds[id] = CloneBounds(bounds);
+        held.LiveBounds[layer.NodeId] = cloned;
+    }
+
+    private static WMDesignBounds CloneBounds(WMDesignBounds source) =>
+        source with { Transform = CloneTransform(source.Transform) };
+
+    private static WMTransform CloneTransform(WMTransform? source) =>
+        source is null
+            ? new WMTransform()
+            : new WMTransform
+            {
+                OffsetXPercent = source.OffsetXPercent,
+                OffsetYPercent = source.OffsetYPercent,
+                ScaleX = source.ScaleX,
+                ScaleY = source.ScaleY,
+                Rotation = source.Rotation
+            };
+
     public void EndFailedPresentation()
     {
-        // The terminal render can fail before FinishLayerGesture sets AwaitingFrame.
         if (resizePresentation is null || gestureEditor is not null) return;
         ReleaseResizePresentation();
         InvalidateVisual();

@@ -356,7 +356,8 @@ public static class MacCanvasFlowLayout
         insertion = Math.Clamp(insertion, 0, flowWithout.Count);
         flowWithout.Insert(insertion, control);
 
-        var predicted = GetV2VisualPosition(parent, flowWithout, control, draggedBounds, bounds, canvasShortEdge);
+        var byId = bounds.ToDictionary(item => item.ControlId, StringComparer.Ordinal);
+        var predicted = GetV2VisualPosition(parent, flowWithout, control, draggedBounds, byId, canvasShortEdge);
         var desiredX = draggedBounds.X + draggedBounds.ParentWidth * interaction.OffsetXPercent / 100d;
         var desiredY = draggedBounds.Y + draggedBounds.ParentHeight * interaction.OffsetYPercent / 100d;
         var deltaX = FiniteOr(desiredX - predicted.X, 0);
@@ -384,6 +385,80 @@ public static class MacCanvasFlowLayout
             ClampV2Margin(top),
             ClampV2Margin(right),
             ClampV2Margin(bottom));
+    }
+
+    /// <summary>
+    /// Computes the exact post-drop bounds of all flow children inside <paramref name="parent"/>
+    /// using the authoritative <see cref="WMLayoutEngine.ArrangeContainer"/> solver so live drag
+    /// preview matches the final released position with zero jump.
+    /// </summary>
+    public static Dictionary<string, WMDesignBounds> PreviewV2DropLayout(
+        WMContainer parent,
+        IWMControl control,
+        WMDesignBounds draggedBounds,
+        DropResult drop,
+        IReadOnlyList<WMDesignBounds> bounds,
+        double canvasShortEdge)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(draggedBounds);
+        ArgumentNullException.ThrowIfNull(drop);
+        ArgumentNullException.ThrowIfNull(bounds);
+
+        var byId = bounds.ToDictionary(item => item.ControlId, StringComparer.Ordinal);
+        var reordered = parent.Controls.Where(item => !ReferenceEquals(item, control)).ToList();
+        var insertAt = Math.Clamp(drop.Index, 0, reordered.Count);
+        reordered.Insert(insertAt, control);
+
+        var savedMargin = control.Style.Margin;
+        var probeMargin = new WMThickness(drop.Left, drop.Top, drop.Right, drop.Bottom);
+        var result = new Dictionary<string, WMDesignBounds>(StringComparer.Ordinal);
+        try
+        {
+            control.Style.Margin = probeMargin;
+            var probeParent = new WMContainer
+            {
+                ID = parent.ID,
+                Style = parent.Style
+            };
+            probeParent.Controls.AddRange(reordered);
+
+            var arranged = WMLayoutEngine.ArrangeContainer(
+                probeParent,
+                draggedBounds.ParentWidth,
+                draggedBounds.ParentHeight,
+                canvasShortEdge,
+                item => byId.TryGetValue(item.ID, out var rendered)
+                    ? new WMMeasuredSize(rendered.Width, rendered.Height, rendered.Height)
+                    : WMMeasuredSize.FromControl(item));
+
+            foreach (var child in reordered)
+            {
+                if (child.Style.Position != WMPosition.Static) continue;
+                if (arranged.Find(child.ID) is not { } node) continue;
+                var existing = byId.GetValueOrDefault(child.ID);
+                result[child.ID] = new WMDesignBounds(
+                    child.ID,
+                    parent.ID,
+                    existing?.ControlType ?? child.GetType().Name,
+                    node.X,
+                    node.Y,
+                    node.Width,
+                    node.Height,
+                    draggedBounds.ParentWidth,
+                    draggedBounds.ParentHeight,
+                    new WMTransform(),
+                    child.IsLocked,
+                    child.Enabled);
+            }
+        }
+        finally
+        {
+            control.Style.Margin = savedMargin;
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -449,67 +524,48 @@ public static class MacCanvasFlowLayout
         IReadOnlyList<IWMControl> orderedFlow,
         IWMControl target,
         WMDesignBounds parentBounds,
-        IReadOnlyList<WMDesignBounds> bounds,
+        IReadOnlyDictionary<string, WMDesignBounds> byId,
         double canvasShortEdge)
     {
-        var byId = bounds.ToDictionary(item => item.ControlId, StringComparer.Ordinal);
-        var horizontal = parent.Style.FlexDirection == Orientation.Horizontal;
-        var extent = horizontal ? parentBounds.ParentWidth : parentBounds.ParentHeight;
-        var gap = Math.Max(0, parent.Style.Gap) * Math.Max(0, canvasShortEdge) / 100d;
-        var unit = Math.Max(0, canvasShortEdge) / 100d;
-        var items = orderedFlow.Select(item =>
+        // Use the authoritative WMLayoutEngine solver so Padding, Gap, FlexDirection, FlexReverse,
+        // JustifyContent, AlignItems, WMFlex.Fill, and overflow shrinking match final layout 100%.
+        var probeParent = new WMContainer
         {
-            byId.TryGetValue(item.ID, out var rendered);
-            var size = horizontal ? rendered?.Width ?? item.Width : rendered?.Height ?? item.Height;
-            var before = (horizontal ? item.Style.Margin.Left : item.Style.Margin.Top) * unit;
-            var after = (horizontal ? item.Style.Margin.Right : item.Style.Margin.Bottom) * unit;
-            return (Control: item, Size: size, Before: before, After: after, Rendered: rendered);
-        }).ToArray();
-        var used = items.Sum(item => item.Before + item.Size + item.After) + gap * Math.Max(0, items.Length - 1);
-        var justify = parent.Style.JustifyContent switch
-        {
-            WMJustifyContent.Center => Math.Max(0, (extent - used) / 2d),
-            WMJustifyContent.End => Math.Max(0, extent - used),
-            _ => 0d
+            ID = parent.ID,
+            Style = parent.Style
         };
+        probeParent.Controls.AddRange(orderedFlow);
 
-        if (!parent.Style.FlexReverse)
-        {
-            var cursor = justify;
-            foreach (var item in items)
-            {
-                cursor += item.Before;
-                if (ReferenceEquals(item.Control, target))
-                    return horizontal
-                        ? (cursor, item.Rendered?.Y ?? parentBounds.Y)
-                        : (item.Rendered?.X ?? parentBounds.X, cursor);
-                cursor += item.Size + item.After + gap;
-            }
-        }
-        else
-        {
-            var cursor = extent - justify;
-            foreach (var item in items)
-            {
-                cursor -= item.After + item.Size;
-                if (ReferenceEquals(item.Control, target))
-                    return horizontal
-                        ? (cursor, item.Rendered?.Y ?? parentBounds.Y)
-                        : (item.Rendered?.X ?? parentBounds.X, cursor);
-                cursor -= item.Before + gap;
-            }
-        }
+        var arranged = WMLayoutEngine.ArrangeContainer(
+            probeParent,
+            parentBounds.ParentWidth,
+            parentBounds.ParentHeight,
+            canvasShortEdge,
+            item => byId.TryGetValue(item.ID, out var rendered)
+                ? new WMMeasuredSize(rendered.Width, rendered.Height, rendered.Height)
+                : WMMeasuredSize.FromControl(item));
 
-        return (parentBounds.X, parentBounds.Y);
+        return arranged.Find(target.ID) is { } node
+            ? (node.X, node.Y)
+            : (parentBounds.X, parentBounds.Y);
     }
 
     private static void ApplyV2PairedMarginOffset(ref double leading, ref double trailing, double offset, double canvasShortEdge)
     {
-        var amount = canvasShortEdge > 0 && double.IsFinite(offset)
-            ? offset / canvasShortEdge * 100d / 2d
-            : 0;
-        leading += amount;
-        trailing -= amount;
+        if (canvasShortEdge <= 0 || !double.IsFinite(offset) || Math.Abs(offset) < 1e-9)
+            return;
+
+        // In WMLayoutEngine.ArrangeFlow, adding +d to leading and -d to trailing preserves
+        // (leading + trailing) so siblings and flex justification never drift, and shifts
+        // the target node by exact (+1 * d * canvasUnit) on BOTH main and cross axes.
+        var raw = offset / canvasShortEdge * 100d;
+        var minDelta = Math.Max(-25d - leading, trailing - 25d);
+        var maxDelta = Math.Min(25d - leading, trailing + 25d);
+        var amount = minDelta <= maxDelta
+            ? Math.Clamp(raw, minDelta, maxDelta)
+            : Math.Clamp(raw, -25d, 25d);
+        leading = ClampV2Margin(leading + amount);
+        trailing = ClampV2Margin(trailing - amount);
     }
 
     private static double ClampV2Margin(double value) => Math.Clamp(double.IsFinite(value) ? value : 0, -25, 25);
@@ -660,6 +716,56 @@ public static class MacCanvasTransform
         ApplyTo(transform, interaction);
         if (control.Style.Position != WMPosition.Absolute && control is WMContainer container)
             container.Angle = (int)Math.Round(transform.Rotation);
+    }
+
+    /// <summary>
+    /// Folds <see cref="WMTransform.OffsetXPercent"/> and <see cref="WMTransform.OffsetYPercent"/>
+    /// into an Absolute node's active layout anchor (<c>Left</c>/<c>Right</c>, <c>Top</c>/<c>Bottom</c>)
+    /// while preserving existing <c>Right</c>-only or <c>Bottom</c>-only anchoring and keeping
+    /// the visual position on canvas unchanged.
+    /// </summary>
+    public static bool FoldOffsetIntoAnchor(IWMControl control, WMDesignBounds? bounds = null)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (control.Style.Position != WMPosition.Absolute) return false;
+        var transform = control.Style.Transform;
+        var dx = double.IsFinite(transform.OffsetXPercent) ? transform.OffsetXPercent : 0d;
+        var dy = double.IsFinite(transform.OffsetYPercent) ? transform.OffsetYPercent : 0d;
+        if (Math.Abs(dx) < 1e-9 && Math.Abs(dy) < 1e-9) return false;
+
+        if (Math.Abs(dx) >= 1e-9)
+        {
+            if (control.Style.Right is not null && control.Style.Left is null)
+            {
+                control.Style.Right = WMStyleLength.Percent(Math.Clamp(control.Style.Right.Value - dx, -25, 125));
+            }
+            else
+            {
+                var baseLeft = control.Style.Left?.Value
+                    ?? (bounds is { ParentWidth: > 0 } ? bounds.X / bounds.ParentWidth * 100d : 0d);
+                control.Style.Left = WMStyleLength.Percent(Math.Clamp(baseLeft + dx, -25, 125));
+                control.Style.Right = null;
+            }
+            transform.OffsetXPercent = 0;
+        }
+
+        if (Math.Abs(dy) >= 1e-9)
+        {
+            if (control.Style.Bottom is not null && control.Style.Top is null)
+            {
+                control.Style.Bottom = WMStyleLength.Percent(Math.Clamp(control.Style.Bottom.Value - dy, -25, 125));
+            }
+            else
+            {
+                var baseTop = control.Style.Top?.Value
+                    ?? (bounds is { ParentHeight: > 0 } ? bounds.Y / bounds.ParentHeight * 100d : 0d);
+                control.Style.Top = WMStyleLength.Percent(Math.Clamp(baseTop + dy, -25, 125));
+                control.Style.Bottom = null;
+            }
+            transform.OffsetYPercent = 0;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -1300,10 +1406,33 @@ public static class MacCanvasResize
             x = Math.Round(x, ConstrainedLayoutDigits);
             y = Math.Round(y, ConstrainedLayoutDigits);
         }
-        control.Style.Left = WMStyleLength.Percent(x / bounds.ParentWidth * 100d);
-        control.Style.Top = WMStyleLength.Percent(y / bounds.ParentHeight * 100d);
-        control.Style.Right = null;
-        control.Style.Bottom = null;
+        var preserveRight = control.Style.Right is not null && control.Style.Left is null;
+        var preserveBottom = control.Style.Bottom is not null && control.Style.Top is null;
+        if (preserveRight)
+        {
+            var right = bounds.ParentWidth - (x + requestedWidth);
+            if (normalizeAnchor) right = Math.Round(right, ConstrainedLayoutDigits);
+            control.Style.Right = WMStyleLength.Percent(right / bounds.ParentWidth * 100d);
+            control.Style.Left = null;
+        }
+        else
+        {
+            control.Style.Left = WMStyleLength.Percent(x / bounds.ParentWidth * 100d);
+            control.Style.Right = null;
+        }
+
+        if (preserveBottom)
+        {
+            var bottom = bounds.ParentHeight - (y + requestedHeight);
+            if (normalizeAnchor) bottom = Math.Round(bottom, ConstrainedLayoutDigits);
+            control.Style.Bottom = WMStyleLength.Percent(bottom / bounds.ParentHeight * 100d);
+            control.Style.Top = null;
+        }
+        else
+        {
+            control.Style.Top = WMStyleLength.Percent(y / bounds.ParentHeight * 100d);
+            control.Style.Bottom = null;
+        }
     }
 
     private static void SetWidth(IWMControl control, double pixels, double parentWidth) =>

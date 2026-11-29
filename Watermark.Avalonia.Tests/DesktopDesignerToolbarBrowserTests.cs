@@ -245,6 +245,40 @@ public sealed class DesktopDesignerToolbarBrowserTests
         finally { toolbar.MoreMenu.Close(); window.Close(); }
     }
 
+    [AvaloniaFact]
+    public void MoreTemplateOperations_ReopensBelowTheButtonAfterEscape()
+    {
+        var toolbar = new DesignerToolbar();
+        toolbar.MoreMenu.Items.Add(new MenuItem { Header = "打开模板" });
+        var window = new Window { Width = 1100, Height = 160, Content = new StackPanel { Children = { toolbar } } };
+        window.Show();
+        Pump(window);
+        try
+        {
+            var button = Command(toolbar, "更多模板操作");
+            var position = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+            var menuAnchor = button.PointToScreen(new Point(0, button.Bounds.Height));
+
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                window.MouseDown(position, MouseButton.Left);
+                window.MouseUp(position, MouseButton.Left);
+                Pump(window);
+
+                Assert.True(toolbar.MoreMenu.IsOpen);
+                var menuOrigin = toolbar.MoreMenu.PointToScreen(default);
+                Assert.InRange(menuOrigin.X - menuAnchor.X, -1, 1);
+                Assert.InRange(menuOrigin.Y - menuAnchor.Y, -1, 1);
+
+                window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                Pump(window);
+                Assert.False(toolbar.MoreMenu.IsOpen);
+            }
+        }
+        finally { toolbar.MoreMenu.Close(); window.Close(); }
+    }
+
     private static Button Command(Control root, string name) => root.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
     private static Border Tint(Button button) => Assert.Single(button.GetVisualDescendants().OfType<Border>(), border => border.Name == "PART_InteractionTint");
     private static void InteractionRect(Control control, Control relativeTo, JsonElement expected)

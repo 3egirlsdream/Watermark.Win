@@ -22,7 +22,7 @@ public sealed class DesktopDesignerExitForm : StackPanel
         Children.Add(new Border { Padding = new Thickness(24, 22, 24, 18),
             Child = new StackPanel { Spacing = 7, Children = { heading, description } } });
 
-        var save = Command("保存并退出", "#4318FF", "#FFFFFF");
+        var save = Command("保存并退出", "#2563EB", "#FFFFFF");
         var discard = Command("放弃更改", "#00000000", "#000000");
         var resume = Command("继续编辑", "#00000000", "#000000");
         Commands = [save, discard, resume];

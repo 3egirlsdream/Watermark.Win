@@ -83,12 +83,20 @@
   </Style>
   <Style Selector="Button.market-recommend">
     <Setter Property="Foreground" Value="#7D899B" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransform" Value="translateY(4px)" />
     <Setter Property="Transitions">
       <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
         <BrushTransition Property="Background" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
         <BrushTransition Property="Foreground" Duration="0:0:0.14" Easing="{StaticResource MarketEase}" />
       </Transitions>
     </Setter>
+  </Style>
+  <Style Selector="Border.market-card:pointerover Button.market-recommend, Button.market-recommend:focus-visible">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="RenderTransform" Value="translateY(0px)" />
   </Style>
   <Style Selector="Button.market-recommend.recommended">
     <Setter Property="Background" Value="#F0FF6948" />

@@ -143,6 +143,159 @@ public sealed class DesktopTemplateSidebarTests
         }
     }
 
+    [AvaloniaFact]
+    public void HoveringCard_KeepsApplySurfaceTransparentAndShowsCardHoverBackground()
+    {
+        using var pixels = Pixels();
+        var items = DesktopTemplateSidebarSamples.Create("cards-260-600");
+        var view = new TemplateLibraryControls(true);
+        view.Present(items, null, _ => pixels);
+        var window = new Window { Width = 260, Height = 600, Content = view };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var apply = view.GetVisualDescendants().OfType<Button>().First(button =>
+                AutomationProperties.GetAutomationId(button) == "template-sidebar-apply");
+            var card = apply.GetVisualAncestors().OfType<Border>().First(control =>
+                AutomationProperties.GetAutomationId(control) == "template-sidebar-card");
+            var edit = card.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetAutomationId(button) == "template-sidebar-edit");
+            var capability = card.GetVisualDescendants().OfType<TextBlock>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "template-sidebar-capability");
+            var presenter = apply.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.ContentPresenter>()
+                .Single(control => control.Name == "PART_ContentPresenter");
+
+            var hoverPoint = capability.TranslatePoint(new Point(capability.Bounds.Width - 2, capability.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(hoverPoint);
+            window.UpdateLayout();
+
+            Assert.True(apply.IsPointerOver);
+            Assert.Equal("#fff0f5ff", card.Background?.ToString());
+            Assert.Equal("#ff2f81ff", edit.Background?.ToString());
+            Assert.Equal(0, Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(presenter.Background).Color.A);
+
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            using var rendered = window.CaptureRenderedFrame()!;
+            using var bytes = new MemoryStream();
+            rendered.Save(bytes);
+            using var raster = SKBitmap.Decode(bytes.ToArray());
+            var sample = raster.GetPixel((int)Math.Floor(hoverPoint.X), (int)Math.Floor(hoverPoint.Y));
+            Assert.Equal(SKColor.Parse("#F0F5FF"), sample);
+
+            window.MouseMove(new Point(1, 1));
+            window.UpdateLayout();
+            Assert.False(apply.IsPointerOver);
+            Assert.Equal("White", card.Background?.ToString());
+            Assert.Equal("#ffeef4ff", edit.Background?.ToString());
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void EditChipText_IsNotClippedAndCentersWithIcon()
+    {
+        using var pixels = Pixels();
+        var items = DesktopTemplateSidebarSamples.Create("cards-260-600");
+        var view = new TemplateLibraryControls(true);
+        view.Present(items, null, _ => pixels);
+        var window = new Window { Width = 260, Height = 600, Content = view };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var card = view.GetVisualDescendants().OfType<Border>().First(control =>
+                AutomationProperties.GetAutomationId(control) == "template-sidebar-card");
+            var edit = card.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetAutomationId(button) == "template-sidebar-edit");
+            var editIcon = card.GetVisualDescendants().OfType<PhosphorIcon>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "template-sidebar-edit-icon");
+            var editText = card.GetVisualDescendants().OfType<TextBlock>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "template-sidebar-edit-text");
+
+            // Hover card so edit chip becomes solid #2F81FF with white icon and white text.
+            var editRect = new Rect(edit.TranslatePoint(default, window)!.Value, edit.Bounds.Size);
+            window.MouseMove(editRect.Center);
+            window.UpdateLayout();
+
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            using var rendered = window.CaptureRenderedFrame()!;
+            using var bytes = new MemoryStream();
+            rendered.Save(bytes);
+            using var raster = SKBitmap.Decode(bytes.ToArray());
+
+            var iconRect = new Rect(editIcon.TranslatePoint(default, window)!.Value, editIcon.Bounds.Size);
+            var textRect = new Rect(editText.TranslatePoint(default, window)!.Value, editText.Bounds.Size);
+            var line = editText.TextLayout.TextLines[0];
+
+            (int MinY, int MaxY) InkY(int x0, int x1, int y0, int y1)
+            {
+                int minY = int.MaxValue, maxY = int.MinValue;
+                for (var y = y0; y < y1; y++)
+                for (var x = x0; x < x1; x++)
+                {
+                    var p = raster.GetPixel(x, y);
+                    // Background is #2F81FF (R=47, G=129, B=255); white ink raises R significantly.
+                    if (p.Red > 80) { if (y < minY) minY = y; if (y > maxY) maxY = y; }
+                }
+                return (minY, maxY);
+            }
+
+            var chipY0 = (int)Math.Floor(editRect.Top) + 1;
+            var chipY1 = (int)Math.Ceiling(editRect.Bottom) - 1;
+            var iconInk = InkY((int)Math.Floor(iconRect.Left), (int)Math.Ceiling(iconRect.Right), chipY0, chipY1);
+            var textInk = InkY((int)Math.Floor(textRect.Left), (int)Math.Ceiling(textRect.Right), chipY0, chipY1);
+            var info = $"edit={editRect}, icon={iconRect}, text={textRect}, line(H={line.Height:F2}, Baseline={line.Baseline:F2}, Extent={line.Extent:F2}, OverhangAfter={line.OverhangAfter:F2}), ClipToBounds={editText.ClipToBounds}, iconInk={iconInk}, textInk={textInk}";
+
+            var referenceText = new NativeCssTextBlock
+            {
+                Text = editText.Text,
+                FontFamily = editText.FontFamily,
+                FontSize = editText.FontSize,
+                FontWeight = editText.FontWeight,
+                Foreground = global::Avalonia.Media.Brushes.White,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                ClipToBounds = false
+            };
+            var referenceWindow = new Window
+            {
+                Width = 60, Height = 30,
+                Background = new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse("#2F81FF")),
+                Content = referenceText
+            };
+            referenceWindow.Show();
+            try
+            {
+                referenceWindow.UpdateLayout();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                using var refRendered = referenceWindow.CaptureRenderedFrame()!;
+                using var refBytes = new MemoryStream();
+                refRendered.Save(refBytes);
+                using var refRaster = SKBitmap.Decode(refBytes.ToArray());
+                int refMinY = int.MaxValue, refMaxY = int.MinValue;
+                for (var y = 0; y < refRaster.Height; y++)
+                for (var x = 0; x < refRaster.Width; x++)
+                    if (refRaster.GetPixel(x, y).Red > 80) { if (y < refMinY) refMinY = y; if (y > refMaxY) refMaxY = y; }
+                var expectedInkHeight = refMaxY - refMinY + 1;
+                var actualInkHeight = textInk.MaxY - textInk.MinY + 1;
+                Assert.True(actualInkHeight >= expectedInkHeight, $"{info}, expectedInkHeight={expectedInkHeight}, actualInkHeight={actualInkHeight}");
+            }
+            finally { referenceWindow.Close(); }
+
+            var iconMid = (iconInk.MinY + iconInk.MaxY) / 2.0;
+            var textMid = (textInk.MinY + textInk.MaxY) / 2.0;
+            Assert.True(Math.Abs(textMid - iconMid) <= 1.0, info);
+        }
+        finally { window.Close(); }
+    }
+
     private static Bitmap Pixels(){using var image=new SKBitmap(240,160);image.Erase(SKColors.Coral);using var bytes=image.Encode(SKEncodedImageFormat.Png,100);using var stream=new MemoryStream(bytes.ToArray());return new Bitmap(stream);}
     private static string Repository(){for(var d=new DirectoryInfo(AppContext.BaseDirectory);d is not null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"Watermark.Avalonia.slnx")))return d.FullName;throw new DirectoryNotFoundException();}
 }

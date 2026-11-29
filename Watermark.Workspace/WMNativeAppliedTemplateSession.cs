@@ -6,7 +6,10 @@ namespace Watermark.Razor.Workspace;
 /// Connects the existing editor transactions to the existing workspace preview/commit pipeline.
 /// This adapter never renders or decodes an image.
 /// </summary>
-public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController controller, Func<bool>? holdsGesturePreview = null) : IAsyncDisposable
+public sealed class WMNativeAppliedTemplateSession(
+    WMWorkspaceController controller,
+    Func<bool>? holdsGesturePreview = null,
+    bool deferPreviewUntilCommit = false) : IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly HashSet<Task> pending = [];
@@ -59,6 +62,7 @@ public sealed class WMNativeAppliedTemplateSession(WMWorkspaceController control
     {
         if (disposed || IsBusy || Editor is null || templateId is null || !Matches(owner)) return;
         Changed?.Invoke();
+        if (deferPreviewUntilCommit) return;
         if (change.Phase == WMTemplateChangePhase.Update && holdsGesturePreview?.Invoke() == true) return;
         var json = Global.CanvasSerialize(Editor.Draft);
         if (requestedJson == json && SamePrimaryPath(requestedPrimaryPath, Editor.Draft.Path) && !change.Kind.HasFlag(WMTemplateChangeKind.Resource)) return;

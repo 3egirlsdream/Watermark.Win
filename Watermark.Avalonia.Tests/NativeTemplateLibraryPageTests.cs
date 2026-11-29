@@ -320,6 +320,34 @@ public sealed class NativeTemplateLibraryPageTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public void HoveringCommands_PreservesCustomCommandBackgroundsInsteadOfFluentGray()
+    {
+        var page = new TemplateLibraryControls(); page.Present([Templates()[0]], null, _ => null);
+        var window = new Window { Width = 1100, Height = 700, Content = page }; window.Show();
+        try
+        {
+            window.UpdateLayout();
+            foreach (var (name, expectedHex) in new[]
+            {
+                ("新建模板", "#1769D2"),
+                ("上传模板 海报 0", "#EEF6F9"),
+                ("编辑模板 海报 0", "#EDF4FD"),
+                ("删除模板 海报 0", "#FFF0EE")
+            })
+            {
+                var button = Button(page, name);
+                window.MouseMove(RectIn(button, window).Center);
+                window.UpdateLayout();
+                Assert.True(button.IsPointerOver);
+                var presenter = button.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.ContentPresenter>()
+                    .Single(p => p.Name == "PART_ContentPresenter");
+                Assert.Equal(Color.Parse(expectedHex), Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
+            }
+        }
+        finally { window.Close(); }
+    }
+
     private static WMTemplateList[] Templates() => Enumerable.Range(0, 6).Select(index => new WMTemplateList { ID = "PAGE-" + index, Canvas = new WMCanvas { ID = "PAGE-" + index, Name = "海报 " + index, LayoutSchemaVersion = 2, CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 } } }).ToArray();
     private static Button Button(Control page, string name) => page.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == name);
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));

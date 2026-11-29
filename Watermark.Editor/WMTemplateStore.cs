@@ -96,18 +96,34 @@ public sealed class WMTemplateStore
     {
         var backup = Path.Combine(Path.GetDirectoryName(directory)!, $".{Path.GetFileName(directory)}.{Guid.NewGuid():N}.backup");
         var hadExisting = Directory.Exists(directory);
-        if (hadExisting) Directory.Move(directory, backup);
+        if (hadExisting) MoveDirectoryWithRetry(directory, backup);
         try
         {
-            Directory.Move(staging, directory);
+            MoveDirectoryWithRetry(staging, directory);
         }
         catch
         {
             if (hadExisting && !Directory.Exists(directory) && !File.Exists(directory))
-                Directory.Move(backup, directory);
+                MoveDirectoryWithRetry(backup, directory);
             throw;
         }
         if (hadExisting) TryDeleteDirectory(backup);
+    }
+
+    private static void MoveDirectoryWithRetry(string source, string destination)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(source, destination);
+                return;
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 6)
+            {
+                Thread.Sleep(35 * (attempt + 1));
+            }
+        }
     }
 
     private static WMCanvas CloneForPersistence(WMCanvas canvas)

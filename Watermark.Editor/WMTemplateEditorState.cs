@@ -247,21 +247,12 @@ public sealed class WMTemplateEditorState
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
         ArgumentNullException.ThrowIfNull(mutation);
 
-        var before = Snapshot.From(Draft);
-        mutation();
-        if (before.Matches(Draft)) return;
-
-        if (transactionStart == null)
+        if (transactionStart != null)
         {
-            CommitCurrentSnapshot();
-            PublishChange(
-                WMTemplateChangePhase.Commit,
-                kind,
-                nodeIds?.ToArray() ?? [],
-                label);
-        }
-        else
-        {
+            // During an active interactive gesture (drag/resize/rotate), avoid double full-JSON
+            // serialization on every pointer move (120Hz+). CommitTransaction performs the exact
+            // snapshot diff against transactionStart so no-op drags still never pollute history.
+            mutation();
             transactionKind |= kind;
             AddNodeIds(transactionNodeIds, nodeIds);
             PublishChange(
@@ -270,7 +261,19 @@ public sealed class WMTemplateEditorState
                 transactionNodeIds,
                 transactionLabel,
                 incrementRevision: true);
+            return;
         }
+
+        var before = Snapshot.From(Draft);
+        mutation();
+        if (before.Matches(Draft)) return;
+
+        CommitCurrentSnapshot();
+        PublishChange(
+            WMTemplateChangePhase.Commit,
+            kind,
+            nodeIds?.ToArray() ?? [],
+            label);
     }
 
     public bool Undo()

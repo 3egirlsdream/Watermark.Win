@@ -1,4 +1,9 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -144,24 +149,47 @@ public sealed partial class TemplateInspector
 
     private void AddDesktopTextContent(WMText text)
     {
-        var (copy, _, _) = InspectorResourceRow.CreateCaption("文字内容", WMTextContentPreview.Summarize(text.Exifs));
-        var edit = InspectorResourceRow.Command("编辑", "编辑文字内容");
-        var current = CurrentContext();
-        edit.Click += async (_, _) =>
+        var summary = WMTextContentPreview.Resolve(text.Exifs);
+        if (string.IsNullOrWhiteSpace(summary)) summary = WMTextContentPreview.Summarize(text.Exifs);
+        var caption = DesktopColorTypography.Text("文字内容与 EXIF 绑定", 10, 15, "#64748B", 700);
+        var previewText = new TextBlock
         {
-            if (!current() || !edit.IsEffectivelyEnabled || EditTextContentRequested is not { } open) return;
+            Text = string.IsNullOrWhiteSpace(summary) ? "（点击下方按钮添加文字或相机 EXIF 参数）" : summary,
+            FontSize = 12, Foreground = StudioTheme.InkPrimary, TextWrapping = TextWrapping.Wrap, MaxLines = 3,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var editBtn = new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new PhosphorIcon("pencil") { Width = 14, Height = 14 },
+                    new TextBlock { Text = "编辑文字 / 插入 EXIF 参数", FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center }
+                }
+            },
+            HorizontalAlignment = HorizontalAlignment.Stretch, Height = 30, MinHeight = 0,
+            Background = StudioTheme.AccentSoft, Foreground = StudioTheme.Accent,
+            BorderBrush = StudioTheme.AccentBorder, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6), Cursor = new Cursor(StandardCursorType.Hand),
+            Classes = { "color-action" }
+        };
+        AutomationProperties.SetName(editBtn, "编辑文字内容");
+        var current = CurrentContext();
+        editBtn.Click += async (_, _) =>
+        {
+            if (!current() || !editBtn.IsEffectivelyEnabled || EditTextContentRequested is not { } open) return;
             try { await open(text.ID); }
             catch (Exception error) { if (current()) ReportError(error.Message); }
         };
-        Grid.SetColumn(edit, 1);
-        AddField(new Grid
+        var card = new Border
         {
-            UseLayoutRounding = false,
-            // The original resource grid retains its final gap even with one command.
-            ColumnDefinitions = new("*,Auto,Auto"),
-            ColumnSpacing = 5,
-            Children = { copy, edit }
-        }, "编辑文字内容");
+            Background = StudioTheme.CardSurface, BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 8),
+            Child = new StackPanel { Spacing = 7, Children = { caption, previewText, editBtn } }
+        };
+        AddField(card, "编辑文字内容");
     }
 
     private void Resource(string label, string? path, Action<string> set, Action clear)
@@ -184,7 +212,15 @@ public sealed partial class TemplateInspector
                     await PickForCurrentAsync(Selected is null ? InspectorResourceKind.Photo : InspectorResourceKind.Image, "替换图片", next =>
                     {
                         set(next);
-                        if (Selected is { } node && WMPosterAssetSlots.Find(editor.Draft, node) is { } slot) slot.DefaultAssetId = $"template:{node.ID}";
+                        if (Selected is { } node)
+                        {
+                            if (WMPosterAssetSlots.Find(editor.Draft, node) is { } slot)
+                                slot.DefaultAssetId = $"template:{node.ID}";
+                        }
+                        else if (WMPosterAssetSlots.FindPrimary(editor.Draft) is { } primarySlot)
+                        {
+                            primarySlot.DefaultAssetId = "template:primary";
+                        }
                     });
                 }
                 catch (Exception ex) { if (current()) ReportError(ex.Message); }

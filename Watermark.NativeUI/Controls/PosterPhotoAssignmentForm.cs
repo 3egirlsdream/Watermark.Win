@@ -55,7 +55,7 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
         header=new Border{Child=heading};layout.Children.Add(header);Id(header,"poster-assignment-header");Id(close,"poster-assignment-close");Id(kicker,"poster-assignment-kicker");
         scroll=new ScrollViewer{Content=rows,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalAlignment=VerticalAlignment.Top};Grid.SetRow(scroll,1);layout.Children.Add(scroll);Id(scroll,"poster-assignment-list");
         var footer=new Grid{ColumnDefinitions=new("*,Auto,Auto"),ColumnSpacing=8};count.VerticalAlignment=VerticalAlignment.Center;footer.Children.Add(count);Id(count,"poster-assignment-count");
-        var cancel=FooterButton("取消照片顺序","取消",()=>Finish(false));var done=FooterButton("生成海报","生成海报",()=>Finish(true));done.Background=Brush("#4318FF");done.Foreground=Brushes.White;
+        var cancel=FooterButton("取消照片顺序","取消",()=>Finish(false));var done=FooterButton("生成海报","生成海报",()=>Finish(true));done.Background=Brush("#2563EB");done.Foreground=Brushes.White;
         Grid.SetColumn(cancel,1);Grid.SetColumn(done,2);footer.Children.Add(cancel);footer.Children.Add(done);footerCommands.Add(cancel);footerCommands.Add(done);
         footerFrame=new Border{Child=footer,Padding=new(8)};Grid.SetRow(footerFrame,2);layout.Children.Add(footerFrame);Id(footerFrame,"poster-assignment-footer");
         done.TemplateApplied+=(_,_)=>PaintButtons();dragScroll.Tick+=(_,_)=>ScrollDrag();ApplyViewport(1280,850);Refresh();
@@ -168,7 +168,7 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     {
         foreach(var button in footerCommands)
         {
-            button.IsEnabled=!busy;var primary=AutomationProperties.GetName(button)=="生成海报";button.Background=primary?Brush(busy?"#1F000000":"#4318FF"):Brushes.Transparent;button.Foreground=Brush(busy?"#42000000":primary?"#FFFFFF":"#DE000000");if(button.Content is TextBlock text)text.Foreground=button.Foreground;
+            button.IsEnabled=!busy;var primary=AutomationProperties.GetName(button)=="生成海报";button.Background=primary?Brush(busy?"#1F000000":"#2563EB"):Brushes.Transparent;button.Foreground=Brush(busy?"#42000000":primary?"#FFFFFF":"#DE000000");if(button.Content is TextBlock text)text.Foreground=button.Foreground;
             if(primary&&button.GetVisualDescendants().OfType<ContentPresenter>().FirstOrDefault(p=>p.Name=="PART_ContentPresenter")is{} presenter)
                 presenter.BoxShadow=!busy?new BoxShadows(new BoxShadow{OffsetY=3,Blur=1,Spread=-2,Color=Color.Parse("#33000000")},[new BoxShadow{OffsetY=2,Blur=2,Color=Color.Parse("#24000000")},new BoxShadow{OffsetY=1,Blur=5,Color=Color.Parse("#1F000000")}]) :default;
         }

@@ -52,7 +52,7 @@ public partial class NewTemplateForm:Grid,IDisposable
     public NewTemplateForm(Func<WMNewPosterTemplateOptions,CancellationToken,Task<WMLocalTemplateResult>> createTemplate,IWMPhotoPicker picker,bool touch=false,bool scrollBody=true)
     {
         this.createTemplate=createTemplate;this.picker=picker;UseLayoutRounding=false;TextElement.SetFontFamily(this,Families);MaxWidth=400;
-        var card=new Border{CornerRadius=new(4),Background=Brushes.White,ClipToBounds=true};var layout=new Grid{RowDefinitions=new(scrollBody?"Auto,*,Auto":"Auto,Auto,Auto"),VerticalAlignment=scrollBody?VerticalAlignment.Stretch:VerticalAlignment.Top};card.Child=layout;Children.Add(card);Id(card,"new-template-card");
+        var card=new Border{CornerRadius=new(12),Background=Brushes.White,ClipToBounds=true,BorderBrush=StudioTheme.Border,BorderThickness=new(1)};var layout=new Grid{RowDefinitions=new(scrollBody?"Auto,*,Auto":"Auto,Auto,Auto"),VerticalAlignment=scrollBody?VerticalAlignment.Stretch:VerticalAlignment.Top};card.Child=layout;Children.Add(card);Id(card,"new-template-card");
         var heading=new Grid{ColumnDefinitions=new("*,Auto")};var titles=new StackPanel{Spacing=3,HorizontalAlignment=HorizontalAlignment.Left};var kicker=Text("TEMPLATE",11,16.5,"#7B8492",760);var title=Text("新建模板",16,20,"#182131",760);titles.Children.Add(kicker);titles.Children.Add(title);heading.Children.Add(titles);
         close=Button("关闭新建模板",new PhosphorIcon("x"){Width=16,Height=16},50,28);close.Click+=(_,_)=>RequestCancel();Grid.SetColumn(close,1);heading.Children.Add(close);
         var header=new Border{Child=heading,Padding=new(16,14,16,12),BorderThickness=new(0,0,0,1),BorderBrush=Brush("#1A1F2937")};layout.Children.Add(header);Id(header,"new-template-header");Id(kicker,"new-template-kicker");Id(title,"new-template-title");Id(close,"new-template-close");
@@ -71,11 +71,12 @@ public partial class NewTemplateForm:Grid,IDisposable
         message.TextWrapping=TextWrapping.Wrap;messageBox=new Border{Child=message,Padding=new(10,8),CornerRadius=new(6),Background=Brush("#FFF2F0"),IsVisible=false};fields.Children.Add(messageBox);Id(messageBox,"new-template-error");
         processing=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,IsVisible=false};spinner.VerticalAlignment=VerticalAlignment.Center;processing.Children.Add(spinner);var progressText=Text("正在创建模板...",12,18,"#64748B");processing.Children.Add(progressText);fields.Children.Add(processing);Id(processing,"new-template-progress");Id(spinner,"new-template-spinner");Id(progressText,"new-template-progress-text");
         var body=new Border{Child=fields,Padding=new(18,16,18,14)};var scroll=new ScrollViewer{Content=body,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=scrollBody?ScrollBarVisibility.Auto:ScrollBarVisibility.Disabled};Grid.SetRow(scroll,1);layout.Children.Add(scroll);Id(body,"new-template-body");Id(scroll,"new-template-scroll");
-        var cancelText=Text("取消",14,18.5,"#DE000000",500);cancelText.LetterSpacing=1.25;cancelText.Padding=new(1.25,0,0,0);var createText=Text("创建并编辑",14,18.5,"#FFFFFF",500);createText.LetterSpacing=1.25;createText.Padding=new(1.25,0,0,0);
-        cancel=Button("取消新建模板",cancelText,64,36);cancel.Click+=(_,_)=>RequestCancel();create=Button("创建并编辑",createText,93.5,36);create.Background=Brush("#4318FF");create.Click+=(_,_)=>_=CreateAsync();
+        var cancelText=Text("取消",13,18,"#334155",500);var createText=Text("创建并编辑",13,18,"#FFFFFF",600);
+        cancel=Button("取消新建模板",cancelText,76,36);cancel.Background=StudioTheme.ChromeSurface;cancel.BorderBrush=StudioTheme.BorderStrong;cancel.BorderThickness=new(1);cancel.CornerRadius=new(8);cancel.Click+=(_,_)=>RequestCancel();
+        create=Button("创建并编辑",createText,106,36);create.Background=StudioTheme.Accent;create.CornerRadius=new(8);create.Click+=(_,_)=>_=CreateAsync();
         create.TemplateApplied+=(_,_)=>PaintCreateShadow();
-        cancel.Padding=create.Padding=new(8,0);cancelText.HorizontalAlignment=createText.HorizontalAlignment=HorizontalAlignment.Stretch;cancelText.TextAlignment=createText.TextAlignment=TextAlignment.Center;Id(cancelText,"new-template-cancel-text");Id(createText,"new-template-create-text");
-        var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};actions.Children.Add(cancel);actions.Children.Add(create);var footer=new Border{Padding=new(8),Child=actions};Grid.SetRow(footer,2);layout.Children.Add(footer);Id(footer,"new-template-footer");Id(cancel,"new-template-cancel");Id(create,"new-template-create");
+        cancel.Padding=create.Padding=new(12,0);cancelText.HorizontalAlignment=createText.HorizontalAlignment=HorizontalAlignment.Stretch;cancelText.TextAlignment=createText.TextAlignment=TextAlignment.Center;Id(cancelText,"new-template-cancel-text");Id(createText,"new-template-create-text");
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};actions.Children.Add(cancel);actions.Children.Add(create);var footer=new Border{Padding=new(16,12),BorderBrush=StudioTheme.Border,BorderThickness=new(0,1,0,0),Background=StudioTheme.PanelSurface,Child=actions};Grid.SetRow(footer,2);layout.Children.Add(footer);Id(footer,"new-template-footer");Id(cancel,"new-template-cancel");Id(create,"new-template-create");
         if (!touch)
         {
             name.SelectionBrush = Brush("#3367D1");
@@ -97,7 +98,7 @@ public partial class NewTemplateForm:Grid,IDisposable
     }
     private static Control Field(string label,NativeSelect input)
     {
-        AutomationProperties.SetName(input,label);Id(input,"new-template-select");var caption=Text(label,9,13.5,"#768297",700);Id(caption,"new-template-select-label");var field=new StackPanel{Spacing=5,Children={caption,input}};Id(field,"new-template-select-field");return field;
+        AutomationProperties.SetName(input,label);Id(input,"new-template-select");var caption=Text(label,11,15,"#475569",600);Id(caption,"new-template-select-label");var field=new StackPanel{Spacing=5,Children={caption,input}};Id(field,"new-template-select-field");return field;
     }
     private void Refresh()
     {
@@ -148,7 +149,7 @@ public partial class NewTemplateForm:Grid,IDisposable
             var track=new Border{Width=44,Height=22,CornerRadius=new(14),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center};Id(track,"new-template-switch-track");
             var thumb=new Border{Width=18,Height=18,CornerRadius=new(9)};Id(thumb,"new-template-switch-thumb");var moving=new Grid{Name="PART_MovingKnobs",Width=18,Height=18,Children={thumb}};var knob=new Canvas{Name="PART_SwitchKnob",Width=20,Height=18,Margin=new(3,0,0,0),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,Children={moving}};
             scope.Register("PART_SwitchKnob",knob);scope.Register("PART_MovingKnobs",moving);track.Child=knob;
-            void Paint(){track.Background=Brush(parent.IsChecked==true?"#524318FF":"#1F000000");thumb.Background=parent.IsChecked==true?Brush("#4318FF"):Brushes.White;}
+            void Paint(){track.Background=Brush(parent.IsChecked==true?"#522563EB":"#1F000000");thumb.Background=parent.IsChecked==true?StudioTheme.Accent:Brushes.White;}
             parent.IsCheckedChanged+=(_,_)=>Paint();Paint();return track;
         });return input;
     }

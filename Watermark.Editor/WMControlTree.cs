@@ -161,12 +161,14 @@ public static class WMControlTree
             return true;
 
         control.Style.Position = WMPosition.Absolute;
-        control.Style.Left = WMStyleLength.Percent(
-            (targetCenter.X - padding.Left * canvasUnit - sourceBounds.Width / 2d)
-            / targetWidth * 100d);
-        control.Style.Top = WMStyleLength.Percent(
-            (targetCenter.Y - padding.Top * canvasUnit - sourceBounds.Height / 2d)
-            / targetHeight * 100d);
+        var leftPercent = (targetCenter.X - padding.Left * canvasUnit - sourceBounds.Width / 2d)
+            / targetWidth * 100d;
+        var topPercent = (targetCenter.Y - padding.Top * canvasUnit - sourceBounds.Height / 2d)
+            / targetHeight * 100d;
+        // Keep reparented coordinates inside valid V2 inset bounds [-25, 125] so moving a distant
+        // root layer into a container (e.g. a bottom bar) never creates an unsaveable template.
+        control.Style.Left = WMStyleLength.Percent(Math.Clamp(leftPercent, -25d, 125d));
+        control.Style.Top = WMStyleLength.Percent(Math.Clamp(topPercent, -25d, 125d));
         control.Style.Right = null;
         control.Style.Bottom = null;
         control.Style.Transform.OffsetXPercent = 0;

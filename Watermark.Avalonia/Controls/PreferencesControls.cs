@@ -67,19 +67,10 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         threadSlider.FocusAdorner = KeyboardOutline(() => new CornerRadius(4));
         UseLayoutRounding = false;
         global::Avalonia.Controls.Documents.TextElement.SetFontFamily(this, Font);
-        RowDefinitions = new RowDefinitions("Auto,*"); Background = Brush("#F7F8FA");
-        var heading = new Grid { Margin = new Thickness(26, 22, 26, 18), ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
-        var headingCopy = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left }; headingCopy.Children.Add(Eyebrow("PREFERENCES"));
-        var headingTitle = Label("设置", 21, "#263244", 700);
-        headingTitle.LineHeight = 25.2; headingTitle.LetterSpacing = -.42; headingTitle.Margin = new(0, 3, 0, 0);
-        headingCopy.Children.Add(headingTitle);
-        var description = Label("账号、处理性能、本地资源与版本维护。", 11, "#778397"); description.Margin = new(0, 5, 0, 0); headingCopy.Children.Add(description); heading.Children.Add(headingCopy);
-        savingState.Children.Add(savingSpinner); savingState.Children.Add(Label("正在保存", 10, "#6F7C8E")); Grid.SetColumn(savingState, 1); heading.Children.Add(savingState);
+        RowDefinitions = new RowDefinitions("*"); Background = StudioTheme.PanelSurface;
+        savingState.Children.Add(savingSpinner); savingState.Children.Add(Label("正在保存", 10, "#64748B"));
         AutomationProperties.SetAutomationId(savingState, "settings-saving-state");
-        var pageHeader = new Border { Child = heading, Background = Brushes.White, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(0, 0, 0, 1) };
-        Children.Add(pageHeader);
-        AutomationProperties.SetAutomationId(pageHeader, "settings-heading");
-        var body = new Grid { Margin = new Thickness(24, 22, 24, 34) }; body.Children.Add(cards);
+        var body = new Grid { Margin = new Thickness(24, 20, 24, 28) }; body.Children.Add(cards);
         loading.HorizontalAlignment = HorizontalAlignment.Center; loading.VerticalAlignment = VerticalAlignment.Center;
         retry = Command("重新加载设置", "arrows-clockwise", LoadAsync); retry.IsVisible = false;
         loadingPanel.Children.Add(loadingSpinner); loadingPanel.Children.Add(loading); loadingPanel.Children.Add(retry);
@@ -89,7 +80,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
             Setters = { new Setter(WidthProperty, 11d), new Setter(MinWidthProperty, 0d), new Setter(MaxWidthProperty, 11d) }
         });
         AutomationProperties.SetAutomationId(scroll, "settings-scroll");
-        var content = new Grid { Children = { scroll, loadingPanel } }; Grid.SetRow(content, 1); Children.Add(content);
+        var content = new Grid { Children = { scroll, loadingPanel } }; Children.Add(content);
         AutomationProperties.SetAutomationId(cards, "desktop-settings-cards");
         cards.Children.Add(Card("ACCOUNT", "账号与会员", "user", accountBody));
         var processing = new StackPanel();
@@ -109,7 +100,12 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         processing.Children.Add(rangeRow);
         AutomationProperties.SetAutomationId(rangeRow, "settings-thread-row");
         AutomationProperties.SetName(threads, "最大处理线程"); AutomationProperties.SetName(threadSlider, "最大处理线程滑条"); AutomationProperties.SetName(enhancedExif, "增强 EXIF 解析");
-        save = Command("保存处理设置", "floppy-disk", SaveAsync); save.Background = Brush("#1769D2"); save.Foreground = Brushes.White; save.HorizontalAlignment = HorizontalAlignment.Right; save.Margin = new Thickness(14, 12); save.Height = 32; save.Padding = new(13, 0); save.BorderThickness = default; save.CornerRadius = new(6); processing.Children.Add(save);
+        save = Command("保存处理设置", "floppy-disk", SaveAsync); save.Background = StudioTheme.Accent; save.Foreground = Brushes.White; save.Height = 34; save.Padding = new(14, 0); save.BorderThickness = default; save.CornerRadius = new(8);
+        var saveRow = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(16, 12) };
+        savingState.HorizontalAlignment = HorizontalAlignment.Left;
+        saveRow.Children.Add(savingState);
+        Grid.SetColumn(save, 1); saveRow.Children.Add(save);
+        processing.Children.Add(saveRow);
         var processingCard = Card("PROCESSING", "处理设置", "sliders-horizontal", processing); Grid.SetColumn(processingCard, 1); cards.Children.Add(processingCard);
         var storage = Card("STORAGE", "资源与缓存", "database", storageBody); Grid.SetRow(storage, 1); cards.Children.Add(storage);
         var version = Card("VERSION", "版本与帮助", "arrows-clockwise", versionBody); Grid.SetRow(version, 1); Grid.SetColumn(version, 1); cards.Children.Add(version);
@@ -207,8 +203,16 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
             accountBody.Children.Add(new Border { Child = summary, Background = Brush("#F8F9FB"), BorderBrush = Brush("#E8EBEF"), BorderThickness = new(0, 0, 0, 1) });
             accountBody.Children.Add(Row("会员与权益", "caret-right", () => OpenMembership?.Invoke() ?? Task.CompletedTask));
             accountBody.Children.Add(Row("修改密码", "caret-right", () => OpenAccount?.Invoke(NativeAccountMode.ChangePassword) ?? Task.CompletedTask));
-            accountBody.Children.Add(Row("切换账号", "sign-in", async () => { await accounts.SignOutAsync(); if (!disposed && OpenAccount is not null) await OpenAccount(NativeAccountMode.Login); }));
-            var delete = Row("永久删除账号", "caret-right", () => OpenAccount?.Invoke(NativeAccountMode.Delete) ?? Task.CompletedTask); delete.Foreground = Brush("#A84437"); delete.BorderThickness = default; accountBody.Children.Add(delete);
+            var switchAccount = Row("切换账号", "sign-in", async () => { await accounts.SignOutAsync(); if (!disposed && OpenAccount is not null) await OpenAccount(NativeAccountMode.Login); });
+            switchAccount.BorderThickness = default;
+            accountBody.Children.Add(switchAccount);
+            var dangerDivider = new Border { Height = 6, Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 1, 0, 1) };
+            accountBody.Children.Add(dangerDivider);
+            var delete = Row("永久删除账号", "trash", () => OpenAccount?.Invoke(NativeAccountMode.Delete) ?? Task.CompletedTask);
+            delete.Foreground = StudioTheme.Danger;
+            delete.Background = StudioTheme.DangerSoft;
+            delete.BorderThickness = default;
+            accountBody.Children.Add(delete);
         }
         else
         {

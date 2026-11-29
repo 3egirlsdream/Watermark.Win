@@ -26,6 +26,7 @@ public sealed class DesktopModeSidebar : UserControl
     private readonly NativeCssTextBlock referenceName = Text("", 11, 15.95, "#6B7280");
     private readonly NativeCssTextBlock presetCount = Text("", 11, 16.5, "#7B8492", 760);
     private readonly StackPanel presetRows = new() { Spacing = 7 }, frameRows = new() { Spacing = 7 };
+    private readonly Border presetEmpty;
     private readonly Grid asset;
     private readonly ScrollViewer scroll;
     private readonly Dictionary<string, PresetRow> presets = new(StringComparer.Ordinal);
@@ -42,7 +43,7 @@ public sealed class DesktopModeSidebar : UserControl
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*") };
         var heading = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Left }; heading.Children.Add(kicker); heading.Children.Add(title);
         var header = new Border { Child = heading, Padding = new Thickness(14, 16, 14, 10) }; root.Children.Add(header);
-        hintText.Margin = new Thickness(0, 3, 0, 0); hintText.TextTrimming = TextTrimming.CharacterEllipsis;
+        hintText.Margin = new Thickness(0, 3, 0, 0); hintText.TextWrapping = TextWrapping.Wrap;
         var hintCopy = new StackPanel { Spacing = 5 }; hintCopy.Children.Add(hintTitle); hintCopy.Children.Add(hintText);
         hint = new Border { Child = hintCopy, Background = Brushes.White, BorderBrush = Brush("#2964748B"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 11), Margin = new Thickness(12, 0, 12, 12) };
         Grid.SetRow(hint, 3); root.Children.Add(hint);
@@ -74,8 +75,16 @@ public sealed class DesktopModeSidebar : UserControl
         reference.Click += (_, _) => { if (CanColor(reference)) ChooseReferenceRequested?.Invoke(); };
         referenceCard = new Grid { Margin = new Thickness(12, 0, 12, 12), Children = { reference, FocusOutline(reference, "#101010", 1, 0) } };
         Grid.SetRow(referenceCard, 2); root.Children.Add(referenceCard);
-        asset = new Grid { RowDefinitions = new RowDefinitions("18,8,Auto"), Margin = new Thickness(12, 0, 12, 34), VerticalAlignment = VerticalAlignment.Top };
+        asset = new Grid { RowDefinitions = new RowDefinitions("18,8,Auto,Auto"), Margin = new Thickness(12, 0, 12, 34), VerticalAlignment = VerticalAlignment.Top };
         var section = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var sectionTitle = Text("调色风格", 12, 18, "#3B4658", 760); sectionTitle.HorizontalAlignment = HorizontalAlignment.Left; section.Children.Add(sectionTitle); presetCount.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(presetCount, 1); section.Children.Add(presetCount); asset.Children.Add(section); Grid.SetRow(presetRows, 2); asset.Children.Add(presetRows);
+        var emptyCopy = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+        var emptyIcon = new PhosphorIcon("sliders-horizontal") { Width = 22, Height = 22, HorizontalAlignment = HorizontalAlignment.Center };
+        TextElement.SetForeground(emptyIcon, StudioTheme.InkMuted);
+        var emptyTitle = Text("暂无已保存的调色风格", 12, 16, "#475569", 600); emptyTitle.TextAlignment = TextAlignment.Center;
+        var emptyHint = Text("从参考图提取或手工微调后，点击右侧「保存调色风格」即可随时复用。", 11, 16, "#94A3B8"); emptyHint.TextAlignment = TextAlignment.Center; emptyHint.TextWrapping = TextWrapping.Wrap;
+        emptyCopy.Children.Add(emptyIcon); emptyCopy.Children.Add(emptyTitle); emptyCopy.Children.Add(emptyHint);
+        presetEmpty = new Border { Child = emptyCopy, Background = StudioTheme.ChromeSurface, BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 18), Margin = new Thickness(0, 4, 0, 0), IsVisible = false };
+        Grid.SetRow(presetEmpty, 3); asset.Children.Add(presetEmpty);
         frameRows.Margin = new Thickness(12, 0, 12, 16);
         scroll = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top, AllowAutoHide = false };
         scroll.Styles.Add(new Style(s => s.OfType<ScrollBar>()) { Setters = { new Setter(WidthProperty, 10d), new Setter(MinWidthProperty, 0d), new Setter(MaxWidthProperty, 10d) } }); Grid.SetRow(scroll, 5); root.Children.Add(scroll);
@@ -102,7 +111,8 @@ public sealed class DesktopModeSidebar : UserControl
         if (color)
         {
             if (scroll.Content != asset) scroll.Content = asset;
-            presetCount.Text = $"{state.ColorGradeTool.Presets.Count} · 点击即预览";
+            presetCount.Text = state.ColorGradeTool.Presets.Count == 0 ? "0 项" : $"{state.ColorGradeTool.Presets.Count} · 点击即预览";
+            presetEmpty.IsVisible = state.ColorGradeTool.Presets.Count == 0;
             var ids = state.ColorGradeTool.Presets.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var id in presets.Keys.Where(id => !ids.Contains(id)).ToArray()) { presetRows.Children.Remove(presets[id].Root); presets.Remove(id); }
             for (var i = 0; i < state.ColorGradeTool.Presets.Count; i++)

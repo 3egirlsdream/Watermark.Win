@@ -3,27 +3,33 @@ using Watermark.Shared.Models;
 
 namespace Watermark.Editor;
 
-public sealed record WMNativeDesignFrame(long Version, WMDesignSceneFrame Frame, SKBitmap Surface) : IDisposable
+public sealed record WMNativeDesignFrame(long Version, WMDesignSceneFrame Frame, SKBitmap? Surface) : IDisposable
 {
     private WMNativeScenePresentation? presentation;
 
-    internal WMNativeDesignFrame(long version, WMDesignSceneFrame frame, SKBitmap surface, WMNativeScenePresentation? presentation)
+    internal WMNativeDesignFrame(long version, WMDesignSceneFrame frame, SKBitmap? surface, WMNativeScenePresentation? presentation)
         : this(version, frame, surface) => this.presentation = presentation;
+
+    public bool HasPresentation => Volatile.Read(ref presentation) is not null;
 
     public WMNativeScenePresentation? TakePresentation() => Interlocked.Exchange(ref presentation, null);
 
     public void Dispose()
     {
         TakePresentation()?.Dispose();
-        Surface.Dispose();
+        Surface?.Dispose();
     }
 }
 
 /// <summary>Native adapter; all decoding, layout, painting and export stay in the shared scene.</summary>
-public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, bool retainNativePresentation = false) : IAsyncDisposable
+public sealed class WMNativeDesignerSession(
+    IWMDesignSceneRenderer renderer,
+    bool retainNativePresentation = false,
+    SKBitmap? preparedSource = null) : IAsyncDisposable
 {
     private readonly object sync = new();
     private readonly SemaphoreSlim gate = new(1, 1);
+    private SKBitmap? ownedPreparedSource = preparedSource?.Copy();
     private IWMDesignSceneSession? scene;
     private CancellationTokenSource? latest;
     private long version;
@@ -67,8 +73,11 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, boo
             var entered = false;
             try
             {
-                await gate.WaitAsync(request.Token).ConfigureAwait(false);
+                var wait = gate.WaitAsync(request.Token);
+                await wait.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (wait.IsCanceled) return null;
                 entered = true;
+                if (request.IsCancellationRequested) return null;
                 WMTemplateChangeKind kind;
                 string[] nodes;
                 lock (sync)
@@ -77,26 +86,52 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, boo
                     nodes = pendingAllNodes ? [] : pendingNodes.ToArray();
                 }
                 if (scene is null)
-                    scene = renderer is IWMDesignSceneRendererWithOptions configured && retainNativePresentation
-                        ? await configured.OpenSessionAsync(snapshot, null,
-                            WMDesignSceneSessionOptions.Default with { RetainNativePresentation = true }, request.Token).ConfigureAwait(false)
-                        : await renderer.OpenSessionAsync(snapshot, cancellationToken: request.Token).ConfigureAwait(false);
-                else
-                    await scene.UpdateAsync(snapshot, change with { Kind = kind, NodeIds = nodes },
-                        WMDesignSceneQuality.Exact, request.Token).ConfigureAwait(false);
-                if (scene is not IWMDesignSceneSurfaceSession native)
-                    throw new NotSupportedException("场景渲染器未提供原生表面。");
-                SKBitmap? surface = await native.CopySurfaceAsync(request.Token).ConfigureAwait(false);
+                {
+                    var options = WMDesignSceneSessionOptions.Default with
+                    {
+                        RetainNativePresentation = retainNativePresentation,
+                        DirectNativeSurfaces = retainNativePresentation
+                    };
+                    if (ownedPreparedSource is { } prepared && renderer is WMDesignSceneRenderer sceneRenderer)
+                    {
+                        scene = await sceneRenderer.TryOpenSessionFromBitmapAsync(snapshot, prepared, options, request.Token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        scene = renderer is IWMDesignSceneRendererWithOptions configured
+                            ? await configured.TryOpenSessionAsync(snapshot, null, options, request.Token).ConfigureAwait(false)
+                            : await renderer.OpenSessionAsync(snapshot, cancellationToken: request.Token).ConfigureAwait(false);
+                    }
+                    if (scene is null) return null;
+                }
+                else if (await scene.TryUpdateAsync(snapshot, change with { Kind = kind, NodeIds = nodes },
+                    WMDesignSceneQuality.Exact, request.Token).ConfigureAwait(false) is null)
+                    return null;
+
                 WMNativeScenePresentation? presentation = null;
+                SKBitmap? surface = null;
                 try
                 {
+                    if (request.IsCancellationRequested) return null;
                     var frame = scene.CurrentFrame;
-                    if (retainNativePresentation && scene is IWMNativeScenePresentationSession source
-                        && frame.Layers.Any(layer => IsAboveDesktopSelection(layer) || IsBelowDesktopCanvasBase(layer) || layer.HasSurface
-                            && layer.ControlType is nameof(WMText) or nameof(WMLogo) or nameof(WMLine)
-                            || layer.ControlType == nameof(WMContainer)
-                            && (layer.HasSurface || layer.CompositeMode == WMDesignSceneCompositeMode.LogicalGroup)))
+                    if (retainNativePresentation && scene is IWMNativeScenePresentationSession source)
+                    {
                         presentation = await source.CapturePresentationAsync(frame.Revision, request.Token).ConfigureAwait(false);
+                    }
+
+                    // When direct layered Skia presentation is captured, TemplateCanvas renders
+                    // zero-copy directly from SKImages — no need to flatten and copy a full composite bitmap!
+                    if (presentation is null)
+                    {
+                        if (scene is not IWMDesignSceneSurfaceSession native)
+                            throw new NotSupportedException("场景渲染器未提供原生表面。");
+                        surface = await native.TryCopySurfaceAsync(request.Token).ConfigureAwait(false);
+                        if (surface is null) return null;
+                        frame = scene.CurrentFrame;
+                        if (retainNativePresentation && scene is IWMNativeScenePresentationSession retrySource)
+                            presentation = await retrySource.CapturePresentationAsync(frame.Revision, request.Token).ConfigureAwait(false);
+                    }
+
                     lock (sync)
                     {
                         if (disposed || requested != version || request.IsCancellationRequested) return null;
@@ -138,7 +173,12 @@ public sealed class WMNativeDesignerSession(IWMDesignSceneRenderer renderer, boo
             latest?.Cancel();
         }
         await gate.WaitAsync().ConfigureAwait(false);
-        try { if (scene is not null) await scene.DisposeAsync().ConfigureAwait(false); }
+        try
+        {
+            if (scene is not null) await scene.DisposeAsync().ConfigureAwait(false);
+            ownedPreparedSource?.Dispose();
+            ownedPreparedSource = null;
+        }
         finally { gate.Release(); }
     }
 }

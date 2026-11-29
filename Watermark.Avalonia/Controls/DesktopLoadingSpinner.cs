@@ -20,7 +20,7 @@ public sealed class DesktopLoadingSpinner : Control
     public DesktopLoadingSpinner(double size,double width,IBrush? stroke=null)
     {
         if(!double.IsFinite(size)||size<=0||!double.IsFinite(width)||width<=0||width>=size)throw new ArgumentOutOfRangeException(nameof(width));
-        this.size=size;viewBoxSize=40/(1-width/size);strokeWidth=viewBoxSize*width/size;this.stroke=stroke??new SolidColorBrush(Color.Parse("#4318FF"));
+        this.size=size;viewBoxSize=40/(1-width/size);strokeWidth=viewBoxSize*width/size;this.stroke=stroke??new SolidColorBrush(Color.Parse("#2563EB"));
         circle=new(new Rect(viewBoxSize-20,viewBoxSize-20,40,40));
         Width = Height = size; IsHitTestVisible = false; UseLayoutRounding = false;
     }

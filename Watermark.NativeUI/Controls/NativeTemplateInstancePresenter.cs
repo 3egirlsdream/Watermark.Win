@@ -15,12 +15,15 @@ public sealed class NativeTemplateInstancePresenter(WMTemplateInstanceDesignerSe
     public bool IsCurrent=>session.IsCurrent;
     public WMTemplateInstanceDesignerPreview? Current=>session.Current;
     public Task<WMTemplateInstanceDesignerPreview?> RenderAsync(WMCanvas draft,WMTemplateChangeSet change,CancellationToken token=default)=>session.RenderAsync(draft,change,token);
+    public Task<WMPreTemplateProxy> AcquireDesignSourceAsync(CancellationToken token = default) => session.AcquireDesignSourceAsync(token);
+    public Task CommitDirectAsync(WMCanvas draft, CancellationToken token = default) => session.CommitDirectAsync(draft, token);
     public bool Present(TemplateCanvas target,WMTemplateInstanceDesignerPreview preview)
     {
         if(disposed||preview.Version!=LatestVersion||preview.Artifact.TemplateLayout is not { } layout)return false;
         var next=cache.Acquire(preview.Artifact)??throw new IOException("实例预览暂不可用。");
-        try { target.PresentPreview(next.Bitmap,layout,preview.Version); }
-        catch { next.Dispose();throw; }
+        var presentation = session.TryAcquireScenePresentation(preview.Artifact.Fingerprint);
+        try { target.PresentPreview(next.Bitmap,layout,preview.Version,presentation); presentation = null; }
+        catch { presentation?.Dispose(); next.Dispose();throw; }
         if(canvas is not null&&!ReferenceEquals(canvas,target))canvas.ClearPreview();
         canvas=target;pixels?.Dispose();pixels=next;presentedVersion=preview.Version;return true;
     }

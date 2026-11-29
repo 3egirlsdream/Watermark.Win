@@ -66,36 +66,26 @@ public sealed partial class TemplateLibraryControls : UserControl
 
     private Border CreatePageHeading()
     {
-        var copy = new StackPanel { MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
-        // The inline kicker sits in the heading's inherited 24px line box.
-        var kickerLine = new Grid { Height = 24 };
-        kickerLine.Children.Add(new NativeCssTextBlock
-        {
-            Text = "TEMPLATES", Foreground = Brush("#8B96A6"), FontSize = 9, FontWeight = (FontWeight)780,
-            LetterSpacing = 1.08, LineHeight = 13.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 0, 0)
-        });
-        copy.Children.Add(kickerLine);
-        copy.Children.Add(new NativeCssTextBlock { Text = "我的模板", FontSize = 21, FontWeight = FontWeight.Bold, LetterSpacing = -.42, LineHeight = 25.2, Margin = new Thickness(0, 3, 0, 0) });
-        copy.Children.Add(new NativeCssTextBlock { Text = "管理本机模板，编辑后会立即同步到桌面工作台。", FontSize = 11, Foreground = Brush("#778397"), LineHeight = 16.5, Margin = new Thickness(0, 5, 0, 0) });
         search.Width = double.NaN; search.MinWidth = 0; search.MinHeight = 0; search.Height = 32; search.FontSize = 12; search.LineHeight = 18;
         search.Classes.Add("template-library-search"); search.FocusAdorner = null;
         search.Padding = new Thickness(0); search.BorderThickness = new Thickness(0); search.Background = Brushes.Transparent;
-        search.Foreground = Brush("#344054"); search.VerticalContentAlignment = VerticalAlignment.Center;
+        search.Foreground = StudioTheme.InkPrimary; search.VerticalContentAlignment = VerticalAlignment.Center;
         var searchContent = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 7 };
-        searchContent.Children.Add(Icon("magnifying-glass", 16, "#778397"));
+        searchContent.Children.Add(Icon("magnifying-glass", 15, "#64748B"));
         Grid.SetColumn(search, 1); searchContent.Children.Add(search);
-        pageSearch = new Border { Child = searchContent, Padding = new Thickness(10, 0), Background = Brush("#F5F7F9"), BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7) };
-        pageActions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        pageActions.Children.Add(pageSearch);
+        pageSearch = new Border { Child = searchContent, MinWidth = 220, MaxWidth = 320, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 0), Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.BorderStrong, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
+        var hint = new NativeCssTextBlock { Text = "编辑后自动同步到工作台预设栏", FontSize = 11, Foreground = StudioTheme.InkMuted, LineHeight = 16, VerticalAlignment = VerticalAlignment.Center };
+        var leftBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center, Children = { pageSearch, hint } };
+        pageActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var refresh = PageCommand("arrows-clockwise", "刷新", () => RefreshRequested?.Invoke(), true);
         AddHeadingMutation(refresh);
         var create = PageCommand("plus", "新建模板", () => CreateRequested?.Invoke(), true);
-        create.Background = Brush("#1769D2"); create.BorderBrush = Brush("#1769D2"); create.Foreground = Brushes.White;
-        Grid.SetColumn(refresh, 1); pageActions.Children.Add(refresh); Grid.SetColumn(create, 2); pageActions.Children.Add(create);
-        Grid.SetColumn(undo, 3); pageActions.Children.Add(undo);
-        pageHeading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 24 };
-        pageHeading.Children.Add(copy); Grid.SetColumn(pageActions, 1); pageHeading.Children.Add(pageActions);
-        return new Border { Child = pageHeading, Background = Brushes.White, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(26, 22, 26, 18) };
+        create.Background = StudioTheme.Accent; create.BorderBrush = StudioTheme.Accent; create.Foreground = Brushes.White;
+        pageActions.Children.Add(refresh); Grid.SetColumn(create, 1); pageActions.Children.Add(create);
+        Grid.SetColumn(undo, 2); pageActions.Children.Add(undo);
+        pageHeading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto"), ColumnSpacing = 16 };
+        pageHeading.Children.Add(leftBar); Grid.SetColumn(pageActions, 1); pageHeading.Children.Add(pageActions);
+        return new Border { Child = pageHeading, Background = StudioTheme.ChromeSurface, BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(24, 10) };
     }
 
     public void Present(IReadOnlyList<WMTemplateList> items, string? selected, Func<string, Bitmap?> imageProvider, bool canUndoDelete = false,
@@ -103,8 +93,6 @@ public sealed partial class TemplateLibraryControls : UserControl
     {
         templates = items; image = imageProvider; undo.IsVisible = canUndoDelete;
         if (sidebar) { selectedSidebarKey = SidebarKeyForSelection(selected, selectedConfigPath); RefreshSidebar(); return; }
-        if (pageActions is not null && pageActions.ColumnDefinitions.Count != (canUndoDelete ? 4 : 3))
-            pageActions.ColumnDefinitions = new ColumnDefinitions(canUndoDelete ? "*,Auto,Auto,Auto" : "*,Auto,Auto");
         Rebuild();
     }
 

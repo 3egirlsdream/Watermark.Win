@@ -87,8 +87,14 @@ public sealed class ColorGradeControls:UserControl
         void AddHsl(string label,string key,Action<WMHslAdjustment,float> write){var f=Number("HSL "+label,-100,100,1,"0","",v=>Change(next=>write(next.Grade.Hsl[band],(float)v)),label);hsl[key]=f;hslPanel.Children.Add(f);}
         AddSection("Hsl","分色调整","红",hslPanel,false);
         var scroll=new ScrollViewer{Content=body,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AllowAutoHide=false};scroll.Styles.Add(new Style(s=>s.OfType<ScrollBar>()){Setters={new Setter(WidthProperty,10d),new Setter(MinWidthProperty,0d),new Setter(MaxWidthProperty,10d)}});root.Children.Add(scroll);
-        var actions=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=new("36,36"),ColumnSpacing=8,RowSpacing=8};apply=ActionButton("应用到当前照片",()=>ApplyRequested?.Invoke(),true);save=ActionButton("保存调色风格",Save,false);reset=ActionButton("重置人工调整",()=>Replace(new(){Name="桌面调整"}),false);actions.Children.Add(Shadow(apply));Grid.SetColumn(save,1);actions.Children.Add(save);Grid.SetRow(reset,1);actions.Children.Add(reset);
-        var footer=new Border{Child=actions,Padding=new Thickness(14,10,14,12),Background=Brush("#F7F7F8FA"),BorderBrush=Brush("#2964748B"),BorderThickness=new Thickness(0,1,0,0),BoxShadow=new BoxShadows(new BoxShadow{OffsetY=-8,Blur=22,Color=Color.Parse("#0A1F2937")})};Grid.SetRow(footer,1);root.Children.Add(footer);Content=new Border{Child=root,Background=Brush("#F7F8FA"),BorderBrush=Brush("#1A1F2937"),BorderThickness=new Thickness(1,0,0,0)};
+        var actions=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=new("34,38"),ColumnSpacing=8,RowSpacing=8};
+        reset=ActionButton("重置人工调整",()=>Replace(new(){Name="桌面调整"}),false,subtle:false);
+        save=ActionButton("保存调色风格",Save,false,subtle:true);
+        apply=ActionButton("应用到当前照片",()=>ApplyRequested?.Invoke(),true,subtle:false);
+        actions.Children.Add(reset);
+        Grid.SetColumn(save,1);actions.Children.Add(save);
+        Grid.SetRow(apply,1);Grid.SetColumnSpan(apply,2);actions.Children.Add(apply);
+        var footer=new Border{Child=actions,Padding=new Thickness(12),Background=Brush("#FAFFFFFF"),BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(0,1,0,0),BoxShadow=BoxShadows.Parse("0 -8 24 0 #0F233142")};Grid.SetRow(footer,1);root.Children.Add(footer);Content=new Border{Child=root,Background=StudioTheme.PanelSurface,BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(1,0,0,0)};
         cancel=Menu("取消未应用调整",()=>CancelRequested?.Invoke());export=Menu("导出成片",()=>ExportRequested?.Invoke());chooseReference=Menu("选择参考图",()=>ChooseReferenceRequested?.Invoke());clearReferenceCommand=Menu("清除参考风格",()=>ClearReferenceRequested?.Invoke());delete=Menu("删除所选风格",()=>{if(selectedPreset is{} id)DeletePresetRequested?.Invoke(id);});presetMenu=new MenuItem{Header="调色风格"};scopeMenu=new MenuItem{Header="调色应用范围"};
         foreach(var(value,label)in new[]{(WMApplyScope.Current,"当前照片"),(WMApplyScope.Selected,"选中照片")}){var item=Menu(label,()=>ScopeChanged?.Invoke(value));item.Tag=value;scopeMenu.Items.Add(item);}
         var nameBody=new StackPanel{Spacing=4};nameBody.Children.Add(Text("调色风格名称",11,16.5,"#64748B"));nameBody.Children.Add(presetName);AutomationProperties.SetName(presetName,"调色风格名称");ContextMenu=new ContextMenu{ItemsSource=new object[]{chooseReference,clearReferenceCommand,presetMenu,new MenuItem{Header=nameBody,StaysOpenOnClick=true},delete,scopeMenu,new Separator(),cancel,export}};
@@ -121,7 +127,7 @@ public sealed class ColorGradeControls:UserControl
         recipe=WMColorRecipeSnapshot.Copy(state.ColorGradeTool.Draft)!;recipe.Normalize();available=engineAvailable;busy=state.ColorGradeTool.IsBusy;updating=true;
         try
         {
-            var has=recipe.ReferenceProfile is not null;referenceSection.IsVisible=has;placeholder.IsVisible=!has;referenceEnabled.IsChecked=recipe.ReferenceMapping.Enabled;preserveLuminance.IsChecked=recipe.ReferenceMapping.PreserveLuminance;
+            var has=recipe.ReferenceProfile is not null;referenceSection.IsVisible=has;placeholder.IsVisible=false;referenceEnabled.IsChecked=recipe.ReferenceMapping.Enabled;preserveLuminance.IsChecked=recipe.ReferenceMapping.PreserveLuminance;
             referenceEnabled.IsEnabled=preserveLuminance.IsEnabled=strength.IsEnabled=clearReferenceCommand.IsEnabled=has&&available&&!busy;referenceImage.Source=reference;referencePreview.IsVisible=referenceActions.IsVisible=has&&reference is not null;
             referenceName.Text=state.ColorGradeTool.Reference.DisplayName??recipe.ReferenceProfile?.SourceName??"";recipeName.Text=recipe.Name;presetCount.Text=state.ColorGradeTool.Presets.Count.ToString();
             apply.IsEnabled=available&&!busy&&state.CurrentMediaId is not null;var applyLabel=state.ApplyScope==WMApplyScope.Current?"应用到当前照片":"应用到选中照片";((TextBlock)apply.Content!).Text=applyLabel;AutomationProperties.SetName(apply,applyLabel);reset.IsEnabled=rematch.IsEnabled=clearReference.IsEnabled=available&&!busy;
@@ -183,7 +189,22 @@ public sealed class ColorGradeControls:UserControl
     private Grid Underlined(Button b){var line=new Border{Height=2,VerticalAlignment=VerticalAlignment.Bottom,IsHitTestVisible=false};underlines[b]=line;var shell=new Grid{ClipToBounds=true};shell.Children.Add(b);shell.Children.Add(line);return shell;}
     private static PhosphorIcon Icon(string name,double size,string color){var icon=new PhosphorIcon(name){Width=size,Height=size,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};TextElement.SetForeground(icon,Brush(color));return icon;}
     private static Button SmallButton(string label,Action action){var b=new Button{MinWidth=0,MinHeight=0,Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,Classes={"desktop-color"},VerticalContentAlignment=VerticalAlignment.Center};AutomationProperties.SetName(b,label);b.Click+=(_,_)=>{if(b.IsEffectivelyVisible&&b.IsEffectivelyEnabled)action();};return b;}
-    private static Button ActionButton(string label,Action action,bool primary,bool small=false){var b=SmallButton(label,action);var t=Text(label,small?11:14,small?16.5:21,primary?"#FFFFFF":"#1F2937",500);t.Padding=new Thickness(1.25,0,0,0);b.Content=t;b.Height=small?28:36;b.Padding=new Thickness(small?12.444444:16,0);b.Background=primary?Brush("#4318FF"):Brushes.Transparent;b.CornerRadius=new(small?7:4);b.HorizontalContentAlignment=HorizontalAlignment.Center;return b;}
+    private static Button ActionButton(string label,Action action,bool primary,bool small=false,bool subtle=false)
+    {
+        var b=SmallButton(label,action);
+        var fg=primary?"#FFFFFF":subtle?"#1D4ED8":"#334155";
+        var t=Text(label,small?11:13,small?16:18,fg,primary?600:500);
+        b.Content=t;
+        b.Height=small?28:primary?38:34;
+        b.Padding=new Thickness(small?10:12,0);
+        b.Background=primary?StudioTheme.Accent:subtle?StudioTheme.AccentSoft:StudioTheme.ChromeSurface;
+        b.BorderThickness=primary?default:new Thickness(1);
+        b.BorderBrush=primary?null:subtle?StudioTheme.AccentBorder:StudioTheme.BorderStrong;
+        b.CornerRadius=new(small?6:8);
+        b.HorizontalAlignment=HorizontalAlignment.Stretch;
+        b.HorizontalContentAlignment=HorizontalAlignment.Center;
+        return b;
+    }
     private static CheckBox Check(string label){var c=new CheckBox{Content=Text(label,12,18,"#3B4658",680),Height=18,MinHeight=0,Padding=new(0),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Classes={"color-check"}};AutomationProperties.SetName(c,label);Id(c,"color-check");return c;}
     private static Border Card(Control child,Thickness padding)=>new(){Child=child,Padding=padding,Background=Brushes.White,BorderBrush=Brush("#2964748B"),BorderThickness=new(1),CornerRadius=new(8),Classes={"color-card"}};
     private static Border Metric(TextBlock value,string label){var body=new StackPanel{Spacing=3};body.Children.Add(value);var caption=Text(label,11,16.5,"#7B8492");body.Children.Add(caption);var card=new Border{Child=body,Padding=new(8),Background=Brush("#F2F5F9"),CornerRadius=new(7)};value.TextTrimming=TextTrimming.CharacterEllipsis;Id(card,"color-metric");Id(value,"color-metric-value");Id(caption,"color-metric-label");return card;}

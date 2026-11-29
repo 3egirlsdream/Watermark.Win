@@ -413,7 +413,8 @@ public static class WMTemplateValidator
             errors.Add(new(control.ID, "position", "根节点必须使用自由定位。"));
         ValidateLength(control.ID, "width", style.Width, 0, 100, errors);
         ValidateLength(control.ID, "height", style.Height, 0, 100, errors);
-        ValidateInsets(control.ID, style, errors);
+        if (style.Position == WMPosition.Absolute)
+            ValidateInsets(control.ID, style, errors);
         ValidateThickness(control.ID, "margin", style.Margin, -25, 25, errors);
         ValidateThickness(control.ID, "padding", style.Padding, 0, 25, errors);
         ValidateFiniteRange(control.ID, "gap", style.Gap, 0, 25, errors);

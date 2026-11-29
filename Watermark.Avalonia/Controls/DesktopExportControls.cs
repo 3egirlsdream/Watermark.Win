@@ -86,9 +86,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         Background = Brush("#F4F6F9"); Foreground = Brush("#172033"); UseLayoutRounding = false; ClipToBounds = true;
         FontFamily = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
         overview.LetterSpacing = -.15; badge.LetterSpacing = .27;
-        var body = new StackPanel { Spacing = 12 };
+        var body = new StackPanel { Spacing = 8 };
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        var headingFrame = new Border { Child = heading, Padding = new Thickness(3, 0, 3, 1) };
+        var headingFrame = new Border { Child = heading, Padding = new Thickness(3, 0, 3, 0) };
         AutomationProperties.SetAutomationId(headingFrame, "desktop-export-heading");
         var title = new StackPanel(); title.Children.Add(Text("EXPORT STUDIO", 11, Brush("#7B8492"), 760));
         title.Children.Add(new NativeCssTextBlock { Text = "输出作品", FontSize = 15, FontWeight = (FontWeight)760, LineHeight = 18.75, Foreground = Brush("#182131"), Margin = new Thickness(0, 3, 0, 0) }); heading.Children.Add(title);
@@ -110,7 +110,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         pendingCopy.Children.Add(Text("先应用或取消正在编辑的效果，再导出稳定版本。", 12, Brush("#34465D")));
         pending = new Border { Child = pendingCopy, Padding = new Thickness(11), Margin = new Thickness(0, 0, 0, 12), BorderBrush = Brush("#C9D7EA"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Background = Brush("#F5F8FC"), IsVisible = false }; body.Children.Add(pending);
         AutomationProperties.SetAutomationId(pending, "desktop-export-pending");
-        var sections = new StackPanel { Spacing = 10, Margin = new Thickness(10, 0, 10, 4) };
+        var sections = new StackPanel { Spacing = 8, Margin = new Thickness(10, 0, 10, 4) };
         AutomationProperties.SetAutomationId(sections, "desktop-export-body");
         var (overviewFrame, overviewContent, overviewOutline, overviewIcon) = BuildOverview();
         overviewLayout = overviewContent;

@@ -10,6 +10,77 @@ using Watermark.Shared.Models;
 namespace Watermark.Razor.Workspace;
 
 /// <summary>
+/// Thread-safe, zero-copy reference-counted handle to an immutable pre-template proxy
+/// <see cref="SKBitmap"/> (after Crop / pre-template ColorGrade, before Template) and its EXIF.
+/// </summary>
+public sealed class WMPreTemplateProxy : IDisposable
+{
+    private readonly SharedEntry entry;
+    private int disposed;
+
+    internal WMPreTemplateProxy(SharedEntry entry)
+    {
+        this.entry = entry;
+    }
+
+    public string Fingerprint => entry.Fingerprint;
+    public SKBitmap Bitmap => entry.Bitmap;
+    public IReadOnlyDictionary<string, string> Exif => entry.Exif;
+    public int SourceWidth => entry.SourceWidth;
+    public int SourceHeight => entry.SourceHeight;
+
+    public WMPreTemplateProxy Retain()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        entry.AddRef();
+        return new WMPreTemplateProxy(entry);
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        entry.Release();
+    }
+
+    internal sealed class SharedEntry
+    {
+        private int refCount = 1;
+        public string Fingerprint { get; }
+        public SKBitmap Bitmap { get; }
+        public IReadOnlyDictionary<string, string> Exif { get; }
+        public int SourceWidth { get; }
+        public int SourceHeight { get; }
+
+        public SharedEntry(
+            string fingerprint,
+            SKBitmap bitmap,
+            IReadOnlyDictionary<string, string> exif,
+            int sourceWidth,
+            int sourceHeight)
+        {
+            bitmap.SetImmutable();
+            Fingerprint = fingerprint;
+            Bitmap = bitmap;
+            Exif = exif;
+            SourceWidth = sourceWidth;
+            SourceHeight = sourceHeight;
+        }
+
+        public void AddRef()
+        {
+            if (Interlocked.Increment(ref refCount) <= 1)
+                throw new ObjectDisposedException(nameof(WMPreTemplateProxy));
+        }
+
+        public void Release()
+        {
+            if (Interlocked.Decrement(ref refCount) == 0)
+                Bitmap.Dispose();
+        }
+    }
+}
+
+/// <summary>
 /// Executes the interactive operation graph in memory. A template followed by
 /// color grading shares one decoded proxy and produces one encoded preview.
 /// </summary>
@@ -22,7 +93,244 @@ public sealed class WMWorkspacePreviewService(
     IWMArtifactCache? persistentCache = null)
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> cacheLocks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> proxyLocks = new(StringComparer.Ordinal);
     private readonly IWMArtifactCache artifactCache = persistentCache ?? new WMArtifactCache();
+    private readonly object sceneCacheGate = new();
+    private readonly Dictionary<string, (WMRetainedSceneSnapshot Snapshot, long Sequence)> sceneSnapshots = new(StringComparer.Ordinal);
+    private long sceneSnapshotSequence;
+    private const int MaxRetainedSceneSnapshots = 6;
+    private readonly object proxyCacheGate = new();
+    private readonly Dictionary<string, (WMPreTemplateProxy.SharedEntry Entry, long Sequence)> preTemplateProxies = new(StringComparer.Ordinal);
+    private long proxySequence;
+    private const int MaxRetainedPreTemplateProxies = 4;
+
+    public WMNativeScenePresentation? TryAcquireScenePresentation(string? fingerprint)
+    {
+        if (string.IsNullOrWhiteSpace(fingerprint)) return null;
+        lock (sceneCacheGate)
+        {
+            if (!sceneSnapshots.TryGetValue(fingerprint, out var entry)) return null;
+            sceneSnapshots[fingerprint] = (entry.Snapshot, ++sceneSnapshotSequence);
+            return entry.Snapshot.TryCreatePresentation();
+        }
+    }
+
+    private void StoreSceneSnapshot(string fingerprint, WMRetainedSceneSnapshot? snapshot)
+    {
+        if (snapshot is null) return;
+        WMRetainedSceneSnapshot? replaced = null;
+        WMRetainedSceneSnapshot? evicted = null;
+        lock (sceneCacheGate)
+        {
+            if (sceneSnapshots.TryGetValue(fingerprint, out var existing))
+                replaced = existing.Snapshot;
+            sceneSnapshots[fingerprint] = (snapshot, ++sceneSnapshotSequence);
+            while (sceneSnapshots.Count > MaxRetainedSceneSnapshots)
+            {
+                var oldest = sceneSnapshots.MinBy(pair => pair.Value.Sequence);
+                if (oldest.Key is null) break;
+                sceneSnapshots.Remove(oldest.Key);
+                evicted = oldest.Value.Snapshot;
+                evicted.Dispose();
+                evicted = null;
+            }
+        }
+        replaced?.Dispose();
+    }
+
+    public string CreatePreTemplateFingerprint(WMCompiledRenderPlan plan, int maximumEdge)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var sb = new StringBuilder(256);
+        sb.Append("pre-template-v1|")
+          .Append(plan.BaseArtifact.Id).Append('|')
+          .Append(plan.BaseArtifact.PreviewPath ?? plan.BaseArtifact.FilePath).Append('|')
+          .Append(plan.BaseArtifact.Width).Append('x').Append(plan.BaseArtifact.Height).Append('|')
+          .Append(maximumEdge).Append('|')
+          .Append(plan.PipelineVersion);
+        foreach (var step in plan.Steps)
+        {
+            if (step.Operation.Kind == WMImageOperationKind.Template) break;
+            sb.Append('|').Append((int)step.Operation.Kind).Append(':').Append(step.Operation.ParametersJson);
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
+    }
+
+    private WMPreTemplateProxy? TryAcquireCachedProxy(string fingerprint)
+    {
+        lock (proxyCacheGate)
+        {
+            if (!preTemplateProxies.TryGetValue(fingerprint, out var cached))
+                return null;
+            preTemplateProxies[fingerprint] = (cached.Entry, ++proxySequence);
+            cached.Entry.AddRef();
+            return new WMPreTemplateProxy(cached.Entry);
+        }
+    }
+
+    private WMPreTemplateProxy StoreCachedProxy(WMPreTemplateProxy.SharedEntry entry)
+    {
+        WMPreTemplateProxy.SharedEntry? replaced = null;
+        List<WMPreTemplateProxy.SharedEntry>? evicted = null;
+        WMPreTemplateProxy handle;
+        lock (proxyCacheGate)
+        {
+            if (preTemplateProxies.TryGetValue(entry.Fingerprint, out var existing))
+                replaced = existing.Entry;
+            preTemplateProxies[entry.Fingerprint] = (entry, ++proxySequence);
+            entry.AddRef();
+            handle = new WMPreTemplateProxy(entry);
+            while (preTemplateProxies.Count > MaxRetainedPreTemplateProxies)
+            {
+                var oldest = preTemplateProxies.MinBy(pair => pair.Value.Sequence);
+                if (oldest.Key is null) break;
+                preTemplateProxies.Remove(oldest.Key);
+                (evicted ??= []).Add(oldest.Value.Entry);
+            }
+        }
+        replaced?.Release();
+        if (evicted is not null)
+        {
+            foreach (var item in evicted) item.Release();
+        }
+        return handle;
+    }
+
+    /// <summary>
+    /// Acquires an immutable in-memory proxy bitmap representing the photo immediately BEFORE
+    /// any template operation (after Decode, Resize, Crop, and pre-template ColorGrade).
+    /// Used by <see cref="WMComponentDesignEngine"/> so design-time editing always has live
+    /// per-component layers even on disk-cache hits, reopened sessions, or V1 templates.
+    /// </summary>
+    public async Task<WMPreTemplateProxy> AcquirePreTemplateProxyAsync(
+        WMCompiledRenderPlan plan,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var execution = executionProfiles.GetInteractiveProfile().Normalize();
+        var maximumEdge = plan.Target.MaximumLongEdge ?? execution.PreviewMaxEdge;
+        var fingerprint = CreatePreTemplateFingerprint(plan, maximumEdge);
+        if (TryAcquireCachedProxy(fingerprint) is { } hit)
+            return hit;
+
+        var gateLock = proxyLocks.GetOrAdd(fingerprint, _ => new SemaphoreSlim(1, 1));
+        await gateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (TryAcquireCachedProxy(fingerprint) is { } secondHit)
+                return secondHit;
+
+            var sourcePath = plan.BaseArtifact.PreviewPath is { Length: > 0 } proxyPath && File.Exists(proxyPath)
+                ? proxyPath
+                : plan.BaseArtifact.FilePath;
+            var estimatedMemory = Math.Max(
+                32L * 1024 * 1024,
+                (long)Math.Max(1, maximumEdge) * Math.Max(1, maximumEdge) * 16L);
+
+            var entry = await scheduler.RunAsync(
+                parallelOptions => RenderPreTemplateProxy(
+                    sourcePath, plan, fingerprint, maximumEdge, parallelOptions, cancellationToken),
+                execution,
+                estimatedMemory,
+                cancellationToken).ConfigureAwait(false);
+
+            return StoreCachedProxy(entry);
+        }
+        finally
+        {
+            gateLock.Release();
+        }
+    }
+
+    private WMPreTemplateProxy.SharedEntry RenderPreTemplateProxy(
+        string sourcePath,
+        WMCompiledRenderPlan plan,
+        string fingerprint,
+        int maximumEdge,
+        ParallelOptions parallelOptions,
+        CancellationToken cancellationToken)
+    {
+        SKBitmap current;
+        using (metrics.Measure(WMWorkspaceMetricStage.Decode))
+        using (var codec = WMImageBitmap.OpenCodec(sourcePath)
+                           ?? throw new InvalidOperationException($"无法读取图片：{Path.GetFileName(sourcePath)}"))
+        using (var decoded = SKBitmap.Decode(codec)
+                             ?? throw new InvalidOperationException($"无法解码图片：{Path.GetFileName(sourcePath)}"))
+        {
+            var oriented = WatermarkHelper.AutoOrient(codec, decoded);
+            using var orientedOwner = ReferenceEquals(oriented, decoded) ? null : oriented;
+            current = WMImageBitmap.NormalizeToSrgb(oriented);
+        }
+
+        var hasCrop = plan.Steps.FirstOrDefault()?.Operation.Kind == WMImageOperationKind.Crop;
+        var prepared = hasCrop ? current : ResizeIfNeeded(current, maximumEdge);
+        if (!ReferenceEquals(prepared, current))
+        {
+            current.Dispose();
+            current = prepared;
+        }
+
+        var transferred = false;
+        try
+        {
+            using (metrics.Measure(WMWorkspaceMetricStage.Replay))
+            {
+                foreach (var step in plan.Steps)
+                {
+                    if (step.Operation.Kind == WMImageOperationKind.Template) break;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    parallelOptions.CancellationToken.ThrowIfCancellationRequested();
+                    SKBitmap next;
+                    if (step.Operation.Kind == WMImageOperationKind.Crop)
+                    {
+                        var settings = (WMCropSettings)WMFullResolutionRenderPipeline.DeserializeSettings(
+                            step.Operation, plan.BaseArtifact);
+                        using (metrics.Measure(WMWorkspaceMetricStage.Crop))
+                            next = WMCropProcessor.Apply(current, settings, maximumEdge);
+                    }
+                    else if (step.Operation.Kind == WMImageOperationKind.ColorGrade)
+                    {
+                        var recipe = JsonSerializer.Deserialize(step.Operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
+                                     ?? throw new InvalidOperationException("无法恢复调色参数。");
+                        next = colorProcessor.ApplyToBitmap(
+                            current, plan.ColorInputArtifact, recipe, parallelOptions);
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException($"稳定预览不支持操作 {step.Operation.Kind}。");
+                    }
+                    current.Dispose();
+                    current = next;
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var exif = ReadArtifactExif(plan.BaseArtifact);
+            var entry = new WMPreTemplateProxy.SharedEntry(
+                fingerprint,
+                current,
+                exif,
+                current.Width,
+                current.Height);
+            transferred = true;
+            return entry;
+        }
+        finally
+        {
+            if (!transferred) current.Dispose();
+        }
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadArtifactExif(WMImageArtifact artifact)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(artifact.FilePath) && File.Exists(artifact.FilePath))
+                return ExifHelper.ReadImage(artifact.FilePath);
+        }
+        catch { }
+        return new Dictionary<string, string>(StringComparer.Ordinal);
+    }
 
     public Task<string> CreateFingerprintAsync(
         WMCompiledRenderPlan plan,
@@ -105,6 +413,7 @@ public sealed class WMWorkspacePreviewService(
             }
             if (rendered.TemplateLayout is not null)
                 await WriteLayoutAsync(outputPath, rendered.TemplateLayout, cancellationToken).ConfigureAwait(false);
+            StoreSceneSnapshot(fingerprint, rendered.SceneSnapshot);
             await artifactCache.CommitAsync(
                 sessionDirectory,
                 fingerprint,
@@ -153,12 +462,15 @@ public sealed class WMWorkspacePreviewService(
             current = prepared;
         }
         WMTemplateLayoutSnapshot? templateLayout = null;
+        WMRetainedSceneSnapshot? sceneSnapshot = null;
+        var transferredSnapshot = false;
         try
         {
             using (metrics.Measure(WMWorkspaceMetricStage.Replay))
             {
-                foreach (var step in plan.Steps)
+                for (var stepIndex = 0; stepIndex < plan.Steps.Count; stepIndex++)
                 {
+                    var step = plan.Steps[stepIndex];
                     cancellationToken.ThrowIfCancellationRequested();
                     parallelOptions.CancellationToken.ThrowIfCancellationRequested();
                     SKBitmap next;
@@ -171,12 +483,30 @@ public sealed class WMWorkspacePreviewService(
                     }
                     else if (step.Operation.Kind == WMImageOperationKind.Template)
                     {
+                        var preKey = CreatePreTemplateFingerprint(plan, maximumEdge);
+                        if (TryAcquireCachedProxy(preKey) is { } existingProxy)
+                        {
+                            existingProxy.Dispose();
+                        }
+                        else if (current.Copy() is { } proxyCopy)
+                        {
+                            var proxyEntry = new WMPreTemplateProxy.SharedEntry(
+                                preKey,
+                                proxyCopy,
+                                ReadArtifactExif(plan.BaseArtifact),
+                                proxyCopy.Width,
+                                proxyCopy.Height);
+                            using var seeded = StoreCachedProxy(proxyEntry);
+                        }
                         var settings = (WMTemplateOperationSettings)
                             WMFullResolutionRenderPipeline.DeserializeSettings(
                                 step.Operation, plan.BaseArtifact);
+                        var isFinalStep = stepIndex == plan.Steps.Count - 1;
                         var templateResult = templateRenderer.RenderBitmapWithLayout(
-                            settings.Canvas, current, cancellationToken);
+                            settings.Canvas, current, captureScenePresentation: isFinalStep, cancellationToken);
                         next = templateResult.Bitmap;
+                        sceneSnapshot?.Dispose();
+                        sceneSnapshot = templateResult.SceneSnapshot;
                         templateLayout = new WMTemplateLayoutSnapshot(
                             templateResult.CanvasWidth,
                             templateResult.CanvasHeight,
@@ -204,11 +534,14 @@ public sealed class WMWorkspacePreviewService(
             using (var data = image.Encode(SKEncodedImageFormat.Png, 100)
                               ?? throw new InvalidOperationException("无法编码工作台预览。"))
             {
-                return new RenderedPreview(data.ToArray(), current.Width, current.Height, templateLayout);
+                var rendered = new RenderedPreview(data.ToArray(), current.Width, current.Height, templateLayout, sceneSnapshot);
+                transferredSnapshot = true;
+                return rendered;
             }
         }
         finally
         {
+            if (!transferredSnapshot) sceneSnapshot?.Dispose();
             current.Dispose();
         }
     }
@@ -307,5 +640,6 @@ public sealed class WMWorkspacePreviewService(
         byte[] Bytes,
         int Width,
         int Height,
-        WMTemplateLayoutSnapshot? TemplateLayout);
+        WMTemplateLayoutSnapshot? TemplateLayout,
+        WMRetainedSceneSnapshot? SceneSnapshot = null);
 }

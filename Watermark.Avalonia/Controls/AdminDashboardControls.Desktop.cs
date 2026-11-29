@@ -97,8 +97,8 @@ public sealed partial class AdminDashboardControls
     private static NativeCssTextBlock DesktopTitle(string value, double size, double lineHeight) =>
         new()
         {
-            Text = value, FontFamily = DesktopSerif,
-            FontWeight = (FontWeight)650, FontSize = size, LineHeight = lineHeight, Foreground = Brush("#222A35")
+            Text = value, FontFamily = StudioTheme.UiFont,
+            FontWeight = FontWeight.Bold, FontSize = size, LineHeight = lineHeight, Foreground = StudioTheme.InkPrimary
         };
 
     private static void SetCaption(Button button, string value, double size, double lineHeight)

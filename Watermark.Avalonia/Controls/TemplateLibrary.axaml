@@ -1,4 +1,25 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ControlTheme x:Key="TemplateLibraryCommandTheme" TargetType="Button">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="ClipToBounds" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid>
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Background="{TemplateBinding Background}" Foreground="{TemplateBinding Foreground}"
+                              BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                              CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <Border Name="KeyboardOutline" IsVisible="False" IsHitTestVisible="False" Margin="-1"
+                    BorderThickness="1" BorderBrush="#101010" CornerRadius="{TemplateBinding CornerRadius}" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
   <!-- The original search field has one enclosing border and no inner focus outline. -->
   <Style Selector="TextBox.template-library-search /template/ Border#PART_BorderElement, TextBox.template-library-search:pointerover:not(:disabled) /template/ Border#PART_BorderElement, TextBox.template-library-search:focus /template/ Border#PART_BorderElement, TextBox.template-library-search:disabled /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent" />
@@ -10,23 +31,7 @@
     <Setter Property="Opacity" Value="1" />
   </Style>
   <Style Selector="Button.template-library-command, Button.template-sidebar-apply-command">
-    <Setter Property="FocusAdorner" Value="{x:Null}" />
-    <Setter Property="ClipToBounds" Value="False" />
-    <Setter Property="Template">
-      <ControlTemplate>
-        <Grid>
-          <ContentPresenter Name="PART_ContentPresenter"
-                            Background="{TemplateBinding Background}" Foreground="{TemplateBinding Foreground}"
-                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
-                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
-          <Border Name="KeyboardOutline" IsVisible="False" IsHitTestVisible="False" Margin="-1"
-                  BorderThickness="1" BorderBrush="#101010" CornerRadius="{TemplateBinding CornerRadius}" />
-        </Grid>
-      </ControlTemplate>
-    </Setter>
+    <Setter Property="Theme" Value="{StaticResource TemplateLibraryCommandTheme}" />
   </Style>
   <Style Selector="Button.template-library-command:focus-visible">
     <Setter Property="ZIndex" Value="1" />

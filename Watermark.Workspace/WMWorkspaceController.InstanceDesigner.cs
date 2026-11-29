@@ -8,6 +8,30 @@ public sealed partial class WMWorkspaceController
     /// <summary>The currently published artifact, whose lifetime remains owned by the controller.</summary>
     public WMWorkspacePreview? CurrentPreviewArtifact { get { lock (gate) return settledPreviewArtifact; } }
 
+    /// <summary>Acquires a zero-copy layered Skia scene presentation for the given workspace preview fingerprint, when cached.</summary>
+    public WMNativeScenePresentation? TryAcquireTemplateScenePresentation(string? fingerprint) =>
+        previewService.TryAcquireScenePresentation(fingerprint);
+
+    /// <summary>
+    /// Acquires the immutable pre-template proxy bitmap and EXIF for the current workspace photo
+    /// so <see cref="WMComponentDesignEngine"/> can render and stitch template components independently
+    /// without running monolithic workspace PNG previews during editing.
+    /// </summary>
+    public async Task<WMPreTemplateProxy> AcquireTemplateDesignSourceAsync(CancellationToken cancellationToken = default)
+    {
+        WMWorkspaceSession snapshot;
+        string mediaId;
+        lock (gate)
+        {
+            if (closed || session is null || state.CurrentMediaId is not { Length: > 0 } currentId)
+                throw new InvalidOperationException("当前没有可编辑的照片。");
+            snapshot = session;
+            mediaId = currentId;
+        }
+        var (plan, _) = await CompileSettledPreviewPlanAsync(snapshot, mediaId, cancellationToken).ConfigureAwait(false);
+        return await previewService.AcquirePreTemplateProxyAsync(plan, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Matches the artifact and its URL against one captured preview state.</summary>
     public WMWorkspacePreview? GetPublishedPreviewArtifact(string url, long version)
     {

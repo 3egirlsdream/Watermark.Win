@@ -187,7 +187,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         Grid.SetColumn(drag, 1); grid.Children.Add(drag);
         var symbol = new PhosphorIcon(NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
         if (!MobileStyle) symbol.HorizontalAlignment = HorizontalAlignment.Left;
-        TextElement.SetForeground(symbol, Brush(MobileStyle ? "#697789" : selected ? "#164F9B" : "#3D4959"));
+        TextElement.SetForeground(symbol, selected ? StudioTheme.Accent : NodeTint(node));
         Grid.SetColumn(symbol, 2); grid.Children.Add(symbol);
         TextBlock? caption = null;
         if (editingId == id)
@@ -226,13 +226,21 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var copy = Icon("copy", "复制图层", "copy-" + id, () => Duplicate(id));
         var delete = Icon("trash", "删除图层", "delete-" + id, () => _ = DeleteAsync(id));
+        var eye = Icon(node.Enabled ? "eye" : "eye-slash", "显示或隐藏图层", "visible-" + id, () => Mutate(id, "切换图层可见性", n => n.Enabled = !n.Enabled, WMTemplateChangeKind.Paint), MobileStyle ? 40 : 24);
+        var lockBtn = Icon(node.IsLocked ? "lock" : "lock-open", "锁定或解锁图层", "lock-" + id, () => Mutate(id, "切换图层锁定", n => n.IsLocked = !n.IsLocked, WMTemplateChangeKind.Selection), MobileStyle ? 40 : 24);
         if (!MobileStyle) { actions.Children.Add(copy); actions.Children.Add(delete); }
-        actions.Children.Add(Icon(node.Enabled ? "eye" : "eye-slash", "显示或隐藏图层", "visible-" + id, () => Mutate(id, "切换图层可见性", n => n.Enabled = !n.Enabled, WMTemplateChangeKind.Paint), MobileStyle ? 40 : 24));
-        actions.Children.Add(Icon(node.IsLocked ? "lock" : "lock-open", "锁定或解锁图层", "lock-" + id, () => Mutate(id, "切换图层锁定", n => n.IsLocked = !n.IsLocked, WMTemplateChangeKind.Selection), MobileStyle ? 40 : 24));
+        actions.Children.Add(eye);
+        actions.Children.Add(lockBtn);
         if (MobileStyle) actions.Children.Add(Icon("dots-three", "更多图层操作", "more-" + id, () => ShowContext(id), 40));
         else foreach (var action in actions.Children.OfType<Button>()) StyleDesktopRowButton(action, "#697789");
         Grid.SetColumn(actions, 4); grid.Children.Add(actions); row.Child = grid;
-        void ShowActions(bool show) { copy.Opacity = delete.Opacity = show ? 1 : 0; copy.IsHitTestVisible = delete.IsHitTestVisible = show; }
+        void ShowActions(bool show)
+        {
+            if (MobileStyle) return;
+            copy.IsVisible = delete.IsVisible = show;
+            eye.IsVisible = show || !node.Enabled;
+            lockBtn.IsVisible = show || node.IsLocked;
+        }
         void UpdateActions() => ShowActions(selected || row.IsPointerOver || (!MobileStyle && row.IsKeyboardFocusWithin));
         ShowActions(selected); row.PointerEntered += (_, _) => { ShowActions(true); if (!selected && candidate?.View != row) row.Background = Brush("#EEF1F5"); };
         row.PointerExited += (_, _) => { UpdateActions(); if (!selected && candidate?.View != row) row.Background = Brushes.Transparent; };
@@ -265,9 +273,8 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             if (caption is not null) caption.Foreground = Brush(value ? "#164F9B" : "#3D4959");
             if (!MobileStyle)
             {
-                var ink = Brush(value ? "#164F9B" : "#3D4959");
-                TextElement.SetForeground(symbol, ink);
-                if (toggle is not null) toggle.Foreground = ink;
+                TextElement.SetForeground(symbol, value ? StudioTheme.Accent : NodeTint(node));
+                if (toggle is not null) toggle.Foreground = value ? StudioTheme.Accent : Brush("#475569");
             }
             UpdateActions();
         });
@@ -374,10 +381,19 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         var items = new List<MenuItem> { ContextCommand("pencil", "重命名", () => { BeginRename(id); return Task.CompletedTask; }),
             ContextCommand("copy", "复制", () => { Duplicate(id); return Task.CompletedTask; }) };
         if (node is WMContainer)
+        {
+            if (WMControlTree.FindParent(editor!.Draft, id) is null)
+                items.Add(ContextCommand("folder", "添加子容器到此容器", () => AddAsync(typeof(WMContainer), id)));
             foreach (var (type, label, icon) in new[] { (typeof(WMText), "添加文字到此容器", "text-t"), (typeof(WMLogo), "添加图片到此容器", "image"), (typeof(WMLine), "添加线条到此容器", "minus") })
                 items.Add(ContextCommand(icon, label, () => AddAsync(type, id)));
-        if (WMControlTree.FindParent(editor!.Draft, id) is not null && node.Style.Position == WMPosition.Absolute)
-            items.Add(ContextCommand("rows", "加入自动布局", () => { Mutate(id, "加入自动布局", n => { n.Style.Position = WMPosition.Static; n.Style.Top = n.Style.Right = n.Style.Bottom = n.Style.Left = null; n.Style.Transform = new WMTransform(); }, WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint); return Task.CompletedTask; }));
+        }
+        if (WMControlTree.FindParent(editor!.Draft, id) is not null)
+        {
+            if (node.Style.Position == WMPosition.Absolute)
+                items.Add(ContextCommand("rows", "加入自动布局 (Flex)", () => { Mutate(id, "加入自动布局", n => { n.Style.Position = WMPosition.Static; n.Style.Top = n.Style.Right = n.Style.Bottom = n.Style.Left = null; n.Style.Transform = new WMTransform(); }, WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint); return Task.CompletedTask; }));
+            else
+                items.Add(ContextCommand("bounding-box", "改为自由定位", () => { Mutate(id, "改为自由定位", n => { n.Style.Position = WMPosition.Absolute; n.Style.Left ??= WMStyleLength.Percent(0); n.Style.Top ??= WMStyleLength.Percent(0); }, WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint); return Task.CompletedTask; }));
+        }
         items.Add(ContextCommand("trash", "删除", () => DeleteAsync(id)));
         if (MobileStyle)
         {
@@ -419,6 +435,13 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     { var button = ActionButton(icon, null, label, action); button.Width = button.Height = button.MinHeight = size; AutomationProperties.SetAutomationId(button, id); return button; }
     private static string DisplayName(IWMControl node) => TemplateLayerCommands.DisplayName(node);
     private static string NodeIcon(IWMControl node) => node switch { WMContainer => "folder", WMText => "text-t", WMLogo => "image", _ => "minus" };
+    private static IBrush NodeTint(IWMControl node) => node switch
+    {
+        WMContainer => StudioTheme.ContainerTint,
+        WMText => StudioTheme.TextTint,
+        WMLogo => StudioTheme.LogoTint,
+        _ => StudioTheme.LineTint
+    };
     private static IBrush Brush(string color) => new SolidColorBrush(global::Avalonia.Media.Color.Parse(color));
     private sealed record LayerRow(Border View, string? Parent, int Index, int Depth, Action<bool> Select);
     private sealed record RowStamp(string Id, string? Parent, Type Kind, string? Name, bool Visible, bool Locked);

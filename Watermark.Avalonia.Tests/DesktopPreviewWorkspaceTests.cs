@@ -209,6 +209,49 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RealWorkbench_MediaHeightStaysStableWhenEnteringAndLeavingTemplatePreview()
+    {
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var strip = Field<DesktopMediaStrip>(window, "mediaPane");
+        var splitter = Field<GridSplitter>(window, "mediaSplitter");
+        var inspector = Field<Border>(window, "appliedSettings");
+        var template = new WMCanvas
+        {
+            LayoutSchemaVersion = 2,
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary },
+            ImageProperties = new() { Show = true }
+        };
+        WMPosterAssetSlots.EnsurePrimary(template);
+
+        ResizeMedia(-40);
+        Assert.Equal(166, strip.Bounds.Height, .5);
+
+        await fixture.Host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(template), WMApplyScope.Current);
+        await Until(() => inspector.IsEffectivelyVisible);
+        window.UpdateLayout();
+        Assert.Equal(166, strip.Bounds.Height, .5);
+
+        ResizeMedia(25);
+        Assert.Equal(141, strip.Bounds.Height, .5);
+
+        await fixture.Host.Controller.DiscardTransientEditsAsync();
+        await Until(() => !inspector.IsEffectivelyVisible);
+        window.UpdateLayout();
+        Assert.Equal(141, strip.Bounds.Height, .5);
+
+        void ResizeMedia(double movement)
+        {
+            var from = Center(splitter, window);
+            var to = from + new Vector(0, movement);
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(to, MouseButton.Left);
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task RealWorkbench_FilmstripGripDoesNotCaptureKeyboardFocus()
     {
         await using var fixture = await Fixture.Open();
@@ -691,6 +734,105 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Click(Button(sidebar, "应用模板 侧栏应用")); await Until(() => host.Controller.State.TemplateId == canvas.ID && host.Controller.State.HasTransientEdits && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         var afterPreview = host.Metrics.Snapshot(); await host.Controller.CommitTemplateAsync(host.Controller.State.TemplateEdit!, WMApplyScope.Selected);
         Assert.Equal(history + 1, host.Controller.State.History.Count); Assert.Equal(afterPreview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_PosterCardAppliesToTheCurrentPhotoWithoutAddingMedia()
+    {
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var host = fixture.Host;
+        var controller = host.Controller;
+        var media = controller.State.Media.ToArray();
+        await controller.SelectMediaAsync(media[1].Id);
+        if (controller.State.CurrentMedia!.IsSelected)
+            await controller.ToggleMediaSelectionAsync(media[1].Id);
+        controller.SetApplyScope(WMApplyScope.Selected);
+
+        var canvas = new WMCanvas
+        {
+            Name = "无主图侧栏模板",
+            LayoutSchemaVersion = 2,
+            BackgroundColor = "#FFFFFFFF",
+            ImageProperties = new() { Show = false },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 240, ReferenceHeight = 240 }
+        };
+        canvas.Children.Add(new WMLine
+        {
+            PNode = new(0, "0"),
+            Thickness = 120,
+            Style = new()
+            {
+                Position = WMPosition.Absolute,
+                Top = WMStyleLength.Percent(25),
+                Left = WMStyleLength.Percent(20),
+                Width = WMStyleLength.Percent(60)
+            }
+        });
+        var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
+        await library.Store.SaveAsync(canvas, library.TemplatesRoot);
+        await library.Library.RefreshChangedAsync();
+        var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
+        await Until(() => sidebar.GetVisualDescendants().OfType<Button>()
+            .Any(button => AutomationProperties.GetName(button) == "应用模板 无主图侧栏模板"));
+        window.UpdateLayout();
+        var applyCard = Button(sidebar, "应用模板 无主图侧栏模板");
+        var historyCount = controller.State.History.Count;
+
+        Click(applyCard);
+        await Until(() => controller.State.HasTransientEdits && controller.State.TemplateId == canvas.ID
+            && controller.State.TemplateLayout is not null && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        AssertCurrentPhoto();
+        Assert.Equal(historyCount, controller.State.History.Count);
+        Assert.False(Field<bool>(window, "showingExport"));
+        using (var preview = SKBitmap.Decode(Read(host)))
+            AssertPhotoAndLine(preview);
+
+        var footer = Field<DesktopAppliedTemplateFooter>(window, "appliedFooter");
+        var commit = Button(footer, "应用模板");
+        await Until(() => commit.IsEffectivelyVisible && commit.IsEnabled);
+        window.UpdateLayout();
+        Click(commit);
+        await Until(() => !controller.State.HasTransientEdits && controller.State.History.Count == historyCount + 1);
+        AssertCurrentPhoto();
+
+        var result = Assert.Single((await controller.ExportAsync(new WMExportRequest(
+            [media[1].Id], WMExportFormat.Jpeg8, null, 100, WMExportDestinationKind.SystemPicker)
+            { DestinationDirectory = Path.Combine(fixture.Root, "output") })).Items);
+        Assert.Equal(WMExportItemStatus.Succeeded, result.Status);
+        using (var export = SKBitmap.Decode(result.RenderedPath))
+        {
+            Assert.Equal((240, 240), (export.Width, export.Height));
+            AssertPhotoAndLine(export);
+        }
+
+        var stored = Global.ReadConfig(await File.ReadAllTextAsync(library.ConfigPath(canvas.ID)));
+        Assert.False(stored.HasPrimaryImage);
+        await controller.SelectMediaAsync(media[0].Id);
+        Assert.Null(controller.State.TemplateId);
+
+        void Click(Button button)
+        {
+            var point = Center(button, window);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+        }
+
+        void AssertCurrentPhoto()
+        {
+            Assert.Equal(media.Select(item => item.Id), controller.State.Media.Select(item => item.Id));
+            Assert.Equal(media[1].Id, controller.State.CurrentMediaId);
+            Assert.False(controller.State.CurrentMedia!.IsSelected);
+            Assert.Equal(WMApplyScope.Current, controller.State.ApplyScope);
+        }
+
+        static void AssertPhotoAndLine(SKBitmap bitmap)
+        {
+            var center = bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
+            Assert.True(center.Blue > 140 && center.Red < 100);
+            Assert.Contains(Enumerable.Range(bitmap.Height / 4, Math.Max(1, bitmap.Height / 40)),
+                y => bitmap.GetPixel(bitmap.Width / 2, y).Blue < 50);
+        }
     }
 
     [AvaloniaFact]

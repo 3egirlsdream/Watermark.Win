@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
+using Watermark.Razor.Components.Mac.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
@@ -18,16 +19,20 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 {
     private readonly TemplateCanvas canvas = new() { DesktopDesignerViewport = true };
     private readonly DesignerLayerTree layers = new();
-    private readonly TemplateInspector inspector = new() { CompactDesktopLayerProperties = true };
+    private readonly TemplateInspector inspector = new() { CompactDesktopLayerProperties = false };
     private readonly DesignerToolbar toolbar;
     private readonly Grid editorWorkspace;
     private readonly Grid overlayRoot, editorRoot;
     private readonly NativeToast toast = new();
+    private readonly TextBlock statusCanvasInfo = new() { FontSize = 11, FontFamily = StudioTheme.MonoFont, Foreground = StudioTheme.InkSecondary, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center };
+    private readonly TextBlock statusSelectionInfo = new() { FontSize = 11, FontFamily = StudioTheme.MonoFont, Foreground = StudioTheme.InkPrimary, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center };
+    private readonly TextBlock statusHints = new() { Text = "拖动编辑 · 空格+拖动平移 · 滚轮缩放 · 双击文字编辑 · 右键快捷菜单 · Alt临时关闭吸附", FontSize = 10, Foreground = StudioTheme.InkMuted, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center };
+    private ContextMenu? canvasContextMenu;
+    private bool userResizedPanels;
     private WMTemplateEditorState editor = null!;
-    private WMNativeDesignerSession renderer = null!;
-    private Task renderTask = Task.CompletedTask;
-    private Task retiredDocuments = Task.CompletedTask;
-    private long presentedVersion = -1;
+    private readonly ComponentDesignHost designHost = new();
+    private CancellationTokenSource? instanceSourceCts;
+    private Task instanceSourceTask = Task.CompletedTask;
     private long documentSwitchVersion;
     private string? templateDirectory;
     private bool closing;
@@ -46,7 +51,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private readonly Func<WMCanvas, string, Task>? saveTemplate;
     private readonly WMNativeTemplateLibraryHost? templateLibrary;
     private readonly NativeTemplateInstancePresenter? instancePreview;
-    private long LatestPreviewVersion => instancePreview?.LatestVersion ?? renderer.LatestVersion;
+    public WMComponentDesignEngine DesignEngine => designHost.Engine;
     public event Action<string>? TemplateSaved;
     public event Action? Closed;
     public bool IsClosed => closeApproved;
@@ -60,8 +65,20 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null)
     {
         this.instancePreview = instancePreview;
-        applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitAsync(draft);
+        applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitDirectAsync(draft);
         this.applyInstance = applyInstance;
+        designHost.Presented += _ =>
+        {
+            if (!disposing) RefreshStatusBar();
+        };
+        designHost.Failed += message =>
+        {
+            if (!disposing)
+            {
+                canvas.EndFailedPresentation();
+                ShowToast($"预览失败：{message}", true);
+            }
+        };
         this.saveTemplate = saveTemplate;
         this.templateLibrary = templateLibrary;
         this.posterAssets = posterAssets;
@@ -71,8 +88,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         this.defaultTemplatesRoot = defaultTemplatesRoot;
         templateDirectory = configPath is null ? null : Path.GetDirectoryName(configPath);
         Focusable = true; ClipToBounds = true;
-        Background = new SolidColorBrush(Color.Parse("#EEF1F5"));
-        var root = editorRoot = new Grid { RowDefinitions = new RowDefinitions("48,*") };
+        Background = StudioTheme.PanelSurface;
+        var root = editorRoot = new Grid { RowDefinitions = new RowDefinitions("50,*,28") };
         toolbar = new DesignerToolbar(applyInstance is not null);
         toolbar.ExitRequested += Close;
         toolbar.UndoRequested += () => { if (!saving && !editingContent && !pickingResource && !layers.IsBusy) editor.Undo(); };
@@ -80,34 +97,45 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         toolbar.FitRequested += canvas.Fit;
         toolbar.ZoomRequested += canvas.SetZoom;
         toolbar.SaveRequested += async () => await RunCommandAsync(SaveAsync);
+        toolbar.ExportRequested += async () => await RunCommandAsync(ExportAsync);
+        toolbar.QuickAddRequested += async type => await RunCommandAsync(() => QuickAddFromToolbarAsync(type));
+        toolbar.SnapToggled += enabled => { canvas.SnappingEnabled = enabled; RefreshToolbar(); };
         canvas.ZoomChanged += _ => RefreshToolbar();
         var commands = new List<MenuItem>();
         if (applyInstance is null)
         {
-            commands.Add(MenuCommand("plus-square", "新建", NewAsync));
-            commands.Add(MenuCommand("folder-open", "打开模板", OpenAsync));
+            commands.Add(MenuCommand("plus-square", "新建空白模板", NewAsync));
+            commands.Add(MenuCommand("folder-open", "打开模板 config.json", OpenAsync));
         }
-        commands.Add(MenuCommand("images", "图片工作台", async () =>
+        commands.Add(MenuCommand("shield-check", "校验模板配置", ValidateTemplateNowAsync));
+        commands.Add(MenuCommand("images", "返回图片工作台", async () =>
         {
             if (HostWindow is PhotoWorkspaceWindow) await RequestCloseAsync();
             else new PhotoWorkspaceWindow(() => editor.Draft).Show();
         }));
-        commands.Add(MenuCommand("export", "导出预览", ExportAsync));
+        commands.Add(MenuCommand("export", "导出当前预览", ExportAsync));
         toolbar.MoreMenu.ItemsSource = commands;
         root.Children.Add(toolbar);
-        var work = editorWorkspace = new Grid { ColumnDefinitions = new ColumnDefinitions("248,*,300"), ClipToBounds = true };
-        work.ColumnDefinitions[1].MinWidth = 360;
+        var work = editorWorkspace = new Grid { ColumnDefinitions = new ColumnDefinitions("256,4,*,4,320"), ClipToBounds = true };
+        work.ColumnDefinitions[0].MinWidth = 200; work.ColumnDefinitions[0].MaxWidth = 380;
+        work.ColumnDefinitions[2].MinWidth = 340;
+        work.ColumnDefinitions[4].MinWidth = 270; work.ColumnDefinitions[4].MaxWidth = 440;
         layers.AddRequested = AddAsync;
-        layers.GetFrame = () => renderTask.IsCompleted && presentedVersion == LatestPreviewVersion ? canvas.CurrentFrame : null;
+        layers.GetFrame = () => canvas.CurrentFrame;
         layers.ConfirmDeleteAsync = (name, descendants) => ConfirmLayerDeleteAsync(name, descendants, fromInspector: false);
         layers.Failed += message => ShowToast(message, true);
         layers.BusyChanged += OnLayerBusyChanged;
         work.Children.Add(layers);
+        var leftSplitter = CreateStudioSplitter();
+        work.Children.Add(At(leftSplitter, 0, 1));
         canvasStage = new Grid { Children = { canvas } };
-        work.Children.Add(At(new Border { Child = canvasStage, BorderThickness = new Thickness(1, 0),
-            BorderBrush = new SolidColorBrush(Color.Parse("#D7DDE6")), ClipToBounds = true }, 0, 1));
-        work.Children.Add(At(inspector, 0, 2));
+        work.Children.Add(At(new Border { Child = canvasStage, ClipToBounds = true }, 0, 2));
+        var rightSplitter = CreateStudioSplitter();
+        work.Children.Add(At(rightSplitter, 0, 3));
+        work.Children.Add(At(inspector, 0, 4));
         root.Children.Add(At(work, 1, 0));
+        var statusBar = BuildStatusBar();
+        root.Children.Add(At(statusBar, 2, 0));
         var overlay = overlayRoot = new Grid();
         overlay.Children.Add(root);
         overlay.Children.Add(toast);
@@ -120,6 +148,12 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         canvas.RenameRequested += _ => inspector.FocusName();
         canvas.DeleteRequested += id => _ = DeleteCanvasLayerAsync(id);
         canvas.SaveRequested += async () => await RunCommandAsync(SaveAsync);
+        canvas.EditTextRequested += async id => await RunCommandAsync(() => EditTextContentAsync(id));
+        canvas.EditAssetRequested += id =>
+        {
+            if (WMControlTree.Find(editor.Draft, id) is { IsLocked: false } node) OpenAssetEditor(node);
+        };
+        canvas.CanvasContextRequested += ShowCanvasContextMenu;
         inspector.GetFrame = () => canvas.CurrentFrame;
         inspector.PickResourceAsync = async kind =>
         {
@@ -134,15 +168,182 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        // Resolve the columns before the canvas sees its first viewport.
-        // Resizing an existing viewport preserves its current zoom and frame.
         var assetsOpen = assetEditor is not null;
         var compact = availableSize.Width <= 1040;
         var columns = editorWorkspace.ColumnDefinitions;
-        columns[0].Width = new GridLength(assetsOpen || compact ? 220 : 248);
-        columns[1].MinWidth = assetsOpen || !compact ? 360 : 320;
-        columns[2].Width = new GridLength(assetsOpen ? Math.Clamp(availableSize.Width - 580, 420, 520) : compact ? 270 : 300);
+        if (!userResizedPanels || assetsOpen)
+        {
+            columns[0].Width = new GridLength(assetsOpen || compact ? 224 : 256);
+            columns[2].MinWidth = assetsOpen || !compact ? 360 : 300;
+            columns[4].Width = new GridLength(assetsOpen ? Math.Clamp(availableSize.Width - 600, 420, 520) : compact ? 280 : 320);
+        }
         return base.MeasureOverride(availableSize);
+    }
+
+    private GridSplitter CreateStudioSplitter()
+    {
+        var splitter = new GridSplitter
+        {
+            ResizeDirection = GridResizeDirection.Columns,
+            ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            Background = StudioTheme.Border,
+            Width = 4,
+            Focusable = false
+        };
+        splitter.DragCompleted += (_, _) => userResizedPanels = true;
+        return splitter;
+    }
+
+    private Border BuildStatusBar()
+    {
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), ColumnSpacing = 14, Margin = new Thickness(12, 0) };
+        bar.Children.Add(statusCanvasInfo);
+        bar.Children.Add(At(new Border { Width = 1, Height = 12, Background = StudioTheme.Border, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center }, 0, 1));
+        bar.Children.Add(At(statusSelectionInfo, 0, 2));
+        bar.Children.Add(At(statusHints, 0, 3));
+        return new Border
+        {
+            Height = 28,
+            Background = StudioTheme.StatusBarSurface,
+            BorderBrush = StudioTheme.Border,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = bar
+        };
+    }
+
+    private string? ResolveToolbarInsertTarget(Type type, out string? targetLabel)
+    {
+        targetLabel = null;
+        if (editor?.SelectedControlId is not { } selectedId) return null;
+        var selected = WMControlTree.Find(editor.Draft, selectedId);
+        WMContainer? container = selected as WMContainer ?? WMControlTree.FindParent(editor.Draft, selectedId);
+        if (container is null) return null;
+        if (type == typeof(WMContainer) && WMControlTree.FindParent(editor.Draft, container.ID) is not null)
+            return null; // Max container depth is 2
+        targetLabel = string.IsNullOrWhiteSpace(container.Name) ? "容器" : container.Name;
+        return container.ID;
+    }
+
+    private Task QuickAddFromToolbarAsync(Type type)
+    {
+        var parentId = ResolveToolbarInsertTarget(type, out _);
+        return AddAsync(type, parentId);
+    }
+
+    private Task ValidateTemplateNowAsync()
+    {
+        var dir = templateDirectory ?? defaultTemplatesRoot ?? Path.GetTempPath();
+        var results = WMTemplateValidator.Validate(editor.Draft, dir);
+        var errors = results.Where(e => e.Severity == WMValidationSeverity.Error).ToList();
+        var warnings = results.Where(e => e.Severity == WMValidationSeverity.Warning).ToList();
+        if (errors.Count == 0 && warnings.Count == 0)
+            ShowToast("模板校验通过：结构与 V2 规则完全合规");
+        else if (errors.Count > 0)
+            ShowToast($"发现 {errors.Count} 处错误：{errors[0].Message}", error: true);
+        else
+            ShowToast($"结构通过，有 {warnings.Count} 条提示：{warnings[0].Message}");
+        return Task.CompletedTask;
+    }
+
+    private void ShowCanvasContextMenu(string? nodeId, Point point)
+    {
+        if (disposing || saving || editingContent || pickingResource || layers.IsBusy || assetEditor is not null) return;
+        canvasContextMenu?.Close();
+        var menu = new ContextMenu();
+        if (nodeId is not null && WMControlTree.Find(editor.Draft, nodeId) is { } node)
+        {
+            if (node is WMText && !node.IsLocked)
+                menu.Items.Add(MenuCommand("pencil", "编辑文字内容 / EXIF", () => EditTextContentAsync(node.ID)));
+            if (node is WMLogo or WMContainer && !node.IsLocked)
+                menu.Items.Add(MenuCommand("image", "替换素材图片", () => { OpenAssetEditor(node); return Task.CompletedTask; }));
+            if (node is WMContainer)
+            {
+                if (WMControlTree.FindParent(editor.Draft, node.ID) is null)
+                    menu.Items.Add(MenuCommand("folder", "添加子容器到此容器", () => AddAsync(typeof(WMContainer), node.ID)));
+                menu.Items.Add(MenuCommand("text-t", "添加文字到此容器", () => AddAsync(typeof(WMText), node.ID)));
+                menu.Items.Add(MenuCommand("image", "添加图标到此容器", () => AddAsync(typeof(WMLogo), node.ID)));
+                menu.Items.Add(MenuCommand("minus", "添加分割线到此容器", () => AddAsync(typeof(WMLine), node.ID)));
+            }
+            if (node.Style.Position == WMPosition.Absolute && !node.IsLocked)
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(MenuCommand("align-center-horizontal", "画布水平居中", () =>
+                {
+                    Edit("水平居中", () =>
+                    {
+                        var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(l => l.NodeId == node.ID)?.Bounds;
+                        var widthPct = !node.Style.Width.IsAuto ? node.Style.Width.Value : bounds is { ParentWidth: > 0 } ? bounds.Width / bounds.ParentWidth * 100d : 0;
+                        node.Style.Left = WMStyleLength.Percent(Math.Clamp((100d - widthPct) / 2d, -25, 125));
+                        node.Style.Right = null;
+                        node.Style.Transform.OffsetXPercent = 0;
+                    });
+                    return Task.CompletedTask;
+                }));
+                menu.Items.Add(MenuCommand("align-center-vertical", "画布垂直居中", () =>
+                {
+                    Edit("垂直居中", () =>
+                    {
+                        var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(l => l.NodeId == node.ID)?.Bounds;
+                        var heightPct = !node.Style.Height.IsAuto ? node.Style.Height.Value : bounds is { ParentHeight: > 0 } ? bounds.Height / bounds.ParentHeight * 100d : 0;
+                        node.Style.Top = WMStyleLength.Percent(Math.Clamp((100d - heightPct) / 2d, -25, 125));
+                        node.Style.Bottom = null;
+                        node.Style.Transform.OffsetYPercent = 0;
+                    });
+                    return Task.CompletedTask;
+                }));
+                if (Math.Abs(node.Style.Transform.OffsetXPercent) >= 1e-6 || Math.Abs(node.Style.Transform.OffsetYPercent) >= 1e-6)
+                {
+                    menu.Items.Add(MenuCommand("crosshair", "将位移固化到定位边距", () =>
+                    {
+                        var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(l => l.NodeId == node.ID)?.Bounds;
+                        Edit("固化位移到定位边距", () => MacCanvasTransform.FoldOffsetIntoAnchor(node, bounds));
+                        return Task.CompletedTask;
+                    }));
+                }
+                menu.Items.Add(MenuCommand("arrow-up", "置于顶层 (Z+1)", () =>
+                {
+                    Edit("上移层级", () => node.Style.ZIndex = Math.Min(20, node.Style.ZIndex + 1));
+                    return Task.CompletedTask;
+                }));
+                menu.Items.Add(MenuCommand("arrow-down", "置于底层 (Z-1)", () =>
+                {
+                    Edit("下移层级", () => node.Style.ZIndex = Math.Max(-20, node.Style.ZIndex - 1));
+                    return Task.CompletedTask;
+                }));
+            }
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MenuCommand("copy", "复制图层 (Ctrl+D)", () => { layers.Duplicate(node.ID); return Task.CompletedTask; }));
+            menu.Items.Add(MenuCommand(node.Enabled ? "eye-slash" : "eye", node.Enabled ? "隐藏图层" : "显示图层", () =>
+            {
+                editor.Mutate("切换可见性", () => node.Enabled = !node.Enabled, WMTemplateChangeKind.Paint, [node.ID]);
+                return Task.CompletedTask;
+            }));
+            menu.Items.Add(MenuCommand(node.IsLocked ? "lock-open" : "lock", node.IsLocked ? "解锁图层" : "锁定图层", () =>
+            {
+                editor.Mutate("切换锁定", () => node.IsLocked = !node.IsLocked, WMTemplateChangeKind.Selection, [node.ID]);
+                return Task.CompletedTask;
+            }));
+            if (!node.IsLocked)
+                menu.Items.Add(MenuCommand("trash", "删除图层 (Delete)", () => DeleteCanvasLayerAsync(node.ID)));
+        }
+        else
+        {
+            menu.Items.Add(MenuCommand("folder", "添加容器", () => AddAsync(typeof(WMContainer), null)));
+            menu.Items.Add(MenuCommand("text-t", "添加文字", () => AddAsync(typeof(WMText), null)));
+            menu.Items.Add(MenuCommand("image", "添加图标", () => AddAsync(typeof(WMLogo), null)));
+            menu.Items.Add(MenuCommand("minus", "添加分割线", () => AddAsync(typeof(WMLine), null)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MenuCommand("corners-out", "适合窗口 (Ctrl+0)", () => { canvas.Fit(); return Task.CompletedTask; }));
+            menu.Items.Add(MenuCommand("crosshair", canvas.SnappingEnabled ? "关闭对齐吸附" : "开启对齐吸附", () =>
+            {
+                canvas.SnappingEnabled = !canvas.SnappingEnabled;
+                RefreshToolbar();
+                return Task.CompletedTask;
+            }));
+        }
+        canvasContextMenu = menu;
+        canvas.ContextMenu = menu;
+        menu.Open(canvas);
     }
 
     public async Task<bool> RequestCloseAsync(bool waitForSave = false)
@@ -184,8 +385,13 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             foreach (var dialog in overlayRoot.Children.OfType<DesktopTextContentDialog>().ToArray()) await dialog.DisposeAsync();
             inspector.Dispose(); layers.Dispose();
             var instanceDisposal = instancePreview?.DisposeAsync().AsTask();
-            await renderTask; await renderer.DisposeAsync();
-            await retiredDocuments;
+            instanceSourceCts?.Cancel();
+            instanceSourceCts?.Dispose();
+            instanceSourceCts = null;
+            try { await instanceSourceTask; } catch { }
+            designHost.Detach(clearCanvas: false);
+            try { await designHost.WaitForIdleAsync(); } catch { }
+            designHost.Dispose();
             if (instanceDisposal is not null) await instanceDisposal;
             canvas.Dispose(); toast.Dispose(); closeApproved = true; IsVisible = false;
             closedCompletion.TrySetResult(); Closed?.Invoke();
@@ -205,13 +411,45 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         item.Click += async (_, _) => await RunCommandAsync(action); return item;
     }
 
+    private void OnEditorChanged()
+    {
+        if (editor is null || disposing || editor.IsTransactionActive) return;
+        RefreshToolbar();
+    }
+
     private void RefreshToolbar()
     {
         if (editor is null || disposing) return;
         editorWorkspace.IsEnabled = !saving && !editingContent && !pickingResource && !layers.IsBusy;
+        _ = ResolveToolbarInsertTarget(typeof(WMText), out var insertTargetLabel);
         toolbar.Present(editor.Draft.Name, editor.IsDirty,
             editor.CanUndo && !editor.IsTransactionActive && !saving && !editingContent && !pickingResource && !layers.IsBusy,
-            editor.CanRedo && !editor.IsTransactionActive && !saving && !editingContent && !pickingResource && !layers.IsBusy, canvas.Zoom, saving);
+            editor.CanRedo && !editor.IsTransactionActive && !saving && !editingContent && !pickingResource && !layers.IsBusy,
+            canvas.Zoom, saving, canvas.SnappingEnabled, insertTargetLabel);
+        RefreshStatusBar();
+    }
+
+    private void RefreshStatusBar()
+    {
+        if (editor is null) return;
+        var sizing = editor.Draft.CanvasSizing;
+        var modeText = sizing.Mode == WMCanvasSizingMode.FollowPrimary
+            ? "跟随主图"
+            : $"固定 {sizing.ReferenceWidth}×{sizing.ReferenceHeight}";
+        var layerCount = WMControlTree.Flatten(editor.Draft).Count;
+        statusCanvasInfo.Text = $"{modeText}  ·  {layerCount} 图层  ·  缩放 {Math.Round(canvas.Zoom * 100):0}%";
+        if (editor.SelectedControlId is { } selectedId && WMControlTree.Find(editor.Draft, selectedId) is { } selected)
+        {
+            var posKind = selected.Style.Position == WMPosition.Absolute ? "自由" : "流式";
+            var lockText = selected.IsLocked ? " · 已锁定" : "";
+            var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(l => l.NodeId == selectedId)?.Bounds;
+            var geom = bounds is not null ? $"  ({bounds.Width:0}×{bounds.Height:0}px)" : "";
+            statusSelectionInfo.Text = $"已选：{TemplateLayerCommands.DisplayName(selected)} [{posKind}{lockText}]{geom}";
+        }
+        else
+        {
+            statusSelectionInfo.Text = "已选：画布（点击图层编辑或从顶部快捷添加）";
+        }
     }
 
     private void OnLayerBusyChanged()
@@ -243,14 +481,15 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private void LoadDocument(WMCanvas document)
     {
         var loaded = WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null);
-        if (editor is not null) editor.Changed -= RefreshToolbar;
+        if (editor is not null) editor.Changed -= OnEditorChanged;
         editor = loaded;
-        presentedVersion = -1;
-        renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()),
-            retainNativePresentation: instancePreview is null);
+        designHost.Detach(clearCanvas: false);
+        instanceSourceCts?.Cancel();
+        instanceSourceCts?.Dispose();
+        instanceSourceCts = null;
         canvas.Editor = editor;
         canvas.ClearPreview();
-        editor.Changed += RefreshToolbar;
+        editor.Changed += OnEditorChanged;
         editor.DetailedChanged += change =>
         {
             if (disposing || !ReferenceEquals(loaded, editor)) return;
@@ -259,48 +498,44 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
                 CloseAssetEditor();
                 return;
             }
+            if (change.Phase == WMTemplateChangePhase.Update)
+            {
+                // Avoid calling RefreshToolbar() -> editor.IsDirty (full JSON serialize) on 120Hz pointer moves.
+                canvas.InvalidateVisual();
+                return;
+            }
             RefreshToolbar();
             canvas.InvalidateVisual();
-            if (change.Phase != WMTemplateChangePhase.Update && change.Phase != WMTemplateChangePhase.Begin)
+            if (change.Phase != WMTemplateChangePhase.Begin)
                 RebuildPanels();
-            var holdingGesture = change.Phase == WMTemplateChangePhase.Update
-                && (canvas.HoldsWorkspaceGesturePreview || canvas.DefersLayerTransformRender);
-            if (!change.IsSelectionOnly && change.Phase != WMTemplateChangePhase.Begin && !holdingGesture)
-                renderTask = RenderAsync(change);
         };
         RebuildPanels();
-        renderTask = RenderAsync(WMTemplateChangeSet.Initial());
+        if (instancePreview is not null)
+        {
+            var cts = instanceSourceCts = new CancellationTokenSource();
+            instanceSourceTask = AttachInstanceDesignAsync(loaded, cts.Token);
+        }
+        else
+        {
+            designHost.Attach(loaded, canvas);
+        }
     }
 
-    private async Task RenderAsync(WMTemplateChangeSet change)
+    private async Task AttachInstanceDesignAsync(WMTemplateEditorState expectedEditor, CancellationToken token)
     {
-        var requestedEditor = editor;
+        if (instancePreview is null) return;
         try
         {
-            if (instancePreview is not null)
-            {
-                var bound = await instancePreview.RenderAsync(editor.Draft, change);
-                if (bound is null || disposing || !instancePreview.Present(canvas, bound)) return;
-                presentedVersion = bound.Version; return;
-            }
-            var requestedRenderer = renderer;
-            using var result = await requestedRenderer.RenderAsync(editor.Draft, change);
-            if (result is null || disposing || !ReferenceEquals(renderer, requestedRenderer)
-                || result.Version != requestedRenderer.LatestVersion) return;
-            canvas.Present(result, change.Revision);
-            presentedVersion = result.Version;
+            using var proxy = await instancePreview.AcquireDesignSourceAsync(token);
+            if (disposing || token.IsCancellationRequested || !ReferenceEquals(editor, expectedEditor))
+                return;
+            designHost.Attach(expectedEditor, canvas, proxy);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (!disposing && ReferenceEquals(editor, requestedEditor))
-            {
-                if (change.Revision == editor.CurrentRevision)
-                {
-                    presentedVersion = -1;
-                    canvas.EndFailedPresentation();
-                }
+            if (!disposing && ReferenceEquals(editor, expectedEditor))
                 ShowToast($"预览失败：{ex.Message}", true);
-            }
         }
     }
 
@@ -323,12 +558,25 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private async Task AddAsync(Type type, string? parent)
     {
         var requestedEditor = editor;
+        string? resolvedFont = null;
         if (type == typeof(WMText))
         {
-            await new APIHelper().DownloadFonts([Global.DefaultFont]);
+            if (!Global.TryGetFont(Global.DefaultFont, out _))
+            {
+                try { await new APIHelper().DownloadFonts([Global.DefaultFont]); }
+                catch { }
+            }
             if (closing || disposing || !ReferenceEquals(editor, requestedEditor)) return;
             if (!Global.TryGetFont(Global.DefaultFont, out _))
-                throw new IOException("默认字体未就绪，请联网重试或导入包含字体资源的模板。");
+            {
+                // Graceful offline fallback: pick any local font already installed in FontFolder
+                if (Directory.Exists(Global.AppPath.FontFolder))
+                {
+                    resolvedFont = Directory.EnumerateFiles(Global.AppPath.FontFolder)
+                        .FirstOrDefault(f => f.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".otf", StringComparison.OrdinalIgnoreCase));
+                    if (resolvedFont is not null) resolvedFont = Path.GetFileName(resolvedFont);
+                }
+            }
         }
         IWMControl? added = null;
         Edit("添加图层", () =>
@@ -337,6 +585,18 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             // The reader supplies this compatibility default when restoring a snapshot.
             added.EnsureTransform();
             added.Name = type == typeof(WMContainer) ? "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
+            if (added is WMText text && !string.IsNullOrWhiteSpace(resolvedFont))
+                text.FontFamily = resolvedFont;
+            // Stagger additional root containers slightly so they don't stack invisibly at (0, 0).
+            if (parent is null && added is WMContainer container)
+            {
+                var rootContainers = editor.Draft.Children.OfType<WMContainer>().Count() - 1;
+                if (rootContainers > 0)
+                {
+                    container.Style.Top = WMStyleLength.Percent(Math.Min(75, rootContainers * 14));
+                    container.Style.Left = WMStyleLength.Percent(0);
+                }
+            }
         });
         editor.Select(added?.ID);
         await Task.CompletedTask;
@@ -390,15 +650,10 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private async Task SwitchDocumentAsync(long request, WMCanvas document, string? directory)
     {
         if (!IsCurrentDocumentSwitch(request)) return;
-        await renderTask;
+        await designHost.WaitForIdleAsync();
         if (!IsCurrentDocumentSwitch(request) || !await ConfirmLeaveAsync() || !IsCurrentDocumentSwitch(request)) return;
-        var previousRenderer = renderer;
-        var previousRender = renderTask;
         LoadDocument(document);
         templateDirectory = directory;
-        // The document changes on the UI thread before disposal can yield to another command.
-        retiredDocuments = Task.WhenAll(retiredDocuments, previousRender, previousRenderer.DisposeAsync().AsTask());
-        await retiredDocuments;
     }
 
     private async Task SaveAsync()
@@ -443,16 +698,12 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     {
         if (applyInstance is not null)
         {
-            if (instancePreview is not null) await renderTask;
+            await instanceSourceTask;
+            await designHost.WaitForIdleAsync();
             await applyInstance(editor.Draft); editor.MarkSaved();
             return true;
         }
-        while (true)
-        {
-            var latest = renderTask;
-            await latest;
-            if (ReferenceEquals(latest, renderTask)) break;
-        }
+        await designHost.WaitForIdleAsync();
         var configPath = templateDirectory is null ? null : Path.Combine(templateDirectory, "config.json");
         var saveInLibraryFolder = saveTemplate is null && configPath is not null && templateLibrary?.OwnsConfigPath(configPath) == true;
         string root;
@@ -499,35 +750,36 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         using var file = await HostWindow.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         { Title = "导出当前预览", SuggestedFileName = requestedEditor.Draft.Name + (instancePreview is null ? ".jpg" : ".png"), DefaultExtension = instancePreview is null ? "jpg" : "png" });
         if (file is null || !OwnsExport()) return;
-        Task latest;
-        do
-        {
-            latest = renderTask;
-            await latest;
-            if (!OwnsExport()) return;
-        } while (!ReferenceEquals(latest, renderTask));
-        var version = LatestPreviewVersion;
-        var current = instancePreview?.Current;
-        WMDesignRenderResult? result = null;
+        await instanceSourceTask;
+        await designHost.WaitForIdleAsync();
+        if (!OwnsExport()) return;
+
+        // Full unified output rendering runs ONLY here on explicit export.
         if (instancePreview is not null)
         {
-            if (current is null || current.Version != version || !instancePreview.IsCurrent)
+            var bound = await instancePreview.RenderAsync(requestedEditor.Draft, WMTemplateChangeSet.Initial());
+            if (!OwnsExport() || bound is null || !instancePreview.IsCurrent)
                 throw new InvalidOperationException("当前实例预览已失效，请重新打开编辑器。");
+            await using var input = File.OpenRead(bound.Artifact.FilePath);
+            await using var output = await file.OpenWriteAsync();
+            if (!OwnsExport() || !instancePreview.IsCurrent) return;
+            output.SetLength(0);
+            await input.CopyToAsync(output);
         }
         else
         {
-            if (presentedVersion != version)
-                throw new InvalidOperationException("当前预览未生成，请先恢复预览再导出。");
-            result = await renderer.FlushAsync();
-            if (result is null) return;
+            var exportBytes = await new WatermarkHelper().RenderPureAsync(
+                new WMTemplateRenderRequest(
+                    requestedEditor.Draft,
+                    IsPreview: false,
+                    Format: SkiaSharp.SKEncodedImageFormat.Jpeg,
+                    Quality: Global.Quality));
+            if (!OwnsExport()) return;
+            await using var output = await file.OpenWriteAsync();
+            if (!OwnsExport()) return;
+            output.SetLength(0);
+            await output.WriteAsync(exportBytes);
         }
-        if (!OwnsExport() || !ReferenceEquals(latest, renderTask) || version != LatestPreviewVersion) return;
-        await using var input = current is null ? null : File.OpenRead(current.Artifact.FilePath);
-        await using var output = await file.OpenWriteAsync();
-        if (!OwnsExport() || instancePreview?.IsCurrent == false) return;
-        output.SetLength(0);
-        if (input is not null) await input.CopyToAsync(output);
-        else await output.WriteAsync(result!.ImageBytes);
         if (OwnsExport()) ShowToast("预览已导出");
 
         bool OwnsExport() => !disposing && ReferenceEquals(editor, requestedEditor);

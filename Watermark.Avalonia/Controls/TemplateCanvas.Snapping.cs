@@ -45,7 +45,10 @@ public sealed partial class TemplateCanvas
         ClearSnapGuides(); snapStep = null;
         desktopContainerCornerView = null;
         var parent = frame!.Layers.FirstOrDefault(layer => layer.NodeId == bounds.ParentId);
-        gestureParentView = (parent is null ? Matrix.Identity : World(parent.Bounds)) * view;
+        var rootOrigin = frame.ContentViewport is { X: var ox, Y: var oy } && (ox != 0 || oy != 0)
+            ? Matrix.CreateTranslation(ox, oy)
+            : Matrix.Identity;
+        gestureParentView = (parent is null ? rootOrigin : World(parent.Bounds)) * view;
         // The original fallback for a covered parent follows the pointer directly.
         if (pendingNestedHit is not null) return;
         gestureWorldView = World(bounds) * view;
@@ -146,13 +149,11 @@ public sealed partial class TemplateCanvas
         var offset = gestureParentView.Transform(delta) - gestureParentView.Transform(new Point());
         var initial = Rectangle(bounds, gestureWorldView);
         var rect = new Rect(initial.Position + (Vector)offset, initial.Size);
-        var candidates = SnapCandidates(rect, edgeTargetsOnly: DesktopDesignerViewport);
-        var anchors = DesktopDesignerViewport ? edgeSnapAnchors : allSnapAnchors;
-        snapStep = new(candidates, anchors, anchors);
-        // The desktop WebView draws guides at the current edges and computes
-        // both preview and committed translation from the pointer.
-        if (DesktopDesignerViewport) return delta;
-        var x = Nearest(rect, candidates, true, allSnapAnchors); var y = Nearest(rect, candidates, false, allSnapAnchors);
+        // Enable full edge + center snapping on desktop as well as touch so dragging layers aligns crisply.
+        var candidates = SnapCandidates(rect, edgeTargetsOnly: false);
+        snapStep = new(candidates, allSnapAnchors, allSnapAnchors);
+        var x = Nearest(rect, candidates, true, allSnapAnchors);
+        var y = Nearest(rect, candidates, false, allSnapAnchors);
         if (x is null && y is null) return delta;
         var inverse = gestureParentView.Invert();
         // Resolve an attracted axis from the frozen origin and target, rather
