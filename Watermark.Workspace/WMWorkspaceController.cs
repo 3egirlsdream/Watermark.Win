@@ -571,6 +571,30 @@ public sealed partial class WMWorkspaceController
             await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
         }, cancellationToken);
 
+    public Task SetAllMediaSelectionAsync(bool selected, long requiredGeneration, CancellationToken cancellationToken = default)
+    {
+        lock (gate)
+            if (!IsCurrentLocked(requiredGeneration) || session is null) return Task.CompletedTask;
+
+        return RunDurableCommandAsync(async context =>
+        {
+            lock (gate)
+                if (!IsCurrentLocked(context.Epoch) || state.TransientEditMode == WMWorkspaceMode.Crop) return;
+
+            string[] selectedIds = selected ? context.Session.Media.Select(item => item.Id).ToArray() : [];
+            if (context.Session.SelectedMediaIds.SequenceEqual(selectedIds, StringComparer.Ordinal)) return;
+
+            var updated = NextRevision(context.Session with
+            {
+                SelectedMediaIds = selectedIds,
+                Media = context.Session.Media.Select(item => item with { IsSelected = selected }).ToArray()
+            });
+            context.Token.ThrowIfCancellationRequested();
+            await sessionStore.SaveAsync(updated, context.Token).ConfigureAwait(false);
+            CommitPassiveSession(context.Epoch, updated, value => value with { Media = ProjectMedia(updated) });
+        }, cancellationToken, requiredGeneration: requiredGeneration);
+    }
+
     public Task ImportMediaAsync(
         IReadOnlyList<IWMPhotoImportSource> sources,
         CancellationToken cancellationToken = default)
@@ -3603,7 +3627,8 @@ public sealed partial class WMWorkspaceController
     private async Task RunDurableCommandAsync(
         Func<CommandContext, Task> command,
         CancellationToken cancellationToken,
-        [CallerMemberName] string commandName = "unknown-command")
+        [CallerMemberName] string commandName = "unknown-command",
+        long? requiredGeneration = null)
     {
         string? diagnosticSessionId = State.SessionId;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
@@ -3616,6 +3641,7 @@ public sealed partial class WMWorkspaceController
                 CancellationToken epochToken;
                 lock (gate)
                 {
+                    if (requiredGeneration is { } generation && !IsCurrentLocked(generation)) return;
                     if (closed || session is null || epochCancellation is null)
                         throw new InvalidOperationException("工作台会话尚未打开。");
                     current = session;

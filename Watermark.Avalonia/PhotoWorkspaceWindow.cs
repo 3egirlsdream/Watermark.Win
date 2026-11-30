@@ -917,12 +917,12 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         finally { confirmationDialog = null; }
     }
 
-    private async Task SetAllMediaSelectionAsync(bool selected)
+    private Task SetAllMediaSelectionAsync(bool selected)
     {
         var state = host.Controller.State;
-        if (!CanUseMediaCommands(state)) return;
-        foreach (var item in state.Media.Where(m => m.IsSelected != selected).Select(m => m.Id).ToArray())
-            await host.Controller.ToggleMediaSelectionAsync(item);
+        return CanUseMediaCommands(state)
+            ? host.Controller.SetAllMediaSelectionAsync(selected, state.SessionGeneration)
+            : Task.CompletedTask;
     }
 
     private void OnStateChanged(WMWorkspaceState state)
@@ -977,37 +977,48 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         mediaPane.IsEnabled = CanUseAssetCommands(state);
         if (assetHoverSnapshot is { } hover && (!mediaPane.IsEnabled || !IsAssetHoverCurrent(hover))) HideAssetHover();
         var watermarked = new HashSet<string>(StringComparer.Ordinal);
+        var previewUrls = new Dictionary<string, string?>(state.Media.Count, StringComparer.Ordinal);
         var signature = $"{state.SessionGeneration}:{state.CurrentMediaId}:" + string.Join('|', state.Media.Select(media =>
         {
             var hasWatermark = host.Controller.GetMediaTemplateId(media.Id) is not null;
             if (hasWatermark) watermarked.Add(media.Id);
-            return $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}:{hasWatermark}";
+            var url = host.Controller.GetMediaPreviewUrl(media.Id);
+            previewUrls[media.Id] = url;
+            return $"{media.Id}:{media.IsSelected}:{url}:{hasWatermark}";
         }));
         if (signature != mediaSignature)
         {
-            mediaSignature = signature;
-            var replacedThumbnails = new List<Bitmap>();
-            mediaPane.Present(state.Media, state.CurrentMediaId, media => MediaThumbnail(media, replacedThumbnails), watermarked.Contains);
-            foreach (var bitmap in replacedThumbnails) bitmap.Dispose();
-            var activeIds = state.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (var removed in thumbnails.Keys.Where(id => !activeIds.Contains(id)).ToArray())
-            { thumbnails[removed].Bitmap.Dispose(); thumbnails.Remove(removed); }
+            var retired = thumbnails.Where(item => previewUrls.GetValueOrDefault(item.Key) != item.Value.Url).ToArray();
+            foreach (var item in retired) thumbnails.Remove(item.Key);
+            try
+            {
+                mediaPane.Present(state.Media, state.CurrentMediaId,
+                    media => MediaThumbnail(media.Id, previewUrls.GetValueOrDefault(media.Id)), watermarked.Contains);
+                mediaSignature = signature;
+            }
+            finally
+            {
+                foreach (var item in retired) item.Value.Bitmap.Dispose();
+            }
         }
     }
 
-    private Bitmap? MediaThumbnail(WMWorkspaceMedia media, List<Bitmap> replaced)
+    private Bitmap? MediaThumbnail(string id, string? url)
     {
-        var url = host.Controller.GetMediaPreviewUrl(media.Id);
-        thumbnails.TryGetValue(media.Id, out var cached);
-        if (url != cached.Url)
+        if (url is null || closing || closed) return null;
+        if (thumbnails.TryGetValue(id, out var cached)) return cached.Bitmap;
+        try
         {
-            using var stream = url is null ? null : host.Surfaces.OpenRead(url);
-            var next = stream is null ? null : Bitmap.DecodeToWidth(stream, 160);
-            if (cached.Bitmap is not null) replaced.Add(cached.Bitmap);
-            thumbnails.Remove(media.Id);
-            if (next is not null && url is not null) thumbnails[media.Id] = (url, next);
+            using var stream = host.Surfaces.OpenRead(url);
+            if (stream is null) return null;
+            var bitmap = Bitmap.DecodeToWidth(stream, 160);
+            thumbnails[id] = (url, bitmap);
+            return bitmap;
         }
-        return thumbnails.TryGetValue(media.Id, out var thumbnail) ? thumbnail.Bitmap : null;
+        catch (Exception error) when (error is IOException or ArgumentException)
+        {
+            return null;
+        }
     }
 
     private void RefreshRecovery(WMWorkspaceState state)

@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
@@ -17,20 +18,24 @@ namespace Watermark.Avalonia;
 /// <summary>FKFinder's caption layout with the platform's usual button placement and actions.</summary>
 internal sealed partial class DesktopWindowTitleBar : UserControl
 {
+    private static readonly IBrush Surface = StudioTheme.Brush("#F7F7F8");
+    private static readonly IBrush TitleInk = StudioTheme.Brush("#4A505A");
+    private static readonly IBrush Divider = StudioTheme.Brush("#EEEEEE");
+    private static readonly IBrush KeyboardFocus = StudioTheme.Brush("#2463D4");
     private static readonly IBrush InactiveTrafficLight = StudioTheme.Brush("#C8C8C8");
     private static readonly IBrush TrafficLightOutline = StudioTheme.Brush("#24000000");
     private readonly DesktopChromeWindow owner;
     private readonly bool mac = OperatingSystem.IsMacOS();
     private readonly TextBlock title;
     private readonly StackPanel buttons;
-    private readonly Button close;
     private readonly Button minimize;
     private readonly Button expand;
+    private readonly Border divider;
     private readonly TrafficLight[] trafficLights;
     private readonly PhosphorIcon expandIcon;
     private readonly PhosphorIcon restoreIcon;
 
-    private sealed record TrafficLight(Button Button, Border Face, Control Symbol, IBrush Fill, IBrush PressedFill);
+    private sealed record TrafficLight(Button Button, Ellipse Face, Control Symbol, IBrush Fill, IBrush PressedFill);
 
     public DesktopWindowTitleBar(DesktopChromeWindow owner)
     {
@@ -41,62 +46,69 @@ internal sealed partial class DesktopWindowTitleBar : UserControl
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(mac ? 96 : 148, 0),
+            Margin = new Thickness(mac ? 104 : 148, 0),
             TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = 13,
             FontWeight = FontWeight.SemiBold,
+            Foreground = TitleInk,
             IsHitTestVisible = false
         };
         expandIcon = CreateIcon(mac ? "corners-out" : "square");
         restoreIcon = CreateIcon(mac ? "corners-in" : "copy");
         var expandIcons = new Grid { Children = { expandIcon, restoreIcon }, IsHitTestVisible = false };
 
-        close = CreateButton("close", "关闭窗口", CreateIcon("x"), owner.Close, closing: true);
-        minimize = CreateButton("minimize", "最小化窗口", CreateIcon("minus"), () => owner.WindowState = WindowState.Minimized);
-        expand = CreateButton("expand", "最大化窗口", expandIcons, mac ? owner.ToggleFullScreen : owner.ToggleMaximize);
         buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = mac ? HorizontalAlignment.Left : HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = mac ? new Thickness(11, 0, 0, 0) : new Thickness(0, 0, 5, 0)
+            Margin = mac ? new Thickness(14, 0, 0, 0) : new Thickness(0, 0, 5, 0),
+            Background = Brushes.Transparent
         };
+        void Minimize() => owner.WindowState = WindowState.Minimized;
         if (mac)
         {
-            trafficLights = [WrapTrafficLight(close, "#FF5F57", "#E04A43", "#760E08"),
-                WrapTrafficLight(minimize, "#FEBC2E", "#DEA123", "#805400"),
-                WrapTrafficLight(expand, "#28C840", "#20AD35", "#075D13")];
-            buttons.Children.Add(close);
-            buttons.Children.Add(minimize);
-            buttons.Children.Add(expand);
+            var closeLight = CreateTrafficLight("close", "关闭窗口", CreateIcon("x"), owner.Close, "#FF5F57", "#E04A43", "#760E08");
+            var minimizeLight = CreateTrafficLight("minimize", "最小化窗口", CreateIcon("minus"), Minimize, "#FEBC2E", "#DEA123", "#805400");
+            var fullScreenLight = CreateTrafficLight("expand", "进入全屏", expandIcons, owner.ToggleFullScreen, "#28C840", "#20AD35", "#075D13");
+            trafficLights = [closeLight, minimizeLight, fullScreenLight];
+            minimize = minimizeLight.Button;
+            expand = fullScreenLight.Button;
             buttons.PropertyChanged += (_, change) =>
             {
                 if (change.Property == IsPointerOverProperty) RefreshTrafficLights();
             };
             foreach (var light in trafficLights)
+            {
+                buttons.Children.Add(light.Button);
                 light.Button.PropertyChanged += (_, change) =>
                 {
                     if (change.Property == Button.IsPressedProperty || change.Property == IsEffectivelyEnabledProperty
                         || change.Property == IsFocusedProperty)
                         RefreshTrafficLights();
                 };
+            }
         }
         else
         {
             trafficLights = [];
+            minimize = CreateButton("minimize", "最小化窗口", CreateIcon("minus"), Minimize);
+            expand = CreateButton("expand", "最大化窗口", expandIcons, owner.ToggleMaximize);
             buttons.Children.Add(minimize);
             buttons.Children.Add(expand);
-            buttons.Children.Add(close);
+            buttons.Children.Add(CreateButton("close", "关闭窗口", CreateIcon("x"), owner.Close, closing: true));
         }
 
-        Content = new Border
+        divider = new Border
         {
-            Height = 44,
-            Background = StudioTheme.ChromeSurface,
-            BorderBrush = StudioTheme.Border,
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Child = new Grid { Children = { dragSurface, title, buttons } }
+            Height = 1, VerticalAlignment = VerticalAlignment.Bottom,
+            Background = Divider, IsHitTestVisible = false
+        };
+        Content = new Grid
+        {
+            Height = 44, Background = Surface,
+            Children = { dragSurface, title, buttons, divider }
         };
         AutomationProperties.SetAutomationId(this, "desktop-window-title-bar");
     }
@@ -125,7 +137,7 @@ internal sealed partial class DesktopWindowTitleBar : UserControl
     private void Refresh()
     {
         title.Text = owner.Title;
-        title.Foreground = owner.IsActive ? StudioTheme.InkSecondary : StudioTheme.InkMuted;
+        divider.IsVisible = !string.IsNullOrWhiteSpace(title.Text);
         minimize.IsEnabled = owner.CanMinimize && owner.WindowState != WindowState.FullScreen;
         expand.IsEnabled = owner.CanMaximize;
 
@@ -171,13 +183,14 @@ internal sealed partial class DesktopWindowTitleBar : UserControl
         var button = new Button
         {
             Content = icon,
-            Width = mac ? 22 : 44,
-            Height = mac ? 26 : 32,
+            Width = mac ? 24 : 44,
+            Height = mac ? 24 : 32,
             MinHeight = 0,
             MinWidth = 0,
             Padding = default,
             BorderThickness = default,
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(mac ? 12 : 5),
+            Cursor = new Cursor(StandardCursorType.Arrow),
             Template = new FuncControlTemplate<Button>((_, names) =>
             {
                 var presenter = new ContentPresenter
@@ -232,24 +245,33 @@ internal sealed partial class DesktopWindowTitleBar : UserControl
         ToolTip.SetTip(button, label);
     }
 
-    private static TrafficLight WrapTrafficLight(Button button, string fill, string pressedFill, string ink)
+    private TrafficLight CreateTrafficLight(string id, string label, Control symbol, Action invoke,
+        string fill, string pressedFill, string ink)
     {
-        button.Foreground = StudioTheme.Brush(ink);
         var fillBrush = StudioTheme.Brush(fill);
-        var symbol = (Control)button.Content!;
-        button.Content = null;
-        var light = new Border
+        var light = new Ellipse
         {
-            Child = symbol,
-            Background = fillBrush,
-            BorderBrush = TrafficLightOutline,
-            BorderThickness = new Thickness(.5),
-            CornerRadius = new CornerRadius(7),
-            Width = 14,
-            Height = 14,
-            IsHitTestVisible = false
+            Fill = fillBrush,
+            Stroke = TrafficLightOutline,
+            StrokeThickness = .5
         };
-        button.Content = light;
+        var face = new Viewbox
+        {
+            Width = 14, Height = 14, IsHitTestVisible = false,
+            Child = new Grid { Width = 12, Height = 12, Children = { light, symbol } }
+        };
+        var button = CreateButton(id, label, face, invoke);
+        button.Foreground = StudioTheme.Brush(ink);
+        button.FocusAdorner = new FuncTemplate<Control>(() => new Ellipse
+        {
+            Width = 22, Height = 22, Stroke = KeyboardFocus, StrokeThickness = 2,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        });
+        button.Styles.Add(new Style(x => x.OfType<Button>().Class(":disabled"))
+        {
+            Setters = { new Setter(IsHitTestVisibleProperty, false) }
+        });
         return new TrafficLight(button, light, symbol, fillBrush, StudioTheme.Brush(pressedFill));
     }
 
@@ -260,7 +282,7 @@ internal sealed partial class DesktopWindowTitleBar : UserControl
         foreach (var light in trafficLights)
         {
             var available = light.Button.IsEffectivelyEnabled;
-            light.Face.Background = available && (owner.IsActive || hovered)
+            light.Face.Fill = available && (owner.IsActive || hovered)
                 ? light.Button.IsPressed ? light.PressedFill : light.Fill
                 : InactiveTrafficLight;
             light.Symbol.Opacity = available && (hovered || light.Button.IsFocused) ? 1 : 0;

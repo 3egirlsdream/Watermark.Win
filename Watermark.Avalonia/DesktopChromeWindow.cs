@@ -14,6 +14,8 @@ namespace Watermark.Avalonia;
 /// <summary>Shared desktop frame adapted from FKFinder's AppWindow.</summary>
 public abstract class DesktopChromeWindow : Window
 {
+    private static readonly IBrush FrameSurface = StudioTheme.Brush("#F3F4F6");
+    private static readonly IBrush FrameOutline = StudioTheme.Brush("#E8E8E8");
     internal static readonly StyledProperty<bool> IsCaptionBlockedProperty =
         AvaloniaProperty.Register<DesktopChromeWindow, bool>(nameof(IsCaptionBlocked));
 
@@ -34,7 +36,7 @@ public abstract class DesktopChromeWindow : Window
         ExtendClientAreaToDecorationsHint = OperatingSystem.IsMacOS();
         Background = Brushes.Transparent;
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
-        TransparencyBackgroundFallback = StudioTheme.ChromeSurface;
+        TransparencyBackgroundFallback = FrameSurface;
         Template = new FuncControlTemplate<DesktopChromeWindow>((window, names) => window.BuildFrame(names));
     }
 
@@ -114,7 +116,7 @@ public abstract class DesktopChromeWindow : Window
         var outline = new Border { IsHitTestVisible = false };
         var frame = new Border
         {
-            Background = StudioTheme.ChromeSurface,
+            Background = FrameSurface,
             ClipToBounds = true,
             Child = new Panel { Children = { new VisualLayerManager { Child = grid }, outline } }
         };
@@ -123,7 +125,7 @@ public abstract class DesktopChromeWindow : Window
         outline.Bind(Border.CornerRadiusProperty, frame.GetObservable(Border.CornerRadiusProperty));
         outline.Bind(IsVisibleProperty, this.GetObservable(WindowStateProperty, state =>
             state is not (WindowState.Maximized or WindowState.FullScreen)));
-        outline.BorderBrush = StudioTheme.BorderStrong;
+        outline.BorderBrush = FrameOutline;
         outline.BorderThickness = new Thickness(OperatingSystem.IsMacOS() ? .5 : 1);
 
         return new Panel { Children = { fallback, frame } };

@@ -69,6 +69,7 @@ public sealed class DesktopChromeWorkspaceTests
                 {
                     Assert.Equal(Media().Length, rows.Length);
                     Assert.All(rows, row => Assert.Equal(rows[0].X, row.X));
+                    Assert.All(rows, row => Assert.Equal(30, row.Height));
                     Assert.True(rows.Zip(rows.Skip(1)).All(pair => pair.First.Bottom <= pair.Second.Top));
                     Assert.All(Id("desktop-media-thumb").OfType<Border>(), frame =>
                     {
@@ -95,8 +96,10 @@ public sealed class DesktopChromeWorkspaceTests
             var image=view.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open");var imagePoint=Center(image,window);window.MouseDown(imagePoint,MouseButton.Left);window.MouseUp(imagePoint,MouseButton.Left);
             Assert.Equal(["one"],selected);Assert.Equal(["one"],toggled);
             var originalImage=view.GetVisualDescendants().OfType<Image>().First();
-            view.Scroller.Offset=new Vector(0,35);window.UpdateLayout();view.Present(media,"two",_=>pixels);window.UpdateLayout();
-            Assert.Same(originalImage,view.GetVisualDescendants().OfType<Image>().First());Assert.Equal(35,view.Scroller.Offset.Y);
+            var offset = Math.Min(35, view.Scroller.Extent.Height - view.Scroller.Viewport.Height);
+            Assert.True(offset > 0);
+            view.Scroller.Offset=new Vector(0,offset);window.UpdateLayout();view.Present(media,"two",_=>pixels);window.UpdateLayout();
+            Assert.Same(originalImage,view.GetVisualDescendants().OfType<Image>().First());Assert.Equal(offset,view.Scroller.Offset.Y);
             Assert.Equal(media[1].DisplayName, AutomationProperties.GetName(Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("current"))));
             Assert.Single(toggled);view.Present([],null,_=>null);image.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));check.IsChecked=!check.IsChecked;
             Assert.Single(toggled);Assert.Single(selected);using var encoded=new MemoryStream();pixels.Save(encoded);Assert.NotEmpty(encoded.ToArray());
