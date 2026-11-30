@@ -13,9 +13,11 @@ namespace Watermark.Avalonia.Controls;
 
 public sealed partial class TemplateInspector
 {
+    private string ContainerLabel => !MobileStyle && editor.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion ? "卡片" : "容器";
+
     private void BuildContainer(WMContainer container)
     {
-        Section(MobileStyle ? "容器" : "卡片");
+        Section(ContainerLabel);
         if (!MobileStyle)
         {
             Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
@@ -38,7 +40,7 @@ public sealed partial class TemplateInspector
 
     private void BuildContainerEffects(WMContainer container)
     {
-        Section(MobileStyle ? "容器效果" : "卡片效果");
+        Section(ContainerLabel + "效果");
         InspectorSwitchGrid? cards = null;
         if (Show(WMTemplateMobileInspectorSection.ContainerImage))
         {

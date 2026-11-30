@@ -585,7 +585,7 @@ public sealed class NativeLayerTreeTests
             var panel = MenuPanel(menu, "desktop-layer-add-menu");
             MatchBox(expected.GetProperty("panel"), panel, tree, 1);
             var items = menu.Items.Cast<MenuItem>().ToArray();
-            Assert.Equal(new[] { "卡片", "文字", "图标", "分割线" }, items.Select(item => item.Header));
+            Assert.Equal(new[] { "容器", "文字", "图标", "分割线" }, items.Select(item => item.Header));
             foreach (var (row, index) in expected.GetProperty("rows").EnumerateArray().Select((value, index) => (value, index)))
             {
                 var item = items[index];
@@ -946,7 +946,7 @@ public sealed class NativeLayerTreeTests
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!;
             editor.Select("ROOT");
             var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
-            await Until(() => inspector.GetVisualDescendants().OfType<TextBox>().Any(input => input.Text == "卡片"));
+            await Until(() => inspector.GetVisualDescendants().OfType<TextBox>().Any(input => input.Text == "容器"));
             Click(Assert.Single(inspector.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "删除"));
             window.UpdateLayout();
             var form = Assert.Single(window.GetVisualDescendants().OfType<DesktopLayerDeleteForm>());

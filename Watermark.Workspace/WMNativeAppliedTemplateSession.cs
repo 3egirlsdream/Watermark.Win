@@ -10,7 +10,7 @@ public sealed class WMNativeAppliedTemplateSession(
     WMWorkspaceController controller,
     Func<bool>? holdsGesturePreview = null,
     bool deferPreviewUntilCommit = false,
-    bool upgradeLayoutToV3 = true) : IAsyncDisposable
+    bool upgradeLayoutToV3 = false) : IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly HashSet<Task> pending = [];

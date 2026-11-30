@@ -989,7 +989,7 @@ public sealed record WMNewPosterTemplateOptions(
     bool HasPrimaryAsset,
     IWMPhotoImportSource? DefaultPrimarySource)
 {
-    public bool UseLegacyLayout { get; init; }
+    public bool UseLegacyLayout { get; init; } = true;
 }
 
 public interface IWMExportSink

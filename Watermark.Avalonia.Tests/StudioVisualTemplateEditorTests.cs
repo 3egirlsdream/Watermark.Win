@@ -178,6 +178,7 @@ public sealed class StudioVisualTemplateEditorTests
         txt.Style.Top = WMStyleLength.Percent(50);
         txt.FontSize = 3.5;
 
+        WMLayoutMigration.UpgradeToV3InMemory(doc);
         await using var designer = new DesktopTemplateDesigner(doc);
         var window = new Window { Width = 1360, Height = 860, Content = designer };
         window.Show();

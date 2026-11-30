@@ -109,7 +109,7 @@ public sealed partial class TemplateInspector
     {
         WMContainer when MobileStyle => "容器",
         WMContainer when WMPosterAssetSlots.Find(editor.Draft, node) is not null => "图片槽",
-        WMContainer => "卡片",
+        WMContainer => ContainerLabel,
         WMText => "文字",
         WMLogo => "图标",
         WMLine => "分割线",

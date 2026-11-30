@@ -43,11 +43,11 @@ public sealed class WMNativeTemplateDraftSession : IAsyncDisposable
     }
 
     /// <summary>Opening a clean library document remains session-free. Its first edit creates the same durable draft format.</summary>
-    public static WMNativeTemplateDraftSession Create(WMNativeWorkspaceHost host, WMCanvas document, bool upgradeLayoutToV3 = true) =>
+    public static WMNativeTemplateDraftSession Create(WMNativeWorkspaceHost host, WMCanvas document, bool upgradeLayoutToV3 = false) =>
         new(host, null, document, null, upgradeLayoutToV3);
 
     public static async Task<WMNativeTemplateDraftSession> OpenAsync(WMNativeWorkspaceHost host, WMNativeTemplateLibraryHost library,
-        CancellationToken token = default, bool upgradeLayoutToV3 = true)
+        CancellationToken token = default, bool upgradeLayoutToV3 = false)
     {
         var controller = host.Controller; var state = controller.State;
         if (state.Mode != WMWorkspaceMode.TemplateDesign || state.SessionId is null || state.TemplateId is null || !controller.IsSessionOpen(state.SessionId, state.SessionGeneration))

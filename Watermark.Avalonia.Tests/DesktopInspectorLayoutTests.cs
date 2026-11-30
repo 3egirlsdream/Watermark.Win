@@ -350,7 +350,7 @@ public sealed class DesktopInspectorLayoutTests
             doc.Children.Add(parent);
         }
         else doc.Children.Add(node);
-        var editor = WMTemplateEditorState.Create(doc);
+        var editor = WMTemplateEditorState.Create(doc, trackDefaultPrimary: false, upgradeLayoutToV3: true);
         editor.Select("NODE");
         return editor;
     }

@@ -51,6 +51,53 @@ public sealed class WMTemplateEditorDraftTests
         Assert.NotNull(committed);
     }
 
+    [Fact]
+    public void Restore_OldV1SnapshotsBecomeV2WithoutFlatteningOrMarkingDirty()
+    {
+        var original = CreateCanvas();
+        var json = Global.CanvasSerialize(original);
+        var initial = new WMTemplateEditorSnapshotState(json, original.Path, original.Exif,
+            [new("TEXT", 42, 20, 5, 7)]);
+        var edited = Global.ReadConfig(json);
+        edited.Name = "edited";
+        var persisted = new WMTemplateEditorDraftState(
+            [initial, initial with { Json = Global.CanvasSerialize(edited) }], 1, json, "TEXT");
+
+        var restored = WMTemplateEditorState.Restore(original, persisted);
+
+        Assert.True(restored.IsDirty);
+        Assert.Equal("edited", restored.Draft.Name);
+        Assert.Equal("CONTAINER", WMControlTree.FindParent(restored.Draft, "TEXT")!.ID);
+        Assert.Equal(WMLayoutMigration.V2SchemaVersion, restored.Draft.LayoutSchemaVersion);
+        Assert.True(restored.Undo());
+        Assert.False(restored.IsDirty);
+        Assert.Equal("TEXT", restored.SelectedControlId);
+        Assert.Equal(WMLayoutMigration.V2SchemaVersion, restored.Draft.LayoutSchemaVersion);
+        Assert.Equal(WMPosition.Static, WMControlTree.Find(restored.Draft, "TEXT")!.Style.Position);
+    }
+
+    [Fact]
+    public void Restore_ExistingV3HistoryKeepsFlatAnchorsAtEveryCursor()
+    {
+        var original = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.V3SchemaVersion };
+        var card = WMControlTree.Add(original, typeof(WMContainer), null);
+        var text = WMControlTree.Add(original, typeof(WMText), null);
+        text.Style.Constraints!.Horizontal.TargetIds = [card.ID];
+        var editor = WMTemplateEditorState.Create(original);
+        var newOffset = 23d;
+        editor.Mutate("offset", () => WMControlTree.Find(editor.Draft, text.ID)!.Style.Constraints!.Horizontal.Offset = newOffset);
+        Assert.True(editor.TryExportDraftState(out var persisted));
+
+        var restored = WMTemplateEditorState.Restore(original, persisted!);
+        Assert.True(restored.IsDirty);
+        Assert.Equal(newOffset, WMControlTree.Find(restored.Draft, text.ID)!.Style.Constraints!.Horizontal.Offset);
+        Assert.True(restored.Undo());
+        Assert.False(restored.IsDirty);
+        Assert.Equal(WMLayoutMigration.V3SchemaVersion, restored.Draft.LayoutSchemaVersion);
+        Assert.Equal([card.ID], WMControlTree.Find(restored.Draft, text.ID)!.Style.Constraints!.Horizontal.TargetIds);
+        Assert.Null(WMControlTree.FindParent(restored.Draft, text.ID));
+    }
+
     private static WMCanvas CreateCanvas()
     {
         var canvas = new WMCanvas { ID = "CANVAS", Name = "original", Path = "default.jpg" };

@@ -376,6 +376,7 @@ public sealed class RetainedComponentCanvasTests
             Children = [boxA, boxB]
         };
 
+        WMLayoutMigration.UpgradeToV3InMemory(doc);
         var window = new MainWindow(doc) { Width = 1100, Height = 720 };
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
@@ -472,6 +473,7 @@ public sealed class RetainedComponentCanvasTests
             Children = [row]
         };
 
+        WMLayoutMigration.UpgradeToV3InMemory(doc);
         var window = new MainWindow(doc) { Width = 1100, Height = 720 };
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
@@ -529,7 +531,7 @@ public sealed class RetainedComponentCanvasTests
     }
 
     [AvaloniaFact]
-    public async Task PhotoWorkspaceWindow_AppliedCanvas_DiskCacheHitAndMigratedTemplate_MovesActualPixelsWithZeroMonolithicRendersUntilApply()
+    public async Task PhotoWorkspaceWindow_AppliedCanvas_DiskCacheHitAndV3Template_MovesActualPixelsWithZeroMonolithicRendersUntilApply()
     {
         var root = Path.Combine(Path.GetTempPath(), $"wm-ws-live-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -587,6 +589,8 @@ public sealed class RetainedComponentCanvasTests
                 CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary },
                 Children = [bottomLeftBox]
             };
+
+            WMLayoutMigration.UpgradeToV3InMemory(template);
 
             // Warm the persistent disk cache using a first host (then dispose it so in-memory sceneSnapshots is EMPTY!)
             var sessionsRoot = Path.Combine(root, "sessions");

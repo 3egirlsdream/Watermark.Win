@@ -165,7 +165,7 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
     {
         if (editor is null) return;
         var node = editor.SelectedControlId is { } id ? WMControlTree.Find(editor.Draft, id) : null;
-        if (node?.Style.Constraints is { } constraints)
+        if (editor.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion && node?.Style.Constraints is { } constraints)
         {
             var target = constraints.Horizontal.TargetIds.Concat(constraints.Vertical.TargetIds).FirstOrDefault();
             var reference = target is not null && WMControlTree.Find(editor.Draft, target) is { } referenceNode
@@ -173,6 +173,8 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
             var chain = editor.Draft.LayoutChains.FirstOrDefault(item => item.MemberIds.Contains(node.ID));
             summary.Text = chain?.Name ?? reference + " · " + TemplateLayoutPanel.DescribeAnchor(constraints);
         }
+        else if (editor.Draft.LayoutSchemaVersion < WMLayoutMigration.V3SchemaVersion && node is not null)
+            summary.Text = TemplateLayoutPanel.DescribeV2Layout(editor.Draft, node);
         else summary.Text = editor.Draft.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布";
         ToolTip.SetTip(trigger, summary.Text);
     }

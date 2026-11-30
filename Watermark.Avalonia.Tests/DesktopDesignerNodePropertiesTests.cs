@@ -16,7 +16,7 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopDesignerNodePropertiesTests
 {
     [AvaloniaTheory]
-    [InlineData("container", "卡片", "选择背景图片")]
+    [InlineData("container", "容器", "选择背景图片")]
     [InlineData("text", "文字", "编辑文字内容")]
     [InlineData("logo", "图标", "选择图片素材")]
     public async Task LayerSelection_ShowsContentAndAppearanceWithLayoutInTheCanvasOverlay(string kind, string type, string contentCommand)
@@ -44,7 +44,7 @@ public sealed class DesktopDesignerNodePropertiesTests
             Assert.True(Find<Button>(inspector, button => AutomationProperties.GetName(button) == contentCommand).IsEnabled);
             Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Control>(), control =>
                 AutomationProperties.GetName(control) is "水平参考对象" or "定位方式" or "层叠顺序");
-            Assert.True(Find<NativeSelect>(overlay, select => AutomationProperties.GetName(select) == "水平参考对象").IsEnabled);
+            Assert.Contains(overlay.GetVisualDescendants().OfType<Control>(), field => AutomationProperties.GetName(field) == "定位方式");
 
             var field = inspector.GetVisualDescendants().OfType<InspectorColorField>().FirstOrDefault();
             if (field is not null)

@@ -130,6 +130,7 @@ public sealed class NativeAppliedTemplateTests : IDisposable
     {
         await using var host = await HostAsync();
         var template = Template();
+        WMLayoutMigration.UpgradeToV3InMemory(template);
         await host.Controller.PreviewTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Current);
         await using var session = new WMNativeAppliedTemplateSession(host.Controller);
         Assert.True(session.Present(host.Controller.State));
@@ -241,7 +242,9 @@ public sealed class NativeAppliedTemplateTests : IDisposable
             Click(Command(designer, "应用到工作台"));
             await UntilAsync(() => !designer.IsVisible);
             Assert.False(host.Controller.State.HasTransientEdits); Assert.Empty(host.Controller.State.History);
-            Assert.Equal(2, Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!).Children.Count);
+            var saved = Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!);
+            Assert.Equal(WMLayoutMigration.V2SchemaVersion, saved.LayoutSchemaVersion);
+            Assert.Equal(2, saved.Children.Count);
             Assert.Single(template.Children);
             var libraryRoot = Path.Combine(root, "workbench", "native-resources", "Templates");
             Assert.Empty(Directory.Exists(libraryRoot) ? Directory.GetFiles(libraryRoot, "config.json", SearchOption.AllDirectories) : []);
@@ -414,7 +417,7 @@ public sealed class NativeAppliedTemplateTests : IDisposable
     }
     private static WMCanvas Template()
     {
-        var canvas = new WMCanvas { Name = "原生应用编辑", LayoutSchemaVersion = 2,
+        var canvas = new WMCanvas { Name = "原生应用编辑", LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
             CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.FollowPrimary }, ImageProperties = new WMImage { Show = true } };
         WMPosterAssetSlots.EnsurePrimary(canvas);
         canvas.Children.Add(new WMLine { ID = "LINE", Thickness = 2, Color = "#000000FF",

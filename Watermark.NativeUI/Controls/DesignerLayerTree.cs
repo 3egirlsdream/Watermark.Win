@@ -59,7 +59,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         }
         title.Children.Add(heading); title.Children.Add(count); header.Children.Add(title);
         var add = ActionButton("plus", "添加", "添加图层", () => { }); add.Padding = new Thickness(7, 0); add.Height = add.MinHeight = 30;
-        var commands = new[] { (mobileStyle ? "folder" : "cards-three", mobileStyle ? "容器" : "卡片", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
+        var commands = new[] { ("folder", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
             ("image", "图标", typeof(WMLogo)), ("minus", "分割线", typeof(WMLine)) };
         if (MobileStyle) add.Click += (_, _) => OpenMobileMenu(add, commands.Select(item => (item.Item1, item.Item2, (Func<Task>)(() => AddAsync(item.Item3, null)))));
         else ConfigureDesktopAdd(add, commands.Select(item => Menu(item.Item1, item.Item2, () => AddAsync(item.Item3, null))));
@@ -397,7 +397,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         if (!rows.TryGetValue(id, out var current)) return;
         var items = new List<MenuItem> { ContextCommand("pencil", "重命名", () => { BeginRename(id); return Task.CompletedTask; }),
             ContextCommand("copy", "复制", () => { Duplicate(id); return Task.CompletedTask; }) };
-        if (!FlatLayout && node is WMContainer)
+        if (!FlatLayout && node is WMContainer { IsLocked: false })
         {
             if (WMControlTree.FindParent(editor!.Draft, id) is null)
                 items.Add(ContextCommand("folder", "添加子容器到此容器", () => AddAsync(typeof(WMContainer), id)));

@@ -144,7 +144,7 @@ public sealed class NativeInspectorHeaderTests
         try
         {
             var name = Name(inspector); var type = ByName<Border>(inspector, "类型"); var breadcrumb = ByName<TextBlock>(inspector, "图层路径");
-            Assert.Equal(kind == "canvas" ? "海报模板" : "底部信息", name.Text); Assert.Equal(kind == "canvas" ? "画布" : kind == "logo" ? "图标" : kind == "text" ? "文字" : kind == "line" ? "分割线" : mobile ? "容器" : "卡片", Assert.IsType<TextBlock>(type.Child).Text);
+            Assert.Equal(kind == "canvas" ? "海报模板" : "底部信息", name.Text); Assert.Equal(kind == "canvas" ? "画布" : kind == "logo" ? "图标" : kind == "text" ? "文字" : kind == "line" ? "分割线" : "容器", Assert.IsType<TextBlock>(type.Child).Text);
             Assert.Equal(new CornerRadius(4), type.CornerRadius); Assert.Equal(new Thickness(5, 3), type.Padding); Assert.Equal("#ffe7ecf2", type.Background!.ToString());
             Assert.Equal(mobile ? 38 : 28, name.Bounds.Height); Assert.Equal(new Thickness(6, 0), name.Padding); Assert.Equal(VerticalAlignment.Center, name.VerticalContentAlignment);
             var presenter = Assert.Single(name.GetVisualDescendants().OfType<TextPresenter>());

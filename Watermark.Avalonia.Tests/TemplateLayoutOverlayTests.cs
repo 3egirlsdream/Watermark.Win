@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
+using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -131,6 +132,74 @@ public sealed class TemplateLayoutOverlayTests
             Assert.Single(editor.Draft.LayoutChains);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task NewDesktopTemplateSupportsNestedFlexThroughLayoutAndSavesV2()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "wm-v2-layout-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var window = new MainWindow(defaultTemplatesRoot: folder) { Width = 1280, Height = 900 };
+        window.Show();
+        var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.TemplateSaved += id => saved.TrySetResult(id);
+        try
+        {
+            Pump(window);
+            var surface = window.GetVisualDescendants().OfType<TemplateCanvas>().Single();
+            var overlay = window.GetVisualDescendants().OfType<TemplateLayoutOverlay>().Single();
+            var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
+            var toolbar = window.GetVisualDescendants().OfType<DesignerToolbar>().Single();
+            var tree = window.GetVisualDescendants().OfType<DesignerLayerTree>().Single();
+            var editor = surface.Editor!;
+            Assert.Equal(WMLayoutMigration.V2SchemaVersion, editor.Draft.LayoutSchemaVersion);
+
+            Named<Button>(toolbar, "添加容器").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(window);
+            var root = Assert.IsType<WMContainer>(Assert.Single(editor.Draft.Children));
+            Assert.Equal(root.ID, editor.SelectedControlId);
+            Assert.Empty(root.Controls);
+
+            Named<Button>(overlay, "布局").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(window);
+            var direction = Named<InspectorOptionGroup<Watermark.Shared.Enums.Orientation>>(overlay, "排列方向");
+            Named<RadioButton>(direction, "纵向").IsChecked = true;
+            Pump(window);
+            var history = editor.HistoryCount;
+            ChangeNumber(Field(overlay, "统一间距"), 2, 4);
+            Assert.Equal(history + 1, editor.HistoryCount);
+            Assert.Equal(4, root.Style.Gap);
+            Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, root.Style.FlexDirection);
+            Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Control>(), field =>
+                AutomationProperties.GetName(field) is "排列方向" or "统一间距" or "定位方式");
+
+            Named<Button>(toolbar, "添加容器").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(window);
+            var nested = Assert.IsType<WMContainer>(Assert.Single(root.Controls));
+            Assert.Equal(root.ID, nested.PNode.PID);
+            Assert.Equal(WMPosition.Static, nested.Style.Position);
+            Named<Button>(toolbar, "添加分割线").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(window);
+            var divider = Assert.IsType<WMLine>(Assert.Single(nested.Controls));
+            Assert.Equal(nested.ID, divider.PNode.PID);
+            Assert.Contains(tree.GetVisualDescendants().OfType<Border>(), row =>
+                AutomationProperties.GetAutomationId(row) == "layer-row-" + divider.ID);
+
+            Named<Button>(toolbar, "保存").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var id = await saved.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var document = await WMTemplateDocument.LoadAsync(Path.Combine(folder, id, "config.json"));
+            Assert.Equal(WMLayoutMigration.V2SchemaVersion, document.LayoutSchemaVersion);
+            var reopened = Assert.IsType<WMContainer>(Assert.Single(document.Children));
+            Assert.Equal(4, reopened.Style.Gap);
+            Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, reopened.Style.FlexDirection);
+            Assert.Equal(divider.ID, Assert.Single(Assert.IsType<WMContainer>(Assert.Single(reopened.Controls)).Controls).ID);
+        }
+        finally
+        {
+            await window.Designer.DisposeAsync();
+            window.Close();
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     private static WMTemplateEditorState Editor()

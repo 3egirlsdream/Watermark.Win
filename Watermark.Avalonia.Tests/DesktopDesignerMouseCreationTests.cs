@@ -36,7 +36,13 @@ public sealed class DesktopDesignerMouseCreationTests
         GenerateRichTexturedPhoto(photo, 900, 600, warmTone: false);
         GenerateStudioMarkPng(logoAsset, 140, 140, "#DC2626", "L");
         using var assets = new MultiAssetFixture(("brand", "BrandMark.png", logoAsset, 140, 140));
-        var window = new MainWindow(defaultTemplatesRoot: folder, posterAssets: assets, openAssetPreview: assets.OpenPreview)
+        var document = new WMCanvas
+        {
+            Name = "扁平 EXIF 模板", LayoutSchemaVersion = WMLayoutMigration.V3SchemaVersion,
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
+            ImageProperties = new() { Show = false }, BackgroundColor = "#FFFFFFFF"
+        };
+        var window = new MainWindow(document, defaultTemplatesRoot: folder, posterAssets: assets, openAssetPreview: assets.OpenPreview)
         { Width = 1360, Height = 920 };
         var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         window.TemplateSaved += id => saved.TrySetResult(id);

@@ -44,7 +44,7 @@ public sealed class DesktopInspectorSlotTests
             if (!name.StartsWith("logo"))
             {
                 var headings = inspector.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToList();
-                Assert.True(headings.IndexOf("卡片") >= 0 && headings.IndexOf("卡片") < headings.IndexOf("卡片效果"));
+                Assert.True(headings.IndexOf("容器") >= 0 && headings.IndexOf("容器") < headings.IndexOf("容器效果"));
                 Assert.DoesNotContain("连续布局", headings);
                 Assert.DoesNotContain("变换", headings);
             }

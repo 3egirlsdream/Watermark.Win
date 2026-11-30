@@ -91,10 +91,43 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.True(context.Host.Controller.State.HasTransientEdits); Assert.Equal(imageHistory, context.Host.Controller.State.History.Count);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NestedV2ContainerDelete_ConfirmsItsSubtreeAndCanBeUndone(bool approve)
+    {
+        await using var context = await OpenAsync();
+        var editor = context.Editor;
+        Assert.Equal(WMLayoutMigration.V2SchemaVersion, editor.Draft.LayoutSchemaVersion);
+        await context.SelectAsync("GROUP");
+        var history = editor.HistoryCount;
+        var before = context.Host.Metrics.Snapshot();
+        Click(context.Inspector, "删除");
+        await Until(() => DeleteDialogs(context.Window).Any());
+        Dispatcher.UIThread.RunJobs();
+        context.Window.UpdateLayout();
+        var dialog = Assert.Single(DeleteDialogs(context.Window));
+        Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.Text?.Contains("1 个子图层", StringComparison.Ordinal) == true);
+        Assert.NotNull(WMControlTree.Find(editor.Draft, "TEXT"));
+        Assert.Equal(history, editor.HistoryCount);
+
+        Click(dialog, approve ? "删除" : "取消");
+        await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
+        Assert.Equal(history + (approve ? 1 : 0), editor.HistoryCount);
+        Assert.Equal(!approve, WMControlTree.Find(editor.Draft, "GROUP") is not null);
+        Assert.Equal(!approve, WMControlTree.Find(editor.Draft, "TEXT") is not null);
+        AssertStages(before, context.Host.Metrics.Snapshot(), 0);
+
+        if (approve) await EditHistoryAsync(context);
+        var restored = Assert.IsType<WMContainer>(WMControlTree.Find(editor.Draft, "GROUP"));
+        Assert.Equal("TEXT", Assert.Single(restored.Controls).ID);
+    }
+
     [AvaloniaFact]
     public async Task FlatCardDelete_LeavesTheReferencedTextInPlaceAndRemainsUndoable()
     {
-        await using var context = await OpenAsync(KeepTextCard);
+        await using var context = await OpenV3Async(KeepTextCard);
         var editor = context.Editor;
         await context.SelectAsync("GROUP");
         var text = Assert.IsType<WMText>(WMControlTree.Find(editor.Draft, "TEXT"));
@@ -162,7 +195,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     [InlineData("detach")]
     public async Task FlatCardDelete_IgnoresAStaleOrUnavailableInspectorAction(string change)
     {
-        await using var context = await OpenAsync(KeepTextCard);
+        await using var context = await OpenV3Async(KeepTextCard);
         var editor = context.Editor;
         if (change == "undo") editor.Mutate("预先编辑", () => editor.Draft.Name = "Changed", WMTemplateChangeKind.Selection);
         await context.SelectAsync("GROUP");
@@ -351,7 +384,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     [InlineData(true)]
     public async Task FullInstanceEditor_PreviewsTheAppliedLogoAndRendersOnceOnApply(bool resize)
     {
-        await using var context = await OpenAsync();
+        await using var context = await OpenV3Async();
         var initialState = context.Host.Controller.State;
         Click(context.Window, "完整编辑");
         await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
@@ -742,9 +775,78 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task AppliedV2Template_KeepsItsNestedFlexLayoutAndCommitsFromTheLayoutOverlay()
+    {
+        await using var context = await OpenAsync(document =>
+        {
+            var group = Assert.IsType<WMContainer>(WMControlTree.Find(document, "GROUP"));
+            group.Controls.Add(new WMText
+            {
+                ID = "SECOND",
+                Name = "第二行",
+                FontSize = 4,
+                Exifs = [new() { Prefix = "SECOND" }]
+            });
+        });
+        var editor = context.Editor;
+        Assert.False(editor.IsDirty);
+        Assert.Equal(WMLayoutMigration.V2SchemaVersion, editor.Draft.LayoutSchemaVersion);
+        var container = Assert.IsType<WMContainer>(WMControlTree.Find(editor.Draft, "GROUP"));
+        Assert.Equal(new[] { "TEXT", "SECOND" }, container.Controls.Select(child => child.ID));
+        Assert.All(container.Controls, child =>
+        {
+            Assert.Equal("GROUP", child.PNode.PID);
+            Assert.Equal(WMPosition.Static, child.Style.Position);
+        });
+        await context.SelectAsync("GROUP");
+        Assert.Contains(context.Inspector.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "容器");
+        Assert.DoesNotContain(context.Inspector.GetVisualDescendants().OfType<Control>(),
+            control => AutomationProperties.GetName(control) is "定位方式" or "排列方向" or "统一间距");
+
+        var overlay = Assert.Single(context.Window.GetVisualDescendants().OfType<TemplateLayoutOverlay>());
+        var initialFrame = context.Surface.CurrentFrame!;
+        var initialSecond = Assert.Single(initialFrame.Layers, layer => layer.NodeId == "SECOND").Bounds;
+        Assert.Equal("GROUP", initialSecond.ParentId);
+        var before = context.Host.Metrics.Snapshot();
+        var history = editor.HistoryCount;
+        Click(overlay, "布局");
+        Dispatcher.UIThread.RunJobs();
+        context.Window.UpdateLayout();
+        Assert.True(overlay.IsOpen);
+        Assert.True(context.Surface.IsEffectivelyEnabled);
+        Assert.Contains(overlay.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "连续布局");
+
+        var gap = ByName<NumericUpDown>(overlay, "统一间距");
+        gap.Value = 2m;
+        gap.Value = 4m;
+        Assert.True(editor.IsTransactionActive);
+        Assert.Equal(history, editor.HistoryCount);
+        Assert.Equal(4, container.Style.Gap);
+        await Until(() => !ReferenceEquals(initialFrame, context.Surface.CurrentFrame));
+        var updated = Assert.Single(context.Surface.CurrentFrame!.Layers, layer => layer.NodeId == "SECOND").Bounds;
+        Assert.Equal("GROUP", updated.ParentId);
+        Assert.Equal(0.04 * Math.Min(initialFrame.ContentViewport.Width, initialFrame.ContentViewport.Height),
+            updated.X - initialSecond.X, 6);
+        Assert.True(overlay.CommitPendingInputs());
+        Assert.False(editor.IsTransactionActive);
+        Assert.Equal(history + 1, editor.HistoryCount);
+        AssertStages(before, context.Host.Metrics.Snapshot(), 0);
+
+        Click(context.Window, "应用模板");
+        await Until(() => !context.Host.Controller.State.HasTransientEdits && !context.Session.IsBusy);
+        var saved = Global.ReadConfig(context.Host.Controller.State.TemplateEdit!.CanvasJson!);
+        Assert.Equal(WMLayoutMigration.V2SchemaVersion, saved.LayoutSchemaVersion);
+        var savedGroup = Assert.IsType<WMContainer>(WMControlTree.Find(saved, "GROUP"));
+        Assert.Equal(4, savedGroup.Style.Gap);
+        Assert.Equal(new[] { "TEXT", "SECOND" }, savedGroup.Controls.Select(child => child.ID));
+        Assert.Equal(0, Assert.IsType<WMContainer>(WMControlTree.Find(context.Original, "GROUP")).Style.Gap);
+        AssertStages(before, context.Host.Metrics.Snapshot(), 1);
+    }
+
+    [AvaloniaFact]
     public async Task AppliedTemplate_LineKeepsAppearanceInTheInspectorAndPositionInTheCanvasOverlay()
     {
-        await using var context = await OpenAsync(document => document.Children.Add(new WMLine
+        await using var context = await OpenV3Async(document => document.Children.Add(new WMLine
         {
             ID = "LINE", Name = "分割线", PNode = new(2, "0"), Thickness = 2,
             Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(15), Top = WMStyleLength.Percent(90) }, LengthPercent = 40
@@ -795,7 +897,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     [InlineData(false, true)]
     public async Task AppliedCanvas_AnchoredResizePreviewsSelectionWithoutReplayingImageUntilRelease(bool vertical, bool cancel)
     {
-        await using var context = await OpenAsync(document =>
+        await using var context = await OpenV3Async(document =>
         {
             document.Children.Clear();
             document.Children.Add(new WMContainer
@@ -883,7 +985,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     [InlineData("logo", true)]
     public async Task AppliedCanvas_LeafResizeKeepsTheBorrowedPreviewUntilRelease(string kind, bool cancel)
     {
-        await using var context = await OpenAsync(document =>
+        await using var context = await OpenV3Async(document =>
         {
             IWMControl node = kind switch
             {
@@ -960,7 +1062,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         var vertical = handle is "n" or "s";
         var leading = handle is "n" or "w";
-        await using var context = await OpenAsync(document =>
+        await using var context = await OpenV3Async(document =>
         {
             document.Children.Clear();
             document.Children.Add(new WMLine
@@ -1053,7 +1155,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         var flow = gesture == "flow";
         var rotate = gesture == "rotate";
-        await using var context = await OpenAsync(document =>
+        await using var context = await OpenV3Async(document =>
         {
             var logo = document.Children.OfType<WMLogo>().Single();
             document.Children.Clear();
@@ -1159,13 +1261,20 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     private static void KeepTextCard(WMCanvas document) =>
         Assert.IsType<WMContainer>(WMControlTree.Find(document, "GROUP")).BackgroundColor = "#DBCFFCFF";
 
+    private Task<Context> OpenV3Async(Action<WMCanvas>? configure = null) =>
+        OpenAsync(document =>
+        {
+            configure?.Invoke(document);
+            WMLayoutMigration.UpgradeToV3InMemory(document);
+        });
+
     private async Task<Context> OpenAsync(Action<WMCanvas>? configure = null)
     {
         Directory.CreateDirectory(root);
         var path = Path.Combine(root, "source.png");
         using (var bitmap = new SKBitmap(480, 320)) { bitmap.Erase(SKColors.Coral); using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, png.ToArray()); }
         var logoPath = Path.Combine(root, "graphic.png"); File.Copy(path, logoPath);
-        var document = new WMCanvas { ID = "QUICK-TEMPLATE", Name = "快捷属性验收", LayoutSchemaVersion = 2,
+        var document = new WMCanvas { ID = "QUICK-TEMPLATE", Name = "快捷属性验收", LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
             CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }, ImageProperties = new() { Show = true } };
         WMPosterAssetSlots.EnsurePrimary(document);
         document.Children.Add(new WMContainer { ID = "GROUP", Name = "文字分组", Style = new() { Position = WMPosition.Absolute,

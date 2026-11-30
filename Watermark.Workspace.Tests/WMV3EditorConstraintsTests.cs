@@ -19,7 +19,7 @@ public sealed class WMV3EditorConstraintsTests
         legacy.Mutate("rename", () => legacy.Draft.Name = "edited");
         Assert.True(legacy.TryExportDraftState(out var persisted));
 
-        var restored = WMTemplateEditorState.Restore(original, persisted!);
+        var restored = WMTemplateEditorState.Restore(original, persisted!, upgradeLayoutToV3: true);
         Assert.Equal(WMLayoutMigration.V3SchemaVersion, restored.Draft.LayoutSchemaVersion);
         Assert.Equal(text.ID, restored.SelectedControlId);
         Assert.True(restored.IsDirty);

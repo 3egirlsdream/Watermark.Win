@@ -80,7 +80,9 @@ public sealed class DesktopDesignerLineInspectorTests
     [AvaloniaFact]
     public async Task LayoutToggleOpensLineAnchorsWithoutChangingTheTemplate()
     {
-        var window = new MainWindow(Design());
+        var document = Design();
+        WMLayoutMigration.UpgradeToV3InMemory(document);
+        var window = new MainWindow(document);
         window.Show();
         var editor = Child<TemplateCanvas>(window).Editor!;
         try

@@ -12,6 +12,34 @@ public sealed class WMTemplateStoreTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task NewLocalTemplateUsesV2AndSavesNestedLayersThroughTheEditor()
+    {
+        await using var library = new WMNativeTemplateLibraryHost(root);
+        var created = await library.Local.CreateLocalAsync(new WMNewPosterTemplateOptions(
+            "Nested", new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed }, false, null));
+        Assert.True(created.IsSuccess, created.Message);
+        var path = library.ConfigPath(created.TemplateId!);
+        var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
+        Assert.Equal(WMLayoutMigration.V2SchemaVersion, document.LayoutSchemaVersion);
+        var editor = WMTemplateEditorState.Create(document);
+        var card = WMControlTree.Add(editor.Draft, typeof(WMContainer), null);
+        var nested = WMControlTree.Add(editor.Draft, typeof(WMContainer), card.ID);
+        var text = WMControlTree.Add(editor.Draft, typeof(WMText), nested.ID);
+        Assert.Equal(WMPosition.Static, text.Style.Position);
+
+        await library.Store.SaveForEditorAsync(editor.Draft, library.TemplatesRoot);
+
+        var config = JObject.Parse(await File.ReadAllTextAsync(path));
+        Assert.Equal(WMLayoutMigration.V2SchemaVersion, (int?)config["LayoutSchemaVersion"]);
+        Assert.Null(config.Property("LayoutChains"));
+        Assert.Equal(nested.ID, (string?)config["Texts"]?[0]?["PNode"]?["PID"]);
+        var reopened = WMTemplateEditorState.Create(await Watermark.Editor.WMTemplateDocument.LoadAsync(path));
+        Assert.Equal(nested.ID, WMControlTree.FindParent(reopened.Draft, text.ID)!.ID);
+        Assert.Equal(card.ID, WMControlTree.FindParent(reopened.Draft, nested.ID)!.ID);
+        Assert.False(reopened.IsDirty);
+    }
+
+    [Fact]
     public async Task SaveForEditor_WritesCanonicalV2LayoutAndReopensWithIdenticalPixels()
     {
         Directory.CreateDirectory(root);

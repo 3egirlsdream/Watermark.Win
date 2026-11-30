@@ -137,7 +137,7 @@ public sealed class TemplateInspectorTests
     {
         var canvas = Canvas();
         canvas.Children.Add(new WMLogo { ID = "LOGO", Style = new WMStyle { Position = WMPosition.Absolute } });
-        var editor = WMTemplateEditorState.Create(canvas);
+        var editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false, upgradeLayoutToV3: true);
         editor.Select("LOGO");
         using var inspector = new TemplateLayoutPanel();
         var window = ShowLayout(inspector, editor);

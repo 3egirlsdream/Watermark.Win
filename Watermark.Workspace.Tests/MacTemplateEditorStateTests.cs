@@ -31,7 +31,8 @@ public sealed class WMTemplateEditorStateTests
         var logo = Assert.IsType<WMLogo>(WMControlTree.Find(state.Draft, "LOGO"));
         var legacyShortEdge = 864d * 13 / 100d;
 
-        Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, state.Draft.LayoutSchemaVersion);
+        Assert.Equal(WMLayoutMigration.V2SchemaVersion, state.Draft.LayoutSchemaVersion);
+        Assert.Same(text, Assert.IsType<WMContainer>(state.Draft.Children[0]).Controls[0]);
         Assert.Equal(28 * legacyShortEdge * 100 / (156 * 864), text.FontSize, 10);
         Assert.Equal(20 * legacyShortEdge / 864, logo.Percent, 10);
         var originalRoot = Assert.IsType<WMContainer>(original.Children[0]);
@@ -210,8 +211,8 @@ public sealed class WMTemplateEditorStateTests
     [Fact]
     public void CardAnchorMovement_IsUndoableAndRedoable()
     {
-        var canvas = new WMCanvas();
-        canvas.Children.Add(new WMContainer { ID = "ROOT", BackgroundColor = "#224466" });
+        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.V3SchemaVersion };
+        WMControlTree.Add(canvas, typeof(WMContainer), null);
         var state = WMTemplateEditorState.Create(canvas);
         var root = Assert.Single(state.Draft.Children);
         var geometry = new WMDesignBounds(root.ID, null, nameof(WMContainer), 0, 0, 100, 100, 1000, 800, new(), false, true);

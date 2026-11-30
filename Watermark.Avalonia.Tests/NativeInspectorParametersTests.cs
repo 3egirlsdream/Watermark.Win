@@ -430,7 +430,7 @@ public sealed class NativeInspectorParametersTests
     {
         IWMControl node = kind switch { "text" => new WMText { FontFamily = "Arial", FontSize = 2, Exifs = [new() { Prefix = "Watermark" }] }, "logo" => new WMLogo(), "line" => new WMLine { Thickness = 3 }, _ => new WMContainer { BackgroundColor = "#E53D45FF" } };
         node.ID = "NODE"; node.Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(40), Height = WMStyleLength.Percent(30) };
-        var editor = WMTemplateEditorState.Create(new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false }, Children = [node] }); editor.Select("NODE"); return editor;
+        var editor = WMTemplateEditorState.Create(new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false }, Children = [node] }, trackDefaultPrimary: false, upgradeLayoutToV3: true); editor.Select("NODE"); return editor;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();
 }

@@ -220,6 +220,23 @@ public sealed partial class TemplateLayoutPanel
 
     private void BuildQuickAlignment(IWMControl node, bool horizontalChain, bool verticalChain)
     {
+        BuildAlignmentRow((h, v) => AlignToCanvas(node, h, v), horizontalChain, verticalChain);
+        if (node is not WMContainer || horizontalChain || verticalChain) return;
+        var presets = new WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
+        foreach (var (label, mode) in new[] { ("底部通栏", WMVerticalAnchorMode.Bottom),
+                     ("顶部通栏", WMVerticalAnchorMode.Top), ("铺满画布", WMVerticalAnchorMode.Stretch) })
+            presets.Children.Add(Command(label, null, () => Write(label, () =>
+            {
+                if (mode != WMVerticalAnchorMode.Stretch && node.Style.Height.IsAuto)
+                    node.Style.Height = WMStyleLength.Percent(14);
+                AlignToCanvas(node, WMHorizontalAnchorMode.Stretch, mode);
+            }, LayoutPaint, refresh: true)));
+        AddField(presets, "版式预设");
+    }
+
+    private void BuildAlignmentRow(Action<WMHorizontalAnchorMode?, WMVerticalAnchorMode?> align,
+        bool horizontalChain = false, bool verticalChain = false)
+    {
         var row = new Grid { ColumnDefinitions = new("*,*,*,*,*,*"), ColumnSpacing = 4 };
         var actions = new (string Label, string Icon, WMHorizontalAnchorMode? H, WMVerticalAnchorMode? V)[]
         {
@@ -232,23 +249,12 @@ public sealed partial class TemplateLayoutPanel
         };
         foreach (var (label, icon, h, v) in actions)
         {
-            var button = Command(label, icon, () => Write(label, () => AlignToCanvas(node, h, v), LayoutPaint, refresh: true), showLabel: false);
+            var button = Command(label, icon, () => Write(label, () => align(h, v), LayoutPaint, refresh: true), showLabel: false);
             button.IsEnabled = h is not null ? !horizontalChain : !verticalChain;
             Grid.SetColumn(button, row.Children.Count);
             row.Children.Add(button);
         }
         AddField(row, "快捷对齐");
-        if (node is not WMContainer || horizontalChain || verticalChain) return;
-        var presets = new WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
-        foreach (var (label, mode) in new[] { ("底部通栏", WMVerticalAnchorMode.Bottom),
-                     ("顶部通栏", WMVerticalAnchorMode.Top), ("铺满画布", WMVerticalAnchorMode.Stretch) })
-            presets.Children.Add(Command(label, null, () => Write(label, () =>
-            {
-                if (mode != WMVerticalAnchorMode.Stretch && node.Style.Height.IsAuto)
-                    node.Style.Height = WMStyleLength.Percent(14);
-                AlignToCanvas(node, WMHorizontalAnchorMode.Stretch, mode);
-            }, LayoutPaint, refresh: true)));
-        AddField(presets, "版式预设");
     }
 
     private void BuildChainCommands(WMCanvas canvas, IWMControl node, bool horizontalChain, bool verticalChain)
