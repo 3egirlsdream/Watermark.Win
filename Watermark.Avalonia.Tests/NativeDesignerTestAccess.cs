@@ -31,7 +31,7 @@ internal static class NativeDesignerTestAccess
 
     public static void SetLegacyLayout(MainWindow window, WMCanvas document)
     {
-        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: true, upgradeLayoutToV3: false);
+        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: true);
         typeof(DesktopTemplateDesigner).GetMethod("SetEditor", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(window.Designer, [editor]);
     }

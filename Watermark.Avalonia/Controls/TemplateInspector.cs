@@ -174,10 +174,10 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                     case WMLogo logo: BuildLogo(logo); break;
                     case WMLine line: BuildLine(line); break;
                 }
-                if (MobileStyle && editor.Draft.LayoutSchemaVersion < WMLayoutMigration.V3SchemaVersion)
+                if (MobileStyle)
                 {
-                    BuildMobileLegacyStyle(node);
-                    if (node.Style.Position == WMPosition.Absolute) BuildMobileLegacyTransform(node);
+                    BuildMobileLayout(node);
+                    if (node.Style.Position == WMPosition.Absolute) BuildMobileTransform(node);
                 }
             }
             foreach (var section in body.Children.OfType<Border>()) section.IsEnabled = !locked;
@@ -274,7 +274,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         try
         {
             if (cancel) owner?.CancelTransaction();
-            else owner?.CommitTransaction(reuseLatestPreview: owner.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion);
+            else owner?.CommitTransaction();
         }
         finally { applying = false; }
         if (cancel && owner is not null && (MobileStyle || !ReferenceEquals(draft, owner.Draft)))

@@ -92,18 +92,14 @@ public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
         if (editor is null) return;
         BuildCanvas(editor.Draft);
         Children.Add(DesktopColorTypography.Text("当前组件布局", 12, 18, "#465365", 750));
-        var usesConstraints = editor.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion;
         if (editor.SelectedControlId is { } id && WMControlTree.Find(editor.Draft, id) is { } node)
-        {
-            if (usesConstraints) BuildNode(editor.Draft, node);
-            else BuildV2Node(editor.Draft, node);
-        }
+            BuildNode(editor.Draft, node);
         else
         {
             Section("选择组件");
             AddField(new TextBlock
             {
-                Text = usesConstraints ? "点击画布中的组件即可调整其定位与锚定" : "点击画布中的组件即可调整尺寸和布局",
+                Text = "点击画布中的组件即可调整尺寸和布局",
                 FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = StudioTheme.InkSecondary
             }, "选择组件");
         }
@@ -222,7 +218,7 @@ public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
     }
 
     private InspectorNumericField Number(string label, double value, double min, double max, double step, Action<double> set,
-        WMTemplateChangeKind kind = LayoutPaint, string unit = "%", bool enabled = true)
+        WMTemplateChangeKind kind = LayoutPaint, string unit = "%")
     {
         var current = CurrentContext();
         var field = new InspectorNumericField(label, value, min, max, step, next =>
@@ -233,7 +229,7 @@ public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
         }, () => { if (current()) BeginNumber(label, kind); },
         () => { if (transaction?.Label == label) EndNumber(); },
         () => { if (transaction?.Label == label) EndNumber(cancel: true); },
-        unit, desktopInspector: true) { IsEnabled = enabled };
+        unit, desktopInspector: true);
         numbers.Add(field);
         AddField(field, label);
         return field;
@@ -260,13 +256,13 @@ public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
     }
 
     private void Options<T>(string label, T value, InspectorOption<T>[] choices, Action<T> set,
-        WMTemplateChangeKind kind = LayoutPaint, bool enabled = true, bool fixedSelection = false)
+        WMTemplateChangeKind kind = LayoutPaint, bool fixedSelection = false)
     {
         var current = CurrentContext();
         AddField(new InspectorOptionGroup<T>(label, value, choices, next =>
         {
             if (current()) Write(label, () => set(next), kind, refresh: true);
-        }, desktopTypography: true, fixedSelection: fixedSelection) { IsEnabled = enabled }, label);
+        }, desktopTypography: true, fixedSelection: fixedSelection), label);
     }
 
     private sealed record Choice<T>(T Value, string Label)

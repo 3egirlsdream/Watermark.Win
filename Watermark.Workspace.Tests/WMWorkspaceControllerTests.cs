@@ -1011,7 +1011,7 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
         Assert.Equal(WMLayoutMigration.V2SchemaVersion, snapshot.LayoutSchemaVersion);
         var snapshotText = Assert.IsType<WMText>(WMControlTree.Find(snapshot, "legacy-text"));
         var expectedText = Assert.IsType<WMText>(
-            WMControlTree.Find(WMTemplateEditorState.Create(legacy, trackDefaultPrimary: false, upgradeLayoutToV3: false).Draft, "legacy-text"));
+            WMControlTree.Find(WMTemplateEditorState.Create(legacy).Draft, "legacy-text"));
         Assert.Equal(expectedText.FontSize, snapshotText.FontSize, 10);
 
         var templateStep = Assert.Single(

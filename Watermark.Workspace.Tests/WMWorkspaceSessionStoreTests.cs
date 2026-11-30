@@ -654,6 +654,37 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task UnsupportedTemplateSnapshotReportsLayoutIssueAndPreservesManifest()
+    {
+        var store = CreateStore(new WMWorkspacePerformanceCounters());
+        var source = CreateImage("unsupported-template.png", 320, 240);
+        var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
+        var session = Opened(await store.OpenAsync(id));
+        var media = Assert.Single(session.Media);
+        var canvas = JsonNode.Parse(Global.CanvasSerialize(new WMCanvas()))!.AsObject();
+        canvas["LayoutSchemaVersion"] = WMLayoutMigration.CurrentSchemaVersion + 1;
+        var operation = WMImageOperation.Create(WMImageOperationKind.Template, [media.Artifact.Id], [],
+            new WMWorkspaceTemplateSelection("unsupported", canvas.ToJsonString()));
+        await store.SaveAsync(session with
+        {
+            Revision = session.Revision + 1,
+            Transactions = [Transaction(media, operation)],
+            Operations = [operation],
+            HistoryCursor = 1
+        });
+        var path = Path.Combine(root, id, "manifest.json");
+        var saved = await File.ReadAllTextAsync(path);
+
+        var result = await store.OpenAsync(id);
+
+        Assert.Equal(WMWorkspaceOpenStatus.MissingTemplateResource, result.Status);
+        var issue = Assert.Single(result.Issues);
+        Assert.Contains("模板布局版本", issue.Message);
+        Assert.Equal([operation.Id], issue.AffectedIds);
+        Assert.Equal(saved, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
     public async Task RecoveryRequest_DoesNotRemoveMediaRestoredSinceTheIssueWasShown()
     {
         var store = CreateStore(new WMWorkspacePerformanceCounters());

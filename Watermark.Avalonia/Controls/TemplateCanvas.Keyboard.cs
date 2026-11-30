@@ -29,11 +29,7 @@ public sealed partial class TemplateCanvas
         var owner = keyboardEditor; keyboardEditor = null; keyboardControlId = null;
         if (owner?.IsTransactionActive != true) return;
         var wasApplying = applyingGesture; applyingGesture = true;
-        try
-        {
-            if (commit) owner.CommitTransaction(reuseLatestPreview: owner.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion);
-            else owner.CancelTransaction();
-        }
+        try { if (commit) owner.CommitTransaction(); else owner.CancelTransaction(); }
         finally { applyingGesture = wasApplying; }
     }
 
@@ -51,8 +47,6 @@ public sealed partial class TemplateCanvas
         var transform = control.Style.Transform;
         var x = transform.OffsetXPercent + (key == Key.Left ? -step : key == Key.Right ? step : 0) / bounds.ParentWidth * 100;
         var y = transform.OffsetYPercent + (key == Key.Up ? -step : key == Key.Down ? step : 0) / bounds.ParentHeight * 100;
-        var flat = owner.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion;
-        var kind = flat ? WMTemplateChangeKind.Layout : WMTemplateChangeKind.Geometry;
         (x, y) = MacCanvasBoundary.ClampOffsets(bounds, Math.Clamp(x, -100, 100), Math.Clamp(y, -100, 100), transform.ScaleX, transform.ScaleY, transform.Rotation);
         if (x.Equals(transform.OffsetXPercent) && y.Equals(transform.OffsetYPercent)) return;
         applyingGesture = true;
@@ -61,17 +55,9 @@ public sealed partial class TemplateCanvas
             if (keyboardEditor is null)
             {
                 keyboardEditor = owner; keyboardControlId = id;
-                owner.BeginTransaction("键盘移动", kind, [id]);
+                owner.BeginTransaction("键盘移动", WMTemplateChangeKind.Geometry, [id]);
             }
-            owner.Mutate("键盘移动", () =>
-            {
-                if (flat)
-                    MacCanvasTransform.ApplyV3Drag(owner.Draft, control, bounds, ConstraintBounds(),
-                        (x - transform.OffsetXPercent) * bounds.ParentWidth / 100,
-                        (y - transform.OffsetYPercent) * bounds.ParentHeight / 100);
-                else
-                    (transform.OffsetXPercent, transform.OffsetYPercent) = (x, y);
-            }, kind, [id]);
+            owner.Mutate("键盘移动", () => (transform.OffsetXPercent, transform.OffsetYPercent) = (x, y), WMTemplateChangeKind.Geometry, [id]);
         }
         finally { applyingGesture = false; }
     }
@@ -80,8 +66,6 @@ public sealed partial class TemplateCanvas
     {
         base.OnKeyDown(e);
         if (disposed || !IsEffectivelyEnabled || e.Handled) return;
-        if (e.Key == Key.Escape && DismissAnchorOffer()) { e.Handled = true; return; }
-        DismissAnchorOffer();
         if (IsFocused && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0
             && e.Key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin))
             SetDesktopFocusVisible(true);
@@ -111,7 +95,7 @@ public sealed partial class TemplateCanvas
             case Key.OemPlus: case Key.Add: SetZoom(Math.Round(zoom + .1, 3)); break;
             case Key.OemMinus: case Key.Subtract: SetZoom(Math.Round(zoom - .1, 3)); break;
             case Key.D0: case Key.NumPad0: Fit(); break;
-            case Key.D when Editor?.SelectedControlId is { } id: TemplateLayerCommands.Duplicate(Editor, id, appendCopySuffix: false, ConstraintBounds()); break;
+            case Key.D when Editor?.SelectedControlId is { } id: TemplateLayerCommands.Duplicate(Editor, id, appendCopySuffix: false); break;
             case Key.Z when Editor is not null: if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) Editor.Redo(); else Editor.Undo(); break;
             case Key.Y when Editor is not null: Editor.Redo(); break;
             case Key.S when SaveRequested is not null: SaveRequested(); break;
@@ -162,7 +146,6 @@ public sealed partial class TemplateCanvas
         desktopPointerHost = null;
         inheritDesktopOutlineOnPress = false;
         cursorPosition = null;
-        DismissAnchorOffer();
         SetDesktopFocusVisible(false);
         CancelGesture();
         base.OnDetachedFromVisualTree(e);

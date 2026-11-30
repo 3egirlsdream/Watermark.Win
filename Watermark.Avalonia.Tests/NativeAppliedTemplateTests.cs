@@ -130,12 +130,11 @@ public sealed class NativeAppliedTemplateTests : IDisposable
     {
         await using var host = await HostAsync();
         var template = Template();
-        WMLayoutMigration.UpgradeToV3InMemory(template);
         await host.Controller.PreviewTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Current);
         await using var session = new WMNativeAppliedTemplateSession(host.Controller);
         Assert.True(session.Present(host.Controller.State));
         var editor = session.Editor!;
-        Assert.Equal(WMLayoutMigration.V3SchemaVersion, editor.Draft.LayoutSchemaVersion);
+        Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, editor.Draft.LayoutSchemaVersion);
         var layout = host.Controller.State.TemplateLayout!;
         using var cache = new NativePreviewBitmapCache();
         using var preview = cache.AcquirePublished(host, host.Controller.State)!;
@@ -153,9 +152,9 @@ public sealed class NativeAppliedTemplateTests : IDisposable
             var canvasDisplacement = (start + displacement).Transform(inverse) - start.Transform(inverse);
             var before = host.Metrics.Snapshot();
             var count = editor.HistoryCount;
-            var constraints = Assert.Single(editor.Draft.Children).Style.Constraints!;
-            var initialX = constraints.Horizontal.Offset;
-            var initialY = constraints.Vertical.Offset;
+            var initialTransform = Assert.Single(editor.Draft.Children).Style.Transform;
+            var initialX = initialTransform.OffsetXPercent;
+            var initialY = initialTransform.OffsetYPercent;
 
             window.MouseDown(start, MouseButton.Left);
             window.MouseMove(start + displacement / 2, RawInputModifiers.LeftMouseButton);
@@ -165,20 +164,18 @@ public sealed class NativeAppliedTemplateTests : IDisposable
 
             Assert.Equal(count + 1, editor.HistoryCount);
             Assert.False(editor.IsTransactionActive);
-            Assert.Empty(constraints.Horizontal.TargetIds);
-            Assert.Empty(constraints.Vertical.TargetIds);
             var moved = Assert.Single(editor.Draft.Children);
-            Assert.Equal(0, moved.Style.Transform.OffsetXPercent);
-            Assert.Equal(0, moved.Style.Transform.OffsetYPercent);
-            var expectedX = bounds.X + canvasDisplacement.X;
-            var expectedY = bounds.Y + canvasDisplacement.Y;
-            Assert.Equal(expectedX * 100 / bounds.ParentWidth, constraints.Horizontal.Offset, 6);
-            Assert.Equal(expectedY * 100 / bounds.ParentHeight, constraints.Vertical.Offset, 6);
+            Assert.Equal(initialX + canvasDisplacement.X * 100 / bounds.ParentWidth, moved.Style.Transform.OffsetXPercent, 6);
+            Assert.Equal(initialY + canvasDisplacement.Y * 100 / bounds.ParentHeight, moved.Style.Transform.OffsetYPercent, 6);
+            Assert.Equal(10, moved.Style.Left!.Value);
+            Assert.Equal(20, moved.Style.Top!.Value);
 
             await session.WaitForPreviewAsync();
             var movedBounds = Assert.Single(host.Controller.State.TemplateLayout!.Bounds);
-            Assert.Equal(expectedX, movedBounds.X, 6);
-            Assert.Equal(expectedY, movedBounds.Y, 6);
+            Assert.Equal(bounds.X + canvasDisplacement.X,
+                movedBounds.X + movedBounds.Transform.OffsetXPercent * movedBounds.ParentWidth / 100, 6);
+            Assert.Equal(bounds.Y + canvasDisplacement.Y,
+                movedBounds.Y + movedBounds.Transform.OffsetYPercent * movedBounds.ParentHeight / 100, 6);
             AssertStages(before, host.Metrics.Snapshot(), 1);
             Assert.Equal(1, cache.DecodeCount);
 
@@ -187,9 +184,9 @@ public sealed class NativeAppliedTemplateTests : IDisposable
             preview.Bitmap.Save(preserved);
             Assert.True(preserved.Length > 0);
             Assert.True(editor.Undo());
-            var restored = Assert.Single(editor.Draft.Children).Style.Constraints!;
-            Assert.Equal(initialX, restored.Horizontal.Offset);
-            Assert.Equal(initialY, restored.Vertical.Offset);
+            var restored = Assert.Single(editor.Draft.Children).Style.Transform;
+            Assert.Equal(initialX, restored.OffsetXPercent);
+            Assert.Equal(initialY, restored.OffsetYPercent);
         }
         finally { window.Close(); }
     }
@@ -243,7 +240,7 @@ public sealed class NativeAppliedTemplateTests : IDisposable
             await UntilAsync(() => !designer.IsVisible);
             Assert.False(host.Controller.State.HasTransientEdits); Assert.Empty(host.Controller.State.History);
             var saved = Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!);
-            Assert.Equal(WMLayoutMigration.V2SchemaVersion, saved.LayoutSchemaVersion);
+            Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, saved.LayoutSchemaVersion);
             Assert.Equal(2, saved.Children.Count);
             Assert.Single(template.Children);
             var libraryRoot = Path.Combine(root, "workbench", "native-resources", "Templates");
@@ -417,7 +414,7 @@ public sealed class NativeAppliedTemplateTests : IDisposable
     }
     private static WMCanvas Template()
     {
-        var canvas = new WMCanvas { Name = "原生应用编辑", LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
+        var canvas = new WMCanvas { Name = "原生应用编辑", LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
             CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.FollowPrimary }, ImageProperties = new WMImage { Show = true } };
         WMPosterAssetSlots.EnsurePrimary(canvas);
         canvas.Children.Add(new WMLine { ID = "LINE", Thickness = 2, Color = "#000000FF",

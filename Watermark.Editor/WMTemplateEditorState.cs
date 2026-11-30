@@ -94,29 +94,28 @@ public sealed class WMTemplateEditorState
 
     public static WMTemplateEditorState Create(WMCanvas original) => Create(original, trackDefaultPrimary: false);
 
-    public static WMTemplateEditorState Create(WMCanvas original, bool trackDefaultPrimary, bool upgradeLayoutToV3 = false)
+    public static WMTemplateEditorState Create(WMCanvas original, bool trackDefaultPrimary)
     {
         ArgumentNullException.ThrowIfNull(original);
         var draft = Clone(original);
-        UpgradeLayout(draft, upgradeLayoutToV3);
+        WMLayoutMigration.UpgradeInMemory(draft);
         return new WMTemplateEditorState(draft, trackDefaultPrimary);
     }
 
     public static WMTemplateEditorState Restore(
         WMCanvas original,
-        WMTemplateEditorDraftState persisted,
-        bool upgradeLayoutToV3 = false)
+        WMTemplateEditorDraftState persisted)
     {
         ArgumentNullException.ThrowIfNull(original);
         ArgumentNullException.ThrowIfNull(persisted);
         if (persisted.History.Count == 0)
-            return Create(original, trackDefaultPrimary: persisted.SavedPrimaryPath is not null, upgradeLayoutToV3);
+            return Create(original, trackDefaultPrimary: persisted.SavedPrimaryPath is not null);
 
         var history = persisted.History
             .Take(HistoryLimit)
             .Select(Snapshot.FromState)
             .ToList();
-        var snapshots = history.Select(snapshot => snapshot.UpgradeLayout(upgradeLayoutToV3)).ToList();
+        var snapshots = history.Select(snapshot => snapshot.UpgradeLayout()).ToList();
         var cursor = Math.Clamp(persisted.HistoryCursor, 0, snapshots.Count - 1);
         var savedIndex = history.FindIndex(snapshot => snapshot.Json == persisted.SavedSnapshot);
         var saved = savedIndex >= 0 ? snapshots[savedIndex].Json : persisted.SavedSnapshot;
@@ -125,7 +124,7 @@ public sealed class WMTemplateEditorState
             var savedDocument = Global.ReadConfig(saved);
             savedDocument.Path = persisted.SavedPrimaryPath ?? original.Path;
             savedDocument.Exif = original.Exif;
-            if (UpgradeLayout(savedDocument, upgradeLayoutToV3))
+            if (WMLayoutMigration.UpgradeInMemory(savedDocument))
                 saved = Serialize(savedDocument);
         }
         var restored = new WMTemplateEditorState(snapshots[cursor].Restore(), persisted.SavedPrimaryPath is not null)
@@ -142,9 +141,6 @@ public sealed class WMTemplateEditorState
             restored.SelectedControlId = null;
         return restored;
     }
-
-    private static bool UpgradeLayout(WMCanvas canvas, bool upgradeLayoutToV3) =>
-        upgradeLayoutToV3 ? WMLayoutMigration.UpgradeToV3InMemory(canvas) : WMLayoutMigration.UpgradeInMemory(canvas);
 
     public bool TryExportDraftState(out WMTemplateEditorDraftState? persisted)
     {
@@ -517,10 +513,10 @@ public sealed class WMTemplateEditorState
             return canvas;
         }
 
-        public Snapshot UpgradeLayout(bool upgradeLayoutToV3)
+        public Snapshot UpgradeLayout()
         {
             var canvas = Restore();
-            return WMTemplateEditorState.UpgradeLayout(canvas, upgradeLayoutToV3) ? From(canvas) : this;
+            return WMLayoutMigration.UpgradeInMemory(canvas) ? From(canvas) : this;
         }
 
         public WMTemplateEditorSnapshotState ToState() =>

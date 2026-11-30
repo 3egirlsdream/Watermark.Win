@@ -501,7 +501,7 @@ public sealed class DesktopInspectorColorTests
         public InspectorColorField Field=>Assert.Single(Inspector.GetVisualDescendants().OfType<InspectorColorField>(),f=>AutomationProperties.GetName(f.Hex)=="背景颜色");
         public Fixture(string? value="#20406080")
         {
-            var canvas=new WMCanvas{LayoutSchemaVersion=WMLayoutMigration.V3SchemaVersion,CanvasSizing=new(){Mode=WMCanvasSizingMode.Fixed,ReferenceWidth=800,ReferenceHeight=600}};canvas.Children.Add(new WMContainer{ID="NODE",BackgroundColor=value,Style=new(){Position=WMPosition.Absolute,Constraints=new()}});
+            var canvas=new WMCanvas{LayoutSchemaVersion=WMLayoutMigration.CurrentSchemaVersion,CanvasSizing=new(){Mode=WMCanvasSizingMode.Fixed,ReferenceWidth=800,ReferenceHeight=600}};canvas.Children.Add(new WMContainer{ID="NODE",BackgroundColor=value,Style=new(){Position=WMPosition.Absolute}});
             Editor=WMTemplateEditorState.Create(canvas);Editor.Select("NODE");Inspector.ReportError=Errors.Add;Inspector.Display(Editor);Window=new Window{Width=300,Height=900,Content=Inspector};Window.Show();Pump();
         }
         public void Dispose(){Inspector.Dispose();Window.Close();Pump();}

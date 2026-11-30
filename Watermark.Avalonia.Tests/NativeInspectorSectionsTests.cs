@@ -118,7 +118,7 @@ public sealed class NativeInspectorSectionsTests
         WMImage Properties() => new() { Show = true, EnableRadius = effects, EnableShadow = effects, EnableGaussianBlur = effects };
         var node = new WMContainer { ID = "NODE", ContainerProperties = Properties(), Style = new() { Position = WMPosition.Absolute, Margin = new(1, 2, 3, 4), Padding = new(2) } };
         var canvas = new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = Properties(), FrameProperties = new() { EnableRadius = effects, EnableShadow = effects, EnableGaussianBlur = effects }, Children = [node] };
-        WMPosterAssetSlots.EnsurePrimary(canvas); var editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false, upgradeLayoutToV3: false); editor.Select("NODE"); return editor;
+        WMPosterAssetSlots.EnsurePrimary(canvas); var editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false); editor.Select("NODE"); return editor;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();
 }

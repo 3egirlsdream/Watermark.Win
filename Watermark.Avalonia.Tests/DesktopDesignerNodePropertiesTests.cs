@@ -43,7 +43,7 @@ public sealed class DesktopDesignerNodePropertiesTests
             Assert.Equal(type, Assert.IsType<TextBlock>(badge.Child).Text);
             Assert.True(Find<Button>(inspector, button => AutomationProperties.GetName(button) == contentCommand).IsEnabled);
             Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Control>(), control =>
-                AutomationProperties.GetName(control) is "水平参考对象" or "定位方式" or "层叠顺序");
+                AutomationProperties.GetName(control) is "水平坐标" or "定位方式" or "层叠顺序");
             Assert.Contains(overlay.GetVisualDescendants().OfType<Control>(), field => AutomationProperties.GetName(field) == "定位方式");
 
             var field = inspector.GetVisualDescendants().OfType<InspectorColorField>().FirstOrDefault();

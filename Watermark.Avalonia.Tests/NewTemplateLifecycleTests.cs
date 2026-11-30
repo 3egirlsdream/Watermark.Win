@@ -21,7 +21,7 @@ public sealed class NewTemplateLifecycleTests
         {
             Select(form,"画布策略").SelectedIndex=1;Select(form,"画布比例").SelectedItem=ratio;form.GetVisualDescendants().OfType<ToggleSwitch>().Single().IsChecked=false;
             string? created=null;var calls=0;form.Created+=id=>{created=id;calls++;};await form.CreateAsync();Assert.Equal(1,calls);Assert.NotNull(created);
-            var saved=await WMTemplateDocument.LoadAsync(library.ConfigPath(created!));Assert.Equal(WMLayoutMigration.V2SchemaVersion,saved.LayoutSchemaVersion);Assert.Equal(WMCanvasSizingMode.Fixed,saved.CanvasSizing.Mode);Assert.Equal(width,saved.CanvasSizing.ReferenceWidth);Assert.Equal(height,saved.CanvasSizing.ReferenceHeight);Assert.False(saved.HasPrimaryImage);Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(saved));
+            var saved=await WMTemplateDocument.LoadAsync(library.ConfigPath(created!));Assert.Equal(WMLayoutMigration.CurrentSchemaVersion,saved.LayoutSchemaVersion);Assert.Equal(WMCanvasSizingMode.Fixed,saved.CanvasSizing.Mode);Assert.Equal(width,saved.CanvasSizing.ReferenceWidth);Assert.Equal(height,saved.CanvasSizing.ReferenceHeight);Assert.False(saved.HasPrimaryImage);Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(saved));
         }
         finally{form.Dispose();await form.PendingDisposal;window.Close();if(Directory.Exists(root))Directory.Delete(root,true);}
     }

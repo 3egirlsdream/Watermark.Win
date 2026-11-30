@@ -38,19 +38,19 @@ public sealed class TemplateLayoutOverlayTests
             Assert.True(overlay.IsOpen);
             Assert.True(canvas.IsEffectivelyEnabled);
             Assert.Contains(overlay.GetVisualDescendants().OfType<TextBlock>(),
-                field => field.Text == "点击画布中的组件即可调整其定位与锚定");
+                field => field.Text == "点击画布中的组件即可调整尺寸和布局");
 
             var card = editor.Draft.Children.OfType<WMContainer>().Single();
             foreach (var node in editor.Draft.Children)
             {
                 editor.Select(node.ID);
                 Pump(window);
-                Named<NativeSelect>(overlay, "水平参考对象");
+                Assert.Contains(overlay.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "尺寸与定位");
                 Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Control>(),
-                    field => AutomationProperties.GetName(field) is "水平参考对象" or "定位方式" or "统一间距" or "所属容器"
+                    field => AutomationProperties.GetName(field) is "水平坐标" or "定位方式" or "统一间距" or "所属容器"
                         or "尺寸策略" or "层叠顺序");
-                Assert.Equal(node == card, overlay.GetVisualDescendants().OfType<ToggleSwitch>()
-                    .Any(field => AutomationProperties.GetName(field) == "自动包裹目标元素"));
+                Assert.Equal(node == card, overlay.GetVisualDescendants().OfType<InspectorNumericField>()
+                    .Any(field => AutomationProperties.GetName(field.Number) == "统一间距"));
             }
 
             editor.Select(card.ID);
@@ -64,7 +64,7 @@ public sealed class TemplateLayoutOverlayTests
     }
 
     [AvaloniaFact]
-    public void CanvasBorderAndAnchorSliderEachCommitOneHistoryEntry()
+    public void CanvasBorderAndLayoutSliderEachCommitOneHistoryEntry()
     {
         var editor = Editor();
         WMPosterAssetSlots.EnsurePrimary(editor.Draft);
@@ -82,16 +82,15 @@ public sealed class TemplateLayoutOverlayTests
             Assert.Equal(2, editor.HistoryCount);
             Assert.Equal(6, editor.Draft.BorderThickness.Top);
 
-            var line = editor.Draft.Children.OfType<WMLine>().Single();
-            editor.Select(line.ID);
+            var container = editor.Draft.Children.OfType<WMContainer>().Single();
+            editor.Select(container.ID);
             Pump(window);
-            var offset = Field(overlay, "水平距离");
-            ChangeNumber(offset, 24, 27);
+            ChangeNumber(Field(overlay, "统一间距"), 4, 7);
             Assert.Equal(3, editor.HistoryCount);
-            Assert.Equal(27, line.Style.Constraints!.Horizontal.Offset);
+            Assert.Equal(7, container.Style.Gap);
             Assert.True(editor.Undo());
             Pump(window);
-            Assert.Equal(10, editor.Draft.Children.OfType<WMLine>().Single().Style.Constraints!.Horizontal.Offset);
+            Assert.Equal(0, editor.Draft.Children.OfType<WMContainer>().Single().Style.Gap);
             Assert.Equal(6, editor.Draft.BorderThickness.Top);
             Assert.True(editor.Undo());
             Assert.Equal(0, editor.Draft.BorderThickness.Top);
@@ -99,40 +98,6 @@ public sealed class TemplateLayoutOverlayTests
         finally { window.Close(); }
     }
 
-    [AvaloniaFact]
-    public void LayoutManagesIndependentHorizontalAndVerticalChains()
-    {
-        var editor = Editor();
-        using var canvas = new TemplateCanvas { Editor = editor };
-        using var overlay = new TemplateLayoutOverlay(canvas);
-        var window = new Window { Width = 800, Height = 850, Content = new Grid { Children = { canvas, overlay } } };
-        window.Show();
-        try
-        {
-            overlay.Display(editor);
-            editor.Select(editor.Draft.Children.OfType<WMLine>().Single().ID);
-            overlay.Open();
-            Pump(window);
-
-            Named<Button>(overlay, "新建横向居中链").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Pump(window);
-            Assert.False(Named<NativeSelect>(overlay, "水平贴靠方式").IsEffectivelyEnabled);
-            Assert.True(Named<NativeSelect>(overlay, "垂直贴靠方式").IsEffectivelyEnabled);
-            Named<Button>(overlay, "新建纵向居中链").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Pump(window);
-
-            Assert.Equal(2, editor.Draft.LayoutChains.Count);
-            Assert.False(Named<NativeSelect>(overlay, "垂直贴靠方式").IsEffectivelyEnabled);
-            var axes = Named<InspectorOptionGroup<Watermark.Shared.Enums.Orientation>>(overlay, "编辑居中链");
-            Named<RadioButton>(axes, "横向").IsChecked = true;
-            Pump(window);
-            Assert.Contains(overlay.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "横向居中链");
-            Assert.Equal(3, editor.HistoryCount);
-            Assert.True(editor.Undo());
-            Assert.Single(editor.Draft.LayoutChains);
-        }
-        finally { window.Close(); }
-    }
 
     [AvaloniaFact]
     public async Task NewDesktopTemplateSupportsNestedFlexThroughLayoutAndSavesV2()
@@ -152,7 +117,7 @@ public sealed class TemplateLayoutOverlayTests
             var toolbar = window.GetVisualDescendants().OfType<DesignerToolbar>().Single();
             var tree = window.GetVisualDescendants().OfType<DesignerLayerTree>().Single();
             var editor = surface.Editor!;
-            Assert.Equal(WMLayoutMigration.V2SchemaVersion, editor.Draft.LayoutSchemaVersion);
+            Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, editor.Draft.LayoutSchemaVersion);
 
             Named<Button>(toolbar, "添加容器").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump(window);
@@ -188,7 +153,7 @@ public sealed class TemplateLayoutOverlayTests
             Named<Button>(toolbar, "保存").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var id = await saved.Task.WaitAsync(TimeSpan.FromSeconds(15));
             var document = await WMTemplateDocument.LoadAsync(Path.Combine(folder, id, "config.json"));
-            Assert.Equal(WMLayoutMigration.V2SchemaVersion, document.LayoutSchemaVersion);
+            Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, document.LayoutSchemaVersion);
             var reopened = Assert.IsType<WMContainer>(Assert.Single(document.Children));
             Assert.Equal(4, reopened.Style.Gap);
             Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, reopened.Style.FlexDirection);
@@ -206,7 +171,7 @@ public sealed class TemplateLayoutOverlayTests
     {
         var draft = new WMCanvas
         {
-            LayoutSchemaVersion = WMLayoutMigration.V3SchemaVersion,
+            LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
             CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 800, ReferenceHeight = 600 },
             ImageProperties = new WMImage { Show = false }
         };

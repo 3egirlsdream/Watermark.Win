@@ -209,29 +209,29 @@ public sealed class WMTemplateEditorStateTests
     }
 
     [Fact]
-    public void CardAnchorMovement_IsUndoableAndRedoable()
+    public void RootContainerCoordinateTransform_IsUndoableAndRedoable()
     {
-        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.V3SchemaVersion };
-        WMControlTree.Add(canvas, typeof(WMContainer), null);
+        var canvas = new WMCanvas();
+        canvas.Children.Add(new WMContainer { ID = "ROOT" });
         var state = WMTemplateEditorState.Create(canvas);
         var root = Assert.Single(state.Draft.Children);
-        var geometry = new WMDesignBounds(root.ID, null, nameof(WMContainer), 0, 0, 100, 100, 1000, 800, new(), false, true);
-        var start = root.Style.Constraints!.Horizontal.Offset;
 
         state.BeginTransaction("canvas drag");
-        MacCanvasTransform.ApplyV3Drag(state.Draft, root, geometry, [geometry], 120, -64);
+        MacCanvasTransform.Apply(root, new MacCanvasInteraction(root.ID, "drag", 12, -8, 1, 1, 0));
         Assert.True(state.CommitTransaction());
         Assert.Equal(WMPosition.Absolute, root.Style.Position);
-        Assert.Equal(start + 12, root.Style.Constraints!.Horizontal.Offset, 8);
-        Assert.Equal(0, root.Style.Transform.OffsetXPercent);
+        Assert.Equal(12, root.Style.Transform.OffsetXPercent);
+        Assert.Equal(-8, root.Style.Transform.OffsetYPercent);
 
         Assert.True(state.Undo());
         var undone = Assert.Single(state.Draft.Children);
-        Assert.Equal(start, undone.Style.Constraints!.Horizontal.Offset, 8);
+        Assert.Equal(0, undone.Style.Transform.OffsetXPercent);
+        Assert.Equal(0, undone.Style.Transform.OffsetYPercent);
 
         Assert.True(state.Redo());
         var redone = Assert.Single(state.Draft.Children);
-        Assert.Equal(start + 12, redone.Style.Constraints!.Horizontal.Offset, 8);
+        Assert.Equal(12, redone.Style.Transform.OffsetXPercent);
+        Assert.Equal(-8, redone.Style.Transform.OffsetYPercent);
     }
 
     [Fact]

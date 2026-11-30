@@ -964,10 +964,10 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task ADelayedDeleteDecision_CannotDeleteFromAReplacementDocument()
     {
-        using var tree = new DesignerLayerTree(); var first = WMTemplateEditorState.Create(Document(), trackDefaultPrimary: false, upgradeLayoutToV3: false); tree.Present(first);
+        using var tree = new DesignerLayerTree(); var first = WMTemplateEditorState.Create(Document(), trackDefaultPrimary: false); tree.Present(first);
         var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         tree.ConfirmDeleteAsync = (_, _) => pending.Task; var deleting = tree.DeleteAsync("ROOT"); Assert.True(tree.IsBusy);
-        var replacement = WMTemplateEditorState.Create(Document(), trackDefaultPrimary: false, upgradeLayoutToV3: false); tree.Present(replacement); pending.SetResult(true); await deleting;
+        var replacement = WMTemplateEditorState.Create(Document(), trackDefaultPrimary: false); tree.Present(replacement); pending.SetResult(true); await deleting;
         Assert.NotNull(WMControlTree.Find(replacement.Draft, "ROOT")); Assert.Equal(1, replacement.HistoryCount);
     }
 

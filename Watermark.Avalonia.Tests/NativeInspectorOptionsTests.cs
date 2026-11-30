@@ -41,7 +41,7 @@ public sealed class NativeInspectorOptionsTests
     {
         var inLayoutPanel = name is "尺寸策略" or "宽度" or "高度";
         var legacyMobile = name is "定位方式" or "溢出内容" or "排列方向" or "主轴对齐" or "交叉轴对齐" or "伸缩方式";
-        var editor = Editor(kind, upgradeLayoutToV3: inLayoutPanel);
+        var editor = Editor(kind);
         using var inspector = new TemplateInspector { MobileStyle = legacyMobile };
         using var panel = new TemplateLayoutPanel();
         if (inLayoutPanel) panel.Display(editor);
@@ -71,7 +71,7 @@ public sealed class NativeInspectorOptionsTests
     [AvaloniaFact]
     public async Task MainWindowSegments_UseOneSharedRenderAndPreserveExactCanonicalPixelsAndUndo()
     {
-        var document = Editor("container", upgradeLayoutToV3: true).Draft;
+        var document = Editor("container").Draft;
         var window = new MainWindow(document) { Width = 1060, Height = 860 }; window.Show();
         var canvas = window.GetVisualDescendants().OfType<TemplateCanvas>().Single();
         async Task Settled()
@@ -276,7 +276,7 @@ public sealed class NativeInspectorOptionsTests
     [InlineData(false)] [InlineData(true)]
     public void Segments_KeepTheOriginalSelectionColorsAndDisabledStateAtNarrowWidths(bool mobile)
     {
-        var editor = Editor("container", upgradeLayoutToV3: !mobile); editor.Draft.Children[0].IsLocked = true;
+        var editor = Editor("container"); editor.Draft.Children[0].IsLocked = true;
         using var inspector = new TemplateInspector { MobileStyle = mobile }; inspector.Display(editor);
         using var panel = new TemplateLayoutPanel(); panel.Display(editor);
         Control content = mobile ? inspector : panel;
@@ -295,7 +295,7 @@ public sealed class NativeInspectorOptionsTests
 
     private static Control Group(Control inspector, string name) => Assert.Single(inspector.GetVisualDescendants().OfType<Control>(),
         control => AutomationProperties.GetName(control) == name && control.GetVisualDescendants().OfType<RadioButton>().Any());
-    private static WMTemplateEditorState Editor(string kind, bool upgradeLayoutToV3 = false)
+    private static WMTemplateEditorState Editor(string kind)
     {
         var doc = new WMCanvas { LayoutSchemaVersion = 2, Name = "分段选项验收", CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false } };
         IWMControl node = kind == "line" ? new WMLine { ID = "NODE" } : new WMContainer { ID = "NODE", BackgroundColor = "#E53D45FF" };
@@ -304,7 +304,7 @@ public sealed class NativeInspectorOptionsTests
         if (kind == "primary") WMPosterAssetSlots.EnsurePrimary(doc);
         if (kind == "flow") { doc.Children.Clear(); var parent = new WMContainer { ID = "PARENT", Style = new() { Position = WMPosition.Absolute } }; parent.Controls.Add(node); doc.Children.Add(parent); }
         if (kind == "asset") WMPosterAssetSlots.SetReplaceable(doc, node, true);
-        var editor = WMTemplateEditorState.Create(doc, trackDefaultPrimary: false, upgradeLayoutToV3);
+        var editor = WMTemplateEditorState.Create(doc, trackDefaultPrimary: false);
         if (kind is not "canvas" and not "primary") editor.Select("NODE");
         return editor;
     }

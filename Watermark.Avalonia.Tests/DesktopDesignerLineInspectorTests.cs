@@ -78,10 +78,9 @@ public sealed class DesktopDesignerLineInspectorTests
     }
 
     [AvaloniaFact]
-    public async Task LayoutToggleOpensLineAnchorsWithoutChangingTheTemplate()
+    public async Task LayoutToggleOpensLinePlacementWithoutChangingTheTemplate()
     {
         var document = Design();
-        WMLayoutMigration.UpgradeToV3InMemory(document);
         var window = new MainWindow(document);
         window.Show();
         var editor = Child<TemplateCanvas>(window).Editor!;
@@ -105,13 +104,15 @@ public sealed class DesktopDesignerLineInspectorTests
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
             Assert.Equal(before, renderer.Metrics);
             Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<InspectorNumericField>(), field =>
-                AutomationProperties.GetName(field.Number) == "水平距离");
+                AutomationProperties.GetName(field.Number) == "水平坐标");
 
-            var distance = Number(overlay, "水平距离");
+            Child<Expander>(overlay, options => AutomationProperties.GetName(options) == "高级布局").IsExpanded = true;
+            Pump(window);
+            var distance = Number(overlay, "水平坐标");
             distance.Number.Value = 5;
             distance.CloseEditor();
             await Settled(window);
-            Assert.Equal(5, Assert.IsType<WMLine>(editor.Draft.Children[0]).Style.Constraints!.Horizontal.Offset);
+            Assert.Equal(5, Assert.IsType<WMLine>(editor.Draft.Children[0]).Style.Transform.OffsetXPercent);
             Assert.Equal(2, editor.HistoryCount);
             trigger.Focus(NavigationMethod.Tab);
             window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);

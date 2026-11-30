@@ -286,17 +286,12 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                         [WMWorkspaceRecoveryAction.RemoveAffectedMedia,
                          WMWorkspaceRecoveryAction.DiscardSession])]);
 
-            var missingTemplateResources = FindMissingTemplateResources(session);
-            if (missingTemplateResources.Count > 0)
+            var templateIssues = FindTemplateResourceIssues(session);
+            if (templateIssues.Count > 0)
                 return new WMWorkspaceOpenResult(
                     WMWorkspaceOpenStatus.MissingTemplateResource,
                     session,
-                    [new WMWorkspaceRecoveryIssue(
-                        WMWorkspaceOpenStatus.MissingTemplateResource,
-                        "已应用模板的资源快照不完整。",
-                        missingTemplateResources,
-                        [WMWorkspaceRecoveryAction.RemoveTemplateOperation,
-                         WMWorkspaceRecoveryAction.DiscardSession])]);
+                    templateIssues);
 
             var issues = restoredBackup
                 ? new[]
@@ -769,9 +764,10 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
             RequiredFeatures = session.RequiredFeatures ?? []
         };
 
-    private IReadOnlyList<string> FindMissingTemplateResources(WMWorkspaceSession session)
+    private IReadOnlyList<WMWorkspaceRecoveryIssue> FindTemplateResourceIssues(WMWorkspaceSession session)
     {
         var missing = new HashSet<string>(StringComparer.Ordinal);
+        var unsupported = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var templates = watermarkOnly
             ? session.Media.Where(media => session.WatermarksByMediaId?.ContainsKey(media.Id) != true)
                 .Select(media => WMWorkspaceController.GetEffectiveLegacyTemplateOperation(session, media))
@@ -784,6 +780,10 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
             {
                 var selection = JsonSerializer.Deserialize(operation.ParametersJson, Json.WMWorkspaceTemplateSelection);
                 if (HasMissingTemplateResources(session, selection)) missing.Add(operation.Id);
+            }
+            catch (NotSupportedException ex)
+            {
+                AddUnsupported(ex.Message, operation.Id);
             }
             catch
             {
@@ -801,13 +801,31 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                         || HasMissingTemplateResources(session, selection))
                         missing.Add(WatermarkResourceId(media.Id));
                 }
+                catch (NotSupportedException ex)
+                {
+                    AddUnsupported(ex.Message, WatermarkResourceId(media.Id));
+                }
                 catch
                 {
                     missing.Add(WatermarkResourceId(media.Id));
                 }
             }
         }
-        return missing.ToArray();
+        var issues = unsupported.Select(issue => ResourceIssue(issue.Key, issue.Value)).ToList();
+        if (missing.Count > 0) issues.Add(ResourceIssue("已应用模板的资源快照不完整。", missing.ToArray()));
+        return issues;
+
+        void AddUnsupported(string message, string id)
+        {
+            if (!unsupported.TryGetValue(message, out var ids)) unsupported[message] = ids = [];
+            ids.Add(id);
+        }
+
+        static WMWorkspaceRecoveryIssue ResourceIssue(string message, IReadOnlyList<string> ids) => new(
+            WMWorkspaceOpenStatus.MissingTemplateResource,
+            message,
+            ids,
+            [WMWorkspaceRecoveryAction.RemoveTemplateOperation, WMWorkspaceRecoveryAction.DiscardSession]);
     }
 
     private static string WatermarkResourceId(string mediaId) => $"watermark:{mediaId}";
@@ -815,9 +833,9 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
     private static bool HasMissingTemplateResources(WMWorkspaceSession session, WMWorkspaceTemplateSelection? selection)
     {
         if (string.IsNullOrWhiteSpace(selection?.CanvasJson)) return false;
+        var canvas = Global.ReadConfig(selection.CanvasJson);
         var defaultPath = WMTemplateSnapshotService.ResolveDefaultPrimaryPath(session, selection.DefaultPrimaryResource);
         if (!string.IsNullOrWhiteSpace(defaultPath) && !File.Exists(defaultPath)) return true;
-        var canvas = Global.ReadConfig(selection.CanvasJson);
         foreach (var control in Global.EnumerateControls(canvas))
         {
             var path = control switch

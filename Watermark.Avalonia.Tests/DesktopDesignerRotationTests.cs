@@ -275,7 +275,7 @@ public sealed class DesktopDesignerRotationTests
 
     private static async Task VerifyDragCanRestartAfterEarlyRenderResult(bool returnToStart, bool fails)
     {
-        var editor = WMTemplateEditorState.Create(AbsoluteRedLayerDesign(), trackDefaultPrimary: false, upgradeLayoutToV3: false);
+        var editor = WMTemplateEditorState.Create(AbsoluteRedLayerDesign(), trackDefaultPrimary: false);
         await using var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()),
             retainNativePresentation: true);
         using var canvas = new TemplateCanvas { Editor = editor, DesktopDesignerViewport = true, SnappingEnabled = false };

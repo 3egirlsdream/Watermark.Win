@@ -137,7 +137,7 @@ public sealed class TemplateInspectorTests
     {
         var canvas = Canvas();
         canvas.Children.Add(new WMLogo { ID = "LOGO", Style = new WMStyle { Position = WMPosition.Absolute } });
-        var editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false, upgradeLayoutToV3: true);
+        var editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false);
         editor.Select("LOGO");
         using var inspector = new TemplateLayoutPanel();
         var window = ShowLayout(inspector, editor);
@@ -344,7 +344,7 @@ public sealed class TemplateInspectorTests
         var canvas = Canvas();
         canvas.Children.Add(new WMContainer { ID = "GROUP", Name = "内容组", Style = new WMStyle
         { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(80), Height = WMStyleLength.Percent(25) } });
-        var editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false, upgradeLayoutToV3: false);
+        var editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false);
         editor.Select("GROUP");
         using var inspector = new TemplateInspector { MobileStyle = true };
         var window = Show(inspector, editor);
@@ -419,6 +419,8 @@ public sealed class TemplateInspectorTests
     private static Window ShowLayout(TemplateLayoutPanel panel, WMTemplateEditorState editor)
     {
         panel.Display(editor);
+        if (panel.Children.OfType<Border>().Select(card => card.Child).OfType<Expander>().SingleOrDefault() is { } advanced)
+            advanced.IsExpanded = true;
         var window = new Window { Width = 350, Height = 900, Content = panel };
         window.Show(); Pump(); return window;
     }

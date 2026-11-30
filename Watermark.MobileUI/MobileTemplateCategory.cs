@@ -56,7 +56,7 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
     public MobileTemplateCategory(WMNativeWorkspaceHost host, WMNativeTemplateLibraryHost library, IWMPosterAssetLibrary assets,
         IWMHapticFeedback? haptic = null, IWMSystemBackDispatcher? back = null, Func<string,Stream?>? openAssetPreview = null) : base(host, haptic)
     {
-        this.library = library; this.assets = assets; this.back = back; this.openAssetPreview = openAssetPreview ?? host.Surfaces.OpenRead; applied = new WMNativeAppliedTemplateSession(host.Controller, upgradeLayoutToV3: false);
+        this.library = library; this.assets = assets; this.back = back; this.openAssetPreview = openAssetPreview ?? host.Surfaces.OpenRead; applied = new WMNativeAppliedTemplateSession(host.Controller);
         Settings = new MobileCanvasControls(() => applied.Editor, () => CanEdit && applied.Editor is not null, haptic, back, () => (State.CurrentMedia?.Artifact.Width ?? 6000, State.CurrentMedia?.Artifact.Height ?? 6000));
         Settings.Notice += ShowNotice; Settings.ChoosePrimaryRequested += ChoosePrimary;
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
@@ -117,8 +117,7 @@ public sealed class MobileTemplateCategory : MobileWorkspaceCategory
         else if (library.Library.Templates.FirstOrDefault(item => item.ID == id)?.Canvas is { } canvas)
         {
             var path = Path.Combine(Path.GetDirectoryName(library.ConfigPath(id))!, "default.jpg");
-            var compatibilityCanvas = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false, upgradeLayoutToV3: false).Draft;
-            edit = WMWorkspaceTemplateEdit.FromCanvas(compatibilityCanvas,
+            edit = WMWorkspaceTemplateEdit.FromCanvas(WMTemplateEditorState.Create(canvas).Draft,
                 !string.IsNullOrWhiteSpace(canvas.Path) ? canvas.Path : File.Exists(path) ? path : "");
         }
         else return Task.FromResult(false);

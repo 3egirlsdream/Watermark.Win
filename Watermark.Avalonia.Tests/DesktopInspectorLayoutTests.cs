@@ -59,8 +59,16 @@ public sealed class DesktopInspectorLayoutTests
             Assert.True(position.Y >= triggerBottom);
             Assert.True(position.X + floating.Bounds.Width <= overlay.Bounds.Width);
             Assert.True(position.Y + floating.Bounds.Height <= overlay.Bounds.Height);
-            Assert.Single(floating.GetVisualDescendants().OfType<ScrollViewer>(), scroll => scroll.Content is TemplateLayoutPanel);
-            Assert.Equal(!locked, Reset(floating).IsEffectivelyEnabled);
+            var scroll = Assert.Single(floating.GetVisualDescendants().OfType<ScrollViewer>(), scroll => scroll.Content is TemplateLayoutPanel);
+            var advanced = Advanced(Assert.IsType<TemplateLayoutPanel>(scroll.Content));
+            Assert.False(advanced.IsExpanded);
+            advanced.IsExpanded = true;
+            Pump(window);
+            if (mode == "flow")
+                Assert.DoesNotContain(floating.GetVisualDescendants().OfType<Button>(),
+                    button => AutomationProperties.GetName(button) == "重置变换");
+            else
+                Assert.Equal(!locked, Reset(floating).IsEffectivelyEnabled);
 
             Tap(trigger);
             Pump(window);
@@ -84,23 +92,24 @@ public sealed class DesktopInspectorLayoutTests
         var window = Show(panel, editor);
         try
         {
-            var size = Section(panel, "尺寸与包裹");
-            var transform = Section(panel, "层级与变换");
+            var size = (StackPanel)Section(panel, "尺寸与定位").Child!;
+            var transform = Assert.IsType<StackPanel>(Advanced(panel).Content);
             var choices = size.GetVisualDescendants().OfType<InspectorOptionGroup<WMStyleUnit>>().ToArray();
             Assert.Equal(new[] { "宽度", "高度" }, choices.Select(AutomationProperties.GetName));
             Assert.Equal(mode == "auto" ? 0 : 2, size.GetVisualDescendants().OfType<InspectorNumericField>().Count());
-            Assert.Equal(new[] { "层叠顺序", "旋转角度", "水平缩放", "垂直缩放" },
-                transform.GetVisualDescendants().OfType<InspectorNumericField>().Select(field => AutomationProperties.GetName(field.Number)));
+            string[] transformLabels = ["层叠顺序", "水平坐标", "垂直坐标", "旋转", "水平缩放", "垂直缩放"];
+            Assert.Equal(transformLabels, transform.GetVisualDescendants().OfType<InspectorNumericField>()
+                .Select(field => AutomationProperties.GetName(field.Number)).Where(transformLabels.Contains));
             Assert.Equal(!locked, Reset(transform).IsEffectivelyEnabled);
 
-            foreach (var section in new[] { size, transform })
+            var heading = Assert.IsAssignableFrom<TextBlock>(size.Children[0]);
+            Assert.Equal(11, heading.FontSize);
+            Assert.Equal(16.5, heading.LineHeight);
+            Assert.Contains(transform.Children.OfType<TextBlock>(), field => field.Text == "变换" && field.FontSize == 11);
+            foreach (var stack in new[] { size, transform })
             {
-                var stack = Assert.IsType<StackPanel>(section.Child);
-                var heading = Assert.IsAssignableFrom<TextBlock>(stack.Children[0]);
-                Assert.Equal(11, heading.FontSize);
-                Assert.Equal(16.5, heading.LineHeight);
                 Assert.Equal(!locked, stack.IsEffectivelyEnabled);
-                foreach (var field in section.GetVisualDescendants().OfType<InspectorNumericField>())
+                foreach (var field in stack.GetVisualDescendants().OfType<InspectorNumericField>())
                 {
                     var readout = field.Children.OfType<Grid>().Single(grid => grid.Classes.Contains("inspector-readout"));
                     Assert.Equal(30, readout.Bounds.Height);
@@ -142,14 +151,16 @@ public sealed class DesktopInspectorLayoutTests
         try
         {
             Pump(window);
-            var sections = panel.Children.OfType<Border>().Select(border =>
-                ((TextBlock)((StackPanel)border.Child!).Children[0]).Text).ToArray();
-            string[] nodeSections = ["尺寸与包裹", "水平定位", "垂直定位", "联合居中与快捷对齐", "层级与变换"];
-            Assert.Equal(nodeSections, sections.Where(nodeSections.Contains));
+            var sections = panel.Children.OfType<Border>().Select(border => border.Child)
+                .OfType<StackPanel>().Select(stack => Assert.IsAssignableFrom<TextBlock>(stack.Children[0]).Text).ToArray();
+            Assert.Contains("尺寸与定位", sections);
+            Assert.Equal(kind == "container", sections.Contains("连续布局"));
+            Assert.Equal(mode != "flow", sections.Contains("快捷对齐与锚定"));
+            Assert.False(Advanced(panel).IsExpanded);
             Assert.Contains("画布全局布局", sections);
             var inspectorNames = inspector.GetVisualDescendants().OfType<Control>().Select(AutomationProperties.GetName).ToArray();
             Assert.DoesNotContain(inspectorNames, name => name is
-                "尺寸策略" or "水平距离" or "水平贴靠方式" or "层叠顺序" or "所属容器" or "重置变换");
+                "尺寸策略" or "水平坐标" or "定位方式" or "层叠顺序" or "所属容器" or "重置变换");
             if (kind == "line")
             {
                 Assert.Contains("粗细", inspectorNames);
@@ -160,11 +171,15 @@ public sealed class DesktopInspectorLayoutTests
             Pump(window);
             Assert.NotNull(Section(panel, "画布全局布局"));
             Assert.Contains(panel.GetVisualDescendants().OfType<TextBlock>(),
-                text => text.Text == "点击画布中的组件即可调整其定位与锚定");
+                text => text.Text == "点击画布中的组件即可调整尺寸和布局");
             Assert.DoesNotContain(panel.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "重置变换");
             editor.Select("NODE");
             Pump(window);
-            Assert.NotNull(Reset(panel));
+            Advanced(panel).IsExpanded = true;
+            Pump(window);
+            var resetButtons = panel.GetVisualDescendants().OfType<Button>()
+                .Where(button => AutomationProperties.GetName(button) == "重置变换");
+            Assert.Equal(mode == "flow" ? 0 : 1, resetButtons.Count());
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
             Assert.Equal(1, editor.HistoryCount);
         }
@@ -197,7 +212,7 @@ public sealed class DesktopInspectorLayoutTests
     }
 
     [AvaloniaFact]
-    public void ResetCommitsOneUndoAndKeepsSizesAndRelativeAnchors()
+    public void ResetCommitsOneUndoAndKeepsSizesAndInsets()
     {
         var editor = Editor("container", "anchored");
         using var panel = new TemplateLayoutPanel();
@@ -214,10 +229,10 @@ public sealed class DesktopInspectorLayoutTests
             Assert.Equal(1, style.Transform.ScaleX);
             Assert.Equal(1, style.Transform.ScaleY);
             Assert.Equal(0, style.Transform.Rotation);
-            Assert.Equal(WMHorizontalAnchorMode.Left, style.Constraints!.Horizontal.Mode);
-            Assert.Equal(7, style.Constraints.Horizontal.Offset, 8);
-            Assert.Equal(WMVerticalAnchorMode.Top, style.Constraints.Vertical.Mode);
-            Assert.Equal(4, style.Constraints.Vertical.Offset, 8);
+            Assert.Equal(7, style.Left!.Value, 8);
+            Assert.Equal(4, style.Top!.Value, 8);
+            Assert.Null(style.Right);
+            Assert.Null(style.Bottom);
             Assert.Equal(40, style.Width.Value);
             Assert.Equal(2, editor.HistoryCount);
             Tap(retired);
@@ -250,6 +265,8 @@ public sealed class DesktopInspectorLayoutTests
             editor.Select("NODE");
             var overlay = window.GetVisualDescendants().OfType<TemplateLayoutOverlay>().Single();
             overlay.Open();
+            Pump(window);
+            Advanced(Assert.Single(overlay.GetVisualDescendants().OfType<TemplateLayoutPanel>())).IsExpanded = true;
             Pump(window);
             var button = Reset(overlay);
             button.BringIntoView();
@@ -304,6 +321,9 @@ public sealed class DesktopInspectorLayoutTests
         }
     }
 
+    private static Expander Advanced(TemplateLayoutPanel panel) =>
+        Assert.Single(panel.Children.OfType<Border>().Select(card => card.Child).OfType<Expander>());
+
     private static Button Reset(Control root) => Assert.Single(root.GetVisualDescendants().OfType<Button>(),
         button => AutomationProperties.GetName(button) == "重置变换");
 
@@ -339,7 +359,7 @@ public sealed class DesktopInspectorLayoutTests
         var doc = new WMCanvas
         {
             Name = "布局验收",
-            LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
+            LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
             CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 },
             ImageProperties = new WMImage { Show = false }
         };
@@ -350,7 +370,7 @@ public sealed class DesktopInspectorLayoutTests
             doc.Children.Add(parent);
         }
         else doc.Children.Add(node);
-        var editor = WMTemplateEditorState.Create(doc, trackDefaultPrimary: false, upgradeLayoutToV3: true);
+        var editor = WMTemplateEditorState.Create(doc, trackDefaultPrimary: false);
         editor.Select("NODE");
         return editor;
     }
@@ -358,6 +378,7 @@ public sealed class DesktopInspectorLayoutTests
     private static Window Show(TemplateLayoutPanel panel, WMTemplateEditorState editor)
     {
         panel.Display(editor);
+        Advanced(panel).IsExpanded = true;
         var window = new Window { Width = 340, Height = 900, Content = new ScrollViewer { Content = panel }, UseLayoutRounding = false };
         window.Show();
         Pump(window);

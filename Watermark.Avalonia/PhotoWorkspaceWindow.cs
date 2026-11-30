@@ -1102,7 +1102,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private void DuplicateAppliedLayer(string id)
     {
         if (!CanEditApplied || !HasCurrentAppliedDesign) return;
-        try { TemplateLayerCommands.Duplicate(appliedSession.Editor!, id, bounds: appliedCanvas.CurrentFrame?.Layers.Select(layer => layer.Bounds).ToArray()); }
+        try { TemplateLayerCommands.Duplicate(appliedSession.Editor!, id); }
         catch (Exception ex) { ShowToast(ex.Message, true); }
     }
 
@@ -1116,8 +1116,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         {
             await TemplateLayerCommands.DeleteAsync(origin, id,
                 (name, count) => DesktopLayerDeleteDialog.ConfirmAsync(this, overlayRoot, applicationContent, name, count, fromInspector: true),
-                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(appliedSession.Editor, origin),
-                appliedCanvas.CurrentFrame?.Layers.Select(layer => layer.Bounds).ToArray());
+                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(appliedSession.Editor, origin));
         }
         finally
         {

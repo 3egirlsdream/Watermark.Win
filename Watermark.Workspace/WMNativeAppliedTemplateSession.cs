@@ -9,8 +9,7 @@ namespace Watermark.Razor.Workspace;
 public sealed class WMNativeAppliedTemplateSession(
     WMWorkspaceController controller,
     Func<bool>? holdsGesturePreview = null,
-    bool deferPreviewUntilCommit = false,
-    bool upgradeLayoutToV3 = false) : IAsyncDisposable
+    bool deferPreviewUntilCommit = false) : IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly HashSet<Task> pending = [];
@@ -21,6 +20,7 @@ public sealed class WMNativeAppliedTemplateSession(
     private string? loadedJson;
     private string? submittedJson;
     private string? initialJson, initialPrimaryPath;
+    private string? rejectedCanvasJson;
     private string? requestedPrimaryPath, loadedPrimaryPath, submittedPrimaryPath;
     private bool disposed, includeCommitted, discarding;
     private Owner? owner;
@@ -44,13 +44,27 @@ public sealed class WMNativeAppliedTemplateSession(
             && state.TemplateEdit is { TemplateId.Length: > 0, CanvasJson.Length: > 0 };
         if (!active) { Detach(); return false; }
         var edit = state.TemplateEdit!;
+        if (edit.CanvasJson == rejectedCanvasJson) return false;
         if (Editor is null || owner != nextOwner || !OwnsEdit(edit))
         {
+            WMTemplateEditorState nextEditor;
+            try
+            {
+                var canvas = Global.ReadConfig(edit.CanvasJson!);
+                canvas.Path = edit.DefaultPrimaryPath ?? "";
+                nextEditor = WMTemplateEditorState.Create(canvas);
+            }
+            catch (NotSupportedException ex)
+            {
+                Detach();
+                rejectedCanvasJson = edit.CanvasJson;
+                Failed?.Invoke(ex.Message);
+                return false;
+            }
             Detach(); owner = nextOwner; templateId = edit.TemplateId; loadedJson = requestedJson = initialJson = edit.CanvasJson;
             libraryFolder = edit.LibraryFolder;
             loadedPrimaryPath = requestedPrimaryPath = initialPrimaryPath = edit.DefaultPrimaryPath;
-            var canvas = Global.ReadConfig(edit.CanvasJson!); canvas.Path = edit.DefaultPrimaryPath ?? "";
-            Editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false, upgradeLayoutToV3);
+            Editor = nextEditor;
             Editor.DetailedChanged += OnEditorChanged;
             Changed?.Invoke();
         }
@@ -195,7 +209,7 @@ public sealed class WMNativeAppliedTemplateSession(
         latest?.Cancel(); latest?.Dispose(); latest = null;
         if (Editor is not null) Editor.DetailedChanged -= OnEditorChanged;
         Editor = null; owner = null; templateId = libraryFolder = requestedJson = loadedJson = submittedJson = initialJson = null;
-        initialPrimaryPath = null;
+        initialPrimaryPath = rejectedCanvasJson = null;
         requestedPrimaryPath = loadedPrimaryPath = submittedPrimaryPath = null;
     }
     public async ValueTask DisposeAsync()

@@ -203,7 +203,7 @@ public sealed class DesktopDesignerLayerHitTests
         var layout = new WMTemplateLayoutSnapshot(preview.CanvasWidth, preview.CanvasHeight, preview.ContentViewport, preview.Bounds);
         using var stream = new MemoryStream(preview.ImageBytes);
         using var bitmap = new Bitmap(stream);
-        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: false, upgradeLayoutToV3: false);
+        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: false);
         using var canvas = new TemplateCanvas { Editor = editor, DesktopDesignerViewport = true, AllowViewportPan = false };
         var window = new Window { Width = 620, Height = 550, Content = canvas };
         window.Show();

@@ -113,7 +113,7 @@ public sealed partial class MobileTemplatesPage
             }
             else
             {
-                var draft=WMNativeTemplateDraftSession.Create(workspace,document,upgradeLayoutToV3:false);
+                var draft=WMNativeTemplateDraftSession.Create(workspace,document);
                 try{editor=new(document,library,assets,openAssetPreview,shell,haptic,back,draftSession:draft);}
                 catch{await draft.DisposeAsync();throw;}
             }

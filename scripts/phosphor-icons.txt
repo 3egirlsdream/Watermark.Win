@@ -28,7 +28,6 @@ bell-ringing
 bounding-box
 broom
 calendar-blank
-cards-three
 caret-circle-down
 caret-circle-up
 caret-down
@@ -110,7 +109,6 @@ info
 layout
 leaf
 lightbulb
-link-simple
 list
 lock
 lock-key-open

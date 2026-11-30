@@ -40,6 +40,27 @@ public sealed class WMTemplateStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task UnsupportedLayoutCannotOverwriteTheSavedTemplate()
+    {
+        var valid = new WMCanvas
+        {
+            LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
+            CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed }
+        };
+        WMPosterAssetSlots.SetPrimaryEnabled(valid, false);
+        var store = new WMTemplateStore();
+        await store.SaveForEditorAsync(valid, root);
+        var configPath = Path.Combine(root, valid.ID, "config.json");
+        var saved = await File.ReadAllTextAsync(configPath);
+
+        valid.LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion + 1;
+        var error = await Assert.ThrowsAsync<WMTemplateValidationException>(() => store.SaveForEditorAsync(valid, root));
+
+        Assert.Equal("LayoutSchemaVersion", Assert.Single(error.Errors).Field);
+        Assert.Equal(saved, await File.ReadAllTextAsync(configPath));
+    }
+
+    [Fact]
     public async Task SaveForEditor_WritesCanonicalV2LayoutAndReopensWithIdenticalPixels()
     {
         Directory.CreateDirectory(root);

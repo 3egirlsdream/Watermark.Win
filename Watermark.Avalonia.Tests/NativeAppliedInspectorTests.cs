@@ -98,7 +98,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         await using var context = await OpenAsync();
         var editor = context.Editor;
-        Assert.Equal(WMLayoutMigration.V2SchemaVersion, editor.Draft.LayoutSchemaVersion);
+        Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, editor.Draft.LayoutSchemaVersion);
         await context.SelectAsync("GROUP");
         var history = editor.HistoryCount;
         var before = context.Host.Metrics.Snapshot();
@@ -124,42 +124,6 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Equal("TEXT", Assert.Single(restored.Controls).ID);
     }
 
-    [AvaloniaFact]
-    public async Task FlatCardDelete_LeavesTheReferencedTextInPlaceAndRemainsUndoable()
-    {
-        await using var context = await OpenV3Async(KeepTextCard);
-        var editor = context.Editor;
-        await context.SelectAsync("GROUP");
-        var text = Assert.IsType<WMText>(WMControlTree.Find(editor.Draft, "TEXT"));
-        Assert.Contains("GROUP", text.Style.Constraints!.Horizontal.TargetIds);
-        Assert.Empty(Assert.IsType<WMContainer>(WMControlTree.Find(editor.Draft, "GROUP")).Controls);
-        var frame = context.Surface.CurrentFrame!;
-        var original = Assert.Single(frame.Layers, layer => layer.NodeId == "TEXT").Bounds;
-        var history = editor.HistoryCount;
-        var before = context.Host.Metrics.Snapshot();
-
-        Click(context.Inspector, "删除");
-        await Until(() => !Field<bool>(context.Window, "editingApplied"));
-        await context.Session.WaitForPreviewAsync();
-        await Until(() => !ReferenceEquals(frame, context.Surface.CurrentFrame));
-        Assert.Empty(DeleteDialogs(context.Window));
-        Assert.Null(WMControlTree.Find(editor.Draft, "GROUP"));
-        Assert.Equal(history + 1, editor.HistoryCount);
-        var remaining = Assert.IsType<WMText>(WMControlTree.Find(editor.Draft, "TEXT"));
-        Assert.Empty(remaining.Style.Constraints!.Horizontal.TargetIds);
-        Assert.Empty(remaining.Style.Constraints.Vertical.TargetIds);
-        var current = Assert.Single(context.Surface.CurrentFrame!.Layers, layer => layer.NodeId == "TEXT").Bounds;
-        Assert.Equal(original.X, current.X, 6);
-        Assert.Equal(original.Y, current.Y, 6);
-        AssertStages(before, context.Host.Metrics.Snapshot(), 0);
-
-        await EditHistoryAsync(context);
-        Assert.NotNull(WMControlTree.Find(editor.Draft, "GROUP"));
-        Assert.Contains("GROUP", WMControlTree.Find(editor.Draft, "TEXT")!.Style.Constraints!.Horizontal.TargetIds);
-        await EditHistoryAsync(context, redo: true);
-        Assert.Null(WMControlTree.Find(editor.Draft, "GROUP"));
-        Assert.NotNull(WMControlTree.Find(editor.Draft, "TEXT"));
-    }
 
     [AvaloniaTheory]
     [InlineData("undo")]
@@ -193,31 +157,20 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     [InlineData("selection")]
     [InlineData("transaction")]
     [InlineData("detach")]
-    public async Task FlatCardDelete_IgnoresAStaleOrUnavailableInspectorAction(string change)
+    public async Task DeleteConfirmation_CannotRemoveAChangedOrDetachedDraft(string change)
     {
-        await using var context = await OpenV3Async(KeepTextCard);
-        var editor = context.Editor;
+        await using var context = await OpenAsync(); var editor = context.Editor;
         if (change == "undo") editor.Mutate("预先编辑", () => editor.Draft.Name = "Changed", WMTemplateChangeKind.Selection);
-        await context.SelectAsync("GROUP");
-        var delete = ByName<Button>(context.Inspector, "删除");
+        await context.SelectAsync("GROUP"); Click(context.Inspector, "删除"); context.Window.UpdateLayout();
+        await Until(() => DeleteDialogs(context.Window).Any()); var dialog = Assert.Single(DeleteDialogs(context.Window));
         if (change == "undo") editor.Undo();
-        else if (change == "edit")
-        {
-            editor.Mutate("外部变化", () => editor.Draft.Name = "Latest", WMTemplateChangeKind.Selection);
-            await Until(() => delete.GetVisualRoot() is null);
-        }
-        else if (change == "selection") await context.SelectAsync("LOGO");
+        else if (change == "edit") editor.Mutate("外部变化", () => editor.Draft.Name = "Latest", WMTemplateChangeKind.Selection);
+        else if (change == "selection") editor.Select("LOGO");
         else if (change == "transaction") editor.BeginTransaction("外部事务");
-        else
-        {
-            await context.Host.Controller.DiscardTransientEditsAsync();
-            await Until(() => context.Session.Editor is null);
-        }
-
-        var history = editor.HistoryCount;
-        delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.Equal(history, editor.HistoryCount);
-        Assert.NotNull(WMControlTree.Find(editor.Draft, "GROUP"));
+        else await context.Host.Controller.DiscardTransientEditsAsync();
+        if (change == "detach") await Until(() => context.Session.Editor is null);
+        var history = editor.HistoryCount; Click(dialog, "删除"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
+        Assert.Equal(history, editor.HistoryCount); Assert.NotNull(WMControlTree.Find(editor.Draft, "GROUP"));
         Assert.NotNull(WMControlTree.Find(editor.Draft, "TEXT"));
         if (editor.IsTransactionActive) editor.CancelTransaction();
     }
@@ -384,7 +337,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     [InlineData(true)]
     public async Task FullInstanceEditor_PreviewsTheAppliedLogoAndRendersOnceOnApply(bool resize)
     {
-        await using var context = await OpenV3Async();
+        await using var context = await OpenAsync();
         var initialState = context.Host.Controller.State;
         Click(context.Window, "完整编辑");
         await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
@@ -411,7 +364,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
                 await Field<Task>(designer, "renderTask").WaitAsync(TimeSpan.FromSeconds(15));
                 Assert.True(editor.IsTransactionActive);
                 Assert.True(canvas.IsInteracting);
-                Assert.NotSame(before, canvas.CurrentFrame);
+                Assert.Same(before, canvas.CurrentFrame);
                 AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
             }
 
@@ -420,7 +373,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             var finalLogo = Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "LOGO").Bounds;
             Assert.Equal(2, editor.HistoryCount);
             if (resize) Assert.True(finalLogo.Width > logo.Width);
-            else Assert.True(finalLogo.X < logo.X);
+            else Assert.True(finalLogo.Transform.OffsetXPercent < logo.Transform.OffsetXPercent);
             AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
             var settled = context.Host.Metrics.Snapshot();
             Click(designer, "应用到工作台");
@@ -790,7 +743,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         });
         var editor = context.Editor;
         Assert.False(editor.IsDirty);
-        Assert.Equal(WMLayoutMigration.V2SchemaVersion, editor.Draft.LayoutSchemaVersion);
+        Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, editor.Draft.LayoutSchemaVersion);
         var container = Assert.IsType<WMContainer>(WMControlTree.Find(editor.Draft, "GROUP"));
         Assert.Equal(new[] { "TEXT", "SECOND" }, container.Controls.Select(child => child.ID));
         Assert.All(container.Controls, child =>
@@ -835,7 +788,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Click(context.Window, "应用模板");
         await Until(() => !context.Host.Controller.State.HasTransientEdits && !context.Session.IsBusy);
         var saved = Global.ReadConfig(context.Host.Controller.State.TemplateEdit!.CanvasJson!);
-        Assert.Equal(WMLayoutMigration.V2SchemaVersion, saved.LayoutSchemaVersion);
+        Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, saved.LayoutSchemaVersion);
         var savedGroup = Assert.IsType<WMContainer>(WMControlTree.Find(saved, "GROUP"));
         Assert.Equal(4, savedGroup.Style.Gap);
         Assert.Equal(new[] { "TEXT", "SECOND" }, savedGroup.Controls.Select(child => child.ID));
@@ -846,7 +799,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     [AvaloniaFact]
     public async Task AppliedTemplate_LineKeepsAppearanceInTheInspectorAndPositionInTheCanvasOverlay()
     {
-        await using var context = await OpenV3Async(document => document.Children.Add(new WMLine
+        await using var context = await OpenAsync(document => document.Children.Add(new WMLine
         {
             ID = "LINE", Name = "分割线", PNode = new(2, "0"), Thickness = 2,
             Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(15), Top = WMStyleLength.Percent(90) }, LengthPercent = 40
@@ -855,7 +808,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         var inspector = context.Inspector;
         Assert.Contains(inspector.GetVisualDescendants().OfType<NumericUpDown>(), field => AutomationProperties.GetName(field) == "粗细");
         Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<NumericUpDown>(),
-            field => AutomationProperties.GetName(field) is "水平坐标" or "上外边距" or "水平距离");
+            field => AutomationProperties.GetName(field) is "水平坐标" or "上外边距");
         var overlay = Assert.Single(context.Window.GetVisualDescendants().OfType<TemplateLayoutOverlay>());
         var before = context.Host.Metrics.Snapshot();
         var frame = context.Surface.CurrentFrame;
@@ -863,15 +816,18 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         context.Window.UpdateLayout();
         Assert.True(overlay.IsOpen);
         Assert.True(context.Surface.IsEffectivelyEnabled);
-        Assert.NotNull(ByName<NumericUpDown>(overlay, "水平距离"));
-        Assert.NotNull(ByName<NumericUpDown>(overlay, "垂直距离"));
+        var advanced = ByName<Expander>(overlay, "高级布局");
+        advanced.IsExpanded = true;
+        context.Window.UpdateLayout();
+        Assert.NotNull(ByName<NumericUpDown>(overlay, "水平坐标"));
+        Assert.NotNull(ByName<NumericUpDown>(overlay, "垂直坐标"));
         await context.SelectAsync("LOGO");
         Dispatcher.UIThread.RunJobs();
         context.Window.UpdateLayout();
         Assert.True(overlay.IsOpen);
-        var offset = ByName<NumericUpDown>(overlay, "水平距离");
+        var offset = ByName<NumericUpDown>(overlay, "水平坐标");
         var logo = Assert.IsType<WMLogo>(WMControlTree.Find(context.Editor.Draft, "LOGO"));
-        Assert.Equal((decimal)logo.Style.Constraints!.Horizontal.Offset, offset.Value);
+        Assert.Equal((decimal)logo.Style.Transform.OffsetXPercent, offset.Value);
         Assert.Same(frame, context.Surface.CurrentFrame);
         Assert.Equal(1, context.Editor.HistoryCount);
         var original = Assert.Single(frame!.Layers, layer => layer.NodeId == "LOGO").Bounds;
@@ -881,13 +837,13 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.True(context.Editor.IsTransactionActive);
         Assert.Equal(1, context.Editor.HistoryCount);
         var adjusted = Assert.Single(context.Surface.CurrentFrame!.Layers, layer => layer.NodeId == "LOGO").Bounds;
-        Assert.Equal(original.ParentWidth * .03, adjusted.X - original.X, 6);
+        Assert.Equal(3, adjusted.Transform.OffsetXPercent - original.Transform.OffsetXPercent, 6);
         Assert.True(overlay.CommitPendingInputs());
         Assert.False(context.Editor.IsTransactionActive);
         Assert.Equal(2, context.Editor.HistoryCount);
         await EditHistoryAsync(context);
         var undone = Assert.Single(context.Surface.CurrentFrame!.Layers, layer => layer.NodeId == "LOGO").Bounds;
-        Assert.Equal(original.X, undone.X, 6);
+        Assert.Equal(original.Transform.OffsetXPercent, undone.Transform.OffsetXPercent, 6);
         AssertStages(before, context.Host.Metrics.Snapshot(), 0);
     }
 
@@ -895,9 +851,9 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task AppliedCanvas_AnchoredResizePreviewsSelectionWithoutReplayingImageUntilRelease(bool vertical, bool cancel)
+    public async Task AppliedCanvas_FlowResizePreviewsSelectionWithoutReplayingImageUntilRelease(bool vertical, bool cancel)
     {
-        await using var context = await OpenV3Async(document =>
+        await using var context = await OpenAsync(document =>
         {
             document.Children.Clear();
             document.Children.Add(new WMContainer
@@ -918,10 +874,10 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         canvas.SetZoom(.46);
         var frame = canvas.CurrentFrame!;
         var selected = Assert.Single(frame.Layers, layer => layer.NodeId == "NODE").Bounds;
+        var parent = Assert.Single(frame.Layers, layer => layer.NodeId == "PARENT").Bounds;
         var sibling = Assert.Single(frame.Layers, layer => layer.NodeId == "AFTER").Bounds;
-        Assert.Null(selected.ParentId);
-        var grip = new Point(selected.X + (vertical ? selected.Width / 2 : selected.Width),
-            selected.Y + (vertical ? selected.Height : selected.Height / 2));
+        var grip = new Point(parent.X + selected.X + (vertical ? selected.Width / 2 : selected.Width),
+            parent.Y + selected.Y + (vertical ? selected.Height : selected.Height / 2));
         var from = canvas.TranslatePoint(grip.Transform(canvas.ViewTransform), context.Window)!.Value;
         var to = from + (vertical ? new Vector(0, 16) : new Vector(16, 0));
         var original = Global.CanvasSerialize(editor.Draft);
@@ -935,15 +891,14 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Equal("NODE", editor.SelectedControlId);
         Assert.Equal(vertical ? "s" : "e", Field<string>(canvas, "handle"));
         Assert.NotEqual(original, Global.CanvasSerialize(editor.Draft));
-        Assert.NotSame(frame, canvas.CurrentFrame);
+        Assert.Same(frame, canvas.CurrentFrame);
         Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
         AssertStages(initial, context.Host.Metrics.Snapshot(), 0);
         var liveSelection = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
             .GetMethod("SelectionLayer", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(canvas, null));
-        Assert.InRange(((vertical ? liveSelection.Bounds.Height : liveSelection.Bounds.Width)
-            - (vertical ? selected.Height : selected.Width)) * canvas.Zoom, 15, 17);
-        var liveSibling = Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "AFTER").Bounds;
-        Assert.True(vertical ? liveSibling.Y > sibling.Y : liveSibling.X > sibling.X);
+        var originalSize = vertical ? selected.Height : selected.Width;
+        var liveSize = vertical ? liveSelection.Bounds.Height : liveSelection.Bounds.Width;
+        Assert.InRange((liveSize - originalSize) * canvas.Zoom, 14, 17);
 
         if (cancel) canvas.CancelGesture();
         else context.Window.MouseUp(to, MouseButton.Left);
@@ -954,21 +909,23 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         if (cancel)
         {
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            var restored = Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "NODE").Bounds;
             Assert.Equal((selected.X, selected.Y, selected.Width, selected.Height),
-                Box(Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "NODE").Bounds));
+                (restored.X, restored.Y, restored.Width, restored.Height));
             return;
         }
 
         await Until(() => !ReferenceEquals(frame, canvas.CurrentFrame));
-        var reflowed = Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "AFTER").Bounds;
-        Assert.True(vertical ? reflowed.Y > sibling.Y : reflowed.X > sibling.X);
+        var final = Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "NODE").Bounds;
+        var finalSize = vertical ? final.Height : final.Width;
+        Assert.Equal(vertical ? selected.Y : selected.X, vertical ? final.Y : final.X, 6);
+        Assert.Equal(liveSize, finalSize, 6);
+        var finalSibling = Assert.Single(canvas.CurrentFrame.Layers, layer => layer.NodeId == "AFTER").Bounds;
+        Assert.Equal(vertical ? sibling.Y : sibling.X, vertical ? finalSibling.Y : finalSibling.X, 6);
         var settled = context.Host.Metrics.Snapshot();
         await context.Session.CommitAsync();
         AssertStages(settled, context.Host.Metrics.Snapshot(), 1);
         Assert.False(context.Host.Controller.State.HasTransientEdits);
-
-        static (double X, double Y, double Width, double Height) Box(WMDesignBounds bounds) =>
-            (bounds.X, bounds.Y, bounds.Width, bounds.Height);
 
         static WMContainer Child(string id, int order, string color) => new()
         {
@@ -985,7 +942,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     [InlineData("logo", true)]
     public async Task AppliedCanvas_LeafResizeKeepsTheBorrowedPreviewUntilRelease(string kind, bool cancel)
     {
-        await using var context = await OpenV3Async(document =>
+        await using var context = await OpenAsync(document =>
         {
             IWMControl node = kind switch
             {
@@ -1020,7 +977,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             context.Window.MouseMove(from + new Vector(offset, 0), RawInputModifiers.LeftMouseButton);
             await context.Session.WaitForPreviewAsync();
             Assert.True(context.Editor.IsTransactionActive);
-            Assert.NotSame(frame, canvas.CurrentFrame);
+            Assert.Same(frame, canvas.CurrentFrame);
             Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
             AssertStages(initial, context.Host.Metrics.Snapshot(), 0);
             var selection = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
@@ -1036,8 +993,10 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         AssertStages(initial, context.Host.Metrics.Snapshot(), 0);
         if (cancel)
         {
-            Assert.Equal(bounds.Width, Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "NODE").Bounds.Width, 6);
             Assert.Equal(draft, Global.CanvasSerialize(context.Editor.Draft));
+            var restored = Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "NODE").Bounds;
+            Assert.Equal((bounds.X, bounds.Y, bounds.Width, bounds.Height),
+                (restored.X, restored.Y, restored.Width, restored.Height));
             return;
         }
 
@@ -1062,7 +1021,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         var vertical = handle is "n" or "s";
         var leading = handle is "n" or "w";
-        await using var context = await OpenV3Async(document =>
+        await using var context = await OpenAsync(document =>
         {
             document.Children.Clear();
             document.Children.Add(new WMLine
@@ -1103,7 +1062,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             CheckGeometry(selection, length);
             Assert.True(context.Editor.IsTransactionActive);
             Assert.Equal(history, context.Editor.HistoryCount);
-            Assert.NotSame(frame, canvas.CurrentFrame);
+            Assert.Same(frame, canvas.CurrentFrame);
             Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
             AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
         }
@@ -1122,7 +1081,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.NotEqual(prepared, context.Host.Controller.State.PreviewUrl);
         AssertStages(settled, context.Host.Metrics.Snapshot(), 1);
         var restored = Global.ReadConfig(context.Host.Controller.State.TemplateEdit!.CanvasJson!);
-        Assert.Equal(WMLayoutMigration.V3SchemaVersion, restored.LayoutSchemaVersion);
+        Assert.Equal(2, restored.LayoutSchemaVersion);
         var line = Assert.IsType<WMLine>(Assert.Single(restored.Children));
         Assert.Equal("0", line.PNode.PID);
         Assert.Equal(0, line.PNode.SEQ);
@@ -1155,7 +1114,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         var flow = gesture == "flow";
         var rotate = gesture == "rotate";
-        await using var context = await OpenV3Async(document =>
+        await using var context = await OpenAsync(document =>
         {
             var logo = document.Children.OfType<WMLogo>().Single();
             document.Children.Clear();
@@ -1171,7 +1130,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
                     ID = "PARENT", PNode = new(0, "0"), BackgroundColor = "#DFF0FFFF",
                     Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(10), Top = WMStyleLength.Percent(25),
                         Width = WMStyleLength.Percent(70), Height = WMStyleLength.Percent(70), Gap = 5 },
-                    Controls = [logo, new WMContainer { ID = "AFTER", PNode = new(1, "PARENT"), BackgroundColor = "#E9B2DFFF",
+                    Controls = [logo, new WMContainer { ID = "AFTER", PNode = new(1, "PARENT"),
                         Style = new() { Width = WMStyleLength.Percent(25), Height = WMStyleLength.Percent(25) } }]
                 });
             }
@@ -1184,8 +1143,8 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         context.Window.UpdateLayout();
         var frame = canvas.CurrentFrame!;
         var bounds = Bounds(frame, "NODE");
-        Assert.Null(bounds.ParentId);
-        var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        var parentOffset = flow ? new Vector(Bounds(frame, "PARENT").X, Bounds(frame, "PARENT").Y) : default;
+        var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2) + parentOffset;
         var centerInWindow = canvas.TranslatePoint(center.Transform(canvas.ViewTransform), context.Window)!.Value;
         var from = rotate ? centerInWindow - new Vector(0, bounds.Height * canvas.Zoom / 2 + 40) : centerInWindow;
         var before = Global.CanvasSerialize(context.Editor.Draft);
@@ -1194,7 +1153,8 @@ public sealed class NativeAppliedInspectorTests : IDisposable
 
         context.Window.MouseDown(from, MouseButton.Left);
         var destination = from;
-        foreach (var offset in new[] { 8, 16 })
+        double? flowReleaseX = null;
+        foreach (var offset in flow ? new[] { 48, 74 } : new[] { 8, 16 })
         {
             destination = rotate
                 ? centerInWindow + (Vector)Matrix.CreateRotation(offset * Math.PI / 48).Transform((Point)(from - centerInWindow))
@@ -1202,13 +1162,17 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             context.Window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
             await context.Session.WaitForPreviewAsync();
             Assert.True(context.Editor.IsTransactionActive);
-            if (rotate) Assert.Same(frame, canvas.CurrentFrame);
-            else Assert.NotSame(frame, canvas.CurrentFrame);
+            Assert.Same(frame, canvas.CurrentFrame);
             Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
             AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
             var selection = Assert.IsType<WMDesignSceneLayer>(typeof(TemplateCanvas)
                 .GetMethod("SelectionLayer", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(canvas, null));
-            Verify(selection.Bounds, offset);
+            if (flow)
+            {
+                Assert.Equal(0, selection.Bounds.Transform.OffsetXPercent);
+                flowReleaseX = selection.Bounds.X;
+            }
+            else Verify(selection.Bounds, offset);
         }
 
         if (outcome == "cancel") canvas.CancelGesture();
@@ -1225,15 +1189,16 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         if (committed)
         {
             await Until(() => !ReferenceEquals(frame, canvas.CurrentFrame));
-            Verify(Bounds(canvas.CurrentFrame!, "NODE"), 16);
+            var final = Bounds(canvas.CurrentFrame!, "NODE");
             if (flow)
             {
-                var sibling = Bounds(frame, "AFTER");
-                var finalSibling = Bounds(canvas.CurrentFrame!, "AFTER");
-                Assert.Equal(16, (finalSibling.X - sibling.X) * canvas.Zoom, 4);
-                Assert.Equal((sibling.Y, sibling.Width, sibling.Height),
-                    (finalSibling.Y, finalSibling.Width, finalSibling.Height));
+                var parent = Assert.IsType<WMContainer>(WMControlTree.Find(context.Editor.Draft, "PARENT"));
+                Assert.Equal(new[] { "AFTER", "NODE" }, parent.Controls.Select(child => child.ID));
+                Assert.Equal(0, final.Transform.OffsetXPercent);
+                Assert.True(final.X > bounds.X);
+                Assert.Equal(flowReleaseX!.Value, final.X, 6);
             }
+            else Verify(final, 16);
             var settled = context.Host.Metrics.Snapshot();
             await context.Session.CommitAsync();
             AssertStages(settled, context.Host.Metrics.Snapshot(), 1);
@@ -1251,22 +1216,11 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         void Verify(WMDesignBounds geometry, int offset)
         {
             if (rotate) Assert.InRange(geometry.Transform.Rotation, offset * 3.75 - 1, offset * 3.75 + 1);
-            else Assert.Equal(offset, (DrawX(geometry) - DrawX(bounds)) * canvas.Zoom, 4);
+            else Assert.Equal(offset, geometry.Transform.OffsetXPercent * bounds.ParentWidth / 100 * canvas.Zoom, 4);
         }
 
-        static double DrawX(WMDesignBounds box) => box.X + box.Transform.OffsetXPercent * box.ParentWidth / 100;
         static WMDesignBounds Bounds(WMDesignSceneFrame scene, string id) => Assert.Single(scene.Layers, layer => layer.NodeId == id).Bounds;
     }
-
-    private static void KeepTextCard(WMCanvas document) =>
-        Assert.IsType<WMContainer>(WMControlTree.Find(document, "GROUP")).BackgroundColor = "#DBCFFCFF";
-
-    private Task<Context> OpenV3Async(Action<WMCanvas>? configure = null) =>
-        OpenAsync(document =>
-        {
-            configure?.Invoke(document);
-            WMLayoutMigration.UpgradeToV3InMemory(document);
-        });
 
     private async Task<Context> OpenAsync(Action<WMCanvas>? configure = null)
     {
@@ -1274,7 +1228,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         var path = Path.Combine(root, "source.png");
         using (var bitmap = new SKBitmap(480, 320)) { bitmap.Erase(SKColors.Coral); using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, png.ToArray()); }
         var logoPath = Path.Combine(root, "graphic.png"); File.Copy(path, logoPath);
-        var document = new WMCanvas { ID = "QUICK-TEMPLATE", Name = "快捷属性验收", LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
+        var document = new WMCanvas { ID = "QUICK-TEMPLATE", Name = "快捷属性验收", LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
             CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }, ImageProperties = new() { Show = true } };
         WMPosterAssetSlots.EnsurePrimary(document);
         document.Children.Add(new WMContainer { ID = "GROUP", Name = "文字分组", Style = new() { Position = WMPosition.Absolute,

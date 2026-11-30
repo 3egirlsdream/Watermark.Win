@@ -214,11 +214,9 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         };
     }
 
-    private bool UsesFlatLayout => editor.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion;
-
     private WMContainer? ToolbarInsertContainer(Type type)
     {
-        if (UsesFlatLayout || editor.SelectedControlId is not { } selection) return null;
+        if (editor.SelectedControlId is not { } selection) return null;
         var container = WMControlTree.Find(editor.Draft, selection) as WMContainer
             ?? WMControlTree.FindParent(editor.Draft, selection);
         if (container is null || container.IsLocked) return null;
@@ -253,37 +251,32 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
                 menu.Items.Add(MenuCommand("pencil", "编辑文字内容 / EXIF", () => EditTextContentAsync(node.ID)));
             if (node is WMLogo or WMContainer && !node.IsLocked)
                 menu.Items.Add(MenuCommand("image", "替换素材图片", () => { OpenAssetEditor(node); return Task.CompletedTask; }));
-            if (!UsesFlatLayout && node is WMContainer { IsLocked: false })
+            if (node is WMContainer { IsLocked: false })
                 AddLayerMenuItems(menu, node.ID);
-            if (!node.IsLocked && node.Style.Position == WMPosition.Absolute && node.Style.Constraints?.Wrap?.Enabled != true)
+            if (!node.IsLocked && node.Style.Position == WMPosition.Absolute)
             {
-                var chains = editor.Draft.LayoutChains.Where(item => item.MemberIds.Contains(node.ID)).ToArray();
                 var reference = WMControlTree.FindParent(editor.Draft, node.ID) is null ? "画布" : "容器";
-                var minimumZ = UsesFlatLayout ? -10000 : -20;
-                var maximumZ = UsesFlatLayout ? 10000 : 20;
                 menu.Items.Add(new Separator());
-                if (!chains.Any(item => item.Axis == Watermark.Shared.Enums.Orientation.Horizontal))
-                    menu.Items.Add(MenuCommand("align-center-horizontal", reference + "水平居中", () =>
-                    {
-                        var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds;
-                        Edit("水平居中", () => TemplateLayoutPanel.AlignToCanvas(editor.Draft, node, horizontal: WMHorizontalAnchorMode.Center, bounds: bounds));
-                        return Task.CompletedTask;
-                    }));
-                if (!chains.Any(item => item.Axis == Watermark.Shared.Enums.Orientation.Vertical))
-                    menu.Items.Add(MenuCommand("align-center-vertical", reference + "垂直居中", () =>
-                    {
-                        var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds;
-                        Edit("垂直居中", () => TemplateLayoutPanel.AlignToCanvas(editor.Draft, node, vertical: WMVerticalAnchorMode.Center, bounds: bounds));
-                        return Task.CompletedTask;
-                    }));
+                menu.Items.Add(MenuCommand("align-center-horizontal", reference + "水平居中", () =>
+                {
+                    var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds;
+                    Edit("水平居中", () => TemplateLayoutPanel.AlignToParent(node, horizontal: global::Avalonia.Layout.HorizontalAlignment.Center, bounds: bounds));
+                    return Task.CompletedTask;
+                }));
+                menu.Items.Add(MenuCommand("align-center-vertical", reference + "垂直居中", () =>
+                {
+                    var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds;
+                    Edit("垂直居中", () => TemplateLayoutPanel.AlignToParent(node, vertical: global::Avalonia.Layout.VerticalAlignment.Center, bounds: bounds));
+                    return Task.CompletedTask;
+                }));
                 menu.Items.Add(MenuCommand("arrow-up", "置于顶层 (Z+1)", () =>
                 {
-                    Edit("上移层级", () => node.Style.ZIndex = Math.Min(maximumZ, node.Style.ZIndex + 1));
+                    Edit("上移层级", () => node.Style.ZIndex = Math.Min(20, node.Style.ZIndex + 1));
                     return Task.CompletedTask;
                 }));
                 menu.Items.Add(MenuCommand("arrow-down", "置于底层 (Z-1)", () =>
                 {
-                    Edit("下移层级", () => node.Style.ZIndex = Math.Max(minimumZ, node.Style.ZIndex - 1));
+                    Edit("下移层级", () => node.Style.ZIndex = Math.Max(-20, node.Style.ZIndex - 1));
                     return Task.CompletedTask;
                 }));
             }
@@ -324,8 +317,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         var suffix = parent is null ? "" : "到此容器";
         if (parent is null || WMControlTree.FindParent(editor.Draft, parent) is null)
         {
-            var label = parent is not null ? "添加子容器到此容器" : UsesFlatLayout ? "添加卡片" : "添加容器";
-            menu.Items.Add(MenuCommand(UsesFlatLayout ? "cards-three" : "folder", label, () => AddAsync(typeof(WMContainer), parent)));
+            var label = parent is not null ? "添加子容器到此容器" : "添加容器";
+            menu.Items.Add(MenuCommand("folder", label, () => AddAsync(typeof(WMContainer), parent)));
         }
         menu.Items.Add(MenuCommand("text-t", "添加文字" + suffix, () => AddAsync(typeof(WMText), parent)));
         menu.Items.Add(MenuCommand("image", "添加图标" + suffix, () => AddAsync(typeof(WMLogo), parent)));
@@ -411,7 +404,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             editor.CanUndo && !editor.IsTransactionActive && !saving && !editingContent && !pickingResource && !layers.IsBusy,
             editor.CanRedo && !editor.IsTransactionActive && !saving && !editingContent && !pickingResource && !layers.IsBusy,
             canvas.Zoom, saving, canvas.SnappingEnabled);
-        toolbar.PresentInsertTargets(UsesFlatLayout, ToolbarInsertContainer(typeof(WMContainer)), ToolbarInsertContainer(typeof(WMText)));
+        toolbar.PresentInsertTargets(ToolbarInsertContainer(typeof(WMContainer)), ToolbarInsertContainer(typeof(WMText)));
         RefreshStatusBar();
     }
 
@@ -459,7 +452,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private static WMCanvas NewCanvas() => new()
     {
-        Name = "未命名模板", LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
+        Name = "未命名模板", LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
         CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
         ImageProperties = new WMImage { Show = false }, BackgroundColor = "#FFFFFFFF"
     };
@@ -571,20 +564,16 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         IWMControl? added = null;
         Edit("添加图层", () =>
         {
-            var flat = UsesFlatLayout;
-            added = WMControlTree.Add(editor.Draft, type, flat ? null : parent);
+            added = WMControlTree.Add(editor.Draft, type, parent);
             // The reader supplies this compatibility default when restoring a snapshot.
             added.EnsureTransform();
-            added.Name = type == typeof(WMContainer) ? flat ? "新卡片" : "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
+            added.Name = type == typeof(WMContainer) ? "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
             if (added is WMText text && !string.IsNullOrWhiteSpace(resolvedFont))
                 text.FontFamily = resolvedFont;
             if (added is WMContainer container && parent is null)
             {
                 var index = editor.Draft.Children.OfType<WMContainer>().Count() - 1;
-                if (flat && container.Style.Constraints is { } anchors)
-                    anchors.Vertical.Offset = Math.Min(75, 10 + index * 6);
-                else if (index > 0)
-                    container.Style.Top = WMStyleLength.Percent(Math.Min(75, index * 14));
+                if (index > 0) container.Style.Top = WMStyleLength.Percent(Math.Min(75, index * 14));
             }
         });
         editor.Select(added?.ID);
@@ -829,7 +818,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             else if (command && e.Key == Key.O) { e.Handled = true; await OpenAsync(); }
             else if (command && e.Key == Key.Z) { e.Handled = true; if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) editor.Redo(); else editor.Undo(); }
             else if (command && e.Key == Key.Y) { e.Handled = true; editor.Redo(); }
-            else if (command && e.Key == Key.D && editor.SelectedControlId is { } copyId) { e.Handled = true; TemplateLayerCommands.Duplicate(editor, copyId, appendCopySuffix: false, canvas.CurrentFrame?.Layers.Select(layer => layer.Bounds).ToArray()); }
+            else if (command && e.Key == Key.D && editor.SelectedControlId is { } copyId) { e.Handled = true; TemplateLayerCommands.Duplicate(editor, copyId, appendCopySuffix: false); }
             else if (e.Key == Key.Escape && editor.IsTransactionActive) { e.Handled = true; canvas.CancelGesture(); }
             else if (e.Key == Key.F2 && editor.SelectedControlId is { } renameId)
             { e.Handled = true; layers.BeginRename(renameId); }

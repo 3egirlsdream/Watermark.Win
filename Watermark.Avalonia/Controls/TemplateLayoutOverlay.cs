@@ -12,14 +12,11 @@ namespace Watermark.Avalonia.Controls;
 
 public sealed class TemplateLayoutOverlay : Grid, IDisposable
 {
-    private readonly TemplateCanvas canvas;
-    private readonly Button trigger, offerButton;
+    private readonly Button trigger;
     private readonly TextBlock summary;
     private readonly Border floatingPanel;
     private readonly TemplateLayoutPanel panel = new();
-    private readonly Canvas offerLayer = new();
     private WMTemplateEditorState? editor;
-    private TemplateAnchorOffer? offer;
     private IPointer? panelPointer;
     private Point dragStart, panelStart;
     private Point panelPosition;
@@ -28,7 +25,6 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
 
     public TemplateLayoutOverlay(TemplateCanvas canvas, double topInset = 10)
     {
-        this.canvas = canvas;
         this.topInset = topInset;
         panel.GetFrame = () => canvas.CurrentFrame;
         summary = new TextBlock { FontSize = 11, Foreground = StudioTheme.InkSecondary, VerticalAlignment = VerticalAlignment.Center,
@@ -104,19 +100,8 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
         Children.Add(floatingPanel);
         AutomationProperties.SetAutomationId(floatingPanel, "template-layout-floating");
 
-        offerButton = Pill("贴靠", "link-simple");
-        offerButton.IsVisible = false;
-        offerButton.Click += (_, _) =>
-        {
-            var current = offer;
-            OnAnchorOfferChanged(null);
-            current?.Bind();
-        };
-        offerLayer.Children.Add(offerButton);
-        Children.Add(offerLayer);
-        canvas.AnchorOfferChanged += OnAnchorOfferChanged;
         IsVisible = false;
-        SizeChanged += (_, _) => { PlacePanel(); PlaceOffer(); };
+        SizeChanged += (_, _) => PlacePanel();
     }
 
     public Func<(int Width, int Height)?> PrimarySourceSize { set => panel.PrimarySourceSize = value; }
@@ -131,7 +116,6 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
         panel.Display(null);
         editor = state;
         IsVisible = state is not null;
-        OnAnchorOfferChanged(null);
         if (editor is not null) editor.DetailedChanged += OnChanged;
         RefreshSummary();
     }
@@ -139,7 +123,6 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
     public void Open()
     {
         if (editor is null || !IsEffectivelyVisible || !IsEffectivelyEnabled) return;
-        canvas.DismissAnchorOffer();
         panel.Display(editor);
         floatingPanel.IsVisible = true;
         PlacePanel();
@@ -165,17 +148,8 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
     {
         if (editor is null) return;
         var node = editor.SelectedControlId is { } id ? WMControlTree.Find(editor.Draft, id) : null;
-        if (editor.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion && node?.Style.Constraints is { } constraints)
-        {
-            var target = constraints.Horizontal.TargetIds.Concat(constraints.Vertical.TargetIds).FirstOrDefault();
-            var reference = target is not null && WMControlTree.Find(editor.Draft, target) is { } referenceNode
-                ? TemplateLayoutPanel.LayerName(referenceNode) : "画布";
-            var chain = editor.Draft.LayoutChains.FirstOrDefault(item => item.MemberIds.Contains(node.ID));
-            summary.Text = chain?.Name ?? reference + " · " + TemplateLayoutPanel.DescribeAnchor(constraints);
-        }
-        else if (editor.Draft.LayoutSchemaVersion < WMLayoutMigration.V3SchemaVersion && node is not null)
-            summary.Text = TemplateLayoutPanel.DescribeV2Layout(editor.Draft, node);
-        else summary.Text = editor.Draft.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布";
+        summary.Text = node is not null ? TemplateLayoutPanel.DescribeLayout(editor.Draft, node)
+            : editor.Draft.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布";
         ToolTip.SetTip(trigger, summary.Text);
     }
 
@@ -192,25 +166,6 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
         floatingPanel.Width = width;
         floatingPanel.MaxHeight = Math.Max(0, Bounds.Height - panelPosition.Y - 8);
         floatingPanel.Margin = new Thickness(panelPosition.X, panelPosition.Y, 0, 0);
-    }
-
-    private void OnAnchorOfferChanged(TemplateAnchorOffer? next)
-    {
-        offer = next;
-        offerButton.IsVisible = offer is not null;
-        if (offer is null) return;
-        var label = $"贴靠到「{offer.TargetName}」";
-        ((TextBlock)((StackPanel)offerButton.Content!).Children[1]).Text = label;
-        AutomationProperties.SetName(offerButton, label);
-        PlaceOffer();
-    }
-
-    private void PlaceOffer()
-    {
-        if (offer is null) return;
-        offerButton.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Canvas.SetLeft(offerButton, Math.Clamp(offer.Position.X, 4, Math.Max(4, Bounds.Width - offerButton.DesiredSize.Width - 4)));
-        Canvas.SetTop(offerButton, Math.Clamp(offer.Position.Y, 4, Math.Max(4, Bounds.Height - offerButton.DesiredSize.Height - 4)));
     }
 
     private static Button Pill(string label, string icon, TextBlock? detail = null, bool iconOnly = false)
@@ -232,7 +187,6 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
 
     public void Dispose()
     {
-        canvas.AnchorOfferChanged -= OnAnchorOfferChanged;
         Display(null);
         panel.Dispose();
     }

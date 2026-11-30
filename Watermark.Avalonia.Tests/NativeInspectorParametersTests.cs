@@ -44,9 +44,15 @@ public sealed class NativeInspectorParametersTests
             var text = Assert.IsType<WMText>(editor.Draft.Children[0]); Assert.True(label == "粗体" ? text.IsBold : text.IsItalic); Assert.Equal(2, editor.HistoryCount);
             var ready = renderer.Metrics!; Assert.Equal(before.DecodeCount, ready.DecodeCount); Assert.Equal(before.EncodeCount, ready.EncodeCount);
             Assert.Equal(before.LayoutCount + 1, ready.LayoutCount); Assert.Equal(before.LayerRasterCount + 1, ready.LayerRasterCount); Assert.Equal(before.CompositeCount + 1, ready.CompositeCount);
-            var exported = await renderer.FlushAsync(); var canonical = await new WatermarkHelper().GenerationDesignPreviewAsync(editor.Draft, null);
-            using var actual = SKBitmap.Decode(exported!.ImageBytes); using var expected = SKBitmap.Decode(canonical.ImageBytes); Assert.Equal(expected.Pixels, actual.Pixels);
-            var flushed = renderer.Metrics; await renderer.FlushAsync(); Assert.Equal(flushed, renderer.Metrics);
+            await using var canonical = await new WMDesignSceneRenderer(new WatermarkHelper()).OpenSessionAsync(
+                editor.Draft, null, WMDesignSceneSessionOptions.Default with { DirectNativeSurfaces = true });
+            using var actual = window.Designer.DesignEngine.CompositeToBitmap();
+            using var expected = await Assert.IsAssignableFrom<IWMDesignSceneSurfaceSession>(canonical).CopySurfaceAsync();
+            Assert.Equal(expected.Pixels, actual.Pixels);
+            await canonical.FlushAsync();
+            var flushed = canonical.Metrics;
+            await canonical.FlushAsync();
+            Assert.Equal(flushed, canonical.Metrics);
             Assert.True(editor.Undo()); await Settled(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
         }
         finally { canvas.Editor!.MarkSaved(); window.Close(); }
@@ -55,17 +61,12 @@ public sealed class NativeInspectorParametersTests
     [AvaloniaTheory]
     [InlineData("text", "字号", "% 短边", .1)] [InlineData("text", "字距", "% 短边", .05)]
     [InlineData("line", "粗细", "像素", 1)] [InlineData("line", "长度", "%", 1)]
-    [InlineData("logo", "尺寸", "% 短边", .1)] [InlineData("container", "水平距离", "%", .1)]
-    [InlineData("container", "水平缩放", "×", .01)] [InlineData("container", "旋转角度", "°", .1)]
-    [InlineData("container", "链内间距", "%", .1)]
+    [InlineData("logo", "尺寸", "% 短边", .1)] [InlineData("container", "水平坐标", "%", .1)]
+    [InlineData("container", "水平缩放", "×", .01)] [InlineData("container", "旋转", "°", .1)]
+    [InlineData("container", "统一间距", "%", .1)]
     public void NumericRows_KeepOriginalUnitsPrecisionAndCenteredReadouts(string kind, string label, string unit, double step)
     {
         var editor = Editor(kind);
-        if (label == "链内间距")
-        {
-            editor.Draft.LayoutChains.Add(new WMConstraintChain { Name = "居中链", MemberIds = ["NODE"] });
-            editor.MarkSaved();
-        }
         using var inspector = new TemplateInspector();
         using var panel = new TemplateLayoutPanel();
         Control content;
@@ -122,7 +123,7 @@ public sealed class NativeInspectorParametersTests
         try
         {
             var original = Global.CanvasSerialize(editor.Draft);
-            var field = Number(panel, "旋转角度");
+            var field = Number(panel, "旋转");
             field.Track.BringIntoView();
             Pump();
             Assert.True(field.Track.Focus(NavigationMethod.Tab));
@@ -142,7 +143,7 @@ public sealed class NativeInspectorParametersTests
             Pump();
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
 
-            field = Number(panel, "旋转角度");
+            field = Number(panel, "旋转");
             field.Track.BringIntoView();
             Pump();
             var thumb = field.Track.GetVisualDescendants().OfType<Thumb>().Single();
@@ -418,19 +419,24 @@ public sealed class NativeInspectorParametersTests
         finally { window.Close(); }
     }
 
-    private static ScrollViewer ScrollLayout(TemplateLayoutPanel panel) => new()
+    private static ScrollViewer ScrollLayout(TemplateLayoutPanel panel)
     {
-        Content = panel,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    };
+        if (panel.Children.OfType<Border>().Select(card => card.Child).OfType<Expander>().SingleOrDefault() is { } advanced)
+            advanced.IsExpanded = true;
+        return new ScrollViewer
+        {
+            Content = panel,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+    }
 
     private static InspectorNumericField Number(Control root, string label) => Assert.Single(root.GetVisualDescendants().OfType<InspectorNumericField>(), field => AutomationProperties.GetName(field.Number) == label);
     private static WMTemplateEditorState Editor(string kind)
     {
         IWMControl node = kind switch { "text" => new WMText { FontFamily = "Arial", FontSize = 2, Exifs = [new() { Prefix = "Watermark" }] }, "logo" => new WMLogo(), "line" => new WMLine { Thickness = 3 }, _ => new WMContainer { BackgroundColor = "#E53D45FF" } };
         node.ID = "NODE"; node.Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(40), Height = WMStyleLength.Percent(30) };
-        var editor = WMTemplateEditorState.Create(new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false }, Children = [node] }, trackDefaultPrimary: false, upgradeLayoutToV3: true); editor.Select("NODE"); return editor;
+        var editor = WMTemplateEditorState.Create(new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false }, Children = [node] }, trackDefaultPrimary: false); editor.Select("NODE"); return editor;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();
 }

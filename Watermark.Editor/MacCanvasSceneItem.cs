@@ -481,7 +481,7 @@ public static class MacCanvasFlowLayout
         if (!Watermark.Razor.Workspace.WMControlTree.Move(canvas, control.ID, parent.ID, drop.Index))
             return false;
 
-        var margin = canvas.LayoutSchemaVersion >= WMLayoutMigration.V2SchemaVersion
+        var margin = canvas.LayoutSchemaVersion >= WMLayoutMigration.CurrentSchemaVersion
             ? control.Style.Margin
             : control.Margin;
         margin.Left = drop.Left;
@@ -698,7 +698,7 @@ public static class MacCanvasFlowLayout
     private static double FiniteOr(double value, double fallback) => double.IsFinite(value) ? value : fallback;
 }
 
-public static partial class MacCanvasTransform
+public static class MacCanvasTransform
 {
     private const double MinimumScale = 0.1;
     private const double MaximumScale = 4;
@@ -727,7 +727,7 @@ public static partial class MacCanvasTransform
     public static bool FoldOffsetIntoAnchor(IWMControl control, WMDesignBounds? bounds = null)
     {
         ArgumentNullException.ThrowIfNull(control);
-        if (control.Style.Position != WMPosition.Absolute || control.Style.Constraints is not null) return false;
+        if (control.Style.Position != WMPosition.Absolute) return false;
         var transform = control.Style.Transform;
         var dx = double.IsFinite(transform.OffsetXPercent) ? transform.OffsetXPercent : 0d;
         var dy = double.IsFinite(transform.OffsetYPercent) ? transform.OffsetYPercent : 0d;
@@ -942,9 +942,7 @@ public static class MacCanvasResize
         double? textCornerInset,
         bool normalizeParentLimit,
         double resizeViewportScale = 0,
-        (double X, double Y)? projectedOrigin = null,
-        WMCanvas? constraintCanvas = null,
-        IReadOnlyList<WMDesignBounds>? constraintBounds = null)
+        (double X, double Y)? projectedOrigin = null)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(bounds);
@@ -1087,12 +1085,13 @@ public static class MacCanvasResize
                 appliedInteraction,
                 requestedWidth,
                 requestedHeight);
-            if (constraintCanvas?.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion)
-                MacCanvasTransform.ApplyV3Resize(constraintCanvas, control, bounds, constraintBounds ?? [],
-                    requestedWidth, requestedHeight, appliedInteraction.CenterDeltaX, appliedInteraction.CenterDeltaY,
-                    changesWidth, changesHeight);
-            else
-                ApplyAnchorPosition(control, bounds, appliedInteraction, requestedWidth, requestedHeight, normalizeAnchor);
+            ApplyAnchorPosition(
+                control,
+                bounds,
+                appliedInteraction,
+                requestedWidth,
+                requestedHeight,
+                normalizeAnchor);
         }
 
         var appliedWidth = ResolvePixels(control.Style.Width, bounds.ParentWidth, requestedWidth);

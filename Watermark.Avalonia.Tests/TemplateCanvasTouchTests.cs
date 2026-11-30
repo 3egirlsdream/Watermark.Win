@@ -271,7 +271,7 @@ public sealed class TemplateCanvasTouchTests : IDisposable
         if (node is WMText or WMLine) node.Style.Height = WMStyleLength.Auto();
         var editor = WMTemplateEditorState.Create(new WMCanvas { LayoutSchemaVersion = 2, BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false },
             CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }, Children = [node] },
-            trackDefaultPrimary: false, upgradeLayoutToV3: false);
+            trackDefaultPrimary: false);
         var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         using var frame = await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial());
         var canvas = new TemplateCanvas { Editor = editor }; canvas.Present(frame!);

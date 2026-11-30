@@ -97,7 +97,7 @@ public sealed partial class TemplateInspector
         else OperationHint("在“外框”中开启背景模糊后可调整强度。");
     }
 
-    private void BuildMobileLegacyStyle(IWMControl node)
+    private void BuildMobileLayout(IWMControl node)
     {
         var style = node.Style;
         if (node is not WMLine)
@@ -214,7 +214,7 @@ public sealed partial class TemplateInspector
         if (value is not null) Number(name, value.Value, -25, 125, .1, next => set(WMStyleLength.Percent(next)), unit: "%");
     }
 
-    private void BuildMobileLegacyTransform(IWMControl node)
+    private void BuildMobileTransform(IWMControl node)
     {
         var t = node.Style.Transform;
         Section("变换");

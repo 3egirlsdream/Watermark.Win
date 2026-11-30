@@ -90,7 +90,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         this.draftSession = draftSession;
         this.fontForNewText = fontForNewText ?? EnsureDefaultFontAsync; this.resourcePicker = resourcePicker ?? PickResourceAsync;
         TopLevel.SetAutoSafeAreaPadding(this, false);
-        Editor = draftSession?.Editor ?? WMTemplateEditorState.Create(document, trackDefaultPrimary: false, upgradeLayoutToV3: false); savedPrimaryPath = draftSession?.Document.Path ?? Editor.Draft.Path; Canvas.Editor = Editor;
+        Editor = draftSession?.Editor ?? WMTemplateEditorState.Create(document); savedPrimaryPath = draftSession?.Document.Path ?? Editor.Draft.Path; Canvas.Editor = Editor;
         observedSelection = Editor.SelectedControlId;
         renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         var commands = new Grid { ColumnDefinitions = new ColumnDefinitions("36,*,36,36,36,64"), Height = 51, Margin = new Thickness(3, 0) };
@@ -273,7 +273,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         try
         {
             await WaitForRenderAsync(); token.ThrowIfCancellationRequested();
-            if (applyInstance is not null) await applyInstance(WMTemplateEditorState.Create(Editor.Draft, trackDefaultPrimary: false, upgradeLayoutToV3: false).Draft, token);
+            if (applyInstance is not null) await applyInstance(WMTemplateEditorState.Create(Editor.Draft).Draft, token);
             else
             {
                 Task SaveTemplate() => library.SaveAsync(Editor.Draft, token);

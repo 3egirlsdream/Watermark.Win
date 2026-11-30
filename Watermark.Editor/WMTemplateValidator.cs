@@ -1,6 +1,5 @@
 #nullable enable
 
-using Watermark.Shared.Enums;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
@@ -44,6 +43,8 @@ public static class WMTemplateValidator
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentException.ThrowIfNullOrWhiteSpace(templateDirectory);
+        if (canvas.LayoutSchemaVersion is < 0 or > WMLayoutMigration.CurrentSchemaVersion)
+            return [new(canvas.ID, "LayoutSchemaVersion", $"不支持的模板布局版本 {canvas.LayoutSchemaVersion}。")];
         WMPosterTemplateMigration.UpgradeCodeConstructedLegacy(
             canvas,
             File.Exists(Path.Combine(templateDirectory, "default.jpg")));
@@ -52,13 +53,11 @@ public static class WMTemplateValidator
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var visited = new HashSet<IWMControl>(ReferenceEqualityComparer.Instance);
         var active = new HashSet<IWMControl>(ReferenceEqualityComparer.Instance);
-        var modern = canvas.LayoutSchemaVersion >= WMLayoutMigration.V2SchemaVersion;
-        var flat = canvas.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion;
-        if (modern)
+        var v2 = canvas.LayoutSchemaVersion >= WMLayoutMigration.CurrentSchemaVersion;
+        if (v2)
             ValidateSiblingMetadata(canvas.Children ?? [], "0", errors);
         foreach (var root in canvas.Children ?? [])
-            ValidateControl(root, root is WMContainer ? 1 : 0, modern, flat, true, templateDirectory, ids, visited, active, errors);
-        if (flat) ValidateConstraints(canvas, ids, errors);
+            ValidateControl(root, root is WMContainer ? 1 : 0, v2, true, templateDirectory, ids, visited, active, errors);
         ValidateCanvasSizing(canvas, templateDirectory, errors);
         ValidatePosterAssetManifest(canvas, templateDirectory, errors);
 
@@ -66,82 +65,6 @@ public static class WMTemplateValidator
             ValidateImagePath(canvas.ID, "Path", canvas.Path, templateDirectory, false, errors);
 
         return errors;
-    }
-
-    private static void ValidateConstraints(WMCanvas canvas, HashSet<string> ids, List<WMTemplateValidationError> errors)
-    {
-        var chains = new Dictionary<string, WMConstraintChain>(StringComparer.Ordinal);
-        var memberships = new HashSet<(Orientation, string)>();
-        foreach (var chain in canvas.LayoutChains)
-        {
-            if (string.IsNullOrWhiteSpace(chain.Id) || !chains.TryAdd(chain.Id, chain))
-                errors.Add(new(null, "LayoutChains", "联合居中链标识必须唯一且不能为空。"));
-            if (!Enum.IsDefined(chain.Axis) || !Enum.IsDefined(chain.Alignment))
-                errors.Add(new(null, "LayoutChains", "联合居中链方向或对齐方式无效。"));
-            if (chain.MemberIds.Count == 0)
-                errors.Add(new(null, "LayoutChains.MemberIds", "联合居中链至少需要一个成员。"));
-            foreach (var member in chain.MemberIds)
-            {
-                if (string.IsNullOrWhiteSpace(member) || !ids.Contains(member))
-                    errors.Add(new(member, "LayoutChains.MemberIds", "联合居中链包含不存在的图层。"));
-                if (!memberships.Add((chain.Axis, member)))
-                    errors.Add(new(member, "LayoutChains.MemberIds", "图层在同一方向上只能加入一条联合居中链。"));
-            }
-            ValidateTargets(null, "LayoutChains.ReferenceTargetIds", chain.ReferenceTargetIds);
-            ValidateFiniteRange(null, "LayoutChains.Gap", chain.Gap, 0, double.MaxValue, errors);
-            ValidateFiniteRange(null, "LayoutChains.Offset", chain.Offset, -double.MaxValue, double.MaxValue, errors);
-            ValidateFiniteRange(null, "LayoutChains.CanvasOffset", chain.CanvasOffset, -double.MaxValue, double.MaxValue, errors);
-        }
-
-        foreach (var node in WMControlTree.Flatten(canvas))
-        {
-            if (node.PNode?.PID != "0" || node is WMContainer { Controls.Count: > 0 })
-                errors.Add(new(node.ID, "Hierarchy", "V3 图层只能位于画布根级，卡片不能包含子图层。"));
-            if (node.Style.Constraints is not { } constraints) continue;
-            var horizontal = constraints.Horizontal;
-            var vertical = constraints.Vertical;
-            ValidateTargets(node.ID, "Constraints.Horizontal.TargetIds", horizontal.TargetIds);
-            ValidateTargets(node.ID, "Constraints.Vertical.TargetIds", vertical.TargetIds);
-            if (!Enum.IsDefined(horizontal.Mode) || !Enum.IsDefined(horizontal.Unit))
-                errors.Add(new(node.ID, "Constraints.Horizontal", "水平贴靠方式或距离单位无效。"));
-            if (!Enum.IsDefined(vertical.Mode) || !Enum.IsDefined(vertical.Unit))
-                errors.Add(new(node.ID, "Constraints.Vertical", "垂直贴靠方式或距离单位无效。"));
-            ValidateOffsets(node.ID, "Constraints.Horizontal", horizontal.Offset, horizontal.EndOffset,
-                horizontal.ShortEdgeOffset, horizontal.ShortEdgeEndOffset, horizontal.FixedPixelOffset);
-            ValidateOffsets(node.ID, "Constraints.Vertical", vertical.Offset, vertical.EndOffset,
-                vertical.ShortEdgeOffset, vertical.ShortEdgeEndOffset, vertical.FixedPixelOffset);
-            if (constraints.Wrap is { } wrap)
-            {
-                ValidateTargets(node.ID, "Constraints.Wrap.TargetIds", wrap.TargetIds);
-                ValidateThickness(node.ID, "Constraints.Wrap.Padding", wrap.Padding, 0, double.MaxValue, errors);
-                if (wrap.Enabled && (node is not WMContainer || wrap.TargetIds.Count == 0))
-                    errors.Add(new(node.ID, "Constraints.Wrap", "自动包裹需要卡片和至少一个目标图层。"));
-            }
-            if (constraints.ClipTargetId is { } clipId)
-                ValidateTargets(node.ID, "Constraints.ClipTargetId", [clipId]);
-            if (constraints.ChainId is { } chainId
-                && (!chains.TryGetValue(chainId, out var chain) || !chain.MemberIds.Contains(node.ID)))
-                errors.Add(new(node.ID, "Constraints.ChainId", "联合居中链与图层成员记录不一致。"));
-        }
-
-        if (WMLayoutConstraintSolver.HasDependencyCycle(canvas))
-            errors.Add(new(null, "Constraints", "图层定位存在循环依赖，请调整锚定目标、包裹目标或联合居中链。"));
-
-        void ValidateTargets(string? ownerId, string field, IEnumerable<string> targetIds)
-        {
-            foreach (var id in targetIds)
-            {
-                if (id == ownerId) errors.Add(new(ownerId, field, "图层不能引用自身。"));
-                else if (string.IsNullOrWhiteSpace(id) || !ids.Contains(id))
-                    errors.Add(new(ownerId, field, $"布局引用的图层“{id}”不存在。"));
-            }
-        }
-
-        void ValidateOffsets(string id, string field, params double[] offsets)
-        {
-            if (offsets.Any(offset => !double.IsFinite(offset)))
-                errors.Add(new(id, field, "贴靠距离必须是有效数值。"));
-        }
     }
 
     private static void ValidateCanvasSizing(
@@ -361,7 +284,6 @@ public static class WMTemplateValidator
         IWMControl control,
         int depth,
         bool v2,
-        bool flat,
         bool isRoot,
         string templateDirectory,
         HashSet<string> ids,
@@ -386,7 +308,7 @@ public static class WMTemplateValidator
             errors.Add(new(control.ID, "ID", "控件标识必须唯一。"));
 
         ValidateTransform(control, errors);
-        if (v2) ValidateStyle(control, isRoot, flat, errors);
+        if (v2) ValidateStyle(control, isRoot, errors);
         switch (control)
         {
             case WMContainer container:
@@ -398,7 +320,7 @@ public static class WMTemplateValidator
                 if (v2)
                     ValidateSiblingMetadata(container.Controls ?? [], container.ID, errors);
                 foreach (var child in container.Controls ?? [])
-                    ValidateControl(child, depth + (child is WMContainer ? 1 : 0), v2, flat, false, templateDirectory, ids, visited, active, errors);
+                    ValidateControl(child, depth + (child is WMContainer ? 1 : 0), v2, false, templateDirectory, ids, visited, active, errors);
                 break;
             case WMLogo logo when !string.IsNullOrWhiteSpace(logo.Path):
                 ValidateImagePath(control.ID, "Path", logo.Path, templateDirectory, true, errors);
@@ -427,7 +349,7 @@ public static class WMTemplateValidator
             var node = siblings[index];
             if (node.PNode is null)
             {
-                errors.Add(new(node.ID, "Hierarchy", "图层缺少父级和排序元数据。"));
+                errors.Add(new(node.ID, "Hierarchy", "V2 节点缺少父级和排序元数据。"));
                 continue;
             }
 
@@ -486,20 +408,18 @@ public static class WMTemplateValidator
         }
     }
 
-    private static void ValidateStyle(IWMControl control, bool isRoot, bool flat, List<WMTemplateValidationError> errors)
+    private static void ValidateStyle(IWMControl control, bool isRoot, List<WMTemplateValidationError> errors)
     {
         var style = control.Style;
         if (isRoot && style.Position != WMPosition.Absolute)
             errors.Add(new(control.ID, "position", "根节点必须使用自由定位。"));
-        ValidateLength(control.ID, "width", style.Width, 0, flat ? double.MaxValue : 100, errors);
-        ValidateLength(control.ID, "height", style.Height, 0, flat ? double.MaxValue : 100, errors);
-        if (!flat)
-        {
-            if (style.Position == WMPosition.Absolute) ValidateInsets(control.ID, style, errors);
-            ValidateThickness(control.ID, "margin", style.Margin, -25, 25, errors);
-            ValidateThickness(control.ID, "padding", style.Padding, 0, 25, errors);
-            ValidateFiniteRange(control.ID, "gap", style.Gap, 0, 25, errors);
-        }
+        ValidateLength(control.ID, "width", style.Width, 0, 100, errors);
+        ValidateLength(control.ID, "height", style.Height, 0, 100, errors);
+        if (style.Position == WMPosition.Absolute)
+            ValidateInsets(control.ID, style, errors);
+        ValidateThickness(control.ID, "margin", style.Margin, -25, 25, errors);
+        ValidateThickness(control.ID, "padding", style.Padding, 0, 25, errors);
+        ValidateFiniteRange(control.ID, "gap", style.Gap, 0, 25, errors);
         if (style.Position == WMPosition.Absolute)
         {
             ValidateFiniteRange(control.ID, "transform.scaleX", style.Transform.ScaleX, 0.1, 4, errors);
@@ -539,7 +459,7 @@ public static class WMTemplateValidator
         if (!value.IsAuto) ValidateFiniteRange(controlId, field, value.Value, minimum, maximum, errors);
     }
 
-    private static void ValidateFiniteRange(string? controlId, string field, double value, double minimum, double maximum, List<WMTemplateValidationError> errors, bool maximumInclusive = true)
+    private static void ValidateFiniteRange(string controlId, string field, double value, double minimum, double maximum, List<WMTemplateValidationError> errors, bool maximumInclusive = true)
     {
         if (!double.IsFinite(value) || value < minimum || value > maximum || (!maximumInclusive && value == maximum))
             errors.Add(new(controlId, field, $"{DisplayField(field)}必须介于 {minimum} 和 {maximum} 之间。"));

@@ -37,8 +37,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private WMDesignBounds? pendingFlowBounds;
     private string? liveGestureHud;
     private Point origin;
-    private Point v3DragDelta;
-    private IReadOnlyList<WMDesignBounds> v3GestureBounds = [];
     private string? handle;
     private Matrix view;
     private double zoom = 1;
@@ -85,7 +83,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         set
         {
             if (ReferenceEquals(editor, value) || disposed && value is not null) return;
-            DismissAnchorOffer();
             CancelGesture();
             ReleaseResizePresentation();
             SetNativePresentation(null);
@@ -122,7 +119,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         presentedEditorRevision = editorRevision;
         // If the user already started a new gesture while an older commit finished,
         // keep the active gesture's bounds untouched; the new gesture's commit will reconcile.
-        if (!IsInteracting || AllowsLiveConstraintFrame)
+        if (!IsInteracting)
             SetFrame(result.Frame);
         previewLayout = null;
         FitInitialViewport(Bounds.Size);
@@ -155,7 +152,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         previewLayout = null;
         SetNativePresentation(presentation);
         presentedEditorRevision = editorRevision;
-        if (!IsInteracting || AllowsLiveConstraintFrame)
+        if (!IsInteracting)
             SetFrame(nextFrame);
         FitInitialViewport(Bounds.Size);
         RefreshSnapGuides();
@@ -202,7 +199,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     public void ClearPreview()
     {
-        DismissAnchorOffer();
         CancelGesture(); ReleaseResizePresentation();
         SetNativePresentation(null);
         if (ownsBitmap) bitmap?.Dispose();
@@ -246,7 +242,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (disposed || !double.IsFinite(value)) return;
         var next = Math.Clamp(value, MinimumZoom, MaximumZoom);
         if (next.Equals(zoom)) return;
-        DismissAnchorOffer(); CommitKeyboardMove(); CancelGesture(); SetZoomCore(next);
+        CommitKeyboardMove(); CancelGesture(); SetZoomCore(next);
     }
 
     private void SetZoomCore(double value)
@@ -258,7 +254,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     public void Fit()
     {
         if (disposed) return;
-        DismissAnchorOffer();
         CommitKeyboardMove();
         CancelGesture();
         pan = default;
@@ -293,9 +288,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         presentedEditorRevision = committedRevision;
         return true;
     }
-    private bool AllowsLiveConstraintFrame => resizePresentation is null
-        && Editor?.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion;
-    private IReadOnlyList<WMDesignBounds> ConstraintBounds() => frame?.Layers.Select(layer => layer.Bounds).ToArray() ?? [];
+
 
     public void CancelGesture()
     {
@@ -314,7 +307,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         var owner = gestureEditor;
         var rotated = handle == "rotate";
-        var anchorOffer = commit && owner is not null && handle is null ? CaptureAnchorOffer(owner) : null;
         var flowDrop = pendingFlowDrop;
         var flowBounds = pendingFlowBounds;
         var preparedTranslation = handle is null
@@ -326,8 +318,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         pendingNestedHit = null; lastDragMove = null;
         pendingFlowDrop = null; pendingFlowBounds = null;
         liveGestureHud = null;
-        v3DragDelta = default;
-        v3GestureBounds = [];
         if (UsesDesktopSelectionShadow && owner is not null) InvalidateVisual();
         var committed = false;
         if (owner?.IsTransactionActive == true)
@@ -339,13 +329,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 ApplyDeferredFlowResize(owner);
                 committed = owner.CommitTransaction(
                     rotated ? WMTemplateChangeKind.Paint : flowDrop is not null ? WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order : WMTemplateChangeKind.None,
-                    publishUnchangedAsCanceled: preparedTranslation,
-                    reuseLatestPreview: !rotated && owner.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion);
+                    publishUnchangedAsCanceled: preparedTranslation);
             }
             else owner.CancelTransaction();
         }
         if (owner is not null) CompleteResizePresentation(committed, owner.CurrentRevision);
-        if (committed && anchorOffer is not null) PublishAnchorOffer(owner!, anchorOffer);
     }
 
     private static double ResolveContentShortEdge(WMDesignSceneFrame sceneFrame)
@@ -383,7 +371,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     private void EditorChanged(WMTemplateChangeSet change)
     {
-        DismissAnchorOffer();
         if (!applyingGesture && keyboardEditor is not null)
         {
             if (change.IsSelectionOnly && Editor?.SelectedControlId != keyboardControlId) CommitKeyboardMove();
@@ -447,8 +434,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
         void DrawOverlay()
         {
-            if (showSelection && !spacePressed && !spacePanning && !MobileStyle)
-                DrawV3AnchorGuides(context, selected!);
             if (DesktopDesignerViewport && !MobileStyle && ShowEmptyContainerWireframes)
                 DrawEmptyContainerWireframes(context, surface, selected?.NodeId);
             if (UsesDesktopSelectionShadow && showSelection)
@@ -553,7 +538,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         inheritDesktopOutlineOnPress = false;
         base.OnPointerPressed(e);
         if (disposed || !IsEffectivelyEnabled || frame is null || Editor is null) return;
-        DismissAnchorOffer();
         if (resizePresentation is { AwaitingFrame: true }) ReleaseResizePresentation();
         CommitKeyboardMove();
         var point = e.GetPosition(this);
@@ -673,11 +657,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private void BeginLayerGesture(WMDesignSceneLayer hit)
     {
         if (Editor is not { IsTransactionActive: false } owner || frame is null || IsLocked(hit)) return;
-        var flat = owner.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion;
-        if (flat && hit.Bounds.ParentId is not null) return;
         gestureBounds = hit.Bounds;
-        v3DragDelta = default;
-        if (flat) v3GestureBounds = ConstraintBounds();
         if (UsesDesktopSelectionShadow) InvalidateVisual();
         var control = LiveControl(hit.NodeId);
         var text = control as WMText;
@@ -718,7 +698,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 rotationPreviousAngle = Math.Atan2(radial.Y, radial.X); rotationDelta = 0;
             }
             owner.BeginTransaction(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸",
-                handle == "rotate" || !flat && handle is null ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]);
+                handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [hit.NodeId]);
         }
         finally { applyingGesture = false; }
     }
@@ -730,11 +710,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private bool Hit(WMDesignBounds bounds, Point point, bool touch)
     {
         bounds = DesktopOverlayBounds(bounds);
-        if (bounds.RelativeClip is { } clip && frame?.ContentViewport is { } viewport)
-        {
-            var visible = new Rect(viewport.X + clip.X, viewport.Y + clip.Y, clip.Width, clip.Height).TransformToAABB(view);
-            if (!visible.Contains(point)) return false;
-        }
         var matrix = World(bounds, useOverlayBounds: true) * view;
         if (!matrix.TryInvert(out var inverse)) return false;
         var line = LiveControl(bounds.ControlId) as WMLine;
@@ -836,7 +811,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (gestureBounds is not { } b || Editor is not { } owner) return;
         var control = WMControlTree.Find(owner.Draft, b.ControlId);
         if (control is null) return;
-        var flat = owner.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion;
         var move = (point, modifiers, CanSnap);
         if (nestedSideResize?.LastMove == move) return;
         var inverse = gestureParentView.Invert();
@@ -865,36 +839,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var interaction = new MacCanvasInteraction(b.ControlId, handle is null ? "drag" : handle == "rotate" ? "rotate" : "resize",
             t.OffsetXPercent + delta.X / b.ParentWidth * 100,
             t.OffsetYPercent + delta.Y / b.ParentHeight * 100, t.ScaleX, t.ScaleY, rotation);
-        if (flat && handle is null)
-        {
-            var constrained = MacCanvasBoundary.ConstrainTransform(b, interaction);
-            var total = new Point((constrained.OffsetXPercent - t.OffsetXPercent) * b.ParentWidth / 100,
-                (constrained.OffsetYPercent - t.OffsetYPercent) * b.ParentHeight / 100);
-            var change = total - v3DragDelta;
-            if (((Vector)change).Length > 1e-9)
-            {
-                applyingGesture = true;
-                try
-                {
-                    if (total == default)
-                    {
-                        // Restore exactly, including a card's wrap mode and any
-                        // pre-existing transform folded into its anchors.
-                        owner.CancelTransaction();
-                        owner.BeginTransaction("移动图层", WMTemplateChangeKind.Layout, [b.ControlId]);
-                    }
-                    else
-                        owner.Mutate("移动图层", () => MacCanvasTransform.ApplyV3Drag(owner.Draft, control, b,
-                            v3GestureBounds, change.X, change.Y), WMTemplateChangeKind.Layout, [b.ControlId]);
-                }
-                finally { applyingGesture = false; }
-                v3DragDelta = total;
-            }
-            var moved = b with { X = b.X + total.X, Y = b.Y + total.Y };
-            liveGestureHud = $"X {moved.X / b.ParentWidth * 100:0.1}%  Y {moved.Y / b.ParentHeight * 100:0.1}%";
-            ShowSnapGuides(Rectangle(moved, World(moved) * view), feedback: true);
-            return;
-        }
         var resizeViewportScale = DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch }
             ? zoom : 0;
         if (resizePresentation is { DeferLayout: true } borrowed && handle is { } resizeHandle)
@@ -1009,8 +953,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                         CenterDeltaY = outsidePreview.Y - b.Y + (outsidePreview.Height - b.Height) / 2
                     })
                     : MacCanvasResize.Apply(control, b, resize,
-                        textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale, projectedOrigin,
-                        flat ? owner.Draft : null, flat ? v3GestureBounds : null);
+                        textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale, projectedOrigin);
                 if (control.Style.Position == WMPosition.Static
                     && b.ParentId is not null
                     && frame is not null
@@ -1291,7 +1234,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     }
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
-        DismissAnchorOffer();
         CancelGesture();
         base.OnSizeChanged(e);
     }
@@ -1306,7 +1248,6 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         if (disposed || !IsEffectivelyEnabled || IsInteracting || e.Delta == default) return;
-        DismissAnchorOffer();
         if (DesktopDesignerViewport)
         {
             // One Windows wheel notch is 100 CSS pixels in the original host.

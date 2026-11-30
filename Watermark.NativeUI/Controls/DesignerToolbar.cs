@@ -36,7 +36,6 @@ public sealed class DesignerToolbar : Border
     };
     private readonly Button undo, redo, zoomOut, zoomIn, zoomPresetBtn, snapToggle, save, exportBtn;
     private readonly Button addContainer, addText, addLogo, addLine;
-    private readonly TextBlock addContainerCaption;
     private readonly TextBlock saveText = new()
     {
         FontFamily = StudioTheme.UiFont, FontSize = 12, FontWeight = FontWeight.SemiBold,
@@ -95,10 +94,10 @@ public sealed class DesignerToolbar : Border
         // Center: Quick-Insert Tool Strip + Snap Toggle
         var centerTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var insertBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        addContainer = QuickAddButton("cards-three", "容器", StudioTheme.ContainerTint, typeof(WMContainer), out addContainerCaption);
-        addText = QuickAddButton("text-t", "文字", StudioTheme.TextTint, typeof(WMText), out _);
-        addLogo = QuickAddButton("image", "图标", StudioTheme.LogoTint, typeof(WMLogo), out _);
-        addLine = QuickAddButton("minus", "分割线", StudioTheme.LineTint, typeof(WMLine), out _);
+        addContainer = QuickAddButton("folder", "容器", StudioTheme.ContainerTint, typeof(WMContainer));
+        addText = QuickAddButton("text-t", "文字", StudioTheme.TextTint, typeof(WMText));
+        addLogo = QuickAddButton("image", "图标", StudioTheme.LogoTint, typeof(WMLogo));
+        addLine = QuickAddButton("minus", "分割线", StudioTheme.LineTint, typeof(WMLine));
         insertBar.Children.Add(addContainer);
         insertBar.Children.Add(addText);
         insertBar.Children.Add(addLogo);
@@ -209,12 +208,9 @@ public sealed class DesignerToolbar : Border
         saveSpinner.Classes.Set("spinning", saving && attached);
     }
 
-    public void PresentInsertTargets(bool flat, WMContainer? containerTarget, WMContainer? layerTarget)
+    public void PresentInsertTargets(WMContainer? containerTarget, WMContainer? layerTarget)
     {
-        var caption = flat ? "卡片" : "容器";
-        addContainerCaption.Text = caption;
-        AutomationProperties.SetName(addContainer, "添加" + caption);
-        SetTip(addContainer, caption, containerTarget);
+        SetTip(addContainer, "容器", containerTarget);
         SetTip(addText, "文字", layerTarget);
         SetTip(addLogo, "图标", layerTarget);
         SetTip(addLine, "分割线", layerTarget);
@@ -226,11 +222,11 @@ public sealed class DesignerToolbar : Border
         }
     }
 
-    private Button QuickAddButton(string icon, string label, IBrush tint, Type nodeType, out TextBlock text)
+    private Button QuickAddButton(string icon, string label, IBrush tint, Type nodeType)
     {
         var glyph = new PhosphorIcon(icon) { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(glyph, tint);
-        text = new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeight.Medium, Foreground = StudioTheme.InkPrimary, VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeight.Medium, Foreground = StudioTheme.InkPrimary, VerticalAlignment = VerticalAlignment.Center };
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { glyph, text } };
         var button = new Button
         {

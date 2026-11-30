@@ -182,7 +182,7 @@ public sealed class NativeCanvasKeyboardTests
     {
         var document = new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }, BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false } };
         document.Children.Add(new WMContainer { ID = "NODE", BackgroundColor = "#4318FFFF", Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(25), Top = WMStyleLength.Percent(25), Width = WMStyleLength.Percent(20), Height = WMStyleLength.Percent(20) } });
-        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: false, upgradeLayoutToV3: false); editor.Select("NODE");
+        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: false); editor.Select("NODE");
         var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         using var frame = await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial());
         var canvas = new TemplateCanvas { Editor = editor }; canvas.Present(frame!);

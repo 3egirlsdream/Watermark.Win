@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -77,25 +78,20 @@ public sealed class WMTemplateEditorDraftTests
     }
 
     [Fact]
-    public void Restore_ExistingV3HistoryKeepsFlatAnchorsAtEveryCursor()
+    public void Restore_RejectsUnsupportedLayoutInStoredHistory()
     {
-        var original = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.V3SchemaVersion };
-        var card = WMControlTree.Add(original, typeof(WMContainer), null);
-        var text = WMControlTree.Add(original, typeof(WMText), null);
-        text.Style.Constraints!.Horizontal.TargetIds = [card.ID];
+        var original = CreateCanvas();
         var editor = WMTemplateEditorState.Create(original);
-        var newOffset = 23d;
-        editor.Mutate("offset", () => WMControlTree.Find(editor.Draft, text.ID)!.Style.Constraints!.Horizontal.Offset = newOffset);
         Assert.True(editor.TryExportDraftState(out var persisted));
+        var initial = Assert.Single(persisted!.History);
+        var newer = JsonNode.Parse(initial.Json)!.AsObject();
+        newer["LayoutSchemaVersion"] = WMLayoutMigration.CurrentSchemaVersion + 1;
+        var unsupported = persisted with { History = [initial, initial with { Json = newer.ToJsonString() }], HistoryCursor = 1 };
 
-        var restored = WMTemplateEditorState.Restore(original, persisted!);
-        Assert.True(restored.IsDirty);
-        Assert.Equal(newOffset, WMControlTree.Find(restored.Draft, text.ID)!.Style.Constraints!.Horizontal.Offset);
-        Assert.True(restored.Undo());
+        Assert.Throws<NotSupportedException>(() => WMTemplateEditorState.Restore(original, unsupported));
+        var restored = WMTemplateEditorState.Restore(original, persisted);
         Assert.False(restored.IsDirty);
-        Assert.Equal(WMLayoutMigration.V3SchemaVersion, restored.Draft.LayoutSchemaVersion);
-        Assert.Equal([card.ID], WMControlTree.Find(restored.Draft, text.ID)!.Style.Constraints!.Horizontal.TargetIds);
-        Assert.Null(WMControlTree.FindParent(restored.Draft, text.ID));
+        Assert.Equal("CONTAINER", WMControlTree.FindParent(restored.Draft, "TEXT")!.ID);
     }
 
     private static WMCanvas CreateCanvas()
