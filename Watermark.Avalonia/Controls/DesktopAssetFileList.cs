@@ -15,21 +15,19 @@ using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>The desktop media library uses FKFinder's compact file-list geometry and viewport painting.</summary>
+/// <summary>Two-column thumbnail browser with viewport-based realization.</summary>
 internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 {
-    internal const double RowHeight = 30;
-    internal const double NameInset = 43;
-    internal const double TrailingInset = 26;
-    private const int OverscanRows = 2;
-    private static readonly IBrush Stripe = StudioTheme.Brush("#F7F8FA");
-    private static readonly IBrush Hover = StudioTheme.Brush("#ECEEF2");
-    private static readonly IBrush Selection = StudioTheme.Brush("#E5EEFC");
-    private static readonly IBrush SelectedHover = StudioTheme.Brush("#D8E6FA");
-    private static readonly Pen FocusOutline = new(StudioTheme.Brush("#2463D4"), 1);
+    private const int Columns = 2;
+    private const double Gap = 8;
+    private const int OverscanRows = 1;
+    private static readonly Pen DefaultOutline = new(StudioTheme.Border, 1);
+    private static readonly Pen HoverOutline = new(StudioTheme.BorderStrong, 1);
+    private static readonly Pen CurrentOutline = new(StudioTheme.Accent, 2);
+    private static readonly Pen FocusOutline = new(StudioTheme.AccentPressed, 2);
 
-    private readonly Dictionary<string, Row> realized = new(StringComparer.Ordinal);
-    private readonly RowBackground background;
+    private readonly Dictionary<string, Tile> realized = new(StringComparer.Ordinal);
+    private readonly TileOutlines outlines;
     private IReadOnlyList<WMWorkspaceMedia> original = [];
     private IReadOnlyList<WMWorkspaceMedia> items = [];
     private Dictionary<string, int> indices = new(StringComparer.Ordinal);
@@ -38,7 +36,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     private string? currentId;
     private Size viewport;
     private double offset;
-    private Row? hovered;
+    private Tile? hovered;
     private ContextMenu? openMenu;
 
     public event Action<string>? Selected;
@@ -51,8 +49,8 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     {
         Background = StudioTheme.CardSurface;
         ClipToBounds = true;
-        background = new RowBackground(this) { IsHitTestVisible = false };
-        Children.Add(background);
+        outlines = new TileOutlines(this) { IsHitTestVisible = false };
+        Children.Add(outlines);
     }
 
     public bool? SortAscending { get; private set; }
@@ -75,8 +73,9 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
     private void UpdateItems(bool keepAnchor = true)
     {
-        // Keep the top visible file at the same viewport position across list changes, as FKFinder does.
-        var oldIndex = (int)Math.Floor(offset / RowHeight);
+        // Keep the top visible photo in view across passive changes to the library.
+        var oldRow = (int)Math.Floor(offset / RowStride);
+        var oldIndex = oldRow * Columns;
         var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
         items = SortAscending switch
         {
@@ -88,11 +87,11 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         for (var index = 0; index < items.Count; index++) indices.Add(items[index].Id, index);
 
         var anchored = anchor is not null && indices.TryGetValue(anchor, out var newIndex)
-            ? newIndex * RowHeight + offset - oldIndex * RowHeight : keepAnchor ? offset : 0;
+            ? newIndex / Columns * RowStride + offset - oldRow * RowStride : keepAnchor ? offset : 0;
         SetOffset(anchored);
-        RealizeRows(refresh: true);
+        RealizeTiles(refresh: true);
         InvalidateMeasure();
-        background.InvalidateVisual();
+        outlines.InvalidateVisual();
         RaiseScrollInvalidated(EventArgs.Empty);
     }
 
@@ -106,9 +105,9 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     public bool CanVerticallyScroll { get; set; }
     public bool IsLogicalScrollEnabled => true;
     public Size Viewport => viewport;
-    public Size Extent => new(viewport.Width, items.Count * RowHeight);
-    public Size ScrollSize => new(0, RowHeight);
-    public Size PageScrollSize => new(0, Math.Max(RowHeight, viewport.Height - RowHeight));
+    public Size Extent => new(viewport.Width, ContentHeight(viewport.Width));
+    public Size ScrollSize => new(0, RowStride);
+    public Size PageScrollSize => new(0, Math.Max(RowStride, viewport.Height - RowStride));
     public event EventHandler? ScrollInvalidated;
     public void RaiseScrollInvalidated(EventArgs e) => ScrollInvalidated?.Invoke(this, e);
 
@@ -118,9 +117,9 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         set
         {
             if (!SetOffset(value.Y)) return;
-            RealizeRows();
+            RealizeTiles();
             InvalidateMeasure();
-            background.InvalidateVisual();
+            outlines.InvalidateVisual();
             RaiseScrollInvalidated(EventArgs.Empty);
         }
     }
@@ -136,107 +135,119 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
     public bool BringIntoView(Control target, Rect targetRect)
     {
-        var row = target as Row ?? target.GetVisualAncestors().OfType<Row>().FirstOrDefault();
-        return row is not null && Owns(row) && ScrollToRow(row.Index);
+        var tile = target as Tile ?? target.GetVisualAncestors().OfType<Tile>().FirstOrDefault();
+        return tile is not null && Owns(tile) && ScrollToTile(tile.Index);
     }
 
     public Control? GetControlInDirection(NavigationDirection direction, Control? from) => null;
 
-    private bool ScrollToRow(int index)
+    private bool ScrollToTile(int index)
     {
         var previous = offset;
-        var top = index * RowHeight;
+        var top = index / Columns * RowStride;
         if (top < offset) Offset = new Vector(0, top);
-        else if (top + RowHeight > offset + viewport.Height) Offset = new Vector(0, top + RowHeight - viewport.Height);
+        else if (top + CellSize > offset + viewport.Height) Offset = new Vector(0, top + CellSize - viewport.Height);
         return previous != offset;
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var size = new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : 236,
-            double.IsFinite(availableSize.Height) ? availableSize.Height : Math.Min(Extent.Height, 20 * RowHeight));
+        var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 204;
+        var size = new Size(width, double.IsFinite(availableSize.Height) ? availableSize.Height : Math.Min(ContentHeight(width), 600));
         var changed = viewport != size;
+        var oldStride = RowStride;
         viewport = size;
-        SetOffset(offset);
-        RealizeRows();
-        background.Measure(size);
-        foreach (var row in realized.Values) row.Measure(new Size(size.Width, RowHeight));
-        if (changed) RaiseScrollInvalidated(EventArgs.Empty);
+        SetOffset(oldStride == RowStride ? offset : offset / oldStride * RowStride);
+        RealizeTiles();
+        outlines.Measure(size);
+        var cell = new Size(CellSize, CellSize);
+        foreach (var tile in realized.Values) tile.Measure(cell);
+        if (changed)
+        {
+            CloseMenus();
+            outlines.InvalidateVisual();
+            RaiseScrollInvalidated(EventArgs.Empty);
+        }
         return size;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        background.Arrange(new Rect(finalSize));
-        foreach (var row in realized.Values)
-            row.Arrange(new Rect(0, row.Index * RowHeight - offset, finalSize.Width, RowHeight));
+        outlines.Arrange(new Rect(finalSize));
+        foreach (var tile in realized.Values) tile.Arrange(TileBounds(tile.Index));
         return finalSize;
     }
 
+    private int RowCount => (items.Count + Columns - 1) / Columns;
+    private static double CellSizeFor(double width) => Math.Max(0, Math.Floor((width - Gap) / Columns));
+    private double CellSize => CellSizeFor(viewport.Width);
+    private double RowStride => CellSize + Gap;
+    private double ContentHeight(double width) => RowCount == 0 ? 0 : RowCount * (CellSizeFor(width) + Gap) - Gap;
+
+    private Rect TileBounds(int index) => new((viewport.Width - Columns * CellSize - Gap) / 2 + index % Columns * RowStride,
+        index / Columns * RowStride - offset, CellSize, CellSize);
+
     private (int First, int End) VisibleRange()
     {
-        if (viewport.Height <= 0) return (0, 0);
-        var first = Math.Min(items.Count, (int)Math.Floor(offset / RowHeight));
-        var end = Math.Min(items.Count, (int)Math.Ceiling((offset + viewport.Height) / RowHeight));
+        if (CellSize <= 0 || viewport.Height <= 0) return (0, 0);
+        var first = Math.Min(items.Count, (int)Math.Floor(offset / RowStride) * Columns);
+        var end = Math.Min(items.Count, (int)Math.Ceiling((offset + viewport.Height) / RowStride) * Columns);
         return (first, end);
     }
 
-    private void RealizeRows(bool refresh = false)
+    private void RealizeTiles(bool refresh = false)
     {
         var (first, end) = VisibleRange();
         if (end > first)
         {
-            first = Math.Max(0, first - OverscanRows);
-            end = Math.Min(items.Count, end + OverscanRows);
+            first = Math.Max(0, first - OverscanRows * Columns);
+            end = Math.Min(items.Count, end + OverscanRows * Columns);
         }
 
-        foreach (var row in realized.Values.ToArray())
+        foreach (var tile in realized.Values.ToArray())
         {
-            if (indices.TryGetValue(row.MediaId, out var index) && index >= first && index < end)
+            if (indices.TryGetValue(tile.MediaId, out var index) && index >= first && index < end)
             {
-                row.Index = index;
+                tile.Index = index;
                 continue;
             }
-            EndHover(row);
-            row.ContextMenu?.Close();
-            row.Thumbnail.Source = null;
-            realized.Remove(row.MediaId);
-            Children.Remove(row);
+            EndHover(tile);
+            tile.ContextMenu?.Close();
+            tile.Thumbnail.Source = null;
+            realized.Remove(tile.MediaId);
+            Children.Remove(tile);
         }
 
         for (var index = first; index < end; index++)
         {
             var item = items[index];
-            if (!realized.TryGetValue(item.Id, out var row))
+            if (!realized.TryGetValue(item.Id, out var tile))
             {
-                row = new Row(this, item.Id, index);
-                realized.Add(item.Id, row);
-                row.Present(item, item.Id == currentId, thumbnail(item), hasWatermark?.Invoke(item.Id) == true);
-                Children.Insert(index - first + 1, row);
+                tile = new Tile(this, item.Id, index);
+                realized.Add(item.Id, tile);
+                tile.Present(item, item.Id == currentId, thumbnail(item), hasWatermark?.Invoke(item.Id) == true);
+                Children.Insert(index - first + 1, tile);
             }
             else
             {
                 var childIndex = index - first + 1;
-                if (Children[childIndex] != row)
-                    Children.Move(Children.IndexOf(row), childIndex);
-                if (refresh) row.Present(item, item.Id == currentId, thumbnail(item), hasWatermark?.Invoke(item.Id) == true);
+                if (Children[childIndex] != tile)
+                    Children.Move(Children.IndexOf(tile), childIndex);
+                if (refresh) tile.Present(item, item.Id == currentId, thumbnail(item), hasWatermark?.Invoke(item.Id) == true);
             }
         }
     }
 
-    private void DrawRows(DrawingContext context)
+    private void DrawTiles(DrawingContext context)
     {
         var (first, end) = VisibleRange();
         for (var index = first; index < end; index++)
         {
             var id = items[index].Id;
-            var isHovered = hovered?.MediaId == id;
-            var fill = id == currentId ? isHovered ? SelectedHover : Selection
-                : isHovered ? Hover : index % 2 == 1 ? Stripe : null;
-            var row = new Rect(0, index * RowHeight - offset, Bounds.Width, RowHeight);
-            var focus = realized.TryGetValue(id, out var realizedRow) && realizedRow.Open.IsFocused
-                && realizedRow.Open.Classes.Contains(":focus-visible");
-            context.DrawRectangle(fill, focus ? FocusOutline : null, new RoundedRect(row.Deflate(.5), 7.5));
+            var focus = realized.TryGetValue(id, out var tile) && tile.Open.IsFocused
+                && tile.Open.Classes.Contains(":focus-visible");
+            var pen = focus ? FocusOutline : id == currentId ? CurrentOutline : hovered?.MediaId == id ? HoverOutline : DefaultOutline;
+            context.DrawRectangle(null, pen, new RoundedRect(TileBounds(index).Deflate(1), 7));
         }
     }
 
@@ -244,54 +255,62 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     {
         base.OnKeyDown(e);
         if (e.Handled || e.KeyModifiers != KeyModifiers.None || items.Count == 0 || e.Source is not Control source
-            || source.GetVisualAncestors().OfType<Row>().FirstOrDefault() is not { } row || !Owns(row)) return;
-        var page = Math.Max(1, (int)(viewport.Height / RowHeight) - 1);
+            || source.GetVisualAncestors().OfType<Tile>().FirstOrDefault() is not { } tile || !Owns(tile)) return;
+        var page = Math.Max(1, (int)(viewport.Height / RowStride) - 1);
         var next = e.Key switch
         {
-            Key.Up => row.Index - 1,
-            Key.Down => row.Index + 1,
+            Key.Left => tile.Index % Columns == 0 ? tile.Index : tile.Index - 1,
+            Key.Right => tile.Index % Columns == Columns - 1 ? tile.Index : Math.Min(items.Count - 1, tile.Index + 1),
+            Key.Up => VerticalIndex(tile.Index, -1),
+            Key.Down => VerticalIndex(tile.Index, 1),
             Key.Home => 0,
             Key.End => items.Count - 1,
-            Key.PageUp => row.Index - page,
-            Key.PageDown => row.Index + page,
+            Key.PageUp => VerticalIndex(tile.Index, -page),
+            Key.PageDown => VerticalIndex(tile.Index, page),
             _ => (int?)null
         };
         if (next is null) return;
-        var index = Math.Clamp(next.Value, 0, items.Count - 1);
-        ScrollToRow(index);
+        var index = next.Value;
+        ScrollToTile(index);
         if (realized.TryGetValue(items[index].Id, out var target))
         {
-            (ReferenceEquals(source, row.Check) ? (Control)target.Check : target.Open).Focus(NavigationMethod.Directional);
+            (ReferenceEquals(source, tile.Check) ? (Control)target.Check : target.Open).Focus(NavigationMethod.Directional);
             e.Handled = true;
         }
     }
 
-    private bool Owns(Row row) => realized.TryGetValue(row.MediaId, out var active) && ReferenceEquals(active, row);
-
-    private void BeginHover(Row row, PointerEventArgs args)
+    private int VerticalIndex(int index, int rowDelta)
     {
-        if (args.Pointer.Type != PointerType.Mouse || args.GetCurrentPoint(row).Properties.IsLeftButtonPressed
-            || openMenu is not null || !IsEffectivelyEnabled || ReferenceEquals(hovered, row) || !Owns(row)) return;
-        EndHover();
-        hovered = row;
-        background.InvalidateVisual();
-        Hovered?.Invoke(row.MediaId, row);
+        var row = Math.Clamp(index / Columns + rowDelta, 0, RowCount - 1);
+        return Math.Min(row * Columns + index % Columns, items.Count - 1);
     }
 
-    private void EndHover(Row? row = null)
+    private bool Owns(Tile tile) => realized.TryGetValue(tile.MediaId, out var active) && ReferenceEquals(active, tile);
+
+    private void BeginHover(Tile tile, PointerEventArgs args)
     {
-        if (hovered is null || row is not null && !ReferenceEquals(hovered, row)) return;
+        if (args.Pointer.Type != PointerType.Mouse || args.GetCurrentPoint(tile).Properties.IsLeftButtonPressed
+            || openMenu is not null || !IsEffectivelyEnabled || ReferenceEquals(hovered, tile) || !Owns(tile)) return;
+        EndHover();
+        hovered = tile;
+        outlines.InvalidateVisual();
+        Hovered?.Invoke(tile.MediaId, tile);
+    }
+
+    private void EndHover(Tile? tile = null)
+    {
+        if (hovered is null || tile is not null && !ReferenceEquals(hovered, tile)) return;
         hovered = null;
-        background.InvalidateVisual();
+        outlines.InvalidateVisual();
         HoverEnded?.Invoke();
     }
 
-    private sealed class RowBackground(DesktopAssetFileList list) : Control
+    private sealed class TileOutlines(DesktopAssetFileList list) : Control
     {
-        public override void Render(DrawingContext context) => list.DrawRows(context);
+        public override void Render(DrawingContext context) => list.DrawTiles(context);
     }
 
-    private sealed class Row : Grid
+    private sealed class Tile : Grid
     {
         private static readonly FuncControlTemplate<Button> OpenTemplate = new((parent, names) =>
         {
@@ -304,51 +323,50 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             names.Register(presenter.Name, presenter);
             return presenter;
         });
-        private readonly TextBlock name;
         private readonly Control watermark;
         private readonly Control placeholder;
         private bool updating;
 
-        public Row(DesktopAssetFileList list, string mediaId, int index)
+        public Tile(DesktopAssetFileList list, string mediaId, int index)
         {
             MediaId = mediaId;
             Index = index;
-            var icon = new PhosphorIcon("file-image", "light") { Width = 18, Height = 18 };
+            var icon = new PhosphorIcon("file-image", "light")
+            {
+                Width = 23, Height = 23, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            };
             TextElement.SetForeground(icon, StudioTheme.InkSecondary);
             placeholder = icon;
-            var frame = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(2), ClipToBounds = true, Child = Thumbnail };
-            var art = new Grid { Children = { icon, frame } };
+            var frame = new Border
+            {
+                Background = StudioTheme.SubtleSurface, CornerRadius = new CornerRadius(5), ClipToBounds = true, Child = Thumbnail
+            };
+            var art = new Grid { Margin = new Thickness(3), Children = { frame, icon } };
             AutomationProperties.SetAutomationId(frame, "desktop-media-thumb");
-            name = new TextBlock
+            var watermarkIcon = new PhosphorIcon("frame-corners") { Width = 14, Height = 14 };
+            TextElement.SetForeground(watermarkIcon, StudioTheme.AccentHover);
+            watermark = new Border
             {
-                FontSize = 13, Foreground = StudioTheme.InkPrimary, TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center
+                Background = Brushes.White, CornerRadius = new CornerRadius(4), BoxShadow = StudioTheme.CardShadow,
+                Width = 21, Height = 19, Margin = new Thickness(7), HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false, IsVisible = false, Child = watermarkIcon
             };
-            watermark = new PhosphorIcon("frame-corners") { Width = 14, Height = 14, IsVisible = false };
-            TextElement.SetForeground(watermark, StudioTheme.AccentHover);
-            var details = new Grid
-            {
-                ColumnDefinitions = new("18,*,14"), ColumnSpacing = 10, Margin = new Thickness(15, 0, TrailingInset + 5, 0),
-                Children = { art, name, watermark }
-            };
-            SetColumn(name, 1);
-            SetColumn(watermark, 2);
             Open = new Button
             {
-                Content = details, Template = OpenTemplate, MinWidth = 0, MinHeight = 0, Padding = default,
+                Content = art, Template = OpenTemplate, MinWidth = 0, MinHeight = 0, Padding = default,
                 FocusAdorner = null, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
             };
             AutomationProperties.SetAutomationId(Open, "desktop-media-open");
             Open.Click += (_, _) => { if (list.Owns(this)) list.Selected?.Invoke(MediaId); };
-            Open.GotFocus += (_, _) => list.background.InvalidateVisual();
-            Open.LostFocus += (_, _) => list.background.InvalidateVisual();
+            Open.GotFocus += (_, _) => list.outlines.InvalidateVisual();
+            Open.LostFocus += (_, _) => list.outlines.InvalidateVisual();
 
             Check = new CheckBox
             {
                 Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = default, FocusAdorner = null,
                 Template = SelectionTemplate(), Classes = { "desktop-media-selection" },
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 4, 0)
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(4)
             };
             AutomationProperties.SetAutomationId(Check, "desktop-media-check");
             Check.IsCheckedChanged += (_, _) =>
@@ -376,6 +394,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             AutomationProperties.SetAutomationId(menu, "desktop-media-context-menu");
             ContextMenu = menu;
             Children.Add(Open);
+            Children.Add(watermark);
             Children.Add(Check);
             PointerEntered += (_, args) => list.BeginHover(this, args);
             PointerMoved += (_, args) => list.BeginHover(this, args);
@@ -388,11 +407,10 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         public int Index { get; set; }
         public Button Open { get; }
         public CheckBox Check { get; }
-        public Image Thumbnail { get; } = new() { Stretch = Stretch.Uniform };
+        public Image Thumbnail { get; } = new() { Stretch = Stretch.UniformToFill };
 
         public void Present(WMWorkspaceMedia item, bool current, IImage? thumbnail, bool hasWatermark)
         {
-            name.Text = item.DisplayName;
             AutomationProperties.SetName(Open, item.DisplayName);
             AutomationProperties.SetHelpText(Open, hasWatermark ? "已设置水印" : "");
             AutomationProperties.SetName(Check, "选择 " + item.DisplayName);
@@ -410,7 +428,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     {
         var square = new Border
         {
-            Width = 14, Height = 14, CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1),
+            Width = 14, Height = 14, CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1), BoxShadow = StudioTheme.CardShadow,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         var mark = new PhosphorIcon("check") { Width = 11, Height = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };

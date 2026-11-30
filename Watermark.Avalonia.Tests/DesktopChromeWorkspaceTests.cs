@@ -26,7 +26,7 @@ public sealed class DesktopChromeWorkspaceTests
     [AvaloniaTheory]
     [InlineData("rail-900")][InlineData("rail-1120")][InlineData("rail-1121")][InlineData("rail-1360")]
     [InlineData("media-empty-274-126")][InlineData("media-empty-660-126")][InlineData("media-image-274-126")][InlineData("media-image-421-220")][InlineData("media-image-660-126")][InlineData("media-stars-274-220")][InlineData("media-missing-421-96")]
-    public async Task RailRetainsOriginalGeometryAndMediaUsesVerticalRows(string name)
+    public async Task RailRetainsOriginalGeometryAndMediaUsesTwoThumbnailColumns(string name)
     {
         using var stream = typeof(DesktopChromeWorkspaceTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopChromeBrowserBaseline.json")!;
         using var json = await JsonDocument.ParseAsync(stream); var sample = json.RootElement.GetProperty("cases").EnumerateArray().Single(item => item.GetProperty("name").GetString() == name);
@@ -59,23 +59,31 @@ public sealed class DesktopChromeWorkspaceTests
                 var header = Id("desktop-media-header").Single();
                 var scroller = Id("desktop-media-scroll").Single();
                 Assert.True(header.TranslatePoint(default, view)!.Value.Y < scroller.TranslatePoint(default, view)!.Value.Y);
-                var rows = Id("desktop-media-tile").Select(row => new Rect(row.TranslatePoint(default, view)!.Value, row.Bounds.Size)).ToArray();
+                var tiles = Id("desktop-media-tile").Select(tile => new Rect(tile.TranslatePoint(default, view)!.Value, tile.Bounds.Size)).ToArray();
                 if (name.Contains("empty"))
                 {
-                    Assert.Empty(rows);
+                    Assert.Empty(tiles);
                     Assert.Single(Id("desktop-media-empty"));
                 }
                 else
                 {
-                    Assert.Equal(Media().Length, rows.Length);
-                    Assert.All(rows, row => Assert.Equal(rows[0].X, row.X));
-                    Assert.All(rows, row => Assert.Equal(30, row.Height));
-                    Assert.True(rows.Zip(rows.Skip(1)).All(pair => pair.First.Bottom <= pair.Second.Top));
-                    Assert.All(Id("desktop-media-thumb").OfType<Border>(), frame =>
+                    var media = Media();
+                    Assert.Equal(media.Length, tiles.Length);
+                    Assert.True(tiles[0].Right < tiles[1].Left);
+                    Assert.True(tiles[0].Bottom < tiles[2].Top);
+                    for (var index = 0; index < tiles.Length; index++)
                     {
-                        var thumbnail = Assert.IsType<Image>(frame.Child);
+                        Assert.Equal(tiles[index % 2].X, tiles[index].X);
+                        Assert.Equal(tiles[index / 2 * 2].Y, tiles[index].Y);
+                        Assert.InRange(Math.Abs(tiles[index].Width - tiles[index].Height), 0, 1);
+                    }
+                    var thumbnails = Id("desktop-media-tile").Select(tile => Assert.Single(tile.GetVisualDescendants().OfType<Image>())).ToArray();
+                    Assert.All(thumbnails, thumbnail =>
+                    {
                         Assert.Same(name.Contains("missing") ? null : pixels, thumbnail.Source);
                     });
+                    Assert.DoesNotContain(view.GetVisualDescendants().OfType<TextBlock>(), label =>
+                        media.Any(item => item.DisplayName == label.Text));
                 }
             }
             var path=Path.Combine(Repository(),"artifacts/test-results/native-chrome-geometry-"+name+".json"); Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path,JsonSerializer.Serialize(new{name,measured,failures}));
@@ -122,7 +130,8 @@ public sealed class DesktopChromeWorkspaceTests
         try
         {
             window.UpdateLayout();
-            var check = strip.GetVisualDescendants().OfType<CheckBox>().Last();
+            var checks = strip.GetVisualDescendants().OfType<CheckBox>().ToArray();
+            var check = checks[1];
             var square = Assert.Single(check.GetVisualDescendants(), element =>
                 AutomationProperties.GetAutomationId(element) == "desktop-media-checkbox-square");
             var squarePosition = square.TranslatePoint(default, window);
@@ -136,6 +145,13 @@ public sealed class DesktopChromeWorkspaceTests
             Assert.Equal(new Size(22, 22), outline.Bounds.Size);
             Assert.Equal(default(Point), outline.TranslatePoint(default, check));
             Assert.Equal(squarePosition, square.TranslatePoint(default, window));
+            window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+            Assert.True(checks[0].IsFocused);
+            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            Assert.True(check.IsFocused);
+            Assert.Empty(toggled);
             window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
             Assert.Equal(["two"], toggled);

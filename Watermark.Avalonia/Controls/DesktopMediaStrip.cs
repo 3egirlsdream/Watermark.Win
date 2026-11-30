@@ -11,7 +11,7 @@ using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>The desktop workspace's persistent source photo list.</summary>
+/// <summary>The desktop workspace's persistent thumbnail browser.</summary>
 public sealed class DesktopMediaStrip : UserControl
 {
     private readonly DesktopAssetFileList files = new();
@@ -20,8 +20,7 @@ public sealed class DesktopMediaStrip : UserControl
     private readonly Button selectAll;
     private readonly Button clearSelection;
     private readonly Button removeSelected;
-    private readonly Button sortName = new();
-    private readonly StackPanel sortContent = new() { Orientation = Orientation.Horizontal, Spacing = 5 };
+    private readonly Button sortName;
 
     public ScrollViewer Scroller { get; }
     public event Action? ImportRequested;
@@ -48,31 +47,42 @@ public sealed class DesktopMediaStrip : UserControl
         files.HoverEnded += () => HoverEnded?.Invoke();
 
         var title = Label("素材", 14, StudioTheme.InkPrimary, FontWeight.SemiBold);
+        count.TextTrimming = TextTrimming.CharacterEllipsis;
         var heading = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { title, count } };
         var add = ActionButton("导入图片", "plus", () => ImportRequested?.Invoke(), "导入");
-        Grid.SetColumn(add, 1);
+        sortName = ActionButton("按文件名排序", "caret-up-down", () =>
+        {
+            files.SortByName();
+            RefreshNameSort();
+        });
+        sortName.Width = sortName.MinWidth = 25;
+        AutomationProperties.SetAutomationId(sortName, "desktop-media-name-sort");
+        RefreshNameSort();
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4, 0, 0, 0), Children = { sortName, add }
+        };
+        Grid.SetColumn(actions, 1);
         var header = new Grid
         {
-            ColumnDefinitions = new("*,Auto"), Margin = new Thickness(12, 12, 12, 10),
-            Children = { heading, add }
+            ColumnDefinitions = new("*,Auto"), Margin = new Thickness(10, 11, 10, 9),
+            Children = { heading, actions }
         };
-
-        var columns = CreateColumnHeader();
-        Grid.SetRow(columns, 1);
+        var borderedHeader = new Border { BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 0, 0, 1), Child = header };
 
         empty.Margin = new Thickness(14, 18, 14, 0);
         empty.TextWrapping = TextWrapping.Wrap;
         empty.IsHitTestVisible = false;
         Scroller = new ScrollViewer
         {
-            Content = files, Margin = new Thickness(6, 0),
+            Content = files, Margin = new Thickness(8),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Classes = { "desktop-media-scroll" }
         };
         var viewport = new Grid { Background = StudioTheme.CardSurface, Children = { Scroller, empty } };
-        Grid.SetRow(viewport, 2);
+        Grid.SetRow(viewport, 1);
 
         selectAll = ActionButton("全选素材", "check-square", () => SelectAllRequested?.Invoke());
         clearSelection = ActionButton("取消勾选", "x", () => ClearSelectionRequested?.Invoke());
@@ -87,9 +97,9 @@ public sealed class DesktopMediaStrip : UserControl
             BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(8, 6), Child = footerActions
         };
-        Grid.SetRow(footer, 3);
+        Grid.SetRow(footer, 2);
 
-        var body = new Grid { RowDefinitions = new("Auto,28,*,Auto"), Children = { header, columns, viewport, footer } };
+        var body = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { borderedHeader, viewport, footer } };
         Content = new Border
         {
             Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.Border,
@@ -118,48 +128,16 @@ public sealed class DesktopMediaStrip : UserControl
 
     public void CloseMenus() => files.CloseMenus();
 
-    private Border CreateColumnHeader()
-    {
-        sortContent.Children.Add(Label("名称", 12, StudioTheme.InkSecondary, FontWeight.Medium));
-        sortName.Content = sortContent;
-        sortName.Background = Brushes.Transparent;
-        sortName.BorderThickness = default;
-        sortName.Padding = new Thickness(4, 0);
-        sortName.Margin = new Thickness(DesktopAssetFileList.NameInset + 2, 2, 0, 2);
-        sortName.MinHeight = sortName.MinWidth = 0;
-        sortName.HorizontalAlignment = HorizontalAlignment.Left;
-        sortName.Click += (_, _) =>
-        {
-            files.SortByName();
-            RefreshNameSort();
-        };
-        AutomationProperties.SetAutomationId(sortName, "desktop-media-name-sort");
-        AutomationProperties.SetName(sortName, "按文件名排序");
-        RefreshNameSort();
-
-        var batch = Label("批量", 11, StudioTheme.InkSecondary);
-        batch.VerticalAlignment = VerticalAlignment.Center;
-        batch.HorizontalAlignment = HorizontalAlignment.Center;
-        Grid.SetColumn(batch, 1);
-        return new Border
-        {
-            Background = StudioTheme.CardSurface, BorderBrush = StudioTheme.Border,
-            BorderThickness = new Thickness(0, 1, 0, 1),
-            Child = new Grid { ColumnDefinitions = new("*,42"), Children = { sortName, batch } }
-        };
-    }
-
     private void RefreshNameSort()
     {
-        if (sortContent.Children.Count > 1) sortContent.Children.RemoveAt(1);
         var icon = new PhosphorIcon(files.SortAscending switch
         {
             true => "caret-up",
             false => "caret-down",
             null => "caret-up-down"
-        }) { Width = 10, Height = 10 };
+        }) { Width = 14, Height = 14 };
         TextElement.SetForeground(icon, StudioTheme.InkSecondary);
-        sortContent.Children.Add(icon);
+        sortName.Content = icon;
         AutomationProperties.SetHelpText(sortName, files.SortAscending switch
         {
             true => "名称升序",

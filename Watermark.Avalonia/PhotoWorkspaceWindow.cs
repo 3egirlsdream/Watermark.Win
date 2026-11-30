@@ -220,7 +220,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         Title = "轻影 / Watermark"; Width = 1280; Height = 850; MinWidth = 900; MinHeight = 600;
         var root = applicationContent = new Grid
         {
-            RowDefinitions = new RowDefinitions("48,*"), ColumnDefinitions = new ColumnDefinitions("236,*")
+            RowDefinitions = new RowDefinitions("48,*"), ColumnDefinitions = new ColumnDefinitions("204,*")
         };
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = StudioTheme.ChromeSurface, UseLayoutRounding = false };
         TextElement.SetFontFamily(toolbar, StudioTheme.UiFont);
@@ -1309,7 +1309,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private void UpdateWorkspaceColumns(double width)
     {
         var compact = width <= 1120;
-        applicationContent.ColumnDefinitions[0].Width = new GridLength(compact ? 210 : 236);
+        applicationContent.ColumnDefinitions[0].Width = new GridLength(compact ? 180 : 204);
         workspacePage.ColumnDefinitions[1].Width = new GridLength(compact ? 288 : 320);
     }
 
