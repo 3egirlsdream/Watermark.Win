@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -17,20 +16,12 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopMediaStripOverflowTests
 {
     [AvaloniaTheory]
-    [InlineData(274, 126)]
-    [InlineData(368, 126)]
-    [InlineData(369, 126)]
-    [InlineData(371, 126)]
-    [InlineData(372, 126)]
-    [InlineData(414, 126)]
-    [InlineData(580, 220)]
-    [InlineData(369, 600)]
-    public void OverflowUsesTheOriginalColumnsAndKeepsTheLastPhotoReachable(int width, int height)
+    [InlineData(210, 220)]
+    [InlineData(236, 360)]
+    [InlineData(210, 600)]
+    [InlineData(236, 740)]
+    public void VerticalOverflowKeepsTheLastPhotoReachable(int width, int height)
     {
-        using var stream = GetType().Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopMediaStripOverflowBrowserBaseline.json");
-        using var baseline = JsonDocument.Parse(stream!);
-        var sample = baseline.RootElement.GetProperty("cases").EnumerateArray().Single(item =>
-            item.GetProperty("width").GetInt32() == width && item.GetProperty("height").GetInt32() == height);
         var media = Enumerable.Range(0, 12).Select(index => new WMWorkspaceMedia
         {
             Id = $"photo-{index}", DisplayName = $"测试照片-{index + 1:00}.png", OriginalReference = "demo.png",
@@ -41,7 +32,7 @@ public sealed class DesktopMediaStripOverflowTests
         var view = new DesktopMediaStrip();
         view.Selected += selected.Add;
         view.Toggled += toggled.Add;
-        view.Present(media, media[0].Id, new HashSet<string>(), _ => null);
+        view.Present(media, media[0].Id, _ => null);
         var window = new Window { Width = width, Height = height, Content = view };
         window.Show();
         try
@@ -49,39 +40,36 @@ public sealed class DesktopMediaStripOverflowTests
             window.UpdateLayout();
             var tiles = view.GetVisualDescendants().OfType<Control>()
                 .Where(item => AutomationProperties.GetAutomationId(item) == "desktop-media-tile").ToArray();
-            var firstRow = Position(tiles[0]).Y;
-            Assert.Equal(sample.GetProperty("columns").GetInt32(), tiles.Count(tile => Position(tile).Y == firstRow));
-            Assert.Equal(sample.GetProperty("gutter").GetDouble(), view.Scroller.Bounds.Width - view.Scroller.Viewport.Width);
+            Assert.Equal(media.Length, tiles.Length);
+            Assert.All(tiles, tile => Assert.Equal(Position(tiles[0]).X, Position(tile).X));
+            Assert.True(tiles.Zip(tiles.Skip(1)).All(pair => Position(pair.First).Y < Position(pair.Second).Y));
             var bottom = view.Scroller.Extent.Height - view.Scroller.Viewport.Height;
-            Assert.Equal(sample.GetProperty("maximumOffset").GetDouble(), Math.Max(0, bottom));
-            if (bottom > 0)
-            {
-                var scrollDown = view.Scroller.GetVisualDescendants().OfType<RepeatButton>()
-                    .Single(button => button.IsEffectivelyVisible && button.Name == "PART_LineDownButton");
-                var center = Position(scrollDown) + new Vector(scrollDown.Bounds.Width / 2, scrollDown.Bounds.Height / 2);
-                Click(center);
-                Assert.Equal(Math.Min(40, bottom), view.Scroller.Offset.Y);
-            }
-            view.Scroller.Offset = new Vector(0, Math.Max(0, bottom));
+            Assert.True(bottom > 0);
+            var scrollDown = view.Scroller.GetVisualDescendants().OfType<RepeatButton>()
+                .Single(button => button.IsEffectivelyVisible && button.Name == "PART_LineDownButton");
+            Click(Center(scrollDown));
+            Assert.Equal(Math.Min(40, bottom), view.Scroller.Offset.Y);
+            view.Scroller.Offset = new Vector(0, bottom);
             window.UpdateLayout();
             var lastTile = tiles[^1];
             var position = Position(lastTile);
-            var expected = sample.GetProperty("lastTile");
-            Assert.Equal(new Rect(expected[0].GetDouble(), expected[1].GetDouble(), expected[2].GetDouble(), expected[3].GetDouble()),
-                new Rect(position, lastTile.Bounds.Size));
+            var viewportTop = Position(view.Scroller).Y;
+            Assert.InRange(position.Y, viewportTop, viewportTop + view.Scroller.Viewport.Height);
+            Assert.InRange(position.Y + lastTile.Bounds.Height, viewportTop, viewportTop + view.Scroller.Viewport.Height + 1);
 
-            Click(position + new Vector(74, 42));
-            Click(position + new Vector(18, 18));
+            Click(Center(lastTile.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open")));
+            Click(Center(lastTile.GetVisualDescendants().OfType<CheckBox>().Single()));
             Assert.Equal([media[^1].Id], selected);
             Assert.Equal([media[^1].Id], toggled);
-            view.Present(media, media[^1].Id, new HashSet<string>(), _ => null);
+            view.Present(media, media[^1].Id, _ => null);
             window.UpdateLayout();
-            Assert.Equal(Math.Max(0, bottom), view.Scroller.Offset.Y);
+            Assert.Equal(bottom, view.Scroller.Offset.Y);
             Assert.Equal(position, Position(lastTile));
         }
         finally { window.Close(); }
 
         Point Position(Control control) => control.TranslatePoint(default, view)!.Value;
+        Point Center(Control control) => Position(control) + new Vector(control.Bounds.Width / 2, control.Bounds.Height / 2);
 
         void Click(Point point)
         {

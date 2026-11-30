@@ -125,7 +125,7 @@ public sealed class WMRenderExecutor(
 /// InteractiveBase deliberately omits the terminal colour step so the same
 /// upstream artifact can be uploaded to WebGL once and reused while dragging.
 /// </summary>
-public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
+public sealed class WMRenderPlanCompiler(bool watermarkOnly = false) : IWMRenderPlanCompiler
 {
     public async Task<WMCompiledRenderPlan> CompileAsync(
         WMWorkspaceSession session,
@@ -143,7 +143,13 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
                     ?? throw new InvalidOperationException("工作台素材不存在。");
         var artifact = ResolveArtifact(session, media);
         var steps = new List<WMRenderPlanStep>(3);
-        var effective = ResolveEffectiveEdits(session, media, artifact);
+        var effective = watermarkOnly
+            ? new EffectiveEdits(
+                WMWorkspaceController.GetEffectiveTemplateId(session, media.Id),
+                WMWorkspaceController.GetEffectiveTemplateSelection(session, media)?.CanvasJson ?? artifact.CanvasSnapshotJson,
+                null,
+                WMCropSettings.Identity)
+            : ResolveEffectiveEdits(session, media, artifact);
         if (!WMCropPlanner.IsIdentity(effective.CropSettings))
         {
             steps.Add(new WMRenderPlanStep(CreateOperation(
@@ -326,6 +332,11 @@ public sealed class WMRenderPlanCompiler : IWMRenderPlanCompiler
         }
         if (session.TemplateIdsByMediaId.TryGetValue(media.Id, out var projectedTemplate))
             templateId = projectedTemplate;
+        if (session.WatermarksByMediaId?.TryGetValue(media.Id, out var watermark) == true)
+        {
+            templateId = watermark.TemplateId;
+            templateSnapshot = watermark.CanvasJson;
+        }
         if (session.ColorRecipesByMediaId.TryGetValue(media.Id, out var projectedRecipe))
             colorRecipe = CloneRecipeOrNull(projectedRecipe);
         if (session.CropSettingsByMediaId.TryGetValue(media.Id, out projectedCrop))

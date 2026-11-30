@@ -41,8 +41,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
             await Until(() => Field<DesktopTemplateDesignerDialog?>(window, "designerDialog") is { IsOpen: true });
             var dialog = Field<DesktopTemplateDesignerDialog>(window, "designerDialog"); window.UpdateLayout();
             Assert.Same(dialog.Designer, window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Single());
-            Assert.Empty(window.OwnedWindows); Assert.Equal(window.ClientSize, dialog.Designer.Bounds.Size);
-            Assert.Equal(default(Point), dialog.Designer.TranslatePoint(default, window));
+            Assert.Empty(window.OwnedWindows); Assert.Equal(background.Bounds.Size, dialog.Designer.Bounds.Size);
+            Assert.Equal(background.TranslatePoint(default, window), dialog.Designer.TranslatePoint(default, window));
             Assert.False(background.IsHitTestVisible); Assert.True(background.IsEnabled);
             window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             Assert.True(dialog.IsOpen);

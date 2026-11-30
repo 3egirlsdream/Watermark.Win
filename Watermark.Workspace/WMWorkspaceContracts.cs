@@ -218,6 +218,10 @@ public sealed record WMWorkspaceSession
     public WMColorRecipe? ColorRecipe { get; init; }
     public IReadOnlyDictionary<string, string?> TemplateIdsByMediaId { get; init; } =
         new Dictionary<string, string?>();
+    // The desktop watermark workspace stores one current selection per material.
+    // A non-null map also makes the current media list independent of legacy transactions.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, WMWorkspaceTemplateSelection>? WatermarksByMediaId { get; init; }
     public IReadOnlyDictionary<string, WMColorRecipe?> ColorRecipesByMediaId { get; init; } =
         new Dictionary<string, WMColorRecipe?>();
     public IReadOnlyDictionary<string, WMCropSettings> CropSettingsByMediaId { get; init; } =
@@ -1046,7 +1050,8 @@ public enum WMWorkspaceMetricStage
     LayerUpload,
     LayerCacheHit,
     LayerCacheMiss,
-    InteractionFrame
+    InteractionFrame,
+    MediaHoverPreview
 }
 
 public sealed record WMWorkspaceMetricSnapshot(

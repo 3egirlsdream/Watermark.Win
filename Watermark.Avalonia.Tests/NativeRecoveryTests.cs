@@ -179,8 +179,15 @@ public sealed class NativeRecoveryTests : IDisposable
         Assert.Contains(await host.Traces.ReadLatestLogsAsync(), log => log.EventName == "workspace-open-recovery-required");
     }
 
+    private static WMCanvas RecoveryCanvas(string id, string background) => new()
+    {
+        ID = id, Name = id, BackgroundColor = background, LayoutSchemaVersion = 2,
+        CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 240, ReferenceHeight = 180 },
+        ImageProperties = new() { Show = false }
+    };
+
     [AvaloniaFact]
-    public async Task WorkbenchMediaRecovery_RestoresTheSurvivingPhotoAtItsSavedCursor()
+    public async Task WorkbenchMediaRecovery_RestoresTheSurvivingPhotoWithItsWatermark()
     {
         var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: Path.Combine(root, "library"));
         var host = WorkbenchHost(window);
@@ -192,18 +199,10 @@ public sealed class NativeRecoveryTests : IDisposable
             await controller.ImportMediaAsync([Photo("red.png", SKColors.Coral), Photo("blue.png", SKColors.RoyalBlue)]);
             var media = controller.State.Media.ToArray();
             var id = controller.State.SessionId!;
-            await CropAsync(.9);
             await controller.SelectMediaAsync(media[1].Id);
-            await CropAsync(.8);
+            var watermark = WMWorkspaceTemplateEdit.FromCanvas(RecoveryCanvas("RECOVERY-WATERMARK", "#FF406080"));
+            await controller.CommitTemplateAsync(watermark, WMApplyScope.Current);
             var applied = PreviewBytes();
-            await CropAsync(.6);
-            var later = PreviewBytes();
-            Assert.False(applied.SequenceEqual(later));
-            await controller.UndoAsync();
-            var before = controller.State;
-            Assert.Equal(applied, PreviewBytes());
-            Assert.Equal(3, before.HistoryCursor);
-            Assert.True(before.CanRedo);
             var stages = host.Metrics.Snapshot().Calls;
 
             File.Delete(media[0].Artifact.FilePath);
@@ -218,32 +217,17 @@ public sealed class NativeRecoveryTests : IDisposable
             Assert.Equal(id, recovered.SessionId);
             Assert.Equal(media[1].Id, Assert.Single(recovered.Media).Id);
             Assert.Equal(media[1].Id, recovered.CurrentMediaId);
-            Assert.Equal(2, recovered.HistoryCursor);
-            Assert.True(recovered.CanRedo);
-            Assert.Equal(before.History.Where((_, index) => index != 1).Select(item => item.TransactionId), recovered.History.Select(item => item.TransactionId));
+            Assert.Empty(recovered.History);
+            Assert.Equal("RECOVERY-WATERMARK", recovered.TemplateId);
             Assert.Equal(applied, PreviewBytes());
             var persisted = (await host.Sessions.OpenAsync(id)).Session!;
-            Assert.Equal(recovered.HistoryCursor, persisted.HistoryCursor);
-            Assert.Equal(before.CropTool.Committed, persisted.CropSettingsByMediaId[media[1].Id]);
-
-            await controller.RedoAsync();
-            Assert.Equal(later, PreviewBytes());
-            await controller.UndoAsync();
-            Assert.Equal(applied, PreviewBytes());
-            Assert.Single(controller.State.Media);
+            Assert.Equal(recovered.TemplateId, persisted.WatermarksByMediaId![media[1].Id].TemplateId);
             foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
                 Assert.Equal(stages.GetValueOrDefault(stage), host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
             Assert.True(File.Exists(Path.Combine(root, "red.png")));
             Assert.True(File.Exists(Path.Combine(root, "blue.png")));
         }
         finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
-
-        async Task CropAsync(double width)
-        {
-            await controller.BeginCropEditAsync();
-            await controller.UpdateCropDraftAsync(WMCropSettings.Identity with { VisibleWidth = width });
-            await controller.CommitCropDraftAsync();
-        }
 
         byte[] PreviewBytes()
         {
@@ -320,7 +304,10 @@ public sealed class NativeRecoveryTests : IDisposable
             await WaitAsync(() => window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Single().IsVisible);
             var recovery = window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Single();
             window.UpdateLayout();
-            Assert.False(Button(window, "导入图片").IsEffectivelyEnabled); Assert.True(Button(window, "更多").IsEnabled);
+            var imports = window.GetVisualDescendants().OfType<Button>().Where(button => AutomationProperties.GetName(button) == "导入图片").ToArray();
+            Assert.NotEmpty(imports);
+            Assert.All(imports, button => Assert.False(button.IsEffectivelyEnabled));
+            Assert.True(Button(window, "更多").IsEnabled);
             Click(Button(recovery, "放弃这个会话")); await WaitAsync(() => window.OwnedWindows.Any());
             var confirm = Assert.Single(window.OwnedWindows); Assert.Equal("放弃这个会话", confirm.Title);
             Click(Assert.Single(confirm.GetVisualDescendants().OfType<Button>(), item => item.Content as string == "取消"));
@@ -512,7 +499,7 @@ public sealed class NativeRecoveryTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task RecentSessions_SelectingTheCurrentWorkspaceKeepsTheUnappliedColorGrade()
+    public async Task RecentSessions_SelectingTheCurrentWorkspaceKeepsTheUnappliedWatermark()
     {
         var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"));
         window.Show();
@@ -521,15 +508,10 @@ public sealed class NativeRecoveryTests : IDisposable
             await WaitAsync(() => WorkbenchInitialized(window));
             var host = WorkbenchHost(window);
             await host.Controller.ImportMediaAsync([Photo("color.png", SKColors.Coral)]);
-            Click(Button(window, "工作模式 调色"));
-            await WaitAsync(() => host.Controller.State.Mode == WMWorkspaceMode.ColorGrade
-                && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
             var originalPreview = host.Controller.State.PreviewUrl;
-            await host.Controller.UpdateColorDraftAsync(new WMColorRecipe
-            {
-                Grade = new WMColorGradeSettings { Exposure = .6f }
-            });
-            await WaitAsync(() => host.Controller.State.TransientEditMode == WMWorkspaceMode.ColorGrade
+            var watermark = WMWorkspaceTemplateEdit.FromCanvas(RecoveryCanvas("UNAPPLIED-WATERMARK", "#FF406080"));
+            await host.Controller.PreviewTemplateAsync(watermark, WMApplyScope.Current);
+            await WaitAsync(() => host.Controller.State.TransientEditMode == WMWorkspaceMode.Template
                 && host.Controller.State.PreviewUrl != originalPreview
                 && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
             var before = host.Controller.State;
@@ -550,8 +532,8 @@ public sealed class NativeRecoveryTests : IDisposable
             Assert.Equal(before.SessionGeneration, host.Controller.State.SessionGeneration);
             Assert.Equal(before.History, host.Controller.State.History);
             Assert.Equal(before.PreviewUrl, host.Controller.State.PreviewUrl);
-            Assert.Equal(before.ColorGradeTool.Draft, host.Controller.State.ColorGradeTool.Draft);
-            Assert.Equal(WMWorkspaceMode.ColorGrade, host.Controller.State.TransientEditMode);
+            Assert.Equal(before.TemplateEdit, host.Controller.State.TemplateEdit);
+            Assert.Equal(WMWorkspaceMode.Template, host.Controller.State.TransientEditMode);
             Assert.True(more.IsFocused);
         }
         finally
@@ -578,13 +560,14 @@ public sealed class NativeRecoveryTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task StartupResume_ReopensTheLastUsablePhotoSessionWithItsCommittedPreviewAndHistory()
+    public async Task StartupResume_OpensLegacyPhotoSessionWithoutReplayingCropOrHistory()
     {
         var sessionsRoot = Path.Combine(root, "sessions");
         string savedId;
         string? currentMedia;
         int savedCursor;
         int savedHistory;
+        WMCropSettings savedCrop;
         await using (var previous = await HostAsync())
         {
             await previous.Controller.BeginCropEditAsync();
@@ -595,6 +578,7 @@ public sealed class NativeRecoveryTests : IDisposable
             currentMedia = state.CurrentMediaId;
             savedCursor = state.HistoryCursor;
             savedHistory = state.History.Count;
+            savedCrop = state.CropTool.Committed;
             Assert.True(state.CanUndo);
 
             var draft = await previous.Sessions.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.TemplateDesign, [], "startup-draft"));
@@ -618,9 +602,14 @@ public sealed class NativeRecoveryTests : IDisposable
             var state = host.Controller.State;
             Assert.Equal(savedId, state.SessionId);
             Assert.Equal(currentMedia, state.CurrentMediaId);
-            Assert.Equal(savedCursor, state.HistoryCursor);
-            Assert.Equal(savedHistory, state.History.Count);
-            Assert.True(state.CanUndo);
+            Assert.Empty(state.History);
+            Assert.False(state.CanUndo);
+            Assert.False(state.CanRedo);
+            Assert.Equal(WMCropSettings.Identity, state.CropTool.Committed);
+            var persisted = (await host.Sessions.OpenAsync(savedId)).Session!;
+            Assert.Equal(savedCursor, persisted.HistoryCursor);
+            Assert.Equal(savedHistory, persisted.Transactions.Count);
+            Assert.Equal(savedCrop, persisted.CropSettingsByMediaId[currentMedia!]);
             Assert.False(state.HasTransientEdits);
             Assert.Null(state.Recovery);
             Assert.Equal(3, Directory.EnumerateFiles(sessionsRoot, "manifest.json", SearchOption.AllDirectories).Count());
@@ -716,20 +705,18 @@ public sealed class NativeRecoveryTests : IDisposable
             Assert.Equal(id, host.Controller.State.SessionId);
             Assert.DoesNotContain(host.Controller.State.Media, media => media.IsSelected);
             Assert.Equal(currentMedia, host.Controller.State.CurrentMediaId);
-            Assert.True(host.Controller.State.CanRedo);
+            Assert.False(host.Controller.State.CanRedo);
             Assert.All(Checkboxes(restored), checkbox => Assert.False(checkbox.IsChecked));
             var export = await OpenExportAsync(restored);
             Assert.Equal("导出 0 张照片", AutomationProperties.GetHelpText(export));
             Assert.False(export.IsEnabled);
 
-            await host.Controller.RedoAsync();
-            await host.Controller.UndoAsync();
             Assert.All(host.Controller.State.Media, media => Assert.False(media.IsSelected));
             Toggle(restored, Assert.Single(Checkboxes(restored), checkbox => AutomationProperties.GetName(checkbox) == "选择 blue.png"));
             await WaitAsync(() => Button(restored, "导出选中图片").IsEnabled);
             Assert.Equal(otherMedia, Assert.Single(host.Controller.State.Media, item => item.IsSelected).Id);
             Assert.Equal(currentMedia, host.Controller.State.CurrentMediaId);
-            Assert.True(host.Controller.State.CanRedo);
+            Assert.False(host.Controller.State.CanRedo);
             Assert.Equal("导出 1 张照片", AutomationProperties.GetHelpText(export));
         }
         finally { restored.Close(); await WaitAsync(() => !restored.IsVisible); }

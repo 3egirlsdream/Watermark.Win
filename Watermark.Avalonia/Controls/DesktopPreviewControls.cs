@@ -54,7 +54,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     public event Action? ExifRequested;
     public event Action? ImportRequested;
 
-    public DesktopPreviewControls(Image image, Control gpu, Control appliedCanvas)
+    public DesktopPreviewControls(Image image, Control? gpu, Control appliedCanvas)
     {
         UseLayoutRounding = false; ClipToBounds = true;
         FontFamily = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
@@ -62,7 +62,9 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         var glow = new RadialGradientBrush { Center = new RelativePoint(.5, .42, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.5, .42, RelativeUnit.Relative), GradientStops = [new(Color.Parse("#BDFFFFFF"), 0), new(Color.Parse("#00EDF0F4"), 1)] };
         ambientGlow = new Border { Background = glow, IsHitTestVisible = false };
         root.Children.Add(ambientGlow);
-        surface = new Grid { Margin = new Thickness(22), Background = Brushes.Transparent, ClipToBounds = true }; image.Margin = gpu.Margin = new Thickness(0); surface.Children.Add(image); surface.Children.Add(gpu); root.Children.Add(surface);
+        surface = new Grid { Margin = new Thickness(22), Background = Brushes.Transparent, ClipToBounds = true }; image.Margin = new Thickness(0); surface.Children.Add(image);
+        if (gpu is not null) { gpu.Margin = new Thickness(0); surface.Children.Add(gpu); }
+        root.Children.Add(surface);
         AutomationProperties.SetAutomationId(surface, "desktop-preview-stage");
         root.Children.Add(appliedCanvas);
         appliedSpinner = new DesktopLoadingSpinner(28, 3, Brush("#536174")) { HorizontalAlignment = HorizontalAlignment.Center };

@@ -50,22 +50,19 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Equal("BEFORE", ((WMText)WMControlTree.Find(context.Original, "TEXT")!).Exifs[0].Prefix);
         if (!complete) return;
 
-        await Until(() => ByName<Button>(context.Window, "撤销").IsEnabled);
-        Click(context.Window, "撤销"); await context.Session.WaitForPreviewAsync();
+        await EditHistoryAsync(context);
         Assert.Equal("BEFORE", ((WMText)WMControlTree.Find(editor.Draft, "TEXT")!).Exifs[0].Prefix);
         Assert.True(context.Host.Controller.State.HasTransientEdits); Assert.Equal(imageHistory, context.Host.Controller.State.History.Count);
-        await Until(() => ByName<Button>(context.Window, "重做").IsEnabled);
-        context.Surface.Focus(); context.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control | RawInputModifiers.Shift);
-        await context.Session.WaitForPreviewAsync();
+        await EditHistoryAsync(context, redo: true);
         Assert.Equal("AFTER", ((WMText)WMControlTree.Find(editor.Draft, "TEXT")!).Exifs[0].Prefix);
         var preview = context.Host.Controller.State.PreviewUrl; var ready = context.Host.Metrics.Snapshot();
         Click(context.Window, "应用模板"); await Until(() => !context.Host.Controller.State.HasTransientEdits);
-        Assert.Equal(imageHistory + 1, context.Host.Controller.State.History.Count);
+        Assert.Empty(context.Host.Controller.State.History);
         Assert.Equal(preview, context.Host.Controller.State.PreviewUrl); AssertStages(ready, context.Host.Metrics.Snapshot(), 0);
     }
 
     [AvaloniaFact]
-    public async Task DuplicateAndLeafDelete_UseCanonicalSlotsAndToolbarUndoRedo()
+    public async Task DuplicateAndLeafDelete_UseCanonicalSlotsAndEditorUndoRedo()
     {
         await using var context = await OpenAsync(); var editor = context.Editor;
         await context.SelectAsync("LOGO"); var history = editor.HistoryCount; var imageHistory = context.Host.Controller.State.History.Count;
@@ -85,10 +82,9 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Equal(history + 2, editor.HistoryCount); Assert.Empty(context.Window.OwnedWindows);
         Assert.Equal(imageHistory, context.Host.Controller.State.History.Count);
         AssertStages(before, context.Host.Metrics.Snapshot(), 0); // The original graph is already cached.
-        Click(context.Window, "撤销"); await context.Session.WaitForPreviewAsync();
+        await EditHistoryAsync(context);
         Assert.NotNull(WMControlTree.Find(editor.Draft, copyId!)); Assert.Equal(slots + 1, editor.Draft.PosterManifest.AssetSlots.Count);
-        await Until(() => ByName<Button>(context.Window, "重做").IsEnabled);
-        Click(context.Window, "重做"); await context.Session.WaitForPreviewAsync(); Assert.Null(WMControlTree.Find(editor.Draft, copyId!));
+        await EditHistoryAsync(context, redo: true); Assert.Null(WMControlTree.Find(editor.Draft, copyId!));
         Assert.True(context.Host.Controller.State.HasTransientEdits); Assert.Equal(imageHistory, context.Host.Controller.State.History.Count);
     }
 
@@ -113,8 +109,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         AssertStages(before, context.Host.Metrics.Snapshot(), approve ? 1 : 0);
         if (approve)
         {
-            await Until(() => ByName<Button>(context.Window, "撤销").IsEnabled);
-            Click(context.Window, "撤销"); await context.Session.WaitForPreviewAsync();
+                await EditHistoryAsync(context);
             Assert.NotNull(WMControlTree.Find(editor.Draft, "GROUP")); Assert.NotNull(WMControlTree.Find(editor.Draft, "TEXT"));
         }
     }
@@ -252,7 +247,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             AssertStages(metrics,ready,1); Assert.Same(state,context.Host.Controller.State);
             Click(designer,"应用到工作台"); await Until(()=>!designer.IsVisible); await Task.Delay(20);
             AssertStages(ready,context.Host.Metrics.Snapshot(),0); Assert.Equal(readyDecode,pixels.DecodeCount);
-            Assert.False(context.Host.Controller.State.HasTransientEdits); Assert.Equal(state.History.Count+1,context.Host.Controller.State.History.Count);
+            Assert.False(context.Host.Controller.State.HasTransientEdits); Assert.Empty(context.Host.Controller.State.History);
             Assert.Equal(17,Global.ReadConfig(context.Host.Controller.State.TemplateEdit!.CanvasJson!).BorderThickness.Bottom);
         }
         finally { if(designer.IsVisible){Field<WMTemplateEditorState>(designer,"editor").MarkSaved();await designer.RequestCloseAsync();} }
@@ -304,7 +299,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
                 Click(designer, "应用到工作台");
                 await Until(() => !designer.IsVisible);
                 var applied = context.Host.Controller.State;
-                Assert.Equal(initial.History.Count + 1, applied.History.Count);
+                Assert.Empty(applied.History);
                 Assert.Equal("实例改名", Global.ReadConfig(applied.TemplateEdit!.CanvasJson!).Name);
                 Assert.Equal(initialPixels, Preview(context.Host));
                 AssertStages(rendered, context.Host.Metrics.Snapshot(), 1);
@@ -366,7 +361,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             var settled = context.Host.Metrics.Snapshot();
             Click(designer, "应用到工作台");
             await Until(() => !designer.IsVisible);
-            Assert.Equal(initialState.History.Count + 1, context.Host.Controller.State.History.Count);
+            Assert.Empty(context.Host.Controller.State.History);
             AssertStages(settled, context.Host.Metrics.Snapshot(), 0);
         }
         finally
@@ -402,6 +397,8 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             await File.WriteAllBytesAsync(asset, png.ToArray());
         }
         await library.Library.RefreshChangedAsync();
+        Click(context.Window, "取消预览");
+        await Until(() => !context.Host.Controller.State.HasTransientEdits);
         var sidebar = Field<TemplateLibraryControls>(context.Window, "templateSidebar");
         await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用模板 改名目录的套用模板"));
         Click(sidebar, "应用模板 改名目录的套用模板");
@@ -453,7 +450,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
 
             var applied = context.Host.Controller.State;
             Assert.Equal(original.CurrentMediaId, applied.CurrentMediaId);
-            Assert.Equal(original.History.Count + 1, applied.History.Count);
+            Assert.Empty(applied.History);
             AssertStages(rendered, context.Host.Metrics.Snapshot(), 0);
             var saved = Global.ReadConfig(applied.TemplateEdit!.CanvasJson!);
             var savedLogo = Assert.IsType<WMLogo>(WMControlTree.Find(saved, "LOGO"));
@@ -503,6 +500,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             await controller.ImportMediaAsync([new WMPhotoImportSource("second.png", _ => Task.FromResult<Stream>(File.OpenRead(bluePhoto)))]);
             controller.SetApplyScope(WMApplyScope.Current);
             var sidebar = Field<TemplateLibraryControls>(context.Window, "templateSidebar");
+            Click(context.Window, "更换模板");
             await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == chosenCommand));
             Click(sidebar, chosenCommand);
             await Until(() => context.Session.Editor?.Draft.Name == "Z chosen package" && context.Surface.CurrentFrame is not null);
@@ -515,7 +513,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             Assert.Equal(chosen, controller.State.TemplateEdit!.LibraryFolder);
             var before = controller.State;
             await InspectAssetsAsync(context.Window, apply: true);
-            Assert.Equal(before.History.Count + 1, controller.State.History.Count);
+            Assert.Empty(controller.State.History);
             Assert.Equal(chosen, controller.State.TemplateEdit!.LibraryFolder);
             sessionId = Assert.IsType<string>(controller.State.SessionId);
             selectedMediaId = Assert.IsType<string>(controller.State.CurrentMediaId);
@@ -540,7 +538,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             Assert.Equal(selectedMediaId, host.Controller.State.CurrentMediaId);
             Assert.Equal(chosen, host.Controller.State.TemplateEdit!.LibraryFolder);
             Assert.Equal(committedPreview, Preview(host));
-            Click(reopened, "应用所选模板");
+            Click(reopened, "调整水印");
             var session = Field<WMNativeAppliedTemplateSession>(reopened, "appliedSession");
             await Until(() => session.Editor?.Draft.Name == "Edited instance" && Field<TemplateCanvas>(reopened, "appliedCanvas").CurrentFrame is not null);
             await InspectAssetsAsync(reopened);
@@ -669,8 +667,6 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         await context.SelectAsync("LOGO");
         context.Window.UpdateLayout();
         var editor = context.Editor;
-        var history = context.Host.Controller.State.History.Count;
-
         Assert.True(context.Surface.Focus());
         context.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         await Until(() => ByName<TextBox>(context.Inspector, "名称").IsFocused);
@@ -683,7 +679,8 @@ public sealed class NativeAppliedInspectorTests : IDisposable
 
         Assert.True(context.Surface.Focus());
         context.Window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
-        await Until(() => !context.Host.Controller.State.HasTransientEdits && context.Host.Controller.State.History.Count == history + 1);
+        await Until(() => !context.Host.Controller.State.HasTransientEdits);
+        Assert.Empty(context.Host.Controller.State.History);
         Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
         AssertStages(ready, context.Host.Metrics.Snapshot(), 0);
         Assert.NotNull(WMControlTree.Find(context.Original, "LOGO"));
@@ -950,7 +947,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         var settled = context.Host.Metrics.Snapshot();
         AssertStages(metrics, settled, 1);
         await context.Session.CommitAsync();
-        Assert.Equal(imageHistory + 1, context.Host.Controller.State.History.Count);
+        Assert.Empty(context.Host.Controller.State.History);
         Assert.Equal(prepared, context.Host.Controller.State.PreviewUrl);
         AssertStages(settled, context.Host.Metrics.Snapshot(), 0);
         var restored = Global.ReadConfig(context.Host.Controller.State.TemplateEdit!.CanvasJson!);
@@ -1107,7 +1104,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         {
             await Until(() => Field<bool>(window, "initialized")); var host = Field<WMNativeWorkspaceHost>(window, "host");
             await host.Controller.ImportMediaAsync([new WMPhotoImportSource("source.png", _ => Task.FromResult<Stream>(File.OpenRead(path)))]);
-            Click(window, "应用编辑器当前模板"); var session = Field<WMNativeAppliedTemplateSession>(window, "appliedSession");
+            Click(window, "应用编辑器模板"); var session = Field<WMNativeAppliedTemplateSession>(window, "appliedSession");
             await Until(() => session.Editor is not null && Field<TemplateCanvas>(window, "appliedCanvas").CurrentFrame is not null);
             return new(window, host, session, Field<TemplateInspector>(window, "appliedInspector"), Field<TemplateCanvas>(window, "appliedCanvas"), document);
         }
@@ -1131,6 +1128,16 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             await Until(() => !Field<bool>(Window, "editingApplied")); Window.Close(); await Until(() => !Window.IsVisible);
         }
     }
+    private static async Task EditHistoryAsync(Context context, bool redo = false)
+    {
+        Assert.True(context.Surface.Focus());
+        RawInputModifiers modifiers = RawInputModifiers.Control;
+        if (redo) modifiers |= RawInputModifiers.Shift;
+        context.Window.KeyPressQwerty(PhysicalKey.Z, modifiers);
+        context.Window.KeyReleaseQwerty(PhysicalKey.Z, modifiers);
+        await context.Session.WaitForPreviewAsync();
+    }
+
     private static IEnumerable<DesktopModalDialog<bool>> DeleteDialogs(Window window) => window.GetVisualDescendants()
         .OfType<DesktopModalDialog<bool>>().Where(dialog => AutomationProperties.GetAutomationId(dialog) == "desktop-layer-delete-overlay");
     private static T Field<T>(object value, string name) => (T)NativeDesignerTestAccess.Field(value, name);

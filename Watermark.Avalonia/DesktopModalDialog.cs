@@ -119,7 +119,15 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         base.OnAttachedToVisualTree(e);if(!IsOpen)return;backgroundContent.IsHitTestVisible=false;KeyboardNavigation.SetTabNavigation(backgroundContent,KeyboardNavigationMode.None);
         foreach(var choice in backgroundContent.GetVisualDescendants().OfType<NativeSelect>())choice.IsDropDownOpen=false;
         foreach(var control in backgroundContent.GetVisualDescendants().OfType<Control>())control.ContextMenu?.Close();
-        if(!subscribed){owner.AddHandler(GotFocusEvent,OwnerGotFocus,RoutingStrategies.Bubble,true);owner.AddHandler(KeyDownEvent,OwnerKeyDown,RoutingStrategies.Tunnel);owner.AddHandler(TextInputEvent,OwnerTextInput,RoutingStrategies.Tunnel);owner.Closed+=OwnerClosed;subscribed=true;}
+        if (!subscribed)
+        {
+            if (owner is DesktopChromeWindow chrome) chrome.SetCaptionBlocked(true);
+            owner.AddHandler(GotFocusEvent, OwnerGotFocus, RoutingStrategies.Bubble, true);
+            owner.AddHandler(KeyDownEvent, OwnerKeyDown, RoutingStrategies.Tunnel);
+            owner.AddHandler(TextInputEvent, OwnerTextInput, RoutingStrategies.Tunnel);
+            owner.Closed += OwnerClosed;
+            subscribed = true;
+        }
         ResizeFrame(Bounds.Size);Dispatcher.UIThread.Post(FocusFrame,DispatcherPriority.Loaded);
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e){Complete(default);base.OnDetachedFromVisualTree(e);}
@@ -136,6 +144,15 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         }
     }
     protected virtual void LimitFrameHeight(double viewportHeight) => frame.MaxHeight = Math.Max(0, viewportHeight * .9);
-    private void Unsubscribe(){if(!subscribed)return;owner.RemoveHandler(GotFocusEvent,OwnerGotFocus);owner.RemoveHandler(KeyDownEvent,OwnerKeyDown);owner.RemoveHandler(TextInputEvent,OwnerTextInput);owner.Closed-=OwnerClosed;subscribed=false;}
+    private void Unsubscribe()
+    {
+        if (!subscribed) return;
+        owner.RemoveHandler(GotFocusEvent, OwnerGotFocus);
+        owner.RemoveHandler(KeyDownEvent, OwnerKeyDown);
+        owner.RemoveHandler(TextInputEvent, OwnerTextInput);
+        owner.Closed -= OwnerClosed;
+        if (owner is DesktopChromeWindow chrome) chrome.SetCaptionBlocked(false);
+        subscribed = false;
+    }
     public async ValueTask DisposeAsync(){Complete(default);await pendingDisposal();}
 }

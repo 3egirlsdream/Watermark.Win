@@ -57,13 +57,14 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var wasVisible = libraryPage.IsVisible;
         if (!wasVisible && section is null) return;
+        HideAssetHover();
         var focused = FocusManager?.GetFocusedElement() as Control;
         if (!wasVisible)
         {
             workspaceReturnFocus = focused is { IsEffectivelyVisible: true } &&
                 focused.GetVisualAncestors().Any(control => ReferenceEquals(control, workspacePage) || ReferenceEquals(control, workspaceToolbar)) ? focused : null;
             previewPane.EndComparison();
-            moreMenu.Close(); historyMenu.Close(); accountButton.Close();
+            moreMenu.Close(); accountButton.Close();
         }
         if (marketPage.IsVisible && section != DesktopAuxiliarySection.Market) marketPage.Deactivate();
         if (preferencesPage.IsVisible && section != DesktopAuxiliarySection.Settings) preferencesPage.Deactivate();
@@ -77,14 +78,15 @@ public sealed partial class PhotoWorkspaceWindow
         resourcesPage.IsVisible = section == DesktopAuxiliarySection.Resources;
         diagnosticsPage.IsVisible = section == DesktopAuxiliarySection.Diagnostics;
         adminPage.IsVisible = section == DesktopAuxiliarySection.Admin;
-        workspaceToolbar.IsVisible = workspacePage.IsVisible = section is null;
+        workspacePage.IsVisible = section is null;
         libraryPage.IsVisible = section.HasValue;
 
         if (section is { } target)
         {
-            templatePage.SetDesktopViewportWidth(ClientSize.Width);
-            resourcesPage.SetDesktopViewportWidth(ClientSize.Width);
-            marketPage.SetDesktopViewportWidth(ClientSize.Width);
+            var contentWidth = Math.Max(0, ClientSize.Width - mediaPane.Bounds.Width);
+            templatePage.SetDesktopViewportWidth(contentWidth);
+            resourcesPage.SetDesktopViewportWidth(contentWidth);
+            marketPage.SetDesktopViewportWidth(contentWidth);
             libraryPage.Present(target);
             if (!wasVisible) libraryPage.Back.Focus();
             else if (focused is not { IsEffectivelyVisible: true }) libraryPage.FocusNavigation();

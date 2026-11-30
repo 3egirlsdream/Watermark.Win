@@ -66,7 +66,7 @@ build_slice() (
     echo "Cross-compiled $apple_arch; native execution tests must also run on a matching macOS process."
   fi
   binary="$wrapper_build/libWatermark.Imaging.Native.dylib"
-  xcrun lipo -verify_arch "$apple_arch" "$binary"
+  xcrun lipo "$binary" -verify_arch "$apple_arch"
   local dependencies exports symbol
   dependencies="$(otool -L "$binary" | tail -n +2 | awk '{print $1}')"
   while IFS= read -r dependency; do

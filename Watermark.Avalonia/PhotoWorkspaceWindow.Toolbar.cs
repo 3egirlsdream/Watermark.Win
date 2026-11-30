@@ -1,12 +1,7 @@
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
-using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 
@@ -14,46 +9,18 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
-    private readonly TextBlock modeTitle = new NativeCssTextBlock { Text = "模板预设", FontWeight = FontWeight.SemiBold, FontSize = 13,
+    private readonly TextBlock modeTitle = new NativeCssTextBlock { Text = "水印模板", FontWeight = FontWeight.SemiBold, FontSize = 13,
         LineHeight = 16, Foreground = StudioTheme.InkPrimary };
-    private readonly TextBlock modeSubtitle = new NativeCssTextBlock { Text = "统一海报模板", FontSize = 10,
+    private readonly TextBlock modeSubtitle = new NativeCssTextBlock { Text = "照片水印与海报", FontSize = 10,
         LineHeight = 13, Foreground = StudioTheme.InkMuted };
-    private readonly Button history;
-    private readonly ContextMenu historyMenu = CreateHistoryMenu();
-    private WMWorkspaceState? historySnapshot;
-    private const double HistoryMenuWidth = 220;
-    private const double HistoryRowHeight = 50;
 
-    private static ContextMenu CreateHistoryMenu()
-    {
-        var menu = new ContextMenu
-        {
-            Placement = PlacementMode.BottomEdgeAlignedLeft, UseLayoutRounding = false,
-            WindowManagerAddShadowHint = false,
-            Template = new FuncControlTemplate<ContextMenu>((control, names) => BuildToolbarMenuPanel(control, names, "desktop-history-menu-panel"))
-        };
-        menu.Resources["MenuFlyoutItemBackgroundPointerOver"] = Brush("#0A000000");
-        menu.Resources["MenuIconPresenterMargin"] = new Thickness(0, 8, 32, 0);
-        menu.Resources["MenuInputGestureTextMargin"] = default(Thickness);
-        menu.Styles.Add(new Style(selector => selector.OfType<MenuItem>().Template().OfType<ContentControl>().Name("PART_IconPresenter"))
-        {
-            Setters =
-            {
-                new Setter(WidthProperty, 24d),
-                new Setter(HeightProperty, 24d),
-                new Setter(VerticalAlignmentProperty, VerticalAlignment.Top)
-            }
-        });
-        return menu;
-    }
-
-    private Button ToolbarCommand(string icon, string label, Func<Task> command, bool iconOnly = false, bool primary = false)
+    private Button ToolbarCommand(string icon, string label, Func<Task> command, bool primary = false)
     {
         var button = Command(icon, label, command);
         button.Classes.Add("workspace-toolbar-button");
         button.Height = button.MinHeight = 30;
-        button.MinWidth = iconOnly ? 30 : 54;
-        button.Padding = iconOnly ? new(0) : new(11, 0);
+        button.MinWidth = 54;
+        button.Padding = new(11, 0);
         button.CornerRadius = new(7);
         button.FontSize = 12;
         button.FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium;
@@ -61,27 +28,22 @@ public sealed partial class PhotoWorkspaceWindow
         button.Background = primary ? StudioTheme.Accent : Brushes.Transparent;
         button.VerticalAlignment = VerticalAlignment.Center;
         if (!primary) button.Classes.Add("workspace-toolbar-plain");
-        var iconSize = iconOnly ? 16 : 16;
         var symbol = new PhosphorIcon(icon)
         {
-            Width = iconSize, Height = iconSize, VerticalAlignment = VerticalAlignment.Center, DisabledForeground = button.Foreground
+            Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, DisabledForeground = button.Foreground
         };
-        if (iconOnly) { button.Content = symbol; ToolTip.SetTip(button, label); }
-        else
-        {
-            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            content.Children.Add(symbol);
-            var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
-            content.Children.Add(caption);
-            button.Content = content;
-        }
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(symbol);
+        var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(caption);
+        button.Content = content;
         return button;
     }
 
     private bool CanUseMediaCommands(WMWorkspaceState state) =>
         initialized && !closed && !closing && !recovering && !editingApplied && state.Recovery is null
-        && state.CurrentMediaId is not null && state.TransientEditMode != WMWorkspaceMode.Crop
-        && !appliedSession.IsBusy && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy;
+        && state.CurrentMediaId is not null
+        && !appliedSession.IsBusy;
 
     private async Task TogglePinnedComparisonAsync()
     {
@@ -98,69 +60,5 @@ public sealed partial class PhotoWorkspaceWindow
         return CanUseMediaCommands(state)
             ? host.Controller.RemoveMediaAsync(state.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())
             : Task.CompletedTask;
-    }
-
-    private bool CanSelectHistory(WMWorkspaceState state) => initialized && !closed && !closing && !leavingWorkspace && !recovering && !editingApplied
-        && state.Recovery is null && state.History.Count > 0 && state.Activity != WMWorkspaceActivity.Loading
-        && state.TransientEditMode != WMWorkspaceMode.Crop && !appliedSession.IsBusy
-        && !state.MultiFrameTool.IsBusy && !state.CollageTool.IsBusy && !state.ExportTool.IsBusy;
-
-    private void RefreshHistory(WMWorkspaceState state)
-    {
-        history.IsEnabled = CanSelectHistory(state);
-        if (historyMenu.IsOpen && (!history.IsEnabled || historySnapshot is not { } snapshot || snapshot.SessionGeneration != state.SessionGeneration
-            || !snapshot.History.SequenceEqual(state.History))) historyMenu.Close();
-    }
-
-    private Task ShowHistoryAsync()
-    {
-        if (BuildHistoryMenu()) historyMenu.Open(history);
-        return Task.CompletedTask;
-    }
-
-    private bool BuildHistoryMenu()
-    {
-        var state = host.Controller.State;
-        if (!CanSelectHistory(state)) return false;
-        historySnapshot = state; historyMenu.Items.Clear();
-        historyMenu.FontFamily = FontFamily;
-        SizeToolbarMenu(historyMenu, HistoryMenuWidth, state.History.Count * HistoryRowHeight);
-        if (history.TranslatePoint(new Point(0, history.Bounds.Height), this) is { } bottomLeft)
-        {
-            historyMenu.HorizontalOffset = -ToolbarMenuShadowInsets.Left;
-            historyMenu.VerticalOffset = ToolbarMenuTop - bottomLeft.Y - ToolbarMenuShadowInsets.Top;
-        }
-        foreach (var entry in state.History.Reverse())
-        {
-            var copy = new StackPanel { Spacing = 2 };
-            copy.Children.Add(HistoryText(entry.Label, .87));
-            copy.Children.Add(HistoryText(entry.IsApplied ? entry.CreatedAtUtc.ToLocalTime().ToString("HH:mm:ss") : "已撤销", .87 * .6));
-            var icon = new PhosphorIcon(entry.IsApplied ? "check-circle" : "clock-counter-clockwise") { Width = 24, Height = 24 };
-            TextElement.SetForeground(icon, Brush("#DE000000"));
-            var item = new MenuItem
-            {
-                Header = copy, Icon = icon, Height = HistoryRowHeight, Padding = new Thickness(16, 0), CornerRadius = default
-            };
-            AutomationProperties.SetName(item, entry.Label);
-            item.Click += async (_, _) => await RunAsync(() => SelectHistoryAsync(state, entry));
-            historyMenu.Items.Add(item);
-        }
-        return true;
-    }
-
-    private static TextBlock HistoryText(string text, double opacity) =>
-        new() { Text = text, FontSize = 13, FontWeight = FontWeight.Medium, LineHeight = 16, Height = 16,
-            Foreground = Brushes.Black, Opacity = opacity, TextTrimming = TextTrimming.CharacterEllipsis };
-
-    private async Task SelectHistoryAsync(WMWorkspaceState snapshot, WMWorkspaceHistoryItem entry)
-    {
-        var controller = host.Controller;
-        var origin = controller.State;
-        if (!CanSelectHistory(origin) || origin.SessionGeneration != snapshot.SessionGeneration || origin.SessionId != snapshot.SessionId
-            || !origin.History.Any(value => value.TransactionId == entry.TransactionId && value.Cursor == entry.Cursor)) return;
-        // Drain the same inline editor preview before moving the durable cursor;
-        // a late template draft must never overwrite the selected history state.
-        await appliedSession.StopPendingPreviewAsync();
-        if (CanSelectHistory(controller.State)) await controller.RestoreHistoryEntryAsync(origin, entry);
     }
 }

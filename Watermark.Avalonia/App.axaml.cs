@@ -14,7 +14,7 @@ public sealed partial class App : Application
         {
             NativeApplicationPaths.Initialize();
             var windows = OperatingSystem.IsWindows();
-            var workbench = new PhotoWorkspaceWindow(resumeRecentOnStartup: windows);
+            var workbench = new PhotoWorkspaceWindow(resumeRecentOnStartup: windows || OperatingSystem.IsMacOS());
             if (windows)
             {
                 ConfigureWindowsWorkbench(workbench);

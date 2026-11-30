@@ -73,7 +73,6 @@ public sealed partial class PhotoWorkspaceWindow
             if (args.NameScope.Find<Popup>("PART_Popup") is { } popup)
             { popup.Placement = PlacementMode.LeftEdgeAlignedBottom; popup.HorizontalOffset = 4; }
         };
-        workspace.Items.Add(MoreCommand("拼接图片", "images", () => ChangeModeAsync(WMWorkspaceMode.Collage)));
         workspace.Items.Add(MoreCommand("导入模板", "file-arrow-down", ImportTemplateAsync));
         workspace.Items.Add(MoreCommand("模板收藏", "heart", ShowMarketFavoritesAsync));
         workspace.Items.Add(MoreCommand("空白模板编辑器", "pencil", () =>

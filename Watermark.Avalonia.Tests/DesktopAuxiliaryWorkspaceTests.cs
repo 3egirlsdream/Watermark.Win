@@ -11,16 +11,15 @@ namespace Watermark.Avalonia.Tests;
 public sealed partial class DesktopPreviewWorkspaceTests
 {
     [AvaloniaFact]
-    public async Task AuxiliaryNavigation_PreservesSessionAndBlocksWorkspaceUndoUntilReturn()
+    public async Task AuxiliaryNavigation_KeepsMaterialsAndPreservesActiveSession()
     {
         var service = new SidebarMarket();
         await using var fixture = await Fixture.Open(marketplace: service);
         var window = fixture.Window; var host = fixture.Host;
-        window.Width = 1087; window.UpdateLayout();
         var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
         var launch = Button(sidebar, "我的模板");
         Assert.True(launch.Focus());
-        Assert.True(host.Controller.State.CanUndo);
+        Assert.False(host.Controller.State.CanUndo);
         await Until(() => Field<global::Avalonia.Media.Imaging.Bitmap?>(window, "displayed") is not null
             && Field<string?>(window, "displayedUrl") == host.Controller.State.PreviewUrl);
         var before = host.Controller.State;
@@ -31,12 +30,13 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var shell = window.GetVisualDescendants().OfType<DesktopAuxiliaryShell>().Single();
         Assert.True(shell.IsVisible);
         Assert.True(shell.Back.IsFocused);
-        Assert.Equal(window.ClientSize, shell.Bounds.Size);
+        var materials = Field<DesktopMediaStrip>(window, "mediaPane");
+        Assert.True(materials.IsEffectivelyVisible);
+        Assert.InRange(Math.Abs(shell.Bounds.Width + materials.Bounds.Width - window.ClientSize.Width), 0, 1);
         var toolbar = Field<Border>(window, "workspaceToolbar");
-        Assert.False(toolbar.IsEffectivelyVisible);
+        Assert.True(toolbar.IsEffectivelyVisible);
         Assert.False(sidebar.IsEffectivelyVisible);
-        var field = Field<TemplateLibraryControls>(window, "templatePage").GetVisualDescendants().OfType<TextBox>().Single();
-        Assert.Equal(230, Assert.IsType<Border>(field.Parent!.Parent).Bounds.Width);
+        Assert.True(Field<TemplateLibraryControls>(window, "templatePage").IsEffectivelyVisible);
 
         var market = Button(shell, "模板市场");
         Assert.True(market.Focus()); Click(market);

@@ -57,7 +57,7 @@ if (args.Skip(1).Contains("toolbar-raster"))
 var cropMode = args.Skip(1).Contains("crop");
 var globalBold = cropMode ? new Typeface(family, FontStyle.Normal, FontWeight.Bold).GlyphTypeface : null;
 var media = Enumerable.Range(0, 4).Select(i => new WMWorkspaceMedia { Id = i.ToString(), DisplayName = "fixture.jpg", OriginalReference = "never-read.jpg", Artifact = new WMImageArtifact { Id = i.ToString(), FilePath = "never-read.jpg" }, IsSelected = i % 2 == 0 }).ToArray();
-var strip = new DesktopMediaStrip(); strip.Present(media, "0", new HashSet<string>(), _ => null);
+var strip = new DesktopMediaStrip(); strip.Present(media, "0", _ => null);
 var crop = cropMode ? new CropControls() : null;
 crop?.Present(new WMCropSettings { StraightenDegrees = 17.2 },600,400);
 var window = new Window { Width = cropMode ? 340 : 274, Height = cropMode ? 820 : 220, Content = cropMode ? crop : strip }; window.Show(); window.UpdateLayout();

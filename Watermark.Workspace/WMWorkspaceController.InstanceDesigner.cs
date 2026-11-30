@@ -75,7 +75,8 @@ public sealed partial class WMWorkspaceController
                 && (preview is null ? state.TemplateEdit == sourceEdit : OwnsAppliedPreview(sourceEdit));
         }
         var artifact = ResolveArtifact(snapshot, snapshot.Media.First(item => item.Id == snapshot.CurrentMediaId));
-        var geometry = WMCropPlanner.CreatePlan(GetEffectiveCropSettings(snapshot, snapshot.CurrentMediaId), artifact.Width, artifact.Height);
+        var crop = watermarkOnly ? WMCropSettings.Identity : GetEffectiveCropSettings(snapshot, snapshot.CurrentMediaId);
+        var geometry = WMCropPlanner.CreatePlan(crop, artifact.Width, artifact.Height);
         return new WMTemplateInstanceDesignerSession(this, Matches,
             (edit, version, token) => RenderInstancePreviewAsync(edit, version, token),
             (edit, accepted, token) => CommitTemplateCoreAsync(edit with { LibraryFolder = sourceEdit.LibraryFolder }, scope, token, ownerGeneration, snapshot.CurrentMediaId, snapshot.Revision,
@@ -90,9 +91,8 @@ public sealed partial class WMWorkspaceController
                 token.ThrowIfCancellationRequested(); if (!Matches()) throw new OperationCanceledException("模板编辑会话已切换。", token);
                 var mediaId = snapshot.CurrentMediaId!;
                 var overrides = new Dictionary<string,string?>(snapshot.TemplateIdsByMediaId, StringComparer.Ordinal) { [mediaId] = edit.TemplateId };
-                var previewSession = AppendTransaction(snapshot with { TemplateIdsByMediaId = overrides }, "预览模板", WMImageOperationKind.Template,
-                    [mediaId], new WMWorkspaceTemplateSelection(edit.TemplateId, edit.CanvasJson),
-                    WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection);
+                var previewSession = SetTemplateSelection(snapshot with { TemplateIdsByMediaId = overrides }, "预览模板",
+                    [mediaId], new WMWorkspaceTemplateSelection(edit.TemplateId, edit.CanvasJson));
                 var (plan, _) = await CompileSettledPreviewPlanAsync(previewSession, mediaId, token).ConfigureAwait(false);
                 var product = await previewService.RenderAsync(plan, version, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested(); if (!Matches()) throw new OperationCanceledException("模板编辑会话已切换。", token);

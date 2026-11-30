@@ -19,6 +19,7 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
     private readonly WMImageImportService importer;
     private readonly IWMExecutionProfileProvider executionProfiles;
     private readonly string root;
+    private readonly bool watermarkOnly;
 
     public WMWorkspaceSessionStore(
         WMImageImportService importer,
@@ -30,11 +31,13 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
     public WMWorkspaceSessionStore(
         WMImageImportService importer,
         IWMExecutionProfileProvider executionProfiles,
-        string root)
+        string root,
+        bool watermarkOnly = false)
     {
         this.importer = importer;
         this.executionProfiles = executionProfiles;
         this.root = root;
+        this.watermarkOnly = watermarkOnly;
         Directory.CreateDirectory(root);
     }
 
@@ -245,6 +248,7 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
             if (session.SchemaVersion < WMWorkspaceSession.CurrentSchemaVersion)
                 session = await MigrateLegacyAsync(session, path, token).ConfigureAwait(false);
             session = NormalizeSessionGraph(session);
+            if (watermarkOnly) session = WMWorkspaceController.MaterializeAtCursor(session, session.HistoryCursor);
 
             if (session.ActiveJobCheckpoint?.Status is WMWorkspaceJobStatus.Preparing or WMWorkspaceJobStatus.Running)
             {
@@ -259,17 +263,22 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                 };
             }
 
-            var referencedArtifacts = session.MediaCatalog.Select(item => item.Artifact)
-                .Concat(session.Artifacts)
-                .GroupBy(item => item.Id, StringComparer.Ordinal)
-                .Select(group => group.First());
+            IEnumerable<WMImageArtifact> referencedArtifacts;
+            if (watermarkOnly)
+            {
+                var activeArtifactIds = session.Media.Select(media => session.CurrentArtifactIdsByMediaId.GetValueOrDefault(media.Id))
+                    .ToHashSet(StringComparer.Ordinal);
+                referencedArtifacts = session.Media.Select(media => media.Artifact)
+                    .Concat(session.Artifacts.Where(artifact => activeArtifactIds.Contains(artifact.Id)));
+            }
+            else referencedArtifacts = session.MediaCatalog.Select(item => item.Artifact).Concat(session.Artifacts);
             var missingArtifactIds = referencedArtifacts
+                .DistinctBy(item => item.Id, StringComparer.Ordinal)
                 .Where(item => !File.Exists(item.FilePath)
                                || item.PreviewPath is { Length: > 0 } preview && !File.Exists(preview)
                                || item.HighPrecision is { FilePath.Length: > 0 } highPrecision
                                && !File.Exists(highPrecision.FilePath))
                 .Select(item => item.Id)
-                .Distinct(StringComparer.Ordinal)
                 .ToArray();
             if (missingArtifactIds.Length > 0)
                 return new WMWorkspaceOpenResult(
@@ -383,6 +392,8 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                     !affected.Contains(artifact.Id) || catalogArtifactIds.Contains(artifact.Id)).ToArray(),
                 Operations = history.Operations.Where(operation => !MissingOutput(operation)
                     && (operation.InputArtifactIds.Count == 0 || operation.InputArtifactIds.Any(id => !removedArtifactIds.Contains(id)))).ToArray(),
+                WatermarksByMediaId = source.WatermarksByMediaId?.Where(item => !removedMediaIds.Contains(item.Key))
+                    .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal),
                 ActiveJobCheckpoint = null
             };
         }
@@ -394,7 +405,10 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
             {
                 Revision = checked(source.Revision + 1),
                 Operations = history.Operations.Where(operation => !DamagedTemplate(operation)).ToArray(),
-                TemplateId = source.Operations.Any(DamagedTemplate) ? null : source.TemplateId
+                TemplateId = source.Operations.Any(DamagedTemplate) ? null : source.TemplateId,
+                WatermarksByMediaId = source.WatermarksByMediaId?.ToDictionary(item => item.Key,
+                    item => affected.Contains(WatermarkResourceId(item.Key)) ? new WMWorkspaceTemplateSelection(null, null) : item.Value,
+                    StringComparer.Ordinal)
             };
         }
         else
@@ -760,44 +774,68 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
             RequiredFeatures = session.RequiredFeatures ?? []
         };
 
-    private static IReadOnlyList<string> FindMissingTemplateResources(WMWorkspaceSession session)
+    private IReadOnlyList<string> FindMissingTemplateResources(WMWorkspaceSession session)
     {
         var missing = new HashSet<string>(StringComparer.Ordinal);
-        var templates = session.Operations.Concat(session.Transactions.SelectMany(transaction => transaction.EffectiveOperations))
-            .Where(operation => operation.Kind == WMImageOperationKind.Template)
-            .DistinctBy(operation => operation.Id, StringComparer.Ordinal);
-        foreach (var operation in templates)
+        var templates = watermarkOnly
+            ? session.Media.Where(media => session.WatermarksByMediaId?.ContainsKey(media.Id) != true)
+                .Select(media => WMWorkspaceController.GetEffectiveLegacyTemplateOperation(session, media))
+                .OfType<WMImageOperation>()
+            : session.Operations.Concat(session.Transactions.SelectMany(transaction => transaction.EffectiveOperations))
+                .Where(operation => operation.Kind == WMImageOperationKind.Template);
+        foreach (var operation in templates.DistinctBy(operation => operation.Id, StringComparer.Ordinal))
         {
             try
             {
                 var selection = JsonSerializer.Deserialize(operation.ParametersJson, Json.WMWorkspaceTemplateSelection);
-                if (string.IsNullOrWhiteSpace(selection?.CanvasJson)) continue;
-                var defaultPath = WMTemplateSnapshotService.ResolveDefaultPrimaryPath(session, selection.DefaultPrimaryResource);
-                if (!string.IsNullOrWhiteSpace(defaultPath) && !File.Exists(defaultPath)) missing.Add(operation.Id);
-                var canvas = Global.ReadConfig(selection.CanvasJson);
-                foreach (var control in Global.EnumerateControls(canvas))
-                {
-                    var path = control switch
-                    {
-                        WMLogo logo => logo.Path,
-                        WMContainer container => container.Path,
-                        _ => null
-                    };
-                    if (!string.IsNullOrWhiteSpace(path)
-                        && Path.IsPathFullyQualified(path)
-                        && !File.Exists(path))
-                        missing.Add(operation.Id);
-                }
-                if (Watermark.Editor.WMTemplateFontReferences.Enumerate(canvas).Select(reference => reference.Read())
-                    .Any(path => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !File.Exists(path)))
-                    missing.Add(operation.Id);
+                if (HasMissingTemplateResources(session, selection)) missing.Add(operation.Id);
             }
             catch
             {
                 missing.Add(operation.Id);
             }
         }
+        if (session.WatermarksByMediaId is { } watermarks)
+        {
+            foreach (var media in session.Media)
+            {
+                if (!watermarks.TryGetValue(media.Id, out var selection)) continue;
+                try
+                {
+                    if (selection?.TemplateId is { Length: > 0 } && string.IsNullOrWhiteSpace(selection.CanvasJson)
+                        || HasMissingTemplateResources(session, selection))
+                        missing.Add(WatermarkResourceId(media.Id));
+                }
+                catch
+                {
+                    missing.Add(WatermarkResourceId(media.Id));
+                }
+            }
+        }
         return missing.ToArray();
+    }
+
+    private static string WatermarkResourceId(string mediaId) => $"watermark:{mediaId}";
+
+    private static bool HasMissingTemplateResources(WMWorkspaceSession session, WMWorkspaceTemplateSelection? selection)
+    {
+        if (string.IsNullOrWhiteSpace(selection?.CanvasJson)) return false;
+        var defaultPath = WMTemplateSnapshotService.ResolveDefaultPrimaryPath(session, selection.DefaultPrimaryResource);
+        if (!string.IsNullOrWhiteSpace(defaultPath) && !File.Exists(defaultPath)) return true;
+        var canvas = Global.ReadConfig(selection.CanvasJson);
+        foreach (var control in Global.EnumerateControls(canvas))
+        {
+            var path = control switch
+            {
+                WMLogo logo => logo.Path,
+                WMContainer container => container.Path,
+                _ => null
+            };
+            if (!string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !File.Exists(path))
+                return true;
+        }
+        return Watermark.Editor.WMTemplateFontReferences.Enumerate(canvas).Select(reference => reference.Read())
+            .Any(path => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !File.Exists(path));
     }
 
     private static WMWorkspaceSession RewriteHistory(

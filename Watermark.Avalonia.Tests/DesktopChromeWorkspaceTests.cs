@@ -26,13 +26,13 @@ public sealed class DesktopChromeWorkspaceTests
     [AvaloniaTheory]
     [InlineData("rail-900")][InlineData("rail-1120")][InlineData("rail-1121")][InlineData("rail-1360")]
     [InlineData("media-empty-274-126")][InlineData("media-empty-660-126")][InlineData("media-image-274-126")][InlineData("media-image-421-220")][InlineData("media-image-660-126")][InlineData("media-stars-274-220")][InlineData("media-missing-421-96")]
-    public async Task RailAndMedia_MatchEffectiveOriginalBrowserGeometry(string name)
+    public async Task RailRetainsOriginalGeometryAndMediaUsesVerticalRows(string name)
     {
         using var stream = typeof(DesktopChromeWorkspaceTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopChromeBrowserBaseline.json")!;
         using var json = await JsonDocument.ParseAsync(stream); var sample = json.RootElement.GetProperty("cases").EnumerateArray().Single(item => item.GetProperty("name").GetString() == name);
         var rail = name.StartsWith("rail-"); using var pixels = Pixels(); Control view; double width, height;
         if (rail) { var v = new DesktopFeatureRail(); var viewport = int.Parse(name.Split('-')[1]); v.SetViewportWidth(viewport); v.Present(WMWorkspaceMode.Template, false, true); view = v; width = viewport <= 1120 ? 56 : 60; height = 430; }
-        else { var v = new DesktopMediaStrip(); var parts = name.Split('-'); width = int.Parse(parts[2]); height = int.Parse(parts[3]); v.Present(name.Contains("empty") ? [] : Media(), "one", name.Contains("stars") ? new HashSet<string> { "two" } : new HashSet<string>(), _ => name.Contains("missing") ? null : pixels); view = v; }
+        else { var v = new DesktopMediaStrip(); var parts = name.Split('-'); width = int.Parse(parts[2]); height = Math.Max(220, int.Parse(parts[3])); v.Present(name.Contains("empty") ? [] : Media(), "one", _ => name.Contains("missing") ? null : pixels); view = v; }
         var window = new Window { Width = width, Height = height, Content = view }; window.Show(); window.UpdateLayout(); await Task.Delay(20); window.UpdateLayout();
         try
         {
@@ -56,11 +56,26 @@ public sealed class DesktopChromeWorkspaceTests
             }
             else
             {
-                Compare(".mac-media-strip", [view]); Compare(".media-strip-header", Id("desktop-media-header"));
-                Compare(".media-strip-header strong", Id("desktop-media-header").Single().GetVisualDescendants().OfType<TextBlock>().Take(1));
-                Compare(".media-strip-header > span", Id("desktop-media-count").Concat(Id("desktop-media-selected-count")));
-                foreach(var (selector,id) in new[] { (".media-scroll","desktop-media-scroll"),(".media-empty","desktop-media-empty"),(".media-tile","desktop-media-tile"),(".media-thumb","desktop-media-thumb"),(".media-check","desktop-media-check"),(".media-check input","desktop-media-checkbox-square"),(".stack-badge","desktop-media-star") }) Compare(selector,Id(id));
-                Compare(".media-thumb-placeholder svg", name.Contains("missing") ? Id("desktop-media-thumb").SelectMany(control => control.GetVisualDescendants().OfType<PhosphorIcon>()) : []);
+                var header = Id("desktop-media-header").Single();
+                var scroller = Id("desktop-media-scroll").Single();
+                Assert.True(header.TranslatePoint(default, view)!.Value.Y < scroller.TranslatePoint(default, view)!.Value.Y);
+                var rows = Id("desktop-media-tile").Select(row => new Rect(row.TranslatePoint(default, view)!.Value, row.Bounds.Size)).ToArray();
+                if (name.Contains("empty"))
+                {
+                    Assert.Empty(rows);
+                    Assert.Single(Id("desktop-media-empty"));
+                }
+                else
+                {
+                    Assert.Equal(Media().Length, rows.Length);
+                    Assert.All(rows, row => Assert.Equal(rows[0].X, row.X));
+                    Assert.True(rows.Zip(rows.Skip(1)).All(pair => pair.First.Bottom <= pair.Second.Top));
+                    Assert.All(Id("desktop-media-thumb").OfType<Border>(), frame =>
+                    {
+                        var thumbnail = Assert.IsType<Image>(frame.Child);
+                        Assert.Same(name.Contains("missing") ? null : pixels, thumbnail.Source);
+                    });
+                }
             }
             var path=Path.Combine(Repository(),"artifacts/test-results/native-chrome-geometry-"+name+".json"); Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path,JsonSerializer.Serialize(new{name,measured,failures}));
             Assert.True(failures.Count==0,string.Join(Environment.NewLine,failures));
@@ -72,17 +87,18 @@ public sealed class DesktopChromeWorkspaceTests
     public void MediaSelection_RemainsSeparateFromCurrentImage_AndDetachedRowsCannotAct()
     {
         using var pixels=Pixels(); var media=Media(); var view=new DesktopMediaStrip(); var selected=new List<string>();var toggled=new List<string>();view.Selected+=selected.Add;view.Toggled+=toggled.Add;
-        view.Present(media,"one",new HashSet<string>(),_=>pixels);var window=new Window{Width=274,Height=126,Content=view};window.Show();window.UpdateLayout();
+        view.Present(media,"one",_=>pixels);var window=new Window{Width=236,Height=220,Content=view};window.Show();window.UpdateLayout();
         try
         {
             var check=view.GetVisualDescendants().OfType<CheckBox>().First(); var point=Center(check,window); window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);
             Assert.Equal(["one"],toggled);Assert.Empty(selected);
-            var image=view.GetVisualDescendants().OfType<Button>().First();var imagePoint=Center(image,window)+new Vector(30,10);window.MouseDown(imagePoint,MouseButton.Left);window.MouseUp(imagePoint,MouseButton.Left);
+            var image=view.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open");var imagePoint=Center(image,window);window.MouseDown(imagePoint,MouseButton.Left);window.MouseUp(imagePoint,MouseButton.Left);
             Assert.Equal(["one"],selected);Assert.Equal(["one"],toggled);
             var originalImage=view.GetVisualDescendants().OfType<Image>().First();
-            view.Scroller.Offset=new Vector(0,35);window.UpdateLayout();view.Present(media,"two",new HashSet<string>{"two"},_=>pixels);window.UpdateLayout();
-            Assert.Same(originalImage,view.GetVisualDescendants().OfType<Image>().First());Assert.Equal(35,view.Scroller.Offset.Y);Assert.Single(view.GetVisualDescendants().OfType<Border>(),b=>AutomationProperties.GetAutomationId(b)=="desktop-media-star"&&b.IsVisible);
-            Assert.Single(toggled);view.Present([],null,new HashSet<string>(),_=>null);image.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));check.IsChecked=!check.IsChecked;
+            view.Scroller.Offset=new Vector(0,35);window.UpdateLayout();view.Present(media,"two",_=>pixels);window.UpdateLayout();
+            Assert.Same(originalImage,view.GetVisualDescendants().OfType<Image>().First());Assert.Equal(35,view.Scroller.Offset.Y);
+            Assert.Equal(media[1].DisplayName, AutomationProperties.GetName(Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("current"))));
+            Assert.Single(toggled);view.Present([],null,_=>null);image.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));check.IsChecked=!check.IsChecked;
             Assert.Single(toggled);Assert.Single(selected);using var encoded=new MemoryStream();pixels.Save(encoded);Assert.NotEmpty(encoded.ToArray());
         }
         finally{window.Close();}
@@ -93,12 +109,12 @@ public sealed class DesktopChromeWorkspaceTests
     {
         using var pixels = Pixels();
         var strip = new DesktopMediaStrip();
-        strip.Present(Media()[..2], "one", new HashSet<string>(), _ => pixels);
+        strip.Present(Media()[..2], "one", _ => pixels);
         var toggled = new List<string>();
         var activated = new List<string>();
         strip.Toggled += toggled.Add;
         strip.Selected += activated.Add;
-        var window = new Window { Content = strip, Width = 274, Height = 126 };
+        var window = new Window { Content = strip, Width = 236, Height = 240 };
         window.Show();
         try
         {
@@ -123,7 +139,7 @@ public sealed class DesktopChromeWorkspaceTests
             Assert.Empty(activated);
             Assert.True(outline.IsVisible);
 
-            var thumbnail = strip.GetVisualDescendants().OfType<Button>().First(button => button is not CheckBox);
+            var thumbnail = strip.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open");
             Assert.True(thumbnail.Focus(NavigationMethod.Tab));
             var center = Center(check, window);
             window.MouseDown(center, MouseButton.Left);

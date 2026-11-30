@@ -16,14 +16,12 @@ namespace Watermark.Avalonia.Tests;
 public sealed partial class DesktopPreviewWorkspaceTests
 {
     [AvaloniaFact]
-    public async Task RealWorkbench_NewTemplateUsesInClientModalBlocksUndoAndReturnsWithoutPhotoProcessing()
+    public async Task RealWorkbench_NewTemplateUsesInClientModalAndReturnsWithoutPhotoProcessing()
     {
         await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;
-        await host.Controller.BeginCropEditAsync();await host.Controller.UpdateCropDraftAsync(WMCropSettings.Identity with{VisibleWidth=.6});await host.Controller.CommitCropDraftAsync();
-        await Until(()=>!host.Controller.State.HasTransientEdits&&host.Controller.State.Activity==WMWorkspaceActivity.PreviewReady);await host.Controller.SetModeAsync(WMWorkspaceMode.Template);
         var sidebar=Field<TemplateLibraryControls>(window,"templateSidebar");await Until(()=>sidebar.IsEffectivelyVisible);window.UpdateLayout();var trigger=Button(sidebar,"新建模板");trigger.Focus();var preview=host.Controller.State.PreviewUrl;var history=host.Controller.State.History.ToArray();var metrics=host.Metrics.Snapshot();var library=Field<WMNativeTemplateLibraryHost>(window,"templateLibrary");var libraryMetrics=library.Metrics.Snapshot();
         Click(trigger);await Until(()=>Field<DesktopNewTemplateDialog?>(window,"newTemplateDialog")is{IsOpen:true});var dialog=Field<DesktopNewTemplateDialog>(window,"newTemplateDialog");window.UpdateLayout();
-        Assert.Empty(window.OwnedWindows);Assert.Equal(window.ClientSize,dialog.Bounds.Size);var background=Field<Control>(window,"applicationContent");Assert.True(background.IsEnabled);Assert.False(background.IsHitTestVisible);
+        var background=Field<Control>(window,"applicationContent");Assert.Empty(window.OwnedWindows);Assert.Equal(background.Bounds.Size,dialog.Bounds.Size);Assert.True(background.IsEnabled);Assert.False(background.IsHitTestVisible);
         Button(dialog,"关闭新建模板").Focus();window.KeyPressQwerty(PhysicalKey.Z,RawInputModifiers.Control);window.KeyReleaseQwerty(PhysicalKey.Z,RawInputModifiers.Control);await Task.Delay(30);
         Assert.Equal(preview,host.Controller.State.PreviewUrl);Assert.Equal(history,host.Controller.State.History);Assert.True(dialog.IsOpen);
         // Escape belongs to the popup before it belongs to the dialog.

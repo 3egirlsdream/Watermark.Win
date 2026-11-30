@@ -163,9 +163,15 @@ public sealed partial class DesktopPreviewWorkspaceTests
     public async Task RealWorkbench_CompareReusesPixelsRestoresPinnedStateAndEndsWhenSwitchingMedia()
     {
         await using var fixture = await Fixture.Open(); var window = fixture.Window; var host = fixture.Host;
-        await host.Controller.BeginCropEditAsync(); await host.Controller.UpdateCropDraftAsync(WMCropSettings.Identity with { VisibleWidth = .6 }); await host.Controller.CommitCropDraftAsync();
+        var canvas = new WMCanvas
+        {
+            ID = "COMPARE-WATERMARK", Name = "对比水印", LayoutSchemaVersion = 2, BackgroundColor = "#FF405070",
+            ImageProperties = new() { Show = false },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 320, ReferenceHeight = 200 }
+        };
+        await host.Controller.CommitTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(canvas), WMApplyScope.Current);
         await Until(() => !host.Controller.State.HasTransientEdits && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-        await Until(() => Button(window, "按住看原图").IsEffectivelyVisible && Button(window, "按住看原图").IsEnabled && !Field<CropCanvas>(window, "cropCanvas").IsVisible);
+        await Until(() => Button(window, "按住看原图").IsEffectivelyVisible && Button(window, "按住看原图").IsEnabled);
         window.UpdateLayout(); var button = Button(window, "按住看原图");
         async Task Hold(bool original)
         {
@@ -189,139 +195,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
         window.MouseDown(Center(button, window), MouseButton.Left); window.MouseUp(Center(button, window), MouseButton.Left); await Task.Delay(20); Assert.True(host.Controller.State.IsComparingOriginal);
         window.MouseDown(Center(button, window), MouseButton.Left); await host.Controller.SelectMediaAsync(host.Controller.State.Media[1].Id);
         await Until(() => !host.Controller.State.IsComparingOriginal); window.MouseUp(Center(button, window), MouseButton.Left); Assert.Null(Field<object?>(window, "heldComparison"));
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_MediaResizePreservesOriginalLimitsAndSurvivesCropWithoutRendering()
-    {
-        await using var fixture = await Fixture.Open(); var window = fixture.Window; var column = Field<Grid>(window, "previewColumn"); var splitter = Field<GridSplitter>(window, "mediaSplitter");
-        Assert.Equal(7, splitter.Bounds.Height); Assert.Equal(126, column.RowDefinitions[2].ActualHeight);
-        var before = fixture.Host.Metrics.Snapshot();
-        foreach (var (movement, expected) in new[] { (-300d, 220d), (300d, 96d), (-70d, 166d) })
-        {
-            var from = Center(splitter, window); var to = from + new Vector(0, movement); window.MouseDown(from, MouseButton.Left); window.MouseMove(to); window.MouseUp(to, MouseButton.Left); window.UpdateLayout();
-            Assert.InRange(Math.Abs(column.RowDefinitions[2].ActualHeight - expected), 0, .5);
-        }
-        var saved = column.RowDefinitions[2].ActualHeight;
-        await fixture.Host.Controller.BeginCropEditAsync(); await Until(() => Field<CropCanvas>(window, "cropCanvas").IsVisible); window.UpdateLayout(); Assert.Equal(0, column.RowDefinitions[2].ActualHeight);
-        await fixture.Host.Controller.DiscardTransientEditsAsync(); await Until(() => !Field<CropCanvas>(window, "cropCanvas").IsVisible); window.UpdateLayout(); Assert.Equal(saved, column.RowDefinitions[2].ActualHeight);
-        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(before.Calls.GetValueOrDefault(stage), fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_MediaHeightStaysStableWhenEnteringAndLeavingTemplatePreview()
-    {
-        await using var fixture = await Fixture.Open();
-        var window = fixture.Window;
-        var strip = Field<DesktopMediaStrip>(window, "mediaPane");
-        var splitter = Field<GridSplitter>(window, "mediaSplitter");
-        var inspector = Field<Border>(window, "appliedSettings");
-        var template = new WMCanvas
-        {
-            LayoutSchemaVersion = 2,
-            CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary },
-            ImageProperties = new() { Show = true }
-        };
-        WMPosterAssetSlots.EnsurePrimary(template);
-
-        ResizeMedia(-40);
-        Assert.Equal(166, strip.Bounds.Height, .5);
-
-        await fixture.Host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(template), WMApplyScope.Current);
-        await Until(() => inspector.IsEffectivelyVisible);
-        window.UpdateLayout();
-        Assert.Equal(166, strip.Bounds.Height, .5);
-
-        ResizeMedia(25);
-        Assert.Equal(141, strip.Bounds.Height, .5);
-
-        await fixture.Host.Controller.DiscardTransientEditsAsync();
-        await Until(() => !inspector.IsEffectivelyVisible);
-        window.UpdateLayout();
-        Assert.Equal(141, strip.Bounds.Height, .5);
-
-        void ResizeMedia(double movement)
-        {
-            var from = Center(splitter, window);
-            var to = from + new Vector(0, movement);
-            window.MouseDown(from, MouseButton.Left);
-            window.MouseMove(to, RawInputModifiers.LeftMouseButton);
-            window.MouseUp(to, MouseButton.Left);
-            window.UpdateLayout();
-        }
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_FilmstripGripDoesNotCaptureKeyboardFocus()
-    {
-        await using var fixture = await Fixture.Open();
-        var window = fixture.Window;
-        var splitter = Field<GridSplitter>(window, "mediaSplitter");
-        var search = Field<TemplateLibraryControls>(window, "templateSidebar").GetVisualDescendants().OfType<TextBox>().Single();
-        Assert.True(search.Focus(NavigationMethod.Tab));
-        Assert.False(splitter.Focus(NavigationMethod.Tab));
-        window.MouseDown(Center(splitter, window), MouseButton.Left);
-        window.MouseUp(Center(splitter, window), MouseButton.Left);
-        Assert.False(splitter.IsFocused);
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_MediaGripUsesTheSameDividerAndHoverAcrossPreviewModes()
-    {
-        await using var fixture = await Fixture.Open();
-        var window = fixture.Window;
-        var host = fixture.Host;
-        var splitter = Field<GridSplitter>(window, "mediaSplitter");
-        var divider = Field<Border>(window, "mediaDivider");
-        var grip = Field<Border>(window, "mediaGrip");
-        var idle = Color.Parse("#5C64748B");
-        var hover = Color.Parse("#C72F81FF");
-        var before = host.Metrics.Snapshot();
-
-        AssertChrome();
-        await host.Controller.BeginCropEditAsync();
-        await Until(() => !splitter.IsEffectivelyVisible);
-        Assert.False(divider.IsEffectivelyVisible);
-        Assert.False(grip.IsEffectivelyVisible);
-        await host.Controller.DiscardTransientEditsAsync();
-        await Until(() => splitter.IsEffectivelyVisible);
-        AssertChrome();
-        Assert.Equal(before.Calls.OrderBy(pair => pair.Key), host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-
-        void AssertChrome()
-        {
-            window.UpdateLayout();
-            Assert.True(divider.IsEffectivelyVisible);
-            Assert.Equal(1, divider.Bounds.Height);
-            Assert.Equal(44, grip.Bounds.Width);
-            Assert.Equal(.5, grip.CornerRadius.TopLeft);
-            Assert.Equal(Center(splitter, window) + new Vector(0, .5), Center(grip, window));
-            window.MouseMove(Center(splitter, window) - new Vector(70, 0));
-            Assert.Equal(hover, Assert.IsAssignableFrom<ISolidColorBrush>(grip.Background).Color);
-            window.MouseMove(new Point(8, 85));
-            Assert.Equal(idle, Assert.IsAssignableFrom<ISolidColorBrush>(grip.Background).Color);
-        }
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_CropInspectorKeepsActionsVisibleResetsItsPresentationAndCommitsOnce()
-    {
-        await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;window.Width=900;window.Height=600;window.UpdateLayout();
-        await host.Controller.BeginCropEditAsync();var canvas=Field<CropCanvas>(window,"cropCanvas");var tools=Field<CropControls>(window,"cropControls");await Until(()=>canvas.IsEffectivelyVisible);window.UpdateLayout();
-        void Click(Button button){var point=Center(button,window);window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);}
-        Control Id(string id)=>tools.GetVisualDescendants().OfType<Control>().Single(control=>AutomationProperties.GetAutomationId(control)==id);
-        var metrics=host.Metrics.Snapshot();var history=host.Controller.State.History.Count;var decodes=canvas.SourceDecodeCount;var previewDecodes=Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount;
-        Click(Button(tools,"拉直"));window.UpdateLayout();var angle=tools.GetVisualDescendants().OfType<NumericUpDown>().Single();
-        for(var i=1;i<=20;i++)angle.Value=i/10m;
-        await Until(()=>Math.Abs(host.Controller.State.CropTool.Draft.StraightenDegrees-2)<.001);window.UpdateLayout();
-        Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));Assert.Equal(decodes,canvas.SourceDecodeCount);Assert.Equal(previewDecodes,Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount);
-        ((ScrollViewer)Id("crop-inspector-scroll")).Offset=new Vector(0,80);window.UpdateLayout();var cancel=Button(tools,"取消");Assert.True(cancel.IsEffectivelyVisible);Click(cancel);
-        await Until(()=>!canvas.IsVisible&&!host.Controller.State.HasTransientEdits);Assert.Equal(history,host.Controller.State.History.Count);
-        await host.Controller.BeginCropEditAsync();await Until(()=>canvas.IsEffectivelyVisible);window.UpdateLayout();Assert.False(Id("crop-straighten").IsVisible);Assert.Equal(0,((ScrollViewer)Id("crop-inspector-scroll")).Offset.Y);Assert.Equal(decodes,canvas.SourceDecodeCount);
-        Click(Button(tools,"水平翻转"));await Until(()=>host.Controller.State.CropTool.Draft.FlipHorizontal);window.UpdateLayout();
-        var beforeApply=host.Metrics.Snapshot();var apply=Button(tools,"应用裁切");Click(apply);await Until(()=>!canvas.IsVisible&&!host.Controller.State.HasTransientEdits&&host.Controller.State.Activity==WMWorkspaceActivity.PreviewReady);
-        Assert.Equal(history+1,host.Controller.State.History.Count);foreach(var stage in new[]{WMWorkspaceMetricStage.Decode,WMWorkspaceMetricStage.Replay,WMWorkspaceMetricStage.Encode})Assert.Equal(beforeApply.Calls.GetValueOrDefault(stage)+1,host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
-        var committed=host.Metrics.Snapshot();apply.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));await Task.Delay(20);Assert.Equal(history+1,host.Controller.State.History.Count);Assert.Equal(committed.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
     }
 
     [AvaloniaFact]
@@ -357,124 +230,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task RealWorkbench_ColorInspectorLatestDraftAppliesOnceAndSavesWithoutRendering()
-    {
-        await using var fixture=await Fixture.Open(presets:new SidebarPresets());var window=fixture.Window;var host=fixture.Host;Assert.True(host.ColorEngine.Capability.IsAvailable);
-        await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade);host.Controller.SetApplyScope(WMApplyScope.Current);var tools=Field<ColorGradeControls>(window,"colorControls");await Until(()=>tools.IsEffectivelyVisible);window.UpdateLayout();
-        var history=host.Controller.State.History.Count;var url=host.Controller.State.PreviewUrl;var before=host.Metrics.Snapshot();
-        var exposure=tools.GetVisualDescendants().OfType<NumericUpDown>().Single(n=>AutomationProperties.GetName(n)=="曝光");for(var i=1;i<=20;i++)exposure.Value=i/20m;
-        await Until(()=>host.Controller.State.ColorGradeTool.Draft.Grade.Exposure==1&&host.Controller.State.Activity==WMWorkspaceActivity.PreviewReady&&host.Controller.State.PreviewUrl!=url);Assert.Equal(history,host.Controller.State.History.Count);
-        var preview=host.Metrics.Snapshot();foreach(var stage in new[]{WMWorkspaceMetricStage.Decode,WMWorkspaceMetricStage.Replay,WMWorkspaceMetricStage.Encode})Assert.Equal(before.Calls.GetValueOrDefault(stage)+1,preview.Calls.GetValueOrDefault(stage));
-        void Click(string name){var p=Center(Button(tools,name),window);window.MouseDown(p,MouseButton.Left);window.MouseUp(p,MouseButton.Left);}
-        await Until(()=>Button(tools,"应用到当前照片").IsEnabled);Click("应用到当前照片");await Until(()=>!host.Controller.State.HasTransientEdits&&host.Controller.State.History.Count==history+1&&host.Controller.State.Activity==WMWorkspaceActivity.PreviewReady);Assert.Equal(preview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
-        var nameBeforeSave=host.Controller.State.ColorGradeTool.Draft.Name;Click("保存调色风格");await Until(()=>host.Controller.State.ColorGradeTool.Presets.Count==1);var saved=Assert.Single(host.Controller.State.ColorGradeTool.Presets);Assert.Equal(nameBeforeSave,saved.Name);Assert.Equal(1,saved.Grade.Exposure);Assert.Equal(history+1,host.Controller.State.History.Count);Assert.Equal(preview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
-        Click("重置人工调整");await Until(()=>host.Controller.State.ColorGradeTool.Draft.Grade.Exposure==0&&host.Controller.State.HasTransientEdits);Assert.Equal(history+1,host.Controller.State.History.Count);
-        var cancel=tools.ContextMenu!.Items.OfType<MenuItem>().Single(m=>AutomationProperties.GetName(m)=="取消未应用调整");await Until(()=>cancel.IsEnabled);cancel.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Until(()=>!host.Controller.State.HasTransientEdits);Assert.Equal(history+1,host.Controller.State.History.Count);
-        var apply=Button(tools,"应用到当前照片");await host.Controller.SetModeAsync(WMWorkspaceMode.Template);await Until(()=>!tools.IsEffectivelyVisible);var settled=host.Metrics.Snapshot();apply.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));await Task.Delay(20);Assert.Equal(history+1,host.Controller.State.History.Count);Assert.Equal(settled.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_MultiInspectorSavesAndDiscardsDraftWithoutRenderingAndAppliesNativeMaster()
-    {
-        await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;
-        Assert.True(host.Capabilities.Probe(WMImagingFeature.StarTrail).IsAvailable);
-        await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame);var tools=Field<MultiFrameControls>(window,"multiFrameControls");await Until(()=>tools.IsEffectivelyVisible);window.UpdateLayout();
-        void Click(Button button){var p=Center(button,window);window.MouseDown(p,MouseButton.Left);window.MouseUp(p,MouseButton.Left);}
-        MenuItem Menu(string label)=>tools.ContextMenu!.Items.OfType<MenuItem>().Single(m=>AutomationProperties.GetName(m)==label);
-        var metrics=host.Metrics.Snapshot();var history=host.Controller.State.History.Count;var preview=host.Controller.State.PreviewUrl;var decodes=Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount;
-        Click(Button(tools,"高级设置"));window.UpdateLayout();var sigma=tools.GetVisualDescendants().OfType<NumericUpDown>().Single(n=>AutomationProperties.GetName(n)=="Sigma Low");
-        for(var i=0;i<20;i++)sigma.Value=1+i/10m;
-        await Until(()=>Math.Abs(host.Controller.State.MultiFrameTool.Draft.Advanced!.SigmaLow-2.9)<.001);
-        Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(preview,host.Controller.State.PreviewUrl);Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));Assert.Equal(decodes,Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount);
-        await Until(()=>Menu("取消未保存配置").IsEnabled&&tools.IsEffectivelyEnabled);Menu("取消未保存配置").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Until(()=>!host.Controller.State.HasTransientEdits);Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(preview,host.Controller.State.PreviewUrl);
-        sigma.Value=2.4m;await Until(()=>host.Controller.State.HasTransientEdits&&Menu("保存素材角色与参数").IsEnabled&&tools.IsEffectivelyEnabled);Menu("保存素材角色与参数").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Until(()=>!host.Controller.State.HasTransientEdits);Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
-        WMWorkspaceSession? savedSession=null;for(var i=0;i<100;i++){savedSession=(await host.Sessions.OpenAsync(host.Controller.State.SessionId!)).Session;if(savedSession?.MultiFrameConfiguration?.Advanced?.SigmaLow==2.4)break;await Task.Delay(10);}Assert.NotNull(savedSession?.MultiFrameConfiguration);Assert.Equal(2.4,savedSession.MultiFrameConfiguration.Advanced!.SigmaLow);
-        var scroll=tools.GetVisualDescendants().OfType<ScrollViewer>().Single(s=>AutomationProperties.GetAutomationId(s)=="multi-scroll");scroll.Offset=default;window.UpdateLayout();
-        foreach(var media in host.Controller.State.Media){Click(Button(tools,media.DisplayName+" Light"));await Until(()=>host.Controller.State.MultiFrameTool.Draft.Roles.GetValueOrDefault(media.Id)==WMFrameRole.Light);}
-        await Until(()=>Button(tools,"预览合成").IsEnabled);scroll.ScrollToEnd();window.UpdateLayout();
-        Click(Button(tools,"预览合成"));await Until(()=>!host.Controller.State.MultiFrameTool.IsBusy&&host.Controller.State.HasTransientEdits&&host.Controller.State.PreviewUrl!=preview);Assert.Equal(history,host.Controller.State.History.Count);
-        await Until(() => Field<string?>(window, "displayedUrl") == host.Controller.State.PreviewUrl);
-        using (var canvasPixels = new MemoryStream())
-        {
-            Field<global::Avalonia.Media.Imaging.Bitmap>(window, "displayed").Save(canvasPixels);
-            using var shown = SKBitmap.Decode(canvasPixels.ToArray());
-            using var expected = SKBitmap.Decode(Read(host));
-            Assert.Equal(expected.GetPixel(expected.Width / 2, expected.Height / 2), shown.GetPixel(shown.Width / 2, shown.Height / 2));
-        }
-        scroll.ScrollToEnd();window.UpdateLayout();Click(Button(tools,"应用合成"));await Until(()=>!host.Controller.State.MultiFrameTool.IsBusy&&!host.Controller.State.HasTransientEdits&&host.Controller.State.Media.Any(m=>m.Artifact.HighPrecision is not null));
-        Assert.Equal(history+1,host.Controller.State.History.Count);var artifact=host.Controller.State.Media.First(m=>m.Artifact.HighPrecision is not null).Artifact;Assert.True(File.Exists(artifact.HighPrecision!.FilePath));
-        var manifest=JsonSerializer.Deserialize<WMMultiFrameManifest>(await File.ReadAllTextAsync(artifact.ProcessingManifestPath!))!;Assert.Equal(2,manifest.Frames.Count);Assert.True(manifest.StageDurationsMs["Decode"]>0);Assert.True(manifest.StageDurationsMs["Stack"]>0);
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_SelectPopupChangesAndSavesConfigurationWithoutPhotoWork()
-    {
-        await using var fixture=await Fixture.Open();var window=fixture.Window;var host=fixture.Host;
-        await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame);var tools=Field<MultiFrameControls>(window,"multiFrameControls");await Until(()=>tools.IsEffectivelyVisible);window.UpdateLayout();
-        var history=host.Controller.State.History.Count;var metrics=host.Metrics.Snapshot();var preview=host.Controller.State.PreviewUrl;var decodes=Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount;
-        void Tap(Control c){var p=Center(c,window);window.MouseDown(p,MouseButton.Left);window.MouseUp(p,MouseButton.Left);global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();window.UpdateLayout();}
-        Tap(Button(tools,"高级设置"));var scroll=tools.GetVisualDescendants().OfType<ScrollViewer>().Single(s=>AutomationProperties.GetAutomationId(s)=="multi-scroll");scroll.ScrollToEnd();window.UpdateLayout();
-        var select=tools.GetVisualDescendants().OfType<NativeSelect>().Single(c=>AutomationProperties.GetName(c)=="多帧合成算法");
-        var trigger=select.GetVisualDescendants().OfType<Button>().Single();Tap(trigger);Assert.True(select.IsDropDownOpen);
-        var popup=select.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.Popup>().Single();
-        Tap(popup.Child!.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="变亮 Lighten"));
-        await Until(()=>host.Controller.State.MultiFrameTool.Draft.Advanced!.Reduction==WMReductionMode.Lighten&&tools.IsEffectivelyEnabled);
-        Assert.False(select.IsDropDownOpen);Assert.False(host.Controller.State.MultiFrameTool.Draft.Advanced!.AutomaticReduction);
-        var save=tools.ContextMenu!.Items.OfType<MenuItem>().Single(m=>AutomationProperties.GetName(m)=="保存素材角色与参数");await Until(()=>save.IsEnabled);save.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Until(()=>!host.Controller.State.HasTransientEdits);
-        WMWorkspaceSession? saved=null;for(var i=0;i<100;i++){saved=(await host.Sessions.OpenAsync(host.Controller.State.SessionId!)).Session;if(saved?.MultiFrameConfiguration?.Advanced?.Reduction==WMReductionMode.Lighten)break;await Task.Delay(10);}
-        Assert.Equal(WMReductionMode.Lighten,saved!.MultiFrameConfiguration!.Advanced!.Reduction);Assert.False(saved.MultiFrameConfiguration.Advanced.AutomaticReduction);
-        Assert.Equal(history,host.Controller.State.History.Count);Assert.Equal(preview,host.Controller.State.PreviewUrl);Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));Assert.Equal(decodes,Field<NativePreviewBitmapCache>(window,"previewPixels").DecodeCount);
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_QueuedStackApplyCannotStartAnotherApplyOrPreview()
-    {
-        await using var fixture = await Fixture.Open();
-        var controller = fixture.Host.Controller;
-        await controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
-        var tools = Field<MultiFrameControls>(fixture.Window, "multiFrameControls");
-        var draft = controller.State.MultiFrameTool.Draft;
-        await controller.UpdateMultiFrameDraftAsync(draft with
-        {
-            Roles = controller.State.Media.ToDictionary(media => media.Id, _ => (WMFrameRole?)WMFrameRole.Light)
-        });
-        await Until(() =>
-        {
-            fixture.Window.UpdateLayout();
-            return tools.IsEffectivelyVisible
-                && tools.GetVisualDescendants().OfType<Button>().Count(button => button.IsEffectivelyEnabled
-                    && AutomationProperties.GetName(button) is "应用合成" or "预览合成") == 2;
-        });
-        var apply = Button(tools, "应用合成");
-        var preview = Button(tools, "预览合成");
-        var before = controller.State;
-        var queue = Field<WMDurableCommandQueue>(controller, "durableCommands");
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var holding = queue.RunAsync(() => release.Task);
-        try
-        {
-            apply.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
-            apply.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
-            preview.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
-            Assert.Equal(before.PreviewUrl, controller.State.PreviewUrl);
-            Assert.False(controller.State.MultiFrameTool.IsBusy);
-            Assert.Equal(before.HistoryCursor, controller.State.HistoryCursor);
-            release.SetResult();
-            await Until(() => Field<CancellationTokenSource?>(fixture.Window, "multiFrameCancellation") is null);
-            await queue.DrainAsync().WaitAsync(TimeSpan.FromSeconds(15));
-            Assert.Equal(before.HistoryCursor + 1, controller.State.HistoryCursor);
-            Assert.Single(controller.State.Media, media => media.Artifact.HighPrecision is not null);
-            Assert.Equal(WMWorkspaceJobStatus.Completed, controller.State.ActiveJob.Status);
-            Assert.Null(controller.State.ErrorMessage);
-        }
-        finally
-        {
-            release.TrySetResult();
-            await holding;
-        }
-    }
-
-    [AvaloniaFact]
     public async Task RealWorkbench_AppliedCanvasDragRetainsItsPointerAndNeverStartsComparison()
     {
         await using var fixture = await Fixture.Open(); var window = fixture.Window;
@@ -497,38 +252,10 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var before = fixture.Host.Metrics.Snapshot(); var cache = Field<NativePreviewBitmapCache>(window, "previewPixels"); var decodes = cache.DecodeCount;
         Button(window, "查看 EXIF").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
         await Until(() => window.OwnedWindows.OfType<PhotoMetadataWindow>().Any()); var dialog = window.OwnedWindows.OfType<PhotoMetadataWindow>().Single();
-        Assert.All(dialog.GetVisualDescendants().OfType<TextBox>(), field => Assert.True(field.IsReadOnly));
+        Assert.All(dialog.GetVisualDescendants().OfType<TextBox>().Where(field => AutomationProperties.GetName(field) != "搜索 EXIF 字段"),
+            field => Assert.True(field.IsReadOnly));
         dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); await Until(() => !dialog.IsVisible); window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         Assert.Equal(decodes, cache.DecodeCount); Assert.Equal(before.Calls.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_MediaSelectionAndStackBadgesReuseCachedThumbnails()
-    {
-        await using var fixture = await Fixture.Open(); var window = fixture.Window; var host = fixture.Host;
-        var ids = host.Controller.State.Media.Select(item => item.Id).ToArray();
-        await host.Controller.SelectMediaAsync(ids[1]); await host.Controller.SelectMediaAsync(ids[0]);
-        await Until(() => host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-        var strip = Field<DesktopMediaStrip>(window, "mediaPane");
-        await Until(() => strip.GetVisualDescendants().OfType<CheckBox>().Count() == 2); window.UpdateLayout();
-        var thumbnails = Field<Dictionary<string, (string Url, Bitmap Bitmap)>>(window, "thumbnails");
-        var cached = thumbnails.ToDictionary(pair => pair.Key, pair => pair.Value.Bitmap); var before = host.Metrics.Snapshot();
-        var check = strip.GetVisualDescendants().OfType<CheckBox>().ElementAt(1); var point = Center(check, window);
-        window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
-        await Until(() => !host.Controller.State.Media[1].IsSelected); Assert.Equal(ids[0], host.Controller.State.CurrentMediaId);
-        window.UpdateLayout();
-        var image = strip.GetVisualDescendants().OfType<Button>().Where(button => button is not CheckBox).ElementAt(1); point = Center(image, window);
-        window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); await Until(() => host.Controller.State.CurrentMediaId == ids[1]);
-        var roles = new Dictionary<string, WMFrameRole?> { [ids[0]] = WMFrameRole.Light, [ids[1]] = WMFrameRole.Dark };
-        int Badges() => strip.GetVisualDescendants().OfType<Border>().Count(control => AutomationProperties.GetAutomationId(control) == "desktop-media-star" && control.IsVisible);
-        await host.Controller.UpdateMultiFrameDraftAsync(host.Controller.State.MultiFrameTool.Draft with { Roles = roles }); await Until(() => Badges() == 2);
-        roles[ids[1]] = null; await host.Controller.UpdateMultiFrameDraftAsync(host.Controller.State.MultiFrameTool.Draft with { Roles = roles }); await Until(() => Badges() == 1);
-        await host.Controller.CommitMultiFrameDraftAsync();
-        foreach(var pair in cached) Assert.Same(pair.Value, thumbnails[pair.Key].Bitmap);
-        foreach(var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Scale, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(before.Calls.GetValueOrDefault(stage), host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
-        var rail = Field<DesktopFeatureRail>(window, "featureRail");
-        window.Width = 1120; window.UpdateLayout(); await Until(() => rail.ModeButtons.Values.All(button => button.Width == 40)); window.UpdateLayout(); Assert.All(rail.ModeButtons.Values, button => Assert.Equal(40, button.Bounds.Width));
-        window.Width = 1121; window.UpdateLayout(); await Until(() => rail.ModeButtons.Values.All(button => button.Width == 42)); window.UpdateLayout(); Assert.All(rail.ModeButtons.Values, button => Assert.Equal(42, button.Bounds.Width));
     }
 
     [AvaloniaFact]
@@ -564,154 +291,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task RealWorkbench_ColorSidebarResetsAppliesPresetsAndSharesTheReferenceBitmap()
-    {
-        await using var fixture = await Fixture.Open(new SidebarPresets()); var window = fixture.Window; var host = fixture.Host;
-        Assert.True(host.ColorEngine.Capability.IsAvailable, host.ColorEngine.Capability.Error);
-        Button(window, "工作模式 调色").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
-        var pane = Field<DesktopModeSidebar>(window, "modeSidebar"); await Until(() => host.Controller.State.Mode == WMWorkspaceMode.ColorGrade && pane.IsEffectivelyVisible);
-        var history = host.Controller.State.History.Count; var initial = host.Controller.State.PreviewUrl;
-        await host.Controller.UpdateColorDraftAsync(new WMColorRecipe { Name = "侧栏风格", Grade = new WMColorGradeSettings { Exposure = .6f } });
-        await Until(() => host.Controller.State.PreviewUrl != initial && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-        await host.Controller.SaveColorPresetAsync("侧栏风格");
-        await Until(() => pane.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用调色风格 侧栏风格"));
-        var changed = host.Controller.State.PreviewUrl; window.UpdateLayout();
-        void Click(Button button) { var point = Center(button, window); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); }
-        Click(Button(pane, "新建空白调色")); await Until(() => host.Controller.State.ColorGradeTool.Draft.Name == "桌面调整" && host.Controller.State.PreviewUrl != changed && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-        Assert.Equal(0, host.Controller.State.ColorGradeTool.Draft.Grade.Exposure); Assert.Equal(history, host.Controller.State.History.Count);
-        window.UpdateLayout(); Click(Button(pane, "应用调色风格 侧栏风格"));
-        await Until(() => host.Controller.State.History.Count == history + 1 && !host.Controller.State.HasTransientEdits && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-        Assert.Equal(.6f, host.Controller.State.ColorGradeTool.Draft.Grade.Exposure);
-        var path = Path.Combine(fixture.Root, "source-1.png"); await using var source = new WMPhotoImportSource("reference.png", _ => Task.FromResult<Stream>(File.OpenRead(path)));
-        await host.Controller.ImportColorReferenceAsync(source);
-        await Until(() => Field<Bitmap?>(window, "referenceBitmap") is { } current && pane.GetVisualDescendants().OfType<Image>().Any(image => ReferenceEquals(image.Source, current)));
-        var reference = Field<Bitmap>(window, "referenceBitmap");
-        Assert.Equal(2, window.GetVisualDescendants().OfType<Image>().Count(image => ReferenceEquals(image.Source, reference)));
-        var before = host.Metrics.Snapshot(); var decodes = Field<NativePreviewBitmapCache>(window, "previewPixels").DecodeCount;
-        for(var i=0;i<10;i++) host.Controller.SetApplyScope(i % 2 == 0 ? WMApplyScope.Selected : WMApplyScope.Current);
-        await Task.Delay(150); window.UpdateLayout();
-        Assert.Same(reference, Field<Bitmap>(window, "referenceBitmap")); Assert.Equal(decodes, Field<NativePreviewBitmapCache>(window, "previewPixels").DecodeCount);
-        Assert.Equal(before.Calls.OrderBy(pair => pair.Key), host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_ColorPresetNameSurvivesRefreshAndDelayedSaveDoesNotSelectAnOldDraft()
-    {
-        var library = new SidebarPresets
-        {
-            SaveEntered = new TaskCompletionSource<WMColorRecipe>(TaskCreationOptions.RunContinuationsAsynchronously),
-            SaveRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
-        };
-        await using var fixture = await Fixture.Open(library);
-        var window = fixture.Window;
-        var host = fixture.Host;
-        await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade);
-        var inspector = Field<ColorGradeControls>(window, "colorControls");
-        await Until(() => inspector.IsEffectivelyVisible);
-        var first = new WMColorRecipe { Name = "桌面调整", Grade = new WMColorGradeSettings { Exposure = .5f } };
-        await host.Controller.UpdateColorDraftAsync(first);
-        await Until(() => host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-        var field = Field<TextBox>(inspector, "presetName");
-        await Until(() => field.Text == "桌面调整");
-        field.Text = "  窗边暖色  ";
-        host.Controller.SetApplyScope(WMApplyScope.Selected);
-        host.Controller.SetApplyScope(WMApplyScope.Current);
-        await Until(() => inspector.GetVisualDescendants().OfType<Button>().Any(button =>
-            button.IsEnabled && AutomationProperties.GetName(button) == "应用到当前照片"));
-        Assert.Equal("  窗边暖色  ", field.Text);
-
-        var save = Button(inspector, "保存调色风格");
-        field.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-        try
-        {
-            var draft = await library.SaveEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal("窗边暖色", draft.Name);
-            Assert.Equal(.5f, draft.Grade.Exposure);
-            Assert.False(save.IsEnabled);
-            save.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
-            var replacement = new WMColorRecipe { Name = "桌面调整" };
-            await host.Controller.UpdateColorDraftAsync(replacement);
-            await Until(() => host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-            await Until(() => field.Text == replacement.Name);
-            var url = host.Controller.State.PreviewUrl;
-            var calls = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
-            library.SaveRelease.SetResult();
-            await Until(() => save.IsEnabled && host.Controller.State.ColorGradeTool.Presets.Count == 1);
-            Assert.Equal(1, library.SaveCalls);
-            Assert.Equal(first.Id, Assert.Single(host.Controller.State.ColorGradeTool.Presets).Id);
-            Assert.Equal(replacement.Id, host.Controller.State.ColorGradeTool.Draft.Id);
-            Assert.Null(host.Controller.State.ColorGradeTool.SelectedPresetId);
-            Assert.Equal("桌面调整", field.Text);
-            Assert.Equal(url, host.Controller.State.PreviewUrl);
-            Assert.Equal(calls, host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-        }
-        finally { library.SaveRelease.TrySetResult(); }
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_ColorPresetSelectionFollowsReopenResetAndDeleteWithoutRegeneratingThePreview()
-    {
-        var library = new SidebarPresets();
-        var target = new WMColorRecipe { Name = "实际风格", Grade = new WMColorGradeSettings { Exposure = .6f } };
-        var other = new WMColorRecipe { Name = "另一风格" };
-        await library.SaveAsync(target, null);
-        await library.SaveAsync(other, null);
-        await using var fixture = await Fixture.Open(library);
-        var window = fixture.Window;
-        var host = fixture.Host;
-        await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade);
-        await host.Controller.ApplyColorPresetAsync(target.Id);
-        Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
-        var sessionId = host.Controller.State.SessionId!;
-        Assert.True(await host.OpenAsync(sessionId));
-        Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
-        await host.Controller.UpdateColorDraftAsync(new WMColorRecipe { Name = "桌面调整" });
-        Assert.Null(host.Controller.State.ColorGradeTool.SelectedPresetId);
-        await host.Controller.DiscardTransientEditsAsync();
-        Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
-
-        var inspector = Field<ColorGradeControls>(window, "colorControls");
-        var delete = inspector.ContextMenu!.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "删除所选风格");
-        await Until(() => inspector.IsEffectivelyVisible && delete.IsEnabled && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-        var preview = host.Controller.State.PreviewUrl;
-        var history = host.Controller.State.History.Count;
-        var metrics = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
-        await host.Controller.DeleteColorPresetAsync(other.Id);
-        Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
-        try
-        {
-            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            await Until(() => Modal() is { IsOpen: true });
-            var warning = Modal()!;
-            window.UpdateLayout();
-            Assert.Empty(window.OwnedWindows);
-            Assert.Contains(warning.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "确定删除“实际风格”？");
-            Assert.Equal(Color.Parse("#FB8C00"), Assert.IsAssignableFrom<ISolidColorBrush>(Button(warning, "确定").Background).Color);
-            Button(warning, "取消").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
-            await Until(() => Modal() is null && delete.IsEnabled);
-            Assert.Equal(target.Id, host.Controller.State.ColorGradeTool.SelectedPresetId);
-            Assert.Single(library.Load());
-
-            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            await Until(() => Modal() is { IsOpen: true });
-            window.UpdateLayout();
-            Button(Modal()!, "确定").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
-            await Until(() => Modal() is null && host.Controller.State.ColorGradeTool.Presets.Count == 0);
-            Assert.Null(host.Controller.State.ColorGradeTool.SelectedPresetId);
-            Assert.Equal(.6f, host.Controller.State.ColorGradeTool.Draft.Grade.Exposure);
-            Assert.Equal(preview, host.Controller.State.PreviewUrl);
-            Assert.Equal(history, host.Controller.State.History.Count);
-            Assert.Equal(metrics, host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-            Assert.Empty(library.Load());
-        }
-        finally { Modal()?.RequestClose(); }
-
-        DesktopModalDialog<bool>? Modal() => window.GetVisualDescendants().OfType<DesktopModalDialog<bool>>()
-            .SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == "desktop-confirm-overlay");
-    }
-
-    [AvaloniaFact]
     public async Task RealWorkbench_TemplateSidebarMarketAndLibraryReturnPreserveSessionAndPreview_AndApplyOnce()
     {
         var market = new SidebarMarket(); await using var fixture = await Fixture.Open(marketplace: market);
@@ -733,7 +312,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Assert.Equal(libraryMetrics.Calls.OrderBy(p=>p.Key),library.Metrics.Snapshot().Calls.OrderBy(p=>p.Key)); Assert.Equal(cached.Count,Field<Dictionary<string, Bitmap>>(window,"templateBitmaps").Count); foreach(var pair in cached) Assert.Same(pair.Value,Field<Dictionary<string, Bitmap>>(window,"templateBitmaps")[pair.Key]);
         Click(Button(sidebar, "应用模板 侧栏应用")); await Until(() => host.Controller.State.TemplateId == canvas.ID && host.Controller.State.HasTransientEdits && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         var afterPreview = host.Metrics.Snapshot(); await host.Controller.CommitTemplateAsync(host.Controller.State.TemplateEdit!, WMApplyScope.Selected);
-        Assert.Equal(history + 1, host.Controller.State.History.Count); Assert.Equal(afterPreview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+        Assert.Empty(host.Controller.State.History); Assert.Equal(afterPreview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
     }
 
     [AvaloniaFact]
@@ -793,7 +372,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
         await Until(() => commit.IsEffectivelyVisible && commit.IsEnabled);
         window.UpdateLayout();
         Click(commit);
-        await Until(() => !controller.State.HasTransientEdits && controller.State.History.Count == historyCount + 1);
+        await Until(() => !controller.State.HasTransientEdits);
+        Assert.Empty(controller.State.History);
         AssertCurrentPhoto();
 
         var result = Assert.Single((await controller.ExportAsync(new WMExportRequest(
@@ -843,7 +423,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var host = fixture.Host;
         var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
         var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
-        var overview = Field<DesktopTemplateOverview>(window, "normalSettings");
+        var panel = Field<Grid>(window, "watermarkPanel");
         var media = host.Controller.State.Media.ToArray();
         var first = Document("SIDEBAR-FIRST", "第一套模板");
         var second = Document("SIDEBAR-SECOND", "第二套模板");
@@ -870,11 +450,11 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Assert.True(Active(firstCard));
         var pendingHistory = host.Controller.State.History.Count;
         Click(Button(window, "取消预览"));
-        await Until(() => !host.Controller.State.HasTransientEdits && overview.IsEffectivelyVisible && !Active(firstCard));
+        await Until(() => !host.Controller.State.HasTransientEdits && panel.IsEffectivelyVisible && !Active(firstCard));
         Assert.Null(host.Controller.State.TemplateId);
         Assert.False(Active(firstCard));
         Assert.Equal(pendingHistory, host.Controller.State.History.Count);
-        Assert.Contains(overview.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "未选择模板");
+        Assert.Null(Field<(string Id, string Path)?>(sidebar, "selectedSidebarKey"));
 
         Click(firstButton);
         await Until(() => host.Controller.State.TemplateId == first.ID && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
@@ -917,7 +497,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
     [InlineData("remove-current")]
     [InlineData("remove-other")]
     [InlineData("import")]
-    public async Task RealWorkbench_MediaChangesRestoreTheCurrentPhotosCommittedSettings(string action)
+    public async Task RealWorkbench_MediaChangesRestoreTheCurrentPhotosCommittedWatermark(string action)
     {
         await using var fixture = await Fixture.Open();
         var window = fixture.Window;
@@ -932,17 +512,16 @@ public sealed partial class DesktopPreviewWorkspaceTests
         await library.Store.SaveAsync(canvasB, library.TemplatesRoot);
         await library.Library.RefreshChangedAsync();
         controller.SetApplyScope(WMApplyScope.Current);
-        await CommitSettings(0, canvasA, .72, .25f);
+        await CommitWatermark(0, canvasA);
         var first = controller.State;
         var firstPixels = Read(host);
-        await CommitSettings(1, canvasB, .85, -.25f);
+        await CommitWatermark(1, canvasB);
         var second = controller.State;
         var secondPixels = Read(host);
 
         await controller.SelectMediaAsync(media[0].Id);
         await controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(Document(canvasA.ID, "第一张临时预览", 260)), WMApplyScope.Current);
         await Until(() => applied.Editor?.Draft.Name == "第一张临时预览");
-        var snapshot = controller.State;
         var metrics = PhotoStages();
         var changesPhoto = action is "switch" or "remove-current";
         var expected = changesPhoto ? second : first;
@@ -971,14 +550,14 @@ public sealed partial class DesktopPreviewWorkspaceTests
             AssertSettings(firstPublication);
             Assert.Equal(WMWorkspaceActivity.Previewing, firstPublication.Activity);
             Assert.Null(firstPublication.TemplateLayout);
-            var overview = Field<DesktopTemplateOverview>(window, "normalSettings");
-            var title = overview.GetVisualDescendants().OfType<TextBlock>().Single(control => AutomationProperties.GetAutomationId(control) == "template-overview-title");
-            var name = changesPhoto ? canvasB.Name : canvasA.Name;
+            var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
             await Until(() => controller.State.Activity == WMWorkspaceActivity.PreviewReady && applied.Editor is null
-                && title.IsEffectivelyVisible && title.Text == name && Field<string?>(window, "displayedUrl") == controller.State.PreviewUrl);
+                && sidebar.IsEffectivelyVisible
+                && Field<(string Id, string Path)?>(sidebar, "selectedSidebarKey")?.Id == expected.TemplateId
+                && Field<string?>(window, "displayedUrl") == controller.State.PreviewUrl);
             AssertSettings(controller.State);
             Assert.Equal(expectedPixels, Read(host));
-            Assert.Equal(snapshot.HistoryCursor + (action == "switch" ? 0 : 1), controller.State.HistoryCursor);
+            Assert.Empty(controller.State.History);
             var after = PhotoStages();
             var imports = action == "import" ? 1 : 0;
             Assert.Equal((metrics.Decode + imports, metrics.Replay, metrics.Encode + imports), after);
@@ -996,20 +575,11 @@ public sealed partial class DesktopPreviewWorkspaceTests
             Assert.Null(state.TransientEditMode);
             Assert.Equal(expected.TemplateId, state.TemplateId);
             Assert.Equal(expected.TemplateEdit, state.TemplateEdit);
-            Assert.Equal(expected.CropTool.Committed, state.CropTool.Committed);
-            Assert.Equal(expected.ColorRecipe!.Grade.Exposure, state.ColorGradeTool.Draft.Grade.Exposure);
-            Assert.Equal(expected.ColorRecipe.Grade.Exposure, state.ColorRecipe!.Grade.Exposure);
         }
 
-        async Task CommitSettings(int index, WMCanvas document, double width, float exposure)
+        async Task CommitWatermark(int index, WMCanvas document)
         {
             await controller.SelectMediaAsync(media[index].Id);
-            await controller.BeginCropEditAsync();
-            await controller.UpdateCropDraftAsync(WMCropSettings.Identity with { VisibleWidth = width, VisibleHeight = .8, AspectPreset = WMCropAspectPreset.Free });
-            await controller.CommitCropDraftAsync();
-            var recipe = new WMColorRecipe { Name = document.Name };
-            recipe.Grade.Exposure = exposure;
-            await controller.UpdateColorGradeAsync(recipe, createHistoryEntry: true, WMApplyScope.Current);
             await controller.CommitTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(document), WMApplyScope.Current);
         }
 
@@ -1032,32 +602,12 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task RealWorkbench_MultiSidebarDeselectsDarkAndShowsNewMediaWithoutRedecodingThumbnails()
-    {
-        await using var fixture = await Fixture.Open(); var window = fixture.Window; var host = fixture.Host; var ids = host.Controller.State.Media.Select(item => item.Id).ToArray();
-        await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame); var pane = Field<DesktopModeSidebar>(window, "modeSidebar");
-        await Until(() => pane.IsEffectivelyVisible && pane.GetVisualDescendants().OfType<Button>().Count(button => AutomationProperties.GetAutomationId(button) == "sidebar-frame") == 2);
-        var roles = new Dictionary<string, WMFrameRole?> { [ids[0]] = WMFrameRole.Light, [ids[1]] = WMFrameRole.Dark };
-        await host.Controller.UpdateMultiFrameDraftAsync(host.Controller.State.MultiFrameTool.Draft with { Roles = roles });
-        await Until(() => pane.GetVisualDescendants().OfType<Border>().Count(control => AutomationProperties.GetAutomationId(control) == "sidebar-frame-order" && control.IsVisible) == 2); window.UpdateLayout();
-        var before = host.Metrics.Snapshot(); var history = host.Controller.State.History.Count; var cached = Field<Dictionary<string, (string Url, Bitmap Bitmap)>>(window, "thumbnails").ToDictionary(pair => pair.Key, pair => pair.Value.Bitmap);
-        var button = Button(pane, "合成帧 source-1.png"); var point = Center(button, window); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
-        await Until(() => host.Controller.State.MultiFrameTool.Draft.Roles.GetValueOrDefault(ids[1]) is null);
-        Assert.Equal(WMFrameRole.Light, host.Controller.State.MultiFrameTool.Draft.Roles[ids[0]]); Assert.Equal(history, host.Controller.State.History.Count);
-        await host.Controller.CommitMultiFrameDraftAsync();
-        Assert.Equal(before.Calls.OrderBy(pair => pair.Key), host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-        foreach(var pair in cached) { Assert.Same(pair.Value, Field<Dictionary<string, (string Url, Bitmap Bitmap)>>(window, "thumbnails")[pair.Key].Bitmap); Assert.Contains(pane.GetVisualDescendants().OfType<Image>(), image => ReferenceEquals(image.Source, pair.Value)); }
-        var path = Path.Combine(fixture.Root, "source-0.png"); await using var source = new WMPhotoImportSource("added-frame.png", _ => Task.FromResult<Stream>(File.OpenRead(path))); await host.Controller.ImportMediaAsync([source]);
-        await Until(() => pane.GetVisualDescendants().OfType<Button>().Count(control => AutomationProperties.GetAutomationId(control) == "sidebar-frame") == 3);
-    }
-
-    [AvaloniaFact]
     public void ExifViewer_CopiesItsSnapshotPreservesValuesAndOffersAUsefulEmptyState()
     {
         var values = new Dictionary<string, string> { ["Z"] = "line 1\nline 2", ["A"] = "相机 · 50mm" };
         var media = new WMWorkspaceMedia { Id = "fixture", DisplayName = "fixture.jpg", OriginalReference = "missing-do-not-read.jpg", Artifact = new WMImageArtifact { Id = "fixture", FilePath = "missing-do-not-read.jpg", Exif = values } };
         var window = new PhotoMetadataWindow(media); values["A"] = "changed"; window.Show(); window.UpdateLayout();
-        try { var fields = window.GetVisualDescendants().OfType<TextBox>().ToArray(); Assert.Equal(new[] { "A", "Z" }, fields.Select(AutomationProperties.GetName)); Assert.Equal("相机 · 50mm", fields[0].Text); Assert.Equal("line 1\nline 2", fields[1].Text); }
+        try { var fields = window.GetVisualDescendants().OfType<TextBox>().Where(field => field.IsReadOnly).ToArray(); Assert.Equal(new[] { "A", "Z" }, fields.Select(AutomationProperties.GetName)); Assert.Equal("相机 · 50mm", fields[0].Text); Assert.Equal("line 1\nline 2", fields[1].Text); }
         finally { window.Close(); }
         var empty = new PhotoMetadataWindow(media with { Artifact = media.Artifact with { Exif = new Dictionary<string, string>() } }); empty.Show();
         try { Assert.Contains(empty.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "这张照片没有可用的 EXIF 信息"); } finally { empty.Close(); }
@@ -1074,9 +624,9 @@ public sealed partial class DesktopPreviewWorkspaceTests
     {
         public string Root = Path.Combine(Path.GetTempPath(), "watermark-desktop-preview", Guid.NewGuid().ToString("N"));
         public PhotoWorkspaceWindow Window = null!; public WMNativeWorkspaceHost Host = null!;
-        public static async Task<Fixture> Open(IWMColorPresetLibrary? presets = null, IWMTemplateMarketplaceService? marketplace = null,Func<string,bool,IWMPhotoPicker>? photoPickerFactory=null, WMCanvas? emptyWorkspaceTemplate = null)
+        public static async Task<Fixture> Open(IWMTemplateMarketplaceService? marketplace = null,Func<string,bool,IWMPhotoPicker>? photoPickerFactory=null, WMCanvas? emptyWorkspaceTemplate = null)
         {
-            var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(getTemplate: emptyWorkspaceTemplate is null ? null : () => emptyWorkspaceTemplate, workingRoot: fixture.Root, libraryRoot: emptyWorkspaceTemplate is null ? null : Path.Combine(fixture.Root, "templates"), accounts: new Accounts(), colorPresetLibrary: presets, marketplace: marketplace,photoPickerFactory:photoPickerFactory); fixture.Window.Show();
+            var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(getTemplate: emptyWorkspaceTemplate is null ? null : () => emptyWorkspaceTemplate, workingRoot: fixture.Root, libraryRoot: emptyWorkspaceTemplate is null ? null : Path.Combine(fixture.Root, "templates"), accounts: new Accounts(), marketplace: marketplace,photoPickerFactory:photoPickerFactory); fixture.Window.Show();
             await Until(() => Field<bool>(fixture.Window, "initialized")); fixture.Host = Field<WMNativeWorkspaceHost>(fixture.Window, "host");
             if (emptyWorkspaceTemplate is not null) { fixture.Window.UpdateLayout(); return fixture; }
             var sources = new List<IWMPhotoImportSource>();
@@ -1084,24 +634,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
             await fixture.Host.Controller.ImportMediaAsync(sources); await Until(() => fixture.Host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady); fixture.Window.UpdateLayout(); await Task.Delay(20); return fixture;
         }
         public async ValueTask DisposeAsync() { foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(); Window.Close(); await Until(() => !Window.IsVisible); if (Directory.Exists(Root)) Directory.Delete(Root, true); }
-    }
-    private sealed class SidebarPresets : IWMColorPresetLibrary
-    {
-        private readonly List<WMColorRecipe> items = [];
-        public TaskCompletionSource<WMColorRecipe>? SaveEntered { get; init; }
-        public TaskCompletionSource? SaveRelease { get; init; }
-        public int SaveCalls { get; private set; }
-        public IReadOnlyList<WMColorRecipe> Load() => items.Select(item => WMColorRecipeSnapshot.Copy(item)!).ToArray();
-        public async Task SaveAsync(WMColorRecipe recipe, string? referenceImagePath, CancellationToken token = default)
-        {
-            SaveCalls++;
-            SaveEntered?.TrySetResult(recipe);
-            if (SaveRelease is not null) await SaveRelease.Task.WaitAsync(token);
-            items.RemoveAll(item => item.Id == recipe.Id);
-            items.Add(WMColorRecipeSnapshot.Copy(recipe)!);
-        }
-        public bool Delete(string id) => items.RemoveAll(item => item.Id == id) > 0;
-        public string? GetReferenceThumbnailPath(WMColorRecipe recipe) => null;
     }
     private sealed class SidebarMarket : IWMTemplateMarketplaceService
     {

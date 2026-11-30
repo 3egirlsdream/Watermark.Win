@@ -201,16 +201,15 @@ public sealed class NativeAppliedTemplateTests : IDisposable
         {
             await UntilAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(window) is true);
             await host.Controller.ImportMediaAsync([Source(Photo("workbench.png", SKColors.Coral))]);
-            Click(Command(window, "应用编辑器当前模板"));
+            Click(Command(window, "应用编辑器模板"));
             await UntilAsync(() => host.Controller.State.HasTransientEdits && window.GetVisualDescendants().OfType<TemplateCanvas>().Any(canvas => canvas.IsVisible && canvas.CurrentFrame is not null));
-            var history = host.Controller.State.History.Count;
             Click(Command(window, "完整编辑"));
             var designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
             window.UpdateLayout();
             NativeLayerTestActions.AddLine(designer);
             Click(Command(designer, "应用到工作台"));
             await UntilAsync(() => !designer.IsVisible);
-            Assert.False(host.Controller.State.HasTransientEdits); Assert.Equal(history + 1, host.Controller.State.History.Count);
+            Assert.False(host.Controller.State.HasTransientEdits); Assert.Empty(host.Controller.State.History);
             Assert.Equal(2, Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!).Children.Count);
             Assert.Single(template.Children);
             var libraryRoot = Path.Combine(root, "workbench", "native-resources", "Templates");

@@ -19,58 +19,6 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed partial class DesktopExportPanelTests
 {
-    [AvaloniaFact]
-    public async Task CropDraft_OpensExportSettingsAndDisablesSavingUntilTheDraftIsResolved()
-    {
-        await using var fixture = await ExportFixture.CreateAsync();
-        var window = fixture.Window;
-        var controller = fixture.Host.Controller;
-        var toolbarExport = ByName(window, "导出");
-        Click(ByName(fixture.View, "关闭导出设置"));
-        await Until(() => !fixture.View.IsEffectivelyVisible);
-
-        Click(ByName(window, "工作模式 裁切"));
-        await Until(() => controller.State.HasTransientEdits && Visible("旋转"));
-        Click(ByName(window, "旋转"));
-        await Until(() => controller.State.CropTool.Draft.QuarterTurns == 1);
-        var draft = controller.State.CropTool.Draft;
-        var metrics = fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
-        var preview = controller.State.PreviewUrl;
-
-        Assert.True(toolbarExport.IsEffectivelyEnabled);
-        PointerClick(toolbarExport);
-        await Until(() => fixture.View.IsEffectivelyVisible);
-        var note = fixture.View.GetVisualDescendants().OfType<Border>().Single(control =>
-            AutomationProperties.GetAutomationId(control) == "desktop-export-pending");
-        var run = ByName(fixture.View, "导出选中图片");
-        Assert.True(note.IsEffectivelyVisible);
-        Assert.False(run.IsEffectivelyEnabled);
-        PointerClick(run);
-        Assert.Empty(fixture.Sink.Attempts);
-        Assert.Equal(draft, controller.State.CropTool.Draft);
-
-        PointerClick(toolbarExport);
-        await Until(() => !fixture.View.IsEffectivelyVisible && Visible("取消"));
-        Click(ByName(window, "取消"));
-        await Until(() => !controller.State.HasTransientEdits);
-        PointerClick(toolbarExport);
-        await Until(() => fixture.View.IsEffectivelyVisible && run.IsEffectivelyEnabled);
-        Assert.False(note.IsEffectivelyVisible);
-        Assert.Equal(preview, controller.State.PreviewUrl);
-        Assert.Empty(fixture.Sink.Attempts);
-        Assert.Equal(metrics, fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-
-        bool Visible(string name) => window.GetVisualDescendants().OfType<Button>().Any(button =>
-            button.IsEffectivelyVisible && AutomationProperties.GetName(button) == name);
-        void PointerClick(Button button)
-        {
-            window.UpdateLayout();
-            var target = Bounds(button, window).Center;
-            window.MouseDown(target, MouseButton.Left);
-            window.MouseUp(target, MouseButton.Left);
-        }
-    }
-
     [AvaloniaTheory]
     [InlineData(false, 1, false, true)]
     [InlineData(false, 1, true, true)]
@@ -98,11 +46,17 @@ public sealed partial class DesktopExportPanelTests
         await templateLibrary.Store.SaveAsync(document, templateLibrary.TemplatesRoot);
         await templateLibrary.Library.RefreshChangedAsync();
         var sidebar = Field<TemplateLibraryControls>("templateSidebar");
-        await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && Matches(button, "应用模板 交接预览")));
-        Click(ByName(sidebar, "应用模板 交接预览"));
+        if (exportOpenBeforePreview)
+            await controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(document), WMApplyScope.Current);
+        else
+        {
+            await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && Matches(button, "应用模板 交接预览")));
+            Click(ByName(sidebar, "应用模板 交接预览"));
+        }
         var overlay = Field<Border>("appliedSettings");
         var canvas = Field<TemplateCanvas>("appliedCanvas");
-        await Until(() => overlay.IsEffectivelyVisible && canvas.CurrentFrame is not null && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        await Until(() => overlay.IsEffectivelyVisible && Field<ComponentDesignHost>("appliedDesignHost").HasPresentedScene
+            && canvas.CurrentFrame is { BaseSurfaceKey.Length: > 0 } && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         Assert.False(fixture.View.IsEffectivelyVisible);
 
         var preview = controller.State;
@@ -135,7 +89,7 @@ public sealed partial class DesktopExportPanelTests
         Click(ByName(overlay, applyTemplate ? "应用模板" : "取消预览"));
         await Until(() => !controller.State.HasTransientEdits && !overlay.IsEffectivelyVisible
             && fixture.View.IsEffectivelyVisible == exportOpenAfterPreview);
-        Assert.Equal(preview.History.Count + (applyTemplate ? 1 : 0), controller.State.History.Count);
+        Assert.Empty(controller.State.History);
         if (exportOpenAfterPreview)
         {
             var save = ByName(fixture.View, "导出选中图片");
@@ -618,7 +572,7 @@ public sealed partial class DesktopExportPanelTests
     }
 
     [AvaloniaFact]
-    public async Task RemovedFailedPhoto_RetryIsUnavailableUntilThePhotoIsRestored()
+    public async Task RemovedFailedPhoto_RetryIsUnavailable()
     {
         await using var fixture = await ExportFixture.CreateAsync(2);
         var controller = fixture.Host.Controller;
@@ -639,13 +593,7 @@ public sealed partial class DesktopExportPanelTests
         Assert.Equal(2, fixture.Sink.Attempts.Count);
         Assert.Single(fixture.Sink.Saved);
 
-        await controller.UndoAsync();
-        await Until(() => retry.IsEffectivelyVisible);
-        Assert.Equal(failed, Assert.Single(controller.State.GetRetryableExportMediaIds()));
-        Click(retry);
-        await fixture.ExportedAsync(3);
-        Assert.Contains("source-1", fixture.Sink.Attempts.Last().Name);
-        Assert.Equal(2, fixture.Sink.Saved.Count);
+        Assert.Empty(controller.State.History);
     }
 
     private static Task WaitForCancellationToastAsync(ExportFixture fixture) => Until(() =>
@@ -711,7 +659,6 @@ public sealed partial class DesktopExportPanelTests
     }
 
     [AvaloniaTheory]
-    [InlineData("crop")]
     [InlineData("template")]
     [InlineData("removed")]
     public async Task QueuedExport_DoesNotReplaceResultsWhenTheRequestIsNoLongerValid(string change)
@@ -733,12 +680,7 @@ public sealed partial class DesktopExportPanelTests
             if (change == "removed") removing = controller.RemoveMediaAsync([photo.Id]);
             Click(ByName(fixture.View, "导出 1 张照片"));
             var export = Assert.IsAssignableFrom<Task>(fixture.PendingExport);
-            if (change == "crop")
-            {
-                await controller.BeginCropEditAsync();
-                await controller.UpdateCropDraftAsync(WMCropSettings.Identity with { QuarterTurns = 1 });
-            }
-            else if (change == "template")
+            if (change == "template")
             {
                 var template = new WMCanvas { ID = "EXPORT-PENDING-TEMPLATE", Name = "未应用模板", LayoutSchemaVersion = 2,
                     CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 320, ReferenceHeight = 200 } };

@@ -7,7 +7,7 @@ using Watermark.Shared.Models;
 namespace Watermark.Avalonia;
 
 /// <summary>Standalone host for the same content used by the desktop workspace.</summary>
-public sealed class MainWindow : Window
+public sealed class MainWindow : DesktopChromeWindow
 {
     private readonly TaskCompletionSource closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool closeApproved;

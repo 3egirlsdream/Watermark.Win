@@ -9,17 +9,16 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopWorkspaceLayoutTests
 {
-    // MainViewOSX.razor.css uses these columns at its inclusive 1120px breakpoint.
     [AvaloniaTheory]
-    [InlineData(900, 56, 260, 310)]
-    [InlineData(1000, 56, 260, 310)]
-    [InlineData(1119, 56, 260, 310)]
-    [InlineData(1120, 56, 260, 310)]
-    [InlineData(1121, 60, 300, 340)]
-    [InlineData(1280, 60, 300, 340)]
-    [InlineData(1360, 60, 300, 340)]
-    [InlineData(1920, 60, 300, 340)]
-    public async Task Workspace_PreservesOriginalColumnsAndToolbarAtSupportedWindowWidths(int width, int rail, int library, int inspector)
+    [InlineData(900)]
+    [InlineData(1000)]
+    [InlineData(1119)]
+    [InlineData(1120)]
+    [InlineData(1121)]
+    [InlineData(1280)]
+    [InlineData(1360)]
+    [InlineData(1920)]
+    public async Task Workspace_KeepsMaterialsLeftOfThePreviewAndToolbarInBounds(int width)
     {
         await WithWindow(async window =>
         {
@@ -27,7 +26,7 @@ public sealed class DesktopWorkspaceLayoutTests
             await Task.Delay(20); window.UpdateLayout();
             Assert.Equal(width, window.ClientSize.Width);
             Assert.Equal(600, window.ClientSize.Height);
-            AssertColumns(window, rail, library, inspector);
+            AssertColumns(window);
             var toolbar = window.GetVisualDescendants().Single(control => AutomationProperties.GetAutomationId(control) == "desktop-workspace-toolbar");
             foreach (var button in toolbar.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible))
             {
@@ -48,7 +47,7 @@ public sealed class DesktopWorkspaceLayoutTests
             {
                 window.Width = width; window.UpdateLayout();
                 await Task.Delay(20); window.UpdateLayout();
-                AssertColumns(window, width <= 1120 ? 56 : 60, width <= 1120 ? 260 : 300, width <= 1120 ? 310 : 340);
+                AssertColumns(window);
             }
         });
     }
@@ -64,22 +63,25 @@ public sealed class DesktopWorkspaceLayoutTests
         });
     }
 
-    private static void AssertColumns(PhotoWorkspaceWindow window, int rail, int library, int inspector)
+    private static void AssertColumns(PhotoWorkspaceWindow window)
     {
-        var workspace = Assert.IsType<Grid>(window.GetVisualDescendants().Single(control => AutomationProperties.GetAutomationId(control) == "desktop-workspace"));
-        var expected = new[] { (double)rail, library, window.ClientSize.Width - rail - library - inspector, inspector };
-        Assert.Equal(4, workspace.Children.Count);
-        double x = 0;
-        for (var column = 0; column < expected.Length; column++)
-        {
-            var child = Assert.Single(workspace.Children, child => Grid.GetColumn(child) == column);
-            Assert.InRange(Math.Abs(child.Bounds.X - x), 0, .01);
-            Assert.InRange(Math.Abs(child.Bounds.Width - expected[column]), 0, .01);
-            x += expected[column];
-        }
-        Assert.InRange(Math.Abs(x - workspace.Bounds.Width), 0, .01);
-        var previewColumn = Assert.IsType<Grid>(Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 2));
-        var stage = Assert.IsType<Grid>(Assert.Single(previewColumn.Children, child => Grid.GetRow(child) == 0));
+        Control Find(string id) => window.GetVisualDescendants().OfType<Control>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == id);
+        var media = Find("desktop-media-strip");
+        var workspace = Assert.IsType<Grid>(Find("desktop-workspace"));
+        var mediaOrigin = media.TranslatePoint(default, window)!.Value;
+        var workspaceOrigin = workspace.TranslatePoint(default, window)!.Value;
+        Assert.InRange(mediaOrigin.X, 0, 1);
+        Assert.True(media.Bounds.Width > 0);
+        Assert.InRange(Math.Abs(workspaceOrigin.X - mediaOrigin.X - media.Bounds.Width), 0, 1);
+        Assert.InRange(Math.Abs(workspaceOrigin.Y - mediaOrigin.Y), 0, 1);
+        Assert.InRange(Math.Abs(workspaceOrigin.X + workspace.Bounds.Width - window.ClientSize.Width), 0, 1);
+        Assert.Equal(2, workspace.Children.Count);
+        var stage = Assert.IsType<Grid>(Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 0));
+        var inspector = Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 1);
+        Assert.True(stage.Bounds.Width > 0);
+        Assert.True(inspector.Bounds.Width > 0);
+        Assert.InRange(Math.Abs(stage.Bounds.Right - inspector.Bounds.Left), 0, 1);
         Assert.True(stage.ClipToBounds);
     }
 

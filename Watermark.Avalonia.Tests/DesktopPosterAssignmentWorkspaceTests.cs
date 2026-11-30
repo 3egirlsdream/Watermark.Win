@@ -45,7 +45,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var field = typeof(WMWorkspaceController).GetField("posterApplicationProcessor", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var processor = new HeldPosterProcessor((IWMPosterApplicationProcessor)field.GetValue(controller)!);
             field.SetValue(controller, processor);
-            var apply = Button(fixture.Window, "应用编辑器当前模板");
+            var apply = Button(fixture.Window, "应用编辑器模板");
             var cancel = Button(fixture.Window, "取消任务");
 
             Click(apply);
@@ -80,7 +80,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             if (closeWindow) continue;
             Click(apply);
             await Until(() => controller.State.ActiveJob.Status == WMWorkspaceJobStatus.Completed && controller.State.PreviewUrl is not null);
-            Assert.Equal(initialHistory + 1, controller.State.History.Count);
+            Assert.Empty(controller.State.History);
             Assert.Equal(1, second.Opens);
             Assert.Equal(1, second.Releases);
             using var pixels = SKBitmap.Decode(Assert.Single(controller.State.Media).Artifact.FilePath);
@@ -111,7 +111,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task RealWorkbench_PosterDragAndReplacementApplyOneOrderedRenderAndCancellationKeepsHistory()
+    public async Task RealWorkbench_PosterDragAndReplacementApplyOneOrderedRender()
     {
         var canvas = new WMCanvas
         {
@@ -149,7 +149,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             new AssignmentPicker(() => multiple ? sourceBatches.Dequeue() : [replacement]));
         var window = fixture.Window;
         var host = fixture.Host;
-        var button = Button(window, "应用编辑器当前模板");
+        var button = Button(window, "应用编辑器模板");
         var before = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
         var history = host.Controller.State.History.Count;
 
@@ -172,7 +172,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Assert.Equal(before, host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
         Click(Button(dialog, "生成海报"));
         await Until(() => host.Controller.State.Media.Count == 1 && host.Controller.State.PreviewUrl is not null);
-        Assert.Equal(history + 1, host.Controller.State.History.Count);
+        Assert.Equal(history, host.Controller.State.History.Count);
         Assert.Equal(new[] { 0, 1, 1 }, confirmed.Append(replacement).Select(source => source.Opens));
         Assert.All(confirmed.Append(replacement), source => Assert.Equal(1, source.Releases));
         var callsBefore = before.ToDictionary(pair => pair.Key, pair => pair.Value);

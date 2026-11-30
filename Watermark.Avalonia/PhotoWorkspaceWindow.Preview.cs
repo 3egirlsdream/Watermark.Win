@@ -12,7 +12,7 @@ public sealed partial class PhotoWorkspaceWindow
         {
             if (closing || closed || editingApplied || appliedCanvas.IsInteracting || appliedSession.Editor?.IsTransactionActive == true) return;
             var state = host.Controller.State;
-            if (state.CurrentMediaId is null || state.TransientEditMode == WMWorkspaceMode.Crop || heldComparison is not null) return;
+            if (state.CurrentMediaId is null || heldComparison is not null) return;
             heldComparison = (state.SessionId, state.SessionGeneration, state.CurrentMediaId, state.IsComparingOriginal);
             await RunAsync(() => host.Controller.SetCompareOriginalAsync(true));
         }

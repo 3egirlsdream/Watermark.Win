@@ -10,7 +10,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     private readonly WMObjectUrlRegistry resources;
     private readonly SemaphoreSlim lifecycle = new(1, 1);
     private readonly CancellationTokenSource lifetime = new();
-    private readonly WMColorPipelineCompiler colorCompiler;
+    private readonly WMColorPipelineCompiler? colorCompiler;
     private int disposed;
     public WMNativeSurfaceBackend Surfaces { get; } = new();
     public WMWorkspacePerformanceCounters Metrics { get; } = new();
@@ -24,7 +24,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     public WMNativeWorkspaceHost(string root, IWMExportSink? exportSink = null,
         IWMTemplateRenderer? templateRenderer = null, IWMColorPresetLibrary? colorPresetLibrary = null,
         IWMImageStackEngine? imageStackEngine = null, IWMWorkspaceTraceStore? traceStore = null,
-        IWMPhotoDecoder? photoDecoder = null, IWMTiff16Encoder? tiff16Encoder = null)
+        IWMPhotoDecoder? photoDecoder = null, IWMTiff16Encoder? tiff16Encoder = null, bool watermarkOnly = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         root = Path.GetFullPath(root);
@@ -39,7 +39,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         Traces = traceStore ?? new WMWorkspaceTraceStore(Path.Combine(root, ".diagnostics"));
         var analysis = new WMColorAnalysisService();
         var lookMapper = new WMColorLookMapper();
-        colorCompiler = new WMColorPipelineCompiler(lookMapper, analysis, ColorEngine, Metrics);
+        colorCompiler = watermarkOnly ? null : new WMColorPipelineCompiler(lookMapper, analysis, ColorEngine, Metrics);
         var colorPipeline = new WMHighPrecisionColorPipeline(lookMapper, analysis, ColorEngine);
         var color = new WMColorGradeOperationProcessor(scheduler, lookMapper, analysis, colorPipeline);
         var templates = new WMTemplateOperationProcessor(renderer, scheduler, highPrecisionRenderer);
@@ -48,25 +48,29 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         var highPrecision = new WMFullResolutionRenderPipeline(templates, color, scheduler,
             highPrecisionTemplateRenderer: highPrecisionRenderer,
             tiff16Encoder: tiff16Encoder ?? new WMNativeTiff16Encoder(), fastJpegExportService: fastJpeg, metrics: Metrics, persistentCache: cache);
-        var export = new WMFullResolutionRenderService(fastJpeg, execution, highPrecision);
+        var renderPlanCompiler = new WMRenderPlanCompiler(watermarkOnly);
+        var export = new WMFullResolutionRenderService(fastJpeg, execution, highPrecision, renderPlanCompiler);
         photoDecoder ??= new WMCompositePhotoDecoder(new WMNativePhotoDecoder(), new WMSkiaPhotoDecoder());
         var importer = new WMImageImportService(new WMLocalSourceStager(copyLocalSources: true),
             new WMMetadataExtractorReader(), Metrics, photoDecoder);
-        var stacks = imageStackEngine ?? new WMMultiFrameStackEngine(
+        var stacks = watermarkOnly ? null : imageStackEngine ?? new WMMultiFrameStackEngine(
             new WMLocalSourceStager(copyLocalSources: true), new WMMetadataExtractorReader(),
             photoDecoder,
             new WMNativeFrameAligner(), new WMNativeFullResolutionTileWarper(), new WMMultiFramePreviewEngine());
-        Sessions = new WMWorkspaceSessionStore(importer, execution, root);
+        Sessions = new WMWorkspaceSessionStore(importer, execution, root, watermarkOnly);
         resources = new WMObjectUrlRegistry(Surfaces, Metrics);
         var preview = new WMWorkspacePreviewService(renderer, color, scheduler, execution, Metrics, cache);
         Controller = new WMWorkspaceController(Sessions, coordinator, resources, preview, export,
             exportSink ?? new WMLocalExportSink(), artifactCache: cache,
             imagingCapabilities: Capabilities, executionProfiles: execution, imageImporter: importer,
             imageStackEngine: stacks,
-            derivedMediaProcessor: new WMCollageDerivedMediaProcessor(cache, execution, Metrics), performanceCounters: Metrics, traceStore: Traces,
-            colorReferenceService: new WMColorReferenceService(analysis, scheduler, execution, Sessions),
-            colorPresetLibrary: colorPresetLibrary ?? new WMColorPresetLibrary(), colorEngine: ColorEngine,
+            derivedMediaProcessor: watermarkOnly ? null : new WMCollageDerivedMediaProcessor(cache, execution, Metrics),
+            performanceCounters: Metrics, traceStore: Traces,
+            colorReferenceService: watermarkOnly ? null : new WMColorReferenceService(analysis, scheduler, execution, Sessions),
+            colorPresetLibrary: watermarkOnly ? null : colorPresetLibrary ?? new WMColorPresetLibrary(), colorEngine: ColorEngine,
+            renderPlanCompiler: renderPlanCompiler,
             colorPipelineCompiler: colorCompiler,
+            watermarkOnly: watermarkOnly,
             posterApplicationProcessor: new WMPosterApplicationProcessor(renderer, cache, execution, Metrics));
     }
 
@@ -124,7 +128,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         {
             await Controller.CloseAsync().ConfigureAwait(false);
             await coordinator.DisposeAsync().ConfigureAwait(false);
-            colorCompiler.Dispose();
+            colorCompiler?.Dispose();
             await resources.DisposeAsync().ConfigureAwait(false);
             scheduler.Dispose();
         }
