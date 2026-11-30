@@ -141,7 +141,7 @@ public sealed class WMRenderPlanCompiler(bool watermarkOnly = false) : IWMRender
         var media = session.Media.FirstOrDefault(item => item.Id == mediaId)
                     ?? session.MediaCatalog.FirstOrDefault(item => item.Id == mediaId)
                     ?? throw new InvalidOperationException("工作台素材不存在。");
-        var artifact = ResolveArtifact(session, media);
+        var artifact = watermarkOnly ? media.Artifact : ResolveArtifact(session, media);
         var steps = new List<WMRenderPlanStep>(3);
         var effective = watermarkOnly
             ? new EffectiveEdits(

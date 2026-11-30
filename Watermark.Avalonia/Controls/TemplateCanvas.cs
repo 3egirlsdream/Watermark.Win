@@ -138,7 +138,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (disposed) { presentation.Dispose(); return; }
         var nextFrame = presentation.Frame;
         if (frame is not null && (frame.CanvasWidth != nextFrame.CanvasWidth || frame.CanvasHeight != nextFrame.CanvasHeight))
+        {
             CancelGesture();
+            // The quick editor first fits a borrowed preview. Fit again if the live canvas uses different dimensions.
+            if (!AllowViewportPan && previewLayout is not null) fitPending = true;
+        }
         if (resizePresentation is { AwaitingFrame: true })
             ReleaseResizePresentation();
         if (ownsBitmap && !ReferenceEquals(bitmap, resizePresentation?.Bitmap))

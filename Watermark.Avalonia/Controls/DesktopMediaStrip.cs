@@ -16,13 +16,15 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>The desktop workspace's persistent source photo list.</summary>
 public sealed class DesktopMediaStrip : UserControl
 {
-    private readonly TextBlock count = Label("0 张", 11, StudioTheme.InkMuted);
+    private readonly TextBlock count = Label("0 张", 11, StudioTheme.InkSecondary);
     private readonly StackPanel tiles = new() { Spacing = 4 };
     private readonly Dictionary<string, MediaRow> rows = new(StringComparer.Ordinal);
-    private readonly TextBlock empty = Label("导入图片，开始添加水印", 12, StudioTheme.InkMuted);
+    private readonly TextBlock empty = Label("将图片拖到这里，或点击导入。", 12, StudioTheme.InkSecondary);
     private readonly Button selectAll;
     private readonly Button clearSelection;
     private readonly Button removeSelected;
+    private Control? hoveredRow;
+    private ContextMenu? openMenu;
     private bool syncing;
 
     public ScrollViewer Scroller { get; }
@@ -32,7 +34,7 @@ public sealed class DesktopMediaStrip : UserControl
     public event Action? SelectAllRequested;
     public event Action? ClearSelectionRequested;
     public event Action? RemoveSelectedRequested;
-    public event Action<string>? Hovered;
+    public event Action<string, Control>? Hovered;
     public event Action? HoverEnded;
     public Func<string, IReadOnlyList<MenuItem>>? CreateMediaCommands { get; set; }
 
@@ -41,7 +43,7 @@ public sealed class DesktopMediaStrip : UserControl
         FontFamily = StudioTheme.UiFont;
         var title = Label("素材", 14, StudioTheme.InkPrimary, FontWeight.SemiBold);
         var heading = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { title, count } };
-        var add = ActionButton("导入图片", "plus", () => ImportRequested?.Invoke());
+        var add = ActionButton("导入图片", "plus", () => ImportRequested?.Invoke(), "导入");
         Grid.SetColumn(add, 1);
         var header = new Grid
         {
@@ -74,7 +76,7 @@ public sealed class DesktopMediaStrip : UserControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Classes = { "desktop-media-scroll" }
         };
-        Scroller.ScrollChanged += (_, args) => { if (args.OffsetDelta != default) HoverEnded?.Invoke(); };
+        Scroller.ScrollChanged += (_, args) => { if (args.OffsetDelta != default) EndHover(); };
         Grid.SetRow(Scroller, 1);
         var body = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { header, Scroller, footer } };
         Content = new Border
@@ -90,7 +92,8 @@ public sealed class DesktopMediaStrip : UserControl
         Present([], null, _ => null);
     }
 
-    public void Present(IReadOnlyList<WMWorkspaceMedia> media, string? currentId, Func<WMWorkspaceMedia, IImage?> thumbnail)
+    public void Present(IReadOnlyList<WMWorkspaceMedia> media, string? currentId, Func<WMWorkspaceMedia, IImage?> thumbnail,
+        Func<string, bool>? hasWatermark = null)
     {
         syncing = true;
         try
@@ -104,6 +107,7 @@ public sealed class DesktopMediaStrip : UserControl
             foreach (var id in rows.Keys.Where(id => !ids.Contains(id)).ToArray())
             {
                 var row = rows[id];
+                EndHover(row.Root);
                 row.Menu.Close();
                 row.Thumb.Source = null;
                 tiles.Children.Remove(row.Root);
@@ -125,9 +129,12 @@ public sealed class DesktopMediaStrip : UserControl
                     rows.Add(item.Id, row);
                 }
                 row.Check.IsChecked = item.IsSelected;
-                row.Button.BorderBrush = item.Id == currentId ? StudioTheme.AccentBorder : Brushes.Transparent;
-                row.Button.Classes.Set("current", item.Id == currentId);
+                var current = item.Id == currentId;
+                row.Button.BorderBrush = current ? StudioTheme.AccentBorder : Brushes.Transparent;
+                row.Button.Background = current ? StudioTheme.AccentSoft : Brushes.Transparent;
+                row.Button.Classes.Set("current", current);
                 row.Thumb.Source = thumbnail(item);
+                row.Watermark.IsVisible = hasWatermark?.Invoke(item.Id) == true;
                 if (tiles.Children.IndexOf(row.Root) == index) continue;
                 tiles.Children.Remove(row.Root);
                 tiles.Children.Insert(index, row.Root);
@@ -139,6 +146,14 @@ public sealed class DesktopMediaStrip : UserControl
     public void CloseMenus()
     {
         foreach (var row in rows.Values) row.Menu.Close();
+        EndHover();
+    }
+
+    private void EndHover(Control? row = null)
+    {
+        if (hoveredRow is null || row is not null && !ReferenceEquals(hoveredRow, row)) return;
+        hoveredRow = null;
+        HoverEnded?.Invoke();
     }
 
     private MediaRow CreateRow(WMWorkspaceMedia item)
@@ -146,28 +161,30 @@ public sealed class DesktopMediaStrip : UserControl
         var thumb = new Image { Stretch = Stretch.UniformToFill };
         var imageFrame = new Border
         {
-            Width = 58, Height = 45, CornerRadius = new CornerRadius(5), ClipToBounds = true,
+            Width = 60, Height = 46, CornerRadius = new CornerRadius(5), ClipToBounds = true,
             Background = StudioTheme.SubtleSurface, Child = thumb
         };
         var name = Label(item.DisplayName, 12, StudioTheme.InkPrimary, FontWeight.Medium);
         name.TextTrimming = TextTrimming.CharacterEllipsis;
-        name.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(name, 1);
-        var photo = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8, Children = { imageFrame, name } };
+        var watermark = Label("已设置水印", 10, StudioTheme.AccentHover);
+        var mark = new PhosphorIcon("frame-corners") { Width = 11, Height = 11 };
+        TextElement.SetForeground(mark, StudioTheme.AccentHover);
+        var watermarkStatus = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 3, IsVisible = false, Children = { mark, watermark }
+        };
+        var details = new StackPanel
+        {
+            Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { name, watermarkStatus }
+        };
+        Grid.SetColumn(details, 1);
+        var photo = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8, Children = { imageFrame, details } };
         var button = new DesktopRippleButton
         {
             Content = photo, Padding = new Thickness(5, 4, 32, 4), MinWidth = 0, MinHeight = 0,
             Background = Brushes.Transparent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7),
-            HorizontalContentAlignment = HorizontalAlignment.Stretch
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
-        button.Styles.Add(new Style(s => s.OfType<Button>().Class(":pointerover"))
-        {
-            Setters = { new Setter(BackgroundProperty, StudioTheme.HoverSurface) }
-        });
-        button.Styles.Add(new Style(s => s.OfType<Button>().Class("current"))
-        {
-            Setters = { new Setter(BackgroundProperty, StudioTheme.AccentSoft) }
-        });
         AutomationProperties.SetName(button, item.DisplayName);
         button.Click += (_, _) =>
         {
@@ -188,22 +205,40 @@ public sealed class DesktopMediaStrip : UserControl
         var menu = new ContextMenu();
         menu.Opening += (_, args) =>
         {
-            HoverEnded?.Invoke();
+            EndHover();
             var commands = CreateMediaCommands?.Invoke(item.Id);
             args.Cancel = commands is null || commands.Count == 0;
-            if (!args.Cancel) menu.ItemsSource = commands;
+            if (!args.Cancel)
+            {
+                openMenu = menu;
+                menu.ItemsSource = commands;
+            }
         };
-        menu.Closed += (_, _) => menu.ItemsSource = null;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(openMenu, menu)) openMenu = null;
+            menu.ItemsSource = null;
+        };
         var root = new Grid { ContextMenu = menu, Children = { button, check } };
-        root.PointerEntered += (_, args) => { if (args.Pointer.Type == PointerType.Mouse && !menu.IsOpen) Hovered?.Invoke(item.Id); };
-        root.PointerExited += (_, _) => HoverEnded?.Invoke();
-        root.AddHandler(PointerPressedEvent, (_, _) => HoverEnded?.Invoke(), global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        root.PointerEntered += BeginHover;
+        root.PointerMoved += BeginHover;
+        root.PointerExited += (_, _) => EndHover(root);
+        root.AddHandler(PointerPressedEvent, (_, _) => EndHover(root), global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Id(root, "desktop-media-tile");
         Id(button, "desktop-media-open");
         Id(imageFrame, "desktop-media-thumb");
         Id(check, "desktop-media-check");
         Id(menu, "desktop-media-context-menu");
-        return new(root, button, thumb, check, menu);
+        return new(root, button, thumb, check, menu, watermarkStatus);
+
+        void BeginHover(object? sender, PointerEventArgs args)
+        {
+            if (args.Pointer.Type != PointerType.Mouse || args.GetCurrentPoint(root).Properties.IsLeftButtonPressed
+                || openMenu is not null || !IsEffectivelyEnabled || ReferenceEquals(hoveredRow, root)) return;
+            EndHover();
+            hoveredRow = root;
+            Hovered?.Invoke(item.Id, root);
+        }
     }
 
     private static FuncControlTemplate<CheckBox> SelectionTemplate() => new((parent, _) =>
@@ -225,16 +260,26 @@ public sealed class DesktopMediaStrip : UserControl
         return new Grid { Children = { frame, outline } };
     });
 
-    private static Button ActionButton(string name, string icon, Action action)
+    private static Button ActionButton(string name, string icon, Action action, string? label = null)
     {
         var symbol = new PhosphorIcon(icon) { Width = 16, Height = 16 };
         TextElement.SetForeground(symbol, StudioTheme.InkSecondary);
         var button = new DesktopRippleButton
         {
-            Content = symbol, Width = 30, Height = 30, MinWidth = 0, MinHeight = 0, Padding = default,
+            Height = 30, MinWidth = 30, MinHeight = 0, Padding = default,
             CornerRadius = new CornerRadius(6), Background = StudioTheme.SubtleSurface, BorderThickness = default,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
         };
+        if (label is null) button.Content = symbol;
+        else
+        {
+            button.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 4,
+                Children = { symbol, Label(label, 12, StudioTheme.InkPrimary, FontWeight.Medium) }
+            };
+            button.Padding = new Thickness(8, 0);
+        }
         button.Styles.Add(new Style(s => s.OfType<Button>().Class(":pointerover"))
         {
             Setters = { new Setter(BackgroundProperty, StudioTheme.HoverSurface) }
@@ -250,5 +295,5 @@ public sealed class DesktopMediaStrip : UserControl
     private static TextBlock Label(string value, double size, IBrush color, FontWeight weight = FontWeight.Normal) =>
         new() { Text = value, FontSize = size, FontWeight = weight, Foreground = color };
 
-    private sealed record MediaRow(Grid Root, Button Button, Image Thumb, CheckBox Check, ContextMenu Menu);
+    private sealed record MediaRow(Grid Root, Button Button, Image Thumb, CheckBox Check, ContextMenu Menu, Control Watermark);
 }

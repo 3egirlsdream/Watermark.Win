@@ -323,9 +323,9 @@ public sealed partial class WMWorkspaceController
         var opened = openResult.Session!;
         if (watermarkOnly)
         {
-            opened = MaterializeAtCursor(opened, opened.HistoryCursor) with
+            opened = opened with
             {
-                Mode = WMWorkspaceMode.Template,
+                Mode = opened.Mode == WMWorkspaceMode.TemplateDesign ? opened.Mode : WMWorkspaceMode.Template,
                 WatermarksByMediaId = opened.WatermarksByMediaId ?? new Dictionary<string, WMWorkspaceTemplateSelection>(StringComparer.Ordinal)
             };
         }
@@ -411,7 +411,7 @@ public sealed partial class WMWorkspaceController
                 SessionGeneration = openingEpoch,
                 Mode = opened.Mode,
                 ReturnPath = opened.ReturnPath,
-                Media = WMWorkspaceProjection.Media(opened),
+                Media = ProjectMedia(opened),
                 CurrentMediaId = currentMediaId,
                 TemplateId = GetEffectiveTemplateId(opened, currentMediaId),
                 TemplateEdit = GetEffectiveTemplateEdit(opened, currentMediaId),
@@ -437,7 +437,8 @@ public sealed partial class WMWorkspaceController
                 History = watermarkOnly ? [] : WMWorkspaceProjection.History(opened),
                 HistoryCursor = watermarkOnly ? 0 : opened.HistoryCursor,
                 Recovery = openResult.Issues.Count > 0 ? openResult : null,
-                ActiveJob = WMWorkspaceProjection.Job(opened.ActiveJobCheckpoint),
+                ActiveJob = watermarkOnly && opened.ActiveJobCheckpoint?.Kind == WMWorkspaceJobKind.MultiFrame
+                    ? WMWorkspaceJobState.Idle : WMWorkspaceProjection.Job(opened.ActiveJobCheckpoint),
                 TemplateDesign = opened.Mode == WMWorkspaceMode.TemplateDesign
                     ? new WMTemplateDesignToolState(null, false, false, 0, 1)
                     : null,
@@ -446,7 +447,7 @@ public sealed partial class WMWorkspaceController
             };
         }
         await RefreshMediaPreviewUrlsAsync(
-            WMWorkspaceProjection.Media(opened),
+            ProjectMedia(opened),
             openingEpoch,
             notify: false,
             epochToken).ConfigureAwait(false);
@@ -565,7 +566,7 @@ public sealed partial class WMWorkspaceController
             });
             CommitPassiveSession(context.Epoch, updated, value => value with
             {
-                Media = WMWorkspaceProjection.Media(updated)
+                Media = ProjectMedia(updated)
             });
             await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
         }, cancellationToken);
@@ -774,7 +775,7 @@ public sealed partial class WMWorkspaceController
                 updated = NextRevision(updated);
                 var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
                 {
-                    Media = WMWorkspaceProjection.Media(updated),
+                    Media = ProjectMedia(updated),
                     CurrentMediaId = updated.CurrentMediaId,
                     TemplateId = GetEffectiveTemplateId(updated, updated.CurrentMediaId),
                     TemplateEdit = GetEffectiveTemplateEdit(updated, updated.CurrentMediaId),
@@ -1105,12 +1106,8 @@ public sealed partial class WMWorkspaceController
             currentEpoch = epoch;
             var targetIds = ResolveTargetMediaIds(session, scope);
             if (targetIds.Count == 0) return;
-            var overrides = new Dictionary<string, string?>(
-                session.TemplateIdsByMediaId,
-                StringComparer.Ordinal);
-            foreach (var mediaId in targetIds) overrides[mediaId] = edit.TemplateId;
             previewSession = SetTemplateSelection(
-                session with { TemplateIdsByMediaId = overrides },
+                session,
                 "预览模板",
                 targetIds,
                 new WMWorkspaceTemplateSelection(edit.TemplateId, edit.CanvasJson));
@@ -1201,17 +1198,8 @@ public sealed partial class WMWorkspaceController
             if (targetIds.Count == 0) return;
             if (targetMediaId is not null && targetMediaId == context.Session.CurrentMediaId && State.HasTransientEdits)
                 throw new OperationCanceledException("请先应用或取消当前水印调整。", context.Token);
-            var overrides = new Dictionary<string, string?>(
-                context.Session.TemplateIdsByMediaId, StringComparer.Ordinal);
-            var changed = false;
-            foreach (var mediaId in targetIds)
-            {
-                if (string.Equals(GetEffectiveTemplateId(context.Session, mediaId), templateId, StringComparison.Ordinal))
-                    continue;
-                overrides[mediaId] = templateId;
-                changed = true;
-            }
-            if (!changed && string.IsNullOrWhiteSpace(edit.CanvasJson)) return;
+            if (string.IsNullOrWhiteSpace(edit.CanvasJson)
+                && targetIds.All(mediaId => GetEffectiveTemplateId(context.Session, mediaId) == templateId)) return;
             var selection = new WMWorkspaceTemplateSelection(templateId, null);
             string? snapshotDirectory = null;
             var published = false;
@@ -1228,19 +1216,18 @@ public sealed partial class WMWorkspaceController
                     selection = selection with { LibraryFolder = edit.LibraryFolder };
                 }
                 var updated = SetTemplateSelection(
-                    context.Session with { TemplateIdsByMediaId = overrides },
+                    context.Session,
                     templateId is null ? "移除模板" : "应用模板",
                     targetIds,
                     selection);
                 updated = NextRevision(updated);
                 if (targetMediaId is not null && targetMediaId != updated.CurrentMediaId)
                 {
-                    CommitPassiveSession(context.Epoch, updated, value => value, beforePublish: () =>
-                    {
-                        context.Token.ThrowIfCancellationRequested();
-                        published = true;
-                    });
-                    await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
+                    // A background assignment has no foreground preview to publish before saving.
+                    context.Token.ThrowIfCancellationRequested();
+                    await sessionStore.SaveAsync(updated, context.Token).ConfigureAwait(false);
+                    published = true;
+                    CommitPassiveSession(context.Epoch, updated, value => value);
                     return;
                 }
                 var currentTemplate = GetEffectiveTemplateId(updated, updated.CurrentMediaId);
@@ -1301,8 +1288,8 @@ public sealed partial class WMWorkspaceController
             {
                 TemplateId = GetEffectiveTemplateId(current, current.CurrentMediaId),
                 TemplateEdit = GetEffectiveTemplateEdit(current, current.CurrentMediaId),
-                ColorRecipe = CloneRecipe(GetEffectiveColorRecipe(current, current.CurrentMediaId)),
-                ColorGradeTool = UseColorDraft(state.ColorGradeTool, GetEffectiveColorRecipe(current, current.CurrentMediaId)) with
+                ColorRecipe = CloneRecipe(GetWorkspaceColorRecipe(current, current.CurrentMediaId)),
+                ColorGradeTool = UseColorDraft(state.ColorGradeTool, GetWorkspaceColorRecipe(current, current.CurrentMediaId)) with
                 {
                     IsBusy = false, ReferenceImportPending = false
                 },
@@ -2218,7 +2205,7 @@ public sealed partial class WMWorkspaceController
                 updated = NextRevision(updated);
                 var intent = CommitSession(context.Epoch, updated, clearColorDraft: true, value => value with
                 {
-                    Media = WMWorkspaceProjection.Media(updated),
+                    Media = ProjectMedia(updated),
                     CurrentMediaId = resultMediaIds[0],
                     HasTransientEdits = false,
                     TransientEditMode = null,
@@ -2665,7 +2652,7 @@ public sealed partial class WMWorkspaceController
                     context.Epoch, updated, clearColorDraft: false, value => value with
                     {
                         Mode = WMWorkspaceMode.MultiFrame,
-                        Media = WMWorkspaceProjection.Media(updated),
+                        Media = ProjectMedia(updated),
                         CurrentMediaId = targetMediaId,
                         Activity = WMWorkspaceActivity.Idle,
                         Message = "多帧合成完成",
@@ -3487,7 +3474,7 @@ public sealed partial class WMWorkspaceController
             {
                 operation.Token.ThrowIfCancellationRequested();
                 var media = mediaItems[index];
-                var renderMedia = media with { Artifact = ResolveArtifact(current, media) };
+                var renderMedia = media with { Artifact = GetWorkspaceArtifact(current, media) };
                 TryUpdate(currentEpoch, null, value => value with
                 {
                     Stage = WMOperationStage.Processing,
@@ -3699,7 +3686,7 @@ public sealed partial class WMWorkspaceController
                 await ReleaseEmptyPhotoPreviewsAsync(currentEpoch, intent).ConfigureAwait(false);
         }
         await RefreshMediaPreviewUrlsAsync(
-            WMWorkspaceProjection.Media(current),
+            ProjectMedia(current),
             currentEpoch,
             notify: true,
             cancellationToken).ConfigureAwait(false);
@@ -3858,7 +3845,7 @@ public sealed partial class WMWorkspaceController
         var media = previewSession.Media.FirstOrDefault(item => item.Id == previewSession.CurrentMediaId)
                     ?? previewSession.Media.FirstOrDefault();
         if (media is null || !IsCurrent(currentEpoch, intent)) return;
-        media = media with { Artifact = ResolveArtifact(previewSession, media) };
+        media = media with { Artifact = GetWorkspaceArtifact(previewSession, media) };
         var version = Interlocked.Increment(ref nextPreviewVersion);
         var previewStopwatch = System.Diagnostics.Stopwatch.StartNew();
         if (!TryUpdate(currentEpoch, intent, value => value with
@@ -4489,10 +4476,13 @@ public sealed partial class WMWorkspaceController
         TryUpdate(currentEpoch, null, update);
     }
 
-    private static WMWorkspaceState ProjectCurrentPhoto(WMWorkspaceState value, WMWorkspaceSession current, WMColorRecipe? pendingColor = null)
+    private IReadOnlyList<WMWorkspaceMedia> ProjectMedia(WMWorkspaceSession current) =>
+        WMWorkspaceProjection.Media(current, useOriginalArtifacts: watermarkOnly);
+
+    private WMWorkspaceState ProjectCurrentPhoto(WMWorkspaceState value, WMWorkspaceSession current, WMColorRecipe? pendingColor = null)
     {
         var mediaId = current.CurrentMediaId;
-        var recipe = pendingColor ?? GetEffectiveColorRecipe(current, mediaId);
+        var recipe = pendingColor ?? GetWorkspaceColorRecipe(current, mediaId);
         return value with
         {
             CurrentMediaId = mediaId,
@@ -4506,10 +4496,10 @@ public sealed partial class WMWorkspaceController
         };
     }
 
-    private static WMWorkspaceState ProjectCommittedPhotos(WMWorkspaceState value, WMWorkspaceSession current) =>
+    private WMWorkspaceState ProjectCommittedPhotos(WMWorkspaceState value, WMWorkspaceSession current) =>
         ProjectCurrentPhoto(value, current) with
         {
-            Media = WMWorkspaceProjection.Media(current),
+            Media = ProjectMedia(current),
             HasTransientEdits = false,
             TransientEditMode = null,
             Activity = current.Mode != WMWorkspaceMode.TemplateDesign && current.Media.Count > 0
@@ -4523,11 +4513,11 @@ public sealed partial class WMWorkspaceController
         {
             Mode = session.Mode,
             ReturnPath = session.ReturnPath,
-            Media = WMWorkspaceProjection.Media(session),
+            Media = ProjectMedia(session),
             TemplateId = GetEffectiveTemplateId(session, currentMediaId),
             TemplateEdit = GetEffectiveTemplateEdit(session, currentMediaId),
-            ColorRecipe = CloneRecipe(GetEffectiveColorRecipe(session, currentMediaId)),
-            ColorGradeTool = UseColorDraft(state.ColorGradeTool, GetEffectiveColorRecipe(session, currentMediaId)),
+            ColorRecipe = CloneRecipe(GetWorkspaceColorRecipe(session, currentMediaId)),
+            ColorGradeTool = UseColorDraft(state.ColorGradeTool, GetWorkspaceColorRecipe(session, currentMediaId)),
             MultiFrameTool = RestoreMultiFrameTool(state.MultiFrameTool, session),
             CollageTool = state.CollageTool with
             {
@@ -4629,6 +4619,9 @@ public sealed partial class WMWorkspaceController
         return value.ColorRecipe;
     }
 
+    private WMColorRecipe? GetWorkspaceColorRecipe(WMWorkspaceSession value, string? mediaId) =>
+        watermarkOnly ? null : GetEffectiveColorRecipe(value, mediaId);
+
     private static WMCropSettings GetEffectiveCropSettings(
         WMWorkspaceSession value,
         string? mediaId) =>
@@ -4637,11 +4630,11 @@ public sealed partial class WMWorkspaceController
             ? settings
             : WMCropSettings.Identity;
 
-    private static WMCropToolState CreateCropToolState(
+    private WMCropToolState CreateCropToolState(
         WMWorkspaceSession value,
         string? mediaId)
     {
-        var settings = GetEffectiveCropSettings(value, mediaId);
+        var settings = watermarkOnly ? WMCropSettings.Identity : GetEffectiveCropSettings(value, mediaId);
         return new WMCropToolState(settings, settings, false);
     }
 
@@ -4916,9 +4909,17 @@ public sealed partial class WMWorkspaceController
     internal static WMImageOperation? GetEffectiveLegacyTemplateOperation(WMWorkspaceSession value, WMWorkspaceMedia media)
     {
         if (!value.Operations.Any(operation => operation.Kind == WMImageOperationKind.Template)) return null;
-        var relatedArtifactIds = GetRelatedArtifactIds(value, media);
+        var targets = value.Transactions.Take(value.HistoryCursor)
+            .SelectMany(transaction => transaction.Assignments)
+            .SelectMany(assignment => assignment.Operations
+                .Where(operation => operation.Kind == WMImageOperationKind.Template)
+                .SelectMany(operation => assignment.MediaIds.Select(id => (operation.Id, MediaId: id))))
+            .ToLookup(target => target.Id, target => target.MediaId, StringComparer.Ordinal);
+        HashSet<string>? relatedArtifactIds = null;
         return value.Operations.LastOrDefault(operation => operation.Kind == WMImageOperationKind.Template
-            && operation.InputArtifactIds.Any(relatedArtifactIds.Contains));
+            && (targets.Contains(operation.Id)
+                ? targets[operation.Id].Contains(media.Id, StringComparer.Ordinal)
+                : operation.InputArtifactIds.Any((relatedArtifactIds ??= GetRelatedArtifactIds(value, media)).Contains)));
     }
 
     private static HashSet<string> GetRelatedArtifactIds(
@@ -4959,6 +4960,9 @@ public sealed partial class WMWorkspaceController
         ".webp" => "image/webp",
         _ => "image/jpeg"
     };
+
+    private WMImageArtifact GetWorkspaceArtifact(WMWorkspaceSession value, WMWorkspaceMedia media) =>
+        watermarkOnly ? media.Artifact : ResolveArtifact(value, media);
 
     private static WMImageArtifact ResolveArtifact(
         WMWorkspaceSession value,

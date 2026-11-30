@@ -42,7 +42,7 @@ public abstract class DesktopChromeWindow : Window
 
     internal void SetCaptionBlocked(bool blocked)
     {
-        captionBlockCount += blocked ? 1 : -1;
+        captionBlockCount = blocked ? captionBlockCount + 1 : Math.Max(0, captionBlockCount - 1);
         SetValue(IsCaptionBlockedProperty, captionBlockCount > 0);
     }
 
@@ -103,9 +103,12 @@ public abstract class DesktopChromeWindow : Window
 
         var caption = new DesktopWindowTitleBar(this);
         caption.Bind(IsEnabledProperty, this.GetObservable(IsCaptionBlockedProperty, blocked => !blocked));
+        var captionShield = new Border { Background = Brushes.Black, Opacity = .32 };
+        captionShield.Bind(IsVisibleProperty, this.GetObservable(IsCaptionBlockedProperty));
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         Grid.SetRow(content, 1);
         grid.Children.Add(caption);
+        grid.Children.Add(captionShield);
         grid.Children.Add(content);
 
         var outline = new Border { IsHitTestVisible = false };

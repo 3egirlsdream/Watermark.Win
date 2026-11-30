@@ -390,7 +390,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
     private static Task ApplyPhotoTemplateAsync(PhotoWorkspaceWindow window, WMTemplateList template) =>
         (Task)typeof(PhotoWorkspaceWindow).GetMethod("ApplyTemplateCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(window, [false, template, null])!;
+            .Invoke(window, [false, template])!;
 
     private static Task PhotoCommand(PhotoWorkspaceWindow window,string method,object argument)=>(Task)typeof(PhotoWorkspaceWindow).GetMethod(method,BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,[argument])!;
     private static Task PhotoCommand(PhotoWorkspaceWindow window,string method)=>(Task)typeof(PhotoWorkspaceWindow).GetMethod(method,BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null)!;

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -14,7 +15,7 @@ using Watermark.Avalonia.Controls;
 namespace Watermark.Avalonia;
 
 /// <summary>FKFinder's caption layout with the platform's usual button placement and actions.</summary>
-internal sealed class DesktopWindowTitleBar : UserControl
+internal sealed partial class DesktopWindowTitleBar : UserControl
 {
     private static readonly IBrush InactiveTrafficLight = StudioTheme.Brush("#C8C8C8");
     private static readonly IBrush TrafficLightOutline = StudioTheme.Brush("#24000000");
@@ -51,9 +52,9 @@ internal sealed class DesktopWindowTitleBar : UserControl
         restoreIcon = CreateIcon(mac ? "corners-in" : "copy");
         var expandIcons = new Grid { Children = { expandIcon, restoreIcon }, IsHitTestVisible = false };
 
-        close = CreateButton("关闭窗口", CreateIcon("x"), owner.Close, closing: true);
-        minimize = CreateButton("最小化窗口", CreateIcon("minus"), () => owner.WindowState = WindowState.Minimized);
-        expand = CreateButton("最大化窗口", expandIcons, mac ? owner.ToggleFullScreen : owner.ToggleMaximize);
+        close = CreateButton("close", "关闭窗口", CreateIcon("x"), owner.Close, closing: true);
+        minimize = CreateButton("minimize", "最小化窗口", CreateIcon("minus"), () => owner.WindowState = WindowState.Minimized);
+        expand = CreateButton("expand", "最大化窗口", expandIcons, mac ? owner.ToggleFullScreen : owner.ToggleMaximize);
         buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -141,11 +142,17 @@ internal sealed class DesktopWindowTitleBar : UserControl
     private void OnCaptionPressed(object? sender, PointerPressedEventArgs e)
     {
         if (owner.IsCaptionBlocked || owner.WindowState == WindowState.FullScreen
+            || !e.Pointer.IsPrimary
             || e.GetCurrentPoint(owner).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
             return;
 
         e.Handled = true;
-        if (e.ClickCount == 2)
+        // AppKit tracks drag gestures when counting clicks. Avalonia can count a
+        // click after a drag as the second press of a double-click.
+        var clickCount = mac && e.Pointer.Type == PointerType.Mouse
+            ? MacCaptionInput.LeftMouseClickCount() ?? e.ClickCount
+            : e.ClickCount;
+        if (clickCount == 2)
             owner.ToggleMaximize();
         else
             owner.BeginMoveDrag(e);
@@ -159,7 +166,7 @@ internal sealed class DesktopWindowTitleBar : UserControl
         VerticalAlignment = VerticalAlignment.Center
     };
 
-    private Button CreateButton(string label, Control icon, Action invoke, bool closing = false)
+    private Button CreateButton(string id, string label, Control icon, Action invoke, bool closing = false)
     {
         var button = new Button
         {
@@ -204,8 +211,17 @@ internal sealed class DesktopWindowTitleBar : UserControl
                     new Setter(Button.ForegroundProperty, closing ? Brushes.White : StudioTheme.InkPrimary)
                 }
             });
+            button.Styles.Add(new Style(x => x.OfType<Button>().Class(":pressed"))
+            {
+                Setters = { new Setter(Button.BackgroundProperty, closing ? StudioTheme.Brush("#B91C1C") : StudioTheme.BorderStrong) }
+            });
+            button.Styles.Add(new Style(x => x.OfType<Button>().Class(":disabled"))
+            {
+                Setters = { new Setter(Button.BackgroundProperty, Brushes.Transparent), new Setter(Button.OpacityProperty, .4) }
+            });
         }
         button.Click += (_, _) => { if (!owner.IsCaptionBlocked) invoke(); };
+        AutomationProperties.SetAutomationId(button, "desktop-window-" + id);
         SetLabel(button, label);
         return button;
     }
@@ -249,5 +265,33 @@ internal sealed class DesktopWindowTitleBar : UserControl
                 : InactiveTrafficLight;
             light.Symbol.Opacity = available && (hovered || light.Button.IsFocused) ? 1 : 0;
         }
+    }
+
+    private static partial class MacCaptionInput
+    {
+        private static readonly nint Application = GetClass("NSApplication");
+        private static readonly nint SharedApplication = GetSelector("sharedApplication");
+        private static readonly nint CurrentEvent = GetSelector("currentEvent");
+        private static readonly nint EventType = GetSelector("type");
+        private static readonly nint ClickCount = GetSelector("clickCount");
+
+        public static int? LeftMouseClickCount()
+        {
+            const nint leftMouseDown = 1;
+            var application = SendMessage(Application, SharedApplication);
+            var currentEvent = SendMessage(application, CurrentEvent);
+            return currentEvent != 0 && SendMessage(currentEvent, EventType) == leftMouseDown
+                ? (int)SendMessage(currentEvent, ClickCount)
+                : null;
+        }
+
+        [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_getClass", StringMarshalling = StringMarshalling.Utf8)]
+        private static partial nint GetClass(string className);
+
+        [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName", StringMarshalling = StringMarshalling.Utf8)]
+        private static partial nint GetSelector(string selector);
+
+        [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+        private static partial nint SendMessage(nint receiver, nint selector);
     }
 }

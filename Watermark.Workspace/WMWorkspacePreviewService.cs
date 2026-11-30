@@ -86,7 +86,7 @@ public sealed class WMPreTemplateProxy : IDisposable
 /// </summary>
 public sealed class WMWorkspacePreviewService(
     IWMTemplateRenderer templateRenderer,
-    WMColorGradeOperationProcessor colorProcessor,
+    WMColorGradeOperationProcessor? colorProcessor,
     IWMProcessingScheduler scheduler,
     IWMExecutionProfileProvider executionProfiles,
     IWMWorkspacePerformanceCounters metrics,
@@ -292,7 +292,7 @@ public sealed class WMWorkspacePreviewService(
                     {
                         var recipe = JsonSerializer.Deserialize(step.Operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                                      ?? throw new InvalidOperationException("无法恢复调色参数。");
-                        next = colorProcessor.ApplyToBitmap(
+                        next = (colorProcessor ?? throw new InvalidOperationException("当前工作台未启用调色。")).ApplyToBitmap(
                             current, plan.ColorInputArtifact, recipe, parallelOptions);
                     }
                     else
@@ -517,7 +517,7 @@ public sealed class WMWorkspacePreviewService(
                     {
                         var recipe = JsonSerializer.Deserialize(step.Operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                                      ?? throw new InvalidOperationException("无法恢复调色参数。");
-                        next = colorProcessor.ApplyToBitmap(
+                        next = (colorProcessor ?? throw new InvalidOperationException("当前工作台未启用调色。")).ApplyToBitmap(
                             current, plan.ColorInputArtifact, recipe, parallelOptions);
                     }
                     else

@@ -12,8 +12,13 @@ public sealed partial class WMWorkspaceController
         WMWorkspaceTemplateSelection selection)
     {
         if (value.WatermarksByMediaId is not { } existing)
-            return AppendTransaction(value, label, WMImageOperationKind.Template, mediaIds, selection,
+        {
+            var overrides = new Dictionary<string, string?>(value.TemplateIdsByMediaId, StringComparer.Ordinal);
+            foreach (var id in mediaIds) overrides[id] = selection.TemplateId;
+            return AppendTransaction(value with { TemplateIdsByMediaId = overrides }, label,
+                WMImageOperationKind.Template, mediaIds, selection,
                 WMWorkspaceOperationJsonContext.Default.WMWorkspaceTemplateSelection);
+        }
 
         var watermarks = new Dictionary<string, WMWorkspaceTemplateSelection>(existing, StringComparer.Ordinal);
         foreach (var id in mediaIds) watermarks[id] = selection;

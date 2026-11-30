@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Watermark.Shared.Models;
 
@@ -304,6 +305,27 @@ public sealed record WMWorkspaceTemplateSelection(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LibraryFolder { get; init; }
+
+    [JsonIgnore]
+    public string? DisplayName
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(CanvasJson)) return null;
+            try
+            {
+                using var document = JsonDocument.Parse(CanvasJson);
+                return document.RootElement.ValueKind == JsonValueKind.Object
+                       && document.RootElement.TryGetProperty("Name", out var name)
+                       && name.ValueKind == JsonValueKind.String
+                    ? name.GetString() : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+    }
 }
 
 public sealed record WMWorkspaceTemplateEdit(

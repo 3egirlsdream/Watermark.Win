@@ -285,7 +285,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         mediaPane.ClearSelectionRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(false));
         mediaPane.RemoveSelectedRequested += async () => await RunAsync(RemoveSelectedMediaAsync);
         mediaPane.CreateMediaCommands = CreateAssetCommands;
-        mediaPane.Hovered += async id => await ShowAssetHoverAsync(id);
+        mediaPane.Hovered += async (id, anchor) => await ShowAssetHoverAsync(id, anchor);
         mediaPane.HoverEnded += HideAssetHover;
         var stage = new Grid { Background = Brush("#EDF0F4"), ClipToBounds = true };
         previewPane = new DesktopPreviewControls(preview, null, appliedCanvas); emptyPreview = previewPane.EmptyImportButton; caption = previewPane.EmptyCaption;
@@ -312,10 +312,10 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         };
         Grid.SetRow(libraryPage, 1); root.Children.Add(At(libraryPage, 1));
         assetHoverPanel = CreateAssetHoverPanel();
-        Grid.SetRow(assetHoverPanel, 1); root.Children.Add(At(assetHoverPanel, 1));
+        Grid.SetRow(assetHoverLayer, 1); root.Children.Add(At(assetHoverLayer, 1));
         RefreshAccount();
         ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
-        if (OperatingSystem.IsWindows()) ConfigureTemplateDrop();
+        ConfigureTemplateDrop();
         var templateOptions = new StackPanel { Spacing = 8 };
         scope.ItemsSource = new[] { new Option<WMApplyScope>(WMApplyScope.Selected, "选中图片"), new Option<WMApplyScope>(WMApplyScope.Current, "当前图片") };
         scope.SelectedIndex = 0; AutomationProperties.SetName(scope, "应用范围"); templateOptions.Children.Add(scope);
@@ -514,10 +514,22 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     {
         var state = host.Controller.State;
         if (!CanUseAssetCommands(state) || !state.Media.Any(item => item.Id == id)) return;
+        if (state.CurrentMediaId != id && appliedSession.HasEdits
+            && !await ConfirmAsync("切换素材", "当前水印有未应用的调整。切换图片并放弃这些调整？", warning: true)) return;
+        var current = host.Controller.State;
+        if (!IsWorkspaceContextCurrent(state) || !CanUseAssetCommands(current) || current.CurrentMediaId != state.CurrentMediaId
+            || !current.Media.Any(item => item.Id == id)) return;
+
+        HideAssetHover();
+        var wasOutsideWatermarkEditor = showingExport || browsingWatermarkTemplates;
+        showingExport = false;
+        browsingWatermarkTemplates = false;
         if (libraryPage.IsVisible) ShowLibrary(false);
-        if (state.CurrentMediaId == id) return;
-        if (appliedSession.HasEdits && !await ConfirmAsync("切换素材", "当前水印有未应用的调整。切换图片并放弃这些调整？", warning: true)) return;
-        if (!IsWorkspaceContextCurrent(state) || host.Controller.State.CurrentMediaId != state.CurrentMediaId) return;
+        if (state.CurrentMediaId == id)
+        {
+            if (wasOutsideWatermarkEditor) Refresh();
+            return;
+        }
         templateApplicationVersion++;
         await host.Controller.SelectMediaAsync(id);
     }
@@ -964,13 +976,18 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             state.Activity == WMWorkspaceActivity.Previewing);
         mediaPane.IsEnabled = CanUseAssetCommands(state);
         if (assetHoverSnapshot is { } hover && (!mediaPane.IsEnabled || !IsAssetHoverCurrent(hover))) HideAssetHover();
+        var watermarked = new HashSet<string>(StringComparer.Ordinal);
         var signature = $"{state.SessionGeneration}:{state.CurrentMediaId}:" + string.Join('|', state.Media.Select(media =>
-            $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}"));
+        {
+            var hasWatermark = host.Controller.GetMediaTemplateId(media.Id) is not null;
+            if (hasWatermark) watermarked.Add(media.Id);
+            return $"{media.Id}:{media.IsSelected}:{host.Controller.GetMediaPreviewUrl(media.Id)}:{hasWatermark}";
+        }));
         if (signature != mediaSignature)
         {
             mediaSignature = signature;
             var replacedThumbnails = new List<Bitmap>();
-            mediaPane.Present(state.Media, state.CurrentMediaId, media => MediaThumbnail(media, replacedThumbnails));
+            mediaPane.Present(state.Media, state.CurrentMediaId, media => MediaThumbnail(media, replacedThumbnails), watermarked.Contains);
             foreach (var bitmap in replacedThumbnails) bitmap.Dispose();
             var activeIds = state.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var removed in thumbnails.Keys.Where(id => !activeIds.Contains(id)).ToArray())
@@ -1443,7 +1460,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private Task ApplyTemplateAsync() => ApplyTemplateCoreAsync(fromTemplateCard: false);
 
-    private async Task ApplyTemplateCoreAsync(bool fromTemplateCard, WMTemplateList? requested = null, string? targetMediaId = null)
+    private async Task ApplyTemplateCoreAsync(bool fromTemplateCard, WMTemplateList? requested = null)
     {
         var initial = host.Controller.State;
         if (!initialized || recovering || initial.Recovery is not null || posterRun is { IsCompleted: false }) return;
@@ -1481,39 +1498,16 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (template is null) { ShowToast("请先选择模板"); return; }
         await appliedSession.StopPendingPreviewAsync();
         if (!IsCurrentApplication(initial.Mode)) return;
-        var edit = WMWorkspaceTemplateEdit.FromCanvas(template, template.Path) with { LibraryFolder = libraryFolder };
         await host.Controller.SetModeAsync(WMWorkspaceMode.Template);
         if (!IsCurrentApplication(WMWorkspaceMode.Template)) return;
         var currentState = host.Controller.State;
+        var edit = CreateWorkspaceTemplateEdit(template, libraryFolder, includePhoto: currentState.CurrentMediaId is not null);
         if (currentState.CurrentMediaId is not null)
         {
             var applyScope = fromTemplateCard ? WMApplyScope.Current : currentState.ApplyScope;
-            if (!currentState.Media.Any(media => targetMediaId is not null ? media.Id == targetMediaId : applyScope == WMApplyScope.Current
+            if (!currentState.Media.Any(media => applyScope == WMApplyScope.Current
                     ? media.Id == currentState.CurrentMediaId : media.IsSelected))
             { ShowToast("请先选择图片"); return; }
-
-            if (!template.HasPrimaryImage)
-            {
-                var canvasJson = edit.CanvasJson!;
-                var instance = Global.ReadConfig(canvasJson);
-                var primary = WMPosterAssetSlots.EnsurePrimary(instance);
-                // Keep repeated applications of the same template on the same render fingerprint.
-                primary.Id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canvasJson)).AsSpan(0, 16));
-                primary.Fit = WMPosterAssetFit.Contain;
-                instance.PosterManifest.PrimaryAssetSlotId = primary.Id;
-                instance.ImageProperties.Show = true;
-                edit = edit with { CanvasJson = Global.CanvasSerialize(instance) };
-            }
-
-            if (targetMediaId is not null)
-            {
-                if (!CanChangeAssetWatermark(initial) || !CanChangeAssetWatermark(currentState)) return;
-                await host.Controller.CommitTemplateForMediaAsync(edit, targetMediaId, initial.SessionGeneration);
-                if (!IsCurrentApplication(WMWorkspaceMode.Template)) return;
-                ThrowWorkspaceError();
-                if (host.Controller.GetMediaTemplateId(targetMediaId) == edit.TemplateId) ShowToast("水印已应用");
-                return;
-            }
             if (fromTemplateCard) host.Controller.SetApplyScope(applyScope);
             await host.Controller.PreviewTemplateAsync(edit, applyScope,
                 requiredGeneration: initial.SessionGeneration, requiredMediaId: initial.CurrentMediaId);
@@ -1538,6 +1532,22 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         showingExport = true;
         ThrowWorkspaceError(); Refresh();
         if (!host.Controller.State.HasTransientEdits) ShowToast("海报已生成");
+    }
+
+    private static WMWorkspaceTemplateEdit CreateWorkspaceTemplateEdit(WMCanvas template, string? libraryFolder, bool includePhoto)
+    {
+        var edit = WMWorkspaceTemplateEdit.FromCanvas(template, template.Path) with { LibraryFolder = libraryFolder };
+        if (!includePhoto || template.HasPrimaryImage) return edit;
+
+        var canvasJson = edit.CanvasJson!;
+        var instance = Global.ReadConfig(canvasJson);
+        var primary = WMPosterAssetSlots.EnsurePrimary(instance);
+        // Keep repeated applications of the same template on the same render fingerprint.
+        primary.Id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canvasJson)).AsSpan(0, 16));
+        primary.Fit = WMPosterAssetFit.Contain;
+        instance.PosterManifest.PrimaryAssetSlotId = primary.Id;
+        instance.ImageProperties.Show = true;
+        return edit with { CanvasJson = Global.CanvasSerialize(instance) };
     }
 
     private Task<bool> StartPosterAsync(WMWorkspaceTemplateEdit edit, IReadOnlyList<IWMPhotoImportSource> sources)

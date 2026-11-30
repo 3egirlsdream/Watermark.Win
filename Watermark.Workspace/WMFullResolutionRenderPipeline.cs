@@ -24,14 +24,14 @@ public sealed class WMFastJpegExportService
     public const int PipelineVersion = 5;
 
     private readonly IWMTemplateRenderer templateRenderer;
-    private readonly WMColorGradeOperationProcessor colorProcessor;
+    private readonly WMColorGradeOperationProcessor? colorProcessor;
     private readonly IWMProcessingScheduler scheduler;
     private readonly IWMWorkspacePerformanceCounters metrics;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> cacheLocks = new(StringComparer.Ordinal);
 
     public WMFastJpegExportService(
         IWMTemplateRenderer templateRenderer,
-        WMColorGradeOperationProcessor colorProcessor,
+        WMColorGradeOperationProcessor? colorProcessor,
         IWMProcessingScheduler scheduler,
         IWMWorkspacePerformanceCounters? metrics = null)
     {
@@ -169,7 +169,7 @@ public sealed class WMFastJpegExportService
                 {
                     var recipe = JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                         ?? throw new InvalidOperationException("无法恢复调色参数。");
-                    next = colorProcessor.ApplyToBitmap(
+                    next = (colorProcessor ?? throw new InvalidOperationException("当前工作台未启用调色。")).ApplyToBitmap(
                         current,
                         request.Plan.ColorInputArtifact,
                         recipe,
@@ -275,7 +275,7 @@ public sealed class WMFullResolutionRenderPipeline
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> ProductLocks = new(StringComparer.Ordinal);
     private readonly IWMProcessingScheduler scheduler;
-    private readonly WMHighPrecisionColorPipeline highPrecisionColorPipeline;
+    private readonly WMHighPrecisionColorPipeline? highPrecisionColorPipeline;
     private readonly IWMHighPrecisionTemplateRenderer highPrecisionTemplateRenderer;
     private readonly IWMTiff16Encoder tiff16Encoder;
     private readonly WMFastJpegExportService fastJpegExportService;
@@ -284,7 +284,7 @@ public sealed class WMFullResolutionRenderPipeline
 
     public WMFullResolutionRenderPipeline(
         WMTemplateOperationProcessor templateProcessor,
-        WMColorGradeOperationProcessor colorProcessor,
+        WMColorGradeOperationProcessor? colorProcessor,
         IWMProcessingScheduler scheduler,
         WMHighPrecisionColorPipeline? highPrecisionColorPipeline = null,
         IWMHighPrecisionTemplateRenderer? highPrecisionTemplateRenderer = null,
@@ -294,7 +294,8 @@ public sealed class WMFullResolutionRenderPipeline
         IWMArtifactCache? persistentCache = null)
     {
         this.scheduler = scheduler;
-        this.highPrecisionColorPipeline = highPrecisionColorPipeline ?? new WMHighPrecisionColorPipeline();
+        this.highPrecisionColorPipeline = highPrecisionColorPipeline
+            ?? (colorProcessor is null ? null : new WMHighPrecisionColorPipeline());
         this.highPrecisionTemplateRenderer = highPrecisionTemplateRenderer
             ?? new WMHighPrecisionTemplateRenderer(new WatermarkHelper());
         this.tiff16Encoder = tiff16Encoder ?? new WMUnsupportedTiff16Encoder();
@@ -525,7 +526,8 @@ public sealed class WMFullResolutionRenderPipeline
                     var recipe = JsonSerializer.Deserialize(operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                         ?? throw new InvalidOperationException("无法恢复高精度调色参数。");
                     recipe.UpgradeToCurrentSchema();
-                    currentPath = (await scheduler.RunAsync(parallelOptions => highPrecisionColorPipeline.Apply(
+                    var colorPipeline = highPrecisionColorPipeline ?? throw new InvalidOperationException("当前工作台未启用调色。");
+                    currentPath = (await scheduler.RunAsync(parallelOptions => colorPipeline.Apply(
                         currentPath, output, recipe, parallelOptions, cancellationToken), request.Execution,
                         EstimateHighPrecisionMemory(request.Plan.BaseArtifact, request.Execution), cancellationToken)).FilePath;
                 }

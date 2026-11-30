@@ -70,16 +70,19 @@ public sealed partial class WMWorkspaceController
         bool Matches()
         {
             lock (gate) return !closed && epoch == ownerGeneration && session?.CurrentMediaId == snapshot.CurrentMediaId
-                && session?.Revision == snapshot.Revision && state.Mode == WMWorkspaceMode.Template
+                && session is { } current && IsSameMediaPreview(snapshot, current, snapshot.CurrentMediaId!)
+                && (scope != WMApplyScope.Selected || snapshot.SelectedMediaIds.SequenceEqual(current.SelectedMediaIds))
+                && state.Mode == WMWorkspaceMode.Template
                 && state.ApplyScope == scope && state.TransientEditMode == transientMode
                 && (preview is null ? state.TemplateEdit == sourceEdit : OwnsAppliedPreview(sourceEdit));
         }
-        var artifact = ResolveArtifact(snapshot, snapshot.Media.First(item => item.Id == snapshot.CurrentMediaId));
+        var artifact = GetWorkspaceArtifact(snapshot, snapshot.Media.First(item => item.Id == snapshot.CurrentMediaId));
         var crop = watermarkOnly ? WMCropSettings.Identity : GetEffectiveCropSettings(snapshot, snapshot.CurrentMediaId);
         var geometry = WMCropPlanner.CreatePlan(crop, artifact.Width, artifact.Height);
         return new WMTemplateInstanceDesignerSession(this, Matches,
             (edit, version, token) => RenderInstancePreviewAsync(edit, version, token),
-            (edit, accepted, token) => CommitTemplateCoreAsync(edit with { LibraryFolder = sourceEdit.LibraryFolder }, scope, token, ownerGeneration, snapshot.CurrentMediaId, snapshot.Revision,
+            (edit, accepted, token) => CommitTemplateCoreAsync(edit with { LibraryFolder = sourceEdit.LibraryFolder }, scope, token, ownerGeneration, snapshot.CurrentMediaId,
+                requiredRevision: watermarkOnly ? null : snapshot.Revision,
                 ownsInstance: Matches, onInstanceAccepted: accepted),
             ownerToken, (geometry.OutputWidth, geometry.OutputHeight));
 
@@ -90,14 +93,12 @@ public sealed partial class WMWorkspaceController
             {
                 token.ThrowIfCancellationRequested(); if (!Matches()) throw new OperationCanceledException("模板编辑会话已切换。", token);
                 var mediaId = snapshot.CurrentMediaId!;
-                var overrides = new Dictionary<string,string?>(snapshot.TemplateIdsByMediaId, StringComparer.Ordinal) { [mediaId] = edit.TemplateId };
-                var previewSession = SetTemplateSelection(snapshot with { TemplateIdsByMediaId = overrides }, "预览模板",
+                var previewSession = SetTemplateSelection(snapshot, "预览模板",
                     [mediaId], new WMWorkspaceTemplateSelection(edit.TemplateId, edit.CanvasJson));
                 var (plan, _) = await CompileSettledPreviewPlanAsync(previewSession, mediaId, token).ConfigureAwait(false);
                 var product = await previewService.RenderAsync(plan, version, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested(); if (!Matches()) throw new OperationCanceledException("模板编辑会话已切换。", token);
-                var media = snapshot.Media.First(item => item.Id == mediaId);
-                return new(product, artifactCache.AcquireLease(ResolveSessionDirectory(ResolveArtifact(snapshot, media)), product.Fingerprint));
+                return new(product, artifactCache.AcquireLease(ResolveSessionDirectory(plan.BaseArtifact), product.Fingerprint));
             }
         }
     }

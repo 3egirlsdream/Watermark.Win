@@ -95,6 +95,8 @@ public sealed partial class PhotoWorkspaceWindow
         {
             var restore = workspaceReturnFocus;
             workspaceReturnFocus = null;
+            if (focused is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                && focused.GetVisualAncestors().Any(control => ReferenceEquals(control, mediaPane))) return;
             if (restore is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } || !restore.Focus())
                 workspaceToolbar.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsEffectivelyEnabled)?.Focus();
         }

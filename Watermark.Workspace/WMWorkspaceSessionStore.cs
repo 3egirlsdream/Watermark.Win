@@ -248,7 +248,8 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
             if (session.SchemaVersion < WMWorkspaceSession.CurrentSchemaVersion)
                 session = await MigrateLegacyAsync(session, path, token).ConfigureAwait(false);
             session = NormalizeSessionGraph(session);
-            if (watermarkOnly) session = WMWorkspaceController.MaterializeAtCursor(session, session.HistoryCursor);
+            if (watermarkOnly && session.WatermarksByMediaId is null)
+                session = WMWorkspaceController.MaterializeAtCursor(session, session.HistoryCursor);
 
             if (session.ActiveJobCheckpoint?.Status is WMWorkspaceJobStatus.Preparing or WMWorkspaceJobStatus.Running)
             {
@@ -263,15 +264,9 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
                 };
             }
 
-            IEnumerable<WMImageArtifact> referencedArtifacts;
-            if (watermarkOnly)
-            {
-                var activeArtifactIds = session.Media.Select(media => session.CurrentArtifactIdsByMediaId.GetValueOrDefault(media.Id))
-                    .ToHashSet(StringComparer.Ordinal);
-                referencedArtifacts = session.Media.Select(media => media.Artifact)
-                    .Concat(session.Artifacts.Where(artifact => activeArtifactIds.Contains(artifact.Id)));
-            }
-            else referencedArtifacts = session.MediaCatalog.Select(item => item.Artifact).Concat(session.Artifacts);
+            var referencedArtifacts = watermarkOnly
+                ? session.Media.Select(media => media.Artifact)
+                : session.MediaCatalog.Select(media => media.Artifact).Concat(session.Artifacts);
             var missingArtifactIds = referencedArtifacts
                 .DistinctBy(item => item.Id, StringComparer.Ordinal)
                 .Where(item => !File.Exists(item.FilePath)

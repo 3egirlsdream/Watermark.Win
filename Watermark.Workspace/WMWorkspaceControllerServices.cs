@@ -120,10 +120,10 @@ public sealed class WMWorkspaceRecoveryService(IWMWorkspaceSessionStore sessionS
 
 public static class WMWorkspaceProjection
 {
-    public static IReadOnlyList<WMWorkspaceMedia> Media(WMWorkspaceSession session) =>
+    public static IReadOnlyList<WMWorkspaceMedia> Media(WMWorkspaceSession session, bool useOriginalArtifacts = false) =>
         session.Media.Select(media => media with
         {
-            Artifact = ResolveArtifact(session, media),
+            Artifact = useOriginalArtifacts ? media.Artifact : ResolveArtifact(session, media),
             IsSelected = session.SelectedMediaIds.Contains(media.Id, StringComparer.Ordinal)
         }).ToArray();
 

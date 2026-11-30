@@ -1,12 +1,19 @@
 #nullable enable
 
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
 
 /// <summary>Desktop fallback used by Mac Catalyst and Windows hosts.</summary>
-public sealed class WMLocalExportSink : IWMExportSink
+public sealed partial class WMLocalExportSink : IWMExportSink
 {
+    private const uint RenameExclusive = 0x00000004;
+    private const int DestinationExists = 17;
+    private const int RenameFlagUnsupported = 45;
+    private static readonly object PublicationGate = new();
+
     public Task<string> SaveAsync(
         string renderedPath,
         string suggestedFileName,
@@ -44,17 +51,46 @@ public sealed class WMLocalExportSink : IWMExportSink
                 await source.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
-            for (var attempt = 0; attempt < 10_000; attempt++)
+            foreach (var target in CandidatePaths(directory, suggestedFileName))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var target = UniquePath(directory, suggestedFileName);
-                try { File.Move(temporary, target); return target; }
-                catch (Exception error) when ((error is IOException or UnauthorizedAccessException) && IsOccupied(target)) { }
+                if (!IsOccupied(target) && TryPublish(temporary, target)) return target;
             }
             throw new IOException("无法为导出文件生成唯一名称。");
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
+
+    private static bool TryPublish(string temporary, string target)
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            // An exclusive rename checks the destination and publishes the complete file in one operation.
+            if (RenameMac(temporary, Path.GetFullPath(target), RenameExclusive) == 0) return true;
+            var error = Marshal.GetLastPInvokeError();
+            if (error == DestinationExists || IsOccupied(target)) return false;
+            if (error != RenameFlagUnsupported)
+                throw new IOException("无法写入导出文件。", new Win32Exception(error));
+        }
+
+        // Keep concurrent exports in this process safe on volumes without exclusive rename.
+        lock (PublicationGate)
+        {
+            if (IsOccupied(target)) return false;
+            try
+            {
+                File.Move(temporary, target, overwrite: false);
+                return true;
+            }
+            catch (Exception error) when ((error is IOException or UnauthorizedAccessException) && IsOccupied(target))
+            {
+                return false;
+            }
+        }
+    }
+
+    [LibraryImport("libSystem.B.dylib", EntryPoint = "renamex_np", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int RenameMac(string source, string destination, uint flags);
 
     private static string ResolveDirectory(
         WMExportDestinationKind destination,
@@ -74,19 +110,21 @@ public sealed class WMLocalExportSink : IWMExportSink
 
     public static string UniquePath(string directory, string suggestedFileName)
     {
-        var safeName = Path.GetFileName(suggestedFileName);
-        if (string.IsNullOrWhiteSpace(safeName)) safeName = "Litograph.jpg";
-        var candidate = Path.Combine(directory, safeName);
-        if (!IsOccupied(candidate)) return candidate;
-        var stem = Path.GetFileNameWithoutExtension(safeName);
-        var extension = Path.GetExtension(safeName);
-        for (var suffix = 1; suffix < 10_000; suffix++)
-        {
-            candidate = Path.Combine(directory, $"{stem} ({suffix}){extension}");
-            if (!IsOccupied(candidate)) return candidate;
-        }
+        foreach (var target in CandidatePaths(directory, suggestedFileName))
+            if (!IsOccupied(target)) return target;
         throw new IOException("无法为导出文件生成唯一名称。");
     }
 
-    private static bool IsOccupied(string path) => File.Exists(path) || Directory.Exists(path);
+    private static IEnumerable<string> CandidatePaths(string directory, string suggestedFileName)
+    {
+        var safeName = Path.GetFileName(suggestedFileName);
+        if (string.IsNullOrWhiteSpace(safeName)) safeName = "Litograph.jpg";
+        yield return Path.Combine(directory, safeName);
+        var stem = Path.GetFileNameWithoutExtension(safeName);
+        var extension = Path.GetExtension(safeName);
+        for (var suffix = 1; suffix < 10_000; suffix++)
+            yield return Path.Combine(directory, $"{stem} ({suffix}){extension}");
+    }
+
+    private static bool IsOccupied(string path) => Path.Exists(path);
 }

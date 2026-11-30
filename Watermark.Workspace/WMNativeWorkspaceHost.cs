@@ -37,11 +37,16 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         ColorEngine = new WMOcioColorEngine();
         Diagnostics = new WMImagingDiagnosticsService(nativeCapabilities, ColorEngine, Capabilities);
         Traces = traceStore ?? new WMWorkspaceTraceStore(Path.Combine(root, ".diagnostics"));
-        var analysis = new WMColorAnalysisService();
-        var lookMapper = new WMColorLookMapper();
-        colorCompiler = watermarkOnly ? null : new WMColorPipelineCompiler(lookMapper, analysis, ColorEngine, Metrics);
-        var colorPipeline = new WMHighPrecisionColorPipeline(lookMapper, analysis, ColorEngine);
-        var color = new WMColorGradeOperationProcessor(scheduler, lookMapper, analysis, colorPipeline);
+        WMColorGradeOperationProcessor? color = null;
+        WMColorAnalysisService? analysis = null;
+        if (!watermarkOnly)
+        {
+            analysis = new WMColorAnalysisService();
+            var lookMapper = new WMColorLookMapper();
+            colorCompiler = new WMColorPipelineCompiler(lookMapper, analysis, ColorEngine, Metrics);
+            var colorPipeline = new WMHighPrecisionColorPipeline(lookMapper, analysis, ColorEngine);
+            color = new WMColorGradeOperationProcessor(scheduler, lookMapper, analysis, colorPipeline);
+        }
         var templates = new WMTemplateOperationProcessor(renderer, scheduler, highPrecisionRenderer);
         var fastJpeg = new WMFastJpegExportService(renderer, color, scheduler, Metrics);
         var cache = new WMArtifactCache();
@@ -66,7 +71,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
             imageStackEngine: stacks,
             derivedMediaProcessor: watermarkOnly ? null : new WMCollageDerivedMediaProcessor(cache, execution, Metrics),
             performanceCounters: Metrics, traceStore: Traces,
-            colorReferenceService: watermarkOnly ? null : new WMColorReferenceService(analysis, scheduler, execution, Sessions),
+            colorReferenceService: analysis is null ? null : new WMColorReferenceService(analysis, scheduler, execution, Sessions),
             colorPresetLibrary: watermarkOnly ? null : colorPresetLibrary ?? new WMColorPresetLibrary(), colorEngine: ColorEngine,
             renderPlanCompiler: renderPlanCompiler,
             colorPipelineCompiler: colorCompiler,
