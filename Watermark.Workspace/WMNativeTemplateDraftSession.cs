@@ -31,18 +31,23 @@ public sealed class WMNativeTemplateDraftSession : IAsyncDisposable
     public bool IsCurrent => id is null ? controller.SessionGeneration == generation : controller.IsSessionOpen(id, generation);
     public event Action<string>? Failed;
 
-    private WMNativeTemplateDraftSession(WMNativeWorkspaceHost host, WMWorkspaceState? state, WMCanvas document, WMWorkspaceTemplateDraft? draft)
+    private WMNativeTemplateDraftSession(WMNativeWorkspaceHost host, WMWorkspaceState? state, WMCanvas document,
+        WMWorkspaceTemplateDraft? draft, bool upgradeLayoutToV3)
     {
         this.host = host; controller = host.Controller; id = state?.SessionId; generation = state?.SessionGeneration ?? controller.SessionGeneration; templateId = document.ID;
         Document = document; savedPrimaryPath = document.Path; originalJson = draft?.OriginalCanvasJson ?? Global.CanvasSerialize(document);
-        Editor = draft is null ? WMTemplateEditorState.Create(document) : WMTemplateEditorState.Restore(document, draft.EditorState);
+        Editor = draft is null
+            ? WMTemplateEditorState.Create(document, trackDefaultPrimary: false, upgradeLayoutToV3)
+            : WMTemplateEditorState.Restore(document, draft.EditorState, upgradeLayoutToV3);
         Editor.TryExportDraftState(out stable); Editor.Changed += Changed; Publish();
     }
 
     /// <summary>Opening a clean library document remains session-free. Its first edit creates the same durable draft format.</summary>
-    public static WMNativeTemplateDraftSession Create(WMNativeWorkspaceHost host, WMCanvas document) => new(host, null, document, null);
+    public static WMNativeTemplateDraftSession Create(WMNativeWorkspaceHost host, WMCanvas document, bool upgradeLayoutToV3 = true) =>
+        new(host, null, document, null, upgradeLayoutToV3);
 
-    public static async Task<WMNativeTemplateDraftSession> OpenAsync(WMNativeWorkspaceHost host, WMNativeTemplateLibraryHost library, CancellationToken token = default)
+    public static async Task<WMNativeTemplateDraftSession> OpenAsync(WMNativeWorkspaceHost host, WMNativeTemplateLibraryHost library,
+        CancellationToken token = default, bool upgradeLayoutToV3 = true)
     {
         var controller = host.Controller; var state = controller.State;
         if (state.Mode != WMWorkspaceMode.TemplateDesign || state.SessionId is null || state.TemplateId is null || !controller.IsSessionOpen(state.SessionId, state.SessionGeneration))
@@ -67,7 +72,7 @@ public sealed class WMNativeTemplateDraftSession : IAsyncDisposable
             if (!File.Exists(path) && persisted is not null) document.Path = persisted.EditorState.History[0].Path;
             token.ThrowIfCancellationRequested();
             if (!controller.IsSessionOpen(state.SessionId, state.SessionGeneration)) throw new OperationCanceledException("模板设计会话已更换。");
-            return new(host, state, document, persisted);
+            return new(host, state, document, persisted, upgradeLayoutToV3);
         }
         catch (OperationCanceledException) { throw; }
         catch (FileNotFoundException) { throw; }

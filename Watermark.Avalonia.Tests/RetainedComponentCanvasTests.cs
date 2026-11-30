@@ -62,7 +62,7 @@ public sealed class RetainedComponentCanvasTests
             Children = [parent]
         };
 
-        var window = new MainWindow(doc) { Width = 1100, Height = 720 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(doc, width: 1100, height: 720);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -188,7 +188,7 @@ public sealed class RetainedComponentCanvasTests
             Children = [parent]
         };
 
-        var window = new MainWindow(doc) { Width = 1100, Height = 720 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(doc, width: 1100, height: 720);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -286,7 +286,7 @@ public sealed class RetainedComponentCanvasTests
             Children = [parent]
         };
 
-        var window = new MainWindow(doc) { Width = 1100, Height = 720 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(doc, width: 1100, height: 720);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -390,6 +390,8 @@ public sealed class RetainedComponentCanvasTests
             var boundsB = canvas.CurrentFrame.Layers.Single(l => l.NodeId == "BOX_B").Bounds;
             var startA = canvas.TranslatePoint(new Point(boundsA.X + boundsA.Width / 2, boundsA.Y + boundsA.Height / 2).Transform(canvas.ViewTransform), window)!.Value;
             var startB = canvas.TranslatePoint(new Point(boundsB.X + boundsB.Width / 2, boundsB.Y + boundsB.Height / 2).Transform(canvas.ViewTransform), window)!.Value;
+            var engine = window.Designer.DesignEngine;
+            engine.ResetMetrics();
 
             // Drag Box A, release, and IMMEDIATELY (0ms, no await!) drag Box B!
             window.MouseDown(startA, MouseButton.Left);
@@ -403,10 +405,18 @@ public sealed class RetainedComponentCanvasTests
             await SettledAsync(window);
 
             Assert.Equal(3, editor.HistoryCount); // Initial + Box A move + Box B move
-            var finalA = WMControlTree.Find(editor.Draft, "BOX_A")!;
-            var finalB = WMControlTree.Find(editor.Draft, "BOX_B")!;
-            Assert.True(finalA.Style.Transform.OffsetXPercent > 5);
-            Assert.True(finalB.Style.Transform.OffsetXPercent < -4);
+            Assert.Equal(WMLayoutMigration.V3SchemaVersion, editor.Draft.LayoutSchemaVersion);
+            var finalA = canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "BOX_A").Bounds;
+            var finalB = canvas.CurrentFrame.Layers.Single(layer => layer.NodeId == "BOX_B").Bounds;
+            Assert.Equal(boundsA.X + 60, finalA.X, 6);
+            Assert.Equal(boundsA.Y + 40, finalA.Y, 6);
+            Assert.Equal(boundsB.X - 50, finalB.X, 6);
+            Assert.Equal(boundsB.Y + 60, finalB.Y, 6);
+            Assert.All(editor.Draft.Children, node => Assert.Equal(0, node.Style.Transform.OffsetXPercent));
+            var metrics = engine.GetMetrics();
+            Assert.Equal(2, metrics.LayoutPassCount);
+            Assert.Equal(0, metrics.BaseBuildCount);
+            Assert.Equal(0, metrics.NodeRasterCount);
         }
         finally
         {
@@ -472,13 +482,22 @@ public sealed class RetainedComponentCanvasTests
             var engine = window.Designer.DesignEngine;
             engine.ResetMetrics();
 
-            // Pure layout edits: JustifyContent + Gap + Transform + ZIndex -> 0 base builds, 0 component rasterizations!
-            editor.Mutate("修改对齐", () =>
+            var first = canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "CARD_A").Bounds;
+            var chain = new WMConstraintChain
             {
-                var r = (WMContainer)WMControlTree.Find(editor.Draft, "ROW")!;
-                r.Style.JustifyContent = WMJustifyContent.End;
-                r.Style.Gap = 6;
-            }, WMTemplateChangeKind.Layout, ["ROW"]);
+                Axis = Orientation.Horizontal,
+                MemberIds = ["CARD_A", "CARD_B"],
+                ReferenceTargetIds = ["ROW"],
+                Alignment = WMJustifyContent.End,
+                Gap = 6
+            };
+            editor.Mutate("联合居中", () =>
+            {
+                editor.Draft.LayoutChains.Add(chain);
+                foreach (var id in chain.MemberIds)
+                    WMControlTree.Find(editor.Draft, id)!.Style.Constraints!.ChainId = chain.Id;
+            }, WMTemplateChangeKind.Layout, chain.MemberIds);
+            Assert.True(canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "CARD_A").Bounds.X > first.X);
 
             editor.Mutate("修改层级", () =>
             {
@@ -510,7 +529,7 @@ public sealed class RetainedComponentCanvasTests
     }
 
     [AvaloniaFact]
-    public async Task PhotoWorkspaceWindow_AppliedCanvas_DiskCacheHitAndV1Template_MovesActualPixelsWithZeroMonolithicRendersUntilApply()
+    public async Task PhotoWorkspaceWindow_AppliedCanvas_DiskCacheHitAndMigratedTemplate_MovesActualPixelsWithZeroMonolithicRendersUntilApply()
     {
         var root = Path.Combine(Path.GetTempPath(), $"wm-ws-live-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -597,11 +616,14 @@ public sealed class RetainedComponentCanvasTests
                 // Wait for PhotoWorkspaceWindow's ComponentDesignHost to acquire the pre-template proxy and mount the live scene!
                 await WaitUntilAsync(() =>
                     appliedCanvas.IsVisible
+                    && appliedCanvas.IsHitTestVisible
                     && window.AppliedDesignEngine.CurrentFrame is not null
-                    && appliedCanvas.CurrentFrame?.Layers.Any(l => l.NodeId == "CAM_TEXT_BLOCK" && l.HasSurface) == true);
+                    && appliedCanvas.CurrentFrame?.Layers.Any(l => l.NodeId == "CAM_TEXT_BLOCK" && l.ParentId is null && l.HasSurface) == true);
 
                 appliedCanvas.SnappingEnabled = false;
                 var editor = appliedSession.Editor!;
+                Assert.Equal(WMLayoutMigration.V3SchemaVersion, editor.Draft.LayoutSchemaVersion);
+                Assert.Equal(2, editor.Draft.Children.Count);
                 editor.Select("BOTTOM_LEFT_BOX");
                 Dispatcher.UIThread.RunJobs();
 
@@ -625,8 +647,11 @@ public sealed class RetainedComponentCanvasTests
                 window.MouseMove(start + dragUp, RawInputModifiers.LeftMouseButton);
                 Dispatcher.UIThread.RunJobs();
 
-                // Real pixels (both blue container AND red child!) moved UP onto the photo in real time!
-                Assert.True(appliedCanvas.DefersLayerTransformRender);
+                Assert.True(editor.IsTransactionActive);
+                var duringMetrics = window.AppliedDesignEngine.GetMetrics();
+                Assert.Equal(1, duringMetrics.LayoutPassCount);
+                Assert.Equal(0, duringMetrics.BaseBuildCount);
+                Assert.Equal(0, duringMetrics.NodeRasterCount);
                 using var duringImg = CaptureCanvas(appliedCanvas);
                 var redDuring = FindRedCentroid(duringImg);
                 var blueDuring = FindBlueCentroid(duringImg);
@@ -644,6 +669,7 @@ public sealed class RetainedComponentCanvasTests
                 var redAfter = FindRedCentroid(afterImg);
                 Assert.NotNull(redAfter);
                 Assert.InRange(Math.Abs(redAfter.Value.Y - redDuring.Value.Y), 0, 3.5);
+                Assert.Equal(duringMetrics.LayoutPassCount, window.AppliedDesignEngine.GetMetrics().LayoutPassCount);
 
                 // Single component edit in workspace -> strictly 1 node rasterized, 0 base builds!
                 editor.Mutate("修改内部组件颜色", () =>
@@ -743,7 +769,7 @@ public sealed class RetainedComponentCanvasTests
             Children = [parent]
         };
 
-        var window = new MainWindow(doc) { Width = 1100, Height = 720 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(doc, width: 1100, height: 720);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -894,7 +920,7 @@ public sealed class RetainedComponentCanvasTests
             Children = [parentBar]
         };
 
-        var window = new MainWindow(doc) { Width = 1100, Height = 720 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(doc, width: 1100, height: 720);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;

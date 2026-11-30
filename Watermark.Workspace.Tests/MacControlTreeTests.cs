@@ -26,7 +26,7 @@ public sealed class WMControlTreeTests
     [Fact]
     public void MovePreservingVisualBounds_ConvertsRootLeafIntoParentCoordinates()
     {
-        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion };
+        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion };
         var target = new WMContainer { ID = "TARGET" };
         target.Style.Position = WMPosition.Absolute;
         target.Style.Padding = new WMThickness { Left = 5, Top = 10, Right = 5 };
@@ -60,7 +60,7 @@ public sealed class WMControlTreeTests
     [Fact]
     public void MovePreservingVisualBounds_InvertsTargetContainerTransform()
     {
-        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion };
+        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion };
         var target = new WMContainer { ID = "TARGET" };
         target.Style.Position = WMPosition.Absolute;
         target.Style.Transform.Rotation = 90;
@@ -201,7 +201,7 @@ public sealed class WMControlTreeTests
     [Fact]
     public void Add_TextWithoutParentCreatesRootLeaf()
     {
-        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion };
+        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion };
 
         var text = Assert.IsType<WMText>(WMControlTree.Add(canvas, typeof(WMText), null));
 
@@ -216,7 +216,7 @@ public sealed class WMControlTreeTests
     [Fact]
     public void Add_MultipleRootLeavesReceiveDistinctVisiblePositions()
     {
-        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion };
+        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion };
         _ = WMControlTree.Add(canvas, typeof(WMContainer), null);
 
         var title = WMControlTree.Add(canvas, typeof(WMText), null);

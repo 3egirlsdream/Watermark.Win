@@ -78,7 +78,7 @@ public sealed class DesktopDesignerLineInspectorTests
     }
 
     [AvaloniaFact]
-    public async Task LineTypeBadge_OpensAndClosesEditableFullPropertiesWithoutChangingTheTemplate()
+    public async Task LayoutToggleOpensLineAnchorsWithoutChangingTheTemplate()
     {
         var window = new MainWindow(Design());
         window.Show();
@@ -87,43 +87,34 @@ public sealed class DesktopDesignerLineInspectorTests
         {
             await Settled(window);
             var inspector = Child<TemplateInspector>(window);
+            var overlay = Child<TemplateLayoutOverlay>(window);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window.Designer, "renderer");
             var before = renderer.Metrics;
             var original = Global.CanvasSerialize(editor.Draft);
-            editor.Select("LINE"); Pump(window);
-            var toggle = TypeButton(inspector);
-            var badgeSize = toggle.Bounds.Size;
-            Assert.Equal("分割线，显示完整属性", AutomationProperties.GetName(toggle));
-            Assert.True(toggle.Focus(NavigationMethod.Tab));
+            editor.Select("LINE");
+            Pump(window);
+            var trigger = Child<Button>(overlay, button => AutomationProperties.GetName(button) == "布局");
+            Assert.True(trigger.Focus(NavigationMethod.Tab));
             window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
             Pump(window);
-            Assert.Equal("分割线，显示基础属性", AutomationProperties.GetName(TypeButton(inspector)));
-            Assert.True(TypeButton(inspector).IsFocused);
-            Assert.Equal(badgeSize, TypeButton(inspector).Bounds.Size);
+            Assert.True(overlay.IsOpen);
+            Assert.Equal(1, editor.HistoryCount);
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
             Assert.Equal(before, renderer.Metrics);
-            Assert.Equal(1, editor.HistoryCount);
+            Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<InspectorNumericField>(), field =>
+                AutomationProperties.GetName(field.Number) == "水平距离");
 
-            var x = Number(inspector, "水平坐标");
-            x.Number.Value = 5;
-            x.CloseEditor();
+            var distance = Number(overlay, "水平距离");
+            distance.Number.Value = 5;
+            distance.CloseEditor();
             await Settled(window);
-            Assert.Equal(5, Assert.IsType<WMLine>(editor.Draft.Children[0]).Style.Transform.OffsetXPercent);
+            Assert.Equal(5, Assert.IsType<WMLine>(editor.Draft.Children[0]).Style.Constraints!.Horizontal.Offset);
             Assert.Equal(2, editor.HistoryCount);
-            var expanded = TypeButton(inspector);
-            Click(window, expanded, new Point(expanded.Bounds.Width / 2, expanded.Bounds.Height / 2));
-            Assert.Equal("分割线，显示完整属性", AutomationProperties.GetName(TypeButton(inspector)));
-            Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<InspectorNumericField>(), field => AutomationProperties.GetName(field.Number) == "水平坐标");
-
-            TypeButton(inspector).Focus(NavigationMethod.Tab);
-            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
-            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            trigger.Focus(NavigationMethod.Tab);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             Pump(window);
-            Assert.Equal("分割线，显示基础属性", AutomationProperties.GetName(TypeButton(inspector)));
-            editor.Select(null);
-            editor.Select("LINE"); Pump(window);
-            Assert.Equal("分割线，显示完整属性", AutomationProperties.GetName(TypeButton(inspector)));
+            Assert.False(overlay.IsOpen);
             Assert.True(editor.Undo());
             await Settled(window);
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
@@ -142,7 +133,6 @@ public sealed class DesktopDesignerLineInspectorTests
 
     private static T Child<T>(Control root, Func<T, bool>? predicate = null) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => predicate?.Invoke(control) != false);
-    private static Button TypeButton(Control root) => Child<Button>(root, child => AutomationProperties.GetAutomationId(child) == "desktop-line-properties-toggle");
     private static InspectorNumericField Number(Control root, string name) => Child<InspectorNumericField>(root, field => AutomationProperties.GetName(field.Number) == name);
     private static void Pump(Window window) { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
     private static async Task Settled(MainWindow window)

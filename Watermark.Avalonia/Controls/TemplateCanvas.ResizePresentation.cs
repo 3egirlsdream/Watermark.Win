@@ -98,6 +98,9 @@ public sealed partial class TemplateCanvas
         var control = LiveControl(layer.NodeId);
         if (control is not (WMText or WMLogo or WMLine or WMContainer)) return;
         var resizing = handle is not (null or "rotate");
+        // A constraint edit can move more than the selected layer. Present its
+        // live shared frame rather than transforming only the selection artwork.
+        if (Editor?.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion && handle != "rotate") return;
 
         if (nativePresentation is { } native)
         {

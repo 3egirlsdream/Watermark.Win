@@ -502,7 +502,7 @@ public sealed class MacCanvasTransformTests
         var canvas = new WMCanvas
         {
             ID = "CANVAS",
-            LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
+            LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
             CanvasType = CanvasType.Split,
             CustomWidth = 400,
             CustomHeight = 300,
@@ -640,7 +640,7 @@ public sealed class MacCanvasTransformTests
     [Fact]
     public void FlowLayout_ApplyDropPersistsV2OrderAndStyleMargins()
     {
-        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion };
+        var canvas = new WMCanvas { LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion };
         var parent = new WMContainer { ID = "PARENT" };
         parent.Style.Position = WMPosition.Absolute;
         var first = new WMText { ID = "FIRST" };

@@ -255,8 +255,10 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         {
             var first = Assert.IsType<WMContainer>(WMControlTree.Add(canvas, typeof(WMContainer), null));
             first.ID = brokenId;
-            var other = WMControlTree.Add(canvas, typeof(WMContainer), null);
+            first.BackgroundColor = "#FFE4D6FF";
+            var other = Assert.IsType<WMContainer>(WMControlTree.Add(canvas, typeof(WMContainer), null));
             other.ID = otherId;
+            other.BackgroundColor = "#EFF6FFFF";
         });
         var window = fixture.Window;
         var editor = fixture.Editor;
@@ -304,8 +306,6 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
 
         await fixture.Settled();
         var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
-        inspector.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "desktop-container-properties-toggle")
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Click(inspector, "清除背景图片");
         await fixture.Settled();
         Save(window, keyboard: false);
@@ -489,8 +489,17 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
 
     private static TextBox Input(MainWindow window, string label)
     {
-        var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
-        return inspector.GetVisualDescendants().OfType<TextBox>().Single(input => AutomationProperties.GetName(input) == label);
+        Control owner;
+        if (label is "画布比例" or "宽度（像素）" or "高度（像素）" or "外层画幅比例")
+        {
+            var overlay = window.GetVisualDescendants().OfType<TemplateLayoutOverlay>().Single();
+            overlay.Open();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            owner = overlay;
+        }
+        else owner = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
+        return owner.GetVisualDescendants().OfType<TextBox>().Single(input => AutomationProperties.GetName(input) == label);
     }
 
     private static IEnumerable<Control> ExitPrompts(MainWindow window) => window.GetVisualDescendants().OfType<Control>()

@@ -32,16 +32,12 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private bool keepTransformRatio = true;
     private IWMControl? displayedNode;
     private bool displayedNodeLocked;
-    private string? expandedPropertiesId;
     private (WMCanvas Draft, string? Selection)? preserveColorPalettes;
     private readonly List<INativeNumericPresentation> numericFields = [];
     private readonly List<InspectorColorField> colorFields = [];
     private readonly List<Action> inputCommits = [];
     private readonly List<TextBlock> inputErrors = [];
     public bool MobileStyle { get; init; }
-    public bool CompactDesktopLayerProperties { get; init; }
-    public bool WorkspaceQuickMode { get; init; }
-    private bool workspaceCanvasAdvancedOpen;
     public Func<NativeNumericRequest, INativeNumericPresentation>? NumericFactory { get; init; }
     private WMTemplateMobileInspectorSection? sectionFilter;
     public WMTemplateMobileInspectorSection? SectionFilter
@@ -115,7 +111,6 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         if (editor is not null) editor.DetailedChanged -= OnChanged;
         editor = state;
         displayedNode = null;
-        expandedPropertiesId = null;
         preserveColorPalettes = null;
         editor.DetailedChanged += OnChanged;
         Refresh();
@@ -125,15 +120,13 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     {
         EndNumber(true);
         if (editor is not null) editor.DetailedChanged -= OnChanged;
-        editor = null!; displayedNode = null; expandedPropertiesId = null; preserveColorPalettes = null; DisposeFields();
-        nameInput = null; propertiesToggle = null; header.Children.Clear(); body.Children.Clear();
+        editor = null!; displayedNode = null; preserveColorPalettes = null; DisposeFields();
+        nameInput = null; header.Children.Clear(); body.Children.Clear();
     }
 
     private void OnChanged(WMTemplateChangeSet change)
     {
-        if (expandedPropertiesId is { } expanded && editor.SelectedControlId != expanded)
-            expandedPropertiesId = null;
-        if (!applying && change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)
+            if (!applying && change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)
             RefreshLater();
     }
 
@@ -174,19 +167,17 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             if (node is null) BuildCanvas();
             else
             {
-                var compact = UsesCompactLayerProperties(node) && expandedPropertiesId != node.ID;
                 switch (node)
                 {
-                    case WMContainer container: BuildContainer(container, compact); break;
-                    case WMText text: BuildText(text, compact); break;
-                    case WMLogo logo: BuildLogo(logo, compact); break;
+                    case WMContainer container: BuildContainer(container); break;
+                    case WMText text: BuildText(text); break;
+                    case WMLogo logo: BuildLogo(logo); break;
                     case WMLine line: BuildLine(line); break;
                 }
-                if (!compact)
+                if (MobileStyle && editor.Draft.LayoutSchemaVersion < WMLayoutMigration.V3SchemaVersion)
                 {
-                    BuildStyle(node);
-                    if (!MobileStyle && node is WMContainer effectContainer) BuildContainerEffects(effectContainer);
-                    if (node.Style.Position == WMPosition.Absolute) BuildTransform(node);
+                    BuildMobileLegacyStyle(node);
+                    if (node.Style.Position == WMPosition.Absolute) BuildMobileLegacyTransform(node);
                 }
             }
             foreach (var section in body.Children.OfType<Border>()) section.IsEnabled = !locked;
@@ -202,9 +193,6 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         if (focusedOption is { } focus) RestoreOptionFocus(focus);
         if (focusedNumeric is { } numeric) RestoreNumericFocus(numeric);
     }
-
-    private bool UsesCompactLayerProperties(IWMControl? node) => CompactDesktopLayerProperties && !MobileStyle
-        && node is WMContainer or WMText or WMLogo or WMLine;
 
     private (string Group, string Option, NavigationMethod Navigation)? CaptureOptionFocus()
     {
@@ -283,7 +271,11 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         ownsTransaction = false; var owner = transactionOwner; transactionOwner = null;
         var draft = owner?.Draft;
         applying = true;
-        try { if (cancel) owner?.CancelTransaction(); else owner?.CommitTransaction(); }
+        try
+        {
+            if (cancel) owner?.CancelTransaction();
+            else owner?.CommitTransaction(reuseLatestPreview: owner.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion);
+        }
         finally { applying = false; }
         if (cancel && owner is not null && (MobileStyle || !ReferenceEquals(draft, owner.Draft)))
         {
@@ -323,12 +315,6 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         ? new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brush("#465365") }
         : new NativeCssTextBlock { Text = title, FontSize = 11, LineHeight = 16.5, FontWeight = (FontWeight)780,
             FontFamily = NativeCssSystemFonts.Resolve(DesktopColorTypography.Family, (FontWeight)780), Foreground = Brush("#465365") };
-
-    private void LayoutHeading(string title)
-    {
-        if (MobileStyle) Section(title);
-        else group.Children.Add(InspectorHeading(title));
-    }
 
     private INativeNumericPresentation Number(string label, double value, double min, double max, double step, Action<double> set,
         WMTemplateChangeKind kind = LayoutPaint, string unit = "", bool showLabel = true, bool addToGroup = true)
@@ -456,7 +442,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
 
     private void AddField(Control field, string label)
     {
-        var format = label is "文字样式" or "粗体" or "斜体" or "自动换行" or "关联容器";
+        var format = label is "文字样式" or "粗体" or "斜体" or "自动换行" or "关联容器" or "关联数据源";
         field.IsVisible = sectionFilter switch
         {
             WMTemplateMobileInspectorSection.TextTypography => !format,

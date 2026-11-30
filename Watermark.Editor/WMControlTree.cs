@@ -1,6 +1,8 @@
 #nullable enable
 
 using Newtonsoft.Json;
+using Watermark.Razor.Components.Mac.Editor;
+using Watermark.Shared.Enums;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
@@ -43,6 +45,11 @@ public static class WMControlTree
         if (control == null)
         {
             error = "找不到要移动的控件。";
+            return false;
+        }
+        if (parentId is not null && canvas.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion)
+        {
+            error = "V3 图层只能放在画布根级。";
             return false;
         }
 
@@ -95,8 +102,14 @@ public static class WMControlTree
         if (target == null)
         {
             canvas.Children.Insert(index, control);
-            if (canvas.LayoutSchemaVersion >= WMLayoutMigration.CurrentSchemaVersion)
+            if (canvas.LayoutSchemaVersion >= WMLayoutMigration.V2SchemaVersion)
                 control.Style.Position = WMPosition.Absolute;
+            if (canvas.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion)
+            {
+                var before = index > 0 ? canvas.Children[index - 1].Style.ZIndex : int.MinValue;
+                var after = index < canvas.Children.Count - 1 ? canvas.Children[index + 1].Style.ZIndex : int.MaxValue;
+                control.Style.ZIndex = before <= after ? Math.Clamp(control.Style.ZIndex, before, after) : before;
+            }
         }
         else
         {
@@ -283,7 +296,7 @@ public static class WMControlTree
         }
     }
 
-    public static IWMControl Duplicate(WMCanvas canvas, string controlId)
+    public static IWMControl Duplicate(WMCanvas canvas, string controlId, IReadOnlyList<WMDesignBounds>? bounds = null)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         var source = Find(canvas, controlId)
@@ -303,18 +316,155 @@ public static class WMControlTree
             parent.Controls.Insert(parent.Controls.IndexOf(source) + 1, copy);
         }
 
+        if (canvas.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion && copy.Style.Constraints is { } constraints)
+        {
+            var geometry = ResolveBounds(canvas, bounds);
+            if (geometry.FirstOrDefault(item => item.ControlId == source.ID) is { } original)
+            {
+                var box = original with { ControlId = copy.ID };
+                var horizontalChain = MacCanvasTransform.FindV3Chain(canvas, source.ID, Orientation.Horizontal) is not null;
+                var verticalChain = MacCanvasTransform.FindV3Chain(canvas, source.ID, Orientation.Vertical) is not null;
+                if (horizontalChain || verticalChain)
+                {
+                    MacCanvasTransform.BindV3Anchor(canvas, copy, box, geometry,
+                        horizontalChain ? [] : null, verticalChain ? [] : null,
+                        horizontalChain ? WMHorizontalAnchorMode.Left : null,
+                        verticalChain ? WMVerticalAnchorMode.Top : null);
+                }
+                var offset = Math.Min(box.ParentWidth, box.ParentHeight) * .02;
+                MacCanvasTransform.ApplyV3Drag(canvas, copy, box, geometry, offset, offset);
+            }
+            constraints.ChainId = null;
+        }
+
         SynchronizeParentMetadata(canvas);
         return copy;
     }
 
-    public static bool Remove(WMCanvas canvas, string controlId)
+    public static bool Remove(WMCanvas canvas, string controlId, IReadOnlyList<WMDesignBounds>? bounds = null)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         var control = Find(canvas, controlId);
-        if (control == null || !RemoveByReference(canvas, control)) return false;
+        if (control == null) return false;
+        var geometry = canvas.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion ? ResolveBounds(canvas, bounds) : null;
+        if (!RemoveByReference(canvas, control)) return false;
+        if (geometry is not null) RemoveConstraintReferences(canvas, controlId, geometry);
         SynchronizeParentMetadata(canvas);
         WMPosterAssetSlots.Prune(canvas);
         return true;
+    }
+
+    public static IReadOnlyList<IWMControl> GetValidAnchorTargets(WMCanvas canvas, string controlId)
+    {
+        var reverse = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var (id, dependencies) in WMLayoutConstraintSolver.GetDependencyIds(canvas))
+        foreach (var dependency in dependencies)
+        {
+            if (!reverse.TryGetValue(dependency, out var users)) reverse[dependency] = users = [];
+            users.Add(id);
+        }
+        var rejected = new HashSet<string>(StringComparer.Ordinal) { controlId };
+        var pending = new Stack<string>();
+        pending.Push(controlId);
+        while (pending.TryPop(out var id))
+        {
+            if (!reverse.TryGetValue(id, out var users)) continue;
+            foreach (var user in users)
+                if (rejected.Add(user)) pending.Push(user);
+        }
+        return canvas.Children.Where(node => !rejected.Contains(node.ID)).ToArray();
+    }
+
+    private static void RemoveConstraintReferences(WMCanvas canvas, string id, IReadOnlyList<WMDesignBounds> geometry)
+    {
+        var byId = geometry.ToDictionary(item => item.ControlId, StringComparer.Ordinal);
+        foreach (var node in canvas.Children)
+        {
+            if (node.Style.Constraints is not { } constraints) continue;
+            var horizontal = constraints.Horizontal.TargetIds.Where(target => target != id).ToList();
+            var vertical = constraints.Vertical.TargetIds.Where(target => target != id).ToList();
+            var lostHorizontal = horizontal.Count != constraints.Horizontal.TargetIds.Count;
+            var lostVertical = vertical.Count != constraints.Vertical.TargetIds.Count;
+            if (constraints.ClipTargetId == id) constraints.ClipTargetId = null;
+            var lostWrap = false;
+            if (constraints.Wrap is { } wrap && wrap.TargetIds.Contains(id))
+            {
+                wrap.TargetIds = wrap.TargetIds.Where(target => target != id).ToList();
+                lostWrap = wrap.Enabled && wrap.TargetIds.Count == 0;
+                if (lostWrap) wrap.Enabled = false;
+            }
+            if (lostHorizontal) constraints.Horizontal.TargetIds = horizontal;
+            if (lostVertical) constraints.Vertical.TargetIds = vertical;
+            if (!byId.TryGetValue(node.ID, out var box)) continue;
+            if (lostWrap)
+            {
+                node.Style.Width = WMStyleLength.Percent(box.Width / box.ParentWidth * 100);
+                node.Style.Height = WMStyleLength.Percent(box.Height / box.ParentHeight * 100);
+            }
+            if (lostHorizontal || lostVertical || lostWrap)
+            {
+                MacCanvasTransform.BindV3Anchor(canvas, node, box, geometry,
+                    lostWrap ? [] : lostHorizontal ? horizontal : null,
+                    lostWrap ? [] : lostVertical ? vertical : null,
+                    lostWrap || (lostHorizontal && horizontal.Count == 0) ? WMHorizontalAnchorMode.Left : null,
+                    lostWrap || (lostVertical && vertical.Count == 0) ? WMVerticalAnchorMode.Top : null);
+            }
+        }
+
+        foreach (var chain in canvas.LayoutChains.ToArray())
+        {
+            var removedMember = chain.MemberIds.Contains(id);
+            var removedTarget = chain.ReferenceTargetIds.Contains(id);
+            var oldTargets = chain.ReferenceTargetIds;
+            if (removedMember) chain.MemberIds = chain.MemberIds.Where(member => member != id).ToList();
+            if (removedTarget) chain.ReferenceTargetIds = oldTargets.Where(target => target != id).ToList();
+            if (chain.MemberIds.Count == 0 || removedMember && chain.MemberIds.Count == 1)
+            {
+                canvas.LayoutChains.Remove(chain);
+                foreach (var member in chain.MemberIds)
+                {
+                    if (Find(canvas, member) is not { } node || !byId.TryGetValue(member, out var box)) continue;
+                    if (node.Style.Constraints?.ChainId == chain.Id)
+                        node.Style.Constraints.ChainId = canvas.LayoutChains.FirstOrDefault(other => other.MemberIds.Contains(member))?.Id;
+                    var horizontal = chain.Axis == Orientation.Horizontal;
+                    MacCanvasTransform.BindV3Anchor(canvas, node, box, geometry,
+                        horizontal ? [] : null, horizontal ? null : [],
+                        horizontal ? WMHorizontalAnchorMode.Left : null, horizontal ? null : WMVerticalAnchorMode.Top);
+                }
+            }
+            else if (removedTarget && byId.TryGetValue(chain.MemberIds[0], out var first))
+            {
+                var horizontal = chain.Axis == Orientation.Horizontal;
+                var old = MacCanvasTransform.ResolveV3Reference(first, geometry, oldTargets);
+                var current = MacCanvasTransform.ResolveV3Reference(first, geometry, chain.ReferenceTargetIds);
+                var oldOrigin = horizontal ? old.X : old.Y;
+                var newOrigin = horizontal ? current.X : current.Y;
+                var oldSize = horizontal ? old.Width : old.Height;
+                var newSize = horizontal ? current.Width : current.Height;
+                var alignment = chain.Alignment == WMJustifyContent.End ? 1 : chain.Alignment == WMJustifyContent.Center ? .5 : 0;
+                var shortEdge = Math.Min(first.ParentWidth, first.ParentHeight);
+                var span = chain.MemberIds.Sum(member => byId.TryGetValue(member, out var box)
+                    ? horizontal ? box.Width : box.Height : 0) + (chain.MemberIds.Count - 1) * chain.Gap * shortEdge / 100;
+                var difference = oldOrigin - newOrigin + alignment * (Math.Max(0, oldSize - span) - Math.Max(0, newSize - span));
+                chain.Offset += difference / shortEdge * 100;
+            }
+        }
+    }
+
+    private static IReadOnlyList<WMDesignBounds> ResolveBounds(WMCanvas canvas, IReadOnlyList<WMDesignBounds>? bounds)
+    {
+        if (bounds is { Count: > 0 }) return bounds;
+        var width = Math.Max(1, canvas.CanvasSizing.ReferenceWidth);
+        var height = Math.Max(1, canvas.CanvasSizing.ReferenceHeight);
+        var nodes = canvas.Children.ToLookup(node => node.ID, StringComparer.Ordinal);
+        var layout = WMLayoutEngine.Arrange(canvas, width, height, node => new(node.Width, node.Height, node.Height));
+        return layout.Nodes.Select(node =>
+        {
+            var control = nodes[node.ControlId].First();
+            return new WMDesignBounds(node.ControlId, null, control.GetType().Name, node.X, node.Y, node.Width, node.Height,
+                width, height, control.Style.Transform, control.IsLocked, control.Enabled)
+            { BaselineOffset = node.Baseline - node.Y };
+        }).ToArray();
     }
 
     public static IWMControl Add(WMCanvas canvas, Type controlType, string? preferredParentId)
@@ -348,11 +498,17 @@ public static class WMControlTree
 
         var usedIds = Flatten(canvas).Select(existing => existing.ID).ToHashSet(StringComparer.Ordinal);
         AssignNewUniqueId(control, usedIds);
-        var parent = preferredParentId == null ? null : Find(canvas, preferredParentId) as WMContainer;
-        if (preferredParentId is not null && parent is null)
+        var flat = canvas.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion;
+        var parent = flat || preferredParentId == null ? null : Find(canvas, preferredParentId) as WMContainer;
+        if (!flat && preferredParentId is not null && parent is null)
             throw new ArgumentException("目标容器不存在。", nameof(preferredParentId));
 
-        if (canvas.LayoutSchemaVersion >= WMLayoutMigration.CurrentSchemaVersion)
+        if (flat)
+        {
+            if (control is WMContainer { Controls.Count: > 0 }) throw new ArgumentException("V3 卡片不能包含子图层。", nameof(control));
+            WMLayoutMigration.ApplyNewV3NodeDefaults(control);
+        }
+        else if (canvas.LayoutSchemaVersion >= WMLayoutMigration.V2SchemaVersion)
         {
             WMLayoutMigration.ApplyNewNodeDefaults(control, isRoot: parent is null);
             if (parent is null && control is not WMContainer)

@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -129,35 +128,67 @@ public sealed class NativeAppliedTemplateTests : IDisposable
     [AvaloniaFact]
     public async Task WorkspaceCanvas_DragsCanonicalLayoutWithoutOwningOrDecodingThePreview()
     {
-        await using var host = await HostAsync(); var template = Template();
+        await using var host = await HostAsync();
+        var template = Template();
         await host.Controller.PreviewTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Current);
         await using var session = new WMNativeAppliedTemplateSession(host.Controller);
-        session.Present(host.Controller.State);
+        Assert.True(session.Present(host.Controller.State));
+        var editor = session.Editor!;
+        Assert.Equal(WMLayoutMigration.V3SchemaVersion, editor.Draft.LayoutSchemaVersion);
         var layout = host.Controller.State.TemplateLayout!;
-        using var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!);
-        using var bitmap = new Bitmap(stream!);
-        using var surface = new TemplateCanvas { Editor = session.Editor };
-        surface.PresentPreview(bitmap, layout, host.Controller.State.PreviewVersion);
-        var window = new Window { Width = 800, Height = 600, Content = surface }; window.Show();
+        using var cache = new NativePreviewBitmapCache();
+        using var preview = cache.AcquirePublished(host, host.Controller.State)!;
+        using var surface = new TemplateCanvas { Editor = editor, SnappingEnabled = false };
+        surface.PresentPreview(preview.Bitmap, layout, host.Controller.State.PreviewVersion);
+        var window = new Window { Width = 800, Height = 600, Content = surface };
+        window.Show();
         try
         {
             var bounds = Assert.Single(layout.Bounds);
-            var scale = Math.Min((surface.Bounds.Width - 80) / layout.CanvasWidth, (surface.Bounds.Height - 80) / layout.CanvasHeight);
-            var start = new Point((surface.Bounds.Width - layout.CanvasWidth * scale) / 2 + (bounds.X + bounds.Width / 2) * scale,
-                (surface.Bounds.Height - layout.CanvasHeight * scale) / 2 + (bounds.Y + bounds.Height / 2) * scale);
-            var before = host.Metrics.Snapshot(); var count = session.Editor!.HistoryCount;
+            var view = surface.ViewTransform;
+            var start = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2).Transform(view);
+            var displacement = new Vector(60, 40);
+            var inverse = view.Invert();
+            var canvasDisplacement = (start + displacement).Transform(inverse) - start.Transform(inverse);
+            var before = host.Metrics.Snapshot();
+            var count = editor.HistoryCount;
+            var constraints = Assert.Single(editor.Draft.Children).Style.Constraints!;
+            var initialX = constraints.Horizontal.Offset;
+            var initialY = constraints.Vertical.Offset;
+
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(start + new Vector(30, 20), RawInputModifiers.LeftMouseButton); window.MouseMove(start + new Vector(60, 40), RawInputModifiers.LeftMouseButton);
-            window.MouseUp(start + new Vector(60, 40), MouseButton.Left);
-            Assert.Equal(count + 1, session.Editor.HistoryCount);
-            Assert.False(session.Editor.IsTransactionActive);
-            Assert.NotEqual(0, session.Editor.Draft.Children[0].Style.Transform.OffsetXPercent);
+            window.MouseMove(start + displacement / 2, RawInputModifiers.LeftMouseButton);
+            window.MouseMove(start + displacement, RawInputModifiers.LeftMouseButton);
+            Assert.Equal(count, editor.HistoryCount);
+            window.MouseUp(start + displacement, MouseButton.Left);
+
+            Assert.Equal(count + 1, editor.HistoryCount);
+            Assert.False(editor.IsTransactionActive);
+            Assert.Empty(constraints.Horizontal.TargetIds);
+            Assert.Empty(constraints.Vertical.TargetIds);
+            var moved = Assert.Single(editor.Draft.Children);
+            Assert.Equal(0, moved.Style.Transform.OffsetXPercent);
+            Assert.Equal(0, moved.Style.Transform.OffsetYPercent);
+            var expectedX = bounds.X + canvasDisplacement.X;
+            var expectedY = bounds.Y + canvasDisplacement.Y;
+            Assert.Equal(expectedX * 100 / bounds.ParentWidth, constraints.Horizontal.Offset, 6);
+            Assert.Equal(expectedY * 100 / bounds.ParentHeight, constraints.Vertical.Offset, 6);
+
             await session.WaitForPreviewAsync();
+            var movedBounds = Assert.Single(host.Controller.State.TemplateLayout!.Bounds);
+            Assert.Equal(expectedX, movedBounds.X, 6);
+            Assert.Equal(expectedY, movedBounds.Y, 6);
             AssertStages(before, host.Metrics.Snapshot(), 1);
+            Assert.Equal(1, cache.DecodeCount);
+
             surface.ClearPreview();
-            using var preserved = new MemoryStream(); bitmap.Save(preserved); Assert.True(bitmap.PixelSize.Width > 0);
-            Assert.True(session.Editor.Undo());
-            Assert.Equal(0, session.Editor.Draft.Children[0].Style.Transform.OffsetXPercent);
+            using var preserved = new MemoryStream();
+            preview.Bitmap.Save(preserved);
+            Assert.True(preserved.Length > 0);
+            Assert.True(editor.Undo());
+            var restored = Assert.Single(editor.Draft.Children).Style.Constraints!;
+            Assert.Equal(initialX, restored.Horizontal.Offset);
+            Assert.Equal(initialY, restored.Vertical.Offset);
         }
         finally { window.Close(); }
     }

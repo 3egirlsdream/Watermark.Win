@@ -29,7 +29,7 @@ public sealed class DesktopDesignerTextResizeTests
         node.TextWrap = wraps;
         node.Style.Width = wraps ? WMStyleLength.Percent(187.434 / 1080 * 100) : WMStyleLength.Auto();
         if (wraps) node.Exifs = [new() { Prefix = "Layout measurement wraps the editable text" }];
-        var window = new MainWindow(design) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(design);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -117,7 +117,7 @@ public sealed class DesktopDesignerTextResizeTests
         var nested = sample.TryGetProperty("parentChildWidth", out var childWidth);
         var scaleX = nested ? sample.GetProperty("scaleX").GetDouble() : 1;
         var design = Design(nested ? childWidth.GetDouble() : null, scaleX);
-        var window = new MainWindow(design) { Width = size[0].GetDouble(), Height = size[1].GetDouble(), MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(design, size[0].GetDouble(), size[1].GetDouble());
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -182,7 +182,7 @@ public sealed class DesktopDesignerTextResizeTests
     [InlineData(320, 1.5)]
     public async Task CornerResize_PointerTravelBeyondTheParentReusesTheLastFrame(double childWidth, double scaleX)
     {
-        var window = new MainWindow(Design(childWidth, scaleX)) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(Design(childWidth, scaleX));
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -237,7 +237,7 @@ public sealed class DesktopDesignerTextResizeTests
         node.FontSize = startingFontSize;
         node.Exifs = [new() { Prefix = "V2" }];
         node.Style.Transform = new() { Rotation = 19, ScaleX = 1.3, ScaleY = .8 };
-        var window = new MainWindow(design) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(design);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;

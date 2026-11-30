@@ -26,6 +26,7 @@ public sealed class ComponentDesignHost : IDisposable
     private IReadOnlyDictionary<string, Dictionary<string, string>>? proxyExif;
     private CancellationTokenSource? baseBuildCts;
     private Task? inFlightBaseTask;
+    private long? scheduledBaseRevision, adoptedBaseRevision;
     private long requestSequence;
     private bool disposed;
 
@@ -120,6 +121,15 @@ public sealed class ComponentDesignHost : IDisposable
         // live transforms and Flex reflow directly on Skia at 120fps with 0 rasterizations.
         if (change.Phase == WMTemplateChangePhase.Update && canvas.DefersLayerTransformRender)
             return;
+        if (change.Phase == WMTemplateChangePhase.Commit && editor.MatchingPreviewRevision is { } previewRevision)
+        {
+            if (canvas.TryAdoptPresentedRevision(previewRevision, change.Revision)) return;
+            if (scheduledBaseRevision == previewRevision)
+            {
+                adoptedBaseRevision = change.Revision;
+                return;
+            }
+        }
 
         SyncNowOrSchedule(editor.Draft, editor.CurrentRevision);
     }
@@ -160,6 +170,8 @@ public sealed class ComponentDesignHost : IDisposable
         var expectedEditor = editor;
         var expectedCanvas = canvas;
         var sequence = ++requestSequence;
+        scheduledBaseRevision = editorRevision;
+        adoptedBaseRevision = null;
 
         CancellationTokenSource cts;
         Task task;
@@ -190,10 +202,13 @@ public sealed class ComponentDesignHost : IDisposable
                             || !ReferenceEquals(canvas, expectedCanvas))
                             return;
 
+                        var presentationRevision = adoptedBaseRevision ?? editorRevision;
+                        scheduledBaseRevision = adoptedBaseRevision = null;
+
                         // If the user made fast layout/node edits while the base layer was building,
                         // immediately converge the latest live draft synchronously (<0.5ms) so we never
                         // present stale component geometry.
-                        if (expectedEditor is not null && expectedEditor.CurrentRevision != editorRevision
+                        if (expectedEditor is not null && expectedEditor.CurrentRevision != presentationRevision
                             && !engine.NeedsBaseRebuild(expectedEditor.Draft, proxy?.Fingerprint))
                         {
                             var latest = engine.Sync(
@@ -205,7 +220,7 @@ public sealed class ComponentDesignHost : IDisposable
                         }
                         else
                         {
-                            PublishPresentation(result.Frame, editorRevision);
+                            PublishPresentation(result.Frame, presentationRevision);
                         }
                     }, DispatcherPriority.Render);
                 }
@@ -215,7 +230,12 @@ public sealed class ComponentDesignHost : IDisposable
                 catch (Exception ex)
                 {
                     if (!disposed && !token.IsCancellationRequested)
-                        Dispatcher.UIThread.Post(() => Failed?.Invoke(ex.Message));
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (disposed || token.IsCancellationRequested || sequence != requestSequence) return;
+                            scheduledBaseRevision = adoptedBaseRevision = null;
+                            Failed?.Invoke(ex.Message);
+                        });
                 }
                 finally
                 {
@@ -256,6 +276,7 @@ public sealed class ComponentDesignHost : IDisposable
     private void CancelBaseBuild()
     {
         requestSequence++;
+        scheduledBaseRevision = adoptedBaseRevision = null;
         lock (asyncGate)
         {
             baseBuildCts?.Cancel();

@@ -11,7 +11,7 @@ using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
 
-public sealed partial class TemplateInspector
+public sealed partial class TemplateLayoutPanel
 {
     private void AddDesktopCanvasSizing(WMCanvas canvas)
     {
@@ -42,7 +42,7 @@ public sealed partial class TemplateInspector
         BindDimension(height.Input, "修改画布高度", () => sizing.ReferenceHeight, value => sizing.ReferenceHeight = value);
         inputCommits.Add(CommitRatio);
         ratio.Input.LostFocus += (_, _) => CommitRatio();
-        ratio.Input.AddHandler(KeyDownEvent, (_, args) =>
+        ratio.Input.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
             if (!current()) return;
             if (args.Key == Key.Enter) CommitRatio();
@@ -72,7 +72,7 @@ public sealed partial class TemplateInspector
                 if (next == get()) return;
                 if (!editing)
                 {
-                    if (editor.IsTransactionActive) return;
+                    if (editor?.IsTransactionActive != false) return;
                     BeginNumber(label, WMTemplateChangeKind.Canvas);
                     if (!ownsTransaction) return;
                     editing = true;
@@ -82,7 +82,7 @@ public sealed partial class TemplateInspector
             };
             inputCommits.Add(Finish);
             input.LostFocus += (_, _) => Finish();
-            input.AddHandler(KeyDownEvent, (_, args) =>
+            input.AddHandler(InputElement.KeyDownEvent, (_, args) =>
             {
                 if (!current()) return;
                 switch (args.Key)

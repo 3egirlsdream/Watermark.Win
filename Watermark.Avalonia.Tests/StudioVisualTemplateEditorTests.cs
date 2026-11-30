@@ -98,8 +98,9 @@ public sealed class StudioVisualTemplateEditorTests
         second.Style.Height = WMStyleLength.Percent(60);
         second.BackgroundColor = "#10B981FF";
 
-        await using var designer = new DesktopTemplateDesigner(doc);
-        var window = new Window { Width = 1280, Height = 800, Content = designer };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(doc, width: 1280, height: 800);
+        var designer = window.Designer;
+        await using var lifetime = designer;
         window.Show();
         try
         {
@@ -150,7 +151,7 @@ public sealed class StudioVisualTemplateEditorTests
     }
 
     [AvaloniaFact]
-    public async Task RedesignedDesigner_ShowsFullProperties_AsymmetricPadding_DoubleClickText_AndMagneticSnap()
+    public async Task RedesignedDesigner_SeparatesLayoutAndContent_AndKeepsMagneticDragAnchors()
     {
         EnsureDefaultFontInstalled();
         var doc = new WMCanvas
@@ -187,20 +188,16 @@ public sealed class StudioVisualTemplateEditorTests
             var toolbar = designer.GetVisualDescendants().OfType<DesignerToolbar>().Single();
             await WaitUntilAsync(window, () => canvas.CurrentFrame is not null);
 
-            // 1. Full properties are enabled by default (not hidden behind secret badge!)
-            Assert.False(inspector.CompactDesktopLayerProperties);
-
-            // 2. Selecting container with asymmetric padding preserves all 4 sides and exposes individual fields
+            var overlay = designer.GetVisualDescendants().OfType<TemplateLayoutOverlay>().Single();
             canvas.Editor!.Select(box.ID);
+            overlay.Open();
             Pump(window);
-            var numericNames = inspector.GetVisualDescendants().OfType<NumericUpDown>()
-                .Select(n => AutomationProperties.GetName(n)).ToHashSet();
-            Assert.Contains("左内边距", numericNames);
-            Assert.Contains("右内边距", numericNames);
-            Assert.Contains("上内边距", numericNames);
-            Assert.Contains("下内边距", numericNames);
+            Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Control>(),
+                control => AutomationProperties.GetName(control) == "水平参考对象");
+            Assert.Contains(overlay.GetVisualDescendants().OfType<NativeSelect>(),
+                control => AutomationProperties.GetName(control) == "水平参考对象");
+            overlay.TryClose();
 
-            // 3. Selecting text exposes "编辑文字内容" immediately without needing to expand compact badge
             canvas.Editor.Select(txt.ID);
             Pump(window);
             var editButton = inspector.GetVisualDescendants().OfType<Button>()
@@ -210,10 +207,10 @@ public sealed class StudioVisualTemplateEditorTests
             // 4. Toolbar has visible Quick-Add buttons, Snap toggle, and Export button
             var toolbarNames = toolbar.GetVisualDescendants().OfType<Button>()
                 .Select(b => AutomationProperties.GetName(b)).ToHashSet();
-            Assert.Contains("添加容器", toolbarNames);
+            Assert.Contains("添加卡片", toolbarNames);
             Assert.Contains("添加文字", toolbarNames);
             Assert.Contains("添加图标", toolbarNames);
-            Assert.Contains("添加线条", toolbarNames);
+            Assert.Contains("添加分割线", toolbarNames);
             Assert.Contains("切换智能对齐吸附", toolbarNames);
             Assert.Contains("导出", toolbarNames);
 
@@ -238,9 +235,11 @@ public sealed class StudioVisualTemplateEditorTests
             Pump(window);
 
             var snappedBox = WMControlTree.Find(canvas.Editor.Draft, box.ID)!;
-            var expectedCenterOffsetPct = (frame.CanvasWidth / 2d - (boxLayer.Bounds.X + boxLayer.Bounds.Width / 2d)) / frame.CanvasWidth * 100d;
-            Assert.True(Math.Abs(snappedBox.Style.Transform.OffsetXPercent - expectedCenterOffsetPct) < 0.25,
-                $"Expected magnetic center snap near {expectedCenterOffsetPct:F2}%, got {snappedBox.Style.Transform.OffsetXPercent:F2}%");
+            var anchor = Assert.IsType<WMConstraints>(snappedBox.Style.Constraints).Horizontal;
+            Assert.Equal(WMHorizontalAnchorMode.Left, anchor.Mode);
+            Assert.Empty(anchor.TargetIds);
+            Assert.InRange(anchor.Offset, 34.75, 35.25);
+            Assert.Equal(0, snappedBox.Style.Transform.OffsetXPercent);
         }
         finally
         {
@@ -388,7 +387,7 @@ public sealed class StudioVisualTemplateEditorTests
         GenerateStudioMarkPng(galleryEmblemPng, 240, 240, "#1C1917", "M");
         GenerateFilmStampPng(filmStampPng, 260, 100);
 
-        // Build all 3 complex V2 templates through the real visual editor & save via WMTemplateStore!
+        // Build V2 documents, open them as V3 drafts in the desktop designer, and save through the template store.
         var t1Dir = await BuildTemplate1_FrostedGlassCardAsync(landscapePhoto, studioMarkPng);
         var t2Dir = await BuildTemplate2_GalleryMuseumFrameAsync(landscapePhoto, galleryEmblemPng);
         var t3Dir = await BuildTemplate3_FilmEditorialDiptychAsync(landscapePhoto, detailPhoto, filmStampPng);
@@ -423,6 +422,7 @@ public sealed class StudioVisualTemplateEditorTests
         primarySlot.Crop = new WMPosterAssetCrop { Settings = new WMCropSettings { CenterX = 0.5, CenterY = 0.5, VisibleWidth = 1, VisibleHeight = 1 } };
 
         await using var designer = new DesktopTemplateDesigner(doc, defaultTemplatesRoot: ShowcaseTemplatesRoot);
+        SetFixtureEditor(designer, doc, upgradeToV3: false);
         var window = new Window { Width = 1360, Height = 860, Content = designer };
         window.Show();
         try
@@ -605,7 +605,7 @@ public sealed class StudioVisualTemplateEditorTests
 
             // Save via canonical WMTemplateStore
             var store = new WMTemplateStore();
-            await store.SaveAsync(editor.Draft, ShowcaseTemplatesRoot);
+            await store.SaveAsync(SetFixtureEditor(designer, editor.Draft, upgradeToV3: true).Draft, ShowcaseTemplatesRoot);
             var folder = Path.Combine(ShowcaseTemplatesRoot, templateId);
             Assert.True(File.Exists(Path.Combine(folder, "config.json")));
             return folder;
@@ -641,6 +641,7 @@ public sealed class StudioVisualTemplateEditorTests
         primarySlot.Crop = new WMPosterAssetCrop { Settings = new WMCropSettings { CenterX = 0.5, CenterY = 0.5, VisibleWidth = 1, VisibleHeight = 1 } };
 
         await using var designer = new DesktopTemplateDesigner(doc, defaultTemplatesRoot: ShowcaseTemplatesRoot);
+        SetFixtureEditor(designer, doc, upgradeToV3: false);
         var window = new Window { Width = 1360, Height = 860, Content = designer };
         window.Show();
         try
@@ -780,7 +781,7 @@ public sealed class StudioVisualTemplateEditorTests
                 ];
             });
 
-            await new WMTemplateStore().SaveAsync(editor.Draft, ShowcaseTemplatesRoot);
+            await new WMTemplateStore().SaveAsync(SetFixtureEditor(designer, editor.Draft, upgradeToV3: true).Draft, ShowcaseTemplatesRoot);
             return Path.Combine(ShowcaseTemplatesRoot, templateId);
         }
         finally { window.Close(); }
@@ -801,6 +802,7 @@ public sealed class StudioVisualTemplateEditorTests
         };
 
         await using var designer = new DesktopTemplateDesigner(doc, defaultTemplatesRoot: ShowcaseTemplatesRoot);
+        SetFixtureEditor(designer, doc, upgradeToV3: false);
         var window = new Window { Width = 1360, Height = 860, Content = designer };
         window.Show();
         try
@@ -1005,17 +1007,26 @@ public sealed class StudioVisualTemplateEditorTests
                 ];
             });
 
-            await new WMTemplateStore().SaveAsync(editor.Draft, ShowcaseTemplatesRoot);
+            await new WMTemplateStore().SaveAsync(SetFixtureEditor(designer, editor.Draft, upgradeToV3: true).Draft, ShowcaseTemplatesRoot);
             return Path.Combine(ShowcaseTemplatesRoot, templateId);
         }
         finally { window.Close(); }
+    }
+
+    private static WMTemplateEditorState SetFixtureEditor(DesktopTemplateDesigner designer, WMCanvas document, bool upgradeToV3)
+    {
+        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: true, upgradeLayoutToV3: upgradeToV3);
+        typeof(DesktopTemplateDesigner).GetMethod("SetEditor", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(designer, [editor]);
+        return editor;
     }
 
     private static async Task VerifyTemplateRenderingAsync(string prefix, string templateDir, string landscapePhoto, string portraitPhoto, bool verifyGlassBlur)
     {
         var configPath = Path.Combine(templateDir, "config.json");
         var loaded = await WMTemplateDocument.LoadAsync(configPath);
-        Assert.Equal(2, loaded.LayoutSchemaVersion);
+        Assert.Equal(WMLayoutMigration.V3SchemaVersion, loaded.LayoutSchemaVersion);
+        Assert.All(loaded.Children, node => Assert.Equal("0", node.PNode.PID));
         var errors = WMTemplateValidator.Validate(loaded, templateDir)
             .Where(e => e.Severity == WMValidationSeverity.Error).ToList();
         Assert.Empty(errors);

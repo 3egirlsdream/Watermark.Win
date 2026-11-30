@@ -14,14 +14,14 @@ public sealed class NewTemplateLifecycleTests
 {
     [AvaloniaTheory]
     [InlineData("1:1",6000,6000)][InlineData("4:3",6000,4500)][InlineData("3:4",4500,6000)][InlineData("3:2",6000,4000)][InlineData("2:3",4000,6000)][InlineData("16:9",6000,3375)][InlineData("9:16",3375,6000)]
-    public async Task EveryOriginalRatio_CreatesCanonicalV2WithoutPrimary(string ratio,int width,int height)
+    public async Task EveryOriginalRatio_CreatesCanonicalV3WithoutPrimary(string ratio,int width,int height)
     {
         var root=Path.Combine(Path.GetTempPath(),"wm-new-form-"+Guid.NewGuid().ToString("N"));await using var library=new WMNativeTemplateLibraryHost(root);using var form=new NewTemplateForm(library,new Picker());var window=Show(form);
         try
         {
             Select(form,"画布策略").SelectedIndex=1;Select(form,"画布比例").SelectedItem=ratio;form.GetVisualDescendants().OfType<ToggleSwitch>().Single().IsChecked=false;
             string? created=null;var calls=0;form.Created+=id=>{created=id;calls++;};await form.CreateAsync();Assert.Equal(1,calls);Assert.NotNull(created);
-            var saved=await WMTemplateDocument.LoadAsync(library.ConfigPath(created!));Assert.Equal(2,saved.LayoutSchemaVersion);Assert.Equal(WMCanvasSizingMode.Fixed,saved.CanvasSizing.Mode);Assert.Equal(width,saved.CanvasSizing.ReferenceWidth);Assert.Equal(height,saved.CanvasSizing.ReferenceHeight);Assert.False(saved.HasPrimaryImage);Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(saved));
+            var saved=await WMTemplateDocument.LoadAsync(library.ConfigPath(created!));Assert.Equal(WMLayoutMigration.V3SchemaVersion,saved.LayoutSchemaVersion);Assert.Equal(WMCanvasSizingMode.Fixed,saved.CanvasSizing.Mode);Assert.Equal(width,saved.CanvasSizing.ReferenceWidth);Assert.Equal(height,saved.CanvasSizing.ReferenceHeight);Assert.False(saved.HasPrimaryImage);Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(saved));
         }
         finally{form.Dispose();await form.PendingDisposal;window.Close();if(Directory.Exists(root))Directory.Delete(root,true);}
     }

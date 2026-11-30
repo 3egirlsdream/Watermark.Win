@@ -77,7 +77,8 @@ public sealed class WMLocalTemplateService
                     ? $"我的海报 {DateTime.Now:MM-dd}"
                     : options.Name.Trim(),
                 Path = options.DefaultPrimarySource is null ? string.Empty : staging,
-                LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
+                LayoutSchemaVersion = options.UseLegacyLayout
+                    ? WMLayoutMigration.V2SchemaVersion : WMLayoutMigration.V3SchemaVersion,
                 CanvasSizing = options.CanvasSizing.Clone()
             };
             WMPosterAssetSlots.SetPrimaryEnabled(canvas, options.HasPrimaryAsset);

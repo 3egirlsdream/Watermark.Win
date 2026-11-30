@@ -13,12 +13,12 @@ namespace Watermark.Avalonia.Controls;
 
 public sealed partial class TemplateInspector
 {
-    private void BuildContainer(WMContainer container, bool compact)
+    private void BuildContainer(WMContainer container)
     {
-        Section("容器");
+        Section(MobileStyle ? "容器" : "卡片");
         if (!MobileStyle)
         {
-            if (!compact) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
+            Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
             BuildAssetSlot(container);
             ColorField("背景颜色", container.BackgroundColor, value => container.BackgroundColor = value);
         }
@@ -33,12 +33,12 @@ public sealed partial class TemplateInspector
             if (!MobileStyle || sectionFilter is null) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
             BuildAssetSlot(container);
         }
-        if (MobileStyle) BuildContainerEffects(container);
+        BuildContainerEffects(container);
     }
 
     private void BuildContainerEffects(WMContainer container)
     {
-        Section("容器效果");
+        Section(MobileStyle ? "容器效果" : "卡片效果");
         InspectorSwitchGrid? cards = null;
         if (Show(WMTemplateMobileInspectorSection.ContainerImage))
         {
@@ -80,10 +80,10 @@ public sealed partial class TemplateInspector
 
     private void OperationHint(string message) => group.Children.Add(new InspectorOperationHint(message));
 
-    private void BuildLogo(WMLogo logo, bool compact)
+    private void BuildLogo(WMLogo logo)
     {
         Section(MobileStyle ? "图片" : "图标");
-        if (!compact && (!MobileStyle || sectionFilter is null)) Resource("图片素材", logo.Path, value => { logo.Path = value; logo.AutoSetLogo = false; }, () => logo.Path = "");
+        if (!MobileStyle || sectionFilter is null) Resource("图片素材", logo.Path, value => { logo.Path = value; logo.AutoSetLogo = false; }, () => logo.Path = "");
         var cards = Switches("图片操作");
         if (MobileStyle) BuildAssetSlot(logo, cards);
         else Toggle("可替换图片槽", WMPosterAssetSlots.Find(editor.Draft, logo) is not null,
@@ -92,7 +92,6 @@ public sealed partial class TemplateInspector
         Toggle("白色转透明", logo.White2Transparent, value => logo.White2Transparent = value, WMTemplateChangeKind.Resource | LayoutPaint, cards: cards);
         Toggle("自动识别品牌 Logo", logo.AutoSetLogo, value => logo.AutoSetLogo = value, WMTemplateChangeKind.Resource | LayoutPaint, cards: cards);
         if (!MobileStyle && WMPosterAssetSlots.Find(editor.Draft, logo) is { } logoSlot) BuildDesktopAssetSlot(logo, logoSlot);
-        if (compact) return;
         // Interaction preferences are not template mutations and do not add undo entries.
         Toggle("角点调整保持图片比例", editor.IsLogoAspectRatioLocked(logo.ID),
             value => editor.SetLogoAspectRatioLocked(logo.ID, value), WMTemplateChangeKind.Selection);
@@ -114,10 +113,10 @@ public sealed partial class TemplateInspector
         ColorField("颜色", line.Color, value => line.Color = value);
     }
 
-    private void BuildText(WMText text, bool compact)
+    private void BuildText(WMText text)
     {
-        Section(compact ? "字体" : "文字");
-        if (!MobileStyle && !compact)
+        Section("文字");
+        if (!MobileStyle)
             AddDesktopTextContent(text);
         else if (MobileStyle && sectionFilter is null)
         {
@@ -129,13 +128,12 @@ public sealed partial class TemplateInspector
         Number("字号", text.FontSize, .1, 25, .1, value => text.FontSize = value, unit: "% 短边");
         Number("字距", text.LetterSpacing, -1, 3, .05, value => text.LetterSpacing = value, unit: "% 短边");
         ColorField("文字颜色", text.FontColor, value => text.FontColor = value);
-        if (compact) return;
         Section("排版");
         TextStyleButtons(text);
         Toggle("自动换行", text.TextWrap, value => text.TextWrap = value);
         var containers = new List<(string Value, string Label)> { ("", "不关联") };
         containers.AddRange(TemplatePhotoSources.Build(editor.Draft).OrderBy(pair=>pair.Value,StringComparer.CurrentCulture).Select(pair=>(pair.Key,pair.Value)));
-        Options("关联容器", text.BindedContainerId ?? "", containers, value => text.BindedContainerId = value, WMTemplateChangeKind.Resource | LayoutPaint);
+        Options(MobileStyle ? "关联容器" : "关联数据源", text.BindedContainerId ?? "", containers, value => text.BindedContainerId = value, WMTemplateChangeKind.Resource | LayoutPaint);
         Section("文字边框");
         Toggle("启用边框", text.EnableBorder, value => text.EnableBorder = value);
         if (text.EnableBorder)

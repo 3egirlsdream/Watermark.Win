@@ -2,15 +2,22 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Watermark.Razor.Components.Mac.Editor;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Enums;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
+
+public sealed record TemplateAnchorOffer(string TargetName, Point Position, Action Bind);
 
 public sealed partial class TemplateCanvas
 {
     public static readonly StyledProperty<bool> SnappingEnabledProperty = AvaloniaProperty.Register<TemplateCanvas, bool>(nameof(SnappingEnabled), true);
     public bool SnappingEnabled { get => GetValue(SnappingEnabledProperty); set => SetValue(SnappingEnabledProperty, value); }
     public event Action? Snapped;
+    public event Action<TemplateAnchorOffer?>? AnchorOfferChanged;
     private const double SnapDistance = 5, GuideDistance = 1;
     private bool snapAltPressed;
     private Matrix gestureParentView, gestureWorldView;
@@ -18,6 +25,8 @@ public sealed partial class TemplateCanvas
     private SnapContext? snapContext;
     private SnapStep? snapStep;
     private readonly List<SnapGuide> snapGuides = [];
+    private (SnapMatch? Horizontal, SnapMatch? Vertical) translationMatches;
+    private IDisposable? anchorOfferExpiry;
     private string lastSnapKey = "";
     private long lastSnapTime;
     private sealed record SnapTarget(string Id, Rect Rectangle);
@@ -27,6 +36,8 @@ public sealed partial class TemplateCanvas
     private sealed record SnapMatch(SnapCandidate Candidate, int Anchor, double Offset);
     private sealed record SnapStep(IReadOnlyList<SnapCandidate> Candidates, bool[] X, bool[] Y, Point? ElementLayoutOffset = null);
     private sealed record SnapGuide(SnapCandidate Candidate, Rect Moving);
+    private sealed record AnchorBinding(WMDesignBounds Bounds, string? TargetId,
+        WMHorizontalAnchorMode? Horizontal, WMVerticalAnchorMode? Vertical, Point Position);
     private static readonly bool[] allSnapAnchors = [true, true, true];
     private static readonly bool[] edgeSnapAnchors = [true, false, true];
 
@@ -69,9 +80,21 @@ public sealed partial class TemplateCanvas
             return false;
         }
         var roundOrigins = desktopContainerCornerView.HasValue || nestedSideResize is not null;
-        var targets = frame.Layers.Where(layer => IsLayerVisible(layer) && !MovesWithSelection(layer))
+        var flat = Editor?.Draft.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion;
+        HashSet<string>? fixedTargets = null;
+        if (flat && Editor is { } owner)
+        {
+            fixedTargets = WMControlTree.GetValidAnchorTargets(owner.Draft, bounds.ControlId).Select(node => node.ID).ToHashSet(StringComparer.Ordinal);
+            foreach (var chain in owner.Draft.LayoutChains.Where(chain => chain.MemberIds.Contains(bounds.ControlId)))
+                fixedTargets.ExceptWith(chain.MemberIds);
+        }
+        var targets = frame.Layers.Where(layer => IsLayerVisible(layer) && !MovesWithSelection(layer)
+                && (fixedTargets is null || fixedTargets.Contains(layer.NodeId)))
             .Select(layer => new SnapTarget(layer.NodeId, Rectangle(layer.Bounds, World(layer.Bounds, roundOrigins) * view))).ToArray();
-        var start = new Point().Transform(view); var end = new Point(frame.CanvasWidth, frame.CanvasHeight).Transform(view);
+        var viewport = flat && frame.ContentViewport is { Width: > 0, Height: > 0 } content
+            ? content : new WMDesignViewport(0, 0, frame.CanvasWidth, frame.CanvasHeight);
+        var start = new Point(viewport.X, viewport.Y).Transform(view);
+        var end = new Point(viewport.X + viewport.Width, viewport.Y + viewport.Height).Transform(view);
         snapContext = new(new Rect(start, end), targets);
     }
 
@@ -144,6 +167,7 @@ public sealed partial class TemplateCanvas
 
     private Point SnapTranslation(WMDesignBounds bounds, Point delta, bool alt)
     {
+        translationMatches = default;
         snapStep = null;
         if (!CanSnap || alt) { ClearSnapGuides(); return delta; }
         var offset = gestureParentView.Transform(delta) - gestureParentView.Transform(new Point());
@@ -154,6 +178,7 @@ public sealed partial class TemplateCanvas
         snapStep = new(candidates, allSnapAnchors, allSnapAnchors);
         var x = Nearest(rect, candidates, true, allSnapAnchors);
         var y = Nearest(rect, candidates, false, allSnapAnchors);
+        translationMatches = (x, y);
         if (x is null && y is null) return delta;
         var inverse = gestureParentView.Invert();
         // Resolve an attracted axis from the frozen origin and target, rather
@@ -162,6 +187,95 @@ public sealed partial class TemplateCanvas
         var snappedOffset = new Point(x is null ? offset.X : x.Candidate.Position - Anchor(initial, true, x.Anchor),
             y is null ? offset.Y : y.Candidate.Position - Anchor(initial, false, y.Anchor));
         return snappedOffset.Transform(inverse) - new Point().Transform(inverse);
+    }
+
+    public bool DismissAnchorOffer()
+    {
+        if (anchorOfferExpiry is null) return false;
+        anchorOfferExpiry.Dispose();
+        anchorOfferExpiry = null;
+        AnchorOfferChanged?.Invoke(null);
+        return true;
+    }
+
+    private AnchorBinding? CaptureAnchorOffer(WMTemplateEditorState owner)
+    {
+        if (MobileStyle || owner.Draft.LayoutSchemaVersion < WMLayoutMigration.V3SchemaVersion
+            || v3DragDelta == default || gestureBounds is not { } initial || snapContext is null || !CanSnap
+            || LiveControl(initial.ControlId)?.Style.Constraints is not { } constraints
+            || constraints.Wrap is { Enabled: true }) return null;
+        var bounds = initial with { X = initial.X + v3DragDelta.X, Y = initial.Y + v3DragDelta.Y };
+        var projected = Rectangle(bounds, World(bounds) * view);
+        var valid = WMControlTree.GetValidAnchorTargets(owner.Draft, initial.ControlId).Select(node => node.ID).ToHashSet(StringComparer.Ordinal);
+        var candidates = new[] { translationMatches.Horizontal, translationMatches.Vertical }.OfType<SnapMatch>()
+            .Where(match => match.Candidate.Gap is null
+                && Math.Abs(Anchor(projected, match.Candidate.Vertical, match.Anchor) - match.Candidate.Position) <= GuideDistance)
+            .OrderBy(match => Math.Abs(match.Offset));
+        foreach (var match in candidates)
+        {
+            var candidate = match.Candidate;
+            var targetId = candidate.Target?.Id;
+            if (targetId is not null && !valid.Contains(targetId)) continue;
+            var axis = candidate.Vertical ? Orientation.Horizontal : Orientation.Vertical;
+            if (MacCanvasTransform.FindV3Chain(owner.Draft, initial.ControlId, axis) is not null) continue;
+            var current = candidate.Vertical ? constraints.Horizontal.TargetIds : constraints.Vertical.TargetIds;
+            var targetRect = candidate.Target?.Rectangle ?? snapContext.Canvas;
+            var targetAnchor = Enumerable.Range(0, 3).MinBy(index => Math.Abs(Anchor(targetRect, candidate.Vertical, index) - candidate.Position));
+            WMHorizontalAnchorMode? horizontal = candidate.Vertical ? HorizontalMode(match.Anchor, targetAnchor) : null;
+            WMVerticalAnchorMode? vertical = candidate.Vertical ? null : VerticalMode(match.Anchor, targetAnchor);
+            var targetsAlreadyBound = targetId is null ? current.Count == 0 : current.Count == 1 && current[0] == targetId;
+            if (targetsAlreadyBound && (horizontal == constraints.Horizontal.Mode || vertical == constraints.Vertical.Mode)) continue;
+            var transform = new WMTransform { ScaleX = initial.Transform.ScaleX, ScaleY = initial.Transform.ScaleY, Rotation = initial.Transform.Rotation };
+            var final = bounds with
+            {
+                X = bounds.X + initial.ParentWidth * initial.Transform.OffsetXPercent / 100,
+                Y = bounds.Y + initial.ParentHeight * initial.Transform.OffsetYPercent / 100,
+                Transform = transform
+            };
+            return new AnchorBinding(final, targetId, horizontal, vertical, projected.BottomRight + new Vector(8, 8));
+        }
+        return null;
+
+        static WMHorizontalAnchorMode HorizontalMode(int moving, int target) => (moving, target) switch
+        {
+            (0, 2) => WMHorizontalAnchorMode.RightOf,
+            (2, 0) => WMHorizontalAnchorMode.LeftOf,
+            (0, _) => WMHorizontalAnchorMode.Left,
+            (2, _) => WMHorizontalAnchorMode.Right,
+            _ => WMHorizontalAnchorMode.Center
+        };
+        static WMVerticalAnchorMode VerticalMode(int moving, int target) => (moving, target) switch
+        {
+            (0, 2) => WMVerticalAnchorMode.Below,
+            (2, 0) => WMVerticalAnchorMode.Above,
+            (0, _) => WMVerticalAnchorMode.Top,
+            (2, _) => WMVerticalAnchorMode.Bottom,
+            _ => WMVerticalAnchorMode.Center
+        };
+    }
+
+    private void PublishAnchorOffer(WMTemplateEditorState owner, AnchorBinding binding)
+    {
+        if (AnchorOfferChanged is null || !ReferenceEquals(Editor, owner)) return;
+        DismissAnchorOffer();
+        var id = binding.Bounds.ControlId;
+        var revision = owner.CurrentRevision;
+        var targetName = binding.TargetId is { } target && LiveControl(target) is { } node
+            ? TemplateLayerCommands.DisplayName(node) : "画布";
+        anchorOfferExpiry = DispatcherTimer.RunOnce(() => DismissAnchorOffer(), TimeSpan.FromSeconds(4));
+        AnchorOfferChanged.Invoke(new TemplateAnchorOffer(targetName, binding.Position, Bind));
+
+        void Bind()
+        {
+            if (!DismissAnchorOffer() || !ReferenceEquals(Editor, owner) || owner.IsTransactionActive
+                || owner.CurrentRevision != revision || LiveControl(id) is not { IsLocked: false } control) return;
+            var geometry = ConstraintBounds();
+            var box = presentedEditorRevision >= revision ? geometry.FirstOrDefault(item => item.ControlId == id) ?? binding.Bounds : binding.Bounds;
+            IReadOnlyList<string> targets = binding.TargetId is { } targetId ? [targetId] : [];
+            owner.Mutate("建立贴靠", () => MacCanvasTransform.BindV3Anchor(owner.Draft, control, box, geometry,
+                binding.Horizontal.HasValue ? targets : null, binding.Vertical.HasValue ? targets : null,
+                binding.Horizontal, binding.Vertical), WMTemplateChangeKind.Layout, [id]);
+        }
     }
 
     private Rect ResizeRectangle(WMDesignBounds bounds, double width, double height, Matrix resizeView)
@@ -390,5 +504,5 @@ public sealed partial class TemplateCanvas
         ShowSnapGuides(Rectangle(bounds, World(bounds, useOverlayBounds: resizePresentation is not null) * ViewMatrix()), feedback: false);
     }
     private void ClearSnapGuides() { snapGuides.Clear(); InvalidateVisual(); }
-    private void EndSnapping() { ClearSnapGuides(); snapContext = null; snapStep = null; }
+    private void EndSnapping() { ClearSnapGuides(); snapContext = null; snapStep = null; translationMatches = default; }
 }

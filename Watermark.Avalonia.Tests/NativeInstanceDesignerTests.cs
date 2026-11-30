@@ -14,6 +14,7 @@ public sealed class NativeInstanceDesignerTests : IDisposable
         await using var host = await HostAsync();
         await host.Controller.BeginCropEditAsync(); await host.Controller.UpdateCropDraftAsync(new() { VisibleWidth=.5,VisibleHeight=1,AspectPreset=WMCropAspectPreset.Free,QuarterTurns=1 }); await host.Controller.CommitCropDraftAsync();
         var document=Template(); document.Path=Photo("fallback.png",SKColors.Blue);
+        WMLayoutMigration.UpgradeToV3InMemory(document);
         await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(document),WMApplyScope.Current);
         var original = host.Controller.State; var before=host.Metrics.Snapshot(); var oldUrl=original.PreviewUrl;
         await using var instance=host.Controller.BeginTemplateInstanceDesign(); var editor=WMTemplateEditorState.Create(document);

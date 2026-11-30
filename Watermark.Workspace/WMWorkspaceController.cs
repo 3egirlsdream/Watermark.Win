@@ -1166,16 +1166,11 @@ public sealed partial class WMWorkspaceController
             .WaitAsync(cancellationToken)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException("所选模板已不存在。");
-        // The desktop applied-template editor upgrades legacy layouts when it
-        // creates its draft. Use that same upgraded snapshot for the very first
-        // preview so selecting a layer does not silently change the rendered
-        // layout and selecting the template again cannot fall back to legacy
-        // geometry.
-        var previewCanvas = WMTemplateEditorState.Create(canvas).Draft;
+        WMLayoutMigration.UpgradeInMemory(canvas);
         var defaultPath = Path.Combine(Global.AppPath.TemplatesFolder, edit.TemplateId, "default.jpg");
         return edit with
         {
-            CanvasJson = Global.CanvasSerialize(previewCanvas),
+            CanvasJson = Global.CanvasSerialize(canvas),
             DefaultPrimaryPath = edit.DefaultPrimaryPath ?? (File.Exists(defaultPath) ? defaultPath : "")
         };
     }

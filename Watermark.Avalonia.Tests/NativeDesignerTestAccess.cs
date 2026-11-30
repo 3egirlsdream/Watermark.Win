@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
+using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
 
@@ -20,6 +21,20 @@ internal static class NativeDesignerTestAccess
         .GetField("scene", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     private static object Target(object context) => context is MainWindow window ? window.Designer : context;
+
+    public static MainWindow LegacyLayoutWindow(WMCanvas document, double width = 900, double height = 640)
+    {
+        var window = new MainWindow(document) { MinWidth = 900, Width = width, Height = height };
+        SetLegacyLayout(window, document);
+        return window;
+    }
+
+    public static void SetLegacyLayout(MainWindow window, WMCanvas document)
+    {
+        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: true, upgradeLayoutToV3: false);
+        typeof(DesktopTemplateDesigner).GetMethod("SetEditor", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(window.Designer, [editor]);
+    }
 
     public static object Field(object context, string name)
     {

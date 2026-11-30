@@ -970,7 +970,7 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task PreviewLegacyTemplateWithoutCanvasJson_UsesDesktopEditorsMigratedSnapshotOnFirstRender()
+    public async Task PreviewLegacyTemplateWithoutCanvasJson_UsesV2CompatibilitySnapshotOnFirstRender()
     {
         const string templateId = "legacy-preview-template";
         var legacy = new WMCanvas
@@ -1008,10 +1008,10 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
             WMApplyScope.Current);
 
         var snapshot = Global.ReadConfig(controller.State.TemplateEdit!.CanvasJson!);
-        Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, snapshot.LayoutSchemaVersion);
+        Assert.Equal(WMLayoutMigration.V2SchemaVersion, snapshot.LayoutSchemaVersion);
         var snapshotText = Assert.IsType<WMText>(WMControlTree.Find(snapshot, "legacy-text"));
         var expectedText = Assert.IsType<WMText>(
-            WMControlTree.Find(WMTemplateEditorState.Create(legacy).Draft, "legacy-text"));
+            WMControlTree.Find(WMTemplateEditorState.Create(legacy, trackDefaultPrimary: false, upgradeLayoutToV3: false).Draft, "legacy-text"));
         Assert.Equal(expectedText.FontSize, snapshotText.FontSize, 10);
 
         var templateStep = Assert.Single(
@@ -1022,7 +1022,7 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
             .GetProperty(nameof(WMTemplateOperationSettings.CanvasJson))
             .GetString();
         Assert.Equal(
-            WMLayoutMigration.CurrentSchemaVersion,
+            WMLayoutMigration.V2SchemaVersion,
             Global.ReadConfig(canvasJson!).LayoutSchemaVersion);
         Assert.Equal(2, renderer.RequestedVersions.Count);
     }

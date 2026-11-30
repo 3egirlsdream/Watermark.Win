@@ -42,6 +42,7 @@ public sealed partial class DesktopTemplateDesigner
             };
             canvas.IsEnabled = false;
             inspector.IsVisible = false;
+            layoutOverlay.IsVisible = false;
             canvasStage.Children.Add(panel.CropView);
             editorWorkspace.Children.Add(At(panel, 0, 4));
             InvalidateMeasure();
@@ -67,6 +68,7 @@ public sealed partial class DesktopTemplateDesigner
         canvas.IsVisible = true;
         canvas.IsEnabled = true;
         inspector.IsVisible = true;
+        layoutOverlay.IsVisible = true;
         InvalidateMeasure();
         assetDisposal = Task.WhenAll(assetDisposal, panel.DisposeAsync().AsTask());
         RefreshToolbar();

@@ -6,17 +6,18 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Shared native layer commands; history, tree and slot ownership remain canonical.</summary>
 public static class TemplateLayerCommands
 {
-    public static void Duplicate(WMTemplateEditorState editor, string id, bool appendCopySuffix = true)
+    public static void Duplicate(WMTemplateEditorState editor, string id, bool appendCopySuffix = true,
+        IReadOnlyList<WMDesignBounds>? bounds = null)
     {
         if (editor.IsTransactionActive || WMControlTree.Find(editor.Draft, id) is not { } node) return;
         IWMControl? copy = null;
-        editor.Mutate("复制图层", () => { copy = WMControlTree.Duplicate(editor.Draft, id); if (appendCopySuffix) copy.Name = DisplayName(node) + " 副本"; },
+        editor.Mutate("复制图层", () => { copy = WMControlTree.Duplicate(editor.Draft, id, bounds); if (appendCopySuffix) copy.Name = DisplayName(node) + " 副本"; },
             WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order | WMTemplateChangeKind.Paint, [id]);
         editor.Select(copy!.ID);
     }
 
     public static async Task DeleteAsync(WMTemplateEditorState editor, string id,
-        Func<string, int, Task<bool>> confirm, Func<bool> isCurrent)
+        Func<string, int, Task<bool>> confirm, Func<bool> isCurrent, IReadOnlyList<WMDesignBounds>? bounds = null)
     {
         if (editor.IsTransactionActive || WMControlTree.Find(editor.Draft, id) is not { IsLocked: false } node) return;
         var draft = editor.Draft; var revision = editor.CurrentRevision;
@@ -25,7 +26,7 @@ public static class TemplateLayerCommands
         if (!isCurrent() || !ReferenceEquals(editor.Draft, draft) || editor.CurrentRevision != revision
             || editor.IsTransactionActive || WMControlTree.Find(draft, id) is not { IsLocked: false }) return;
         var parent = WMControlTree.FindParent(draft, id)?.ID;
-        editor.Mutate("删除图层", () => WMControlTree.Remove(draft, id),
+        editor.Mutate("删除图层", () => WMControlTree.Remove(draft, id, bounds),
             WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order | WMTemplateChangeKind.Paint, [id]);
         editor.Select(parent);
     }

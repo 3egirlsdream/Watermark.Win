@@ -28,12 +28,6 @@ public sealed class DesignerToolbar : Border
         Width = 7, Height = 7, CornerRadius = new CornerRadius(4),
         Background = StudioTheme.Warning, VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly TextBlock targetBadgeText = new()
-    {
-        Text = "画布", FontSize = 10, FontWeight = FontWeight.SemiBold,
-        Foreground = StudioTheme.InkSecondary, VerticalAlignment = VerticalAlignment.Center
-    };
-    private readonly Border targetBadge;
     private readonly TextBlock zoomLabel = new()
     {
         FontFamily = StudioTheme.MonoFont, FontSize = 11, FontWeight = FontWeight.SemiBold,
@@ -100,22 +94,14 @@ public sealed class DesignerToolbar : Border
         // Center: Quick-Insert Tool Strip + Snap Toggle
         var centerTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var insertBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        addContainer = QuickAddButton("folder", "容器", StudioTheme.ContainerTint, typeof(WMContainer));
+        addContainer = QuickAddButton("cards-three", "卡片", StudioTheme.ContainerTint, typeof(WMContainer));
         addText = QuickAddButton("text-t", "文字", StudioTheme.TextTint, typeof(WMText));
         addLogo = QuickAddButton("image", "图标", StudioTheme.LogoTint, typeof(WMLogo));
-        addLine = QuickAddButton("minus", "线条", StudioTheme.LineTint, typeof(WMLine));
+        addLine = QuickAddButton("minus", "分割线", StudioTheme.LineTint, typeof(WMLine));
         insertBar.Children.Add(addContainer);
         insertBar.Children.Add(addText);
         insertBar.Children.Add(addLogo);
         insertBar.Children.Add(addLine);
-        targetBadge = new Border
-        {
-            Child = targetBadgeText, Background = StudioTheme.ChromeSurface, BorderBrush = StudioTheme.Border,
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(6, 2), Margin = new Thickness(4, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center
-        };
-        ToolTip.SetTip(targetBadge, "新图层将插入到当前目标；选中容器时自动插入到该容器内");
-        insertBar.Children.Add(targetBadge);
         var insertGroup = new Border
         {
             Child = insertBar, Background = StudioTheme.SubtleSurface, BorderBrush = StudioTheme.Border,
@@ -199,7 +185,7 @@ public sealed class DesignerToolbar : Border
     }
 
     public void Present(string templateName, bool isDirty, bool canUndo, bool canRedo, double scale,
-        bool saving = false, bool snapping = true, string? insertTargetLabel = null)
+        bool saving = false, bool snapping = true)
     {
         isSaving = saving;
         snapEnabled = snapping;
@@ -214,10 +200,6 @@ public sealed class DesignerToolbar : Border
         zoomIn.IsEnabled = scale < TemplateCanvas.MaximumZoom;
         addContainer.IsEnabled = addText.IsEnabled = addLogo.IsEnabled = addLine.IsEnabled = !saving;
         exportBtn.IsEnabled = !saving;
-        targetBadgeText.Text = string.IsNullOrWhiteSpace(insertTargetLabel) ? "→ 画布" : $"→ {insertTargetLabel}";
-        targetBadge.Background = string.IsNullOrWhiteSpace(insertTargetLabel) ? StudioTheme.ChromeSurface : StudioTheme.AccentSoft;
-        targetBadge.BorderBrush = string.IsNullOrWhiteSpace(insertTargetLabel) ? StudioTheme.Border : StudioTheme.AccentBorder;
-        targetBadgeText.Foreground = string.IsNullOrWhiteSpace(insertTargetLabel) ? StudioTheme.InkSecondary : StudioTheme.Accent;
         UpdateSnapAppearance();
         save.IsEnabled = !saving;
         saveText.Text = saving ? "保存中" : saveLabel;

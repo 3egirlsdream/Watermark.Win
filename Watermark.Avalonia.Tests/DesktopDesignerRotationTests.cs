@@ -26,7 +26,7 @@ public sealed class DesktopDesignerRotationTests
     public async Task Rotation_UsesTheOriginalScreenHandleAndPointerAngle(
         bool transformed, double zoom, double gripX, double gripY, int dx, int dy, bool shift, double expected)
     {
-        var window = new MainWindow(Design(transformed)) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(Design(transformed));
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -95,7 +95,9 @@ public sealed class DesktopDesignerRotationTests
     [InlineData(false, true)]
     public async Task TransformGestureMovesCachedArtworkBeforeAuthoritativeRender(bool rotate, bool cancel)
     {
-        var window = new MainWindow(AbsoluteRedLayerDesign()) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = rotate
+            ? new MainWindow(AbsoluteRedLayerDesign()) { Width = 900, Height = 640, MinWidth = 900 }
+            : NativeDesignerTestAccess.LegacyLayoutWindow(AbsoluteRedLayerDesign());
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -192,7 +194,7 @@ public sealed class DesktopDesignerRotationTests
     [InlineData(false)]
     public async Task DragBackToStartRestoresAuthoritativeFrameAndAllowsAnotherDrag(bool intermediatePublished)
     {
-        var window = new MainWindow(AbsoluteRedLayerDesign()) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(AbsoluteRedLayerDesign());
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -273,7 +275,7 @@ public sealed class DesktopDesignerRotationTests
 
     private static async Task VerifyDragCanRestartAfterEarlyRenderResult(bool returnToStart, bool fails)
     {
-        var editor = WMTemplateEditorState.Create(AbsoluteRedLayerDesign());
+        var editor = WMTemplateEditorState.Create(AbsoluteRedLayerDesign(), trackDefaultPrimary: false, upgradeLayoutToV3: false);
         await using var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()),
             retainNativePresentation: true);
         using var canvas = new TemplateCanvas { Editor = editor, DesktopDesignerViewport = true, SnappingEnabled = false };

@@ -27,7 +27,7 @@ public sealed class NativeLayerTreeTests
     public async Task DesktopLayerControls_MatchTheWebViewHeaderRowsAndRenameBox()
     {
         using var fixture = ReadLayerFixture();
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -99,7 +99,7 @@ public sealed class NativeLayerTreeTests
         WMControlTree.Find(document, "CHILD")!.Name = childName;
         WMControlTree.Find(document, "TARGET")!.Name = targetName;
         WMControlTree.Find(document, "LAST")!.Name = "Canon R5 ＋ 御花园 Nikon Z8 🙂 长名称";
-        var window = new MainWindow(Global.ReadConfig(Global.CanvasSerialize(document)));
+        var window = CreateLegacyWindow(Global.ReadConfig(Global.CanvasSerialize(document)));
         window.Show();
         try
         {
@@ -173,7 +173,7 @@ public sealed class NativeLayerTreeTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -238,7 +238,7 @@ public sealed class NativeLayerTreeTests
 
         var document = BrowserLayerDocument();
         WMControlTree.Find(document, "LAST")!.Name = "海报边框名称版本留白与阴影";
-        var window = new MainWindow(document);
+        var window = CreateLegacyWindow(document);
         window.Show();
         try
         {
@@ -287,7 +287,7 @@ public sealed class NativeLayerTreeTests
 
         var document = BrowserLayerDocument();
         WMControlTree.Find(document, "LAST")!.Name = name;
-        var window = new MainWindow(document);
+        var window = CreateLegacyWindow(document);
         window.Show();
         try
         {
@@ -330,6 +330,7 @@ public sealed class NativeLayerTreeTests
         for (var index = 0; index < 34; index++)
             document.Children.Add(new WMLine { ID = $"LINE-{index}", Name = $"分割线 {index}", Style = new() { Position = WMPosition.Absolute } });
         var window = new MainWindow(document) { Height = 640 };
+        NativeDesignerTestAccess.SetLegacyLayout(window, document);
         window.Show();
         try
         {
@@ -411,7 +412,7 @@ public sealed class NativeLayerTreeTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -462,7 +463,7 @@ public sealed class NativeLayerTreeTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -516,7 +517,7 @@ public sealed class NativeLayerTreeTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -565,7 +566,7 @@ public sealed class NativeLayerTreeTests
     public async Task DesktopLayerMenus_MatchTheWebViewAndRunExistingCommands()
     {
         using var fixture = ReadLayerFixture();
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -584,7 +585,7 @@ public sealed class NativeLayerTreeTests
             var panel = MenuPanel(menu, "desktop-layer-add-menu");
             MatchBox(expected.GetProperty("panel"), panel, tree, 1);
             var items = menu.Items.Cast<MenuItem>().ToArray();
-            Assert.Equal(new[] { "容器", "文字", "图标", "分割线" }, items.Select(item => item.Header));
+            Assert.Equal(new[] { "卡片", "文字", "图标", "分割线" }, items.Select(item => item.Header));
             foreach (var (row, index) in expected.GetProperty("rows").EnumerateArray().Select((value, index) => (value, index)))
             {
                 var item = items[index];
@@ -634,6 +635,7 @@ public sealed class NativeLayerTreeTests
                 document.Children.Add(new WMLine { ID = "EXTRA-" + index, Style = new() { Position = WMPosition.Absolute } });
         else document.Children.Clear();
         var window = new MainWindow(document) { Height = 670 };
+        NativeDesignerTestAccess.SetLegacyLayout(window, document);
         window.Show();
         try
         {
@@ -664,7 +666,7 @@ public sealed class NativeLayerTreeTests
     [InlineData(true)]
     public async Task HistoryShortcutDuringLayerDrag_CancelsTheOldDropWithoutAddingAnotherEdit(bool redo)
     {
-        var window = new MainWindow(Document()); window.Show();
+        var window = CreateLegacyWindow(Document()); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!;
@@ -691,7 +693,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task Tree_ShowsTheRealDepthAndCollapseDoesNotEditOrRender()
     {
-        var window = new MainWindow(Document()); window.Show();
+        var window = CreateLegacyWindow(Document()); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!;
@@ -710,7 +712,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task RenameVisibilityLockAndUndoUseTheCanonicalHistory()
     {
-        var window = new MainWindow(Document()); window.Show();
+        var window = CreateLegacyWindow(Document()); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!; var history = editor.HistoryCount;
@@ -739,7 +741,7 @@ public sealed class NativeLayerTreeTests
         document.Children.Insert(0, new WMContainer { ID = "TARGET", Style = new() { Position = WMPosition.Absolute,
             Left = WMStyleLength.Percent(sameSize ? 0 : 20), Top = WMStyleLength.Percent(sameSize ? 0 : 20),
             Width = WMStyleLength.Percent(sameSize ? 100 : 60), Height = WMStyleLength.Percent(sameSize ? 100 : 60), Overflow = WMOverflow.Visible } });
-        var window = new MainWindow(document); window.Show();
+        var window = CreateLegacyWindow(document); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!;
@@ -767,7 +769,7 @@ public sealed class NativeLayerTreeTests
     {
         using var fixture = ReadDropFixture();
         var original = fixture.RootElement.GetProperty("nestedSlot");
-        var window = new MainWindow(Document());
+        var window = CreateLegacyWindow(Document());
         window.Show();
         try
         {
@@ -830,7 +832,7 @@ public sealed class NativeLayerTreeTests
     {
         using var fixture = ReadDropFixture();
         var expected = fixture.RootElement.GetProperty("rowCues").GetProperty(kind);
-        var window = new MainWindow(Document());
+        var window = CreateLegacyWindow(Document());
         window.Show();
         try
         {
@@ -869,7 +871,7 @@ public sealed class NativeLayerTreeTests
         document.CanvasSizing.ReferenceWidth = 1080; document.CanvasSizing.ReferenceHeight = 1080;
         WMControlTree.Add(document, new WMLine { ID = "THIN", Thickness = 1 }, null);
         var lineId = document.Children[0].ID;
-        var window = new MainWindow(document); window.Show();
+        var window = CreateLegacyWindow(document); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!;
@@ -897,7 +899,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task InvalidMovesAndCancelledPointerDrags_DoNotChangeHistoryOrRender()
     {
-        var window = new MainWindow(Document()); window.Show();
+        var window = CreateLegacyWindow(Document()); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!; var history = editor.HistoryCount; var metrics = renderer.Metrics;
@@ -917,7 +919,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task CopyAndConfirmedContainerDeletion_RemainUndoableAndBlockCloseWhilePending()
     {
-        var window = new MainWindow(Document()); window.Show();
+        var window = CreateLegacyWindow(Document()); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!; var history = editor.HistoryCount;
@@ -938,13 +940,13 @@ public sealed class NativeLayerTreeTests
     public async Task InspectorCommands_ShareLayerDeletionStateAndDuplication()
     {
         var document = Document(); document.Children[0].Name = null!;
-        var window = new MainWindow(document); window.Show();
+        var window = CreateLegacyWindow(document); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!;
             editor.Select("ROOT");
             var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
-            await Until(() => inspector.GetVisualDescendants().OfType<TextBox>().Any(input => input.Text == "容器"));
+            await Until(() => inspector.GetVisualDescendants().OfType<TextBox>().Any(input => input.Text == "卡片"));
             Click(Assert.Single(inspector.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "删除"));
             window.UpdateLayout();
             var form = Assert.Single(window.GetVisualDescendants().OfType<DesktopLayerDeleteForm>());
@@ -962,17 +964,17 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task ADelayedDeleteDecision_CannotDeleteFromAReplacementDocument()
     {
-        using var tree = new DesignerLayerTree(); var first = WMTemplateEditorState.Create(Document()); tree.Present(first);
+        using var tree = new DesignerLayerTree(); var first = WMTemplateEditorState.Create(Document(), trackDefaultPrimary: false, upgradeLayoutToV3: false); tree.Present(first);
         var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         tree.ConfirmDeleteAsync = (_, _) => pending.Task; var deleting = tree.DeleteAsync("ROOT"); Assert.True(tree.IsBusy);
-        var replacement = WMTemplateEditorState.Create(Document()); tree.Present(replacement); pending.SetResult(true); await deleting;
+        var replacement = WMTemplateEditorState.Create(Document(), trackDefaultPrimary: false, upgradeLayoutToV3: false); tree.Present(replacement); pending.SetResult(true); await deleting;
         Assert.NotNull(WMControlTree.Find(replacement.Draft, "ROOT")); Assert.Equal(1, replacement.HistoryCount);
     }
 
     [AvaloniaFact]
     public async Task ASelectionOnlyLock_ImmediatelyBlocksCanvasResizeWithoutRendering()
     {
-        var window = new MainWindow(Document()); window.Show();
+        var window = CreateLegacyWindow(Document()); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!; editor.Select("OUTSIDE");
@@ -995,7 +997,7 @@ public sealed class NativeLayerTreeTests
     {
         var document = Document(); var child = ((WMContainer)document.Children[0]).Controls[1];
         child.Style.Position = WMPosition.Absolute; child.Style.Left = WMStyleLength.Percent(5); child.Style.Transform.ScaleX = 1.2;
-        var window = new MainWindow(document); window.Show();
+        var window = CreateLegacyWindow(document); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!; var history = editor.HistoryCount;
@@ -1019,7 +1021,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task PointerHover_ExpandsCollapsedContainerAndTheFinalDropStaysOneEdit()
     {
-        var window = new MainWindow(Document()); window.Show();
+        var window = CreateLegacyWindow(Document()); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var editor = surface.Editor!; var history = editor.HistoryCount;
@@ -1041,7 +1043,7 @@ public sealed class NativeLayerTreeTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -1097,7 +1099,7 @@ public sealed class NativeLayerTreeTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -1155,7 +1157,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task DragAfterAnInlineRenameCommitsBothEditsInOrderWithoutASecondDrag()
     {
-        var window = new MainWindow(Document());
+        var window = CreateLegacyWindow(Document());
         window.Show();
         try
         {
@@ -1194,7 +1196,7 @@ public sealed class NativeLayerTreeTests
     {
         var document = Document(); for (var index = 0; index < 40; index++) document.Children.Add(new WMLine { ID = "SCROLL-" + index, Thickness = 2,
             Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(20) } });
-        var window = new MainWindow(document); window.Show();
+        var window = CreateLegacyWindow(document); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var history = surface.Editor!.HistoryCount;
@@ -1212,7 +1214,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task DesktopLayerRow_ShowsAnInsetOutlineOnlyForKeyboardFocus()
     {
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -1276,7 +1278,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task DesktopCollapseAndExpand_KeepFocusOnTheRowOrTheCaretThatActed()
     {
-        var window = new MainWindow(BrowserLayerDocument());
+        var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
         {
@@ -1342,6 +1344,7 @@ public sealed class NativeLayerTreeTests
         }});
         var output = Path.Combine(Path.GetTempPath(), "watermark-desktop-scroll-drag", document.ID);
         var window = new MainWindow(document, defaultTemplatesRoot: output) { Height = 640 };
+        NativeDesignerTestAccess.SetLegacyLayout(window, document);
         window.Show();
         try
         {
@@ -1400,7 +1403,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task SelectingStableRows_PreservesKeyboardFocusAndDoubleClickRename()
     {
-        var window = new MainWindow(Document()); window.Show();
+        var window = CreateLegacyWindow(Document()); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window); var row = Row(tree, "OUTSIDE");
@@ -1425,7 +1428,7 @@ public sealed class NativeLayerTreeTests
     [AvaloniaFact]
     public async Task EmptyDocument_ShowsTheOriginalEmptyStateAndRootAddMenu()
     {
-        var document = Document(); document.Children.Clear(); var window = new MainWindow(document); window.Show();
+        var document = Document(); document.Children.Clear(); var window = CreateLegacyWindow(document); window.Show();
         try
         {
             var (tree, surface, renderer) = await Ready(window);
@@ -1436,6 +1439,13 @@ public sealed class NativeLayerTreeTests
             surface.Editor.Undo(); Assert.Contains(tree.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "暂无图层");
         }
         finally { await Close(window); }
+    }
+
+    private static MainWindow CreateLegacyWindow(WMCanvas document)
+    {
+        var window = new MainWindow(document);
+        NativeDesignerTestAccess.SetLegacyLayout(window, document);
+        return window;
     }
 
     private static Border Row(DesignerLayerTree tree, string id) => Assert.Single(tree.GetVisualDescendants().OfType<Border>(), row => AutomationProperties.GetAutomationId(row) == "layer-row-" + id);

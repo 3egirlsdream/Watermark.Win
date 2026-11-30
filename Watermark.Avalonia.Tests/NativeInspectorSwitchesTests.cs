@@ -105,7 +105,8 @@ public sealed class NativeInspectorSwitchesTests
         var window = new Window { Width = mobile ? 280 : 300, Height = 1000, Content = inspector }; window.Show(); Pump();
         try
         {
-            var grid = SwitchGrid(inspector, name); var labels = name switch { "外框操作" => new[] { "启用外框", "背景透明", "圆角", "阴影", "背景模糊" }, "图片操作" => new[] { "显示图片", "圆角", "阴影", "高斯模糊" }, _ => new[] { "显示图片", "裁切图片", "圆角", "阴影", "背景模糊" } };
+            var grid = SwitchGrid(inspector, name); var labels = name switch { "外框操作" => mobile ? new[] { "启用外框", "背景透明", "圆角", "阴影", "背景模糊" }
+                : new[] { "背景透明", "圆角", "阴影", "背景模糊" }, "图片操作" => new[] { "显示图片", "圆角", "阴影", "高斯模糊" }, _ => new[] { "显示图片", "裁切图片", "圆角", "阴影", "背景模糊" } };
             Assert.Equal(labels, grid.Children.SelectMany(card => card.GetVisualDescendants().OfType<TextBlock>()).Select(text => text.Text));
             CheckCards(grid, mobile); Assert.All(grid.Children, child => Assert.Equal(42, child.Bounds.Height));
             if (name == "外框操作") Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<TextBox>(), input => AutomationProperties.GetName(input) == "外层画幅比例");

@@ -2,8 +2,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
-using Avalonia.Controls.Presenters;
-using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -15,7 +13,6 @@ namespace Watermark.Avalonia.Controls;
 public sealed partial class TemplateInspector
 {
     private TextBox? nameInput;
-    private Button? propertiesToggle;
     public Action? CloseRequested { get; set; }
 
     private void BuildHeader(IWMControl? node)
@@ -63,9 +60,7 @@ public sealed partial class TemplateInspector
             type.VerticalAlignment = VerticalAlignment.Center;
         }
         AutomationProperties.SetName(badge, "类型");
-        propertiesToggle = UsesCompactLayerProperties(node) ? CreatePropertiesToggle(node!, badge) : null;
-        Control typeControl = propertiesToggle is { } toggle ? toggle : badge;
-        Grid.SetColumn(typeControl, 1); row.Children.Add(typeControl); header.Children.Add(row);
+        Grid.SetColumn(badge, 1); row.Children.Add(badge); header.Children.Add(row);
         var breadcrumb = new TextBlock { Text = HeaderBreadcrumb(node), FontSize = 10, Foreground = Brush("#8994A2"),
             TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = !MobileStyle, Height = 15, LineHeight = 15 };
         AutomationProperties.SetName(breadcrumb, "图层路径"); ToolTip.SetTip(breadcrumb, breadcrumb.Text); header.Children.Add(breadcrumb);
@@ -108,43 +103,18 @@ public sealed partial class TemplateInspector
         header.Children.Add(commands);
     }
 
-    private Button CreatePropertiesToggle(IWMControl node, Border badge)
+    private string HeaderBreadcrumb(IWMControl? node) => node is null ? "模板 / 画布" : $"模板 / {HeaderControlName(node)}";
+    private string HeaderControlName(IWMControl node) => string.IsNullOrWhiteSpace(node.Name) ? HeaderTypeName(node) : node.Name;
+    private string HeaderTypeName(IWMControl node) => node switch
     {
-        var expanded = expandedPropertiesId == node.ID;
-        var command = expanded ? "显示基础属性" : "显示完整属性";
-        var button = new Button
-        {
-            Content = badge, MinWidth = 0, MinHeight = 0, Padding = default,
-            VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand),
-            Template = new FuncControlTemplate<Button>((owner, _) => new ContentPresenter { Content = owner.Content }),
-            FocusAdorner = new FuncTemplate<Control>(() => new Border
-            {
-                BorderBrush = Brush("#61176FD1"), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(6),
-                Margin = new Thickness(-2), IsHitTestVisible = false
-            })
-        };
-        var layerType = node switch { WMContainer => "container", WMText => "text", WMLogo => "logo", _ => "line" };
-        AutomationProperties.SetName(button, $"{HeaderTypeName(node)}，{command}");
-        AutomationProperties.SetAutomationId(button, $"desktop-{layerType}-properties-toggle");
-        ToolTip.SetTip(button, command);
-        var current = CurrentContext();
-        button.Click += (_, _) =>
-        {
-            if (!current() || TopLevel.GetTopLevel(button) is null || !CommitPendingInputs() || !current()) return;
-            var navigation = button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
-            CloseEditors();
-            expandedPropertiesId = expanded ? null : node.ID;
-            Refresh();
-            contentScroll.Offset = default;
-            propertiesToggle?.Focus(navigation);
-        };
-        return button;
-    }
-
-    private string HeaderBreadcrumb(IWMControl? node) => node is null ? "模板 / 画布"
-        : $"模板 / {(WMControlTree.FindParent(editor.Draft, node.ID) is { } parent ? HeaderControlName(parent) + " / " : "")}{HeaderControlName(node)}";
-    private static string HeaderControlName(IWMControl node) => string.IsNullOrWhiteSpace(node.Name) ? HeaderTypeName(node) : node.Name;
-    private static string HeaderTypeName(IWMControl node) => node switch { WMContainer => "容器", WMText => "文字", WMLogo => "图标", WMLine => "分割线", _ => "图层" };
+        WMContainer when MobileStyle => "容器",
+        WMContainer when WMPosterAssetSlots.Find(editor.Draft, node) is not null => "图片槽",
+        WMContainer => "卡片",
+        WMText => "文字",
+        WMLogo => "图标",
+        WMLine => "分割线",
+        _ => "图层"
+    };
 
     private Button CreateHeaderButton(StackPanel panel, string icon, string label)
     {

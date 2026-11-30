@@ -107,8 +107,10 @@ image-square
 images
 images-square
 info
+layout
 leaf
 lightbulb
+link-simple
 list
 lock
 lock-key-open

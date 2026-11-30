@@ -23,8 +23,8 @@ public sealed class NativeInspectorSectionsTests
         var window = new Window { Width = 300, Height = 1000, Content = inspector }; window.Show(); Pump();
         try
         {
-            var group = inspector.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Children.FirstOrDefault() is TextBlock { Text: "外框" });
-            Assert.Equal(effects ? new[] { "外框留白", "圆角半径", "阴影范围", "模糊强度" } : new[] { "外框留白" }, VisibleNumbers(group).Select(field => AutomationProperties.GetName(field.Number)));
+            var group = inspector.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Children.FirstOrDefault() is TextBlock { Text: "外框外观" });
+            Assert.Equal(effects ? new[] { "圆角半径", "阴影范围", "模糊强度" } : Array.Empty<string>(), VisibleNumbers(group).Select(field => AutomationProperties.GetName(field.Number)));
             var hints = Hints(group); Assert.Equal(effects ? 0 : 3, hints.Length); foreach (var hint in hints) { CheckHint(hint); Assert.StartsWith("在“外框”中", ((TextBlock)hint.Child!).Text); }
         }
         finally { window.Close(); }
@@ -118,7 +118,7 @@ public sealed class NativeInspectorSectionsTests
         WMImage Properties() => new() { Show = true, EnableRadius = effects, EnableShadow = effects, EnableGaussianBlur = effects };
         var node = new WMContainer { ID = "NODE", ContainerProperties = Properties(), Style = new() { Position = WMPosition.Absolute, Margin = new(1, 2, 3, 4), Padding = new(2) } };
         var canvas = new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = Properties(), FrameProperties = new() { EnableRadius = effects, EnableShadow = effects, EnableGaussianBlur = effects }, Children = [node] };
-        WMPosterAssetSlots.EnsurePrimary(canvas); var editor = WMTemplateEditorState.Create(canvas); editor.Select("NODE"); return editor;
+        WMPosterAssetSlots.EnsurePrimary(canvas); var editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false, upgradeLayoutToV3: false); editor.Select("NODE"); return editor;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();
 }

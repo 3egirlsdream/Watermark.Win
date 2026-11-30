@@ -1,9 +1,6 @@
-using System.Reflection;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -11,135 +8,367 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
-using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class DesktopInspectorLayoutTests(Xunit.Abstractions.ITestOutputHelper output)
+public sealed class DesktopInspectorLayoutTests
 {
     [AvaloniaTheory]
-    [InlineData("container-percent")][InlineData("container-auto")][InlineData("container-anchored")][InlineData("flow")]
-    [InlineData("logo-wide")][InlineData("text")][InlineData("line")][InlineData("locked")]
-    public void LiveOriginalBrowserMatrix_MatchesEveryLayoutChildAndTransformHeader(string name)
+    [InlineData("container", "percent", 340, 430, false)]
+    [InlineData("container", "auto", 470, 500, false)]
+    [InlineData("container", "anchored", 550, 820, false)]
+    [InlineData("container", "flow", 570, 540, false)]
+    [InlineData("logo", "percent", 620, 760, false)]
+    [InlineData("text", "percent", 480, 520, false)]
+    [InlineData("line", "percent", 350, 550, false)]
+    [InlineData("container", "percent", 540, 550, true)]
+    public void OverlayTriggerStaysCenteredAndFloatingPanelFitsInsideTheCanvas(
+        string kind, string mode, double width, double height, bool locked)
     {
-        using var baseline=JsonDocument.Parse(typeof(DesktopInspectorLayoutTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopInspectorLayoutBrowserBaseline.json")!);var item=baseline.RootElement.GetProperty("liveCases").EnumerateArray().Single(c=>c.GetProperty("name").GetString()==name);
-        var kind=name=="logo-wide"?"logo":name is "text" or "line"?name:"container";var mode=name=="flow"?"flow":name.EndsWith("auto")?"auto":name.EndsWith("anchored")?"anchored":"percent";var editor=Editor(kind,mode,name=="locked");var original=Global.CanvasSerialize(editor.Draft);using var inspector=new TemplateInspector();var window=Show(inspector,editor);window.Width=name=="logo-wide"?340:300;Pump(window);
+        var editor = Editor(kind, mode, locked);
+        var original = Global.CanvasSerialize(editor.Draft);
+        using var canvas = new TemplateCanvas { Editor = editor };
+        using var overlay = new TemplateLayoutOverlay(canvas);
+        overlay.Display(editor);
+        var host = new Grid { Children = { canvas, overlay } };
+        var window = new Window { Width = width, Height = height, Content = host };
+        window.Show();
         try
         {
-            Check(Section(inspector,"尺寸"),item.GetProperty("style"));if(mode!="flow")Check(Section(inspector,"变换"),item.GetProperty("transform"));Assert.Equal(original,Global.CanvasSerialize(editor.Draft));
-            void Check(Border section,JsonElement source)
+            Pump(window);
+            var trigger = Assert.Single(overlay.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "template-layout-toggle");
+            var center = trigger.TranslatePoint(new Point(trigger.Bounds.Width / 2, 0), overlay)!.Value.X;
+            Assert.InRange(Math.Abs(center - overlay.Bounds.Width / 2), 0, .5);
+            Assert.False(overlay.IsOpen);
+            Tap(trigger);
+            Pump(window);
+
+            var floating = Assert.Single(overlay.GetVisualDescendants().OfType<Border>(),
+                border => AutomationProperties.GetAutomationId(border) == "template-layout-floating");
+            var position = floating.TranslatePoint(default, overlay)!.Value;
+            var triggerBottom = trigger.TranslatePoint(new Point(0, trigger.Bounds.Height), overlay)!.Value.Y;
+            Assert.True(overlay.IsOpen);
+            Assert.True(canvas.IsEffectivelyEnabled);
+            Assert.True(canvas.IsEffectivelyVisible);
+            Assert.InRange(floating.Bounds.Width, 200, 340);
+            Assert.True(position.X >= 8);
+            Assert.True(position.Y >= triggerBottom);
+            Assert.True(position.X + floating.Bounds.Width <= overlay.Bounds.Width);
+            Assert.True(position.Y + floating.Bounds.Height <= overlay.Bounds.Height);
+            Assert.Single(floating.GetVisualDescendants().OfType<ScrollViewer>(), scroll => scroll.Content is TemplateLayoutPanel);
+            Assert.Equal(!locked, Reset(floating).IsEffectivelyEnabled);
+
+            Tap(trigger);
+            Pump(window);
+            Assert.False(overlay.IsOpen);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(1, editor.HistoryCount);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("container", "auto", false)]
+    [InlineData("container", "percent", false)]
+    [InlineData("container", "percent", true)]
+    [InlineData("logo", "auto", false)]
+    [InlineData("logo", "percent", false)]
+    public void SizeAndTransformCardsUseCenteredNativeNumericRows(string kind, string mode, bool locked)
+    {
+        var editor = Editor(kind, mode, locked);
+        using var panel = new TemplateLayoutPanel();
+        var window = Show(panel, editor);
+        try
+        {
+            var size = Section(panel, "尺寸与包裹");
+            var transform = Section(panel, "层级与变换");
+            var choices = size.GetVisualDescendants().OfType<InspectorOptionGroup<WMStyleUnit>>().ToArray();
+            Assert.Equal(new[] { "宽度", "高度" }, choices.Select(AutomationProperties.GetName));
+            Assert.Equal(mode == "auto" ? 0 : 2, size.GetVisualDescendants().OfType<InspectorNumericField>().Count());
+            Assert.Equal(new[] { "层叠顺序", "旋转角度", "水平缩放", "垂直缩放" },
+                transform.GetVisualDescendants().OfType<InspectorNumericField>().Select(field => AutomationProperties.GetName(field.Number)));
+            Assert.Equal(!locked, Reset(transform).IsEffectivelyEnabled);
+
+            foreach (var section in new[] { size, transform })
             {
-                Near(source.GetProperty("rect").GetProperty("width").GetDouble(),section.Bounds.Width);Near(source.GetProperty("rect").GetProperty("height").GetDouble(),section.Bounds.Height);var panel=(StackPanel)section.Child!;var children=source.GetProperty("children").EnumerateArray().ToArray();Assert.Equal(children.Length,panel.Children.Count);
-                foreach(var(c,i)in panel.Children.Select((c,i)=>(c,i)))Bounds(c,children[i].GetProperty("rect"));
-                var headings=section.GetVisualDescendants().OfType<TextBlock>().Where(t=>(int)t.FontWeight==780).ToArray();var expected=source.GetProperty("headings").EnumerateArray().ToArray();Assert.Equal(expected.Select(e=>e.GetProperty("text").GetString()),headings.Select(h=>h.Text));
-                foreach(var(h,i)in headings.Select((h,i)=>(h,i))){Near(11,h.FontSize);Near(16.5,h.LineHeight);var position=h.TranslatePoint(default,section)!.Value;Near(expected[i].GetProperty("rect").GetProperty("x").GetDouble(),position.X);Near(expected[i].GetProperty("rect").GetProperty("y").GetDouble(),position.Y);}
-                var numbers=section.GetVisualDescendants().OfType<InspectorNumericField>().ToArray();var sourceNumbers=source.GetProperty("numbers").EnumerateArray().ToArray();Assert.Equal(sourceNumbers.Length,numbers.Length);
-                foreach (var (number, index) in numbers.Select((number, index) => (number, index)))
+                var stack = Assert.IsType<StackPanel>(section.Child);
+                var heading = Assert.IsAssignableFrom<TextBlock>(stack.Children[0]);
+                Assert.Equal(11, heading.FontSize);
+                Assert.Equal(16.5, heading.LineHeight);
+                Assert.Equal(!locked, stack.IsEffectivelyEnabled);
+                foreach (var field in section.GetVisualDescendants().OfType<InspectorNumericField>())
                 {
-                    var sourceNumber = sourceNumbers[index];
-                    Bounds(number, sourceNumber.GetProperty("rect"));
-                    var readout = number.Children.OfType<Grid>().Single(grid => grid.Classes.Contains("inspector-readout"));
-                    Bounds(readout, sourceNumber.GetProperty("readout"));
-                    Near(number.Number.TranslatePoint(new Point(0, number.Number.Bounds.Height / 2), number)!.Value.Y,
-                        number.Track.TranslatePoint(new Point(0, number.Track.Bounds.Height / 2), number)!.Value.Y);
-                    var range = sourceNumber.GetProperty("range");
-                    var rail = number.Track.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "PART_ContinuousRail");
-                    var surface = number.Track.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "PART_ThumbSurface");
-                    var rangeCenter = range.GetProperty("y").GetDouble() + range.GetProperty("height").GetDouble() / 2;
-                    var railOrigin = rail.TranslatePoint(default, section)!.Value;
-                    Near(range.GetProperty("x").GetDouble(), railOrigin.X);
-                    Near(range.GetProperty("width").GetDouble(), rail.Bounds.Width);
-                    Near(rangeCenter, railOrigin.Y + rail.Bounds.Height / 2);
-                    Near(rangeCenter, surface.TranslatePoint(new Point(0, surface.Bounds.Height / 2), section)!.Value.Y);
+                    var readout = field.Children.OfType<Grid>().Single(grid => grid.Classes.Contains("inspector-readout"));
+                    Assert.Equal(30, readout.Bounds.Height);
+                    var center = field.Number.TranslatePoint(new Point(0, field.Number.Bounds.Height / 2), field)!.Value.Y;
+                    var trackCenter = field.Track.TranslatePoint(new Point(0, field.Track.Bounds.Height / 2), field)!.Value.Y;
+                    var rail = field.Track.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "PART_ContinuousRail");
+                    var thumb = field.Track.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "PART_ThumbSurface");
+                    Assert.InRange(Math.Abs(center - trackCenter), 0, .5);
+                    var railCenter = rail.TranslatePoint(new Point(0, rail.Bounds.Height / 2), field)!.Value.Y;
+                    var thumbCenter = thumb.TranslatePoint(new Point(0, thumb.Bounds.Height / 2), field)!.Value.Y;
+                    Assert.InRange(Math.Abs(center - railCenter), 0, 1);
+                    Assert.InRange(Math.Abs(center - thumbCenter), 0, 1);
+                    Assert.InRange(Math.Abs(railCenter - thumbCenter), 0, .5);
                 }
-                if(source.GetProperty("reset").ValueKind!=JsonValueKind.Null)Bounds(Reset(section),source.GetProperty("reset").GetProperty("rect"));
-                void Bounds(Control control,JsonElement rect){var p=control.TranslatePoint(default,section)!.Value;Near(rect.GetProperty("x").GetDouble(),p.X);Near(rect.GetProperty("y").GetDouble(),p.Y);Near(rect.GetProperty("width").GetDouble(),control.Bounds.Width);Near(rect.GetProperty("height").GetDouble(),control.Bounds.Height);}
             }
+            Assert.False(editor.IsDirty);
         }
-        finally{window.Close();}
+        finally { window.Close(); }
     }
 
     [AvaloniaTheory]
-    [InlineData("container-empty")][InlineData("container-filled")][InlineData("container-locked")][InlineData("logo-empty")][InlineData("logo-filled")]
-    public void UnifiedSections_MatchPreviouslyCapturedOriginalBrowserBounds(string name)
+    [InlineData("container", "auto")][InlineData("container", "percent")][InlineData("container", "anchored")][InlineData("container", "flow")]
+    [InlineData("logo", "percent")][InlineData("text", "percent")][InlineData("line", "percent")]
+    public void LayoutCardsFollowSelectionWhileContentInspectorAndDraftStayIndependent(string kind, string mode)
     {
-        using var baseline=JsonDocument.Parse(typeof(DesktopInspectorLayoutTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopInspectorLayoutBrowserBaseline.json")!);
-        var item=baseline.RootElement.GetProperty("cases").EnumerateArray().Single(c=>c.GetProperty("name").GetString()==name);var editor=Editor(name.StartsWith("logo")?"logo":"container","auto",name.EndsWith("locked"));using var inspector=new TemplateInspector();var window=Show(inspector,editor);
-        try{var style=Section(inspector,"尺寸");var transform=Section(inspector,"变换");output.WriteLine(string.Join("\n",((StackPanel)style.Child!).Children.Select(c=>$"{c.GetType().Name}: {c.Bounds}, {(c is TextBlock t?t.Text:"")}")));output.WriteLine(string.Join("\n",style.GetVisualDescendants().OfType<InspectorOptionGroup<WMStyleUnit>>().Select(c=>$"Option {c.Bounds}; caption {c.Children[0].Bounds}; frame {c.Children[1].Bounds}")));Near(item.GetProperty("style").GetProperty("width").GetDouble(),style.Bounds.Width);Near(item.GetProperty("style").GetProperty("height").GetDouble(),style.Bounds.Height);Near(item.GetProperty("transform").GetProperty("height").GetDouble(),transform.Bounds.Height);Assert.Equal(new Thickness(12,13,12,14),((StackPanel)style.Child!).Margin);}
-        finally{window.Close();}
-    }
-
-    [AvaloniaTheory]
-    [InlineData("container","auto")][InlineData("container","percent")][InlineData("container","anchored")][InlineData("container","flow")]
-    [InlineData("logo","percent")][InlineData("text","percent")][InlineData("line","percent")]
-    public void OriginalGroupHeadingsSizesAndTransformOrder_KeepTheModelUntouched(string kind,string mode)
-    {
-        var editor=Editor(kind,mode);var original=Global.CanvasSerialize(editor.Draft);using var inspector=new TemplateInspector();var window=Show(inspector,editor);
+        var editor = Editor(kind, mode);
+        var original = Global.CanvasSerialize(editor.Draft);
+        using var inspector = new TemplateInspector();
+        using var panel = new TemplateLayoutPanel();
+        inspector.Display(editor);
+        panel.Display(editor);
+        var host = new Grid { ColumnDefinitions = new("*,*") };
+        var scroll = new ScrollViewer { Content = panel };
+        Grid.SetColumn(inspector, 1);
+        host.Children.Add(scroll);
+        host.Children.Add(inspector);
+        var window = new Window { Width = 680, Height = 900, Content = host };
+        window.Show();
         try
         {
-            var style=Section(inspector,"尺寸");var headings=style.GetVisualDescendants().OfType<TextBlock>().Where(t=>(int)t.FontWeight==780).Select(t=>t.Text).ToArray();
-            var expected=new List<string?>{"尺寸","位置"};if(mode!="flow")expected.Add("定位边距（相对父内容区）");expected.Add("间距（相对画布短边）");if(kind=="container")expected.Add("内边距（相对画布短边）");expected.Add("溢出内容");if(kind=="container")expected.Add("连续布局");Assert.Equal(expected,headings);
-            Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="图层层级");Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<ComboBox>(),t=>AutomationProperties.GetName(t)=="父容器");
-            if(kind!="line")
+            Pump(window);
+            var sections = panel.Children.OfType<Border>().Select(border =>
+                ((TextBlock)((StackPanel)border.Child!).Children[0]).Text).ToArray();
+            string[] nodeSections = ["尺寸与包裹", "水平定位", "垂直定位", "联合居中与快捷对齐", "层级与变换"];
+            Assert.Equal(nodeSections, sections.Where(nodeSections.Contains));
+            Assert.Contains("画布全局布局", sections);
+            var inspectorNames = inspector.GetVisualDescendants().OfType<Control>().Select(AutomationProperties.GetName).ToArray();
+            Assert.DoesNotContain(inspectorNames, name => name is
+                "尺寸策略" or "水平距离" or "水平贴靠方式" or "层叠顺序" or "所属容器" or "重置变换");
+            if (kind == "line")
             {
-                var widths=style.GetVisualDescendants().OfType<InspectorOptionGroup<WMStyleUnit>>().ToArray();Assert.Equal(2,widths.Length);var first=(StackPanel)widths[0].Parent!;var second=(StackPanel)widths[1].Parent!;Assert.Same(first.Parent,second.Parent);Assert.Equal(7,((StackPanel)first.Parent!).Spacing);Assert.Equal(7,first.Spacing);Assert.Equal(mode=="auto"?0:2,style.GetVisualDescendants().OfType<InspectorNumericField>().Count(n=>AutomationProperties.GetName(n.Number)is"宽度"or"高度"));
+                Assert.Contains("粗细", inspectorNames);
+                Assert.Contains("长度", inspectorNames);
             }
-            if(mode=="flow")Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Button>(),b=>AutomationProperties.GetName(b)=="重置变换");
-            else
-            {
-                var transform=Section(inspector,"变换");var panel=(StackPanel)transform.Child!;var header=Assert.IsType<Grid>(panel.Children[0]);var reset=Assert.Single(header.GetVisualDescendants().OfType<Button>());Assert.Equal("重置变换",AutomationProperties.GetName(reset));Assert.Equal("重置",Assert.IsAssignableFrom<TextBlock>(reset.Content).Text);Near(50,reset.Bounds.Width);Near(28,reset.Bounds.Height);
-                Assert.Equal(new[]{"水平坐标","垂直坐标","水平缩放","垂直缩放","旋转"},transform.GetVisualDescendants().OfType<InspectorNumericField>().Select(n=>AutomationProperties.GetName(n.Number)));
-                Assert.Contains(transform.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="整体缩放（高级）");
-            }
-            if(kind=="logo")Assert.NotNull(Section(inspector,"图标"));if(kind=="line")Assert.Equal(new[]{"粗细","长度"},Section(inspector,"分割线").GetVisualDescendants().OfType<InspectorNumericField>().Select(n=>AutomationProperties.GetName(n.Number)));
-            Assert.Equal(original,Global.CanvasSerialize(editor.Draft));Assert.Equal(1,editor.HistoryCount);
+
+            editor.Select(null);
+            Pump(window);
+            Assert.NotNull(Section(panel, "画布全局布局"));
+            Assert.Contains(panel.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "点击画布中的组件即可调整其定位与锚定");
+            Assert.DoesNotContain(panel.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "重置变换");
+            editor.Select("NODE");
+            Pump(window);
+            Assert.NotNull(Reset(panel));
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(1, editor.HistoryCount);
         }
-        finally{window.Close();}
+        finally { window.Close(); }
     }
 
     [AvaloniaTheory]
     [InlineData("locked")][InlineData("hidden")][InlineData("disposed")][InlineData("selection")]
-    public void ResetButton_RejectsUnavailableAndRetiredControls(string state)
+    public void ResetButtonRejectsUnavailableAndRetiredControls(string state)
     {
-        var editor=Editor("container","percent",state=="locked");using var inspector=new TemplateInspector();var window=Show(inspector,editor);var button=Reset(inspector);
-        try{if(state=="hidden")inspector.IsVisible=false;if(state=="disposed")inspector.Dispose();if(state=="selection"){editor.Select(null);Pump(window);}var original=Global.CanvasSerialize(editor.Draft);var history=editor.HistoryCount;Tap(button);Pump(window);Assert.Equal(original,Global.CanvasSerialize(editor.Draft));Assert.Equal(history,editor.HistoryCount);}
-        finally{window.Close();}
-    }
-
-    [AvaloniaFact]
-    public void HeaderReset_CommitsOneUndoAndKeepsLayoutAndImportedInsets()
-    {
-        var editor=Editor("container","anchored");using var inspector=new TemplateInspector();var window=Show(inspector,editor);var original=Global.CanvasSerialize(editor.Draft);
-        try{var retired=Reset(inspector);Tap(retired);Pump(window);var node=editor.Draft.Children[0];Assert.Equal(0,node.Style.Transform.OffsetXPercent);Assert.Equal(0,node.Style.Transform.OffsetYPercent);Assert.Equal(1,node.Style.Transform.ScaleX);Assert.Equal(1,node.Style.Transform.ScaleY);Assert.Equal(0,node.Style.Transform.Rotation);Assert.Equal(4,node.Style.Top!.Value);Assert.Equal(7,node.Style.Left!.Value);Assert.Equal(40,node.Style.Width.Value);Assert.Equal(2,editor.HistoryCount);Tap(retired);Pump(window);Assert.Equal(2,editor.HistoryCount);Assert.True(editor.Undo());Pump(window);Assert.Equal(original,Global.CanvasSerialize(editor.Draft));Assert.True(editor.Redo());Pump(window);Assert.Equal(0,editor.Draft.Children[0].Style.Transform.Rotation);}
-        finally{window.Close();}
-    }
-
-    [AvaloniaFact]
-    public async Task RealDesignerHeaderReset_UsesOneSharedCompositeAndCanonicalPixels()
-    {
-        var document=Editor("container","anchored").Draft;((WMContainer)document.Children[0]).BackgroundColor="#2468ACFF";var window=new MainWindow(document);window.Show();
-        async Task Settled(){var deadline=DateTime.UtcNow.AddSeconds(10);while((window.GetVisualDescendants().OfType<TemplateCanvas>().Single().CurrentFrame is null||!((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted)&&DateTime.UtcNow<deadline)await Task.Delay(10);Assert.NotNull(window.GetVisualDescendants().OfType<TemplateCanvas>().Single().CurrentFrame);Assert.True(((Task)NativeDesignerTestAccess.Field(window, "renderTask")).IsCompleted);Pump(window);}
+        var editor = Editor("container", "percent", state == "locked");
+        using var panel = new TemplateLayoutPanel();
+        var window = Show(panel, editor);
+        var button = Reset(panel);
         try
         {
-            await Settled();var canvas=window.GetVisualDescendants().OfType<TemplateCanvas>().Single();var editor=canvas.Editor!;editor.Select("NODE");NativeDesignerTestAccess.OpenFullProperties(window);Pump(window);await Settled();var inspector=window.GetVisualDescendants().OfType<TemplateInspector>().Single();var renderer=(WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");var before=renderer.Metrics!;var original=Global.CanvasSerialize(editor.Draft);var history=editor.HistoryCount;
-            var button=Reset(inspector);button.BringIntoView();Pump(window);var point=button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),window)!.Value;window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);await Settled();var after=renderer.Metrics!;Assert.Equal(history+1,editor.HistoryCount);Assert.Equal(before.DecodeCount,after.DecodeCount);Assert.Equal(before.EncodeCount,after.EncodeCount);Assert.Equal(before.LayoutCount,after.LayoutCount);Assert.Equal(before.CompositeCount+1,after.CompositeCount);
-            Tap(Reset(inspector));await Settled();Assert.Equal(after,renderer.Metrics);Assert.Equal(history+1,editor.HistoryCount);var exported=await renderer.FlushAsync();var canonical=await new WatermarkHelper().GenerationDesignPreviewAsync(editor.Draft,null);using var actual=SkiaSharp.SKBitmap.Decode(exported!.ImageBytes);using var expected=SkiaSharp.SKBitmap.Decode(canonical.ImageBytes);Assert.Equal(expected.Pixels,actual.Pixels);var flushed=renderer.Metrics;await renderer.FlushAsync();Assert.Equal(flushed,renderer.Metrics);Assert.True(editor.Undo());await Settled();Assert.Equal(original,Global.CanvasSerialize(editor.Draft));
+            if (state == "hidden") panel.IsVisible = false;
+            if (state == "disposed") panel.Dispose();
+            if (state == "selection") editor.Select(null);
+            Pump(window);
+
+            var original = Global.CanvasSerialize(editor.Draft);
+            var history = editor.HistoryCount;
+            Tap(button);
+            Pump(window);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.Equal(history, editor.HistoryCount);
         }
-        finally{window.GetVisualDescendants().OfType<TemplateCanvas>().Single().Editor!.MarkSaved();window.Close();}
+        finally { window.Close(); }
     }
 
-    private static Button Reset(Control root)=>root.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="重置变换");
-    private static Border Section(Control root,string title)=>root.GetVisualDescendants().OfType<Border>().Single(b=>b.BorderThickness==new Thickness(0,0,0,1)&&b.Child is StackPanel p&&p.Margin==new Thickness(12,13,12,14)&&p.Children.FirstOrDefault() is Control first&&(first is TextBlock t&&t.Text==title||first is Grid g&&g.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==title)));
-    private static WMTemplateEditorState Editor(string kind,string mode,bool locked=false)
+    [AvaloniaFact]
+    public void ResetCommitsOneUndoAndKeepsSizesAndRelativeAnchors()
     {
-        IWMControl node=kind switch{"logo"=>new WMLogo(),"text"=>new WMText{Exifs=[new(){Prefix="TEST"}]},"line"=>new WMLine(),_=>new WMContainer()};node.ID="NODE";node.Name="参照节点";node.IsLocked=locked;node.Style=new(){Position=mode=="flow"?WMPosition.Static:WMPosition.Absolute,Width=mode=="auto"?WMStyleLength.Auto():WMStyleLength.Percent(40),Height=mode=="auto"?WMStyleLength.Auto():WMStyleLength.Percent(30),Margin=new WMThickness(1,2,3,4),Padding=new WMThickness(2),Transform=new(){OffsetXPercent=2,OffsetYPercent=3,ScaleX=1.2,ScaleY=1.1,Rotation=15}};if(mode=="anchored"){node.Style.Top=WMStyleLength.Percent(4);node.Style.Left=WMStyleLength.Percent(7);}
-        var doc=new WMCanvas{Name="布局验收",LayoutSchemaVersion=2,CanvasSizing=new(){Mode=WMCanvasSizingMode.Fixed,ReferenceWidth=600,ReferenceHeight=400},ImageProperties=new(){Show=false}};if(mode=="flow"){var parent=new WMContainer{ID="PARENT",Style=new(){Position=WMPosition.Absolute}};parent.Controls.Add(node);doc.Children.Add(parent);}else doc.Children.Add(node);var editor=WMTemplateEditorState.Create(doc);editor.Select("NODE");return editor;
+        var editor = Editor("container", "anchored");
+        using var panel = new TemplateLayoutPanel();
+        var window = Show(panel, editor);
+        var original = Global.CanvasSerialize(editor.Draft);
+        try
+        {
+            var retired = Reset(panel);
+            Tap(retired);
+            Pump(window);
+            var style = Assert.Single(editor.Draft.Children).Style;
+            Assert.Equal(0, style.Transform.OffsetXPercent);
+            Assert.Equal(0, style.Transform.OffsetYPercent);
+            Assert.Equal(1, style.Transform.ScaleX);
+            Assert.Equal(1, style.Transform.ScaleY);
+            Assert.Equal(0, style.Transform.Rotation);
+            Assert.Equal(WMHorizontalAnchorMode.Left, style.Constraints!.Horizontal.Mode);
+            Assert.Equal(7, style.Constraints.Horizontal.Offset, 8);
+            Assert.Equal(WMVerticalAnchorMode.Top, style.Constraints.Vertical.Mode);
+            Assert.Equal(4, style.Constraints.Vertical.Offset, 8);
+            Assert.Equal(40, style.Width.Value);
+            Assert.Equal(2, editor.HistoryCount);
+            Tap(retired);
+            Tap(Reset(panel));
+            Pump(window);
+            Assert.Equal(2, editor.HistoryCount);
+
+            Assert.True(editor.Undo());
+            Pump(window);
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            Assert.True(editor.Redo());
+            Pump(window);
+            Assert.Equal(0, editor.Draft.Children[0].Style.Transform.Rotation);
+        }
+        finally { window.Close(); }
     }
-    private static Window Show(TemplateInspector inspector,WMTemplateEditorState editor){inspector.Display(editor);var window=new Window{Width=300,Height=900,Content=inspector,UseLayoutRounding=false};window.Show();Pump(window);return window;}
-    private static void Pump(Window w){Dispatcher.UIThread.RunJobs();w.UpdateLayout();}
-    private static void Tap(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    private static void Near(double e,double a)=>Assert.True(Math.Abs(e-a)<.6,$"Expected {e}, actual {a}");
+
+    [AvaloniaFact]
+    public async Task DesignerResetReusesTheBaseAndRasterAndMatchesCanonicalPixels()
+    {
+        var document = Editor("container", "anchored").Draft;
+        var window = new MainWindow(document) { Width = 1060, Height = 850 };
+        window.Show();
+        var canvas = window.GetVisualDescendants().OfType<TemplateCanvas>().Single();
+        var engine = window.Designer.DesignEngine;
+        try
+        {
+            await Settled();
+            var editor = canvas.Editor!;
+            editor.Select("NODE");
+            var overlay = window.GetVisualDescendants().OfType<TemplateLayoutOverlay>().Single();
+            overlay.Open();
+            Pump(window);
+            var button = Reset(overlay);
+            button.BringIntoView();
+            Pump(window);
+            var before = engine.GetMetrics();
+            var revision = engine.Revision;
+            var original = Global.CanvasSerialize(editor.Draft);
+
+            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            await Settled();
+            var after = engine.GetMetrics();
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.Equal(before.BaseBuildCount, after.BaseBuildCount);
+            Assert.Equal(before.MeasureCount, after.MeasureCount);
+            Assert.Equal(before.NodeRasterCount, after.NodeRasterCount);
+            Assert.Equal(before.LayoutPassCount + 1, after.LayoutPassCount);
+            Assert.Equal(revision + 1, engine.Revision);
+
+            Tap(Reset(overlay));
+            await Settled();
+            Assert.Equal(after, engine.GetMetrics());
+            Assert.Equal(revision + 1, engine.Revision);
+            Assert.Equal(2, editor.HistoryCount);
+
+            await using var canonical = await new WMDesignSceneRenderer(new WatermarkHelper()).OpenSessionAsync(
+                editor.Draft, null, WMDesignSceneSessionOptions.Default with { DirectNativeSurfaces = true });
+            using var expected = await Assert.IsAssignableFrom<IWMDesignSceneSurfaceSession>(canonical).CopySurfaceAsync();
+            using var actual = engine.CompositeToBitmap();
+            Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+            Assert.Equal(expected.Pixels, actual.Pixels);
+            await canonical.FlushAsync();
+            var flushed = canonical.Metrics;
+            await canonical.FlushAsync();
+            Assert.Equal(flushed, canonical.Metrics);
+            Assert.True(editor.Undo());
+            await Settled();
+            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+        }
+        finally
+        {
+            canvas.Editor!.MarkSaved();
+            window.Close();
+        }
+
+        async Task Settled()
+        {
+            await ((Task)NativeDesignerTestAccess.Field(window, "renderTask")).WaitAsync(TimeSpan.FromSeconds(10));
+            Pump(window);
+            Assert.NotNull(canvas.CurrentFrame);
+        }
+    }
+
+    private static Button Reset(Control root) => Assert.Single(root.GetVisualDescendants().OfType<Button>(),
+        button => AutomationProperties.GetName(button) == "重置变换");
+
+    private static Border Section(TemplateLayoutPanel panel, string title) => Assert.Single(panel.Children.OfType<Border>(),
+        border => border.Child is StackPanel stack && stack.Children.FirstOrDefault() is TextBlock heading && heading.Text == title);
+
+    private static WMTemplateEditorState Editor(string kind, string mode, bool locked = false)
+    {
+        IWMControl node = kind switch
+        {
+            "logo" => new WMLogo(),
+            "text" => new WMText { Exifs = [new() { Prefix = "TEST" }] },
+            "line" => new WMLine(),
+            _ => new WMContainer { BackgroundColor = "#2468ACFF" }
+        };
+        node.ID = "NODE";
+        node.Name = "参照节点";
+        node.IsLocked = locked;
+        node.Style = new WMStyle
+        {
+            Position = mode == "flow" ? WMPosition.Static : WMPosition.Absolute,
+            Width = mode == "auto" ? WMStyleLength.Auto() : WMStyleLength.Percent(40),
+            Height = mode == "auto" ? WMStyleLength.Auto() : WMStyleLength.Percent(30),
+            Margin = new WMThickness(1, 2, 3, 4),
+            Padding = new WMThickness(2),
+            Transform = new WMTransform { OffsetXPercent = 2, OffsetYPercent = 3, ScaleX = 1.2, ScaleY = 1.1, Rotation = 15 }
+        };
+        if (mode == "anchored")
+        {
+            node.Style.Top = WMStyleLength.Percent(4);
+            node.Style.Left = WMStyleLength.Percent(7);
+        }
+        var doc = new WMCanvas
+        {
+            Name = "布局验收",
+            LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
+            CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 },
+            ImageProperties = new WMImage { Show = false }
+        };
+        if (mode == "flow")
+        {
+            var parent = new WMContainer { ID = "PARENT", Style = new WMStyle { Position = WMPosition.Absolute } };
+            parent.Controls.Add(node);
+            doc.Children.Add(parent);
+        }
+        else doc.Children.Add(node);
+        var editor = WMTemplateEditorState.Create(doc);
+        editor.Select("NODE");
+        return editor;
+    }
+
+    private static Window Show(TemplateLayoutPanel panel, WMTemplateEditorState editor)
+    {
+        panel.Display(editor);
+        var window = new Window { Width = 340, Height = 900, Content = new ScrollViewer { Content = panel }, UseLayoutRounding = false };
+        window.Show();
+        Pump(window);
+        return window;
+    }
+
+    private static void Pump(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+    }
+
+    private static void Tap(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 }

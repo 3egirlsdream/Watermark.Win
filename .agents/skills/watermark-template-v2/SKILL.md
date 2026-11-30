@@ -5,7 +5,7 @@ description: 为「轻影 / Watermark」生成、修改、解释和校验 Layout
 
 # Watermark 模板 V2
 
-按照项目当前实现生成模板，不把理想化 CSS 行为当成已实现能力。
+本页用于既有 V2 模板。桌面设计器和图片工作台使用 V3，编辑旧模板时会自动迁移草稿。V3 的扁平布局、约束和校验见 [V3 布局参考](references/v3-layout.md)。
 
 ## 读取参考
 

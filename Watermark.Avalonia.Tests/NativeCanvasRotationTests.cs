@@ -215,7 +215,7 @@ public sealed class NativeCanvasRotationTests : IDisposable
             parent.Controls.Add(node); document.Children.Add(parent);
         }
         else document.Children.Add(node);
-        var editor = WMTemplateEditorState.Create(document); editor.Select("NODE"); var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
+        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: false, upgradeLayoutToV3: false); editor.Select("NODE"); var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         using var frame = await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()); var canvas = new TemplateCanvas { Editor = editor, MobileStyle = mobileStyle }; canvas.Present(frame!);
         var window = new Window { Width = 800, Height = 600, Content = canvas }; window.Show(); window.UpdateLayout(); return new(window, canvas, editor, renderer, frame!.Surface.Pixels);
     }

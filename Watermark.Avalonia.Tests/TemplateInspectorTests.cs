@@ -46,8 +46,8 @@ public sealed class TemplateInspectorTests
     {
         var canvas = Canvas(); WMPosterAssetSlots.EnsurePrimary(canvas);
         var editor = WMTemplateEditorState.Create(canvas);
-        using var inspector = new TemplateInspector();
-        var window = Show(inspector, editor);
+        using var inspector = new TemplateLayoutPanel();
+        var window = ShowLayout(inspector, editor);
         try
         {
             var field = Assert.Single(inspector.GetVisualDescendants().OfType<CanvasBorderWidthField>());
@@ -76,8 +76,8 @@ public sealed class TemplateInspectorTests
     public void EqualBorders_AreAbsentWithoutPrimaryImage()
     {
         var editor = WMTemplateEditorState.Create(Canvas());
-        using var inspector = new TemplateInspector();
-        var window = Show(inspector, editor);
+        using var inspector = new TemplateLayoutPanel();
+        var window = ShowLayout(inspector, editor);
         try { Assert.Empty(inspector.GetVisualDescendants().OfType<CanvasBorderWidthField>()); }
         finally { window.Close(); }
     }
@@ -108,9 +108,11 @@ public sealed class TemplateInspectorTests
     [AvaloniaFact]
     public void SliderPointerGesture_AlignsThumbAndNumber_AndCommitsOnce()
     {
-        var editor = WMTemplateEditorState.Create(Canvas());
-        using var inspector = new TemplateInspector();
-        var window = Show(inspector, editor);
+        var canvas = Canvas();
+        canvas.FrameProperties.Enabled = true;
+        var editor = WMTemplateEditorState.Create(canvas);
+        using var inspector = new TemplateLayoutPanel();
+        var window = ShowLayout(inspector, editor);
         var field = Number(inspector, "外框留白");
         var thumb = Assert.Single(field.Track.GetVisualDescendants().OfType<Thumb>());
         var center = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
@@ -137,8 +139,8 @@ public sealed class TemplateInspectorTests
         canvas.Children.Add(new WMLogo { ID = "LOGO", Style = new WMStyle { Position = WMPosition.Absolute } });
         var editor = WMTemplateEditorState.Create(canvas);
         editor.Select("LOGO");
-        using var inspector = new TemplateInspector();
-        var window = Show(inspector, editor);
+        using var inspector = new TemplateLayoutPanel();
+        var window = ShowLayout(inspector, editor);
         SetNumber(inspector, "水平缩放", 2);
         Assert.Equal(2, editor.Draft.Children[0].Style.Transform.ScaleY);
         Assert.Equal(2m, Number(inspector, "垂直缩放").Number.Value);
@@ -176,13 +178,20 @@ public sealed class TemplateInspectorTests
     {
         var editor = WMTemplateEditorState.Create(Canvas());
         using var inspector = new TemplateInspector();
-        var window = Show(inspector, editor);
-        Choose(inspector, "尺寸策略", "跟随主图");
+        using var panel = new TemplateLayoutPanel();
+        panel.Display(editor);
+        inspector.Display(editor);
+        var grid = new Grid { ColumnDefinitions = new("*,*"), Children = { panel, inspector } };
+        Grid.SetColumn(inspector, 1);
+        var window = new Window { Width = 700, Height = 900, Content = grid };
+        window.Show();
+        Pump();
+        Choose(panel, "尺寸策略", "跟随主图");
         Assert.Equal(WMCanvasSizingMode.FollowPrimary, editor.Draft.CanvasSizing.Mode);
         Assert.True(editor.Draft.HasPrimaryImage);
         Assert.False(Toggle(inspector, "启用主图").IsEnabled);
         Assert.Equal(editor.Draft.PosterManifest.PrimaryAssetSlotId, editor.Draft.PosterManifest.AssetSlots[0].Id);
-        Choose(inspector, "尺寸策略", "固定画布");
+        Choose(panel, "尺寸策略", "固定画布");
         Toggle(inspector, "启用主图").IsChecked = false;
         Pump();
         Assert.False(editor.Draft.HasPrimaryImage);
@@ -225,8 +234,8 @@ public sealed class TemplateInspectorTests
     public void EscapeDuringNumericEdit_RestoresSnapshotWithoutAddingHistory()
     {
         var editor = WMTemplateEditorState.Create(Canvas());
-        using var inspector = new TemplateInspector();
-        var window = Show(inspector, editor);
+        using var inspector = new TemplateLayoutPanel();
+        var window = ShowLayout(inspector, editor);
         var before = Global.CanvasSerialize(editor.Draft);
         var input = Input(inspector, "宽度（像素）");
         input.Text = "1800";
@@ -240,13 +249,13 @@ public sealed class TemplateInspectorTests
     }
 
     [AvaloniaTheory]
-    [InlineData(265, 111, 131, 230)]
-    [InlineData(300, 128.5, 148.5, 265)]
-    public void DesktopCanvasDimensions_MatchTheMeasuredFieldGeometry(double panelWidth, double columnWidth, double right, double ratioWidth)
+    [InlineData(265)]
+    [InlineData(300)]
+    public void DesktopCanvasDimensions_MatchTheMeasuredFieldGeometry(double panelWidth)
     {
         var editor = WMTemplateEditorState.Create(Canvas());
         // The reference was captured at 2×, which preserves half-DIP positions.
-        using var inspector = new TemplateInspector { UseLayoutRounding = false };
+        using var inspector = new TemplateLayoutPanel { UseLayoutRounding = false };
         var window = new Window { Width = panelWidth, Height = 850, Content = inspector };
         inspector.Display(editor);
         window.Show();
@@ -254,9 +263,14 @@ public sealed class TemplateInspectorTests
         {
             Pump();
             window.UpdateLayout();
-            MatchField("宽度（像素）", 12, 339, columnWidth);
-            MatchField("高度（像素）", right, 339, columnWidth);
-            MatchField("画布比例", 12, 398, ratioWidth);
+            var widthRect = MatchField("宽度（像素）");
+            var heightRect = MatchField("高度（像素）");
+            var ratioRect = MatchField("画布比例");
+            Assert.Equal(widthRect.Width, heightRect.Width, 3);
+            Assert.Equal(widthRect.Top, heightRect.Top, 3);
+            Assert.Equal(widthRect.Right + 8, heightRect.Left, 3);
+            Assert.Equal(widthRect.Left, ratioRect.Left, 3);
+            Assert.Equal(heightRect.Right, ratioRect.Right, 3);
             var width = Input(inspector, "宽度（像素）");
             var border = Assert.IsType<Border>(width.Parent);
             Assert.True(width.Focus());
@@ -267,17 +281,18 @@ public sealed class TemplateInspectorTests
         }
         finally { window.Close(); }
 
-        void MatchField(string name, double x, double y, double width)
+        Rect MatchField(string name)
         {
             var input = Input(inspector, name);
             var surface = Assert.IsType<Border>(input.Parent);
             var label = Assert.IsType<StackPanel>(surface.Parent).Children.OfType<TextBlock>().First();
-            Assert.Equal(new Point(x, y), surface.TranslatePoint(default, inspector));
-            Assert.Equal(new Size(width, 30), surface.Bounds.Size);
-            Assert.Equal(new Point(x, y - 20), label.TranslatePoint(default, inspector));
+            var origin = surface.TranslatePoint(default, inspector)!.Value;
+            Assert.Equal(30, surface.Bounds.Height);
+            Assert.Equal(origin - new Vector(0, 20), label.TranslatePoint(default, inspector));
             Assert.Equal(15, label.Bounds.Height);
             Assert.Equal(new Thickness(7, 0), input.Padding);
             Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, input.VerticalContentAlignment);
+            return new Rect(origin, surface.Bounds.Size);
         }
     }
 
@@ -285,8 +300,8 @@ public sealed class TemplateInspectorTests
     public void DesktopCanvasDimensions_KeepTypingInOneEditAndUpdateTheRatioInPlace()
     {
         var editor = WMTemplateEditorState.Create(Canvas());
-        using var inspector = new TemplateInspector();
-        var window = Show(inspector, editor);
+        using var inspector = new TemplateLayoutPanel();
+        var window = ShowLayout(inspector, editor);
         try
         {
             var width = Input(inspector, "宽度（像素）"); var height = Input(inspector, "高度（像素）");
@@ -329,9 +344,9 @@ public sealed class TemplateInspectorTests
         var canvas = Canvas();
         canvas.Children.Add(new WMContainer { ID = "GROUP", Name = "内容组", Style = new WMStyle
         { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(80), Height = WMStyleLength.Percent(25) } });
-        var editor = WMTemplateEditorState.Create(canvas);
+        var editor = WMTemplateEditorState.Create(canvas, trackDefaultPrimary: false, upgradeLayoutToV3: false);
         editor.Select("GROUP");
-        using var inspector = new TemplateInspector();
+        using var inspector = new TemplateInspector { MobileStyle = true };
         var window = Show(inspector, editor);
         Toggle(inspector, "右锚定").IsChecked = true; Pump();
         Toggle(inspector, "下锚定").IsChecked = true; Pump();
@@ -401,6 +416,13 @@ public sealed class TemplateInspectorTests
         ImageProperties = new WMImage { Show = false }
     };
 
+    private static Window ShowLayout(TemplateLayoutPanel panel, WMTemplateEditorState editor)
+    {
+        panel.Display(editor);
+        var window = new Window { Width = 350, Height = 900, Content = panel };
+        window.Show(); Pump(); return window;
+    }
+
     private static Window Show(TemplateInspector inspector, WMTemplateEditorState editor)
     {
         inspector.Display(editor);
@@ -408,16 +430,16 @@ public sealed class TemplateInspectorTests
         window.Show(); Pump(); return window;
     }
 
-    private static ToggleSwitch Toggle(TemplateInspector inspector, string label) =>
+    private static ToggleSwitch Toggle(Control inspector, string label) =>
         Assert.Single(inspector.GetVisualDescendants().OfType<ToggleSwitch>(), control => AutomationProperties.GetName(control) == label);
 
-    private static InspectorNumericField Number(TemplateInspector inspector, string label) =>
+    private static InspectorNumericField Number(Control inspector, string label) =>
         Assert.Single(inspector.GetVisualDescendants().OfType<InspectorNumericField>(), field => AutomationProperties.GetName(field.Number) == label);
 
-    private static TextBox Input(TemplateInspector inspector, string label) =>
+    private static TextBox Input(Control inspector, string label) =>
         Assert.Single(inspector.GetVisualDescendants().OfType<TextBox>(), input => AutomationProperties.GetName(input) == label);
 
-    private static void SetNumber(TemplateInspector inspector, string label, decimal value)
+    private static void SetNumber(Control inspector, string label, decimal value)
     {
         var field = Number(inspector, label);
         field.Number.Value = value;
@@ -425,7 +447,7 @@ public sealed class TemplateInspectorTests
         Pump();
     }
 
-    private static void Choose(TemplateInspector inspector, string label, string value)
+    private static void Choose(Control inspector, string label, string value)
     {
         var segments = inspector.GetVisualDescendants().OfType<Control>().SingleOrDefault(control => AutomationProperties.GetName(control) == label
             && control.GetVisualDescendants().OfType<RadioButton>().Any());

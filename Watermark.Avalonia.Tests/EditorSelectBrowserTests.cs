@@ -43,7 +43,7 @@ public sealed class EditorSelectBrowserTests
             var failures=new List<string>();var measured=new List<object>();
             foreach(var original in sample.GetProperty("controls").EnumerateArray())
             {
-                var aria=original.GetProperty("trigger").GetProperty("aria").GetString();var select=host.GetVisualDescendants().OfType<NativeSelect>().Single(s=>s.IsEffectivelyVisible&&AutomationProperties.GetName(s)==aria);var trigger=select.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetAutomationId(b)=="native-select-trigger");
+                var aria=original.GetProperty("trigger").GetProperty("aria").GetString();var select=host.GetVisualDescendants().OfType<NativeSelect>().Single(s=>s.IsEffectivelyVisible&&AutomationProperties.GetName(s)==(aria=="关联容器"&&!mobile?"关联数据源":aria));var trigger=select.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetAutomationId(b)=="native-select-trigger");
                 var sourceRoot=Rect(original.GetProperty("trigger").GetProperty("rect"));
                 // Compare control internals at the original caller width; this does not verify the outer editor layout.
                 select.Width=sourceRoot.Width;select.HorizontalAlignment=global::Avalonia.Layout.HorizontalAlignment.Left;Pump(window);

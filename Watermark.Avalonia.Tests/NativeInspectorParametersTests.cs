@@ -55,16 +55,26 @@ public sealed class NativeInspectorParametersTests
     [AvaloniaTheory]
     [InlineData("text", "字号", "% 短边", .1)] [InlineData("text", "字距", "% 短边", .05)]
     [InlineData("line", "粗细", "像素", 1)] [InlineData("line", "长度", "%", 1)]
-    [InlineData("logo", "尺寸", "% 短边", .1)] [InlineData("container", "水平坐标", "%", .1)]
-    [InlineData("container", "水平缩放", "×", .01)] [InlineData("container", "旋转", "°", .1)]
-    [InlineData("container", "统一间距", "%", .1)]
+    [InlineData("logo", "尺寸", "% 短边", .1)] [InlineData("container", "水平距离", "%", .1)]
+    [InlineData("container", "水平缩放", "×", .01)] [InlineData("container", "旋转角度", "°", .1)]
+    [InlineData("container", "链内间距", "%", .1)]
     public void NumericRows_KeepOriginalUnitsPrecisionAndCenteredReadouts(string kind, string label, string unit, double step)
     {
-        var editor = Editor(kind); using var inspector = new TemplateInspector(); inspector.Display(editor);
-        var window = new Window { Width = 300, Height = 900, Content = inspector }; window.Show(); Pump();
+        var editor = Editor(kind);
+        if (label == "链内间距")
+        {
+            editor.Draft.LayoutChains.Add(new WMConstraintChain { Name = "居中链", MemberIds = ["NODE"] });
+            editor.MarkSaved();
+        }
+        using var inspector = new TemplateInspector();
+        using var panel = new TemplateLayoutPanel();
+        Control content;
+        if (kind == "container") { panel.Display(editor); content = ScrollLayout(panel); }
+        else { inspector.Display(editor); content = inspector; }
+        var window = new Window { Width = 340, Height = 900, Content = content }; window.Show(); Pump();
         try
         {
-            var field = Number(inspector, label); Assert.Equal((decimal)step, field.Number.Increment); Assert.Equal(step, field.Track.TickFrequency);
+            var field = Number(content, label); Assert.Equal((decimal)step, field.Number.Increment); Assert.Equal(step, field.Track.TickFrequency);
             var suffix = Assert.Single(field.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == unit); Assert.Equal(11, suffix.FontSize);
             var readout = Assert.Single(field.GetVisualDescendants().OfType<Grid>(), grid => grid.Classes.Contains("inspector-readout"));
             Assert.Equal(unit.Length > 2 ? 94 : 76, readout.Bounds.Width); Assert.Equal(30, readout.Bounds.Height);
@@ -86,13 +96,13 @@ public sealed class NativeInspectorParametersTests
     [AvaloniaFact]
     public void SizeRows_DoNotRepeatTheUnitSelectorCaptionAndUseOriginalThumbGeometry()
     {
-        var editor = Editor("container"); using var inspector = new TemplateInspector(); inspector.Display(editor);
-        var window = new Window { Width = 300, Height = 900, Content = inspector }; window.Show(); Pump();
+        var editor = Editor("container"); using var panel = new TemplateLayoutPanel(); panel.Display(editor);
+        var window = new Window { Width = 340, Height = 900, Content = ScrollLayout(panel) }; window.Show(); Pump();
         try
         {
             foreach (var label in new[] { "宽度", "高度" })
             {
-                var field = Number(inspector, label); Assert.DoesNotContain(field.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == label && text.IsEffectivelyVisible);
+                var field = Number(panel, label + "百分比"); Assert.DoesNotContain(field.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == label && text.IsEffectivelyVisible);
                 var thumb = field.Track.GetVisualDescendants().OfType<Thumb>().Single(); Assert.Equal(new Size(15, 15), thumb.Bounds.Size);
                 var surface = thumb.GetVisualDescendants().OfType<Border>().Single(); Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(surface.Background).Color);
                 Assert.Equal(new Thickness(2), surface.BorderThickness); Assert.Equal("#ff2878e5", surface.BorderBrush!.ToString());
@@ -105,26 +115,26 @@ public sealed class NativeInspectorParametersTests
     public void DesktopRange_UsesBrowserStepsAndOneUndoPerKeyOrPointerGesture()
     {
         var editor = Editor("container");
-        using var inspector = new TemplateInspector();
-        inspector.Display(editor);
-        var window = new Window { Width = 300, Height = 900, Content = inspector };
+        using var panel = new TemplateLayoutPanel();
+        panel.Display(editor);
+        var window = new Window { Width = 340, Height = 900, Content = ScrollLayout(panel) };
         window.Show();
         try
         {
             var original = Global.CanvasSerialize(editor.Draft);
-            var field = Number(inspector, "水平缩放");
+            var field = Number(panel, "旋转角度");
             field.Track.BringIntoView();
             Pump();
             Assert.True(field.Track.Focus(NavigationMethod.Tab));
 
             Press(PhysicalKey.ArrowRight);
-            Assert.Equal(1.01, Scale());
+            Assert.Equal(.1, Rotation());
             Assert.Equal(2, editor.HistoryCount);
             Press(PhysicalKey.PageUp);
-            Assert.Equal(1.40, Scale());
+            Assert.Equal(36.1, Rotation());
             Assert.Equal(3, editor.HistoryCount);
             Press(PhysicalKey.PageDown);
-            Assert.Equal(1.01, Scale());
+            Assert.Equal(.1, Rotation());
             Assert.Equal(4, editor.HistoryCount);
             Assert.True(editor.Undo());
             Assert.True(editor.Undo());
@@ -132,7 +142,7 @@ public sealed class NativeInspectorParametersTests
             Pump();
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
 
-            field = Number(inspector, "水平缩放");
+            field = Number(panel, "旋转角度");
             field.Track.BringIntoView();
             Pump();
             var thumb = field.Track.GetVisualDescendants().OfType<Thumb>().Single();
@@ -141,7 +151,7 @@ public sealed class NativeInspectorParametersTests
             window.MouseMove(start + new Vector(24, 0));
             window.MouseMove(start + new Vector(48, 0));
             Assert.True(editor.IsTransactionActive);
-            Assert.True(Scale() > 1.01);
+            Assert.True(Rotation() > .1);
             Assert.Equal(4, editor.HistoryCount);
             window.MouseUp(start + new Vector(48, 0), MouseButton.Left);
             Pump();
@@ -152,7 +162,7 @@ public sealed class NativeInspectorParametersTests
         }
         finally { window.Close(); }
 
-        double Scale() => editor.Draft.Children[0].Style.Transform.ScaleX;
+        double Rotation() => editor.Draft.Children[0].Style.Transform.Rotation;
         void Press(PhysicalKey key)
         {
             window.KeyPressQwerty(key, RawInputModifiers.None);
@@ -165,14 +175,14 @@ public sealed class NativeInspectorParametersTests
     public void DesktopReadout_RoundsToTheAdvertisedStepAndEscapeRestoresTheDraft()
     {
         var editor = Editor("container");
-        using var inspector = new TemplateInspector();
-        inspector.Display(editor);
-        var window = new Window { Width = 300, Height = 900, Content = inspector };
+        using var panel = new TemplateLayoutPanel();
+        panel.Display(editor);
+        var window = new Window { Width = 340, Height = 900, Content = ScrollLayout(panel) };
         window.Show();
         try
         {
             var original = Global.CanvasSerialize(editor.Draft);
-            var field = Number(inspector, "水平缩放");
+            var field = Number(panel, "水平缩放");
             var input = field.Number.GetVisualDescendants().OfType<TextBox>().Single();
             Assert.Equal(28, input.Bounds.Height);
             Assert.Equal(18, input.LineHeight);
@@ -192,7 +202,7 @@ public sealed class NativeInspectorParametersTests
     [InlineData(true)]
     public void DesktopNumericField_ContinuesReceivingKeysAfterEscapeOrUndo(bool fromRange)
     {
-        var editor = Editor("container");
+        var editor = Editor("text");
         using var inspector = new TemplateInspector();
         inspector.Display(editor);
         var window = new Window { Width = 300, Height = 900, Content = inspector };
@@ -201,14 +211,14 @@ public sealed class NativeInspectorParametersTests
         {
             Pump();
             var original = Global.CanvasSerialize(editor.Draft);
-            var field = Number(inspector, "水平缩放");
+            var field = Number(inspector, "字距");
             var input = field.Number.GetVisualDescendants().OfType<TextBox>().Single();
             var initial = field.Track.Value;
             if (fromRange)
             {
                 Assert.True(field.Track.Focus(NavigationMethod.Tab));
                 Press(PhysicalKey.ArrowRight);
-                Assert.Equal(initial + .01, field.Track.Value, 8);
+                Assert.Equal(initial + .05, field.Track.Value, 8);
                 Assert.True(editor.Undo());
             }
             else
@@ -222,7 +232,7 @@ public sealed class NativeInspectorParametersTests
             Pump();
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
             Assert.False(editor.IsTransactionActive);
-            field = Number(inspector, "水平缩放");
+            field = Number(inspector, "字距");
             Assert.Equal(initial, field.Track.Value, 8);
             if (fromRange)
             {
@@ -237,7 +247,7 @@ public sealed class NativeInspectorParametersTests
                 Press(PhysicalKey.Enter);
             }
 
-            Assert.Equal(initial + .01, editor.Draft.Children[0].Style.Transform.ScaleX, 8);
+            Assert.Equal(initial + .05, Assert.IsType<WMText>(editor.Draft.Children[0]).LetterSpacing, 8);
             Assert.Equal(2, editor.HistoryCount);
             Assert.False(editor.IsTransactionActive);
         }
@@ -408,10 +418,17 @@ public sealed class NativeInspectorParametersTests
         finally { window.Close(); }
     }
 
+    private static ScrollViewer ScrollLayout(TemplateLayoutPanel panel) => new()
+    {
+        Content = panel,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+    };
+
     private static InspectorNumericField Number(Control root, string label) => Assert.Single(root.GetVisualDescendants().OfType<InspectorNumericField>(), field => AutomationProperties.GetName(field.Number) == label);
     private static WMTemplateEditorState Editor(string kind)
     {
-        IWMControl node = kind switch { "text" => new WMText { FontFamily = "Arial", FontSize = 2, Exifs = [new() { Prefix = "Watermark" }] }, "logo" => new WMLogo(), "line" => new WMLine { Thickness = 3 }, _ => new WMContainer() };
+        IWMControl node = kind switch { "text" => new WMText { FontFamily = "Arial", FontSize = 2, Exifs = [new() { Prefix = "Watermark" }] }, "logo" => new WMLogo(), "line" => new WMLine { Thickness = 3 }, _ => new WMContainer { BackgroundColor = "#E53D45FF" } };
         node.ID = "NODE"; node.Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(40), Height = WMStyleLength.Percent(30) };
         var editor = WMTemplateEditorState.Create(new WMCanvas { LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false }, Children = [node] }); editor.Select("NODE"); return editor;
     }

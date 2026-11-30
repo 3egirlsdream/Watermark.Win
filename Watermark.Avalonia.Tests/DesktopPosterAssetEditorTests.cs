@@ -428,7 +428,7 @@ public sealed class DesktopPosterAssetEditorTests
         CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 480, ReferenceHeight = 360 },
         Children = [isLogo
             ? new WMLogo { ID = "TARGET", Name = "Logo", AutoSetLogo = true, Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(50), Height = WMStyleLength.Percent(50) } }
-            : new WMContainer { ID = "TARGET", Name = "容器", Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(50), Height = WMStyleLength.Percent(50) } }]
+            : new WMContainer { ID = "TARGET", Name = "卡片", BackgroundColor = "#E9E9E9FF", Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(50), Height = WMStyleLength.Percent(50) } }]
     };
 
     private static T? Find<T>(Control scope, string name) where T : Control =>

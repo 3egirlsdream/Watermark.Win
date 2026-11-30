@@ -89,9 +89,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         IsVisible = false, DesktopDesignerViewport = true, AllowViewportPan = false,
         StageBackground = Brushes.Transparent, ShowStageGrid = false, ShowEmptyContainerWireframes = false
     };
-    private readonly TemplateInspector appliedInspector = new() { WorkspaceQuickMode = true };
+    private readonly TemplateInspector appliedInspector = new();
+    private readonly TemplateLayoutOverlay appliedLayout;
     private readonly WMNativeAppliedTemplateSession appliedSession;
     private readonly ComponentDesignHost appliedDesignHost = new();
+    private WMTemplateEditorState? appliedDesignPresentedEditor;
     private CancellationTokenSource? appliedProxyCts;
     private WMPreTemplateProxy? appliedProxy;
     private string? appliedProxyKey;
@@ -164,7 +166,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedDesignHost.Presented += _ =>
         {
             if (closed || closing) return;
-            appliedCanvas.IsHitTestVisible = !editingApplied && !appliedSession.IsBusy;
+            appliedDesignPresentedEditor = appliedCanvas.Editor;
+            UpdateAppliedGeometryAvailability();
             appliedCanvas.InvalidateVisual();
         };
         appliedDesignHost.Failed += error => Dispatcher.UIThread.Post(() =>
@@ -288,7 +291,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         mediaPane.Hovered += async (id, anchor) => await ShowAssetHoverAsync(id, anchor);
         mediaPane.HoverEnded += HideAssetHover;
         var stage = new Grid { Background = Brush("#EDF0F4"), ClipToBounds = true };
-        previewPane = new DesktopPreviewControls(preview, null, appliedCanvas); emptyPreview = previewPane.EmptyImportButton; caption = previewPane.EmptyCaption;
+        appliedLayout = new TemplateLayoutOverlay(appliedCanvas, topInset: 53) { ReportError = message => ShowToast(message, true) };
+        previewPane = new DesktopPreviewControls(preview, null, appliedCanvas, appliedLayout); emptyPreview = previewPane.EmptyImportButton; caption = previewPane.EmptyCaption;
         previewPane.ImportRequested += async () => await RunAsync(ImportAsync);
         previewPane.ComparisonRequested += async active => await HoldComparisonAsync(active);
         previewPane.ExifRequested += async () => await RunAsync(ShowPhotoMetadataAsync);
@@ -364,11 +368,14 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedFooter.FullEditorRequested += async () => await RunAsync(OpenAppliedDesignerAsync);
         appliedFooter.ApplyRequested += async () => await RunAsync(CommitAppliedTemplateAsync);
         appliedInspector.PrimarySourceSize = () => host.Controller.State.CurrentMedia?.Artifact is { } source ? (source.Width, source.Height) : null;
+        appliedLayout.PrimarySourceSize = appliedInspector.PrimarySourceSize;
         appliedInspector.GetFrame = () => appliedCanvas.CurrentFrame; appliedInspector.ReportError = error => ShowToast(error, true);
         appliedInspector.PickResourceAsync = PickInspectorResourceAsync;
         appliedInspector.DuplicateRequested = DuplicateAppliedLayer;
         appliedInspector.DeleteRequested = id => RunAsync(() => DeleteAppliedLayerAsync(id));
         appliedInspector.EditTextContentRequested = id => RunAsync(() => EditAppliedTextAsync(id));
+        appliedCanvas.CanvasContextRequested += (_, _) => appliedLayout.Open();
+        appliedCanvas.EditTextRequested += async id => await RunAsync(() => EditAppliedTextAsync(id));
         appliedCanvas.RenameRequested += _ => appliedInspector.FocusName();
         appliedCanvas.DeleteRequested += async id => await RunAsync(() => DeleteAppliedLayerAsync(id));
         appliedCanvas.SaveRequested += async () => await RunAsync(CommitAppliedTemplateAsync);
@@ -453,7 +460,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 previewPane.Dispose();
                 await diagnosticsPage.DisposeAsync();
                 await adminPage.DisposeAsync();
-                await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose(); exportSettings.Dispose();
+                appliedLayout.Dispose(); await appliedSession.DisposeAsync(); appliedInspector.Dispose(); appliedCanvas.Dispose(); exportSettings.Dispose();
                 this.accounts.Changed -= OnAccountChanged; await marketPage.DisposeAsync();
                 await host.DisposeAsync();
                 templateLibrary.Library.Changed -= OnLibraryChanged;
@@ -1028,7 +1035,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         workspaceInspector.IsEnabled = templateSidebar.IsEnabled = !needsRecovery && !recovering;
         foreach (var control in blockedForRecovery) control.IsEnabled &= !needsRecovery && !recovering;
         if (!needsRecovery && !recovering) return;
-        preview.IsVisible = appliedCanvas.IsVisible = emptyPreview.IsVisible = false;
+        preview.IsVisible = appliedCanvas.IsVisible = appliedLayout.IsVisible = emptyPreview.IsVisible = false;
         compare.IsEnabled = false;
     }
 
@@ -1083,16 +1090,25 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private bool CanEditApplied => !closed && !closing && !editingApplied && !appliedSession.IsBusy
         && appliedSession.Editor is { IsTransactionActive: false };
 
+    private bool HasCurrentAppliedDesign => appliedDesignPresentedEditor is not null
+        && ReferenceEquals(appliedDesignPresentedEditor, appliedSession.Editor);
+
+    private void UpdateAppliedGeometryAvailability()
+    {
+        var enabled = HasCurrentAppliedDesign && !editingApplied && !appliedSession.IsBusy;
+        appliedCanvas.IsHitTestVisible = appliedLayout.IsEnabled = enabled;
+    }
+
     private void DuplicateAppliedLayer(string id)
     {
-        if (!CanEditApplied) return;
-        try { TemplateLayerCommands.Duplicate(appliedSession.Editor!, id); }
+        if (!CanEditApplied || !HasCurrentAppliedDesign) return;
+        try { TemplateLayerCommands.Duplicate(appliedSession.Editor!, id, bounds: appliedCanvas.CurrentFrame?.Layers.Select(layer => layer.Bounds).ToArray()); }
         catch (Exception ex) { ShowToast(ex.Message, true); }
     }
 
     private async Task DeleteAppliedLayerAsync(string id)
     {
-        if (!CanEditApplied) return;
+        if (!CanEditApplied || !HasCurrentAppliedDesign) return;
         var origin = appliedSession.Editor!;
         var focus = FocusManager?.GetFocusedElement() as Control;
         editingApplied = true; Refresh();
@@ -1100,7 +1116,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         {
             await TemplateLayerCommands.DeleteAsync(origin, id,
                 (name, count) => DesktopLayerDeleteDialog.ConfirmAsync(this, overlayRoot, applicationContent, name, count, fromInspector: true),
-                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(appliedSession.Editor, origin));
+                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(appliedSession.Editor, origin),
+                appliedCanvas.CurrentFrame?.Layers.Select(layer => layer.Bounds).ToArray());
         }
         finally
         {
@@ -1134,12 +1151,15 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private async void HandleWorkspaceShortcut(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || e.Source is Control source && (source is TextBox or NumericUpDown
-            || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
+        if (e.Handled) return;
         if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy
             || designerDialog is { IsOpen: true } || newTemplateDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
             || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
             || confirmationDialog is { IsOpen: true } || commonImageDialog is { IsOpen: true }) return;
+        if (e.Key == Key.Escape && !appliedCanvas.IsInteracting && appliedLayout.TryClose())
+        { e.Handled = true; appliedCanvas.Focus(); return; }
+        if (e.Source is Control source && (source is TextBox or NumericUpDown
+            || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (command && (e.Key is Key.Z or Key.Y) && appliedSession.Editor is { IsTransactionActive: false } editor)
         {
@@ -1176,6 +1196,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private async Task CommitAppliedTemplateAsync()
     {
         if (appliedSession.Editor is null || appliedSession.IsBusy) return;
+        if (!appliedInspector.CommitPendingInputs() || !appliedLayout.CommitPendingInputs()) return;
         await appliedSession.CommitAsync();
         ShowToast("模板已应用");
     }
@@ -1203,6 +1224,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         {
             DetachAppliedDesignHost(clearCanvas: true);
             appliedCanvas.Editor = editor;
+            appliedLayout.Display(editor);
             if (editor is null) appliedInspector.Clear(); else appliedInspector.Display(editor);
         }
         if (!active)
@@ -1210,9 +1232,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             browsingWatermarkTemplates = false;
             DetachAppliedDesignHost(clearCanvas: true);
         }
-        appliedCanvas.IsVisible = active && !state.IsComparingOriginal;
-        appliedCanvas.IsHitTestVisible = !editingApplied && !appliedSession.IsBusy
-            && (appliedDesignHost.HasPresentedScene || state.TemplateLayout is not null || editor?.IsTransactionActive == true);
+        appliedCanvas.IsVisible = appliedLayout.IsVisible = active && !state.IsComparingOriginal;
+        UpdateAppliedGeometryAvailability();
         appliedSettings.IsEnabled = !editingApplied;
         appliedInspector.IsEnabled = !appliedSession.IsBusy;
         appliedSettings.IsVisible = active && !browsingWatermarkTemplates;
@@ -1230,13 +1251,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 EnsureAppliedDesignAttached(state, editor);
                 // Only show the workspace flat bitmap as a brief initial placeholder before
                 // the live per-component design engine finishes its first base build.
-                if (!appliedDesignHost.HasPresentedScene && displayed is not null && state.TemplateLayout is { } layout)
+                if (!HasCurrentAppliedDesign && displayed is not null && state.TemplateLayout is { } layout)
                 {
                     var scenePresentation = host.Controller.TryAcquireTemplateScenePresentation(host.Controller.CurrentPreviewArtifact?.Fingerprint);
                     appliedCanvas.PresentPreview(displayed, layout, state.PreviewVersion, scenePresentation);
                 }
             }
-            else if (state.Activity is WMWorkspaceActivity.Idle or WMWorkspaceActivity.Failed && !state.CanCancel && !appliedDesignHost.HasPresentedScene)
+            else if (state.Activity is WMWorkspaceActivity.Idle or WMWorkspaceActivity.Failed && !state.CanCancel && !HasCurrentAppliedDesign)
             {
                 appliedCanvas.EndFailedPresentation();
             }
@@ -1297,6 +1318,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private void DetachAppliedDesignHost(bool clearCanvas)
     {
+        appliedDesignPresentedEditor = null;
         appliedProxyCts?.Cancel();
         appliedProxyCts?.Dispose();
         appliedProxyCts = null;

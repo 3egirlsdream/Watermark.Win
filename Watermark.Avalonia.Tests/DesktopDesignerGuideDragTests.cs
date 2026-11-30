@@ -1358,7 +1358,7 @@ public sealed class DesktopDesignerGuideDragTests
                     Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(40) }, LengthPercent = 40 }]
             };
             configure?.Invoke(document);
-            var window = new MainWindow(document) { MinWidth = 900, Width = 900, Height = 640 };
+            var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
             window.Show();
             window.UpdateLayout();
             var scene = new Scene(window, Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>()));

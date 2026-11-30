@@ -42,7 +42,7 @@ public sealed class DesktopDesignerNestedResizeTests
                     Height = WMStyleLength.Percent(100), Overflow = WMOverflow.Hidden }
             }] : [line]
         };
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -157,7 +157,7 @@ public sealed class DesktopDesignerNestedResizeTests
                     Height = WMStyleLength.Percent(100), Overflow = WMOverflow.Hidden }
             }] : [logo]
         };
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -289,7 +289,7 @@ public sealed class DesktopDesignerNestedResizeTests
             CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 800, ReferenceHeight = 600 },
             Children = [negative, positive]
         };
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -399,7 +399,7 @@ public sealed class DesktopDesignerNestedResizeTests
                     Height = WMStyleLength.Percent(100), Overflow = WMOverflow.Visible }
             }]
         };
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -526,7 +526,7 @@ public sealed class DesktopDesignerNestedResizeTests
                     Top = WMStyleLength.Percent(35), Width = WMStyleLength.Percent(2), Height = WMStyleLength.Percent(25) }
             });
         }
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -654,7 +654,7 @@ public sealed class DesktopDesignerNestedResizeTests
                     Top = WMStyleLength.Percent(40), Width = WMStyleLength.Percent(17.355) }
             }]
         };
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -764,7 +764,7 @@ public sealed class DesktopDesignerNestedResizeTests
         parent.BackgroundColor = null;
         parent.Style.Overflow = WMOverflow.Visible;
         Assert.IsType<WMContainer>(parent.Controls[2]).BackgroundColor = "#F08A5DFF";
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -914,7 +914,7 @@ public sealed class DesktopDesignerNestedResizeTests
         var parent = Assert.IsType<WMContainer>(document.Children[0]);
         parent.BackgroundColor = "#DFF0FFFF";
         Assert.IsType<WMContainer>(parent.Controls[2]).BackgroundColor = "#F08A5DFF";
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -1021,7 +1021,7 @@ public sealed class DesktopDesignerNestedResizeTests
             line.Style.Left = WMStyleLength.Percent(25d / 340 * 100);
             line.Style.Top = WMStyleLength.Percent(15d / 210 * 100);
         }
-        var window = new MainWindow(CreateDesign(line)) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(CreateDesign(line));
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -1102,7 +1102,7 @@ public sealed class DesktopDesignerNestedResizeTests
         var node = FlowNode("NODE", 1, 31.4, 30.2);
         var doc = CreateFlowDesign(node, vertical);
 
-        var window = new MainWindow(doc) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(doc);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -1204,7 +1204,7 @@ public sealed class DesktopDesignerNestedResizeTests
                 Width = vertical ? WMStyleLength.Auto() : WMStyleLength.Percent(31.4),
                 Height = vertical ? WMStyleLength.Percent(30.2) : WMStyleLength.Auto() }
         };
-        var window = new MainWindow(CreateFlowDesign(line, vertical)) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(CreateFlowDesign(line, vertical));
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -1309,7 +1309,7 @@ public sealed class DesktopDesignerNestedResizeTests
             node.Style.Transform = new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 };
         }
 
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -1408,7 +1408,7 @@ public sealed class DesktopDesignerNestedResizeTests
         node.Style.Transform = new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 };
         var document = CreateDesign(node);
         document.Children[0].Style.Transform = new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 };
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -1526,7 +1526,7 @@ public sealed class DesktopDesignerNestedResizeTests
         logo.Style.Transform = new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 };
         var document = CreateDesign(logo);
         document.Children[0].Style.Transform = new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 };
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -1660,7 +1660,7 @@ public sealed class DesktopDesignerNestedResizeTests
         child.Style.Transform = new() { Rotation = -18, ScaleX = .88, ScaleY = 1.12 };
         var document = CreateDesign(child);
         document.Children[0].Style.Transform = new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 };
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -1776,7 +1776,7 @@ public sealed class DesktopDesignerNestedResizeTests
         var document = CreateDesign(node);
         document.Children[0].Style.Transform = new() { Rotation = 24, ScaleX = 1.2, ScaleY = .82 };
 
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -1911,7 +1911,7 @@ public sealed class DesktopDesignerNestedResizeTests
         var document = CreateDesign(node);
         var vertical = kind == "vertical-line";
         var corner = kind is "container" or "logo";
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -2029,7 +2029,7 @@ public sealed class DesktopDesignerNestedResizeTests
             document.Children = [node];
         }
 
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;
@@ -2144,7 +2144,7 @@ public sealed class DesktopDesignerNestedResizeTests
                 }
             ]
         };
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(document);
         window.Show();
         var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
         var editor = canvas.Editor!;

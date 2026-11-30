@@ -37,6 +37,7 @@ public sealed class WMTemplateEditorState
     // can opt in when the same field is the default they intend to publish.
     private string? savedPrimaryPath;
     private Snapshot? transactionStart;
+    private long? transactionPreviewRevision;
     private string transactionLabel = string.Empty;
     private WMTemplateChangeKind transactionKind;
     private readonly HashSet<string> transactionNodeIds = new(StringComparer.Ordinal);
@@ -63,10 +64,19 @@ public sealed class WMTemplateEditorState
     public int HistoryCursor => historyIndex;
     public bool IsTransactionActive => transactionStart is not null;
     public long CurrentRevision => revision;
+    // Available during a commit notification whose caller guarantees that the
+    // final values were fully published by its last interactive update.
+    public long? MatchingPreviewRevision { get; private set; }
     public long InteractionPreferenceVersion => interactionPreferenceVersion;
     public event Action? Changed;
     public event Action<WMTemplateChangeSet>? DetailedChanged;
     public event Action? InteractionPreferencesChanged;
+
+    public string? SerializeChanges()
+    {
+        var json = Serialize(Draft);
+        return json == savedSnapshot ? null : json;
+    }
 
     public bool IsLogoAspectRatioLocked(string controlId) =>
         !unlockedLogoAspectRatioIds.Contains(controlId);
@@ -84,36 +94,48 @@ public sealed class WMTemplateEditorState
 
     public static WMTemplateEditorState Create(WMCanvas original) => Create(original, trackDefaultPrimary: false);
 
-    public static WMTemplateEditorState Create(WMCanvas original, bool trackDefaultPrimary)
+    public static WMTemplateEditorState Create(WMCanvas original, bool trackDefaultPrimary, bool upgradeLayoutToV3 = true)
     {
         ArgumentNullException.ThrowIfNull(original);
         var draft = Clone(original);
-        // Migration is intentionally editor-local. Reading a legacy template for
-        // export still uses its compatibility renderer, while opening it in the
-        // editor produces a V2 draft without marking it dirty until the user
-        // actually changes it or saves it.
-        WMLayoutMigration.UpgradeInMemory(draft);
+        if (upgradeLayoutToV3) WMLayoutMigration.UpgradeToV3InMemory(draft);
+        else WMLayoutMigration.UpgradeInMemory(draft);
         return new WMTemplateEditorState(draft, trackDefaultPrimary);
     }
 
     public static WMTemplateEditorState Restore(
         WMCanvas original,
-        WMTemplateEditorDraftState persisted)
+        WMTemplateEditorDraftState persisted,
+        bool upgradeLayoutToV3 = true)
     {
         ArgumentNullException.ThrowIfNull(original);
         ArgumentNullException.ThrowIfNull(persisted);
         if (persisted.History.Count == 0)
-            return Create(original, trackDefaultPrimary: persisted.SavedPrimaryPath is not null);
+            return Create(original, trackDefaultPrimary: persisted.SavedPrimaryPath is not null, upgradeLayoutToV3);
 
-        var snapshots = persisted.History
+        var history = persisted.History
             .Take(HistoryLimit)
             .Select(Snapshot.FromState)
             .ToList();
+        var snapshots = upgradeLayoutToV3 ? history.Select(snapshot => snapshot.UpgradeLayout()).ToList() : history;
         var cursor = Math.Clamp(persisted.HistoryCursor, 0, snapshots.Count - 1);
+        var savedIndex = history.FindIndex(snapshot => snapshot.Json == persisted.SavedSnapshot);
+        var saved = savedIndex >= 0 ? snapshots[savedIndex].Json : persisted.SavedSnapshot;
+        if (savedIndex < 0 && upgradeLayoutToV3)
+        {
+            var savedDocument = Global.ReadConfig(saved);
+            savedDocument.Path = persisted.SavedPrimaryPath ?? original.Path;
+            savedDocument.Exif = original.Exif;
+            if (savedDocument.LayoutSchemaVersion < WMLayoutMigration.V3SchemaVersion)
+            {
+                WMLayoutMigration.UpgradeToV3InMemory(savedDocument);
+                saved = Serialize(savedDocument);
+            }
+        }
         var restored = new WMTemplateEditorState(snapshots[cursor].Restore(), persisted.SavedPrimaryPath is not null)
         {
             historyIndex = cursor,
-            savedSnapshot = persisted.SavedSnapshot,
+            savedSnapshot = saved,
             savedPrimaryPath = persisted.SavedPrimaryPath,
             SelectedControlId = persisted.SelectedControlId
         };
@@ -187,7 +209,8 @@ public sealed class WMTemplateEditorState
 
     public bool CommitTransaction(
         WMTemplateChangeKind additionalKind = WMTemplateChangeKind.None,
-        bool publishUnchangedAsCanceled = false)
+        bool publishUnchangedAsCanceled = false,
+        bool reuseLatestPreview = false)
     {
         if (transactionStart == null) return false;
 
@@ -195,6 +218,7 @@ public sealed class WMTemplateEditorState
         var label = transactionLabel;
         var kind = transactionKind | additionalKind;
         var nodeIds = transactionNodeIds.ToArray();
+        var matchingPreview = reuseLatestPreview && transactionPreviewRevision == revision ? transactionPreviewRevision : null;
         transactionStart = null;
         ResetTransactionDetails();
         if (start.Matches(Draft))
@@ -209,7 +233,11 @@ public sealed class WMTemplateEditorState
 
         var committed = CommitCurrentSnapshot();
         if (committed)
-            PublishChange(WMTemplateChangePhase.Commit, kind, nodeIds, label);
+        {
+            MatchingPreviewRevision = matchingPreview;
+            try { PublishChange(WMTemplateChangePhase.Commit, kind, nodeIds, label); }
+            finally { MatchingPreviewRevision = null; }
+        }
         return committed;
     }
 
@@ -255,6 +283,7 @@ public sealed class WMTemplateEditorState
             mutation();
             transactionKind |= kind;
             AddNodeIds(transactionNodeIds, nodeIds);
+            transactionPreviewRevision = revision + 1;
             PublishChange(
                 WMTemplateChangePhase.Update,
                 transactionKind,
@@ -391,6 +420,7 @@ public sealed class WMTemplateEditorState
     {
         transactionLabel = string.Empty;
         transactionKind = WMTemplateChangeKind.None;
+        transactionPreviewRevision = null;
         transactionNodeIds.Clear();
     }
 
@@ -434,14 +464,14 @@ public sealed class WMTemplateEditorState
 
     private static void CopyRuntimeGeometry(WMCanvas source, WMCanvas target)
     {
-        var sourceControls = WMControlTree.Flatten(source);
-        var targetControls = WMControlTree.Flatten(target);
-        foreach (var pair in sourceControls.Zip(targetControls))
+        var sourceControls = WMControlTree.Flatten(source).ToLookup(control => control.ID, StringComparer.Ordinal);
+        foreach (var control in WMControlTree.Flatten(target))
         {
-            pair.Second.Width = pair.First.Width;
-            pair.Second.Height = pair.First.Height;
-            pair.Second.DesignX = pair.First.DesignX;
-            pair.Second.DesignY = pair.First.DesignY;
+            if (sourceControls[control.ID].FirstOrDefault() is not { } runtime) continue;
+            control.Width = runtime.Width;
+            control.Height = runtime.Height;
+            control.DesignX = runtime.DesignX;
+            control.DesignY = runtime.DesignY;
         }
     }
 
@@ -476,15 +506,24 @@ public sealed class WMTemplateEditorState
             canvas.Exif = Exif.ToDictionary(
                 pair => pair.Key,
                 pair => new Dictionary<string, string>(pair.Value));
-            var controls = WMControlTree.Flatten(canvas);
-            foreach (var pair in controls.Zip(Geometry))
+            var geometryById = Geometry.ToLookup(item => item.Id, StringComparer.Ordinal);
+            foreach (var control in WMControlTree.Flatten(canvas))
             {
-                pair.First.Width = pair.Second.Width;
-                pair.First.Height = pair.Second.Height;
-                pair.First.DesignX = pair.Second.DesignX;
-                pair.First.DesignY = pair.Second.DesignY;
+                if (geometryById[control.ID].FirstOrDefault() is not { } geometry) continue;
+                control.Width = geometry.Width;
+                control.Height = geometry.Height;
+                control.DesignX = geometry.DesignX;
+                control.DesignY = geometry.DesignY;
             }
             return canvas;
+        }
+
+        public Snapshot UpgradeLayout()
+        {
+            var canvas = Restore();
+            if (canvas.LayoutSchemaVersion >= WMLayoutMigration.V3SchemaVersion) return this;
+            WMLayoutMigration.UpgradeToV3InMemory(canvas);
+            return From(canvas);
         }
 
         public WMTemplateEditorSnapshotState ToState() =>

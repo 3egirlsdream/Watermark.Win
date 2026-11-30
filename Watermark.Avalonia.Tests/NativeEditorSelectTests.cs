@@ -31,7 +31,7 @@ public sealed class NativeEditorSelectTests
         using var inspector=new TemplateInspector();inspector.Display(editor);var window=new Window{Width=340,Height=900,Content=inspector};window.Show();Pump(window);
         try
         {
-            var choice=Choice(inspector,"关联容器");Assert.Null(choice.SelectedItem);Assert.Equal("PLAIN",choice.PlaceholderText);Assert.Equal(sources.Count+1,choice.Items.Count);Assert.Equal("不关联",choice.Items[0]!.ToString());Assert.DoesNotContain(choice.Items.Cast<object>(),item=>item.ToString()=="装饰容器"||item.ToString()=="图形");
+            var choice=Choice(inspector,"关联数据源");Assert.Null(choice.SelectedItem);Assert.Equal("PLAIN",choice.PlaceholderText);Assert.Equal(sources.Count+1,choice.Items.Count);Assert.Equal("不关联",choice.Items[0]!.ToString());Assert.DoesNotContain(choice.Items.Cast<object>(),item=>item.ToString()=="装饰容器"||item.ToString()=="图形");
             choice.SelectedItem=choice.Items.Cast<object>().Single(item=>item.ToString()=="照片贴图");Assert.Equal("IMAGE",((WMText)WMControlTree.Find(editor.Draft,"TEXT")!).BindedContainerId);
         }
         finally{editor.MarkSaved();window.Close();}

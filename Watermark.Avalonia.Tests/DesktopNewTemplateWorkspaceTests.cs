@@ -33,13 +33,13 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task RealWorkbench_NewTemplateCreatesCanonicalV2OpensDesignerAndOwnerCloseDisposesModal()
+    public async Task RealWorkbench_NewTemplateCreatesCanonicalV3OpensDesignerAndOwnerCloseDisposesModal()
     {
         await using var fixture=await Fixture.Open();var window=fixture.Window;var sidebar=Field<TemplateLibraryControls>(window,"templateSidebar");await Until(()=>sidebar.IsEffectivelyVisible);window.UpdateLayout();
         Click(Button(sidebar,"新建模板"));await Until(()=>Field<DesktopNewTemplateDialog?>(window,"newTemplateDialog")is{IsOpen:true});var dialog=Field<DesktopNewTemplateDialog>(window,"newTemplateDialog");
         dialog.Form.GetVisualDescendants().OfType<TextBox>().Single().Text="桌面弹层创建";var selects=dialog.Form.GetVisualDescendants().OfType<NativeSelect>().ToArray();selects.Single(s=>AutomationProperties.GetName(s)=="画布策略").SelectedIndex=1;selects.Single(s=>AutomationProperties.GetName(s)=="画布比例").SelectedItem="3:4";dialog.Form.GetVisualDescendants().OfType<ToggleSwitch>().Single().IsChecked=false;window.UpdateLayout();
         Click(Button(dialog,"创建并编辑"));await Until(()=>Field<DesktopNewTemplateDialog?>(window,"newTemplateDialog")is null&&window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());var id=await dialog.Result;Assert.NotNull(id);
-        var library=Field<WMNativeTemplateLibraryHost>(window,"templateLibrary");var saved=await WMTemplateDocument.LoadAsync(library.ConfigPath(id!));Assert.Equal(2,saved.LayoutSchemaVersion);Assert.Equal("桌面弹层创建",saved.Name);Assert.Equal(WMCanvasSizingMode.Fixed,saved.CanvasSizing.Mode);Assert.Equal((4500,6000),(saved.CanvasSizing.ReferenceWidth,saved.CanvasSizing.ReferenceHeight));Assert.False(saved.HasPrimaryImage);Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(saved));
+        var library=Field<WMNativeTemplateLibraryHost>(window,"templateLibrary");var saved=await WMTemplateDocument.LoadAsync(library.ConfigPath(id!));Assert.Equal(WMLayoutMigration.V3SchemaVersion,saved.LayoutSchemaVersion);Assert.Equal("桌面弹层创建",saved.Name);Assert.Equal(WMCanvasSizingMode.Fixed,saved.CanvasSizing.Mode);Assert.Equal((4500,6000),(saved.CanvasSizing.ReferenceWidth,saved.CanvasSizing.ReferenceHeight));Assert.False(saved.HasPrimaryImage);Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(saved));
         var designer=window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Single();await designer.RequestCloseAsync();await Until(()=>!designer.IsVisible);await Until(()=>sidebar.IsEffectivelyVisible);window.UpdateLayout();Click(Button(sidebar,"新建模板"));await Until(()=>Field<DesktopNewTemplateDialog?>(window,"newTemplateDialog")is{IsOpen:true});var second=Field<DesktopNewTemplateDialog>(window,"newTemplateDialog");window.Close();await Until(()=>!window.IsVisible);Assert.Null(await second.Result);await second.Form.PendingDisposal;
         void Click(Control control){var point=Center(control,window);window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);}
     }

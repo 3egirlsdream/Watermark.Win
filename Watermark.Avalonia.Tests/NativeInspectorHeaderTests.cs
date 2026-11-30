@@ -127,7 +127,7 @@ public sealed class NativeInspectorHeaderTests
             var before = renderer.Metrics!; var original = Global.CanvasSerialize(editor.Draft); var history = editor.HistoryCount;
             canvas.Focus(); window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); Pump();
             var input = Name(inspector); Assert.True(input.IsKeyboardFocusWithin); input.Text = "  实际窗口改名  "; window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); await Settled();
-            Assert.Equal("实际窗口改名", WMControlTree.Find(editor.Draft, "NODE")!.Name); Assert.Equal("模板 / 信息条 / 实际窗口改名", ByName<TextBlock>(inspector, "图层路径").Text);
+            Assert.Equal("实际窗口改名", WMControlTree.Find(editor.Draft, "NODE")!.Name); Assert.Equal("模板 / 实际窗口改名", ByName<TextBlock>(inspector, "图层路径").Text);
             Assert.Equal(before, renderer.Metrics); Assert.Equal(history + 1, editor.HistoryCount); Assert.False(editor.IsTransactionActive);
             canvas.Focus(); window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control); await Settled(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
         }
@@ -144,12 +144,12 @@ public sealed class NativeInspectorHeaderTests
         try
         {
             var name = Name(inspector); var type = ByName<Border>(inspector, "类型"); var breadcrumb = ByName<TextBlock>(inspector, "图层路径");
-            Assert.Equal(kind == "canvas" ? "海报模板" : "底部信息", name.Text); Assert.Equal(kind == "canvas" ? "画布" : kind == "logo" ? "图标" : kind == "text" ? "文字" : kind == "line" ? "分割线" : "容器", Assert.IsType<TextBlock>(type.Child).Text);
+            Assert.Equal(kind == "canvas" ? "海报模板" : "底部信息", name.Text); Assert.Equal(kind == "canvas" ? "画布" : kind == "logo" ? "图标" : kind == "text" ? "文字" : kind == "line" ? "分割线" : mobile ? "容器" : "卡片", Assert.IsType<TextBlock>(type.Child).Text);
             Assert.Equal(new CornerRadius(4), type.CornerRadius); Assert.Equal(new Thickness(5, 3), type.Padding); Assert.Equal("#ffe7ecf2", type.Background!.ToString());
             Assert.Equal(mobile ? 38 : 28, name.Bounds.Height); Assert.Equal(new Thickness(6, 0), name.Padding); Assert.Equal(VerticalAlignment.Center, name.VerticalContentAlignment);
             var presenter = Assert.Single(name.GetVisualDescendants().OfType<TextPresenter>());
             Assert.InRange(Math.Abs(presenter.TranslatePoint(new Point(0, presenter.Bounds.Height / 2), name)!.Value.Y - name.Bounds.Height / 2), 0, .5);
-            Assert.Equal(kind == "canvas" ? "模板 / 画布" : "模板 / 信息条 / 底部信息", breadcrumb.Text); Assert.Equal(!mobile, breadcrumb.IsEffectivelyVisible);
+            Assert.Equal(kind == "canvas" ? "模板 / 画布" : "模板 / 底部信息", breadcrumb.Text); Assert.Equal(!mobile, breadcrumb.IsEffectivelyVisible);
             Assert.Equal(breadcrumb.Text, ToolTip.GetTip(breadcrumb));
             var heading = name.GetVisualAncestors().OfType<StackPanel>().First(); Assert.Equal(mobile ? new Thickness(10, 7, 10, 6) : new Thickness(12, 10, 12, 9), heading.Margin);
             var buttons = heading.GetVisualDescendants().OfType<Button>().Where(button => button.Content is PhosphorIcon).ToArray(); Assert.Equal(kind == "canvas" ? 0 : 4, buttons.Length);
@@ -272,7 +272,7 @@ public sealed class NativeInspectorHeaderTests
             var original = Global.CanvasSerialize(editor.Draft); var input = Name(inspector); input.Focus();
             input.Text = "   新名称   "; input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter }); Pump();
             Assert.Equal("新名称", kind == "canvas" ? editor.Draft.Name : WMControlTree.Find(editor.Draft, "NODE")!.Name); Assert.Equal("新名称", Name(inspector).Text);
-            Assert.Equal(kind == "canvas" ? "模板 / 画布" : "模板 / 信息条 / 新名称", ByName<TextBlock>(inspector, "图层路径").Text);
+            Assert.Equal(kind == "canvas" ? "模板 / 画布" : "模板 / 新名称", ByName<TextBlock>(inspector, "图层路径").Text);
             Assert.Equal(2, editor.HistoryCount); Assert.False(editor.IsTransactionActive);
             Name(inspector).Text = "   "; inspector.CommitPendingInputs(); Assert.Equal(2, editor.HistoryCount);
             Assert.Equal("新名称", kind == "canvas" ? editor.Draft.Name : WMControlTree.Find(editor.Draft, "NODE")!.Name);
@@ -283,7 +283,7 @@ public sealed class NativeInspectorHeaderTests
     }
 
     [AvaloniaFact]
-    public void LongNamesAndParentChanges_KeepTheTypeVisibleAndRefreshThePathWithoutChangingHistory()
+    public void LongNamesKeepTheBadgeVisibleAndUseOnlyTheFlatLayerPath()
     {
         var editor = Editor("text"); WMControlTree.Find(editor.Draft, "NODE")!.Name = new string('长', 100);
         using var inspector = new TemplateInspector(); inspector.Display(editor); var window = new Window { Width = 280, Height = 850, Content = inspector }; window.Show(); Pump();
@@ -291,8 +291,9 @@ public sealed class NativeInspectorHeaderTests
         {
             var badge = ByName<Border>(inspector, "类型"); Assert.True(badge.Bounds.Width > 20); Assert.True(Name(inspector).Bounds.Width > 100);
             var originalHistory = editor.HistoryCount; var path = ByName<TextBlock>(inspector, "图层路径");
-            editor.Mutate("父级改名", () => editor.Draft.Children[0].Name = "新父级", WMTemplateChangeKind.Selection); Pump();
-            Assert.StartsWith("模板 / 新父级 / ", ByName<TextBlock>(inspector, "图层路径").Text); Assert.Equal(originalHistory + 1, editor.HistoryCount);
+            editor.Mutate("图层改名", () => WMControlTree.Find(editor.Draft, "NODE")!.Name = "新图层", WMTemplateChangeKind.Selection); Pump();
+            Assert.Equal("模板 / 新图层", ByName<TextBlock>(inspector, "图层路径").Text);
+            Assert.Equal(originalHistory + 1, editor.HistoryCount);
             var headingY = Name(inspector).TranslatePoint(new Point(), inspector)!.Value.Y;
             var scroll = inspector.Children.OfType<ScrollViewer>().Single(); scroll.Offset = new Vector(0, 400); Pump();
             Assert.Equal(headingY, Name(inspector).TranslatePoint(new Point(), inspector)!.Value.Y); Assert.Equal(originalHistory + 1, editor.HistoryCount);
@@ -309,7 +310,9 @@ public sealed class NativeInspectorHeaderTests
         var doc = new WMCanvas { Name = "海报模板", LayoutSchemaVersion = 2, CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false } };
         if (kind == "canvas") return WMTemplateEditorState.Create(doc);
         IWMControl node = kind switch { "text" => new WMText(), "logo" => new WMLogo(), "line" => new WMLine(), _ => new WMContainer() };
-        node.ID = "NODE"; node.Name = "底部信息"; var parent = new WMContainer { ID = "PARENT", Name = "信息条", Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(80), Height = WMStyleLength.Percent(50) } };
+        node.ID = "NODE"; node.Name = "底部信息";
+        if (node is WMContainer card) card.BackgroundColor = "#EFF6FFFF";
+        var parent = new WMContainer { ID = "PARENT", Name = "信息条", Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(80), Height = WMStyleLength.Percent(50) } };
         parent.Controls.Add(node); doc.Children.Add(parent); var editor = WMTemplateEditorState.Create(doc); editor.Select("NODE"); return editor;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();

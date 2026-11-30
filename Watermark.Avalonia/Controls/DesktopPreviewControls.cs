@@ -54,7 +54,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     public event Action? ExifRequested;
     public event Action? ImportRequested;
 
-    public DesktopPreviewControls(Image image, Control? gpu, Control appliedCanvas)
+    public DesktopPreviewControls(Image image, Control? gpu, Control appliedCanvas, Control? layoutOverlay = null)
     {
         UseLayoutRounding = false; ClipToBounds = true;
         FontFamily = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
@@ -116,6 +116,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { mode, hold, divider, stageThemeButton, exif } };
         toolbar = new Border { Child = commands, Background = Brush("#F2FFFFFF"), BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(999), Padding = new Thickness(12, 4, 6, 4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0), BoxShadow = StudioTheme.FloatingShadow }; root.Children.Add(toolbar);
         AutomationProperties.SetAutomationId(toolbar, "desktop-preview-toolbar");
+        if (layoutOverlay is not null) root.Children.Add(layoutOverlay);
         originalBadge = new Border { Child = Text("原图", 11, "#FFFFFF"), Background = Brush("#C71F2937"), CornerRadius = new CornerRadius(999), Padding = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 14, 14), IsHitTestVisible = false }; root.Children.Add(originalBadge);
         AutomationProperties.SetAutomationId(originalBadge, "desktop-preview-original");
         spinner = new DesktopLoadingSpinner { HorizontalAlignment = HorizontalAlignment.Center };

@@ -113,9 +113,10 @@ public sealed class NativeEditorTests
         Assert.False(editor.IsTransactionActive);
         var moved = Assert.IsType<WMLine>(Assert.Single(editor.Draft.Children));
         Assert.Equal(40, moved.Style.Width.Value);
-        Assert.NotEqual(0, moved.Style.Transform.OffsetXPercent);
+        Assert.NotEqual(10, moved.Style.Constraints!.Horizontal.Offset);
+        Assert.Equal(0, moved.Style.Transform.OffsetXPercent);
         Assert.True(editor.Undo());
-        Assert.Equal(0, editor.Draft.Children[0].Style.Transform.OffsetXPercent);
+        Assert.Equal(10, editor.Draft.Children[0].Style.Constraints!.Horizontal.Offset);
         surface.Dispose();
         window.Close();
     }

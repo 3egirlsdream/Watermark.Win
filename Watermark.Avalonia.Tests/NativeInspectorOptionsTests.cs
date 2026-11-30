@@ -37,22 +37,29 @@ public sealed class NativeInspectorOptionsTests
     [InlineData("line", "方向", "横向|纵向", 2)]
     [InlineData("asset", "素材用途", "照片|图形", 2)]
     [InlineData("primary", "主图填充", "覆盖|包含|拉伸", 3)]
-    public void OriginalFixedOptions_AreCenteredEqualWidthSegmentsWithPhosphorIcons(string kind, string name, string labels, int icons)
+    public void LayoutAndContentOptions_AreCenteredEqualWidthSegmentsWithPhosphorIcons(string kind, string name, string labels, int icons)
     {
-        var editor = Editor(kind); using var inspector = new TemplateInspector(); inspector.Display(editor);
-        var window = new Window { Width = 300, Height = 850, Content = inspector }; window.Show(); Pump();
+        var inLayoutPanel = name is "尺寸策略" or "宽度" or "高度";
+        var legacyMobile = name is "定位方式" or "溢出内容" or "排列方向" or "主轴对齐" or "交叉轴对齐" or "伸缩方式";
+        var editor = Editor(kind, upgradeLayoutToV3: inLayoutPanel);
+        using var inspector = new TemplateInspector { MobileStyle = legacyMobile };
+        using var panel = new TemplateLayoutPanel();
+        if (inLayoutPanel) panel.Display(editor);
+        else inspector.Display(editor);
+        Control content = inLayoutPanel ? panel : inspector;
+        var window = new Window { Width = 340, Height = 850, Content = new ScrollViewer { Content = content } }; window.Show(); Pump();
         try
         {
-            Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<ComboBox>(), field => AutomationProperties.GetName(field) == name);
-            var group = Group(inspector, name); var radios = group.GetVisualDescendants().OfType<RadioButton>().ToArray();
+            Assert.DoesNotContain(content.GetVisualDescendants().OfType<ComboBox>(), field => AutomationProperties.GetName(field) == name);
+            var group = Group(content, name); var radios = group.GetVisualDescendants().OfType<RadioButton>().ToArray();
             Assert.Equal(labels.Split('|'), radios.Select(AutomationProperties.GetName)); Assert.Single(radios, radio => radio.IsChecked == true);
             Assert.Equal(icons, group.GetVisualDescendants().OfType<PhosphorIcon>().Count());
             Assert.All(radios, radio =>
             {
                 Assert.Equal(30, radio.Bounds.Height); Assert.Equal(radios[0].Bounds.Width, radio.Bounds.Width, 4);
                 Assert.Equal(HorizontalAlignment.Center, radio.HorizontalContentAlignment); Assert.Equal(VerticalAlignment.Center, radio.VerticalContentAlignment);
-                var content = Assert.IsType<StackPanel>(radio.Content);
-                var center = content.TranslatePoint(new Point(content.Bounds.Width / 2, content.Bounds.Height / 2), radio)!.Value;
+                var parts = Assert.IsType<StackPanel>(radio.Content);
+                var center = parts.TranslatePoint(new Point(parts.Bounds.Width / 2, parts.Bounds.Height / 2), radio)!.Value;
                 Assert.InRange(Math.Abs(center.X - radio.Bounds.Width / 2), 0, .25); Assert.InRange(Math.Abs(center.Y - radio.Bounds.Height / 2), 0, .25);
             });
             foreach (var icon in group.GetVisualDescendants().OfType<PhosphorIcon>()) Assert.Equal(new Size(16, 16), icon.Bounds.Size);
@@ -64,10 +71,8 @@ public sealed class NativeInspectorOptionsTests
     [AvaloniaFact]
     public async Task MainWindowSegments_UseOneSharedRenderAndPreserveExactCanonicalPixelsAndUndo()
     {
-        var document = Editor("container").Draft; var parent = Assert.IsType<WMContainer>(document.Children[0]);
-        parent.Controls.Add(new WMContainer { ID = "RED", BackgroundColor = "#FF0000FF", Style = new() { Width = WMStyleLength.Percent(20), Height = WMStyleLength.Percent(20) } });
-        parent.Controls.Add(new WMContainer { ID = "BLUE", BackgroundColor = "#0000FFFF", Style = new() { Width = WMStyleLength.Percent(20), Height = WMStyleLength.Percent(20) } });
-        var window = new MainWindow(document); window.Show();
+        var document = Editor("container", upgradeLayoutToV3: true).Draft;
+        var window = new MainWindow(document) { Width = 1060, Height = 860 }; window.Show();
         var canvas = window.GetVisualDescendants().OfType<TemplateCanvas>().Single();
         async Task Settled()
         {
@@ -77,17 +82,20 @@ public sealed class NativeInspectorOptionsTests
         }
         try
         {
-            await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); NativeDesignerTestAccess.OpenFullProperties(window); Pump();
-            var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single(); var group = Group(inspector, "排列方向");
-            group.BringIntoView(); Pump(); var button = group.GetVisualDescendants().OfType<RadioButton>().Last();
+            await Settled(); var editor = canvas.Editor!; editor.Select("NODE");
+            var overlay = window.GetVisualDescendants().OfType<TemplateLayoutOverlay>().Single();
+            overlay.Open(); Pump(); window.UpdateLayout();
+            var panel = overlay.GetVisualDescendants().OfType<TemplateLayoutPanel>().Single();
+            var group = Group(panel, "宽度");
+            group.BringIntoView(); Pump(); window.UpdateLayout(); var button = group.GetVisualDescendants().OfType<RadioButton>().First();
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var before = renderer.Metrics!; var original = Global.CanvasSerialize(editor.Draft); var history = editor.HistoryCount;
             var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
             window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); await Settled();
-            Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, editor.Draft.Children[0].Style.FlexDirection); Assert.Equal(history + 1, editor.HistoryCount);
+            Assert.True(editor.Draft.Children[0].Style.Width.IsAuto); Assert.Equal(history + 1, editor.HistoryCount);
             var ready = renderer.Metrics!; Assert.Equal(before.DecodeCount, ready.DecodeCount); Assert.Equal(before.EncodeCount, ready.EncodeCount);
             Assert.Equal(before.LayoutCount + 1, ready.LayoutCount); Assert.Equal(before.CompositeCount + 1, ready.CompositeCount);
-            Group(inspector, "排列方向").GetVisualDescendants().OfType<RadioButton>().Last().IsChecked = true; await Settled(); Assert.Equal(ready, renderer.Metrics);
+            Group(panel, "宽度").GetVisualDescendants().OfType<RadioButton>().First().IsChecked = true; await Settled(); Assert.Equal(ready, renderer.Metrics);
             var exported = await renderer.FlushAsync(); var canonical = await new WatermarkHelper().GenerationDesignPreviewAsync(editor.Draft, null);
             using var expected = SKBitmap.Decode(canonical.ImageBytes); using var actual = SKBitmap.Decode(exported!.ImageBytes); Assert.Equal(expected.Pixels, actual.Pixels);
             Assert.True(editor.Undo()); await Settled(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
@@ -125,19 +133,19 @@ public sealed class NativeInspectorOptionsTests
     [AvaloniaFact]
     public void SegmentPointerAndKeyboard_UseTheOriginalHistoryAndRejectStaleInputsAfterUndo()
     {
-        var editor = Editor("container"); using var inspector = new TemplateInspector(); inspector.Display(editor);
+        var editor = Editor("line"); using var inspector = new TemplateInspector(); inspector.Display(editor);
         var window = new Window { Width = 300, Height = 850, Content = inspector }; window.Show(); Pump();
         try
         {
-            var original = Global.CanvasSerialize(editor.Draft); var group = Group(inspector, "排列方向"); var radios = group.GetVisualDescendants().OfType<RadioButton>().ToArray();
+            var original = Global.CanvasSerialize(editor.Draft); var group = Group(inspector, "方向"); var radios = group.GetVisualDescendants().OfType<RadioButton>().ToArray();
             group.BringIntoView(); Pump(); var click = radios[1].TranslatePoint(new Point(radios[1].Bounds.Width / 2, radios[1].Bounds.Height / 2), window)!.Value;
             window.MouseDown(click, MouseButton.Left); window.MouseUp(click, MouseButton.Left); Pump();
-            Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, editor.Draft.Children[0].Style.FlexDirection); Assert.Equal(2, editor.HistoryCount);
+            Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, Assert.IsType<WMLine>(editor.Draft.Children[0]).Orientation); Assert.Equal(2, editor.HistoryCount);
             Assert.False(editor.IsTransactionActive); Assert.True(editor.Undo()); Pump(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
             radios[0].IsChecked = true; radios[1].IsChecked = true; Pump(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
-            var current = Group(inspector, "排列方向").GetVisualDescendants().OfType<RadioButton>().First(); current.Focus();
+            var current = Group(inspector, "方向").GetVisualDescendants().OfType<RadioButton>().First(); current.Focus();
             window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); Pump();
-            Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, editor.Draft.Children[0].Style.FlexDirection); Assert.Equal(2, editor.HistoryCount);
+            Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, Assert.IsType<WMLine>(editor.Draft.Children[0]).Orientation); Assert.Equal(2, editor.HistoryCount);
             Assert.True(editor.Undo()); Pump(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
             Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<ComboBox>(), box => AutomationProperties.GetName(box) == "父容器");
         }
@@ -145,18 +153,20 @@ public sealed class NativeInspectorOptionsTests
     }
 
     [AvaloniaFact]
-    public void DesktopRootPosition_IsInteractiveButKeepsTheCanonicalAbsoluteSelection()
+    public void FixedSegments_AreInteractiveButKeepTheCanonicalSelection()
     {
         var editor = Editor("container");
-        using var inspector = new TemplateInspector();
-        inspector.Display(editor);
-        var window = new Window { Width = 300, Height = 850, Content = inspector };
+        var group = new InspectorOptionGroup<WMPosition>("定位方式", WMPosition.Absolute,
+            [new(WMPosition.Static, "流式布局"), new(WMPosition.Absolute, "自由定位")],
+            value => editor.Mutate("定位方式", () => editor.Draft.Children[0].Style.Position = value),
+            desktopTypography: true, fixedSelection: true);
+        var window = new Window { Width = 300, Height = 140, Content = group };
         window.Show();
         try
         {
-            var group = Group(inspector, "定位方式");
             group.BringIntoView(); Pump(); window.UpdateLayout();
-            var (flow, absolute) = PositionButtons(inspector);
+            var buttons = group.GetVisualDescendants().OfType<RadioButton>().ToArray();
+            var flow = buttons[0]; var absolute = buttons[1];
             Assert.True(flow.IsEffectivelyEnabled);
             Assert.True(absolute.IsEffectivelyEnabled);
             var original = Global.CanvasSerialize(editor.Draft);
@@ -173,7 +183,7 @@ public sealed class NativeInspectorOptionsTests
 
             void CheckPosition()
             {
-                Assert.Same(flow, PositionButtons(inspector).Flow);
+                Assert.Same(flow, group.GetVisualDescendants().OfType<RadioButton>().First());
                 Assert.False(flow.IsChecked);
                 Assert.True(absolute.IsChecked);
                 Assert.Equal(WMPosition.Absolute, editor.Draft.Children[0].Style.Position);
@@ -186,9 +196,9 @@ public sealed class NativeInspectorOptionsTests
     }
 
     [AvaloniaFact]
-    public void DesktopNestedPosition_PreservesKeyboardFocusWhenThePropertyRowsChange()
+    public void DesktopLineDirection_PreservesKeyboardFocusWhenThePropertyRowsChange()
     {
-        var editor = Editor("flow");
+        var editor = Editor("line");
         using var inspector = new TemplateInspector();
         inspector.Display(editor);
         var window = new Window { Width = 300, Height = 850, Content = inspector };
@@ -196,21 +206,22 @@ public sealed class NativeInspectorOptionsTests
         try
         {
             var original = Global.CanvasSerialize(editor.Draft);
-            var group = Group(inspector, "定位方式");
+            var group = Group(inspector, "方向");
             group.BringIntoView(); Pump(); window.UpdateLayout();
-            Assert.True(PositionButtons(inspector).Flow.Focus(NavigationMethod.Tab));
+            var current = Group(inspector, "方向").GetVisualDescendants().OfType<RadioButton>().ToArray();
+            Assert.True(current[0].Focus(NavigationMethod.Tab));
 
             window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); Pump(); window.UpdateLayout();
-            var current = PositionButtons(inspector);
-            Assert.True(current.Absolute.IsChecked);
-            Assert.True(current.Absolute.IsFocused);
-            Assert.Equal(WMPosition.Absolute, WMControlTree.Find(editor.Draft, "NODE")!.Style.Position);
+            current = Group(inspector, "方向").GetVisualDescendants().OfType<RadioButton>().ToArray();
+            Assert.True(current[1].IsChecked);
+            Assert.True(current[1].IsFocused);
+            Assert.Equal(Watermark.Shared.Enums.Orientation.Vertical, Assert.IsType<WMLine>(WMControlTree.Find(editor.Draft, "NODE")).Orientation);
             Assert.Equal(2, editor.HistoryCount);
             Assert.True(editor.Undo()); Pump(); window.UpdateLayout();
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
-            current = PositionButtons(inspector);
-            Assert.True(current.Flow.IsChecked);
-            Assert.True(current.Absolute.IsFocused);
+            current = Group(inspector, "方向").GetVisualDescendants().OfType<RadioButton>().ToArray();
+            Assert.True(current[0].IsChecked);
+            Assert.True(current[1].IsFocused);
         }
         finally { window.Close(); }
     }
@@ -265,12 +276,14 @@ public sealed class NativeInspectorOptionsTests
     [InlineData(false)] [InlineData(true)]
     public void Segments_KeepTheOriginalSelectionColorsAndDisabledStateAtNarrowWidths(bool mobile)
     {
-        var editor = Editor("container"); editor.Draft.Children[0].IsLocked = true;
+        var editor = Editor("container", upgradeLayoutToV3: !mobile); editor.Draft.Children[0].IsLocked = true;
         using var inspector = new TemplateInspector { MobileStyle = mobile }; inspector.Display(editor);
-        var window = new Window { Width = mobile ? 280 : 300, Height = 850, Content = inspector }; window.Show(); Pump();
+        using var panel = new TemplateLayoutPanel(); panel.Display(editor);
+        Control content = mobile ? inspector : panel;
+        var window = new Window { Width = mobile ? 280 : 300, Height = 850, Content = new ScrollViewer { Content = content } }; window.Show(); Pump();
         try
         {
-            var group = Group(inspector, "交叉轴对齐"); var radios = group.GetVisualDescendants().OfType<RadioButton>().ToArray();
+            var group = Group(content, mobile ? "交叉轴对齐" : "宽度"); var radios = group.GetVisualDescendants().OfType<RadioButton>().ToArray();
             var background = Assert.Single(group.GetVisualDescendants().OfType<Border>(), border => border.Child is Grid);
             Assert.Equal("#ffefeff0", background.Background!.ToString()); Assert.Equal(new CornerRadius(13), background.CornerRadius);
             Assert.Equal(new Thickness(3), background.Padding); Assert.All(radios, radio => Assert.False(radio.IsEffectivelyEnabled));
@@ -280,23 +293,20 @@ public sealed class NativeInspectorOptionsTests
         finally { window.Close(); }
     }
 
-    private static Control Group(TemplateInspector inspector, string name) => Assert.Single(inspector.GetVisualDescendants().OfType<Control>(),
+    private static Control Group(Control inspector, string name) => Assert.Single(inspector.GetVisualDescendants().OfType<Control>(),
         control => AutomationProperties.GetName(control) == name && control.GetVisualDescendants().OfType<RadioButton>().Any());
-    private static (RadioButton Flow, RadioButton Absolute) PositionButtons(TemplateInspector inspector)
-    {
-        var buttons = Group(inspector, "定位方式").GetVisualDescendants().OfType<RadioButton>().ToArray();
-        return (buttons[0], buttons[1]);
-    }
-    private static WMTemplateEditorState Editor(string kind)
+    private static WMTemplateEditorState Editor(string kind, bool upgradeLayoutToV3 = false)
     {
         var doc = new WMCanvas { LayoutSchemaVersion = 2, Name = "分段选项验收", CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 600, ReferenceHeight = 400 }, ImageProperties = new() { Show = false } };
-        IWMControl node = kind == "line" ? new WMLine { ID = "NODE" } : new WMContainer { ID = "NODE" };
+        IWMControl node = kind == "line" ? new WMLine { ID = "NODE" } : new WMContainer { ID = "NODE", BackgroundColor = "#E53D45FF" };
         node.Style = new() { Position = kind == "flow" ? WMPosition.Static : WMPosition.Absolute, Width = WMStyleLength.Percent(40), Height = WMStyleLength.Percent(30) };
         if (kind is not "canvas" and not "primary") doc.Children.Add(node);
         if (kind == "primary") WMPosterAssetSlots.EnsurePrimary(doc);
         if (kind == "flow") { doc.Children.Clear(); var parent = new WMContainer { ID = "PARENT", Style = new() { Position = WMPosition.Absolute } }; parent.Controls.Add(node); doc.Children.Add(parent); }
         if (kind == "asset") WMPosterAssetSlots.SetReplaceable(doc, node, true);
-        var editor = WMTemplateEditorState.Create(doc); if (kind is not "canvas" and not "primary") editor.Select("NODE"); return editor;
+        var editor = WMTemplateEditorState.Create(doc, trackDefaultPrimary: false, upgradeLayoutToV3);
+        if (kind is not "canvas" and not "primary") editor.Select("NODE");
+        return editor;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();
 }

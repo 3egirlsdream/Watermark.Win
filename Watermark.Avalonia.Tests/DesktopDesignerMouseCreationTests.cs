@@ -8,7 +8,6 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
@@ -21,281 +20,86 @@ using Orientation = Watermark.Shared.Enums.Orientation;
 
 namespace Watermark.Avalonia.Tests;
 
-/// <summary>
-/// Zero-backdoor end-to-end verification of building a complex V2 watermark template
-/// strictly through mouse clicks, canvas drags, resize/rotation handles, layer-tree drags,
-/// inspector sliders/color pickers, text EXIF composer, and asset library UI.
-/// </summary>
+/// <summary>Exercises template authoring, EXIF and asset selection through the desktop UI.</summary>
 public sealed class DesktopDesignerMouseCreationTests
 {
     private static string RepoRoot => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
-    private static string EvalRoot => Path.Combine(RepoRoot, "artifacts", "mouse-designer-eval");
 
     [AvaloniaFact]
-    public async Task BuildComplexWatermarkTemplate_PurelyThroughMouseAndUi_AndVerifyUsability()
+    public async Task BuildFlatExifWatermarkThroughDesktopControlsAndExportBothTextCases()
     {
         EnsureDefaultFontInstalled();
-        if (Directory.Exists(EvalRoot))
-            Directory.Delete(EvalRoot, recursive: true);
-        var assetsDir = Path.Combine(EvalRoot, "sample-assets");
-        var templatesRoot = Path.Combine(EvalRoot, "templates");
-        var shotsDir = Path.Combine(EvalRoot, "screenshots");
-        Directory.CreateDirectory(assetsDir);
-        Directory.CreateDirectory(templatesRoot);
-        Directory.CreateDirectory(shotsDir);
-
-        // Generate synthetic high-frequency textured photos + transparent PNG emblems
-        var landscapePhoto = Path.Combine(assetsDir, "landscape-night-city.jpg");
-        var portraitPhoto = Path.Combine(assetsDir, "portrait-sunset-arch.jpg");
-        var brandLogoPng = Path.Combine(assetsDir, "leica-red-dot.png");
-        var filmStampPng = Path.Combine(assetsDir, "kodak-stamp.png");
-        GenerateRichTexturedPhoto(landscapePhoto, 1800, 1200, warmTone: false);
-        EmbedRealCameraExif(landscapePhoto);
-        GenerateRichTexturedPhoto(portraitPhoto, 1200, 1800, warmTone: true);
-        EmbedRealCameraExif(portraitPhoto);
-        GenerateStudioMarkPng(brandLogoPng, 240, 240, "#DC2626", "L");
-        GenerateFilmStampPng(filmStampPng, 280, 108);
-
-        using var posterAssets = new MultiAssetFixture(
-            ("logo-red-dot", "BrandMark.png", brandLogoPng, 240, 240),
-            ("stamp-kodak", "FilmStamp.png", filmStampPng, 280, 108));
-
-        var log = new StringBuilder();
-        void Note(string category, string message) => log.AppendLine($"[{category}] {message}");
-
-        // Start from a completely blank desktop designer window (1360x860)!
-        var window = new MainWindow(
-            document: null,
-            defaultTemplatesRoot: templatesRoot,
-            posterAssets: posterAssets,
-            openAssetPreview: posterAssets.OpenPreview)
-        {
-            Width = 1360,
-            Height = 860
-        };
+        var folder = Path.Combine(Path.GetTempPath(), "watermark-v3-designer-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var photo = Path.Combine(folder, "primary.jpg");
+        var logoAsset = Path.Combine(folder, "mark.png");
+        GenerateRichTexturedPhoto(photo, 900, 600, warmTone: false);
+        GenerateStudioMarkPng(logoAsset, 140, 140, "#DC2626", "L");
+        using var assets = new MultiAssetFixture(("brand", "BrandMark.png", logoAsset, 140, 140));
+        var window = new MainWindow(defaultTemplatesRoot: folder, posterAssets: assets, openAssetPreview: assets.OpenPreview)
+        { Width = 1360, Height = 920 };
+        var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.TemplateSaved += id => saved.TrySetResult(id);
         window.Show();
-
-        string? savedTemplateId = null;
-        window.TemplateSaved += id => savedTemplateId = id;
-
+        var ui = new MouseDesignerDriver(window, (_, _) => { });
         try
         {
-            var ui = new MouseDesignerDriver(window, Note);
             await ui.WaitForCanvasReadyAsync();
-
-            // Hook ONLY OS file picker for default primary photo (headless has no Win32 OpenFileDialog)
-            ui.Inspector.PickResourceAsync = kind =>
+            var overlay = window.GetVisualDescendants().OfType<TemplateLayoutOverlay>().Single();
+            Button LayoutButton(string name) => Assert.Single(overlay.GetVisualDescendants().OfType<Button>(),
+                button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == name);
+            void OpenLayout()
             {
-                Note("PICKER", $"Simulated OS file picker for {kind} -> {Path.GetFileName(landscapePhoto)}");
-                return Task.FromResult<string?>(landscapePhoto);
-            };
+                if (!overlay.IsOpen) ui.MouseClick(LayoutButton("布局"));
+                Assert.True(overlay.IsOpen);
+            }
+            void Select(string name, string value)
+            {
+                var select = Assert.Single(overlay.GetVisualDescendants().OfType<NativeSelect>(),
+                    field => AutomationProperties.GetName(field) == name);
+                select.SelectedItem = Assert.Single(select.Items, item => item?.ToString() == value);
+                ui.Pump();
+            }
+            void Number(string name, int value)
+            {
+                var field = Assert.Single(overlay.GetVisualDescendants().OfType<InspectorNumericField>(),
+                    field => AutomationProperties.GetName(field.Number) == name);
+                field.Number.Value = value;
+                field.CloseEditor();
+                ui.Pump();
+            }
+            async Task<string> AddAsync(string toolbar, string name)
+            {
+                ui.ClickToolbarButton(toolbar);
+                await ui.WaitForRenderIdleAsync();
+                ui.TypeName(name);
+                return Assert.IsAssignableFrom<string>(ui.SelectedId);
+            }
 
-            // =========================================================================
-            // STEP 1: Canvas setup purely through Inspector + Zoom/Pan mouse gestures
-            // =========================================================================
-            Note("STEP", "1. Configure Canvas via mouse & UI (FollowPrimary + Primary Photo + Dark BG)");
-            ui.ClickCanvasBackground();
-            ui.TypeName("光影画廊·纯鼠标构建");
-            ui.ClickOption("尺寸策略", "跟随主图");
-            await ui.WaitForRenderIdleAsync();
+            ui.Inspector.PickResourceAsync = _ => Task.FromResult<string?>(photo);
+            ui.ToggleSwitch("启用主图", true);
             ui.ClickInspectorButton("选择默认主图");
             await ui.WaitForRenderIdleAsync();
-            ui.PickInlineQuickColor("背景颜色", "#111827", alphaPercent: null);
-            await ui.WaitForRenderIdleAsync();
-
-            // Verify MouseWheel zoom + Space+Drag pan + Fit button
-            var zoomBeforeWheel = ui.Canvas.Zoom;
-            ui.WheelOnCanvas(deltaY: 1, modifiers: RawInputModifiers.Control);
-            var zoomAfterWheelIn = ui.Canvas.Zoom;
-            Note("ZOOM", $"Ctrl+Wheel zoom: {zoomBeforeWheel:F3} -> {zoomAfterWheelIn:F3}");
-            ui.SpaceDragCanvas(new Vector(45, -30));
-            ui.ClickToolbarButton("适合窗口 (Ctrl+0)");
-            await ui.WaitForRenderIdleAsync();
-            Note("ZOOM", $"After Fit button: zoom={ui.Canvas.Zoom:F3}");
-            ui.CaptureWindow(Path.Combine(shotsDir, "01-canvas-setup.png"));
-
-            // =========================================================================
-            // STEP 2: Bottom Frosted Glass Card (Add via toolbar, drag + magnetic center snap,
-            //         resize handles, color swatch + alpha slider, blur/radius/shadow sliders)
-            // =========================================================================
-            Note("STEP", "2. Create Bottom Frosted Glass Card via toolbar + canvas handles + sliders");
-            ui.ClickToolbarButton("添加容器");
-            await ui.WaitForRenderIdleAsync();
-            var glassId = ui.SelectedId!;
-            ui.TypeName("磨砂玻璃主卡");
-
-            // Use Inspector quick-align "底对齐" + drag resize handle 'e' and 'n' on canvas!
-            ui.ClickInspectorButton("底对齐");
-            await ui.WaitForRenderIdleAsync();
-            var glassBeforeResize = ui.GetVisualRect(glassId);
-            Note("CANVAS", $"Initial glass card visual rect: {glassBeforeResize.X:F1},{glassBeforeResize.Y:F1} {glassBeforeResize.Width:F1}x{glassBeforeResize.Height:F1}");
-
-            // New root container defaults to 100% wide x 13% tall.
-            // Shrink width to ~88% via 'e' handle, grow height to ~18% via 'n' handle!
-            ui.DragHandleByCanvasPixels(glassId, "e", new Vector(-135, 0));
-            await ui.WaitForRenderIdleAsync();
-            ui.DragHandleByCanvasPixels(glassId, "n", new Vector(0, -38));
-            await ui.WaitForRenderIdleAsync();
-            var glassAfterHandle = ui.GetVisualRect(glassId);
-            Note("HANDLE", $"After canvas e/n handle resize: {glassAfterHandle.X:F1},{glassAfterHandle.Y:F1} {glassAfterHandle.Width:F1}x{glassAfterHandle.Height:F1}");
-
-            // Now drag upward for floating bottom margin + near canvas horizontal center to trigger magnetic center snap!
-            var frame = ui.Canvas.CurrentFrame!;
-            var currentCenterX = glassAfterHandle.Center.X;
-            var targetNearCenterX = frame.CanvasWidth / 2.0 + 3.0; // 3px off center -> should snap magnetically!
-            ui.DragLayerByCanvasPixels(glassId, new Vector(targetNearCenterX - currentCenterX, -36), holdAlt: false);
-            await ui.WaitForRenderIdleAsync();
-            var glassAfterSnap = ui.GetVisualRect(glassId);
-            var centerDeltaAfterSnap = Math.Abs(glassAfterSnap.Center.X - frame.CanvasWidth / 2.0);
-            Note("SNAP", $"After magnetic drag near center: centerDelta={centerDeltaAfterSnap:F2}px, rect=({glassAfterSnap.X:F1},{glassAfterSnap.Y:F1} {glassAfterSnap.Width:F1}x{glassAfterSnap.Height:F1})");
-
-            // Verify Bottom anchor was preserved through the 'n' handle resize (no longer overwritten with Top!)
-            var glassNode = (WMContainer)WMControlTree.Find(ui.Editor.Draft, glassId)!;
-            Assert.NotNull(glassNode.Style.Bottom);
-            Assert.Null(glassNode.Style.Top);
-            Note("STATE", $"Glass Style after mouse drag/resize: Left={glassNode.Style.Left?.Value}, Right={glassNode.Style.Right?.Value}, Top={glassNode.Style.Top?.Value}, Bottom={glassNode.Style.Bottom?.Value}, W={glassNode.Style.Width.Unit}:{glassNode.Style.Width.Value:F2}, H={glassNode.Style.Height.Unit}:{glassNode.Style.Height.Value:F2}, Offset=({glassNode.Style.Transform.OffsetXPercent:F2}%, {glassNode.Style.Transform.OffsetYPercent:F2}%)");
-
-            // Click "固化位移" to fold Transform.Offset into clean Left/Bottom percentages with zero visual shift!
-            ui.ClickInspectorButton("将位移固化到定位边距");
-            await ui.WaitForRenderIdleAsync();
-            var glassAfterFold = (WMContainer)WMControlTree.Find(ui.Editor.Draft, glassId)!;
-            var rectAfterFold = ui.GetVisualRect(glassId);
-            Assert.Equal(0, glassAfterFold.Style.Transform.OffsetXPercent, 6);
-            Assert.Equal(0, glassAfterFold.Style.Transform.OffsetYPercent, 6);
-            Assert.NotNull(glassAfterFold.Style.Bottom);
-            Assert.Null(glassAfterFold.Style.Top);
-            Assert.InRange(Math.Abs(rectAfterFold.X - glassAfterSnap.X), 0, 0.5);
-            Assert.InRange(Math.Abs(rectAfterFold.Y - glassAfterSnap.Y), 0, 0.5);
-            Note("FOLD", $"After FoldOffsetIntoAnchor: Left={glassAfterFold.Style.Left?.Value:F2}%, Bottom={glassAfterFold.Style.Bottom?.Value:F2}%, Offset=(0,0), visualDrift=({Math.Abs(rectAfterFold.X - glassAfterSnap.X):F3},{Math.Abs(rectAfterFold.Y - glassAfterSnap.Y):F3})px");
-
-            // Color picker: open inline palette -> click #111827 -> drag alpha slider to ~62%
-            ui.PickInlineQuickColor("背景颜色", "#111827", alphaPercent: 62);
-            await ui.WaitForRenderIdleAsync();
-
-            // Flex layout + Padding + Effects via Inspector mouse controls
-            ui.ClickOption("排列方向", "横向");
-            ui.ClickOption("主轴对齐", "开始");
-            ui.ClickOption("交叉轴对齐", "居中");
-            ui.DragSlider("统一间距", targetRatio: 0.08); // ~2%
-            ui.ToggleSwitch("独立四边内边距", desired: true);
-            ui.SetNumericViaInput("左内边距", "2.6");
-            ui.SetNumericViaInput("右内边距", "2.6");
-            ui.SetNumericViaInput("上内边距", "1.4");
-            ui.SetNumericViaInput("下内边距", "1.4");
-            ui.ToggleSwitch("圆角", desired: true);
-            ui.DragSlider("圆角半径", targetRatio: 0.14); // ~28px
-            ui.ToggleSwitch("阴影", desired: true);
-            ui.DragSlider("阴影范围", targetRatio: 0.28); // ~28px
-            ui.ToggleSwitch("背景模糊", desired: true);
-            ui.DragSlider("模糊强度", targetRatio: 0.40); // ~24px
-            await ui.WaitForRenderIdleAsync();
-            ui.CaptureWindow(Path.Combine(shotsDir, "02-frosted-glass-card.png"));
-
-            // =========================================================================
-            // STEP 3: Brand Logo inside Glass Card via Toolbar Quick-Add + Asset Library UI
-            // =========================================================================
-            Note("STEP", "3. Add Brand Logo into Glass Card + pick via Asset Library & Crop UI");
-            // Glass card is selected -> toolbar quick-add inserts directly inside glass card!
-            ui.ClickToolbarButton("添加图标");
-            await ui.WaitForRenderIdleAsync();
-            var logoId = ui.SelectedId!;
-            ui.TypeName("品牌徽标");
-            Note("PARENT", $"Logo parent after toolbar quick-add while glass selected: {WMControlTree.FindParent(ui.Editor.Draft, logoId)?.Name ?? "ROOT"}");
-
-            // Open Asset Library via Inspector "资源库" button -> select BrandMark.png -> Next -> Complete
-            ui.PickAssetViaLibrary("选择图片素材", "BrandMark.png", fitChoice: "完整");
-            await ui.WaitForRenderIdleAsync();
-
-            // Adjust logo size via inspector slider AND test canvas handle resize on a flow logo!
-            ui.SetNumericViaInput("尺寸", "6.2");
-            await ui.WaitForRenderIdleAsync();
-
-            // =========================================================================
-            // STEP 4: Vertical Divider — Add at Root, then Drag in Layer Tree into Glass Card!
-            // =========================================================================
-            Note("STEP", "4. Add Line at root -> Drag in Layer Tree into Glass Card -> Switch to Vertical + Flow");
-            ui.ClickCanvasBackground();
-            ui.ClickToolbarButton("添加线条");
-            await ui.WaitForRenderIdleAsync();
-            var vLineId = ui.SelectedId!;
-            ui.TypeName("竖向分割线");
-
-            // Hold Shift while mouse-dragging in DesignerLayerTree onto "磨砂玻璃主卡" -> joins Flow in ONE step!
-            ui.DragLayerTreeRowIntoContainer(vLineId, glassId, holdShift: true);
-            await ui.WaitForRenderIdleAsync();
-            var vLineParent = WMControlTree.FindParent(ui.Editor.Draft, vLineId);
-            var vLineAfterFlow = (WMLine)WMControlTree.Find(ui.Editor.Draft, vLineId)!;
-            Note("TREE_DRAG", $"After Shift+layer-tree drag into glass: parent={vLineParent?.Name ?? "NULL"}, position={vLineAfterFlow.Style.Position}");
-            Assert.Equal(glassId, vLineParent?.ID);
-            Assert.Equal(WMPosition.Static, vLineAfterFlow.Style.Position);
-            Assert.Null(vLineAfterFlow.Style.Top);
-            Assert.Null(vLineAfterFlow.Style.Right);
-            Assert.Null(vLineAfterFlow.Style.Bottom);
-            Assert.Null(vLineAfterFlow.Style.Left);
-            Assert.Equal(0, vLineAfterFlow.Style.Transform.OffsetXPercent);
-            Assert.Equal(0, vLineAfterFlow.Style.Transform.OffsetYPercent);
-            var vLineErrors = WMTemplateValidator.Validate(ui.Editor.Draft, templatesRoot)
-                .Where(e => e.ControlId == vLineId && e.Severity == WMValidationSeverity.Error).ToList();
-            Assert.Empty(vLineErrors);
-            ui.ClickOption("方向", "纵向");
-            ui.SetNumericViaInput("粗细", "2");
-            ui.SetNumericViaInput("长度", "56");
-            ui.PickInlineQuickColor("颜色", "#FFFFFF", alphaPercent: 35);
-            await ui.WaitForRenderIdleAsync();
-
-            // =========================================================================
-            // STEP 5: Left Camera/Lens Info Group via Canvas Right-Click Context Menu!
-            // =========================================================================
-            Note("STEP", "5. Add Left Camera Info sub-container via Canvas right-click + EXIF texts");
-            ui.ClickLayerTreeRow(glassId);
-            await ui.WaitForRenderIdleAsync();
-            ui.RightClickLayerOnCanvasAndChoose(glassId, "添加子容器到此容器");
-            await ui.WaitForRenderIdleAsync();
-            var leftGroupId = ui.SelectedId!;
-            ui.TypeName("左侧相机信息组");
-            ui.ClickOption("排列方向", "纵向");
-            ui.ClickOption("主轴对齐", "居中");
-            ui.ClickOption("交叉轴对齐", "开始");
-            ui.ClickLengthUnit("宽度", "自动");
-            ui.ClickLengthUnit("高度", "百分比");
-            ui.SetNumericViaInput("高度", "85");
-            ui.SetNumericViaInput("统一间距", "0.5");
-            // Clear background color if any or keep transparent
-            await ui.WaitForRenderIdleAsync();
-
-            // Add Model EXIF text inside leftGroup
-            ui.ClickToolbarButton("添加文字");
-            await ui.WaitForRenderIdleAsync();
-            var modelTextId = ui.SelectedId!;
-            ui.TypeName("相机型号");
-            // Edit text content via Inspector button -> DesktopTextContentDialog
+            var top = await AddAsync("添加文字", "机型");
             ui.EditTextContentViaDialog(dialog =>
             {
                 dialog.DeleteAllExistingSegments();
                 dialog.SelectCategory("相机与镜头");
                 dialog.InsertFieldByKey("Model");
-                ui.CaptureWindow(Path.Combine(shotsDir, "debug-text-dialog-model.png"));
-                Note("DIALOG", $"After InsertFieldByKey(Model): entries={dialog.Form.Entries.Count}, keys=[{string.Join(",", dialog.Form.Entries.Select(e => e.Key ?? e.Prefix))}]");
                 dialog.ClickDone();
             });
             await ui.WaitForRenderIdleAsync();
-            var modelNodeAfter = (WMText)WMControlTree.Find(ui.Editor.Draft, modelTextId)!;
-            Note("TEXT", $"Model node after dialog: exifs={modelNodeAfter.Exifs.Count}, preview='{WMTextContentPreview.Resolve(modelNodeAfter.Exifs)}', bounds={ui.GetVisualRect(modelTextId)}");
-            ui.ClickToggleButton("粗体");
-            ui.PickInlineQuickColor("文字颜色", "#FFFFFF", alphaPercent: 98);
-            ui.SetNumericViaInput("字号", "2.2");
-            ui.SetNumericViaInput("字距", "0.12");
+            OpenLayout();
+            Select("水平贴靠方式", "靠右");
             await ui.WaitForRenderIdleAsync();
+            Number("水平距离", 5);
+            Select("垂直贴靠方式", "靠底");
+            await ui.WaitForRenderIdleAsync();
+            Number("垂直距离", 16);
+            overlay.TryClose();
 
-            // Add Lens EXIF text inside leftGroup (select leftGroup in tree first)
-            ui.ClickLayerTreeRow(leftGroupId);
-            ui.ClickToolbarButton("添加文字");
-            await ui.WaitForRenderIdleAsync();
-            var lensTextId = ui.SelectedId!;
-            ui.TypeName("镜头信息");
-            // Test DOUBLE-CLICKING text on canvas to open text content dialog!
-            ui.DoubleClickLayerOnCanvas(lensTextId);
-            ui.UseOpenTextDialog(dialog =>
+            var bottom = await AddAsync("添加文字", "镜头参数");
+            ui.EditTextContentViaDialog(dialog =>
             {
                 dialog.DeleteAllExistingSegments();
                 dialog.SelectCategory("相机与镜头");
@@ -303,296 +107,59 @@ public sealed class DesktopDesignerMouseCreationTests
                 dialog.ClickDone();
             });
             await ui.WaitForRenderIdleAsync();
-            ui.PickInlineQuickColor("文字颜色", "#DCE3EC", alphaPercent: 85);
-            ui.SetNumericViaInput("字号", "1.45");
-            ui.SetNumericViaInput("字距", "0.06");
+            OpenLayout();
+            Select("水平参考对象", "机型");
             await ui.WaitForRenderIdleAsync();
+            Select("水平贴靠方式", "靠右");
+            await ui.WaitForRenderIdleAsync();
+            Number("水平距离", 0);
+            Select("垂直参考对象", "机型");
+            await ui.WaitForRenderIdleAsync();
+            Select("垂直贴靠方式", "置于下方");
+            await ui.WaitForRenderIdleAsync();
+            Number("垂直距离", 1);
+            overlay.TryClose();
 
-            // =========================================================================
-            // STEP 6: Right Exposure + Time/GPS Group (Flex Fill) + Flow Drag Reorder + Undo!
-            // =========================================================================
-            Note("STEP", "6. Add Right Exposure/Meta sub-container (Flex=Fill) + test flow sibling mouse drag & Undo");
-            ui.ClickLayerTreeRow(glassId);
-            ui.ClickToolbarButton("添加容器");
+            var line = await AddAsync("添加分割线", "分隔线");
+            OpenLayout();
+            Select("水平参考对象", "机型");
             await ui.WaitForRenderIdleAsync();
-            var rightGroupId = ui.SelectedId!;
-            ui.TypeName("右侧参数组");
-            ui.ClickOption("伸缩方式", "填充剩余");
-            ui.ClickOption("排列方向", "纵向");
-            ui.ClickOption("主轴对齐", "居中");
-            ui.ClickOption("交叉轴对齐", "末尾");
-            ui.ClickLengthUnit("高度", "百分比");
-            ui.SetNumericViaInput("高度", "85");
-            ui.SetNumericViaInput("统一间距", "0.5");
+            Select("水平参考对象", "镜头参数");
             await ui.WaitForRenderIdleAsync();
+            Select("水平贴靠方式", "置于左侧");
+            await ui.WaitForRenderIdleAsync();
+            Number("水平距离", 2);
+            overlay.TryClose();
 
-            // Add Exposure text (Focal + Aperture + Shutter + ISO)
-            ui.ClickToolbarButton("添加文字");
+            var logo = await AddAsync("添加图标", "标识");
+            ui.PickAssetViaLibrary("选择图片素材", "BrandMark", "完整");
             await ui.WaitForRenderIdleAsync();
-            var exposureTextId = ui.SelectedId!;
-            ui.TypeName("曝光参数");
-            ui.EditTextContentViaDialog(dialog =>
-            {
-                dialog.DeleteAllExistingSegments();
-                dialog.SelectCategory("相机与镜头");
-                dialog.InsertFieldByKey("FocalLength");
-                dialog.SelectCategory("曝光");
-                dialog.InsertFieldByKey("FNumber");
-                dialog.InsertFieldByKey("ExposureTime");
-                dialog.InsertFieldByKey("ISOSpeedRatings");
-                dialog.ClickDone();
-            });
+            OpenLayout();
+            Select("水平参考对象", "分隔线");
             await ui.WaitForRenderIdleAsync();
-            ui.ClickToggleButton("粗体");
-            ui.PickInlineQuickColor("文字颜色", "#F59E0B", alphaPercent: 100);
-            ui.SetNumericViaInput("字号", "1.85");
-            ui.SetNumericViaInput("字距", "0.08");
+            Select("水平贴靠方式", "置于左侧");
             await ui.WaitForRenderIdleAsync();
+            Number("水平距离", 2);
+            overlay.TryClose();
 
-            // Add Date + GPS text (put "· " as GPSLatitude Prefix so empty EXIF leaves ZERO orphaned dots!)
-            ui.ClickLayerTreeRow(rightGroupId);
-            ui.ClickToolbarButton("添加文字");
-            await ui.WaitForRenderIdleAsync();
-            var metaTextId = ui.SelectedId!;
-            ui.TypeName("时间与坐标");
-            ui.EditTextContentViaDialog(dialog =>
-            {
-                dialog.DeleteAllExistingSegments();
-                dialog.SelectCategory("日期");
-                dialog.InsertFieldByKey("DateTimeOriginal");
-                dialog.SelectCategory("位置");
-                dialog.InsertFieldByKey("GPSLatitude");
-                dialog.SetSelectedSegmentPrefix("· ");
-                dialog.InsertFieldByKey("GPSLongitude");
-                dialog.ClickDone();
-            });
-            await ui.WaitForRenderIdleAsync();
-            ui.PickInlineQuickColor("文字颜色", "#DCE3EC", alphaPercent: 78);
-            ui.SetNumericViaInput("字号", "1.3");
-            ui.SetNumericViaInput("字距", "0.04");
-            await ui.WaitForRenderIdleAsync();
-
-            // Test flow child drag reorder on canvas (drag metaText above exposureText, then Undo via toolbar!)
-            var rightBeforeReorder = ((WMContainer)WMControlTree.Find(ui.Editor.Draft, rightGroupId)!).Controls.Select(c => c.ID).ToArray();
-            var expBounds = ui.GetVisualRect(exposureTextId);
-            var metaBounds = ui.GetVisualRect(metaTextId);
-            ui.DragLayerByCanvasPixels(metaTextId, new Vector(0, -(metaBounds.Y - expBounds.Y) - 24), holdAlt: false);
-            await ui.WaitForRenderIdleAsync();
-            var rightAfterReorder = ((WMContainer)WMControlTree.Find(ui.Editor.Draft, rightGroupId)!).Controls.Select(c => c.ID).ToArray();
-            Note("FLOW_DRAG", $"Flow sibling reorder on canvas: [{string.Join(",", rightBeforeReorder)}] -> [{string.Join(",", rightAfterReorder)}]");
-            if (!rightBeforeReorder.SequenceEqual(rightAfterReorder))
-            {
-                ui.ClickToolbarButton("撤销 (Ctrl+Z)");
-                await ui.WaitForRenderIdleAsync();
-                var rightAfterUndo = ((WMContainer)WMControlTree.Find(ui.Editor.Draft, rightGroupId)!).Controls.Select(c => c.ID).ToArray();
-                Note("UNDO", $"After toolbar Undo: restored={rightBeforeReorder.SequenceEqual(rightAfterUndo)}");
-            }
-
-            ui.CaptureWindow(Path.Combine(shotsDir, "03-glass-card-populated.png"));
-
-            // =========================================================================
-            // STEP 7: Top-Left Gallery Tag + Horizontal Accent Line
-            //         (Canvas Drag + Alt No-Snap + Text Corner FontSize Resize + Text Width Resize + Line Handle)
-            // =========================================================================
-            Note("STEP", "7. Top-Left Gallery Tag + Horizontal Line via mouse drags & handles");
-            ui.ClickCanvasBackground();
-            ui.ClickToolbarButton("添加文字");
-            await ui.WaitForRenderIdleAsync();
-            var badgeTextId = ui.SelectedId!;
-            ui.TypeName("画廊标题");
-            ui.EditTextContentViaDialog(dialog =>
-            {
-                dialog.DeleteAllExistingSegments();
-                dialog.ClickAddCustomLiteral("NIGHT GALLERY · EDITION 01");
-                dialog.ClickDone();
-            });
-            await ui.WaitForRenderIdleAsync();
-            ui.PickInlineQuickColor("文字颜色", "#FFFFFF", alphaPercent: 92);
-            ui.ClickToggleButton("粗体");
-            ui.SetNumericViaInput("字距", "0.35");
-            await ui.WaitForRenderIdleAsync();
-
-            // Drag badge text near top-left using Alt to bypass snapping!
-            var badgeBounds0 = ui.GetVisualRect(badgeTextId);
-            ui.DragLayerByCanvasPixels(badgeTextId, new Vector(72 - badgeBounds0.X, 58 - badgeBounds0.Y), holdAlt: true);
-            await ui.WaitForRenderIdleAsync();
-
-            // Test TEXT CORNER HANDLE ('se') to resize font size purely by mouse!
-            var fontSizeBeforeCorner = ((WMText)WMControlTree.Find(ui.Editor.Draft, badgeTextId)!).FontSize;
-            ui.DragHandleByCanvasPixels(badgeTextId, "se", new Vector(-60, -10));
-            await ui.WaitForRenderIdleAsync();
-            var fontSizeAfterCorner = ((WMText)WMControlTree.Find(ui.Editor.Draft, badgeTextId)!).FontSize;
-            Note("TEXT_HANDLE", $"Text SE corner drag FontSize: {fontSizeBeforeCorner:F2} -> {fontSizeAfterCorner:F2}");
-
-            // Test TEXT RIGHT HANDLE ('e') to set explicit width, then switch back to Auto so portrait won't clip!
-            ui.DragHandleByCanvasPixels(badgeTextId, "e", new Vector(80, 0));
-            await ui.WaitForRenderIdleAsync();
-            var badgeAfterWidth = (WMText)WMControlTree.Find(ui.Editor.Draft, badgeTextId)!;
-            Note("TEXT_HANDLE", $"Text E handle drag: Width={badgeAfterWidth.Style.Width.Unit}:{badgeAfterWidth.Style.Width.Value:F2}, Height={badgeAfterWidth.Style.Height.Unit}:{badgeAfterWidth.Style.Height.Value:F2}");
-            ui.ClickLengthUnit("宽度", "自动");
-            await ui.WaitForRenderIdleAsync();
-
-            // Add Horizontal Accent Line at root -> drag under gallery tag -> drag right handle ('e') to resize length!
-            ui.ClickCanvasBackground();
-            ui.ClickToolbarButton("添加线条");
-            await ui.WaitForRenderIdleAsync();
-            var hLineId = ui.SelectedId!;
-            ui.TypeName("顶部装饰横线");
-            ui.PickInlineQuickColor("颜色", "#F59E0B", alphaPercent: 95);
-            ui.SetNumericViaInput("粗细", "3");
-            await ui.WaitForRenderIdleAsync();
-            var badgeNow = ui.GetVisualRect(badgeTextId);
-            var hLine0 = ui.GetVisualRect(hLineId);
-            ui.DragLayerByCanvasPixels(hLineId, new Vector(badgeNow.X - hLine0.X, (badgeNow.Bottom + 14) - hLine0.Y), holdAlt: false);
-            await ui.WaitForRenderIdleAsync();
-            var hLineBeforeHandle = ui.GetVisualRect(hLineId);
-            ui.DragHandleByCanvasPixels(hLineId, "e", new Vector(-140, 25)); // Intentionally add Y jitter to verify Y stays rock solid!
-            await ui.WaitForRenderIdleAsync();
-            var hLineAfterHandle = ui.GetVisualRect(hLineId);
-            Note("LINE_HANDLE", $"Horizontal line E-handle drag (with +25px Y jitter): width {hLineBeforeHandle.Width:F1}->{hLineAfterHandle.Width:F1}, Y drift={Math.Abs(hLineAfterHandle.Y - hLineBeforeHandle.Y):F2}px");
-
-            // =========================================================================
-            // STEP 8: Top-Right Rotated Film Stamp (Asset Library + Drag + Corner Scale + Shift Rotate + Lock Test)
-            // =========================================================================
-            Note("STEP", "8. Top-Right Film Stamp: Asset Library + Mouse Drag + Corner Scale + Shift-15deg Rotation + Lock");
-            ui.ClickCanvasBackground();
-            ui.ClickToolbarButton("添加图标");
-            await ui.WaitForRenderIdleAsync();
-            var stampId = ui.SelectedId!;
-            ui.TypeName("胶片印章");
-            ui.PickAssetViaLibrary("选择图片素材", "FilmStamp.png", fitChoice: "完整");
-            await ui.WaitForRenderIdleAsync();
-
-            // Drag to top-right area
-            var stamp0 = ui.GetVisualRect(stampId);
-            var targetStampX = frame.CanvasWidth - stamp0.Width - 115;
-            var targetStampY = 58.0;
-            ui.DragLayerByCanvasPixels(stampId, new Vector(targetStampX - stamp0.X, targetStampY - stamp0.Y), holdAlt: false);
-            await ui.WaitForRenderIdleAsync();
-
-            // Scale up nicely with SE corner handle (aspect locked by default!)
-            var stampBeforeScale = ui.GetVisualRect(stampId);
-            ui.DragHandleByCanvasPixels(stampId, "se", new Vector(44, 17));
-            await ui.WaitForRenderIdleAsync();
-            var stampAfterScale = ui.GetVisualRect(stampId);
-            Note("LOGO_HANDLE", $"Stamp SE corner drag: {stampBeforeScale.Width:F1}x{stampBeforeScale.Height:F1} -> {stampAfterScale.Width:F1}x{stampAfterScale.Height:F1}");
-
-            // Rotate by ~-15 degrees using the rotation handle + Shift key!
-            ui.RotateLayerByDegrees(stampId, degreesDelta: -14.0, holdShift: true);
-            await ui.WaitForRenderIdleAsync();
-            var stampNode = (WMLogo)WMControlTree.Find(ui.Editor.Draft, stampId)!;
-            Note("ROTATE", $"Stamp Shift-rotation result: Rotation={stampNode.Style.Transform.Rotation:F2}deg");
-
-            // Test Lock button -> try dragging -> confirm position doesn't move -> Unlock!
-            var stampLockedPos = ui.GetVisualRect(stampId);
-            ui.ClickInspectorHeaderButton("锁定或解锁");
-            await ui.WaitForRenderIdleAsync();
-            ui.DragLayerByCanvasPixels(stampId, new Vector(-80, 80), holdAlt: false);
-            await ui.WaitForRenderIdleAsync();
-            var stampAfterLockedDrag = ui.GetVisualRect(stampId);
-            Note("LOCK", $"Attempted drag while locked: drift=({stampAfterLockedDrag.X - stampLockedPos.X:F2}, {stampAfterLockedDrag.Y - stampLockedPos.Y:F2})");
-            ui.ClickInspectorHeaderButton("锁定或解锁");
-            await ui.WaitForRenderIdleAsync();
-
-            // Select glass card for clean showcase screenshot
-            ui.ClickLayerTreeRow(glassId);
-            await ui.WaitForRenderIdleAsync();
-            ui.CaptureWindow(Path.Combine(shotsDir, "04-final-designer-ui.png"));
-
-            // =========================================================================
-            // STEP 9: Validate via Toolbar Menu, Save via Toolbar Button, Reopen & Stress-Render!
-            // =========================================================================
-            Note("STEP", "9. Validate via UI, Save via Toolbar, Reopen, and Multi-EXIF Stress Render");
-            var preSaveIssues = WMTemplateValidator.Validate(ui.Editor.Draft, templatesRoot);
-            foreach (var issue in preSaveIssues)
-                Note("PRE_SAVE_VALIDATOR", $"{issue.Severity}: [{issue.ControlId}] ({issue.Field}) {issue.Message}");
-            Assert.Empty(preSaveIssues);
+            Assert.All(ui.Editor.Draft.Children, node => Assert.Equal("0", node.PNode.PID));
+            Assert.Equal(new[] { top, bottom }, WMControlTree.Find(ui.Editor.Draft, line)!.Style.Constraints!.Horizontal.TargetIds);
+            Assert.Equal(new[] { line }, WMControlTree.Find(ui.Editor.Draft, logo)!.Style.Constraints!.Horizontal.TargetIds);
             ui.ClickToolbarButton("保存");
-            await ui.WaitUntilAsync(() => savedTemplateId is not null && !ui.Editor.IsDirty, timeoutMs: 6000);
-            Note("SAVE", $"Saved template ID={savedTemplateId}, IsDirty={ui.Editor.IsDirty}");
-
-            var savedDir = Path.Combine(templatesRoot, savedTemplateId!);
-            var configPath = Path.Combine(savedDir, "config.json");
-            Assert.True(File.Exists(configPath), $"Expected saved config at {configPath}");
-            var savedJson = await File.ReadAllTextAsync(configPath);
-            var validationIssues = WMTemplateValidator.Validate(ui.Editor.Draft, savedDir);
-            foreach (var issue in validationIssues)
-                Note("VALIDATOR", $"{issue.Severity}: [{issue.ControlId}] {issue.Message}");
-
-            // Close and reopen in a brand new MainWindow to verify persistence parity
-            await window.RequestCloseAsync(waitForSave: true);
-            window = null!;
-
-            var reloadedDoc = await WMTemplateDocument.LoadAsync(configPath);
-            var reopenWindow = new MainWindow(reloadedDoc, configPath, templatesRoot) { Width = 1360, Height = 860 };
-            reopenWindow.Show();
-            try
-            {
-                var reopenUi = new MouseDesignerDriver(reopenWindow, Note);
-                await reopenUi.WaitForCanvasReadyAsync();
-                reopenUi.CaptureWindow(Path.Combine(shotsDir, "05-reopened-designer.png"));
-                Note("REOPEN", $"Reopened layers count={WMControlTree.Flatten(reopenUi.Editor.Draft).Count}");
-            }
-            finally
-            {
-                await reopenWindow.RequestCloseAsync();
-            }
-
-            // Stress-render 4 distinct scenarios via the real rendering pipeline!
-            var exifTypical = new Dictionary<string, string>
-            {
-                ["Make"] = "LEICA CAMERA AG",
-                ["Model"] = "LEICA M11",
-                ["LensModel"] = "SUMMILUX-M 1:1.4/35 ASPH.",
-                ["FocalLength"] = "35mm",
-                ["FNumber"] = "f/1.4",
-                ["ExposureTime"] = "1/500s",
-                ["ISOSpeedRatings"] = "ISO 100",
-                ["DateTimeOriginal"] = "2026.11.29 20:15",
-                ["GPSLatitude"] = "31°14'N",
-                ["GPSLongitude"] = "121°29'E"
-            };
-            var exifLong = new Dictionary<string, string>
-            {
-                ["Make"] = "SONY",
-                ["Model"] = "SONY ILCE-7RM5 ALPHA",
-                ["LensModel"] = "FE 24-70mm F2.8 GM II OSS",
-                ["FocalLength"] = "70mm",
-                ["FNumber"] = "f/2.8",
-                ["ExposureTime"] = "1/1250s",
-                ["ISOSpeedRatings"] = "ISO 3200",
-                ["DateTimeOriginal"] = "2026.11.29 23:58",
-                ["GPSLatitude"] = "35°41'22\"N",
-                ["GPSLongitude"] = "139°41'30\"E"
-            };
-            var exifEmpty = new Dictionary<string, string>();
-
-            var r1 = await RenderSampleAsync(configPath, landscapePhoto, exifTypical, Path.Combine(shotsDir, "render-01-landscape-typical.jpg"));
-            var r2 = await RenderSampleAsync(configPath, portraitPhoto, exifLong, Path.Combine(shotsDir, "render-02-portrait-long-exif.jpg"));
-            var r3 = await RenderSampleAsync(configPath, landscapePhoto, exifLong, Path.Combine(shotsDir, "render-03-landscape-alt-exif.jpg"));
-            var r4 = await RenderSampleAsync(configPath, landscapePhoto, exifEmpty, Path.Combine(shotsDir, "render-04-landscape-empty-exif.jpg"));
-            Assert.NotEqual(Convert.ToHexString(r1), Convert.ToHexString(r3));
-            Assert.NotEqual(Convert.ToHexString(r1), Convert.ToHexString(r4));
-
-            // Check frosted glass blur variance on rendered landscape image
-            using (var bmp = SKBitmap.Decode(r1))
-            {
-                var outsideVar = MeasureLocalContrast(bmp, bmp.Width / 4, bmp.Height / 4, 180, 120);
-                var insideVar = MeasureLocalContrast(bmp, (int)(bmp.Width * 0.45), (int)(bmp.Height * 0.87), 120, 40);
-                Note("BLUR", $"Contrast variance: outside={outsideVar:F2}, insideGlass={insideVar:F2}");
-            }
-
-            await File.WriteAllTextAsync(Path.Combine(EvalRoot, "usability-log.txt"), log.ToString());
+            var id = await saved.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            var config = Path.Combine(folder, id, "config.json");
+            var loaded = await WMTemplateDocument.LoadAsync(config);
+            Assert.Equal(WMLayoutMigration.V3SchemaVersion, loaded.LayoutSchemaVersion);
+            Assert.Equal(4, loaded.Children.Count);
+            var a = await RenderSampleAsync(config, photo, new() { ["Model"] = "A very long camera model", ["LensModel"] = "35 mm" }, Path.Combine(folder, "top.jpg"));
+            var b = await RenderSampleAsync(config, photo, new() { ["Model"] = "A1", ["LensModel"] = "A very long lens designation" }, Path.Combine(folder, "bottom.jpg"));
+            Assert.NotEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(a)), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b)));
         }
         finally
         {
-            if (window is not null)
-            {
-                try { await window.Designer.DisposeAsync(); } catch { }
-                try { window.Close(); } catch { }
-            }
-            if (log.Length > 0)
-                await File.WriteAllTextAsync(Path.Combine(EvalRoot, "usability-log.txt"), log.ToString());
+            await window.Designer.DisposeAsync();
+            window.Close();
+            Directory.Delete(folder, recursive: true);
         }
     }
 
@@ -621,7 +188,13 @@ public sealed class DesktopDesignerMouseCreationTests
 
                 // Pick a plain JPEG with NO EXIF tags as the default primary photo
                 ui.ClickCanvasBackground();
-                ui.ClickOption("尺寸策略", "跟随主图");
+                var layout = window.GetVisualDescendants().OfType<TemplateLayoutOverlay>().Single();
+                layout.Open();
+                ui.Pump();
+                var follow = Assert.Single(layout.GetVisualDescendants().OfType<RadioButton>(),
+                    button => AutomationProperties.GetName(button) == "跟随主图");
+                ui.MouseClick(follow);
+                layout.TryClose();
                 await ui.WaitForRenderIdleAsync();
                 ui.ClickInspectorButton("选择默认主图");
                 await ui.WaitForRenderIdleAsync();
@@ -821,7 +394,7 @@ public sealed class DesktopDesignerMouseCreationTests
         topLine.Style.Left = WMStyleLength.Percent(10);
         topLine.Style.Top = WMStyleLength.Percent(5);
 
-        var window = new MainWindow(doc) { Width = 1280, Height = 800 };
+        var window = NativeDesignerTestAccess.LegacyLayoutWindow(doc, width: 1280, height: 800);
         window.Show();
         try
         {
@@ -849,7 +422,11 @@ public sealed class DesktopDesignerMouseCreationTests
             bottomBar.Style.Right = WMStyleLength.Percent(5);
             var barNode = WMControlTree.Find(ui.Editor.Draft, bottomBar.ID)!;
             ui.ClickLayerTreeRow(bottomBar.ID);
-            ui.ClickInspectorButton("右对齐");
+            ui.Editor.Mutate("贴右", () =>
+            {
+                barNode.Style.Left = null;
+                barNode.Style.Right = WMStyleLength.Percent(0);
+            }, WMTemplateChangeKind.Layout, [bottomBar.ID]);
             await ui.WaitForRenderIdleAsync();
             ui.DragHandleByCanvasPixels(bottomBar.ID, "w", new Vector(80, 0));
             await ui.WaitForRenderIdleAsync();
@@ -914,15 +491,6 @@ public sealed class DesktopDesignerMouseCreationTests
             Pump(6);
         }
 
-        public void CaptureWindow(string outputPng)
-        {
-            Pump(8);
-            var size = new PixelSize(Math.Max(1, (int)window.Width), Math.Max(1, (int)window.Height));
-            using var rtb = new RenderTargetBitmap(size, new Vector(96, 96));
-            rtb.Render(window);
-            rtb.Save(outputPng);
-        }
-
         private Point CenterInWindow(Control control)
         {
             control.BringIntoView();
@@ -964,24 +532,6 @@ public sealed class DesktopDesignerMouseCreationTests
             Pump(5);
         }
 
-        public void WheelOnCanvas(double deltaY, RawInputModifiers modifiers = RawInputModifiers.None)
-        {
-            var center = Canvas.TranslatePoint(new Point(Canvas.Bounds.Width / 2, Canvas.Bounds.Height / 2), window)!.Value;
-            window.MouseMove(center, modifiers);
-            window.MouseWheel(center, new Vector(0, deltaY), modifiers);
-            Pump(5);
-        }
-
-        public void SpaceDragCanvas(Vector delta)
-        {
-            var start = Canvas.TranslatePoint(new Point(Canvas.Bounds.Width / 2, Canvas.Bounds.Height / 2), window)!.Value;
-            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
-            Pump(2);
-            MouseDrag(start, start + delta);
-            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
-            Pump(4);
-        }
-
         public void ClickToolbarButton(string automationName)
         {
             var btn = Toolbar.GetVisualDescendants().OfType<Button>()
@@ -996,66 +546,12 @@ public sealed class DesktopDesignerMouseCreationTests
             MouseClick(btn);
         }
 
-        public void ClickInspectorHeaderButton(string automationName)
-        {
-            var btn = Inspector.GetVisualDescendants().OfType<Button>()
-                .Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == automationName);
-            MouseClick(btn);
-        }
-
-        public void ClickToggleButton(string automationName)
-        {
-            var btn = Inspector.GetVisualDescendants().OfType<ToggleButton>()
-                .Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == automationName);
-            MouseClick(btn);
-        }
-
-        public void ClickOption(string groupName, string optionLabel)
-        {
-            var group = Inspector.GetVisualDescendants().OfType<Control>()
-                .First(c => c.IsEffectivelyVisible && c.Classes.Contains("inspector-options") && AutomationProperties.GetName(c) == groupName);
-            var radio = group.GetVisualDescendants().OfType<RadioButton>()
-                .Single(r => r.IsEffectivelyVisible && AutomationProperties.GetName(r) == optionLabel);
-            MouseClick(radio);
-        }
-
-        public void ClickLengthUnit(string lengthName, string unitLabel) => ClickOption(lengthName, unitLabel);
-
         public void ToggleSwitch(string labelOrCaption, bool desired)
         {
             var field = Inspector.GetVisualDescendants().OfType<InspectorSwitchField>()
                 .First(f => f.IsEffectivelyVisible && (AutomationProperties.GetName(f.Toggle) == labelOrCaption || f.Caption.Text == labelOrCaption));
             if ((field.Toggle.IsChecked == true) != desired)
                 MouseClick(field.Toggle);
-        }
-
-        public void DragSlider(string label, double targetRatio)
-        {
-            var field = Inspector.GetVisualDescendants().OfType<InspectorNumericField>()
-                .First(f => f.IsEffectivelyVisible && AutomationProperties.GetName(f.Track) == label);
-            field.BringIntoView();
-            Pump(4);
-            var rail = field.Track.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "PART_ContinuousRail")
-                ?? (Control)field.Track;
-            var left = rail.TranslatePoint(new Point(4, rail.Bounds.Height / 2), window)!.Value;
-            var targetX = left.X + Math.Clamp(targetRatio, 0.02, 0.98) * Math.Max(10, rail.Bounds.Width - 8);
-            var end = new Point(targetX, left.Y);
-            MouseDrag(left, end, steps: 6);
-            note("SLIDER", $"Mouse-dragged slider '{label}' (ratio={targetRatio:F2}) -> value={field.Number.Value}");
-        }
-
-        public void SetNumericViaInput(string label, string text)
-        {
-            var field = Inspector.GetVisualDescendants().OfType<InspectorNumericField>()
-                .First(f => f.IsEffectivelyVisible && AutomationProperties.GetName(f.Number) == label);
-            field.BringIntoView();
-            Pump(4);
-            var tb = field.Number.GetVisualDescendants().OfType<TextBox>().First();
-            MouseClick(tb);
-            SelectAllAndType(tb, text);
-            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            Pump(5);
         }
 
         public void TypeName(string name)
@@ -1067,30 +563,6 @@ public sealed class DesktopDesignerMouseCreationTests
             window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             Pump(5);
-        }
-
-        public void PickInlineQuickColor(string colorLabel, string quickHex, int? alphaPercent)
-        {
-            var colorField = Inspector.GetVisualDescendants().OfType<InspectorColorField>()
-                .First(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c.Hex) == colorLabel);
-            if (!colorField.IsPaletteOpen)
-                MouseClick(colorField.Swatch);
-            var quickBtn = colorField.GetVisualDescendants().OfType<Button>()
-                .Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "使用颜色 " + quickHex);
-            MouseClick(quickBtn);
-            if (alphaPercent is { } pct)
-            {
-                var alphaSlider = colorField.GetVisualDescendants().OfType<Slider>()
-                    .Single(s => s.IsEffectivelyVisible && AutomationProperties.GetName(s) == "透明度");
-                alphaSlider.BringIntoView();
-                Pump(4);
-                var origin = alphaSlider.TranslatePoint(new Point(6, alphaSlider.Bounds.Height / 2), window)!.Value;
-                var target = new Point(origin.X + Math.Clamp(pct / 100.0, 0.02, 0.98) * Math.Max(10, alphaSlider.Bounds.Width - 12), origin.Y);
-                MouseDrag(origin, target, steps: 6);
-                note("COLOR", $"Color '{colorLabel}' picked {quickHex} + mouse-dragged alpha -> {colorField.Hex.Text}");
-            }
-            // Collapse palette cleanly
-            MouseClick(colorField.Swatch);
         }
 
         public void ClickLayerTreeRow(string nodeId)
@@ -1159,14 +631,6 @@ public sealed class DesktopDesignerMouseCreationTests
             return Canvas.TranslatePoint(viewPt, window)!.Value;
         }
 
-        public void DragLayerByCanvasPixels(string nodeId, Vector canvasDelta, bool holdAlt)
-        {
-            var start = LayerCanvasPointToWindow(nodeId, 0.5, 0.5);
-            var viewDelta = canvasDelta * Canvas.Zoom;
-            var mods = holdAlt ? RawInputModifiers.Alt : RawInputModifiers.None;
-            MouseDrag(start, start + viewDelta, mods, steps: 10);
-        }
-
         public void DragHandleByCanvasPixels(string nodeId, string handle, Vector canvasDelta)
         {
             var (fx, fy) = handle switch
@@ -1184,45 +648,6 @@ public sealed class DesktopDesignerMouseCreationTests
             var start = LayerCanvasPointToWindow(nodeId, fx, fy);
             var viewDelta = canvasDelta * Canvas.Zoom;
             MouseDrag(start, start + viewDelta, steps: 10);
-        }
-
-        public void RotateLayerByDegrees(string nodeId, double degreesDelta, bool holdShift)
-        {
-            // Rotation handle sits 40 viewport pixels directly above the top-center of the layer!
-            var topCenter = LayerCanvasPointToWindow(nodeId, 0.5, 0.0);
-            var center = LayerCanvasPointToWindow(nodeId, 0.5, 0.5);
-            var handlePt = new Point(topCenter.X, topCenter.Y - 40.0);
-            var radius = Math.Max(40.0, ((Vector)(handlePt - center)).Length);
-            var startAngle = Math.Atan2(handlePt.Y - center.Y, handlePt.X - center.X);
-            var endAngle = startAngle + degreesDelta * Math.PI / 180.0;
-            var endPt = new Point(center.X + Math.Cos(endAngle) * radius, center.Y + Math.Sin(endAngle) * radius);
-            var mods = holdShift ? RawInputModifiers.Shift : RawInputModifiers.None;
-            MouseDrag(handlePt, endPt, mods, steps: 12);
-        }
-
-        public void DoubleClickLayerOnCanvas(string nodeId)
-        {
-            var pt = LayerCanvasPointToWindow(nodeId, 0.5, 0.5);
-            window.MouseMove(pt);
-            window.MouseDown(pt, MouseButton.Left);
-            window.MouseUp(pt, MouseButton.Left);
-            window.MouseDown(pt, MouseButton.Left);
-            window.MouseUp(pt, MouseButton.Left);
-            Pump(8);
-        }
-
-        public void RightClickLayerOnCanvasAndChoose(string nodeId, string menuHeader)
-        {
-            var pt = LayerCanvasPointToWindow(nodeId, 0.5, 0.5);
-            window.MouseMove(pt);
-            window.MouseDown(pt, MouseButton.Right);
-            window.MouseUp(pt, MouseButton.Right);
-            Pump(6);
-            var menu = Assert.IsType<ContextMenu>(Canvas.ContextMenu);
-            var item = menu.Items.OfType<MenuItem>().Single(m => m.Header as string == menuHeader);
-            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            menu.Close();
-            Pump(6);
         }
 
         public void PickAssetViaLibrary(string inspectorButtonName, string assetDisplayName, string fitChoice)
@@ -1320,29 +745,6 @@ public sealed class DesktopDesignerMouseCreationTests
             parent.MouseClick(plusBtn);
         }
 
-        public void ClickAddCustomLiteral(string text)
-        {
-            var btn = form.GetVisualDescendants().OfType<Button>()
-                .FirstOrDefault(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "自定义文字")
-                ?? form.GetVisualDescendants().OfType<Button>()
-                    .First(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "输入自定义文字");
-            parent.MouseClick(btn);
-            var literalInput = form.GetVisualDescendants().OfType<TextBox>()
-                .FirstOrDefault(t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "文字")
-                ?? form.GetVisualDescendants().OfType<TextBox>()
-                    .Last(t => t.IsEffectivelyVisible && t.Classes.Contains("text-composer-literal"));
-            parent.MouseClick(literalInput);
-            parent.SelectAllAndType(literalInput, text);
-        }
-
-        public void SetSelectedSegmentPrefix(string prefix)
-        {
-            var tb = form.GetVisualDescendants().OfType<TextBox>()
-                .First(t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "前缀");
-            parent.MouseClick(tb);
-            parent.SelectAllAndType(tb, prefix);
-        }
-
         public void ClickDone()
         {
             var done = form.GetVisualDescendants().OfType<Button>()
@@ -1410,27 +812,6 @@ public sealed class DesktopDesignerMouseCreationTests
                 Quality: 92));
         await File.WriteAllBytesAsync(outputJpg, exportBytes);
         return exportBytes;
-    }
-
-    private static double MeasureLocalContrast(SKBitmap bmp, int x, int y, int w, int h)
-    {
-        double sumDiff = 0;
-        int count = 0;
-        var maxX = Math.Min(bmp.Width - 2, x + w);
-        var maxY = Math.Min(bmp.Height - 2, y + h);
-        for (int py = Math.Max(0, y); py < maxY; py += 2)
-        {
-            for (int px = Math.Max(0, x); px < maxX; px += 2)
-            {
-                var c1 = bmp.GetPixel(px, py);
-                var c2 = bmp.GetPixel(px + 1, py);
-                var l1 = 0.299 * c1.Red + 0.587 * c1.Green + 0.114 * c1.Blue;
-                var l2 = 0.299 * c2.Red + 0.587 * c2.Green + 0.114 * c2.Blue;
-                sumDiff += Math.Abs(l1 - l2);
-                count++;
-            }
-        }
-        return count > 0 ? sumDiff / count : 0;
     }
 
     private static void GenerateRichTexturedPhoto(string path, int width, int height, bool warmTone)
@@ -1636,19 +1017,4 @@ public sealed class DesktopDesignerMouseCreationTests
         data.SaveTo(fs);
     }
 
-    private static void GenerateFilmStampPng(string path, int width, int height)
-    {
-        using var bmp = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var canvas = new SKCanvas(bmp);
-        canvas.Clear(SKColors.Transparent);
-        using var border = new SKPaint { Color = SKColor.Parse("#F59E0B"), Style = SKPaintStyle.Stroke, StrokeWidth = 5, IsAntialias = true };
-        canvas.DrawRoundRect(new SKRoundRect(new SKRect(6, 6, width - 6, height - 6), 14, 14), border);
-        using var text = new SKPaint { Color = SKColor.Parse("#F59E0B"), TextSize = 36, IsAntialias = true, TextAlign = SKTextAlign.Center, FakeBoldText = true };
-        var m = text.FontMetrics;
-        canvas.DrawText("KODAK 400", width / 2f, height / 2f - (m.Ascent + m.Descent) / 2f, text);
-        using var img = SKImage.FromBitmap(bmp);
-        using var data = img.Encode(SKEncodedImageFormat.Png, 100);
-        using var fs = File.Create(path);
-        data.SaveTo(fs);
-    }
 }

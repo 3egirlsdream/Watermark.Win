@@ -987,7 +987,10 @@ public sealed record WMNewPosterTemplateOptions(
     string Name,
     WMCanvasSizing CanvasSizing,
     bool HasPrimaryAsset,
-    IWMPhotoImportSource? DefaultPrimarySource);
+    IWMPhotoImportSource? DefaultPrimarySource)
+{
+    public bool UseLegacyLayout { get; init; }
+}
 
 public interface IWMExportSink
 {

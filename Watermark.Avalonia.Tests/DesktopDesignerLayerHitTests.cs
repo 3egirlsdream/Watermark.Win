@@ -84,7 +84,7 @@ public sealed class DesktopDesignerLayerHitTests
         parent.Controls = [Node("TINY", parent.ID, 0, 0, "#F2933FFF", 0, 0, 100, 100)];
         var document = Design();
         document.Children = [parent];
-        var window = Open(document);
+        var window = Open(document, useLegacyLayout: true);
         var canvas = Canvas(window);
         try
         {
@@ -147,7 +147,7 @@ public sealed class DesktopDesignerLayerHitTests
     [AvaloniaFact]
     public async Task CanvasDrag_ChangesOnlyTheFrontBranchAndReusesItsPreviewOnRelease()
     {
-        var window = Open(Design());
+        var window = Open(Design(), useLegacyLayout: true);
         var canvas = Canvas(window);
         var editor = canvas.Editor!;
         try
@@ -203,7 +203,7 @@ public sealed class DesktopDesignerLayerHitTests
         var layout = new WMTemplateLayoutSnapshot(preview.CanvasWidth, preview.CanvasHeight, preview.ContentViewport, preview.Bounds);
         using var stream = new MemoryStream(preview.ImageBytes);
         using var bitmap = new Bitmap(stream);
-        var editor = WMTemplateEditorState.Create(document);
+        var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: false, upgradeLayoutToV3: false);
         using var canvas = new TemplateCanvas { Editor = editor, DesktopDesignerViewport = true, AllowViewportPan = false };
         var window = new Window { Width = 620, Height = 550, Content = canvas };
         window.Show();
@@ -257,9 +257,11 @@ public sealed class DesktopDesignerLayerHitTests
         window.MouseUp(point, MouseButton.Left);
     }
 
-    private static MainWindow Open(WMCanvas document)
+    private static MainWindow Open(WMCanvas document, bool useLegacyLayout = false)
     {
-        var window = new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
+        var window = useLegacyLayout
+            ? NativeDesignerTestAccess.LegacyLayoutWindow(document)
+            : new MainWindow(document) { Width = 900, Height = 640, MinWidth = 900 };
         window.Show();
         return window;
     }

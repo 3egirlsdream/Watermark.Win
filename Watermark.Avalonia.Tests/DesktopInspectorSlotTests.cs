@@ -41,7 +41,13 @@ public sealed class DesktopInspectorSlotTests
             }
             Assert.Empty(inspector.GetVisualDescendants().OfType<InspectorOptionGroup<WMPosterAssetFit>>());Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<TextBox>(),t=>AutomationProperties.GetName(t)=="素材槽名称");Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<ToggleSwitch>(),t=>AutomationProperties.GetName(t)=="必须有素材");Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<InspectorNumericField>(),f=>AutomationProperties.GetName(f.Number) is "裁切比例" or "微调旋转");
             Assert.Equal(original,Global.CanvasSerialize(editor.Draft));Assert.Equal(1,editor.HistoryCount);
-            if(!name.StartsWith("logo")) { var headings=inspector.GetVisualDescendants().OfType<TextBlock>().Where(t=>t.IsEffectivelyVisible).Select(t=>t.Text).ToList();Assert.True(headings.IndexOf("连续布局")<headings.IndexOf("容器效果"));Assert.True(headings.IndexOf("容器效果")<headings.IndexOf("变换")); }
+            if (!name.StartsWith("logo"))
+            {
+                var headings = inspector.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToList();
+                Assert.True(headings.IndexOf("卡片") >= 0 && headings.IndexOf("卡片") < headings.IndexOf("卡片效果"));
+                Assert.DoesNotContain("连续布局", headings);
+                Assert.DoesNotContain("变换", headings);
+            }
             void Bounds(Control c,JsonElement e){var r=e.GetProperty("rect");var point=c.TranslatePoint(default,row)!.Value;Near(r.GetProperty("x").GetDouble(),point.X);Near(r.GetProperty("y").GetDouble(),point.Y);Near(r.GetProperty("width").GetDouble(),c.Bounds.Width);Near(r.GetProperty("height").GetDouble(),c.Bounds.Height);}
             void Check(TextBlock t,JsonElement e){Assert.Equal(e.GetProperty("text").GetString(),t.Text);Bounds(t,e);Assert.Equal(int.Parse(e.GetProperty("fontWeight").GetString()!),(int)t.FontWeight);}
         }
