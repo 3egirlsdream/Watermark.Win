@@ -1,0 +1,16 @@
+#!/bin/bash
+# 侧载安装收尾：规范属主，并清除会触发 Gatekeeper 的扩展属性。
+# $2 是安装目标目录（本包 --install-location /Applications，即 /Applications）。
+set -euo pipefail
+
+APP_PATH="${2:-/Applications}/Litograph.app"
+
+if [[ -d "$APP_PATH" ]]; then
+    /usr/sbin/chown -R root:admin "$APP_PATH"
+    # quarantine 会让未公证的应用被 Gatekeeper 拦截；provenance 在 macOS 26 上可能
+    # 让进程卡死在 dyld（与 csproj 中 SanitizeMacCatalystAppBundle 处理的是同一问题）。
+    /usr/bin/find "$APP_PATH" -exec /usr/bin/xattr -d com.apple.quarantine {} \; 2>/dev/null || true
+    /usr/bin/find "$APP_PATH" -exec /usr/bin/xattr -d com.apple.provenance {} \; 2>/dev/null || true
+fi
+
+exit 0

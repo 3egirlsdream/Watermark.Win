@@ -1,0 +1,118 @@
+name: macOS pkg (sideload)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-pkg-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  macos-pkg:
+    name: Mac Catalyst universal pkg
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure SSH for private submodule
+        env:
+          SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
+          SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$SUBMODULE_SSH_KEY" || -z "$SUBMODULE_KNOWN_HOSTS" ]]; then
+            echo "::error::SUBMODULE_SSH_KEY and SUBMODULE_KNOWN_HOSTS must be configured."
+            exit 1
+          fi
+
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$SUBMODULE_SSH_KEY" > "$HOME/.ssh/watermark_submodule_key"
+          printf '%s\n' "$SUBMODULE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/watermark_submodule_key" "$HOME/.ssh/known_hosts"
+
+      - name: Check out Watermark.Shared submodule
+        run: |
+          set -euo pipefail
+          git config --global url."git@github.com:".insteadOf "https://github.com/"
+          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/watermark_submodule_key -o BatchMode=yes -o IdentitiesOnly=yes" \
+            git submodule update --init --recursive
+
+      - name: Remove private submodule credential
+        if: always()
+        run: |
+          rm -f "$HOME/.ssh/watermark_submodule_key"
+          git config --global --unset-all url."git@github.com:".insteadOf || true
+      - uses: actions/setup-dotnet@v5
+        id: setup-dotnet
+        with:
+          dotnet-version: 8.0.x
+      - name: Pin .NET SDK for this run
+        run: >-
+          dotnet new globaljson
+          --sdk-version "${{ steps.setup-dotnet.outputs.dotnet-version }}"
+          --roll-forward latestPatch
+          --force
+      - name: Select Xcode 16
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          xcode_path=""
+          for candidate in /Applications/Xcode_16*.app; do
+            if [[ -d "$candidate" ]]; then
+              xcode_path="$candidate"
+            fi
+          done
+          if [[ -z "$xcode_path" ]]; then
+            echo "::error::Xcode 16 is required by the installed .NET MAUI workload."
+            exit 1
+          fi
+
+          sudo xcode-select -s "$xcode_path/Contents/Developer"
+          xcodebuild -version
+      - name: Install workload
+        run: dotnet workload install maui-maccatalyst maui-tizen
+      - name: Import Developer ID certificate
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$MACOS_CERTIFICATE_P12" || -z "$MACOS_CERTIFICATE_PASSWORD" ]]; then
+            echo "::error::MACOS_CERTIFICATE_P12 (base64) and MACOS_CERTIFICATE_PASSWORD must be configured."
+            exit 1
+          fi
+
+          p12="$RUNNER_TEMP/developer_id.p12"
+          keychain="$RUNNER_TEMP/build.keychain"
+          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$p12"
+
+          security create-keychain -p pkgbuild "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p pkgbuild "$keychain"
+          security import "$p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k pkgbuild "$keychain" > /dev/null
+          security list-keychain -d user -s "$keychain" login.keychain-db
+          rm -f "$p12"
+      - name: Build self-contained pkg
+        env:
+          MACOS_CODESIGN_PROVISION: ${{ secrets.MACOS_CODESIGN_PROVISION }}
+        run: scripts/build-macos-pkg.sh
+      - name: Upload pkg
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-pkg
+          if-no-files-found: error
+          path: |
+            deliverables/litograph-*/Litograph-*.pkg
+            deliverables/litograph-*/SHA256SUMS.txt
