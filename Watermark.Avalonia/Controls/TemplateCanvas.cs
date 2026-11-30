@@ -75,6 +75,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         Focusable = true;
         ClipToBounds = true;
+        DragDrop.AddDragEnterHandler(this, OnComponentDragOver);
+        DragDrop.AddDragOverHandler(this, OnComponentDragOver);
+        DragDrop.AddDropHandler(this, OnComponentDrop);
     }
 
     public WMTemplateEditorState? Editor

@@ -1,0 +1,235 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+
+namespace Watermark.Avalonia.Controls;
+
+public sealed class TemplateComponentPalette : StackPanel
+{
+    private readonly Button trigger;
+    private readonly Border panel;
+    private readonly DispatcherTimer dismissTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private bool pinned;
+    private bool dragging;
+
+    public bool IsExpanded => panel.IsVisible;
+    public Func<Type, Task>? AddRequested { get; set; }
+    public Action<string>? ReportError { get; set; }
+    public event Action? Expanded;
+
+    public TemplateComponentPalette(DesignerLayerTree layers)
+    {
+        HorizontalAlignment = HorizontalAlignment.Left;
+        VerticalAlignment = VerticalAlignment.Top;
+        Spacing = 5;
+        Margin = new Thickness(14, 12, 0, 0);
+        TextElement.SetFontFamily(this, StudioTheme.UiFont);
+        trigger = new Button
+        {
+            Content = new PhosphorIcon("squares-four") { Width = 19, Height = 19 },
+            Width = 36, Height = 36, MinWidth = 0, MinHeight = 0, Padding = default,
+            Background = StudioTheme.CardSurface, Foreground = StudioTheme.InkPrimary,
+            BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9),
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand), Classes = { "color-action" }
+        };
+        AutomationProperties.SetAutomationId(trigger, "template-components-toggle");
+        AutomationProperties.SetName(trigger, "组件和图层");
+        ToolTip.SetTip(trigger, "组件和图层");
+        trigger.Click += (_, _) =>
+        {
+            if (pinned) TryClose();
+            else { pinned = true; SetExpanded(true); }
+        };
+        Children.Add(new Border
+        {
+            Child = trigger, HorizontalAlignment = HorizontalAlignment.Left,
+            CornerRadius = new CornerRadius(9), BoxShadow = StudioTheme.FloatingShadow
+        });
+
+        var tiles = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 5 };
+        var column = 0;
+        foreach (var component in TemplateComponentDrag.Components)
+        {
+            var tile = new ComponentButton(this, component);
+            Grid.SetColumn(tile, column++);
+            tiles.Children.Add(tile);
+        }
+        var tools = new StackPanel
+        {
+            Spacing = 7, Margin = new Thickness(10, 9, 10, 10),
+            Children =
+            {
+                new TextBlock { Text = "组件", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkPrimary },
+                tiles
+            }
+        };
+        var divider = new Border { Height = 1, Background = StudioTheme.Border };
+        Grid.SetRow(divider, 1);
+        Grid.SetRow(layers, 2);
+        panel = new Border
+        {
+            Width = 276, Height = 315, IsVisible = false,
+            Background = StudioTheme.CardSurface, BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10), BoxShadow = StudioTheme.FloatingShadow,
+            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Children = { tools, divider, layers } }
+        };
+        AutomationProperties.SetAutomationId(panel, "template-components-panel");
+        Children.Add(panel);
+        dismissTimer.Tick += (_, _) =>
+        {
+            dismissTimer.Stop();
+            if (pinned || dragging || IsPointerOver) return;
+            if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox input
+                && input.FindAncestorOfType<TemplateComponentPalette>() == this) return;
+            SetExpanded(false);
+        };
+        LostFocus += (_, _) => ScheduleDismiss();
+    }
+
+    public bool TryClose()
+    {
+        if (!IsExpanded || dragging) return false;
+        var restoreFocus = IsKeyboardFocusWithin;
+        Reset();
+        if (restoreFocus) trigger.Focus();
+        return true;
+    }
+
+    public void Reset()
+    {
+        pinned = false;
+        SetExpanded(false);
+    }
+
+    protected override void OnPointerEntered(PointerEventArgs e)
+    {
+        base.OnPointerEntered(e);
+        if (e.Pointer.Type == PointerType.Mouse && IsEffectivelyEnabled) SetExpanded(true);
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        ScheduleDismiss();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        Reset();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void SetExpanded(bool expanded)
+    {
+        dismissTimer.Stop();
+        if (IsExpanded == expanded) return;
+        panel.IsVisible = expanded;
+        trigger.Classes.Set("active", expanded);
+        if (expanded) Expanded?.Invoke();
+    }
+
+    private void ScheduleDismiss()
+    {
+        if (IsExpanded && !pinned && !dragging && !IsPointerOver) dismissTimer.Start();
+    }
+
+    private async Task DragAsync(Type type, PointerEventArgs e)
+    {
+        dragging = true;
+        dismissTimer.Stop();
+        try { await DragDrop.DoDragDropAsync(e, TemplateComponentDrag.Create(type), DragDropEffects.Copy); }
+        catch (Exception ex) { ReportError?.Invoke(ex.Message); }
+        finally { dragging = false; ScheduleDismiss(); }
+    }
+
+    private sealed class ComponentButton : Button
+    {
+        private readonly TemplateComponentPalette palette;
+        private readonly Type type;
+        private IPointer? pressedPointer;
+        private Point pressPoint;
+        private bool dragged;
+        protected override Type StyleKeyOverride => typeof(Button);
+
+        public ComponentButton(TemplateComponentPalette palette, TemplateComponentDrag.Component component)
+        {
+            this.palette = palette;
+            type = component.Type;
+            Content = new StackPanel
+            {
+                Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center,
+                Children =
+                {
+                    new PhosphorIcon(component.Icon) { Width = 17, Height = 17, HorizontalAlignment = HorizontalAlignment.Center },
+                    new TextBlock { Text = component.Name, FontSize = 11, TextAlignment = TextAlignment.Center }
+                }
+            };
+            Height = 45; MinWidth = 0; MinHeight = 0; Padding = default;
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            HorizontalContentAlignment = HorizontalAlignment.Center;
+            VerticalContentAlignment = VerticalAlignment.Center;
+            Background = StudioTheme.PanelSurface; Foreground = StudioTheme.InkPrimary;
+            BorderBrush = StudioTheme.Border; BorderThickness = new Thickness(1); CornerRadius = new CornerRadius(6);
+            Cursor = new Cursor(StandardCursorType.Hand);
+            Classes.Add("color-action");
+            AutomationProperties.SetAutomationId(this, "template-component-" + component.Key);
+            AutomationProperties.SetName(this, "添加" + component.Name);
+            Click += async (_, _) =>
+            {
+                if (!palette.dragging && palette.AddRequested is { } add) await add(type);
+            };
+        }
+
+        protected override void OnPointerPressed(PointerPressedEventArgs e)
+        {
+            if (e.Pointer.Type == PointerType.Mouse && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            {
+                pressedPointer = e.Pointer;
+                pressPoint = e.GetPosition(this);
+                dragged = false;
+            }
+            base.OnPointerPressed(e);
+        }
+
+        protected override async void OnPointerMoved(PointerEventArgs e)
+        {
+            base.OnPointerMoved(e);
+            if (!ReferenceEquals(pressedPointer, e.Pointer) || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
+                || ((Vector)(e.GetPosition(this) - pressPoint)).Length < 5) return;
+            pressedPointer = null;
+            dragged = true;
+            e.Handled = true;
+            await palette.DragAsync(type, e);
+        }
+
+        protected override void OnPointerReleased(PointerReleasedEventArgs e)
+        {
+            pressedPointer = null;
+            base.OnPointerReleased(e);
+        }
+
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            pressedPointer = null;
+            base.OnPointerCaptureLost(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.Key is Key.Enter or Key.Space) dragged = false;
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnClick()
+        {
+            if (!dragged) base.OnClick();
+        }
+    }
+}

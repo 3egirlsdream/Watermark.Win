@@ -317,7 +317,17 @@ public static class WMControlTree
         return true;
     }
 
-    public static IWMControl Add(WMCanvas canvas, Type controlType, string? preferredParentId)
+    public static bool CanAdd(WMCanvas canvas, Type controlType, string? parentId, int? insertionIndex = null)
+    {
+        if (controlType != typeof(WMContainer) && controlType != typeof(WMText)
+            && controlType != typeof(WMLogo) && controlType != typeof(WMLine)) return false;
+        var parent = parentId is null ? null : Find(canvas, parentId) as WMContainer;
+        if (parentId is not null && parent is not { IsLocked: false }) return false;
+        return (controlType != typeof(WMContainer) || CanAddContainer(canvas, parent, 1))
+            && (insertionIndex is null || insertionIndex >= 0 && insertionIndex <= (parent?.Controls ?? canvas.Children).Count);
+    }
+
+    public static IWMControl Add(WMCanvas canvas, Type controlType, string? preferredParentId, int? insertionIndex = null)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentNullException.ThrowIfNull(controlType);
@@ -333,10 +343,10 @@ public static class WMControlTree
             // representation for intentional decorative copy.
             text.Exifs.Add(new WMExifConfigInfo { Prefix = "文字" });
         }
-        return Add(canvas, control, preferredParentId);
+        return Add(canvas, control, preferredParentId, insertionIndex);
     }
 
-    public static IWMControl Add(WMCanvas canvas, IWMControl control, string? preferredParentId)
+    public static IWMControl Add(WMCanvas canvas, IWMControl control, string? preferredParentId, int? insertionIndex = null)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentNullException.ThrowIfNull(control);
@@ -346,33 +356,32 @@ public static class WMControlTree
             && control is not WMLine)
             throw new ArgumentException("控件类型无效。", nameof(control));
 
-        var usedIds = Flatten(canvas).Select(existing => existing.ID).ToHashSet(StringComparer.Ordinal);
-        AssignNewUniqueId(control, usedIds);
         var parent = preferredParentId == null ? null : Find(canvas, preferredParentId) as WMContainer;
         if (preferredParentId is not null && parent is null)
             throw new ArgumentException("目标容器不存在。", nameof(preferredParentId));
+        if (control is WMContainer container && !CanAddContainer(canvas, parent, ContainerDepth(container)))
+            throw new InvalidOperationException("容器只能保留根级和一层嵌套，共两级。");
+        var siblings = parent?.Controls ?? canvas.Children;
+        var index = insertionIndex ?? siblings.Count;
+        if (index < 0 || index > siblings.Count)
+            throw new ArgumentOutOfRangeException(nameof(insertionIndex));
 
+        var usedIds = Flatten(canvas).Select(existing => existing.ID).ToHashSet(StringComparer.Ordinal);
+        AssignNewUniqueId(control, usedIds);
         if (canvas.LayoutSchemaVersion >= WMLayoutMigration.CurrentSchemaVersion)
         {
             WMLayoutMigration.ApplyNewNodeDefaults(control, isRoot: parent is null);
             if (parent is null && control is not WMContainer)
                 OffsetNewRootLeaf(canvas, control);
         }
-        if (parent is null)
-        {
-            canvas.Children.Add(control);
-        }
-        else
-        {
-            if (control is WMContainer container
-                && (!TryGetContainerDepth(canvas, parent, out var parentDepth)
-                    || parentDepth + ContainerDepth(container) > MaxContainerDepth))
-                throw new InvalidOperationException("容器只能保留根级和一层嵌套，共两级。");
-            parent.Controls.Add(control);
-        }
+        siblings.Insert(index, control);
         SynchronizeParentMetadata(canvas);
         return control;
     }
+
+    private static bool CanAddContainer(WMCanvas canvas, WMContainer? parent, int containerDepth) =>
+        parent is null || TryGetContainerDepth(canvas, parent, out var parentDepth)
+        && parentDepth + containerDepth <= MaxContainerDepth;
 
     private static void OffsetNewRootLeaf(WMCanvas canvas, IWMControl control)
     {

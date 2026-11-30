@@ -36,7 +36,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     public Func<string, int, Task<bool>> ConfirmDeleteAsync { get; set; } = (_, _) => Task.FromResult(false);
     public Func<WMDesignSceneFrame?> GetFrame { get; set; } = () => null;
 
-    public DesignerLayerTree(bool mobileStyle = false)
+    public DesignerLayerTree(bool mobileStyle = false, bool showAddMenu = true)
     {
         MobileStyle = mobileStyle;
         RowDefinitions = new RowDefinitions(mobileStyle ? "52,*" : "48,*"); Background = Brush("#F8F9FB"); Focusable = true;
@@ -57,12 +57,15 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             count.Margin = new Thickness(0, 1, 0, 0);
         }
         title.Children.Add(heading); title.Children.Add(count); header.Children.Add(title);
-        var add = ActionButton("plus", "添加", "添加图层", () => { }); add.Padding = new Thickness(7, 0); add.Height = add.MinHeight = 30;
-        var commands = new[] { ("folder", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
-            ("image", "图标", typeof(WMLogo)), ("minus", "分割线", typeof(WMLine)) };
-        if (MobileStyle) add.Click += (_, _) => OpenMobileMenu(add, commands.Select(item => (item.Item1, item.Item2, (Func<Task>)(() => AddAsync(item.Item3, null)))));
-        else ConfigureDesktopAdd(add, commands.Select(item => Menu(item.Item1, item.Item2, () => AddAsync(item.Item3, null))));
-        Grid.SetColumn(add, 1); header.Children.Add(add);
+        if (showAddMenu)
+        {
+            var add = ActionButton("plus", "添加", "添加图层", () => { }); add.Padding = new Thickness(7, 0); add.Height = add.MinHeight = 30;
+            var commands = new[] { ("folder", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
+                ("image", "图标", typeof(WMLogo)), ("minus", "分割线", typeof(WMLine)) };
+            if (MobileStyle) add.Click += (_, _) => OpenMobileMenu(add, commands.Select(item => (item.Item1, item.Item2, (Func<Task>)(() => AddAsync(item.Item3, null)))));
+            else ConfigureDesktopAdd(add, commands.Select(item => Menu(item.Item1, item.Item2, () => AddAsync(item.Item3, null))));
+            Grid.SetColumn(add, 1); header.Children.Add(add);
+        }
         Children.Add(new Border { Child = header, BorderBrush = Brush("#DCE1E8"), BorderThickness = new Thickness(0, 0, 0, 1) });
         scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         if (!MobileStyle)
@@ -76,6 +79,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         hoverTimer.Tick += (_, _) => ExpandHovered();
         scrollTimer.Tick += (_, _) => AutoScroll();
         LayoutUpdated += (_, _) => RefreshDropAfterLayout();
+        if (!MobileStyle) RegisterComponentDropHandlers();
     }
 
     public void Present(WMTemplateEditorState? state)

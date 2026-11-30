@@ -90,8 +90,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         StageBackground = Brushes.Transparent, ShowStageGrid = false, ShowEmptyContainerWireframes = false
     };
     private readonly TemplateInspector appliedInspector = new() { EditDefaultPrimary = false };
-    private readonly DesignerLayerTree appliedLayers = new() { Height = 170, IsVisible = false };
-    private readonly Button toggleAppliedLayers;
+    private readonly DesignerLayerTree appliedLayers = new(showAddMenu: false);
+    private readonly TemplateComponentPalette appliedComponents;
     private readonly TemplateLayoutOverlay appliedLayout;
     private readonly WMNativeAppliedTemplateSession appliedSession;
     private readonly ComponentDesignHost appliedDesignHost = new();
@@ -299,6 +299,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         previewPane.ComparisonRequested += async active => await HoldComparisonAsync(active);
         previewPane.ExifRequested += async () => await RunAsync(ShowPhotoMetadataAsync);
         stage.Children.Add(previewPane);
+        appliedComponents = new TemplateComponentPalette(appliedLayers) { IsVisible = false };
+        appliedComponents.AddRequested = type => RunAsync(() => AddAppliedLayerAsync(type, parent: null));
+        appliedComponents.Expanded += () => appliedLayers.Present(appliedSession.Editor);
+        appliedComponents.ReportError = message => ShowToast(message, true);
+        stage.Children.Add(appliedComponents);
         stage.Children.Add(recoveryControls);
         recoveryControls.RecoveryRequested += async request => await RunAsync(() => RecoverWorkspaceAsync(request));
         workspacePage.Children.Add(stage);
@@ -354,20 +359,14 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         work.Children.Add(watermarkPanel); work.Children.Add(exportSettings);
         appliedFooter = new DesktopAppliedTemplateFooter();
         var replaceTemplate = Command("frame-corners", "更换模板", () => BrowseWatermarkTemplatesAsync(true));
-        toggleAppliedLayers = Command("stack", "图层", ToggleAppliedLayersAsync);
-        var editorCommands = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(12, 10, 12, 6),
-            Children = { replaceTemplate, At(toggleAppliedLayers, 1) }
-        };
-        Grid.SetRow(appliedLayers, 1);
-        Grid.SetRow(appliedInspector, 2);
-        Grid.SetRow(appliedFooter, 3);
+        replaceTemplate.Margin = new Thickness(12, 10, 12, 6);
+        Grid.SetRow(appliedInspector, 1);
+        Grid.SetRow(appliedFooter, 2);
         appliedSettings = new Border
         {
             Background = Brushes.White, BorderBrush = Brush("#D7DDE6"), BorderThickness = new Thickness(1, 0, 0, 0),
             IsVisible = false, ClipToBounds = true,
-            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), Children = { editorCommands, appliedLayers, appliedInspector, appliedFooter } }
+            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { replaceTemplate, appliedInspector, appliedFooter } }
         };
         AutomationProperties.SetAutomationId(appliedSettings, "applied-inspector");
         work.Children.Add(appliedSettings);
@@ -383,7 +382,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedInspector.DeleteRequested = id => RunAsync(() => DeleteAppliedLayerAsync(id));
         appliedInspector.EditTextContentRequested = id => RunAsync(() => EditAppliedTextAsync(id));
         appliedInspector.EditAssetRequested = OpenAppliedAssetEditor;
-        appliedLayers.AddRequested = AddAppliedLayerAsync;
+        appliedLayers.AddRequested = (type, parent) => AddAppliedLayerAsync(type, parent);
+        appliedLayers.ComponentDropRequested = (type, parent, index) => RunAsync(() => AddAppliedLayerAsync(type, parent, insertionIndex: index));
+        appliedCanvas.ComponentDropRequested = (type, position) => RunAsync(() => AddAppliedLayerAsync(type, parent: null, canvasPositionPercent: position));
         appliedLayers.GetFrame = () => appliedCanvas.CurrentFrame;
         appliedLayers.Failed += message => ShowToast(message, true);
         appliedLayers.BusyChanged += Refresh;
@@ -403,7 +404,12 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             DesktopLayerDeleteDialog.ConfirmAsync(this, overlayRoot, applicationContent, name, count, fromInspector: false);
         host.Controller.Changed += OnStateChanged;
         Deactivated += (_, _) => { previewPane.EndComparison(); HideAssetHover(); };
-        workspacePage.PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty && !workspacePage.IsVisible) previewPane.EndComparison(); };
+        workspacePage.PropertyChanged += (_, args) =>
+        {
+            if (args.Property != IsVisibleProperty || workspacePage.IsVisible) return;
+            previewPane.EndComparison();
+            appliedComponents.Reset();
+        };
         KeyDown += HandleWorkspaceShortcut;
         templateLibrary.Library.Changed += OnLibraryChanged;
         SizeChanged += (_, _) => UpdateWorkspaceColumns(Bounds.Width);
@@ -1124,6 +1130,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     {
         var enabled = HasCurrentAppliedDesign && !editingApplied && !appliedSession.IsBusy && !appliedLayers.IsBusy && appliedAssetEditor is null;
         appliedCanvas.IsHitTestVisible = appliedLayout.IsEnabled = enabled;
+        // Keep the tree enabled while its own confirmation dialog settles.
+        appliedComponents.IsEnabled = HasCurrentAppliedDesign && !editingApplied && !appliedSession.IsBusy && appliedAssetEditor is null;
     }
 
     private void DuplicateAppliedLayer(string id)
@@ -1189,6 +1197,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         }
         if (e.Key == Key.Escape && (appliedLayers.TryHandleBack() || !appliedCanvas.IsInteracting && appliedLayout.TryClose()))
         { e.Handled = true; appliedCanvas.Focus(); return; }
+        if (e.Key == Key.Escape && !appliedCanvas.IsInteracting && appliedComponents.TryClose())
+        { e.Handled = true; return; }
         if (e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
@@ -1253,6 +1263,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (!ReferenceEquals(appliedCanvas.Editor, editor))
         {
             CloseAppliedAssetEditor();
+            appliedComponents.Reset();
             DetachAppliedDesignHost(clearCanvas: true);
             appliedCanvas.Editor = editor;
             appliedLayout.Display(editor);
@@ -1261,19 +1272,19 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         }
         if (!active)
         {
-            appliedLayers.IsVisible = false;
             browsingWatermarkTemplates = false;
             DetachAppliedDesignHost(clearCanvas: true);
         }
         appliedCanvas.IsVisible = active && !state.IsComparingOriginal && appliedAssetEditor?.CropView.IsVisible != true;
         appliedLayout.IsVisible = appliedCanvas.IsVisible && appliedAssetEditor is null;
+        appliedComponents.IsVisible = appliedLayout.IsVisible && !browsingWatermarkTemplates;
+        if (!appliedComponents.IsVisible) appliedComponents.Reset();
         UpdateAppliedGeometryAvailability();
         appliedSettings.IsEnabled = !editingApplied;
         appliedInspector.IsEnabled = !appliedSession.IsBusy && !appliedLayers.IsBusy;
         appliedLayers.IsEnabled = !appliedSession.IsBusy;
-        if (appliedLayers.IsVisible && editor is { IsTransactionActive: false }) appliedLayers.Present(editor);
+        if (appliedComponents.IsExpanded && editor is { IsTransactionActive: false }) appliedLayers.Present(editor);
         appliedSettings.IsVisible = active && !browsingWatermarkTemplates && appliedAssetEditor is null;
-        toggleAppliedLayers.Classes.Set("active", appliedLayers.IsVisible);
         watermarkPanel.IsVisible = active ? browsingWatermarkTemplates : !showingExport;
         watermarkActions.IsVisible = !active && (getTemplate is not null || state.TemplateId is not null);
         returnToWatermarkInspector.IsVisible = browsingWatermarkTemplates;

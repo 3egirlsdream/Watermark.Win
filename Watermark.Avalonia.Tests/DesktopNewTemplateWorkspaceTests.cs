@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
@@ -47,7 +48,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var layers = Field<DesignerLayerTree>(window, "appliedLayers");
 
         Click(Button(window, "模板设计器"));
-        await Until(() => layers.IsEffectivelyVisible && canvas.CurrentFrame is not null && canvas.IsEffectivelyVisible);
+        await Until(() => canvas is { CurrentFrame: not null, IsEffectivelyVisible: true, IsHitTestVisible: true }
+            && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         Assert.Contains(canvas, preview.GetVisualDescendants());
         Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
         Assert.Equal("Actual camera", Field<WMPreTemplateProxy>(window, "appliedProxy").Exif["Make"]);
@@ -55,7 +57,9 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var draft = canvas.Editor!;
         Assert.Equal(WMCanvasSizingMode.FollowPrimary, draft.Draft.CanvasSizing.Mode);
         draft.Mutate("重命名模板", () => draft.Draft.Name = "从当前照片建立");
-        NativeLayerTestActions.AddLine(layers);
+        Click(Button(window, "组件和图层"));
+        await Until(() => layers.IsEffectivelyVisible);
+        Click(Button(window, "添加分割线"));
         Assert.Single(draft.Draft.Children.OfType<WMLine>());
         var beforeSave = host.Controller.State;
         var beforeMetrics = host.Metrics.Snapshot();
@@ -82,6 +86,89 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Assert.Single(canvas.Editor!.Draft.Children.OfType<WMLine>());
 
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+    }
+
+    [AvaloniaFact]
+    public async Task RealWorkbench_ComponentPaletteHoversAndDropsIntoZoomedCanvasAndContainer()
+    {
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var host = fixture.Host;
+        var canvas = Field<TemplateCanvas>(window, "appliedCanvas");
+        var layers = Field<DesignerLayerTree>(window, "appliedLayers");
+        Button(window, "模板设计器").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await Until(() => canvas is { CurrentFrame: not null, IsEffectivelyVisible: true, IsHitTestVisible: true }
+            && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        var editor = canvas.Editor!;
+        var palette = Assert.Single(window.GetVisualDescendants().OfType<TemplateComponentPalette>());
+        var toggle = ById<Button>(palette, "template-components-toggle");
+        window.UpdateLayout();
+        Assert.False(palette.IsExpanded);
+        Assert.False(layers.IsEffectivelyVisible);
+        var before = host.Metrics.Snapshot();
+
+        window.MouseMove(Center(toggle, window));
+        await Until(() => palette.IsExpanded && layers.IsEffectivelyVisible);
+        window.UpdateLayout();
+        var tile = ById<Button>(palette, "template-component-container");
+        Assert.Equal("添加容器", AutomationProperties.GetName(tile));
+        window.MouseMove(Center(tile, window));
+        Assert.True(palette.IsExpanded);
+        window.MouseMove(Center(canvas, window));
+        await Until(() => !palette.IsExpanded);
+
+        Assert.True(toggle.Focus());
+        Press(PhysicalKey.Enter);
+        await Until(() => palette.IsExpanded);
+        Press(PhysicalKey.Escape);
+        await Until(() => !palette.IsExpanded);
+
+        var frame = canvas.CurrentFrame!;
+        var viewport = frame.ContentViewport;
+        canvas.SetZoom(Math.Min(canvas.Bounds.Width / frame.CanvasWidth, canvas.Bounds.Height / frame.CanvasHeight) * .7);
+        var pointOnPaper = new Point(viewport.X + viewport.Width * .32, viewport.Y + viewport.Height * .41);
+        var pointOnCanvas = canvas.ViewTransform.Transform(pointOnPaper);
+        var count = editor.HistoryCount;
+        Drop(typeof(WMContainer), canvas.TranslatePoint(pointOnCanvas, window)!.Value);
+        await Until(() => editor.HistoryCount == count + 1);
+        var container = Assert.IsType<WMContainer>(Assert.Single(editor.Draft.Children));
+        Assert.Equal(WMPosition.Absolute, container.Style.Position);
+        Assert.Equal(32, container.Style.Left!.Value, 5);
+        Assert.Equal(41, container.Style.Top!.Value, 5);
+        Assert.Equal(container.ID, editor.SelectedControlId);
+
+        toggle.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await Until(() => palette.IsExpanded && layers.IsEffectivelyVisible);
+        window.UpdateLayout();
+        var row = ById<Border>(layers, $"layer-row-{container.ID}");
+        Drop(typeof(WMLine), Center(row, window));
+        await Until(() => editor.HistoryCount == count + 2);
+        var child = Assert.IsType<WMLine>(Assert.Single(container.Controls));
+        Assert.Equal(container.ID, child.PNode!.PID);
+        Assert.Equal(0, child.PNode.SEQ);
+        Assert.Equal(WMPosition.Static, child.Style.Position);
+        Assert.Equal(child.ID, editor.SelectedControlId);
+        await Until(() => canvas.CurrentFrame?.Layers.Any(layer => layer.NodeId == child.ID) == true);
+        Assert.False(editor.IsTransactionActive);
+        Assert.True(editor.Undo());
+        Assert.Empty(Assert.IsType<WMContainer>(Assert.Single(editor.Draft.Children)).Controls);
+        Assert.Equal(before.Calls, host.Metrics.Snapshot().Calls);
+
+        static T ById<T>(Control owner, string id) where T : Control =>
+            Assert.Single(owner.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+        }
+
+        void Drop(Type type, Point position)
+        {
+            var transfer = TemplateComponentDrag.Create(type);
+            window.DragDrop(position, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(position, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+        }
     }
 
     [AvaloniaFact]

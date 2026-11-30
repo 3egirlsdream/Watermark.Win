@@ -232,12 +232,12 @@ public sealed class NativeAppliedTemplateTests : IDisposable
             await host.Controller.ImportMediaAsync([Source(Photo("workbench.png", SKColors.Coral))]);
             Click(Command(window, "应用编辑器模板"));
             await UntilAsync(() => host.Controller.State.HasTransientEdits && window.GetVisualDescendants().OfType<TemplateCanvas>().Any(canvas => canvas.IsVisible && canvas.CurrentFrame is not null));
-            Click(Command(window, "图层"));
+            Click(Command(window, "组件和图层"));
             var layers = Assert.Single(window.GetVisualDescendants().OfType<DesignerLayerTree>());
-            Assert.True(layers.IsEffectivelyVisible);
+            await UntilAsync(() => layers.IsEffectivelyVisible);
             Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
             window.UpdateLayout();
-            NativeLayerTestActions.AddLine(layers);
+            Click(Command(window, "添加分割线"));
             Click(Command(window, "应用模板"));
             await UntilAsync(() => !host.Controller.State.HasTransientEdits && !layers.IsEffectivelyVisible);
             Assert.False(host.Controller.State.HasTransientEdits); Assert.Empty(host.Controller.State.History);

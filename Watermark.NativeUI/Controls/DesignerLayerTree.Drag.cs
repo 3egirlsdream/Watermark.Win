@@ -174,10 +174,20 @@ public sealed partial class DesignerLayerTree
 
     private void UpdateCandidate(Point point)
     {
+        if (componentDragType is { } type)
+        {
+            PresentCandidate(LocateComponentDrop(point, type));
+            return;
+        }
         var next = CanEdit ? Locate(point) : null;
         if (next is not null && (draggedId is null
             || !ValidateDrop(draggedId, next.Parent, next.Index, out _, out var changesOrder)
             || (!changesOrder && !UsesWindowsDesktopStyle))) next = null;
+        PresentCandidate(next);
+    }
+
+    private void PresentCandidate(DropCandidate? next)
+    {
         if (Equals(next, candidate)) return;
         ClearCandidate(); candidate = next;
         if (next?.View is Border border)
@@ -220,14 +230,15 @@ public sealed partial class DesignerLayerTree
     private void ExpandHovered()
     {
         var id = hoverId; hoverTimer.Stop(); hoverId = null;
-        if (!dragging || id is null || !collapsed.Remove(id)) return;
+        if (!HasActiveDrop || id is null || !collapsed.Remove(id)) return;
         ClearCandidate();
         refreshDropAfterLayout = true;
         PreserveWindowsLayerFocus(() => Refresh(true));
     }
     private void AutoScroll()
     {
-        if (!dragging || this.TranslatePoint(lastPoint, scroll) is not { } point) return;
+        if (!HasActiveDrop || this.TranslatePoint(lastPoint, scroll) is not { } point) return;
+        if (componentDragType is not null && !new Rect(scroll.Bounds.Size).Contains(point)) return;
         var delta = point.Y < 28 ? -10 : point.Y > scroll.Bounds.Height - 28 ? 10 : 0;
         if (delta == 0) return;
         var next = Math.Clamp(scroll.Offset.Y + delta, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
@@ -240,11 +251,11 @@ public sealed partial class DesignerLayerTree
     {
         if (!refreshDropAfterLayout) return;
         refreshDropAfterLayout = false;
-        if (dragging) UpdateCandidate(lastPoint);
+        if (HasActiveDrop) UpdateCandidate(lastPoint);
     }
     private void EndDrag()
     {
-        var pointer = dragPointer; dragPointer = null; draggedId = null; dragging = false; refreshDropAfterLayout = false;
+        var pointer = dragPointer; dragPointer = null; draggedId = null; dragging = false; componentDragType = null; refreshDropAfterLayout = false;
         scrollTimer.Stop(); ClearCandidate();
         dragKeyScope?.RemoveHandler(KeyDownEvent, CancelDragOnEscape);
         dragKeyScope = null;

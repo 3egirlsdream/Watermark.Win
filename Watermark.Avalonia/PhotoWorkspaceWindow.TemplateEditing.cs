@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -53,7 +54,6 @@ public sealed partial class PhotoWorkspaceWindow
             () => IsCurrent() && host.Controller.State.Mode == WMWorkspaceMode.Template, setApplyScope: true);
         if (!IsCurrent() || !ReferenceEquals(host.Controller.State.TemplateEdit, edit)) return;
         ShowLibrary(false);
-        appliedLayers.IsVisible = true;
         Refresh();
 
         bool IsCurrent() => version == templateApplicationVersion && IsWorkspaceContextCurrent(initial)
@@ -72,22 +72,16 @@ public sealed partial class PhotoWorkspaceWindow
         Refresh();
     }
 
-    private Task ToggleAppliedLayersAsync()
-    {
-        if (!CanEditApplied) return Task.CompletedTask;
-        appliedLayers.IsVisible = !appliedLayers.IsVisible;
-        if (appliedLayers.IsVisible) appliedLayers.Present(appliedSession.Editor);
-        toggleAppliedLayers.Classes.Set("active", appliedLayers.IsVisible);
-        return Task.CompletedTask;
-    }
-
-    private Task AddAppliedLayerAsync(Type type, string? parent)
+    private Task AddAppliedLayerAsync(Type type, string? parent, int? insertionIndex = null, Point? canvasPositionPercent = null)
     {
         if (!CanEditApplied || appliedSession.Editor is not { } editor) return Task.CompletedTask;
         var initial = host.Controller.State;
+        var revision = editor.CurrentRevision;
         bool IsCurrent() => CanEditApplied && ReferenceEquals(appliedSession.Editor, editor)
-            && IsWorkspaceContextCurrent(initial) && host.Controller.State.CurrentMediaId == initial.CurrentMediaId;
-        return TemplateLayerCommands.AddAsync(editor, type, parent, IsCurrent);
+            && IsWorkspaceContextCurrent(initial) && host.Controller.State.CurrentMediaId == initial.CurrentMediaId
+            && (insertionIndex is null && canvasPositionPercent is null || editor.CurrentRevision == revision);
+        return TemplateLayerCommands.AddAsync(editor, type, parent, IsCurrent,
+            canvasPositionPercent: canvasPositionPercent, insertionIndex: insertionIndex);
     }
 
     private bool CommitAppliedInputs()

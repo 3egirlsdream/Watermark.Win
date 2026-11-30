@@ -1,3 +1,4 @@
+using Avalonia;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
@@ -6,28 +7,32 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Shared native layer commands; history, tree and slot ownership remain canonical.</summary>
 public static class TemplateLayerCommands
 {
-    public static async Task AddAsync(WMTemplateEditorState editor, Type type, string? parent, Func<bool> isCurrent)
+    public static async Task AddAsync(WMTemplateEditorState editor, Type type, string? parent, Func<bool> isCurrent,
+        Point? canvasPositionPercent = null, int? insertionIndex = null)
     {
+        if (canvasPositionPercent is { } position && (parent is not null || !double.IsFinite(position.X) || !double.IsFinite(position.Y))) return;
+        if (!CanAddNow()) return;
         string? fallbackFont = null;
         if (type == typeof(WMText) && !Global.TryGetFont(Global.DefaultFont, out _))
         {
             try { await new APIHelper().DownloadFonts([Global.DefaultFont]); }
             catch { }
-            if (!isCurrent()) return;
+            if (!CanAddNow()) return;
             if (!Global.TryGetFont(Global.DefaultFont, out _) && Directory.Exists(Global.AppPath.FontFolder))
                 fallbackFont = Path.GetFileName(Directory.EnumerateFiles(Global.AppPath.FontFolder)
                     .FirstOrDefault(path => path.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".otf", StringComparison.OrdinalIgnoreCase)));
         }
-        if (!isCurrent() || editor.IsTransactionActive || parent is not null && WMControlTree.Find(editor.Draft, parent) is not WMContainer { IsLocked: false }) return;
         IWMControl? added = null;
         editor.Mutate("添加图层", () =>
         {
-            added = WMControlTree.Add(editor.Draft, type, parent);
+            added = WMControlTree.Add(editor.Draft, type, parent, insertionIndex);
             added.EnsureTransform();
             added.Name = type == typeof(WMContainer) ? "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
             if (added is WMText text && !string.IsNullOrWhiteSpace(fallbackFont))
                 text.FontFamily = fallbackFont;
-            if (added is WMContainer container && parent is null)
+            if (canvasPositionPercent is { } drop)
+                PlaceOnCanvas(added, drop);
+            else if (added is WMContainer container && parent is null)
             {
                 var index = editor.Draft.Children.OfType<WMContainer>().Count() - 1;
                 if (index > 0) container.Style.Top = WMStyleLength.Percent(Math.Min(75, index * 14));
@@ -36,6 +41,25 @@ public static class TemplateLayerCommands
             | WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order | WMTemplateChangeKind.Resource,
             editor.SelectedControlId is { } id ? [id] : []);
         editor.Select(added?.ID);
+
+        bool CanAddNow() => isCurrent() && !editor.IsTransactionActive
+            && WMControlTree.CanAdd(editor.Draft, type, parent, insertionIndex);
+    }
+
+    private static void PlaceOnCanvas(IWMControl added, Point position)
+    {
+        var style = added.Style;
+        // A free-positioned container needs horizontal room to follow the drop point.
+        if (added is WMContainer) style.Width = WMStyleLength.Percent(30);
+        style.Left = PositionInset(position.X, style.Width);
+        style.Top = PositionInset(position.Y, style.Height);
+
+        static WMStyleLength PositionInset(double point, WMStyleLength size)
+        {
+            // Leave a small visible area at the edge for intrinsic-size elements.
+            var reserved = size.Unit == WMStyleUnit.Percent ? size.Value : 5;
+            return WMStyleLength.Percent(Math.Clamp(point, 0, Math.Max(0, 100 - reserved)));
+        }
     }
 
     public static void Duplicate(WMTemplateEditorState editor, string id, bool appendCopySuffix = true)
