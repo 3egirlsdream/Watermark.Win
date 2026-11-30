@@ -29,8 +29,9 @@ public sealed partial class TemplateInspector
         }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Resource, canvas.CanvasSizing.Mode != WMCanvasSizingMode.FollowPrimary);
         if (canvas.HasPrimaryImage)
         {
-            Resource("默认主图", canvas.Path, path => canvas.Path = path,
-                () => { canvas.Path = ""; if (WMPosterAssetSlots.FindPrimary(canvas) is { } slot) slot.DefaultAssetId = null; });
+            if (EditDefaultPrimary)
+                Resource("默认主图", canvas.Path, path => canvas.Path = path,
+                    () => { canvas.Path = ""; if (WMPosterAssetSlots.FindPrimary(canvas) is { } slot) slot.DefaultAssetId = null; });
             if (WMPosterAssetSlots.FindPrimary(canvas) is { } primary) BuildAssetFit(primary, primary: true);
         }
 

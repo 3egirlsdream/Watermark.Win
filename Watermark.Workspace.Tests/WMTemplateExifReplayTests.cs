@@ -1,4 +1,5 @@
 using SkiaSharp;
+using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -48,6 +49,9 @@ public sealed class WMTemplateExifReplayTests : IDisposable
         Assert.Equal("Fujifilm", runtimeExif["Make"]);
         Assert.Equal("X-T5", runtimeExif["Model"]);
         Assert.Equal("ISO 320", runtimeExif["ISOSpeedRatings"]);
+        using var proxy = await service.AcquirePreTemplateProxyAsync(plan);
+        Assert.Equal(runtimeExif["Model"], proxy.Exif["Model"]);
+        Assert.Equal(firstMetrics.Calls, metrics.Snapshot().Calls);
         Assert.Equal(1, firstMetrics.Calls[WMWorkspaceMetricStage.Decode]);
         Assert.Equal(1, firstMetrics.Calls[WMWorkspaceMetricStage.Replay]);
         Assert.Equal(1, firstMetrics.Calls[WMWorkspaceMetricStage.Encode]);
@@ -59,6 +63,75 @@ public sealed class WMTemplateExifReplayTests : IDisposable
         Assert.Equal(first.FilePath, second.FilePath);
         Assert.Equal(1, renderer.RenderCalls);
         Assert.Equal(firstMetrics.Calls, secondMetrics.Calls);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task SavePhotoTemplate_PackagesPhotoAndExifWithAnIndependentTemplateId(bool useProxy, bool fixedWithoutPrimary)
+    {
+        await using var library = new WMNativeTemplateLibraryHost(root);
+        var draft = new WMCanvas
+        {
+            ID = "original-template",
+            Name = "Original template",
+            LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
+            CanvasSizing = new()
+            {
+                Mode = fixedWithoutPrimary ? WMCanvasSizingMode.Fixed : WMCanvasSizingMode.FollowPrimary,
+                ReferenceWidth = 600,
+                ReferenceHeight = 400
+            },
+            Path = CreateSource("old-default.png")
+        };
+        if (!fixedWithoutPrimary) WMPosterAssetSlots.EnsurePrimary(draft).DefaultAssetId = "old-default";
+        draft.Exif[draft.ID] = new() { ["Model"] = "Old camera" };
+
+        var photoPath = CreateSource("selected-photo.png");
+        var sourcePath = useProxy ? Path.Combine(root, "raw-source.dng") : photoPath;
+        if (useProxy) await File.WriteAllTextAsync(sourcePath, "Uses its existing decoded proxy");
+        var artifact = new WMImageArtifact
+        {
+            Id = "selected",
+            FilePath = sourcePath,
+            PreviewPath = useProxy ? photoPath : null,
+            Exif = new Dictionary<string, string> { ["Model"] = "Selected camera" }
+        };
+
+        var savedId = await library.SavePhotoTemplateAsync(draft, artifact, "Saved template");
+        Assert.NotEqual(draft.ID, savedId);
+        Assert.Equal("Original template", draft.Name);
+        Assert.Equal(fixedWithoutPrimary ? null : "old-default", WMPosterAssetSlots.FindPrimary(draft)?.DefaultAssetId);
+        Assert.Equal("Old camera", draft.Exif[draft.ID]["Model"]);
+
+        var reopened = await WMTemplateDocument.LoadAsync(library.ConfigPath(savedId));
+        Assert.Equal("Saved template", reopened.Name);
+        Assert.Equal(await File.ReadAllBytesAsync(photoPath), await File.ReadAllBytesAsync(reopened.Path));
+        Assert.Equal("Selected camera", reopened.Exif[savedId]["Model"]);
+        Assert.Equal("Selected camera", library.Library.FindPackage(savedId, null)!.Canvas.Exif[savedId]["Model"]);
+        Assert.Equal("default", WMPosterAssetSlots.FindPrimary(reopened)!.DefaultAssetId);
+        Assert.Equal(!fixedWithoutPrimary, reopened.ImageProperties.Show);
+
+        var packageRoot = Path.Combine(root, "republished");
+        await library.Store.SaveAsync(reopened, packageRoot);
+        var republished = await WMTemplateDocument.LoadAsync(Path.Combine(packageRoot, savedId, "config.json"));
+        Assert.Equal("Selected camera", republished.Exif[savedId]["Model"]);
+
+        var editor = WMTemplateEditorState.Create(reopened, trackDefaultPrimary: true);
+        editor.Mutate("Replace the default photo", () => editor.Draft.Path = draft.Path);
+        Assert.Empty(editor.Draft.Exif);
+        editor.MarkSavedWithResources(await library.SaveForEditorAsync(editor.Draft));
+        var replaced = await WMTemplateDocument.LoadAsync(library.ConfigPath(savedId));
+        Assert.Empty(replaced.Exif);
+
+        Assert.True(editor.Undo());
+        Assert.NotEqual(reopened.Path, editor.Draft.Path);
+        Assert.Equal("Selected camera", editor.Draft.Exif[savedId]["Model"]);
+        editor.MarkSavedWithResources(await library.SaveForEditorAsync(editor.Draft));
+        var restored = await WMTemplateDocument.LoadAsync(library.ConfigPath(savedId));
+        Assert.Equal(await File.ReadAllBytesAsync(photoPath), await File.ReadAllBytesAsync(restored.Path));
+        Assert.Equal("Selected camera", restored.Exif[savedId]["Model"]);
     }
 
     [Fact]

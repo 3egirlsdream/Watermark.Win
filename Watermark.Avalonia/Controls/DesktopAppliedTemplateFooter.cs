@@ -16,12 +16,12 @@ public sealed class DesktopAppliedTemplateFooter : Border
 {
     private readonly CheckBox scope;
     private readonly TextBlock scopeLabel;
-    private readonly Button cancel, fullEditor, apply;
+    private readonly Button cancel, saveTemplate, apply;
     private readonly TextBlock applyLabel;
     private bool presenting;
 
     public event Action<WMApplyScope>? ScopeChanged;
-    public event Action? CancelRequested, FullEditorRequested, ApplyRequested;
+    public event Action? CancelRequested, SaveTemplateRequested, ApplyRequested;
 
     public DesktopAppliedTemplateFooter()
     {
@@ -49,18 +49,18 @@ public sealed class DesktopAppliedTemplateFooter : Border
         };
 
         cancel = Command("取消预览", "cancel", false, subtle: false, out _);
-        fullEditor = Command("完整编辑", "full-editor", false, subtle: true, out _);
+        saveTemplate = Command("保存为模板", "save-template", false, subtle: true, out _);
         apply = Command("应用模板", "apply", true, subtle: false, out applyLabel);
         cancel.Click += (_, _) => CancelRequested?.Invoke();
-        fullEditor.Click += (_, _) => FullEditorRequested?.Invoke();
+        saveTemplate.Click += (_, _) => SaveTemplateRequested?.Invoke();
         apply.Click += (_, _) => ApplyRequested?.Invoke();
-        Grid.SetColumn(fullEditor, 1);
+        Grid.SetColumn(saveTemplate, 1);
         Grid.SetRow(apply, 1);
         Grid.SetColumnSpan(apply, 2);
         var actions = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("34,38"),
-            ColumnSpacing = 8, RowSpacing = 8, Children = { cancel, fullEditor, apply }
+            ColumnSpacing = 8, RowSpacing = 8, Children = { cancel, saveTemplate, apply }
         };
         Id(actions, "applied-actions");
         Child = new StackPanel { Spacing = 10, Children = { scope, actions } };
@@ -79,7 +79,7 @@ public sealed class DesktopAppliedTemplateFooter : Border
             : "应用模板到当前图片";
         scope.IsEnabled = !busy || allowScopeChangeWhileBusy;
         cancel.IsEnabled = !busy;
-        fullEditor.IsEnabled = apply.IsEnabled = ready && !busy;
+        saveTemplate.IsEnabled = apply.IsEnabled = ready && !busy;
     }
 
     private static FuncControlTemplate<CheckBox> ScopeTemplate() => new((parent, names) =>

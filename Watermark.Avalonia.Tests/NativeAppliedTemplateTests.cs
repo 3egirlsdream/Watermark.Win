@@ -218,7 +218,7 @@ public sealed class NativeAppliedTemplateTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Workbench_OpensInteractiveTemplateAndAppliesFullDesignerWithoutWritingTheLibrary()
+    public async Task Workbench_EditsAndAppliesTheTemplateInItsPreviewWithoutWritingTheLibrary()
     {
         var template = Template();
         var window = new PhotoWorkspaceWindow(() => template, Path.Combine(root, "workbench")); window.Show();
@@ -232,12 +232,14 @@ public sealed class NativeAppliedTemplateTests : IDisposable
             await host.Controller.ImportMediaAsync([Source(Photo("workbench.png", SKColors.Coral))]);
             Click(Command(window, "应用编辑器模板"));
             await UntilAsync(() => host.Controller.State.HasTransientEdits && window.GetVisualDescendants().OfType<TemplateCanvas>().Any(canvas => canvas.IsVisible && canvas.CurrentFrame is not null));
-            Click(Command(window, "完整编辑"));
-            var designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+            Click(Command(window, "图层"));
+            var layers = Assert.Single(window.GetVisualDescendants().OfType<DesignerLayerTree>());
+            Assert.True(layers.IsEffectivelyVisible);
+            Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
             window.UpdateLayout();
-            NativeLayerTestActions.AddLine(designer);
-            Click(Command(designer, "应用到工作台"));
-            await UntilAsync(() => !designer.IsVisible);
+            NativeLayerTestActions.AddLine(layers);
+            Click(Command(window, "应用模板"));
+            await UntilAsync(() => !host.Controller.State.HasTransientEdits && !layers.IsEffectivelyVisible);
             Assert.False(host.Controller.State.HasTransientEdits); Assert.Empty(host.Controller.State.History);
             var saved = Global.ReadConfig(host.Controller.State.TemplateEdit!.CanvasJson!);
             Assert.Equal(WMLayoutMigration.CurrentSchemaVersion, saved.LayoutSchemaVersion);

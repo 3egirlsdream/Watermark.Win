@@ -275,7 +275,7 @@ public sealed class WMTemplateEditorState
             // During an active interactive gesture (drag/resize/rotate), avoid double full-JSON
             // serialization on every pointer move (120Hz+). CommitTransaction performs the exact
             // snapshot diff against transactionStart so no-op drags still never pollute history.
-            mutation();
+            ApplyMutation(mutation);
             transactionKind |= kind;
             AddNodeIds(transactionNodeIds, nodeIds);
             transactionPreviewRevision = revision + 1;
@@ -289,7 +289,7 @@ public sealed class WMTemplateEditorState
         }
 
         var before = Snapshot.From(Draft);
-        mutation();
+        ApplyMutation(mutation);
         if (before.Matches(Draft)) return;
 
         CommitCurrentSnapshot();
@@ -298,6 +298,17 @@ public sealed class WMTemplateEditorState
             kind,
             nodeIds?.ToArray() ?? [],
             label);
+    }
+
+    private void ApplyMutation(Action mutation)
+    {
+        var primaryPath = Draft.Path;
+        var primaryExif = Draft.Exif.GetValueOrDefault(Draft.ID);
+        mutation();
+        // Keep explicitly supplied EXIF and let the normal preview resolve a replacement photo's tags.
+        if (primaryExif is not null && primaryPath != Draft.Path
+            && ReferenceEquals(primaryExif, Draft.Exif.GetValueOrDefault(Draft.ID)))
+            Draft.Exif.Remove(Draft.ID);
     }
 
     public bool Undo()

@@ -59,7 +59,7 @@ public sealed class DesktopAppliedTemplateBrowserTests
         var commands = new List<string>();
         footer.ScopeChanged += changes.Add;
         footer.CancelRequested += () => commands.Add("cancel");
-        footer.FullEditorRequested += () => commands.Add("edit");
+        footer.SaveTemplateRequested += () => commands.Add("save-template");
         footer.ApplyRequested += () => commands.Add("apply");
         footer.Present(WMApplyScope.Current, 2, ready: true, busy: false);
         var window = new Window { Width = 310, Height = 220, Content = footer };
@@ -117,7 +117,7 @@ public sealed class DesktopAppliedTemplateBrowserTests
         try
         {
             window.UpdateLayout();
-            var commands = new[] { "applied-cancel", "applied-full-editor", "applied-apply" }
+            var commands = new[] { "applied-cancel", "applied-save-template", "applied-apply" }
                 .Select(id => Assert.IsAssignableFrom<Button>(Find(footer, id))).ToArray();
             var apply = commands[2];
             var frame = Assert.Single(apply.GetVisualDescendants().OfType<Border>(),
@@ -200,7 +200,8 @@ public sealed class DesktopAppliedTemplateBrowserTests
     {
         foreach (var element in expected.EnumerateObject())
         {
-            var control = Find(root, element.Name);
+            var id = element.Name.Replace("applied-full-editor", "applied-save-template", StringComparison.Ordinal);
+            var control = Find(root, id);
             Assert.True(control.IsEffectivelyVisible);
             var point = control.TranslatePoint(default, root)!.Value;
             double[] actual = [point.X + origin[0].GetDouble(), point.Y + origin[1].GetDouble(), control.Bounds.Width, control.Bounds.Height];

@@ -420,7 +420,7 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             var packageDirectory = Path.Combine(staging, document.ID);
             var previewDocument = await WMTemplateDocument.LoadAsync(
                 Path.Combine(packageDirectory, "config.json"), cancellationToken).ConfigureAwait(false);
-            previewDocument.Exif[previewDocument.ID] = ExifHelper.DefaultMeta;
+            previewDocument.Exif.TryAdd(previewDocument.ID, ExifHelper.DefaultMeta);
             var previewPath = Path.Combine(staging, "preview.jpg");
             var archivePath = Path.Combine(staging, "template.zip");
             await WritePublicationPreviewAsync(packageDirectory, previewDocument, previewPath, cancellationToken).ConfigureAwait(false);

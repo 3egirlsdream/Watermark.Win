@@ -75,7 +75,7 @@ public sealed partial class DesktopExportPanelTests
             Assert.True(toolbarExport.IsFocused);
             Assert.True(overlay.IsEffectivelyVisible);
             Assert.False(fixture.View.IsEffectivelyVisible);
-            Assert.True(ByName(overlay, "完整编辑").IsEffectivelyEnabled);
+            Assert.True(ByName(overlay, "保存为模板").IsEffectivelyEnabled);
         }
 
         Assert.Equal(inspector, Bounds(overlay, window));

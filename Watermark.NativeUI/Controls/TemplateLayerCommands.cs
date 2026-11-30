@@ -6,6 +6,38 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Shared native layer commands; history, tree and slot ownership remain canonical.</summary>
 public static class TemplateLayerCommands
 {
+    public static async Task AddAsync(WMTemplateEditorState editor, Type type, string? parent, Func<bool> isCurrent)
+    {
+        string? fallbackFont = null;
+        if (type == typeof(WMText) && !Global.TryGetFont(Global.DefaultFont, out _))
+        {
+            try { await new APIHelper().DownloadFonts([Global.DefaultFont]); }
+            catch { }
+            if (!isCurrent()) return;
+            if (!Global.TryGetFont(Global.DefaultFont, out _) && Directory.Exists(Global.AppPath.FontFolder))
+                fallbackFont = Path.GetFileName(Directory.EnumerateFiles(Global.AppPath.FontFolder)
+                    .FirstOrDefault(path => path.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".otf", StringComparison.OrdinalIgnoreCase)));
+        }
+        if (!isCurrent() || editor.IsTransactionActive || parent is not null && WMControlTree.Find(editor.Draft, parent) is not WMContainer { IsLocked: false }) return;
+        IWMControl? added = null;
+        editor.Mutate("添加图层", () =>
+        {
+            added = WMControlTree.Add(editor.Draft, type, parent);
+            added.EnsureTransform();
+            added.Name = type == typeof(WMContainer) ? "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
+            if (added is WMText text && !string.IsNullOrWhiteSpace(fallbackFont))
+                text.FontFamily = fallbackFont;
+            if (added is WMContainer container && parent is null)
+            {
+                var index = editor.Draft.Children.OfType<WMContainer>().Count() - 1;
+                if (index > 0) container.Style.Top = WMStyleLength.Percent(Math.Min(75, index * 14));
+            }
+        }, WMTemplatePropertyChangeClassifier.Classify(editor.SelectedControlId is null, "添加图层")
+            | WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order | WMTemplateChangeKind.Resource,
+            editor.SelectedControlId is { } id ? [id] : []);
+        editor.Select(added?.ID);
+    }
+
     public static void Duplicate(WMTemplateEditorState editor, string id, bool appendCopySuffix = true)
     {
         if (editor.IsTransactionActive || WMControlTree.Find(editor.Draft, id) is not { } node) return;

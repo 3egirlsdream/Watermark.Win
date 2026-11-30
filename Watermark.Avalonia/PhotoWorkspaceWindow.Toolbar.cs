@@ -43,7 +43,7 @@ public sealed partial class PhotoWorkspaceWindow
     private bool CanUseMediaCommands(WMWorkspaceState state) =>
         initialized && !closed && !closing && !recovering && !editingApplied && state.Recovery is null
         && state.CurrentMediaId is not null
-        && !appliedSession.IsBusy;
+        && !appliedSession.IsBusy && !appliedLayers.IsBusy && appliedAssetEditor is null;
 
     private async Task TogglePinnedComparisonAsync()
     {

@@ -20,6 +20,13 @@ public static class WMCanvasApplication
         return canvas;
     }
 
+    internal static IReadOnlyDictionary<string, string> ReadSourceExif(WMImageArtifact artifact)
+    {
+        if (artifact.Metadata is not null || artifact.Exif.Count > 0) return artifact.Exif;
+        // Older workspace sessions may have a source file and no stored metadata.
+        return File.Exists(artifact.FilePath) ? ExifHelper.ReadImage(artifact.FilePath) : artifact.Exif;
+    }
+
     private static Dictionary<string, Dictionary<string, string>> CloneExif(
         IReadOnlyDictionary<string, Dictionary<string, string>>? exif) =>
         exif?.ToDictionary(

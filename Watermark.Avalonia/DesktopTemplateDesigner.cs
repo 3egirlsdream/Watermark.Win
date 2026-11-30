@@ -27,7 +27,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private readonly NativeToast toast = new();
     private readonly TextBlock statusCanvasInfo = new() { FontSize = 11, FontFamily = StudioTheme.MonoFont, Foreground = StudioTheme.InkSecondary, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center };
     private readonly TextBlock statusSelectionInfo = new() { FontSize = 11, FontFamily = StudioTheme.MonoFont, Foreground = StudioTheme.InkPrimary, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center };
-    private readonly TextBlock statusHints = new() { Text = "拖动编辑 · 空格+拖动平移 · 滚轮缩放 · 双击文字编辑 · 右键快捷菜单 · Alt临时关闭吸附", FontSize = 10, Foreground = StudioTheme.InkMuted, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center };
+    private readonly TextBlock statusHints = new() { Text = "拖动图层编辑 · 拖动空白处平移 · 滚轮缩放 · 双击文字编辑 · Alt临时关闭吸附", FontSize = 10, Foreground = StudioTheme.InkMuted, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center };
     private ContextMenu? canvasContextMenu;
     private bool userResizedPanels;
     private WMTemplateEditorState editor = null!;
@@ -537,47 +537,11 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         editor.Mutate(label, mutation, kind, editor.SelectedControlId is { } id ? [id] : []);
     }
 
-    private async Task AddAsync(Type type, string? parent)
+    private Task AddAsync(Type type, string? parent)
     {
         var requestedEditor = editor;
-        string? resolvedFont = null;
-        if (type == typeof(WMText))
-        {
-            if (!Global.TryGetFont(Global.DefaultFont, out _))
-            {
-                try { await new APIHelper().DownloadFonts([Global.DefaultFont]); }
-                catch { }
-            }
-            if (closing || disposing || !ReferenceEquals(editor, requestedEditor)) return;
-            if (!Global.TryGetFont(Global.DefaultFont, out _))
-            {
-                // Graceful offline fallback: pick any local font already installed in FontFolder
-                if (Directory.Exists(Global.AppPath.FontFolder))
-                {
-                    resolvedFont = Directory.EnumerateFiles(Global.AppPath.FontFolder)
-                        .FirstOrDefault(f => f.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".otf", StringComparison.OrdinalIgnoreCase));
-                    if (resolvedFont is not null) resolvedFont = Path.GetFileName(resolvedFont);
-                }
-            }
-        }
-        if (editor.IsTransactionActive || parent is not null && WMControlTree.Find(editor.Draft, parent) is not WMContainer { IsLocked: false }) return;
-        IWMControl? added = null;
-        Edit("添加图层", () =>
-        {
-            added = WMControlTree.Add(editor.Draft, type, parent);
-            // The reader supplies this compatibility default when restoring a snapshot.
-            added.EnsureTransform();
-            added.Name = type == typeof(WMContainer) ? "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
-            if (added is WMText text && !string.IsNullOrWhiteSpace(resolvedFont))
-                text.FontFamily = resolvedFont;
-            if (added is WMContainer container && parent is null)
-            {
-                var index = editor.Draft.Children.OfType<WMContainer>().Count() - 1;
-                if (index > 0) container.Style.Top = WMStyleLength.Percent(Math.Min(75, index * 14));
-            }
-        });
-        editor.Select(added?.ID);
-        await Task.CompletedTask;
+        return TemplateLayerCommands.AddAsync(requestedEditor, type, parent,
+            () => !closing && !disposing && ReferenceEquals(editor, requestedEditor));
     }
 
     private async Task EditTextContentAsync(string id)

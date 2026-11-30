@@ -100,7 +100,12 @@ public sealed class ComponentDesignHost : IDisposable
             Task? pending;
             lock (asyncGate) pending = inFlightBaseTask;
             if (pending is null || pending.IsCompleted) return;
-            await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try { await pending.WaitAsync(cancellationToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // An edit can replace a base build before its worker starts.
+                // Follow the replacement instead of canceling the caller's wait.
+            }
         }
     }
 

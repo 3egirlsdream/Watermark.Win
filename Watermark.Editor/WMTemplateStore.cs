@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Security.Cryptography;
+using System.Text.Json;
 using Watermark.Shared.Models;
 using Watermark.Editor;
 
@@ -8,7 +9,7 @@ namespace Watermark.Razor.Workspace;
 
 public sealed class WMTemplateStore
 {
-    private const string DefaultImageFileName = "default.jpg";
+    private const string DefaultImageFileName = WMTemplateDocument.DefaultPhotoFileName;
     private const string ResourceDirectoryName = "resources";
 
     public Task SaveAsync(WMCanvas canvas)
@@ -26,8 +27,18 @@ public sealed class WMTemplateStore
     public Task<IReadOnlyDictionary<string, string>> SaveForEditorAsync(WMCanvas canvas, string templatesRoot, string folderName)
         => SaveCoreAsync(canvas, templatesRoot, retainEditorResources: true, folderName);
 
+    public Task SaveWithDefaultPhotoExifAsync(WMCanvas canvas, string templatesRoot,
+        IReadOnlyDictionary<string, string> photoExif, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return SaveCoreAsync(canvas, templatesRoot, retainEditorResources: false,
+            verifyBeforePublish: () => { token.ThrowIfCancellationRequested(); return Task.CompletedTask; },
+            photoExif: photoExif);
+    }
+
     private async Task<IReadOnlyDictionary<string, string>> SaveCoreAsync(
-        WMCanvas canvas, string templatesRoot, bool retainEditorResources, string? folderName = null, Func<Task>? verifyBeforePublish = null)
+        WMCanvas canvas, string templatesRoot, bool retainEditorResources, string? folderName = null,
+        Func<Task>? verifyBeforePublish = null, IReadOnlyDictionary<string, string>? photoExif = null)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentException.ThrowIfNullOrWhiteSpace(templatesRoot);
@@ -45,6 +56,8 @@ public sealed class WMTemplateStore
             throw new WMTemplateValidationException(blocking);
 
         var persistedCanvas = CloneForPersistence(canvas);
+        if (retainEditorResources && !string.IsNullOrWhiteSpace(persistedCanvas.Path))
+            photoExif ??= persistedCanvas.Exif.GetValueOrDefault(persistedCanvas.ID);
         Directory.CreateDirectory(root);
         var staging = Path.Combine(root, $".{canvas.ID}.{Guid.NewGuid():N}.tmp");
         try
@@ -55,6 +68,7 @@ public sealed class WMTemplateStore
 
             var resources = new ResourceStaging(directory, staging);
             if (retainEditorResources) await resources.PreservePreviousPrimaryAsync(persistedCanvas).ConfigureAwait(false);
+            persistedCanvas.Path = await resources.StagePrimaryAsync(persistedCanvas.Path, photoExif).ConfigureAwait(false);
             await PrepareResourcesAsync(persistedCanvas, resources).ConfigureAwait(false);
 
             var target = Path.Combine(staging, "config.json");
@@ -79,6 +93,7 @@ public sealed class WMTemplateStore
             {
                 var defaultImage = Path.Combine(staging, DefaultImageFileName);
                 if (File.Exists(defaultImage)) File.Delete(defaultImage);
+                File.Delete(Path.Combine(staging, WMTemplateDocument.DefaultPhotoExifFileName));
             }
 
             if (verifyBeforePublish is not null) await verifyBeforePublish().ConfigureAwait(false);
@@ -138,7 +153,6 @@ public sealed class WMTemplateStore
 
     private static async Task PrepareResourcesAsync(WMCanvas canvas, ResourceStaging resources)
     {
-        canvas.Path = resources.StagePrimary(canvas.Path);
         foreach (var control in Global.EnumerateControls(canvas))
         {
             switch (control)
@@ -183,24 +197,48 @@ public sealed class WMTemplateStore
             publishedPaths[DefaultImageFileName] = Path.Combine(templateDirectory, archived);
         }
 
-        public string StagePrimary(string? path)
+        public async Task<string> StagePrimaryAsync(string? path, IReadOnlyDictionary<string, string>? metadata)
         {
-            if (string.IsNullOrWhiteSpace(path)) return string.Empty;
             var source = FindPrimarySource(path);
-            if (source is null) return path;
+            if (source is null)
+            {
+                if (metadata is not null) throw new FileNotFoundException("模板默认主图不存在。", path);
+                return path ?? string.Empty;
+            }
             var relative = Path.GetRelativePath(templateDirectory, source);
 
             // The primary path is runtime-only. LoadAsync looks for the conventional
             // name even if the photo was selected from inside the template folder.
             if (!PathComparer.Equals(relative, DefaultImageFileName))
                 File.Copy(source, Path.Combine(stagingDirectory, DefaultImageFileName), overwrite: true);
+            await StagePrimaryExifAsync(source, metadata).ConfigureAwait(false);
             if (!IsSafeRelativePath(relative))
             {
                 var destination = Path.Combine(templateDirectory, DefaultImageFileName);
                 publishedPaths[source] = destination;
-                publishedPaths[path] = destination;
+                publishedPaths[path!] = destination;
             }
             return DefaultImageFileName;
+        }
+
+        private async Task StagePrimaryExifAsync(string source, IReadOnlyDictionary<string, string>? metadata)
+        {
+            var exifFileName = WMTemplateDocument.DefaultPhotoExifFileName;
+            var stagedExif = Path.Combine(stagingDirectory, exifFileName);
+            if (metadata is not null)
+            {
+                await using var output = File.Create(stagedExif);
+                await JsonSerializer.SerializeAsync(output, new Dictionary<string, string>(metadata),
+                    WMTemplatePhotoJsonContext.Default.DictionaryStringString).ConfigureAwait(false);
+            }
+            else
+            {
+                var sourceExif = Path.Combine(Path.GetDirectoryName(source)!, exifFileName);
+                if (PathComparer.Equals(Path.GetFileName(source), DefaultImageFileName) && File.Exists(sourceExif))
+                    File.Copy(sourceExif, stagedExif, overwrite: true);
+                else
+                    File.Delete(stagedExif);
+            }
         }
 
         private string? FindPrimarySource(string? path)

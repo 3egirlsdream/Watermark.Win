@@ -8,6 +8,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -199,6 +200,77 @@ public sealed class TemplateInspectorTests
         Pump();
         Assert.True(editor.Draft.HasPrimaryImage);
         window.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(WMCanvasSizingMode.FollowPrimary)]
+    [InlineData(WMCanvasSizingMode.Fixed)]
+    public async Task PrimaryVisibility_RepaintsThroughTheInspectorAndSurvivesUndoAndReload(WMCanvasSizingMode sizing)
+    {
+        var sourcePath = Path.Combine(Path.GetTempPath(), $"wm-primary-{Guid.NewGuid():N}.png");
+        using var source = new SKBitmap(320, 240);
+        source.Erase(SKColors.CornflowerBlue);
+        using (var data = source.Encode(SKEncodedImageFormat.Png, 100))
+        using (var file = File.Create(sourcePath))
+            data.SaveTo(file);
+
+        var document = Canvas();
+        document.CanvasSizing.Mode = sizing;
+        document.Path = sourcePath;
+        document.Exif[document.ID] = new() { ["Model"] = "Camera fixture" };
+        var primaryId = WMPosterAssetSlots.EnsurePrimary(document).Id;
+        var editor = WMTemplateEditorState.Create(document);
+        using var inspector = new TemplateInspector();
+        inspector.Display(editor);
+        using var canvas = new TemplateCanvas { Editor = editor };
+        var content = new Grid { ColumnDefinitions = new("*,350"), Children = { canvas, inspector } };
+        Grid.SetColumn(inspector, 1);
+        var window = new Window { Width = 800, Height = 850, Content = content };
+        using var design = new ComponentDesignHost();
+        try
+        {
+            window.Show();
+            design.Attach(editor, canvas);
+            await design.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Pump();
+            using var visible = design.Engine.CompositeToBitmap();
+            Assert.Equal(SKColors.CornflowerBlue, visible.GetPixel(visible.Width / 2, visible.Height / 2));
+            design.Engine.ResetMetrics();
+
+            var toggle = Toggle(inspector, "显示图片");
+            toggle.BringIntoView();
+            Pump();
+            var center = toggle.TranslatePoint(new Point(toggle.Bounds.Width / 2, toggle.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            await design.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Pump();
+
+            using var hidden = design.Engine.CompositeToBitmap();
+            Assert.Equal((visible.Width, visible.Height), (hidden.Width, hidden.Height));
+            Assert.Equal(SKColors.White, hidden.GetPixel(hidden.Width / 2, hidden.Height / 2));
+            Assert.Equal(1, design.Engine.GetMetrics().BaseBuildCount);
+            Assert.Equal(2, editor.HistoryCount);
+            Assert.Equal(sourcePath, editor.Draft.Path);
+            Assert.Equal("Camera fixture", editor.Draft.Exif[editor.Draft.ID]["Model"]);
+            var reloaded = Global.ReadConfig(Global.CanvasSerializeTemplateFile(editor.Draft));
+            Assert.Equal(primaryId, reloaded.PosterManifest.PrimaryAssetSlotId);
+            Assert.False(reloaded.ImageProperties.Show);
+            using var applied = new WMTemplateRenderer(new WatermarkHelper()).RenderBitmap(reloaded, source);
+            Assert.Equal(SKColors.White, applied.GetPixel(applied.Width / 2, applied.Height / 2));
+
+            Assert.True(editor.Undo());
+            Assert.True(editor.Draft.ImageProperties.Show);
+            Assert.True(editor.Redo());
+            Assert.False(editor.Draft.ImageProperties.Show);
+            await design.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            design.Detach(clearCanvas: true);
+            window.Close();
+            File.Delete(sourcePath);
+        }
     }
 
     [AvaloniaFact]

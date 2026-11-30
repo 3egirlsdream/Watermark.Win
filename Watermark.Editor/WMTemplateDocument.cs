@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Newtonsoft.Json.Linq;
 using Watermark.Shared.Models;
 
@@ -6,6 +8,9 @@ namespace Watermark.Editor;
 /// <summary>Loads a local document with the same resource paths for the editor and library previews.</summary>
 public static class WMTemplateDocument
 {
+    internal const string DefaultPhotoFileName = "default.jpg";
+    internal const string DefaultPhotoExifFileName = "default.exif.json";
+
     public static async Task<WMCanvas> LoadAsync(string configPath, CancellationToken token = default)
     {
         var json = await File.ReadAllTextAsync(configPath, token).ConfigureAwait(false);
@@ -15,6 +20,24 @@ public static class WMTemplateDocument
         var canvas = Global.ReadConfig(json);
         if (canvas.ID != id) throw new InvalidDataException("模板配置无法读取，请检查图层结构。");
         var directory = Path.GetDirectoryName(Path.GetFullPath(configPath))!;
+        ResolveResourcePaths(canvas, directory);
+        var primary = Path.Combine(directory, DefaultPhotoFileName);
+        if (File.Exists(primary))
+        {
+            canvas.Path = primary;
+            var exifPath = Path.Combine(directory, DefaultPhotoExifFileName);
+            if (File.Exists(exifPath))
+            {
+                await using var exifStream = File.OpenRead(exifPath);
+                canvas.Exif[canvas.ID] = await JsonSerializer.DeserializeAsync(
+                    exifStream, WMTemplatePhotoJsonContext.Default.DictionaryStringString, token).ConfigureAwait(false) ?? [];
+            }
+        }
+        return canvas;
+    }
+
+    public static void ResolveResourcePaths(WMCanvas canvas, string directory)
+    {
         foreach (var control in Global.EnumerateControls(canvas))
         {
             if (control is WMLogo logo && !string.IsNullOrWhiteSpace(logo.Path))
@@ -32,9 +55,6 @@ public static class WMTemplateDocument
             if (!string.IsNullOrWhiteSpace(path) && !Path.IsPathRooted(path))
             { var resolved = Resolve(path); if (File.Exists(resolved)) font.Write(resolved); }
         }
-        var primary = Path.Combine(directory, "default.jpg");
-        if (File.Exists(primary)) canvas.Path = primary;
-        return canvas;
 
         string Resolve(string path)
         {
@@ -47,4 +67,9 @@ public static class WMTemplateDocument
             return resolved;
         }
     }
+}
+
+[JsonSerializable(typeof(Dictionary<string, string>))]
+internal partial class WMTemplatePhotoJsonContext : JsonSerializerContext
+{
 }

@@ -22,6 +22,14 @@ internal static class NativeDesignerTestAccess
 
     private static object Target(object context) => context is MainWindow window ? window.Designer : context;
 
+    public static void OpenWorkspaceInstanceDesigner(PhotoWorkspaceWindow window)
+    {
+        var menu = (ContextMenu)Field(window, "moreMenu");
+        var workspace = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Header as string == "工作台");
+        var designer = Assert.Single(workspace.Items.OfType<MenuItem>(), item => item.Header as string == "单独打开当前模板编辑器");
+        designer.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
     public static MainWindow LegacyLayoutWindow(WMCanvas document, double width = 900, double height = 640)
     {
         var window = new MainWindow(document) { MinWidth = 900, Width = width, Height = height };

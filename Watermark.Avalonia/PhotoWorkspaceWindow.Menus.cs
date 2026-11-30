@@ -81,6 +81,9 @@ public sealed partial class PhotoWorkspaceWindow
                 templateLibrary: templateLibrary));
             return Task.CompletedTask;
         }));
+        var standalone = MoreCommand("单独打开当前模板编辑器", "frame-corners", OpenAppliedDesignerAsync);
+        workspace.Items.Add(standalone);
+        workspace.SubmenuOpened += (_, _) => standalone.IsVisible = appliedSession.Editor is not null;
         workspace.Items.Add(MoreCommand("会员与权益", "crown", OpenMembershipAsync));
         workspace.Items.Add(MoreCommand("诊断与日志", "pulse", ShowDiagnosticsAsync));
         workspace.Items.Add(new Separator());

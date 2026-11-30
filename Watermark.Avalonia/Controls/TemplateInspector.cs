@@ -38,6 +38,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private readonly List<Action> inputCommits = [];
     private readonly List<TextBlock> inputErrors = [];
     public bool MobileStyle { get; init; }
+    public bool EditDefaultPrimary { get; init; } = true;
     public Func<NativeNumericRequest, INativeNumericPresentation>? NumericFactory { get; init; }
     private WMTemplateMobileInspectorSection? sectionFilter;
     public WMTemplateMobileInspectorSection? SectionFilter

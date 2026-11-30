@@ -86,10 +86,17 @@ public sealed class WMLocalTemplateService
                 var primary = WMPosterAssetSlots.EnsurePrimary(canvas);
                 primary.DefaultAssetId = options.DefaultPrimarySource is null ? null : "default";
             }
-            if (options.DefaultPrimarySource is not null)
-                canvas.Exif[canvas.ID] = new Dictionary<string, string>(ExifHelper.DefaultMeta);
             WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
-            await templateStore.SaveAsync(canvas, templatesRoot).ConfigureAwait(false);
+            if (options.DefaultPrimarySource is null)
+            {
+                await templateStore.SaveAsync(canvas, templatesRoot).ConfigureAwait(false);
+            }
+            else
+            {
+                await using var image = File.OpenRead(staging);
+                var exif = ExifHelper.ReadImage(image);
+                await templateStore.SaveWithDefaultPhotoExifAsync(canvas, templatesRoot, exif, cancellationToken).ConfigureAwait(false);
+            }
             templateLibrary.Invalidate(id);
             return new WMLocalTemplateResult(WMTemplateMarketplaceStatus.Succeeded, id);
         }

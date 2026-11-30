@@ -305,7 +305,7 @@ public sealed class WMWorkspacePreviewService(
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var exif = ReadArtifactExif(plan.BaseArtifact);
+            var exif = WMCanvasApplication.ReadSourceExif(plan.BaseArtifact);
             var entry = new WMPreTemplateProxy.SharedEntry(
                 fingerprint,
                 current,
@@ -319,17 +319,6 @@ public sealed class WMWorkspacePreviewService(
         {
             if (!transferred) current.Dispose();
         }
-    }
-
-    private static IReadOnlyDictionary<string, string> ReadArtifactExif(WMImageArtifact artifact)
-    {
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(artifact.FilePath) && File.Exists(artifact.FilePath))
-                return ExifHelper.ReadImage(artifact.FilePath);
-        }
-        catch { }
-        return new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     public Task<string> CreateFingerprintAsync(
@@ -493,7 +482,7 @@ public sealed class WMWorkspacePreviewService(
                             var proxyEntry = new WMPreTemplateProxy.SharedEntry(
                                 preKey,
                                 proxyCopy,
-                                ReadArtifactExif(plan.BaseArtifact),
+                                WMCanvasApplication.ReadSourceExif(plan.BaseArtifact),
                                 proxyCopy.Width,
                                 proxyCopy.Height);
                             using var seeded = StoreCachedProxy(proxyEntry);

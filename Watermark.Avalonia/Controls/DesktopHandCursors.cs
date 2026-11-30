@@ -14,9 +14,10 @@ internal sealed class DesktopHandCursors : IDisposable
 
     public Cursor Get(Control owner, bool grabbing)
     {
+        var window = TopLevel.GetTopLevel(owner);
         var size = OperatingSystem.IsWindows()
-            ? Math.Max(1, (int)Math.Round(AssetSize * (TopLevel.GetTopLevel(owner)?.RenderScaling ?? 1)))
-            : 0;
+            ? Math.Max(1, (int)Math.Round(AssetSize * (window?.RenderScaling ?? 1)))
+            : HasAppKitWindow(window) ? AssetSize : 0;
         var key = (size, grabbing);
         if (!cursors.TryGetValue(key, out var cursor))
         {
@@ -27,6 +28,9 @@ internal sealed class DesktopHandCursors : IDisposable
         }
         return cursor;
     }
+
+    internal static bool HasAppKitWindow(TopLevel? window) =>
+        OperatingSystem.IsMacOS() && window?.TryGetPlatformHandle()?.HandleDescriptor is "NSWindow" or "NSView";
 
     private static Cursor Load(bool grabbing, int size)
     {

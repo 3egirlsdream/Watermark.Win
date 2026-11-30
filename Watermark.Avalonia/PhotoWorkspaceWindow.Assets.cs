@@ -32,7 +32,8 @@ public sealed partial class PhotoWorkspaceWindow
     private sealed record AssetHoverSnapshot(long Generation, WMWorkspaceMedia Media, WMWorkspaceTemplateSelection? Watermark, Control Anchor);
 
     private bool CanUseAssetCommands(WMWorkspaceState state) => initialized && !closed && !closing && !editingApplied
-        && !switchingWorkspace && !leavingWorkspace && !recovering && !appliedSession.IsBusy && state.Recovery is null
+        && !switchingWorkspace && !leavingWorkspace && !recovering && !appliedSession.IsBusy
+        && !appliedLayers.IsBusy && appliedAssetEditor is null && state.Recovery is null
         && state.SessionId is not null && state.Activity != WMWorkspaceActivity.Loading && !state.ExportTool.IsBusy;
 
     private bool HasUnappliedWatermark(WMWorkspaceState state) => state.HasTransientEdits || appliedSession.HasEdits;

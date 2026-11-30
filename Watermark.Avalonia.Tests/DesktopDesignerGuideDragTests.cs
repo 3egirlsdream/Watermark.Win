@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using SkiaSharp;
@@ -583,6 +584,50 @@ public sealed class DesktopDesignerGuideDragTests
         Assert.Equal(layout, Global.CanvasSerialize(scene.Editor.Draft));
         Assert.Equal(metrics, scene.Renderer.Metrics);
         Assert.Equal(1, scene.Editor.HistoryCount);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DesktopCanvas_BlankLeftDragPansAndClickDeselects(bool withinPaper)
+    {
+        await using var scene = await Scene.OpenAsync();
+        var canvas = scene.Canvas;
+        canvas.StageBackground = Brushes.Transparent;
+        var view = canvas.ViewTransform;
+        var frame = canvas.CurrentFrame!;
+        var start = withinPaper
+            ? new Point(frame.CanvasWidth * .2, frame.CanvasHeight * .2).Transform(view)
+            : new Point(16, 24);
+        var windowStart = canvas.TranslatePoint(start, scene.Window)!.Value;
+        var selection = Assert.IsType<string>(scene.Editor.SelectedControlId);
+        var document = Global.CanvasSerialize(scene.Editor.Draft);
+        var metrics = scene.Renderer.Metrics;
+        var history = scene.Editor.HistoryCount;
+        var travel = new Vector(32, 22);
+
+        scene.Window.MouseDown(windowStart, MouseButton.Left);
+        scene.Window.MouseMove(windowStart + new Vector(2, 1), RawInputModifiers.LeftMouseButton);
+        Assert.Equal(view, canvas.ViewTransform);
+        Assert.Equal(selection, scene.Editor.SelectedControlId);
+        scene.Window.MouseMove(windowStart + travel, RawInputModifiers.LeftMouseButton);
+        Assert.NotNull(canvas.Cursor);
+        scene.Window.MouseUp(windowStart + travel, MouseButton.Left);
+
+        Assert.False(canvas.IsInteracting);
+        Assert.Equal(view.M31 + travel.X, canvas.ViewTransform.M31, 6);
+        Assert.Equal(view.M32 + travel.Y, canvas.ViewTransform.M32, 6);
+        Assert.Equal(view.M11, canvas.ViewTransform.M11);
+        Assert.Equal(selection, scene.Editor.SelectedControlId);
+        Assert.Equal(document, Global.CanvasSerialize(scene.Editor.Draft));
+        Assert.Equal(history, scene.Editor.HistoryCount);
+        Assert.Equal(metrics, scene.Renderer.Metrics);
+
+        var panned = canvas.ViewTransform;
+        scene.Window.MouseDown(windowStart + travel, MouseButton.Left);
+        scene.Window.MouseUp(windowStart + travel, MouseButton.Left);
+        Assert.Null(scene.Editor.SelectedControlId);
+        Assert.Equal(panned, canvas.ViewTransform);
     }
 
     [AvaloniaFact]

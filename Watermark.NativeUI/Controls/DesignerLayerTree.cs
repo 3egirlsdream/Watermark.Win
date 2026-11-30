@@ -78,7 +78,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         LayoutUpdated += (_, _) => RefreshDropAfterLayout();
     }
 
-    public void Present(WMTemplateEditorState state)
+    public void Present(WMTemplateEditorState? state)
     {
         if (disposed) return;
         var changedDocument = !ReferenceEquals(editor, state);
@@ -86,9 +86,15 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         {
             if (editor is not null) editor.Changed -= CancelDocumentDrag;
             mobileMenu.IsOpen = false; EndDrag(); collapsed.Clear(); editingId = null; rowStamps = []; editor = state;
-            editor.Changed += CancelDocumentDrag;
+            if (editor is not null) editor.Changed += CancelDocumentDrag;
+            else
+            {
+                CloseDesktopMenus();
+                body.Children.Clear(); rows.Clear(); slots.Clear(); renameBox = null;
+                count.Text = "0";
+            }
         }
-        Refresh(changedDocument);
+        Refresh(changedDocument, preserveRename: true);
     }
 
     // A drop belongs to the draft at pointer-down. Undo/redo and other edits
@@ -97,11 +103,11 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
 
     private bool CanEdit => !disposed && editor is not null && !IsBusy && !editor.IsTransactionActive && IsEffectivelyEnabled;
     private IWMControl? Find(string id) => editor is null ? null : WMControlTree.Find(editor.Draft, id);
-    private void Refresh(bool force = false)
+    private void Refresh(bool force = false, bool preserveRename = false)
     {
         if (editor is null || disposed) return;
         var next = SnapshotRows(editor.Draft);
-        if (!force && editingId is null && renameBox is null && rowStamps.SequenceEqual(next))
+        if (!force && (preserveRename || editingId is null && renameBox is null) && rowStamps.SequenceEqual(next))
         {
             foreach (var (id, row) in rows) row.Select(editor.SelectedControlId == id);
             return;

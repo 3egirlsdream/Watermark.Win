@@ -78,6 +78,47 @@ public sealed class WMNativeTemplateLibraryHost : IAsyncDisposable
 
     public Task SaveAsync(WMCanvas canvas, CancellationToken token = default) => SaveCoreAsync(canvas, true, token);
 
+    /// <summary>Save the current design as a separate template with the selected workspace photo and its EXIF.</summary>
+    public async Task<string> SavePhotoTemplateAsync(WMCanvas draft, WMImageArtifact photo, string? name = null,
+        string? sourceConfigPath = null, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(photo);
+        token.ThrowIfCancellationRequested();
+
+        var sourceDirectory = sourceConfigPath is null
+            ? Path.GetDirectoryName(ConfigPath(draft.ID))!
+            : Path.GetDirectoryName(Path.GetFullPath(sourceConfigPath))!;
+        var template = Global.ReadConfig(Global.CanvasSerialize(draft));
+        WMTemplateDocument.ResolveResourcePaths(template, sourceDirectory);
+        template.ID = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        template.Name = string.IsNullOrWhiteSpace(name) ? draft.Name : name.Trim();
+        template.Version = 0;
+        template.Path = ResolvePhotoPath(photo);
+        var showPrimary = template.HasPrimaryImage && template.ImageProperties.Show;
+        WMPosterAssetSlots.EnsurePrimary(template).DefaultAssetId = "default";
+        template.ImageProperties.Show = showPrimary;
+        var exif = WMCanvasApplication.ReadSourceExif(photo);
+
+        await Library.UpdateFilesAsync(
+            _ => Store.SaveWithDefaultPhotoExifAsync(template, TemplatesRoot, exif, token)).ConfigureAwait(false);
+        return template.ID;
+    }
+
+    private static string ResolvePhotoPath(WMImageArtifact photo)
+    {
+        using var source = WMImageBitmap.OpenCodec(photo.FilePath);
+        if (source is not null) return photo.FilePath;
+
+        // RAW and high-precision artifacts can already have a displayable proxy.
+        if (photo.PreviewPath is { Length: > 0 } previewPath)
+        {
+            using var proxy = WMImageBitmap.OpenCodec(previewPath);
+            if (proxy is not null) return previewPath;
+        }
+        throw new InvalidDataException("当前照片没有可用于模板的图片。");
+    }
+
     public Task<IReadOnlyDictionary<string, string>> SaveForEditorAsync(WMCanvas canvas, CancellationToken token = default) =>
         SaveCoreAsync(canvas, true, token, retainEditorResources: true);
 

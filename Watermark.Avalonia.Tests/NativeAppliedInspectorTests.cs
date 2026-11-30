@@ -214,7 +214,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var footer = context.Window.GetVisualDescendants().OfType<DesktopAppliedTemplateFooter>().Single();
         var commands = footer.GetVisualDescendants().OfType<Button>()
-            .Where(command => AutomationProperties.GetAutomationId(command) is "applied-cancel" or "applied-full-editor" or "applied-apply").ToArray();
+            .Where(command => AutomationProperties.GetAutomationId(command) is "applied-cancel" or "applied-save-template" or "applied-apply").ToArray();
         Assert.Equal(3, commands.Length);
         Assert.All(commands, command => Assert.True(command.IsEffectivelyEnabled));
         var pending = Field<HashSet<Task>>(context.Session, "pending");
@@ -246,7 +246,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         await using var context=await OpenAsync(); var state=context.Host.Controller.State; var metrics=context.Host.Metrics.Snapshot();
         var pixels=Field<NativePreviewBitmapCache>(context.Window,"previewPixels"); var decoded=pixels.DecodeCount;
-        Click(context.Window,"完整编辑"); await Until(()=>context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any()); var designer=Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window); await Until(()=>context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any()); var designer=Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
         try
         {
             await Until(()=>Field<Task>(designer,"renderTask").IsCompleted && Field<TemplateCanvas>(designer,"canvas").CurrentFrame is not null);
@@ -277,7 +277,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         await using var context = await OpenAsync();
         var initial = context.Host.Controller.State;
-        Click(context.Window, "完整编辑");
+        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
         await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
         var designer = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
         var editor = Field<WMTemplateEditorState>(designer, "editor");
@@ -339,7 +339,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         await using var context = await OpenAsync();
         var initialState = context.Host.Controller.State;
-        Click(context.Window, "完整编辑");
+        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
         await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
         var designer = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
         var editor = Field<WMTemplateEditorState>(designer, "editor");
@@ -422,7 +422,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         await Until(() => context.Session.Editor?.Draft.ID == document.ID && context.Surface.CurrentFrame is not null);
         var original = context.Host.Controller.State;
         var before = context.Host.Metrics.Snapshot();
-        Click(context.Window, "完整编辑");
+        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
         await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
         var designer = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
         var editor = Field<WMTemplateEditorState>(designer, "editor");
@@ -572,7 +572,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         async Task InspectAssetsAsync(PhotoWorkspaceWindow window, bool apply = false, bool assetsExpected = true)
         {
             await Until(() => Field<DesktopTemplateDesignerDialog?>(window, "designerDialog") is null);
-            Click(window, "完整编辑");
+            NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(window);
             await Until(() => window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
             var designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
             var editor = Field<WMTemplateEditorState>(designer, "editor");
@@ -617,11 +617,11 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         var original = controller.State;
         var oldEditor = context.Editor;
         var footer = Field<DesktopAppliedTemplateFooter>(context.Window, "appliedFooter");
-        var button = ByName<Button>(footer, "完整编辑");
+        var button = ByName<Button>(footer, "保存为模板");
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (Field<object>(context.Session, "gate")) Field<HashSet<Task>>(context.Session, "pending").Add(release.Task);
         Assert.True(button.Focus(NavigationMethod.Tab));
-        Click(footer, "完整编辑");
+        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
         Assert.True(Field<bool>(context.Window, "openingDesigner"));
 
         // Publish a new preview before the queued UI refresh can replace the original editor.
@@ -663,7 +663,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         var readyPixels = Preview(context.Host);
         var readyMetrics = context.Host.Metrics.Snapshot();
         Assert.True(button.Focus(NavigationMethod.Tab));
-        Click(footer, "完整编辑");
+        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
         await Until(() => Field<DesktopTemplateDesignerDialog?>(context.Window, "designerDialog") is { IsOpen: true });
         var current = Field<DesktopTemplateDesignerDialog>(context.Window, "designerDialog").Designer;
         await Until(() => Field<TemplateCanvas>(current, "canvas").CurrentFrame is not null);

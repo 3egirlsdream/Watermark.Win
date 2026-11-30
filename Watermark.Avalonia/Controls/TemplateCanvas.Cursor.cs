@@ -1,5 +1,8 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -75,6 +78,7 @@ public sealed partial class TemplateCanvas
             return PointerCursor.Default;
         var pointerIsInside = cursorPosition is { } position && new Rect(Bounds.Size).Contains(position);
         var point = cursorPosition.GetValueOrDefault();
+        if (blankViewportDrag) return panning ? PointerCursor.Grabbing : PointerCursor.Default;
         WMDesignSceneLayer? hit = null;
         if (pointerIsInside && !panning)
         {
@@ -135,8 +139,17 @@ public sealed partial class TemplateCanvas
         };
     }
 
-    private static Cursor CreateDesktopCursor(PointerCursor kind) =>
-        new(kind switch
+    private Cursor CreateDesktopCursor(PointerCursor kind)
+    {
+        // Avalonia's AppKit backend maps both diagonal resize cursors to the same crosshair.
+        if (DesktopHandCursors.HasAppKitWindow(TopLevel.GetTopLevel(this)))
+        {
+            if (kind is PointerCursor.DiagonalUp or PointerCursor.DiagonalDown)
+                return CreateDiagonalResizeCursor(kind == PointerCursor.DiagonalDown);
+            if (kind == PointerCursor.Move) return new Cursor(StandardCursorType.DragMove);
+        }
+
+        return new Cursor(kind switch
         {
             PointerCursor.Move => StandardCursorType.SizeAll,
             PointerCursor.Horizontal => StandardCursorType.SizeWestEast,
@@ -145,4 +158,20 @@ public sealed partial class TemplateCanvas
             PointerCursor.DiagonalDown => StandardCursorType.TopLeftCorner,
             _ => StandardCursorType.Arrow
         });
+    }
+
+    private static Cursor CreateDiagonalResizeCursor(bool down)
+    {
+        const int size = 24;
+        const int center = size / 2;
+        using var bitmap = new RenderTargetBitmap(new PixelSize(size, size));
+        using (var context = bitmap.CreateDrawingContext())
+        using (context.PushTransform(Matrix.CreateRotation(down ? Math.PI / 4 : -Math.PI / 4, new Point(center, center))))
+        {
+            var arrows = StreamGeometry.Parse("M 7,8 L 3,12 L 7,16 M 3,12 L 21,12 M 17,8 L 21,12 L 17,16");
+            context.DrawGeometry(null, new Pen(Brushes.White, 4, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), arrows);
+            context.DrawGeometry(null, new Pen(Brushes.Black, 2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), arrows);
+        }
+        return new Cursor(bitmap, new PixelPoint(center, center));
+    }
 }

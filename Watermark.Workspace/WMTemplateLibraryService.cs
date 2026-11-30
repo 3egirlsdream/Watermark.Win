@@ -380,7 +380,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
                 && !invalidated.Contains(key) && !invalidated.Contains(existing.TemplateId);
             var canvas = reuseDocument ? existing!.Canvas
                 : await WMTemplateDocument.LoadAsync(configPath, cancellationToken).ConfigureAwait(false);
-            if (!reuseDocument) canvas.Exif[canvas.ID] = ExifHelper.DefaultMeta;
+            if (!reuseDocument) canvas.Exif.TryAdd(canvas.ID, ExifHelper.DefaultMeta);
             var previewPath = await CreatePreviewPathAsync(folder, fingerprint, canvas, cancellationToken).ConfigureAwait(false);
             if (reuseDocument && existing!.PreviewPath == previewPath)
             {

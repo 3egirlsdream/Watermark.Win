@@ -42,12 +42,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private double zoom = 1;
     private Vector pan;
     private bool fitPending;
-    private bool panning, applyingGesture, disposed;
+    private bool panning, blankViewportDrag, applyingGesture, disposed;
     private IPointer? activePointer;
     private WMTemplateEditorState? gestureEditor;
     private string? pendingNestedHit;
     private (Point Position, KeyModifiers Modifiers)? lastDragMove;
-    private const double NestedTapDistance = 6, MaximumReleaseTravel = 64;
+    private const double TapDistance = 6, MaximumReleaseTravel = 64;
     private const double DesktopMinimumResizeDip = 8;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
     private ViewportGesture? pinch;
@@ -119,7 +119,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         presentedEditorRevision = editorRevision;
         // If the user already started a new gesture while an older commit finished,
         // keep the active gesture's bounds untouched; the new gesture's commit will reconcile.
-        if (!IsInteracting)
+        if (!IsInteracting || panning || blankViewportDrag)
             SetFrame(result.Frame);
         previewLayout = null;
         FitInitialViewport(Bounds.Size);
@@ -141,7 +141,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         {
             CancelGesture();
             // The quick editor first fits a borrowed preview. Fit again if the live canvas uses different dimensions.
-            if (!AllowViewportPan && previewLayout is not null) fitPending = true;
+            if (previewLayout is not null) fitPending = true;
         }
         if (resizePresentation is { AwaitingFrame: true })
             ReleaseResizePresentation();
@@ -152,7 +152,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         previewLayout = null;
         SetNativePresentation(presentation);
         presentedEditorRevision = editorRevision;
-        if (!IsInteracting)
+        if (!IsInteracting || panning || blankViewportDrag)
             SetFrame(nextFrame);
         FitInitialViewport(Bounds.Size);
         RefreshSnapGuides();
@@ -293,7 +293,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     public void CancelGesture()
     {
         var pointers = touches.Values.Select(item => item.Pointer).Append(activePointer).OfType<IPointer>().Distinct().ToArray();
-        touches.Clear(); activePointer = null; pinch = null; panning = false; spacePanning = false; spacePressed = false;
+        touches.Clear(); activePointer = null; pinch = null; panning = false; blankViewportDrag = false; spacePanning = false; spacePressed = false;
         snapAltPressed = false;
         FinishKeyboardMove(false);
         FinishLayerGesture(false);
@@ -577,11 +577,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 e.Handled = true;
                 return;
             }
-            if (e.ClickCount == 2 && properties.IsLeftButtonPressed && DesktopDesignerViewport && !MobileStyle)
+            if (e.ClickCount == 2 && properties.IsLeftButtonPressed && !spacePressed && DesktopDesignerViewport && !MobileStyle)
             {
                 Focus();
                 view = ViewMatrix();
-                var dblHit = HitLayer(point, touch: false) ?? SelectionLayer();
+                var dblHit = HitLayer(point, touch: false);
+                if (dblHit is null && SelectionLayer() is { } selected
+                    && (!AllowViewportPan || HitHandle(selected.Bounds, point, touch: false) is not null))
+                    dblHit = selected;
                 if (dblHit is not null && IsLayerVisible(dblHit) && !IsLocked(dblHit))
                 {
                     var dblControl = LiveControl(dblHit.NodeId);
@@ -624,6 +627,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         handle = selected is not null && IsLayerVisible(selected) && !IsLocked(selected)
             ? HitHandle(selected.Bounds, point, pointer.Type == PointerType.Touch) : null;
         var hit = handle is not null ? selected : HitLayer(point, pointer.Type == PointerType.Touch);
+        if (hit is null && UsesDesktopCursor && AllowViewportPan && pointer.Type == PointerType.Mouse)
+        {
+            // A blank click clears the selection. A drag keeps it selected and moves the viewport.
+            blankViewportDrag = true;
+            return;
+        }
         // The original layer overlay requests focus before the click's default
         // action. A keyboard-visible focus or the opening dialog's focus carries over.
         if (inheritFocusOutline && handle is null && hit is not null) SetDesktopFocusVisible(true);
@@ -755,11 +764,24 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (pinch is not null) { UpdateViewportGesture(); e.Handled = true; return; }
         }
         if (!ReferenceEquals(activePointer, e.Pointer)) return;
-        if (panning)
+        if (blankViewportDrag || panning)
         {
-            pan += point - origin;
-            origin = point;
-            InvalidateVisual(); e.Handled = true;
+            if (blankViewportDrag && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            {
+                FinishActiveLayerPointer(e.Pointer.Type, point, e.KeyModifiers);
+                if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
+                TrackDesktopCursor(e);
+            }
+            else if (panning || ((Vector)(point - origin)).Length >= TapDistance)
+            {
+                if (!panning)
+                {
+                    panning = true;
+                    RefreshDesktopCursor();
+                }
+                MoveViewport(point);
+            }
+            e.Handled = true;
             return;
         }
         if (pendingNestedHit is not null)
@@ -767,7 +789,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             e.Handled = true;
             if (gestureEditor is null)
             {
-                if (((Vector)(point - origin)).Length < NestedTapDistance
+                if (((Vector)(point - origin)).Length < TapDistance
                     || frame?.Layers.FirstOrDefault(layer => layer.NodeId == Editor?.SelectedControlId) is not { } target
                     || !IsLayerVisible(target)) return;
                 BeginLayerGesture(target);
@@ -1178,8 +1200,15 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     private void FinishActiveLayerPointer(PointerType pointerType, Point point, KeyModifiers modifiers)
     {
-        activePointer = null; panning = false;
-        if (pendingNestedHit is { } child && ((Vector)(point - origin)).Length < NestedTapDistance)
+        var blankClick = blankViewportDrag && !panning;
+        if (blankViewportDrag && panning && ((Vector)(point - origin)).Length <= MaximumReleaseTravel) MoveViewport(point);
+        activePointer = null; panning = false; blankViewportDrag = false; spacePanning = false;
+        if (blankClick)
+        {
+            Editor?.Select(null);
+            return;
+        }
+        if (pendingNestedHit is { } child && ((Vector)(point - origin)).Length < TapDistance)
         {
             var owner = Editor;
             FinishLayerGesture(false);
@@ -1196,6 +1225,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (useRelease) UpdateLayerGesture(point, modifiers);
         }
         FinishLayerGesture(true);
+    }
+
+    private void MoveViewport(Point point)
+    {
+        if (point == origin) return;
+        pan += point - origin;
+        origin = point;
+        InvalidateVisual();
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
