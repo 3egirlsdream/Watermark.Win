@@ -4,6 +4,5 @@
     <Assembly Name="Watermark.Editor" Dynamic="Required All" />
     <Assembly Name="Watermark.Workspace" Dynamic="Required All" />
     <Assembly Name="Watermark.NativeUI" Dynamic="Required All" />
-    <Assembly Name="Watermark.Avalonia" Dynamic="Required All" />
   </Application>
 </Directives>

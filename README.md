@@ -66,13 +66,20 @@ dotnet build Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 
 ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore
 ```
 
-发布时选择目标设备架构。解压或复制整份发布目录后，双击 `Watermark.Avalonia.exe` 启动工作台。自包含包内置 .NET 10。
+发布时选择目标设备架构。解压或复制整份发布目录后，双击 `Watermark.Win.exe` 启动「轻影 Litograph」。自包含包内置 .NET 10。
 
 ```powershell
 $runtime = 'win-x64' # ARM64 设备用 win-arm64
 $package = "artifacts/windows-publish/$runtime"
 dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r $runtime --self-contained true -o $package
 ./scripts/Test-AvaloniaWindowsPackage.ps1 -PackageDirectory $package -Runtime $runtime
+```
+
+Windows `WatermarkV3` 更新通道使用 `Litograph-Windows-<版本>.zip`。从 x64 自包含发布目录生成更新包。`Watermark.Win.exe` 位于 ZIP 根目录，旧更新器可覆盖原安装目录并沿用现有快捷方式。
+已发布的 1.2.27 在软件内打开浏览器下载 ZIP，原目录覆盖由同目录运行的 `Watermark.Win.Update.exe` 完成。
+
+```powershell
+./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory artifacts/windows-publish/win-x64
 ```
 
 Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面开发」和 Windows SDK。

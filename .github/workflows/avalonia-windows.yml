@@ -100,7 +100,12 @@ jobs:
             $package = "artifacts/windows-publish/$runtime"
             dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj --configuration Release --framework net10.0 --runtime $runtime --self-contained true --output $package
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            ./scripts/Test-AvaloniaWindowsPackage.ps1 -PackageDirectory $package -Runtime $runtime -ReportPath "artifacts/test-results/avalonia-windows-ci/packages/$runtime.json"
+            $report = "artifacts/test-results/avalonia-windows-ci/packages/$runtime.json"
+            if ($runtime -eq 'win-x64') {
+              ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory $package -ReportPath $report
+            } else {
+              ./scripts/Test-AvaloniaWindowsPackage.ps1 -PackageDirectory $package -Runtime $runtime -ReportPath $report
+            }
           }
       - name: Publish and run the Native AOT package
         shell: pwsh
@@ -121,6 +126,14 @@ jobs:
         with:
           name: avalonia-windows-packages
           path: artifacts/windows-publish/**
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the Windows update archive
+        if: matrix.runtime == 'win-x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: litograph-windows-update
+          path: artifacts/windows-release/Litograph-Windows-*.zip
           if-no-files-found: error
           retention-days: 14
       - name: Upload the Native AOT package

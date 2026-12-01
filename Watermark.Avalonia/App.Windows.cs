@@ -11,7 +11,7 @@ public sealed partial class App
     {
         window.Title = "轻影 Litograph";
         window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        using var icon = AssetLoader.Open(new Uri("avares://Watermark.Avalonia/Assets/app.ico"));
+        using var icon = AssetLoader.Open(new Uri($"avares://{typeof(App).Assembly.GetName().Name}/Assets/app.ico"));
         window.Icon = new WindowIcon(icon);
     }
 }

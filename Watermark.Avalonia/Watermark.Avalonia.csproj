@@ -3,11 +3,17 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Version>1.2.26</Version>
+    <RootNamespace>Watermark.Avalonia</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <!-- The existing Windows updater and desktop shortcut launch Watermark.Win.exe. -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">
+    <AssemblyName>Watermark.Win</AssemblyName>
+    <Version>1.2.28</Version>
   </PropertyGroup>
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
     <DefineConstants>$(DefineConstants);WATERMARK_NATIVE_AOT</DefineConstants>
@@ -21,7 +27,7 @@
     <TrimmerRootAssembly Include="Watermark.Editor" />
     <TrimmerRootAssembly Include="Watermark.Workspace" />
     <TrimmerRootAssembly Include="Watermark.NativeUI" />
-    <TrimmerRootAssembly Include="Watermark.Avalonia" />
+    <TrimmerRootAssembly Include="$(AssemblyName)" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/app.ico" />

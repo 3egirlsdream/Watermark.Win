@@ -5,42 +5,49 @@ param(
     [string]$ReportPath,
     [switch]$NativeAot,
     [switch]$Launch,
-    [switch]$Smoke
+    [switch]$Smoke,
+    [switch]$PassThru
 )
 
 $ErrorActionPreference = 'Stop'
-$Package = (Resolve-Path -LiteralPath $PackageDirectory).Path
-$Executable = Join-Path $Package 'Watermark.Avalonia.exe'
+$Package = (Resolve-Path -LiteralPath $PackageDirectory).ProviderPath
+$EntryPoint = 'Watermark.Win.exe'
+$Executable = Join-Path $Package $EntryPoint
+if (!(Test-Path -LiteralPath $Executable -PathType Leaf)) { throw "Missing update entry point '$EntryPoint'." }
+if (Test-Path -LiteralPath (Join-Path $Package 'Watermark.Avalonia.exe')) {
+    throw 'The package must use the existing Windows executable name.'
+}
+$VersionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($Executable)
+$Version = [version]::new($VersionInfo.FileMajorPart, $VersionInfo.FileMinorPart, $VersionInfo.FileBuildPart, $VersionInfo.FilePrivatePart)
+if ($Version -le [version]'1.2.27.0') { throw "Package version $Version must be newer than the legacy Windows release." }
+if ($VersionInfo.ProductName -ne 'Watermark.Win') { throw "Unexpected Windows product name '$($VersionInfo.ProductName)'." }
 $IncludedRuntime = $null
 if ($NativeAot) {
-    foreach ($Name in 'coreclr.dll','Watermark.Avalonia.dll','Watermark.Avalonia.deps.json','Watermark.Avalonia.runtimeconfig.json') {
+    foreach ($Name in 'coreclr.dll','Watermark.Win.dll','Watermark.Win.deps.json','Watermark.Win.runtimeconfig.json') {
         if (Test-Path -LiteralPath (Join-Path $Package $Name)) { throw "Unexpected '$Name' in the Native AOT package." }
     }
 } else {
-    $RuntimeOptions = (Get-Content -LiteralPath (Join-Path $Package 'Watermark.Avalonia.runtimeconfig.json') -Raw | ConvertFrom-Json).runtimeOptions
+    $RuntimeOptions = (Get-Content -LiteralPath (Join-Path $Package 'Watermark.Win.runtimeconfig.json') -Raw | ConvertFrom-Json).runtimeOptions
     $IncludedRuntime = $RuntimeOptions.includedFrameworks | Where-Object name -eq 'Microsoft.NETCore.App'
     if ($RuntimeOptions.tfm -ne 'net10.0' -or $IncludedRuntime.version -notlike '10.*' -or $RuntimeOptions.framework -or $RuntimeOptions.frameworks) {
         throw 'The package must contain the .NET 10 runtime.'
     }
-    $Dependencies = Get-Content -LiteralPath (Join-Path $Package 'Watermark.Avalonia.deps.json') -Raw | ConvertFrom-Json
+    $Dependencies = Get-Content -LiteralPath (Join-Path $Package 'Watermark.Win.deps.json') -Raw | ConvertFrom-Json
     if ($Dependencies.runtimeTarget.name -ne ".NETCoreApp,Version=v10.0/$Runtime") {
         throw "The dependency manifest does not target $Runtime."
     }
     $LegacyDependencies = @($Dependencies.libraries.PSObject.Properties.Name | Where-Object {
-        $_ -match '^Watermark\.(Razor|Win|Andorid|Web)[./]|^Microsoft\.(Maui|Web\.WebView2|AspNetCore\.Components\.WebView)[./]'
+        $_ -match '^Watermark\.(Razor|Andorid|Web)[./]|^Microsoft\.(Maui|Web\.WebView2|AspNetCore\.Components\.WebView)[./]'
     })
     if ($LegacyDependencies.Count -ne 0) {
         throw "The Windows package contains legacy dependencies: $($LegacyDependencies -join ', ')."
     }
-    foreach ($Name in 'Watermark.Avalonia.dll','Watermark.NativeUI.dll','Avalonia.Win32.dll','Avalonia.Skia.dll') {
+    foreach ($Name in 'Watermark.Win.dll','Watermark.NativeUI.dll','Avalonia.Win32.dll','Avalonia.Skia.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $Package $Name) -PathType Leaf)) { throw "Missing '$Name' in the Windows package." }
     }
 }
 foreach ($Name in 'THIRD-PARTY-NOTICES','licenses/Avalonia-MIT.txt','licenses/Phosphor-LICENSE') {
     if (!(Test-Path -LiteralPath (Join-Path $Package $Name) -PathType Leaf)) { throw "Missing '$Name' in the Windows package." }
-}
-if (Test-Path -LiteralPath (Join-Path $Package 'Watermark.Win.exe')) {
-    throw 'The package contains the legacy Windows entry point.'
 }
 
 $Manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../native/artifacts/manifest.json') -Raw | ConvertFrom-Json
@@ -48,11 +55,11 @@ $NativeArtifact = if ($Runtime -eq 'win-x64') { $Manifest.artifacts.windowsX64 }
 $ExpectedMachine = if ($Runtime -eq 'win-x64') { 'Amd64' } else { 'Arm64' }
 $NativeLibrary = "runtimes/$Runtime/native/Watermark.Imaging.Native.dll"
 $ImagingSlices = @(Get-ChildItem -LiteralPath (Join-Path $Package 'runtimes') -File -Recurse -Filter 'Watermark.Imaging.Native.dll')
-if ($ImagingSlices.Count -ne 1 -or $ImagingSlices[0].FullName -ne (Join-Path $Package $NativeLibrary)) {
+if ($ImagingSlices.Count -ne 1 -or !(Test-Path -LiteralPath (Join-Path $Package $NativeLibrary) -PathType Leaf)) {
     throw "The package must contain just the $Runtime imaging library."
 }
 $Machines = [ordered]@{}
-$Binaries = @('Watermark.Avalonia.exe','av_libglesv2.dll','libSkiaSharp.dll','libHarfBuzzSharp.dll',$NativeLibrary)
+$Binaries = @($EntryPoint,'av_libglesv2.dll','libSkiaSharp.dll','libHarfBuzzSharp.dll',$NativeLibrary)
 if (!$NativeAot) { $Binaries += 'coreclr.dll' }
 foreach ($Name in $Binaries) {
     $Stream = [IO.File]::OpenRead((Join-Path $Package $Name))
@@ -60,7 +67,7 @@ foreach ($Name in $Binaries) {
         $Reader = [System.Reflection.PortableExecutable.PEReader]::new($Stream)
         try {
             $Machine = $Reader.PEHeaders.CoffHeader.Machine.ToString()
-            if ($NativeAot -and $Name -eq 'Watermark.Avalonia.exe' -and $null -ne $Reader.PEHeaders.CorHeader) {
+            if ($NativeAot -and $Name -eq $EntryPoint -and $null -ne $Reader.PEHeaders.CorHeader) {
                 throw 'The Native AOT executable unexpectedly contains a CLR header.'
             }
         }
@@ -226,6 +233,7 @@ if ($Smoke) {
 
 $Result = [ordered]@{
     runtime = $Runtime
+    version = $Version.ToString()
     nativeAot = [bool]$NativeAot
     bundledDotNet = $IncludedRuntime.version
     entryPoint = $Executable
@@ -244,3 +252,4 @@ $RuntimeDescription = if ($NativeAot) { '.NET 10 Native AOT' } else { ".NET $($I
 Write-Host "$Runtime Avalonia package verified ($RuntimeDescription, $ExpectedMachine)."
 if ($Startup) { Write-Host "The workbench opened, created session $($Startup.sessionId), and closed normally." }
 if ($RuntimeSmoke) { Write-Host 'Native AOT template persistence, workspace recovery, batch JPEG and diagnostics verified.' }
+if ($PassThru) { $Result }
