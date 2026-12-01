@@ -13,6 +13,9 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             NativeApplicationPaths.Initialize();
+            if (OperatingSystem.IsMacOS())
+                SetMacApplicationIcon();
+
             var windows = OperatingSystem.IsWindows();
             var workbench = new PhotoWorkspaceWindow(resumeRecentOnStartup: windows || OperatingSystem.IsMacOS());
             if (windows)
