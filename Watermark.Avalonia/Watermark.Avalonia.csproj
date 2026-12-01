@@ -25,7 +25,7 @@
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/app.ico" />
-    <AvaloniaResource Include="Assets/app-macos.png" />
+    <AvaloniaResource Include="Assets/app-macos.icns" />
     <EmbeddedResource Include="Assets/Account/Vip.svg" LogicalName="Account.Vip.svg" />
     <EmbeddedResource Include="Assets/Account/Expired.svg" LogicalName="Account.Expired.svg" />
     <EmbeddedResource Include="Assets/Account/Coin.svg" LogicalName="Account.Coin.svg" />

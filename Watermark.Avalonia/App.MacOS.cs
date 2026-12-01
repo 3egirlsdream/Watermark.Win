@@ -12,7 +12,7 @@ public sealed partial class App
     [SupportedOSPlatform("macos")]
     private static unsafe void SetMacApplicationIcon()
     {
-        using var source = AssetLoader.Open(new Uri("avares://Watermark.Avalonia/Assets/app-macos.png"));
+        using var source = AssetLoader.Open(new Uri("avares://Watermark.Avalonia/Assets/app-macos.icns"));
         using var buffer = new MemoryStream();
         source.CopyTo(buffer);
 
