@@ -500,7 +500,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             Assert.True(window.IsVisible); Assert.True(designer.IsVisible);
             Tool("保存").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
             var config = Directory.GetFiles(Path.Combine(data, "Templates"), "config.json", SearchOption.AllDirectories).Single();
-            Assert.True(Newtonsoft.Json.Linq.JObject.Parse(await File.ReadAllTextAsync(config))["Lines"]!.Any(), string.Join(" | ", designer.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text)));
+            Assert.True(System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(config))!["Lines"]!.AsArray().Count > 0, string.Join(" | ", designer.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text)));
             window.Close(); await Task.Delay(500);
             await WaitForAsync(() => !window.IsVisible);
             Assert.False(designer.IsVisible);

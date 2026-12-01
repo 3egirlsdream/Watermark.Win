@@ -24,14 +24,10 @@ try {
         }
     if ($LASTEXITCODE -ne 0) { throw "$Runtime Native AOT publish failed." }
 
-    # Newtonsoft's existing template codec still needs reflection metadata. Keep its
-    # dependency warnings visible and reject any compatibility warning from our code.
-    $UnexpectedWarnings = @($Warnings | Where-Object {
-        $_ -notmatch "warning IL2104: Assembly 'Newtonsoft\.Json'" -and
-        $_ -notmatch "warning IL3053: Assembly '(Newtonsoft\.Json|Microsoft\.CSharp|System\.Linq\.Expressions)'"
-    })
+    # The shipped SkiaSharp 2.88.9 dependency emits an assembly-level trim warning.
+    $UnexpectedWarnings = @($Warnings | Where-Object { $_ -notmatch "warning IL2104: Assembly 'SkiaSharp'" })
     if ($UnexpectedWarnings.Count -gt 0) {
-        throw ("New Native AOT or trimming warnings." + [Environment]::NewLine + ($UnexpectedWarnings -join [Environment]::NewLine))
+        throw ("Native AOT or trimming warnings." + [Environment]::NewLine + ($UnexpectedWarnings -join [Environment]::NewLine))
     }
 
     $Verification = @{

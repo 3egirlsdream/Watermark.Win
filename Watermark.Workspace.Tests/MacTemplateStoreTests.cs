@@ -1,4 +1,4 @@
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using SkiaSharp;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Enums;
@@ -29,9 +29,9 @@ public sealed class WMTemplateStoreTests : IDisposable
 
         await library.Store.SaveForEditorAsync(editor.Draft, library.TemplatesRoot);
 
-        var config = JObject.Parse(await File.ReadAllTextAsync(path));
+        var config = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
         Assert.Equal(WMLayoutMigration.V2SchemaVersion, (int?)config["LayoutSchemaVersion"]);
-        Assert.Null(config.Property("LayoutChains"));
+        Assert.False(config.AsObject().ContainsKey("LayoutChains"));
         Assert.Equal(nested.ID, (string?)config["Texts"]?[0]?["PNode"]?["PID"]);
         var reopened = WMTemplateEditorState.Create(await Watermark.Editor.WMTemplateDocument.LoadAsync(path));
         Assert.Equal(nested.ID, WMControlTree.FindParent(reopened.Draft, text.ID)!.ID);
@@ -103,19 +103,19 @@ public sealed class WMTemplateStoreTests : IDisposable
         await store.SaveForEditorAsync(canvas, root);
         var config = Path.Combine(root, canvas.ID, "config.json");
         var saved = await File.ReadAllTextAsync(config);
-        var json = JObject.Parse(saved);
+        var json = JsonNode.Parse(saved)!;
         Assert.Equal("#f0e0d0FF", (string?)json["BackgroundColor"]);
         foreach (var name in new[] { "Containers", "Texts", "Logos", "Lines" })
         {
-            var node = Assert.IsType<JObject>(Assert.Single(Assert.IsType<JArray>(json[name])));
-            Assert.Null(node.Property("Margin"));
-            Assert.Null(node.Property("Transform"));
+            var node = Assert.IsType<JsonObject>(Assert.Single(Assert.IsType<JsonArray>(json[name])));
+            Assert.False(node.ContainsKey("Margin"));
+            Assert.False(node.ContainsKey("Transform"));
             Assert.NotNull(node["Style"]?["Margin"]);
             Assert.NotNull(node["Style"]?["Transform"]);
         }
-        var savedContainer = Assert.IsType<JObject>(json["Containers"]![0]);
+        var savedContainer = Assert.IsType<JsonObject>(json["Containers"]![0]);
         foreach (var field in new[] { "Angle", "ContainerAlignment", "HeightPercent", "HorizontalAlignment", "Orientation", "VerticalAlignment", "WidthPercent", "XOffset", "YOffset" })
-            Assert.Null(savedContainer.Property(field));
+            Assert.False(savedContainer.ContainsKey(field));
         Assert.Equal("#345678FF", (string?)savedContainer["BackgroundColor"]);
         Assert.Equal("#ffffffFF", (string?)json["Texts"]![0]!["FontColor"]);
         Assert.Equal("#547F2670", (string?)json["Texts"]![0]!["BorderColor"]);

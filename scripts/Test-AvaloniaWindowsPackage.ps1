@@ -14,6 +14,9 @@ $Package = (Resolve-Path -LiteralPath $PackageDirectory).ProviderPath
 $EntryPoint = 'Watermark.Win.exe'
 $Executable = Join-Path $Package $EntryPoint
 if (!(Test-Path -LiteralPath $Executable -PathType Leaf)) { throw "Missing update entry point '$EntryPoint'." }
+if (Test-Path -LiteralPath (Join-Path $Package 'Newtonsoft.Json.dll')) {
+    throw 'The Windows package contains the legacy JSON serializer.'
+}
 if (Test-Path -LiteralPath (Join-Path $Package 'Watermark.Avalonia.exe')) {
     throw 'The package must use the existing Windows executable name.'
 }
@@ -37,7 +40,7 @@ if ($NativeAot) {
         throw "The dependency manifest does not target $Runtime."
     }
     $LegacyDependencies = @($Dependencies.libraries.PSObject.Properties.Name | Where-Object {
-        $_ -match '^Watermark\.(Razor|Andorid|Web)[./]|^Microsoft\.(Maui|Web\.WebView2|AspNetCore\.Components\.WebView)[./]'
+        $_ -match '^Watermark\.(Razor|Andorid|Web)[./]|^Newtonsoft\.Json/|^Microsoft\.(Maui|Web\.WebView2|AspNetCore\.Components\.WebView)[./]'
     })
     if ($LegacyDependencies.Count -ne 0) {
         throw "The Windows package contains legacy dependencies: $($LegacyDependencies -join ', ')."

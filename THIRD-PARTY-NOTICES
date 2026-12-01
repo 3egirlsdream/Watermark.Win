@@ -57,10 +57,6 @@ MetadataExtractor 2.9.1
 Source: https://github.com/drewnoakes/metadata-extractor-dotnet
 License: Apache License 2.0
 
-Newtonsoft.Json 13.0.3 (.NET 10 Windows desktop)
-Source: https://github.com/JamesNK/Newtonsoft.Json/tree/13.0.3
-License: MIT. The package license is included as licenses/Newtonsoft.Json-LICENSE.md.
-
 Chromium Windows grab and grabbing cursors
 Source: https://chromium.googlesource.com/chromium/src/+/refs/heads/main/ui/resources/cursors/
 License: BSD-style; complete text embedded in Watermark.NativeUI and included in

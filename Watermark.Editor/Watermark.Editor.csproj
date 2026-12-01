@@ -5,12 +5,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" GeneratePathProperty="true" />
-    <None Include="$(PkgNewtonsoft_Json)/LICENSE.md" Link="licenses/Newtonsoft.Json-LICENSE.md"
-          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
-          Condition="'$(PkgNewtonsoft_Json)' != ''" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="../Watermark.Shared/Watermark.Shared.csproj" />
   </ItemGroup>
 </Project>

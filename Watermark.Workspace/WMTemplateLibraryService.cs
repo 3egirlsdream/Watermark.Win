@@ -3,8 +3,7 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
 using Watermark.Editor;
 using Watermark.Shared.Models;
 
@@ -146,10 +145,8 @@ public class WMTemplateLibraryService : IAsyncDisposable
         {
             await using var stream = new FileStream(config, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            using var reader = new StreamReader(stream, leaveOpen: true);
-            using var json = new JsonTextReader(reader) { DateParseHandling = DateParseHandling.None };
-            var package = await JObject.LoadAsync(json, token).ConfigureAwait(false);
-            return package.GetValue("ID", StringComparison.OrdinalIgnoreCase) is JValue id ? id.Value<string>() : null;
+            using var package = await WMTemplateJson.ParseDocumentAsync(stream, token).ConfigureAwait(false);
+            return WMTemplateJson.ReadId(package.RootElement);
         }
         catch (Exception ex) when (ex is JsonException or FileNotFoundException or DirectoryNotFoundException)
         {

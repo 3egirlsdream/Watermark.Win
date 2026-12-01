@@ -1,4 +1,4 @@
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using SkiaSharp;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Enums;
@@ -310,24 +310,24 @@ public sealed class WMPosterApplicationTests
         double coverAspectRatio = 0,
         string? fixedControlId = null)
     {
-        var json = JObject.Parse(Global.CanvasSerialize(canvas));
+        var json = JsonNode.Parse(Global.CanvasSerialize(canvas))!.AsObject();
         json.Remove("CanvasSizing");
         json.Remove("PosterManifest");
         json["CanvasType"] = (int)type;
         json["CustomWidth"] = customWidth;
         json["CustomHeight"] = customHeight;
         json["LengthWidthRatio"] = "3:2";
-        if (json["ImageProperties"] is JObject image)
+        if (json["ImageProperties"] is JsonObject image)
         {
             image["CoverPhoto"] = coverPhoto;
             image["CoverPhotoAspectRatio"] = coverAspectRatio;
         }
         if (fixedControlId is not null
-            && json["Containers"] is JArray containers
-            && containers.OfType<JObject>().FirstOrDefault(child =>
+            && json["Containers"] is JsonArray containers
+            && containers.OfType<JsonObject>().FirstOrDefault(child =>
                 string.Equals((string?)child["ID"], fixedControlId, StringComparison.Ordinal))
             is { } fixedControl
-            && fixedControl["ContainerProperties"] is JObject properties)
+            && fixedControl["ContainerProperties"] is JsonObject properties)
         {
             properties["FixImage"] = true;
         }

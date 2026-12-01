@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Newtonsoft.Json.Linq;
 using Watermark.Shared.Models;
 
 namespace Watermark.Editor;
@@ -14,8 +13,8 @@ public static class WMTemplateDocument
     public static async Task<WMCanvas> LoadAsync(string configPath, CancellationToken token = default)
     {
         var json = await File.ReadAllTextAsync(configPath, token).ConfigureAwait(false);
-        var parsed = JObject.Parse(json);
-        var id = parsed.GetValue("ID", StringComparison.OrdinalIgnoreCase)?.Value<string>();
+        using var parsed = WMTemplateJson.ParseDocument(json);
+        var id = WMTemplateJson.ReadId(parsed.RootElement);
         if (string.IsNullOrWhiteSpace(id)) throw new InvalidDataException("模板配置缺少 ID。");
         var canvas = Global.ReadConfig(json);
         if (canvas.ID != id) throw new InvalidDataException("模板配置无法读取，请检查图层结构。");

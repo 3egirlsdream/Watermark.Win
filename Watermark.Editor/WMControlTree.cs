@@ -1,6 +1,5 @@
 #nullable enable
 
-using Newtonsoft.Json;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
@@ -531,12 +530,17 @@ public static class WMControlTree
         return null;
     }
 
-    private static IWMControl CloneControl(IWMControl source)
+    private static IWMControl CloneControl(IWMControl source) =>
+        CloneControl(source, new HashSet<IWMControl>(ReferenceEqualityComparer.Instance));
+
+    private static IWMControl CloneControl(IWMControl source, HashSet<IWMControl> ancestors)
     {
-        var settings = new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.Auto };
-        var json = JsonConvert.SerializeObject(source, settings);
-        return (IWMControl?)JsonConvert.DeserializeObject(json, source.GetType(), settings)
-            ?? throw new InvalidOperationException("无法复制控件。");
+        if (!ancestors.Add(source)) throw new InvalidOperationException("控件层级存在循环。");
+        var copy = WMTemplateJson.CloneNode(source);
+        if (source is WMContainer container && copy is WMContainer cloned)
+            cloned.Controls = container.Controls?.Select(child => CloneControl(child, ancestors)).ToList() ?? [];
+        ancestors.Remove(source);
+        return copy;
     }
 
     private static void AssignIds(IWMControl control, HashSet<string> usedIds, HashSet<IWMControl> visited)
