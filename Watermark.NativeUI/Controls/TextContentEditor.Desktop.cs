@@ -53,15 +53,12 @@ public sealed partial class TextContentEditor
         return frame;
     }
 
-    private static void DesktopHeaderCommand(Button button,bool primary)
+    private static void DesktopHeaderCommand(Button button, bool primary)
     {
-        var text=DesktopCopy(primary?"完成":"取消",12,18,primary?"#176FD1":"#627085",primary?780:680);
-        button.Content=text;button.Height=button.MinHeight=34;button.Padding=new(9,0);button.CornerRadius=new(7);button.BorderThickness=new(0);
-        button.Classes.Remove("tool");button.Classes.AddRange(["color-action", "desktop-dialog-button", "text-editor-command"]);
-        ToolTip.SetTip(button,null);
-        button.Styles.Add(new Style(s=>s.OfType<Button>()){Setters={new Setter(Button.BackgroundProperty,Brushes.Transparent)}});
-        button.Styles.Add(new Style(s=>s.OfType<Button>().Class(":pointerover")){Setters={new Setter(Button.BackgroundProperty,Brush("#F0F3F6"))}});
-        if(!primary){button.PointerEntered+=(_,_)=>text.Foreground=Brush("#344256");button.PointerExited+=(_,_)=>text.Foreground=Brush("#627085");}
+        button.Content = primary ? "完成" : "取消";
+        button.Classes.Remove("tool");
+        button.Classes.AddRange([primary ? "primary" : "secondary", "compact", "dialog-action"]);
+        ToolTip.SetTip(button, null);
     }
 
     private static Control DesktopSectionHeading(string name,string detail)

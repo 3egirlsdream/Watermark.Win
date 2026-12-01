@@ -55,6 +55,34 @@
   <Style Selector="Button.market-more">
     <Setter Property="Foreground" Value="#7D899B" />
   </Style>
+  <Style Selector="Button.market-empty-action">
+    <Setter Property="Background" Value="#1769D2" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="CornerRadius" Value="7" />
+  </Style>
+  <Style Selector="Button.market-empty-action:pointerover">
+    <Setter Property="Background" Value="#145BB8" />
+  </Style>
+  <Style Selector="Button.market-favorite">
+    <Setter Property="Foreground" Value="#8792A2" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="Button.market-favorite:pointerover">
+    <Setter Property="Background" Value="#EEF2F7" />
+    <Setter Property="Foreground" Value="#E05252" />
+  </Style>
+  <Style Selector="Button.market-favorite.favorited">
+    <Setter Property="Foreground" Value="#E05252" />
+    <Setter Property="Background" Value="#FEF2F2" />
+  </Style>
+  <Style Selector="Button.market-favorite.favorited:pointerover">
+    <Setter Property="Background" Value="#FEE2E2" />
+    <Setter Property="Foreground" Value="#C83E3E" />
+  </Style>
+  <Style Selector="Button.market-favorite:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
   <Style Selector="Button.market-download, Button.market-recommend">
     <Setter Property="Theme" Value="{StaticResource MarketOverlayTheme}" />
     <Setter Property="Background" Value="#F0FFFFFF" />

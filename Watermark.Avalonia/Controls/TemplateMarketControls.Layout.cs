@@ -31,6 +31,8 @@ public sealed partial class TemplateMarketControls
     private readonly DesktopLoadingSpinner loadingSpinner = new(28, 3, Brush("#8792A2")) { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly RotateTransform refreshRotation = new();
     private readonly Grid finish = new() { ColumnDefinitions = new("*,Auto,*"), ColumnSpacing = 10, Margin = new Thickness(0, 20, 0, 0) };
+    private readonly NativeCssTextBlock favoritesHint = Copy("", 11, "#7B8492");
+    private readonly NativeCssTextBlock finishedCopy = Copy("已显示全部模板", 7.5, "#9AA4B2", lineHeight: 10.8);
     private readonly Dictionary<WMTemplateMarketCategory, Button> categories = [];
     private readonly Dictionary<string, MarketCard> marketCards = new(StringComparer.OrdinalIgnoreCase);
     private Button clearSearch = null!, submit = null!, refresh = null!, more = null!;
@@ -38,7 +40,8 @@ public sealed partial class TemplateMarketControls
     private long loadingStarted;
     private double desktopViewportWidth;
     private bool? compact;
-    private bool? emptyShowsLoading;
+    private bool? arrangedFavorites;
+    private string? emptyStateKey;
 
     public void SetDesktopViewportWidth(double width)
     {
@@ -66,13 +69,23 @@ public sealed partial class TemplateMarketControls
             categoriesPanel.Children.Add(tab);
         }
         var favoritesItem = new MenuItem { Header = "收藏", Icon = Icon("heart", 16, "#526174") };
-        favoritesItem.Click += async (_, _) => await ShowFavoritesAsync();
+        favoritesItem.Click += async (_, _) =>
+        {
+            if (FavoritesRequested is not null) await FavoritesRequested();
+            else await ShowFavoritesAsync();
+        };
         tabs.ContextMenu = new ContextMenu { Items = { favoritesItem } };
         tabs.Child = categoriesPanel;
         tabs.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(tabs, "模板分类");
         AutomationProperties.SetAutomationId(tabs, "market-tabs");
         header.Children.Add(tabs);
+
+        favoritesHint.HorizontalAlignment = HorizontalAlignment.Left;
+        favoritesHint.TextTrimming = TextTrimming.CharacterEllipsis;
+        favoritesHint.IsVisible = false;
+        AutomationProperties.SetAutomationId(favoritesHint, "market-favorites-hint");
+        header.Children.Add(favoritesHint);
 
         var fieldContents = new Grid { ColumnDefinitions = new("16,7,*,Auto") };
         fieldContents.Children.Add(Tagged(Icon("magnifying-glass", 16, "#7B8798"), "market-search-icon"));
@@ -100,6 +113,13 @@ public sealed partial class TemplateMarketControls
         {
             if (string.IsNullOrWhiteSpace(search.Text)) return;
             search.Focus();
+            if (favoritesOnly)
+            {
+                favoriteSearch = "";
+                SetSearchText("");
+                Refresh();
+                return;
+            }
             await ActivateAsync(feeds.SelectedCategory, "", true);
         };
         AutomationProperties.SetAutomationId(clearSearch, "market-clear");
@@ -107,13 +127,24 @@ public sealed partial class TemplateMarketControls
         fieldContents.Children.Add(clearSearch);
         search.PropertyChanged += (_, change) =>
         {
-            if (change.Property == TextBox.TextProperty)
-                clearSearch.IsVisible = !string.IsNullOrWhiteSpace(search.Text);
+            if (change.Property != TextBox.TextProperty) return;
+            clearSearch.IsVisible = !string.IsNullOrWhiteSpace(search.Text);
+            if (favoritesOnly && !syncingSearch)
+            {
+                favoriteSearch = search.Text ?? "";
+                Refresh();
+            }
         };
         search.KeyDown += async (_, e) =>
         {
             if (e.Key != Key.Enter) return;
             e.Handled = true;
+            if (favoritesOnly)
+            {
+                favoriteSearch = search.Text ?? "";
+                Refresh();
+                return;
+            }
             await ActivateAsync(feeds.SelectedCategory, search.Text ?? "", true);
         };
         searchField.SizeChanged += (_, e) =>
@@ -128,7 +159,16 @@ public sealed partial class TemplateMarketControls
         header.Children.Add(searchField);
 
         submit = Command("搜索", "market-submit", 48, 32);
-        submit.Click += async (_, _) => await ActivateAsync(feeds.SelectedCategory, search.Text ?? "", true);
+        submit.Click += async (_, _) =>
+        {
+            if (favoritesOnly)
+            {
+                favoriteSearch = search.Text ?? "";
+                Refresh();
+                return;
+            }
+            await ActivateAsync(feeds.SelectedCategory, search.Text ?? "", true);
+        };
         refresh = Command("刷新", "market-refresh", 66, 32, "arrows-clockwise");
         var refreshIcon = ((StackPanel)refresh.Content!).Children[0];
         refreshIcon.RenderTransform = refreshRotation;
@@ -150,7 +190,6 @@ public sealed partial class TemplateMarketControls
         more.Click += async (_, _) => await LoadMoreAsync();
         results.Children.Add(more);
         finish.Children.Add(new Border { Background = Brush("#E2E6EC"), Height = 1, VerticalAlignment = VerticalAlignment.Center });
-        var finishedCopy = Copy("已显示全部模板", 7.5, "#9AA4B2", lineHeight: 10.8);
         Grid.SetColumn(finishedCopy, 1);
         finish.Children.Add(finishedCopy);
         var line = new Border { Background = Brush("#E2E6EC"), Height = 1, VerticalAlignment = VerticalAlignment.Center };
@@ -180,7 +219,7 @@ public sealed partial class TemplateMarketControls
     {
         if (favoritesOnly)
         {
-            await ShowFavoritesAsync();
+            await ShowFavoritesAsync(notifyRefresh: true);
             return;
         }
         var reload = ActivateAsync(feeds.SelectedCategory, search.Text ?? "", true);
@@ -194,18 +233,43 @@ public sealed partial class TemplateMarketControls
     private void ArrangeResponsiveContent()
     {
         var narrow = (desktopViewportWidth > 0 ? desktopViewportWidth : Bounds.Width) <= CompactWidth;
-        if (compact != narrow)
+        if (compact != narrow || arrangedFavorites != favoritesOnly)
         {
             compact = narrow;
-            header.ColumnDefinitions = new(narrow ? "*,Auto" : "Auto,*,Auto");
-            header.RowDefinitions = new(narrow ? "Auto,Auto" : "Auto");
-            Grid.SetColumnSpan(tabs, narrow ? 2 : 1);
-            Grid.SetRow(searchField, narrow ? 1 : 0);
-            Grid.SetColumn(searchField, narrow ? 0 : 1);
-            searchField.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
-            searchField.Width = narrow ? double.NaN : 320;
-            Grid.SetRow(commands, narrow ? 1 : 0);
-            Grid.SetColumn(commands, narrow ? 1 : 2);
+            arrangedFavorites = favoritesOnly;
+            tabs.IsVisible = !favoritesOnly;
+            favoritesHint.IsVisible = favoritesOnly;
+            submit.IsVisible = !favoritesOnly;
+            if (favoritesOnly)
+            {
+                header.ColumnDefinitions = new(narrow ? "*,Auto" : "Auto,*,Auto");
+                header.RowDefinitions = new(narrow ? "Auto,Auto" : "Auto");
+                Grid.SetRow(searchField, 0);
+                Grid.SetColumn(searchField, 0);
+                Grid.SetColumnSpan(searchField, 1);
+                searchField.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+                searchField.Width = narrow ? double.NaN : 280;
+                Grid.SetRow(favoritesHint, narrow ? 1 : 0);
+                Grid.SetColumn(favoritesHint, narrow ? 0 : 1);
+                Grid.SetColumnSpan(favoritesHint, narrow ? 2 : 1);
+                Grid.SetRow(commands, 0);
+                Grid.SetColumn(commands, narrow ? 1 : 2);
+            }
+            else
+            {
+                header.ColumnDefinitions = new(narrow ? "*,Auto" : "Auto,*,Auto");
+                header.RowDefinitions = new(narrow ? "Auto,Auto" : "Auto");
+                Grid.SetRow(tabs, 0);
+                Grid.SetColumn(tabs, 0);
+                Grid.SetColumnSpan(tabs, narrow ? 2 : 1);
+                Grid.SetRow(searchField, narrow ? 1 : 0);
+                Grid.SetColumn(searchField, narrow ? 0 : 1);
+                Grid.SetColumnSpan(searchField, 1);
+                searchField.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+                searchField.Width = narrow ? double.NaN : 320;
+                Grid.SetRow(commands, narrow ? 1 : 0);
+                Grid.SetColumn(commands, narrow ? 1 : 2);
+            }
         }
         ArrangeCards();
     }
@@ -245,24 +309,81 @@ public sealed partial class TemplateMarketControls
             label.Foreground = Brush(selected ? "#1769D2" : "#667386");
         }
         submit.IsEnabled = refresh.IsEnabled = !loading;
+        search.Watermark = favoritesOnly ? "搜索收藏模板" : "搜索模板";
+        AutomationProperties.SetName(search, favoritesOnly ? "搜索收藏模板" : "搜索市场模板");
+        AutomationProperties.SetName(refresh, favoritesOnly ? "刷新收藏模板" : "刷新市场模板");
 
-        var items = active?.Items ?? [];
+        var items = GetDisplayItems();
+        if (favoritesOnly)
+        {
+            favoritesHint.Text = loading ? "正在同步收藏列表…"
+                : favoritesStatus == WMTemplateMarketplaceStatus.LoginRequired ? "登录后可云端同步收藏的模板"
+                : favoritesStatus != WMTemplateMarketplaceStatus.Succeeded ? "收藏列表同步失败，可点击刷新重试"
+                : favoriteItems.Count == 0 ? "在模板市场中点击心形图标即可收藏"
+                : !string.IsNullOrWhiteSpace(favoriteSearch) ? $"筛选结果 {items.Count} / {favoriteItems.Count} 个模板"
+                : $"共 {favoriteItems.Count} 个收藏模板";
+        }
+        finishedCopy.Text = favoritesOnly ? "已显示全部收藏" : "已显示全部模板";
+
         empty.IsVisible = items.Count == 0;
         cards.IsVisible = items.Count > 0;
-        if (empty.IsVisible && emptyShowsLoading != loading)
+        if (empty.IsVisible)
         {
-            emptyShowsLoading = loading;
-            emptyCopy.Children.Clear();
-            if (loading)
+            var nextEmptyKey = loading ? $"loading:{favoritesOnly}"
+                : !favoritesOnly ? "market-empty"
+                : favoritesStatus == WMTemplateMarketplaceStatus.LoginRequired ? $"fav-login:{favoritesError}"
+                : favoritesStatus != WMTemplateMarketplaceStatus.Succeeded ? $"fav-error:{favoritesError}"
+                : favoriteItems.Count > 0 && !string.IsNullOrWhiteSpace(favoriteSearch) ? "fav-search-empty"
+                : "fav-empty";
+            if (emptyStateKey != nextEmptyKey)
             {
-                emptyCopy.Children.Add(loadingSpinner);
-                emptyCopy.Children.Add(Copy("正在加载模板", 11, "#8792A2"));
-            }
-            else
-            {
-                emptyCopy.Children.Add(Tagged(Icon("storefront", 42, "#8792A2"), "market-empty-icon"));
-                emptyCopy.Children.Add(Tagged(Copy("暂时没有匹配的模板", 14, "#526174", weight: 700), "market-empty-title"));
-                emptyCopy.Children.Add(Tagged(Copy("换一个分类或搜索词试试。", 11, "#8792A2"), "market-empty-copy"));
+                emptyStateKey = nextEmptyKey;
+                emptyCopy.Children.Clear();
+                if (loading)
+                {
+                    emptyCopy.Children.Add(loadingSpinner);
+                    emptyCopy.Children.Add(Copy(favoritesOnly ? "正在加载收藏模板" : "正在加载模板", 11, "#8792A2"));
+                }
+                else if (!favoritesOnly)
+                {
+                    emptyCopy.Children.Add(Tagged(Icon("storefront", 42, "#8792A2"), "market-empty-icon"));
+                    emptyCopy.Children.Add(Tagged(Copy("暂时没有匹配的模板", 14, "#526174", weight: 700), "market-empty-title"));
+                    emptyCopy.Children.Add(Tagged(Copy("换一个分类或搜索词试试。", 11, "#8792A2"), "market-empty-copy"));
+                }
+                else if (favoritesStatus == WMTemplateMarketplaceStatus.LoginRequired)
+                {
+                    emptyCopy.Children.Add(Tagged(Icon("heart", 42, "#8792A2"), "market-empty-icon"));
+                    emptyCopy.Children.Add(Tagged(Copy("登录后查看收藏模板", 14, "#526174", weight: 700), "market-empty-title"));
+                    emptyCopy.Children.Add(Tagged(Copy(favoritesError ?? "登录后即可跨设备同步你收藏的模板。", 11, "#8792A2"), "market-empty-copy"));
+                    emptyCopy.Children.Add(EmptyAction("立即登录", "sign-in", () => { LoginRequested?.Invoke(); return Task.CompletedTask; }));
+                }
+                else if (favoritesStatus != WMTemplateMarketplaceStatus.Succeeded)
+                {
+                    emptyCopy.Children.Add(Tagged(Icon("warning-circle", 42, "#8792A2"), "market-empty-icon"));
+                    emptyCopy.Children.Add(Tagged(Copy("收藏列表加载失败", 14, "#526174", weight: 700), "market-empty-title"));
+                    emptyCopy.Children.Add(Tagged(Copy(favoritesError ?? "请检查网络连接后重试。", 11, "#8792A2"), "market-empty-copy"));
+                    emptyCopy.Children.Add(EmptyAction("重新加载", "arrows-clockwise", () => ShowFavoritesAsync()));
+                }
+                else if (favoriteItems.Count > 0 && !string.IsNullOrWhiteSpace(favoriteSearch))
+                {
+                    emptyCopy.Children.Add(Tagged(Icon("magnifying-glass", 42, "#8792A2"), "market-empty-icon"));
+                    emptyCopy.Children.Add(Tagged(Copy("没有找到匹配的收藏模板", 14, "#526174", weight: 700), "market-empty-title"));
+                    emptyCopy.Children.Add(Tagged(Copy("换个关键词试试，或清除搜索条件。", 11, "#8792A2"), "market-empty-copy"));
+                    emptyCopy.Children.Add(EmptyAction("清除搜索", "x-circle", () =>
+                    {
+                        favoriteSearch = "";
+                        SetSearchText("");
+                        Refresh();
+                        return Task.CompletedTask;
+                    }));
+                }
+                else
+                {
+                    emptyCopy.Children.Add(Tagged(Icon("heart", 42, "#8792A2"), "market-empty-icon"));
+                    emptyCopy.Children.Add(Tagged(Copy("还没有收藏的模板", 14, "#526174", weight: 700), "market-empty-title"));
+                    emptyCopy.Children.Add(Tagged(Copy("在模板市场中点击心形图标，即可把喜欢的模板收藏到这里。", 11, "#8792A2"), "market-empty-copy"));
+                    emptyCopy.Children.Add(EmptyAction("去模板市场逛逛", "storefront", BrowseMarketAsync));
+                }
             }
         }
         more.IsVisible = items.Count > 0 && !favoritesOnly && active?.HasMore == true;
@@ -343,6 +464,16 @@ public sealed partial class TemplateMarketControls
     {
         AutomationProperties.SetAutomationId(control, id);
         return control;
+    }
+
+    private static Button EmptyAction(string label, string icon, Func<Task> action)
+    {
+        var button = Command(label, "market-empty-action", double.NaN, 32, icon, size: 11, weight: 650);
+        button.Padding = new Thickness(14, 0);
+        button.Margin = new Thickness(0, 6, 0, 0);
+        button.HorizontalAlignment = HorizontalAlignment.Center;
+        button.Click += async (_, _) => await action();
+        return button;
     }
 
     private static Button Command(string label, string style, double width, double height, string? icon = null, int size = 11, int weight = 720)

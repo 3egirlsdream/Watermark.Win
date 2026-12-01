@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
@@ -29,10 +31,10 @@ public sealed partial class PhotoWorkspaceWindow
     private CancellationTokenSource? assetHoverCancellation;
     private AssetHoverSnapshot? assetHoverSnapshot;
 
-    private sealed record AssetHoverSnapshot(long Generation, WMWorkspaceMedia Media, WMWorkspaceTemplateSelection? Watermark, Control Anchor);
+    private sealed record AssetHoverSnapshot(long Generation, WMWorkspaceMedia Media, WMTemplateList Template, Control Anchor);
 
     private bool CanUseAssetCommands(WMWorkspaceState state) => initialized && !closed && !closing && !editingApplied
-        && !switchingWorkspace && !leavingWorkspace && !recovering && !appliedSession.IsBusy
+        && !recovering && !appliedSession.IsBusy
         && !appliedLayers.IsBusy && appliedAssetEditor is null && state.Recovery is null
         && state.SessionId is not null && state.Activity != WMWorkspaceActivity.Loading && !state.ExportTool.IsBusy;
 
@@ -50,6 +52,10 @@ public sealed partial class PhotoWorkspaceWindow
         var assigned = host.Controller.GetMediaWatermark(id);
         var assignedPackage = templateLibrary.Library.FindPackage(assigned?.TemplateId, assigned?.LibraryFolder);
         var setWatermark = MoreCommand("设置水印", "frame-corners");
+        setWatermark.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == MenuItem.IsSubMenuOpenProperty && !setWatermark.IsSubMenuOpen) HideAssetHover();
+        };
         var templates = templateLibrary.Library.Templates.OrderBy(item => item.Canvas.Name, StringComparer.CurrentCulture).ToArray();
         foreach (var template in templates)
         {
@@ -59,7 +65,17 @@ public sealed partial class PhotoWorkspaceWindow
                 ToggleType = MenuItemToggleType.Radio,
                 IsChecked = assignedPackage?.Path == template.Path
             };
-            item.Click += async (_, _) => await RunAsync(() => SetAssetWatermarkAsync(expected, id, template));
+            AutomationProperties.SetAutomationId(item, "desktop-media-watermark-option");
+            item.PointerEntered += (_, args) => OnWatermarkItemHover(expected.SessionGeneration, id, template, item, args);
+            item.PointerMoved += (_, args) => OnWatermarkItemHover(expected.SessionGeneration, id, template, item, args);
+            item.PointerExited += (_, _) => HideAssetHover(item);
+            item.DetachedFromVisualTree += (_, _) => HideAssetHover(item);
+            item.AddHandler(InputElement.PointerPressedEvent, (_, _) => HideAssetHover(item), RoutingStrategies.Tunnel);
+            item.Click += async (_, _) =>
+            {
+                HideAssetHover();
+                await RunAsync(() => SetAssetWatermarkAsync(expected, id, template));
+            };
             setWatermark.Items.Add(item);
         }
         if (templates.Length == 0)
@@ -129,8 +145,8 @@ public sealed partial class PhotoWorkspaceWindow
         var content = new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 9, Children = { imageFrame, caption } };
         var panel = new Border
         {
-            Padding = new Thickness(8), Background = StudioTheme.CardSurface, BorderBrush = StudioTheme.BorderStrong,
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), BoxShadow = StudioTheme.FloatingShadow,
+            Padding = new Thickness(10), Background = StudioTheme.CardSurface, BorderBrush = StudioTheme.Border,
+            BorderThickness = new Thickness(1), CornerRadius = StudioTheme.RadiusLg, BoxShadow = StudioTheme.FloatingShadow,
             IsVisible = false, IsHitTestVisible = false, Child = content
         };
         assetHoverLayer.Children.Add(panel);
@@ -142,29 +158,87 @@ public sealed partial class PhotoWorkspaceWindow
         return panel;
     }
 
+    private bool TryGetAnchorRectInHoverLayer(Control anchor, out Rect rect)
+    {
+        if (anchor.Bounds.Width > 0 && anchor.Bounds.Height > 0
+            && anchor.TranslatePoint(default, assetHoverLayer) is { } localTopLeft
+            && anchor.TranslatePoint(new Point(anchor.Bounds.Width, anchor.Bounds.Height), assetHoverLayer) is { } localBottomRight)
+        {
+            rect = new Rect(localTopLeft, localBottomRight);
+            return true;
+        }
+        if (anchor.Bounds.Width > 0 && anchor.Bounds.Height > 0
+            && anchor.GetVisualRoot() is not null && assetHoverLayer.GetVisualRoot() is not null)
+        {
+            var topLeft = assetHoverLayer.PointToClient(anchor.PointToScreen(default));
+            var bottomRight = assetHoverLayer.PointToClient(anchor.PointToScreen(new Point(anchor.Bounds.Width, anchor.Bounds.Height)));
+            rect = new Rect(topLeft, bottomRight);
+            return true;
+        }
+        rect = default;
+        return false;
+    }
+
     private bool PositionAssetHover(AssetHoverSnapshot expected)
     {
         const double inset = 12;
+        const double menuGap = 18;
+        const double maxWidth = 448;
+        const double minPreferredSideWidth = 220;
         var size = assetHoverLayer.Bounds.Size;
-        if (size.Width <= 2 * inset || size.Height <= 2 * inset || expected.Anchor.TranslatePoint(default, assetHoverLayer) is not { } anchor)
+        if (size.Width <= 2 * inset || size.Height <= 2 * inset || !TryGetAnchorRectInHoverLayer(expected.Anchor, out var anchor))
             return false;
 
-        var width = Math.Min(size.Width - 2 * inset, 448);
+        var rightStart = Math.Max(inset, anchor.Right + menuGap);
+        var spaceOnRight = size.Width - inset - rightStart;
+        var spaceOnLeft = anchor.Left - menuGap - inset;
+        double width;
+        double left;
+        if (spaceOnRight >= minPreferredSideWidth)
+        {
+            width = Math.Min(spaceOnRight, maxWidth);
+            left = rightStart;
+        }
+        else if (spaceOnLeft >= minPreferredSideWidth)
+        {
+            width = Math.Min(spaceOnLeft, maxWidth);
+            left = anchor.Left - menuGap - width;
+        }
+        else
+        {
+            width = Math.Min(size.Width - 2 * inset, maxWidth);
+            left = Math.Clamp(rightStart, inset, Math.Max(inset, size.Width - width - inset));
+        }
+
         var height = Math.Min(size.Height - 2 * inset, 0.68 * width + 40);
         assetHoverPanel.Width = width;
         assetHoverPanel.Height = height;
-        Canvas.SetLeft(assetHoverPanel, inset);
-        var top = anchor.Y + (expected.Anchor.Bounds.Height - height) / 2;
+        Canvas.SetLeft(assetHoverPanel, left);
+        var top = anchor.Y + (anchor.Height - height) / 2;
         Canvas.SetTop(assetHoverPanel, Math.Clamp(top, inset, Math.Max(inset, size.Height - height - inset)));
         return true;
     }
 
-    private async Task ShowAssetHoverAsync(string mediaId, Control anchor)
+    private void OnWatermarkItemHover(long generation, string mediaId, WMTemplateList template, MenuItem anchor, PointerEventArgs args)
+    {
+        if (args.Pointer.Type != PointerType.Mouse
+            || args.GetCurrentPoint(anchor).Properties.IsLeftButtonPressed
+            || !anchor.IsEffectivelyEnabled
+            || ReferenceEquals(assetHoverSnapshot?.Anchor, anchor))
+            return;
+        _ = ShowWatermarkHoverAsync(generation, mediaId, template, anchor);
+    }
+
+    private async Task ShowWatermarkHoverAsync(long generation, string mediaId, WMTemplateList template, Control anchor)
     {
         HideAssetHover();
         var state = host.Controller.State;
-        if (!CanUseAssetCommands(state) || state.Media.FirstOrDefault(item => item.Id == mediaId) is not { } media) return;
-        var expected = new AssetHoverSnapshot(state.SessionGeneration, media, host.Controller.GetMediaWatermark(mediaId), anchor);
+        if (state.SessionGeneration != generation
+            || !CanChangeAssetWatermark(state, mediaId)
+            || assetWatermarkChanges.Contains((generation, mediaId))
+            || state.Media.FirstOrDefault(item => item.Id == mediaId) is not { } media)
+            return;
+        var expected = new AssetHoverSnapshot(generation, media, template, anchor);
         using var cancellation = new CancellationTokenSource();
         assetHoverCancellation = cancellation;
         assetHoverSnapshot = expected;
@@ -172,30 +246,28 @@ public sealed partial class PhotoWorkspaceWindow
         NativePreviewBitmapCache.Lease? pixels = null;
         try
         {
-            await Task.Delay(260, token);
+            await Task.Delay(150, token);
             if (!IsAssetHoverCurrent(expected)) return;
             using var timing = host.Metrics.Measure(WMWorkspaceMetricStage.MediaHoverPreview);
-            var current = host.Controller.State;
-            var published = current.CurrentMediaId == mediaId && !current.IsComparingOriginal && !current.HasTransientEdits
-                           && current.PreviewUrl is { } url && current.Activity == WMWorkspaceActivity.PreviewReady
-                ? host.Controller.GetPublishedPreviewArtifact(url, current.PreviewVersion) : null;
-            pixels = published is null
-                ? await Task.Run(() => host.Controller.ReadMediaPreviewAsync(mediaId, expected.Generation, previewPixels.Acquire, token), token)
-                : previewPixels.AcquirePublished(host, current);
+            var refreshed = await templateLibrary.Library.RefreshTemplateAsync(template.Path, token);
+            if (refreshed is null || refreshed.ID != template.ID || !IsAssetHoverCurrent(expected)) return;
+            var folder = Path.GetFileName(Path.GetDirectoryName(refreshed.Path));
+            var edit = CreateWorkspaceTemplateEdit(refreshed.Canvas, folder, includePhoto: true);
+            pixels = await Task.Run(
+                () => host.Controller.ReadMediaPreviewAsync(mediaId, expected.Generation, edit, previewPixels.Acquire, token),
+                token);
             if (pixels is null || token.IsCancellationRequested || !IsAssetHoverCurrent(expected) || !PositionAssetHover(expected)) return;
             assetHoverPixels = pixels;
             pixels = null;
             assetHoverImage.Source = assetHoverPixels.Bitmap;
             assetHoverTitle.Text = media.DisplayName;
-            var watermarkName = expected.Watermark?.DisplayName;
-            assetHoverWatermark.Text = expected.Watermark is null ? "未设置水印"
-                : string.IsNullOrWhiteSpace(watermarkName) ? "已设置水印" : watermarkName;
+            assetHoverWatermark.Text = string.IsNullOrWhiteSpace(refreshed.Canvas.Name) ? refreshed.ID : refreshed.Canvas.Name;
             assetHoverPanel.IsVisible = true;
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException)
         {
-            // An unavailable source has no hover image. The foreground command still reports its own failure.
+            // An unavailable source or template has no hover image. The foreground command still reports its own failure.
         }
         finally
         {
@@ -207,13 +279,20 @@ public sealed partial class PhotoWorkspaceWindow
     private bool IsAssetHoverCurrent(AssetHoverSnapshot expected)
     {
         var state = host.Controller.State;
-        return ReferenceEquals(assetHoverSnapshot, expected) && CanUseAssetCommands(state) && state.SessionGeneration == expected.Generation
+        return ReferenceEquals(assetHoverSnapshot, expected)
+            && CanChangeAssetWatermark(state, expected.Media.Id)
+            && !assetWatermarkChanges.Contains((expected.Generation, expected.Media.Id))
+            && state.SessionGeneration == expected.Generation
             && state.Media.Any(item => item.Id == expected.Media.Id && ReferenceEquals(item.Artifact, expected.Media.Artifact))
-            && host.Controller.GetMediaWatermark(expected.Media.Id) == expected.Watermark;
+            && expected.Anchor.IsEffectivelyVisible
+            && expected.Anchor.GetVisualRoot() is not null;
     }
 
-    private void HideAssetHover()
+    private void HideAssetHover() => HideAssetHover(anchor: null);
+
+    private void HideAssetHover(Control? anchor)
     {
+        if (anchor is not null && !ReferenceEquals(assetHoverSnapshot?.Anchor, anchor)) return;
         assetHoverSnapshot = null;
         assetHoverCancellation?.Cancel();
         assetHoverCancellation = null;

@@ -1,14 +1,13 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
-using Avalonia.Media;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
 
-/// <summary>Standalone host for callers that do not already have a workspace overlay.</summary>
-public sealed class AccountWindow : Window
+/// <summary>Standalone MacExplorer/FKFinder DialogWindow host for account flows.</summary>
+public sealed class AccountWindow : DesktopDialogWindow
 {
     private readonly DesktopAccountForm form;
     private readonly NativeToast toast = new();
@@ -19,16 +18,13 @@ public sealed class AccountWindow : Window
     public AccountWindow(IWMAccountService accounts, Func<string, string, Task<bool>> confirm,
         Func<string, Task> openUrl, NativeAccountMode mode = NativeAccountMode.Login)
     {
-        Title = "账号";
         Width = 390;
         MaxHeight = 800;
         SizeToContent = SizeToContent.Height;
-        CanResize = false;
-        SystemDecorations = SystemDecorations.None;
         ShowInTaskbar = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = Brushes.Transparent;
         form = new DesktopAccountForm(accounts, confirm, openUrl, mode);
+        Title = form.CurrentTitle;
+        form.TitleChanged += title => Title = title;
         Content = new Grid
         {
             Children =

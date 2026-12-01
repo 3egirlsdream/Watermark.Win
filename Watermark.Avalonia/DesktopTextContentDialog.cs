@@ -17,14 +17,15 @@ public sealed class DesktopTextContentDialog : DesktopModalDialog<bool>
     {
         Form = form;
         form.CloseOnEscape = false;
+        if (DialogTitleBar is not null)
+        {
+            DialogTitleBar.CloseRequested -= RequestClose;
+            DialogTitleBar.CloseRequested += () => Complete(false);
+        }
         // Keep the focused frame inside the tab cycle so it enters the form before the window's other controls.
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         KeyboardNavigation.SetTabNavigation(Frame, KeyboardNavigationMode.Continue);
         KeyboardNavigation.SetIsTabStop(Frame, false);
-        Frame.ClipToBounds = true;
-        Frame.CornerRadius = new(4);
-        Frame.BoxShadow = new BoxShadows(new BoxShadow { OffsetY=11,Blur=15,Spread=-7,Color=Color.Parse("#33000000") },
-            [new BoxShadow { OffsetY=24,Blur=38,Spread=3,Color=Color.Parse("#24000000") },new BoxShadow { OffsetY=9,Blur=46,Spread=8,Color=Color.Parse("#1F000000") }]);
         form.Completed += () => Complete(true);
         form.Cancelled += () => Complete(false);
     }

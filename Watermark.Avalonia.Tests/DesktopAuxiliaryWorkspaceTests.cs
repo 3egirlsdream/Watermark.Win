@@ -17,8 +17,11 @@ public sealed partial class DesktopPreviewWorkspaceTests
         await using var fixture = await Fixture.Open(marketplace: service);
         var window = fixture.Window; var host = fixture.Host;
         var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
-        var launch = Button(sidebar, "我的模板");
-        Assert.True(launch.Focus());
+        var templateMenuBtn = window.GetVisualDescendants().OfType<Button>()
+            .Single(b => global::Avalonia.Automation.AutomationProperties.GetAutomationId(b) == "desktop-titlebar-menu-templates");
+        var launch = templateMenuBtn.ContextMenu!.Items.OfType<MenuItem>()
+            .Single(item => item.Header as string == "我的模板");
+        Assert.True(templateMenuBtn.Focus());
         Assert.False(host.Controller.State.CanUndo);
         await Until(() => Field<global::Avalonia.Media.Imaging.Bitmap?>(window, "displayed") is not null
             && Field<string?>(window, "displayedUrl") == host.Controller.State.PreviewUrl);
@@ -26,15 +29,16 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var metrics = host.Metrics.Snapshot(); var pixels = Read(host);
         var cache = Field<NativePreviewBitmapCache>(window, "previewPixels"); var decodes = cache.DecodeCount;
 
-        Click(launch);
+        launch.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        window.UpdateLayout();
         var shell = window.GetVisualDescendants().OfType<DesktopAuxiliaryShell>().Single();
         Assert.True(shell.IsVisible);
-        Assert.True(shell.Back.IsFocused);
+        var backButton = window.GetVisualDescendants().OfType<Button>()
+            .Single(b => global::Avalonia.Automation.AutomationProperties.GetAutomationId(b) == "desktop-titlebar-back");
+        Assert.True(backButton.IsFocused);
         var materials = Field<DesktopMediaStrip>(window, "mediaPane");
-        Assert.True(materials.IsEffectivelyVisible);
-        Assert.InRange(Math.Abs(shell.Bounds.Width + materials.Bounds.Width - window.ClientSize.Width), 0, 1);
-        var toolbar = Field<Border>(window, "workspaceToolbar");
-        Assert.True(toolbar.IsEffectivelyVisible);
+        Assert.False(materials.IsEffectivelyVisible);
+        Assert.InRange(Math.Abs(shell.Bounds.Width - window.ClientSize.Width), 0, 1);
         Assert.False(sidebar.IsEffectivelyVisible);
         Assert.True(Field<TemplateLibraryControls>(window, "templatePage").IsEffectivelyVisible);
 
@@ -48,10 +52,10 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Assert.Equal(before.CurrentMediaId, host.Controller.State.CurrentMediaId);
         Assert.Equal(before.PreviewUrl, host.Controller.State.PreviewUrl);
 
-        Click(shell.Back);
+        Click(backButton);
         Assert.False(shell.IsVisible);
-        Assert.True(toolbar.IsEffectivelyVisible);
-        Assert.True(launch.IsFocused);
+        Assert.True(materials.IsEffectivelyVisible);
+        Assert.True(templateMenuBtn.IsFocused);
         Assert.Equal(before.History, host.Controller.State.History);
         Assert.Equal(pixels, Read(host));
         Assert.Equal(decodes, cache.DecodeCount);

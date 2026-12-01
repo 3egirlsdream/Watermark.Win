@@ -54,10 +54,10 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private bool StartupUpdateIsObstructed() => recovering || editingApplied || OwnedWindows.Any(window => window.IsVisible)
-        || confirmationDialog is { IsOpen: true } || designerDialog is { IsOpen: true }
+        || confirmationDialog is { IsOpen: true } || directTemplateExitDialog is { IsOpen: true }
         || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true }
         || templateUploadDialog is { IsOpen: true } || commonImageDialog is { IsOpen: true }
-        || newTemplateDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true };
+        || posterAssignmentDialog is { IsOpen: true } || tourOverlay.IsActive;
 
     private async Task RecordStartupUpdateFailureAsync(string message)
     {

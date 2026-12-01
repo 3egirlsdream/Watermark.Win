@@ -59,6 +59,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
     private readonly object queueGate = new();
     private readonly string previewRoot;
     private readonly string templatesRoot;
+    private readonly bool previewsOnDemand;
     private bool workerRunning;
     private bool workerPaused;
     private string? activePreviewKey;
@@ -72,11 +73,13 @@ public class WMTemplateLibraryService : IAsyncDisposable
         IWMObjectUrlRegistry objectUrls,
         IWMWorkspacePerformanceCounters metrics,
         string? templatesRoot = null,
-        string? cacheRoot = null)
+        string? cacheRoot = null,
+        bool previewsOnDemand = false)
     {
         this.helper = helper;
         this.objectUrls = objectUrls;
         this.metrics = metrics;
+        this.previewsOnDemand = previewsOnDemand;
         this.templatesRoot = templatesRoot ?? Global.AppPath.TemplatesFolder;
         previewRoot = cacheRoot ?? Path.Combine(Global.AppPath.BasePath, "Cache", "template-previews");
     }
@@ -316,6 +319,16 @@ public class WMTemplateLibraryService : IAsyncDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>Requests a visible native card by package path, including libraries with duplicate IDs.</summary>
+    public void RequestPreview(string configPath)
+    {
+        if (disposed || FolderNameForConfig(configPath) is not { } key) return;
+        lock (entries)
+            if (!entries.TryGetValue(key, out var entry) || entry.LoadState != WMTemplateLoadState.PreviewPending) return;
+        QueuePreview(key);
+        StartWorker();
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (disposed) return;
@@ -382,7 +395,11 @@ public class WMTemplateLibraryService : IAsyncDisposable
             if (reuseDocument && existing!.PreviewPath == previewPath)
             {
                 // Preserve ready leases and let the worker retry a failed preview.
-                if (existing.LoadState == WMTemplateLoadState.Error && !Global.IsMobile) QueuePreview(key);
+                if (existing.LoadState == WMTemplateLoadState.Error && !Global.IsMobile)
+                {
+                    if (previewsOnDemand) existing.LoadState = WMTemplateLoadState.PreviewPending;
+                    else QueuePreview(key);
+                }
                 return existing;
             }
 
@@ -416,8 +433,8 @@ public class WMTemplateLibraryService : IAsyncDisposable
         if (existing is not null) await ReleaseEntryLeaseAsync(existing).ConfigureAwait(false);
         invalidated.Remove(key);
         invalidated.Remove(entry.TemplateId);
-        // Mobile previews are requested by visible cards. Desktop fills the persistent sidebar eagerly.
-        if (!Global.IsMobile) QueuePreview(key);
+        // Interactive native libraries request previews when a card enters the viewport.
+        if (!Global.IsMobile && !previewsOnDemand) QueuePreview(key);
         Changed.Invoke();
         return entry;
     }
@@ -437,7 +454,10 @@ public class WMTemplateLibraryService : IAsyncDisposable
         {
             if (disposed || workerPaused || workerRunning || previewQueue.Count == 0) return;
             workerRunning = true;
-            workerTask = ProcessQueueAsync(workerCancellation.Token);
+            var token = workerCancellation.Token;
+            workerTask = previewsOnDemand
+                ? Task.Run(() => ProcessQueueAsync(token))
+                : ProcessQueueAsync(token);
         }
     }
 
@@ -467,6 +487,7 @@ public class WMTemplateLibraryService : IAsyncDisposable
         finally
         {
             lock (queueGate) { activePreviewKey = null; workerRunning = false; }
+            StartWorker();
         }
     }
 
@@ -477,13 +498,9 @@ public class WMTemplateLibraryService : IAsyncDisposable
     {
         try
         {
-            byte[] bytes;
-            if (File.Exists(entry.PreviewPath))
+            if (!File.Exists(entry.PreviewPath))
             {
-                bytes = await File.ReadAllBytesAsync(entry.PreviewPath, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
+                byte[] bytes;
                 using (metrics.Measure(WMWorkspaceMetricStage.Replay))
                 {
 #pragma warning disable CS8625
@@ -512,11 +529,10 @@ public class WMTemplateLibraryService : IAsyncDisposable
                     try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
                 }
             }
-            await using var content = new MemoryStream(bytes, writable: false);
-            var lease = await objectUrls.PublishAsync(
-                Owner(entry.TemplateId),
+            var lease = await objectUrls.PublishFileAsync(
+                Owner(key),
                 entry.PreviewVersion,
-                content,
+                entry.PreviewPath,
                 PreviewMimeType,
                 cancellationToken).ConfigureAwait(false);
             if (lease is null) return;
@@ -622,5 +638,5 @@ public class WMTemplateLibraryService : IAsyncDisposable
         return Path.Combine(previewRoot, $"{fingerprint}.jpg");
     }
 
-    private static string Owner(string templateId) => $"template-preview:{templateId}";
+    private static string Owner(string key) => $"template-preview:{key}";
 }

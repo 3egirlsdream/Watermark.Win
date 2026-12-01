@@ -6,7 +6,7 @@ using Avalonia.Platform;
 // Keep this process small: stressing an entire xUnit/testhost startup hides the native lifetime bug.
 var backend = Assembly.Load("Avalonia.Skia");
 var version = backend.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-if (version?.StartsWith("11.3.23-watermark-font-lifetime.1", StringComparison.Ordinal) != true)
+if (version?.StartsWith("11.3.23-watermark-font-lifetime.", StringComparison.Ordinal) != true)
     throw new InvalidOperationException("The probe must exercise the pinned font lifetime source build.");
 var manager = (IFontManagerImpl)Activator.CreateInstance(backend.GetType("Avalonia.Skia.FontManagerImpl", true)!, true)!;
 // Avalonia's platform font creation/stream methods are internal interface members in this pinned version.

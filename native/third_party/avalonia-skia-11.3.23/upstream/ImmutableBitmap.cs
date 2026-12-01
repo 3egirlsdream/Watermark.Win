@@ -88,11 +88,11 @@ namespace Avalonia.Skia
 
                 if (horizontal)
                 {
-                    desired = new SKImageInfo(decodeSize, (int)(realScale * decodeSize));
+                    desired = new SKImageInfo(decodeSize, Math.Max(1, (int)(realScale * decodeSize)));
                 }
                 else
                 {
-                    desired = new SKImageInfo((int)(realScale * decodeSize), decodeSize);
+                    desired = new SKImageInfo(Math.Max(1, (int)(realScale * decodeSize)), decodeSize);
                 }
 
                 if (_bitmap.Width != desired.Width || _bitmap.Height != desired.Height)

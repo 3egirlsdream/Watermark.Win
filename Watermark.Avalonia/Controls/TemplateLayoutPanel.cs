@@ -15,6 +15,7 @@ namespace Watermark.Avalonia.Controls;
 public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
 {
     private const WMTemplateChangeKind LayoutPaint = WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint;
+    private readonly bool workbench;
     private WMTemplateEditorState? editor;
     private (WMTemplateEditorState Owner, string Label)? transaction;
     private bool applying, queued, disposed;
@@ -32,8 +33,9 @@ public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
     public Action<string> ReportError { get; set; } = _ => { };
     private bool ownsTransaction => transaction is not null;
 
-    public TemplateLayoutPanel()
+    public TemplateLayoutPanel(bool workbench = false)
     {
+        this.workbench = workbench;
         Margin = new Thickness(10);
         Spacing = 8;
         AutomationProperties.SetAutomationId(this, "template-layout-panel");
@@ -90,10 +92,15 @@ public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
         presentedSelection = selection;
         ClearFields();
         if (editor is null) return;
-        BuildCanvas(editor.Draft);
+        var draft = editor.Draft;
+        var node = selection is not null ? WMControlTree.Find(draft, selection) : null;
+        if (!workbench || node is null) BuildCanvas(draft);
         Children.Add(DesktopColorTypography.Text("当前组件布局", 12, 18, "#465365", 750));
-        if (editor.SelectedControlId is { } id && WMControlTree.Find(editor.Draft, id) is { } node)
-            BuildNode(editor.Draft, node);
+        if (node is not null)
+        {
+            BuildNode(draft, node);
+            if (workbench) BuildCanvas(draft);
+        }
         else
         {
             Section("选择组件");
@@ -229,7 +236,7 @@ public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
         }, () => { if (current()) BeginNumber(label, kind); },
         () => { if (transaction?.Label == label) EndNumber(); },
         () => { if (transaction?.Label == label) EndNumber(cancel: true); },
-        unit, desktopInspector: true);
+        unit, desktopInspector: true, responsive: workbench);
         numbers.Add(field);
         AddField(field, label);
         return field;
@@ -262,7 +269,7 @@ public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
         AddField(new InspectorOptionGroup<T>(label, value, choices, next =>
         {
             if (current()) Write(label, () => set(next), kind, refresh: true);
-        }, desktopTypography: true, fixedSelection: fixedSelection), label);
+        }, desktopTypography: true, fixedSelection: fixedSelection, wrapOptions: workbench), label);
     }
 
     private sealed record Choice<T>(T Value, string Label)

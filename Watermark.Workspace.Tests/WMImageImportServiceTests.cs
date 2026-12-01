@@ -146,6 +146,55 @@ public sealed class WMImageImportServiceTests : IDisposable
         Assert.Equal(1, snapshot.Calls[WMWorkspaceMetricStage.Encode]);
     }
 
+    [Fact]
+    public async Task ImportAsync_ReportsMonotonicSubStageProgressAndNeverRepeatsDecodeOrEncode()
+    {
+        var bytes = PhotoBytes(SKColors.OrangeRed);
+        var reports = new System.Collections.Concurrent.ConcurrentQueue<WMImageImportProgress>();
+        var metrics = new WMWorkspacePerformanceCounters();
+        var importer = new WMImageImportService(
+            new WMLocalSourceStager(),
+            new WMMetadataExtractorReader(),
+            metrics);
+
+        var single = await importer.ImportAsync(
+            [PhotoSource("single.png", bytes)],
+            Path.Combine(root, "single"),
+            new WMOperationExecutionOptions { MaxConcurrentImages = 1 },
+            detailedProgress: reports.Enqueue);
+
+        Assert.Single(single);
+        var singleList = reports.ToArray();
+        Assert.True(singleList.Length >= 5, $"Expected granular sub-stage progress reports, got {singleList.Length}.");
+        Assert.Contains(singleList, report => report.Percentage > 0 && report.Percentage < 100);
+        Assert.Equal(100, singleList[^1].Percentage, 3);
+        Assert.Equal(1, singleList[^1].CompletedCount);
+        Assert.Equal(WMOperationStage.Completed, singleList[^1].Stage);
+        for (var i = 1; i < singleList.Length; i++)
+            Assert.True(singleList[i].Percentage >= singleList[i - 1].Percentage - 0.0001,
+                $"Progress regressed from {singleList[i - 1].Percentage} to {singleList[i].Percentage}");
+
+        var batchReports = new System.Collections.Concurrent.ConcurrentQueue<WMImageImportProgress>();
+        var batch = await importer.ImportAsync(
+            [
+                PhotoSource("a.png", bytes),
+                PhotoSource("b.png", bytes),
+                PhotoSource("c.png", bytes)
+            ],
+            Path.Combine(root, "batch"),
+            new WMOperationExecutionOptions { MaxConcurrentImages = 2 },
+            detailedProgress: batchReports.Enqueue);
+
+        Assert.Equal(3, batch.Count);
+        var batchList = batchReports.ToArray();
+        Assert.Equal(100, batchList[^1].Percentage, 3);
+        Assert.Equal(3, batchList[^1].CompletedCount);
+        Assert.Equal(WMOperationStage.Completed, batchList[^1].Stage);
+        var snapshot = metrics.Snapshot();
+        Assert.Equal(4, snapshot.Calls[WMWorkspaceMetricStage.Decode]);
+        Assert.Equal(4, snapshot.Calls[WMWorkspaceMetricStage.Encode]);
+    }
+
     public void Dispose()
     {
         try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }

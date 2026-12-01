@@ -86,7 +86,7 @@ public sealed partial class DesktopExportPanelTests
         Assert.Equal(metrics, fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
         Assert.Empty(fixture.Sink.Attempts);
 
-        Click(ByName(overlay, applyTemplate ? "应用模板" : "取消预览"));
+        Click(ByName(overlay, applyTemplate ? "应用模板" : "退出"));
         await Until(() => !controller.State.HasTransientEdits && !overlay.IsEffectivelyVisible
             && fixture.View.IsEffectivelyVisible == exportOpenAfterPreview);
         Assert.Empty(controller.State.History);

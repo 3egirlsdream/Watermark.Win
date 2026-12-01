@@ -1,6 +1,5 @@
 #nullable enable
 
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -92,8 +91,8 @@ public sealed class WMWorkspacePreviewService(
     IWMWorkspacePerformanceCounters metrics,
     IWMArtifactCache? persistentCache = null)
 {
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> cacheLocks = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> proxyLocks = new(StringComparer.Ordinal);
+    private readonly WMKeyedSemaphore cacheLocks = new();
+    private readonly WMKeyedSemaphore proxyLocks = new();
     private readonly IWMArtifactCache artifactCache = persistentCache ?? new WMArtifactCache();
     private readonly object sceneCacheGate = new();
     private readonly Dictionary<string, (WMRetainedSceneSnapshot Snapshot, long Sequence)> sceneSnapshots = new(StringComparer.Ordinal);
@@ -136,6 +135,20 @@ public sealed class WMWorkspacePreviewService(
             }
         }
         replaced?.Dispose();
+    }
+
+    internal void ClearRetainedPreviews()
+    {
+        lock (sceneCacheGate)
+        {
+            foreach (var value in sceneSnapshots.Values) value.Snapshot.Dispose();
+            sceneSnapshots.Clear();
+        }
+        lock (proxyCacheGate)
+        {
+            foreach (var value in preTemplateProxies.Values) value.Entry.Release();
+            preTemplateProxies.Clear();
+        }
     }
 
     public string CreatePreTemplateFingerprint(WMCompiledRenderPlan plan, int maximumEdge)
@@ -213,33 +226,25 @@ public sealed class WMWorkspacePreviewService(
         if (TryAcquireCachedProxy(fingerprint) is { } hit)
             return hit;
 
-        var gateLock = proxyLocks.GetOrAdd(fingerprint, _ => new SemaphoreSlim(1, 1));
-        await gateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (TryAcquireCachedProxy(fingerprint) is { } secondHit)
-                return secondHit;
+        using var gateLock = await proxyLocks.AcquireAsync(fingerprint, cancellationToken).ConfigureAwait(false);
+        if (TryAcquireCachedProxy(fingerprint) is { } secondHit)
+            return secondHit;
 
-            var sourcePath = plan.BaseArtifact.PreviewPath is { Length: > 0 } proxyPath && File.Exists(proxyPath)
-                ? proxyPath
-                : plan.BaseArtifact.FilePath;
-            var estimatedMemory = Math.Max(
-                32L * 1024 * 1024,
-                (long)Math.Max(1, maximumEdge) * Math.Max(1, maximumEdge) * 16L);
+        var sourcePath = plan.BaseArtifact.PreviewPath is { Length: > 0 } proxyPath && File.Exists(proxyPath)
+            ? proxyPath
+            : plan.BaseArtifact.FilePath;
+        var estimatedMemory = Math.Max(
+            32L * 1024 * 1024,
+            (long)Math.Max(1, maximumEdge) * Math.Max(1, maximumEdge) * 16L);
 
-            var entry = await scheduler.RunAsync(
-                parallelOptions => RenderPreTemplateProxy(
-                    sourcePath, plan, fingerprint, maximumEdge, parallelOptions, cancellationToken),
-                execution,
-                estimatedMemory,
-                cancellationToken).ConfigureAwait(false);
+        var entry = await scheduler.RunAsync(
+            parallelOptions => RenderPreTemplateProxy(
+                sourcePath, plan, fingerprint, maximumEdge, parallelOptions, cancellationToken),
+            execution,
+            estimatedMemory,
+            cancellationToken).ConfigureAwait(false);
 
-            return StoreCachedProxy(entry);
-        }
-        finally
-        {
-            gateLock.Release();
-        }
+        return StoreCachedProxy(entry);
     }
 
     private WMPreTemplateProxy.SharedEntry RenderPreTemplateProxy(
@@ -354,8 +359,8 @@ public sealed class WMWorkspacePreviewService(
         var outputDirectory = Path.Combine(sessionDirectory, "operations", "compiled-preview");
         Directory.CreateDirectory(outputDirectory);
         var outputPath = Path.Combine(outputDirectory, $"{fingerprint}.png");
-        var cacheLock = cacheLocks.GetOrAdd(outputPath, _ => new SemaphoreSlim(1, 1));
-        await cacheLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var cacheLock = await cacheLocks.AcquireAsync(outputPath, cancellationToken).ConfigureAwait(false);
+        WMRetainedSceneSnapshot? pendingScene = null;
         try
         {
             var cached = await artifactCache.TryGetAsync(
@@ -384,6 +389,7 @@ public sealed class WMWorkspacePreviewService(
                 execution,
                 estimatedMemory,
                 cancellationToken).ConfigureAwait(false);
+            pendingScene = rendered.SceneSnapshot;
             var temporary = outputPath + $".{Guid.NewGuid():N}.tmp";
             try
             {
@@ -402,7 +408,6 @@ public sealed class WMWorkspacePreviewService(
             }
             if (rendered.TemplateLayout is not null)
                 await WriteLayoutAsync(outputPath, rendered.TemplateLayout, cancellationToken).ConfigureAwait(false);
-            StoreSceneSnapshot(fingerprint, rendered.SceneSnapshot);
             await artifactCache.CommitAsync(
                 sessionDirectory,
                 fingerprint,
@@ -421,7 +426,7 @@ public sealed class WMWorkspacePreviewService(
         }
         finally
         {
-            cacheLock.Release();
+            pendingScene?.Dispose();
         }
     }
 

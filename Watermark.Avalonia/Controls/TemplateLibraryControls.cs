@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using Watermark.Shared.Models;
 using Color = Avalonia.Media.Color;
 
@@ -12,7 +13,9 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Two-column workbench cards and the full library share the same indexed templates.</summary>
 public sealed partial class TemplateLibraryControls : UserControl
 {
+    private const int MinimumRealizedCards = 12;
     private readonly bool sidebar;
+    private readonly bool showSidebarActions;
     private readonly TextBox search = new() { Watermark = "搜索模板", MinWidth = 100 };
     private readonly Grid cards;
     private readonly TextBlock empty = new() { Text = "还没有本地模板", Foreground = Brush("#8792A2"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(12, 30) };
@@ -24,7 +27,13 @@ public sealed partial class TemplateLibraryControls : UserControl
     private double desktopViewportWidth;
     private readonly StackPanel emptyState = new() { Spacing = 8, MinHeight = 360, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top };
     private IReadOnlyList<WMTemplateList> templates = [];
+    private WMTemplateList[] filteredTemplates = [];
     private Func<string, Bitmap?> image = _ => null;
+    private Func<string, NativePreviewBitmapCache.Lease?>? acquireThumbnail;
+    private Action<string>? requestPreview;
+    private Rect? cardViewport;
+    private double cardRowHeight;
+    private bool presentationActive = true;
     private bool mutationBusy;
     private readonly List<Button> headingMutations = [];
     private readonly Dictionary<(string Id, string Path), PageCard> pageCards = [];
@@ -38,10 +47,18 @@ public sealed partial class TemplateLibraryControls : UserControl
     public event Action<WMTemplateList>? DeleteRequested;
     public event Action<WMTemplateList>? UploadRequested;
 
-    public TemplateLibraryControls(bool sidebar = false)
+    public TemplateLibraryControls(bool sidebar = false, bool showSidebarActions = true)
     {
         this.sidebar = sidebar;
+        this.showSidebarActions = showSidebarActions;
         cards = new Grid { ColumnSpacing = sidebar ? 9 : 14, RowSpacing = sidebar ? 9 : 14 };
+        cards.EffectiveViewportChanged += (_, e) =>
+        {
+            cardViewport = e.EffectiveViewport;
+            RealizeCards();
+        };
+        AttachedToVisualTree += (_, _) => RealizeCards();
+        DetachedFromVisualTree += (_, _) => ReleaseThumbnails();
         undo = sidebar ? Command("arrow-counter-clockwise", "撤销删除", () => UndoDeleteRequested?.Invoke()) : PageCommand("arrow-counter-clockwise", "撤销删除", () => UndoDeleteRequested?.Invoke(), true); undo.IsVisible = false;
         AddHeadingMutation(undo);
         AutomationProperties.SetName(search, sidebar ? "搜索侧栏模板" : "搜索我的模板");
@@ -89,9 +106,14 @@ public sealed partial class TemplateLibraryControls : UserControl
     }
 
     public void Present(IReadOnlyList<WMTemplateList> items, string? selected, Func<string, Bitmap?> imageProvider, bool canUndoDelete = false,
-        string? selectedConfigPath = null)
+        string? selectedConfigPath = null, Func<string, NativePreviewBitmapCache.Lease?>? thumbnailProvider = null,
+        Action<string>? previewRequested = null)
     {
-        templates = items; image = imageProvider; undo.IsVisible = canUndoDelete;
+        templates = items;
+        image = imageProvider;
+        acquireThumbnail = thumbnailProvider;
+        requestPreview = previewRequested;
+        undo.IsVisible = canUndoDelete;
         if (sidebar) { selectedSidebarKey = SidebarKeyForSelection(selected, selectedConfigPath); RefreshSidebar(); return; }
         Rebuild();
     }
@@ -119,31 +141,105 @@ public sealed partial class TemplateLibraryControls : UserControl
     private void Rebuild()
     {
         var keyword = search.Text?.Trim();
-        var filtered = templates.Where(item => string.IsNullOrEmpty(keyword) || (item.Canvas.Name ?? "").Contains(keyword, StringComparison.OrdinalIgnoreCase))
+        filteredTemplates = templates.Where(item => string.IsNullOrEmpty(keyword) || (item.Canvas.Name ?? "").Contains(keyword, StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        empty.IsVisible = emptyState.IsVisible = filtered.Length == 0;
+        empty.IsVisible = emptyState.IsVisible = filteredTemplates.Length == 0;
         empty.Text = string.IsNullOrEmpty(keyword) ? "还没有本地模板" : "没有匹配的模板";
-        var visible = filtered.Select(item => (item.ID, item.Path)).ToHashSet();
+        ResizeCards();
+    }
+
+    public void SetPresentationActive(bool active)
+    {
+        if (presentationActive == active) return;
+        presentationActive = active;
+        if (active) RealizeCards();
+        else ClearCards();
+    }
+
+    private void ReleaseThumbnails()
+    {
+        cardViewport = null;
+        foreach (var card in pageCards.Values) card.Thumbnail.Clear();
+        foreach (var card in sidebarCards.Values) card.Thumbnail.Clear();
+    }
+
+    public void ClearCards()
+    {
+        ReleaseThumbnails();
+        pageCards.Clear();
+        sidebarCards.Clear();
+        cards.Children.Clear();
+    }
+
+    private void UpdateCardRows(int columns, double height)
+    {
+        var rows = (filteredTemplates.Length + columns - 1) / columns;
+        if (cards.RowDefinitions.Count != rows || Math.Abs(cardRowHeight - height) > 0.01)
+        {
+            var definitions = new RowDefinitions();
+            for (var row = 0; row < rows; row++) definitions.Add(new RowDefinition(height, GridUnitType.Pixel));
+            cards.RowDefinitions = definitions;
+            cardRowHeight = height;
+        }
+        RealizeCards();
+    }
+
+    private void RealizeCards()
+    {
+        var columns = cards.ColumnDefinitions.Count;
+        if (!presentationActive || !IsEffectivelyVisible || this.GetVisualRoot() is null || columns == 0) return;
+
+        var rowStride = cardRowHeight + cards.RowSpacing;
+        var first = 0;
+        var end = Math.Min(columns * 2, filteredTemplates.Length);
+        if (cardViewport is { } viewport && double.IsFinite(viewport.Top) && double.IsFinite(viewport.Bottom) && rowStride > 0)
+        {
+            // Keep one extra row available for keyboard focus and wheel scrolling.
+            first = Math.Clamp(((int)Math.Floor(viewport.Top / rowStride) - 1) * columns, 0, filteredTemplates.Length);
+            end = Math.Clamp(((int)Math.Ceiling(viewport.Bottom / rowStride) + 1) * columns, first, filteredTemplates.Length);
+        }
+        // Realize a small buffer even in short windows so arrow and tab navigation
+        // can move past the current viewport without rebuilding the whole library.
+        if (end - first < MinimumRealizedCards)
+        {
+            end = Math.Min(filteredTemplates.Length, first + MinimumRealizedCards);
+            first = Math.Max(0, end - MinimumRealizedCards);
+        }
+        if (sidebar) RealizeSidebarCards(first, end);
+        else RealizePageCards(first, end, columns);
+    }
+
+    private void RealizePageCards(int first, int end, int columns)
+    {
+        var visible = filteredTemplates[first..end].Select(item => (item.ID, item.Path)).ToHashSet();
         foreach (var key in pageCards.Keys.Where(key => !visible.Contains(key)).ToArray())
         {
-            cards.Children.Remove(pageCards[key].Root);
+            var card = pageCards[key];
+            card.Thumbnail.Clear();
+            cards.Children.Remove(card.Root);
             pageCards.Remove(key);
         }
-        for (var i = 0; i < filtered.Length; i++)
+        for (var i = first; i < end; i++)
         {
-            var item = filtered[i];
+            var item = filteredTemplates[i];
             var key = (item.ID, item.Path);
             if (!pageCards.TryGetValue(key, out var card))
             {
                 card = CreatePageCard(key);
                 pageCards.Add(key, card);
-                cards.Children.Insert(i, card.Root);
+                cards.Children.Insert(i - first, card.Root);
             }
-            if (!ReferenceEquals(cards.Children[i], card.Root))
-                cards.Children.Move(cards.Children.IndexOf(card.Root), i);
+            PositionCard(card.Root, i, first, columns);
             UpdatePageCard(card, item);
         }
-        ResizeCards();
+    }
+
+    private void PositionCard(Control card, int index, int first, int columns)
+    {
+        if (!ReferenceEquals(cards.Children[index - first], card))
+            cards.Children.Move(cards.Children.IndexOf(card), index - first);
+        Grid.SetColumn(card, index % columns);
+        Grid.SetRow(card, index / columns);
     }
 
     private PageCard CreatePageCard((string Id, string Path) key)
@@ -182,7 +278,7 @@ public sealed partial class TemplateLibraryControls : UserControl
         Grid.SetRow(actionBorder, 2); layout.Children.Add(actionBorder);
         card.PointerEntered += (_, _) => { card.BorderBrush = Brush("#AECBF3"); card.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 8, Blur = 22, Color = Color.FromArgb(26, 46, 78, 118) }); card.RenderTransform = new TranslateTransform(0, -1); };
         card.PointerExited += (_, _) => { card.BorderBrush = Brush("#DFE4EA"); card.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 2, Blur = 7, Color = Color.FromArgb(10, 31, 41, 55) }); card.RenderTransform = null; };
-        return new PageCard(card, photo, placeholder, kind, name, description, upload, edit, delete);
+        return new PageCard(card, new CardThumbnail(photo, placeholder), kind, name, description, upload, edit, delete);
     }
 
     private void UpdatePageCard(PageCard card, WMTemplateList item)
@@ -200,10 +296,13 @@ public sealed partial class TemplateLibraryControls : UserControl
             ToolTip.SetTip(card.Delete, "删除 " + item.Canvas.Name);
         }
         card.Item = item;
-        var bitmap = image(item.Src);
-        card.Photo.Source = bitmap;
-        card.Photo.IsVisible = bitmap is not null;
-        card.Placeholder.IsVisible = bitmap is null;
+        PresentThumbnail(card.Thumbnail, item);
+    }
+
+    private void PresentThumbnail(CardThumbnail thumbnail, WMTemplateList item)
+    {
+        thumbnail.Present(item.Src, image, acquireThumbnail);
+        if (string.IsNullOrEmpty(item.Src)) requestPreview?.Invoke(item.Path);
     }
 
     private void ResizeCards()
@@ -219,13 +318,10 @@ public sealed partial class TemplateLibraryControls : UserControl
         }
         var columns = viewportWidth <= 980 ? 3 : viewportWidth <= 1240 ? 4 : 5;
         if (cards.ColumnDefinitions.Count != columns) cards.ColumnDefinitions = new ColumnDefinitions(string.Join(',', Enumerable.Repeat("*", columns)));
-        var rows = (cards.Children.Count + columns - 1) / columns;
-        if (cards.RowDefinitions.Count != rows) cards.RowDefinitions = new RowDefinitions(string.Join(',', Enumerable.Repeat("Auto", rows)));
-        for (var i = 0; i < cards.Children.Count; i++)
-        {
-            Grid.SetColumn(cards.Children[i], i % columns);
-            Grid.SetRow(cards.Children[i], i / columns);
-        }
+        var gridWidth = cards.Bounds.Width > 0 ? cards.Bounds.Width : Math.Max(0, viewportWidth - 48);
+        var previewWidth = Math.Max(0, (gridWidth - (columns - 1) * cards.ColumnSpacing) / columns - 2);
+        // Preview, single-line title and description, and the fixed action row.
+        UpdateCardRows(columns, previewWidth * 3 / 4 + 95.5);
     }
     private static Button PageCommand(string icon, string label, Action action, bool heading = false)
     {
@@ -268,7 +364,43 @@ public sealed partial class TemplateLibraryControls : UserControl
         AutomationProperties.SetName(button, label); button.Click += (_, _) => action(); return button;
     }
 
-    private sealed record PageCard(Border Root, Image Photo, PhosphorIcon Placeholder, TextBlock Kind,
+    private sealed class CardThumbnail(Image photo, Control placeholder, Border? singleChildPreview = null)
+    {
+        private NativePreviewBitmapCache.Lease? pixels;
+        private string? url;
+
+        public void Present(string? source, Func<string, Bitmap?> imageProvider,
+            Func<string, NativePreviewBitmapCache.Lease?>? thumbnailProvider)
+        {
+            if (source == url && pixels is not null) return;
+            var next = string.IsNullOrEmpty(source) ? null : thumbnailProvider?.Invoke(source);
+            var bitmap = next?.Bitmap ?? (string.IsNullOrEmpty(source) ? null : imageProvider(source));
+            Replace(next, bitmap);
+            url = source;
+        }
+
+        public void Clear()
+        {
+            // Detachment may be traversing the existing children.
+            photo.Source = null;
+            pixels?.Dispose();
+            pixels = null;
+            url = null;
+        }
+
+        private void Replace(NativePreviewBitmapCache.Lease? next, Bitmap? bitmap)
+        {
+            var previous = pixels;
+            pixels = next;
+            photo.Source = bitmap;
+            photo.IsVisible = bitmap is not null;
+            placeholder.IsVisible = bitmap is null;
+            if (singleChildPreview is not null) singleChildPreview.Child = bitmap is null ? placeholder : photo;
+            previous?.Dispose();
+        }
+    }
+
+    private sealed record PageCard(Border Root, CardThumbnail Thumbnail, TextBlock Kind,
         TextBlock Name, TextBlock Description, Button Upload, Button Edit, Button Delete)
     {
         public WMTemplateList? Item { get; set; }

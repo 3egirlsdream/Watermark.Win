@@ -85,6 +85,45 @@ public sealed class WMObjectUrlRegistryTests
         Assert.DoesNotContain(latest!.Url, runtime.Revoked);
     }
 
+    [Fact]
+    public async Task ReleasingNewestLeaseStillRejectsAnOlderInFlightPublish()
+    {
+        var runtime = new DelayedFirstJsRuntime();
+        await using var registry = new WMObjectUrlRegistry(runtime, new WMWorkspacePerformanceCounters());
+        var older = PublishAsync(registry, "preview", 1, 1);
+        await runtime.FirstStarted.Task;
+
+        var latest = Assert.IsType<WMObjectUrlLease>(await PublishAsync(registry, "preview", 2, 2));
+        await registry.ReleaseAsync(latest);
+        runtime.ReleaseFirst.SetResult();
+
+        Assert.Null(await older);
+        Assert.Equal(0, registry.ActiveLeaseCount);
+        Assert.Contains("blob:1", runtime.Revoked);
+        Assert.Contains(latest.Url, runtime.Revoked);
+    }
+
+    [Fact]
+    public async Task NativeFileSurfaceOpensOnDemandAndAnOpenReaderSurvivesRevocation()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllBytesAsync(path, [1, 2, 3]);
+            var backend = new WMNativeSurfaceBackend();
+            await using var registry = new WMObjectUrlRegistry(backend, new WMWorkspacePerformanceCounters());
+
+            var lease = Assert.IsType<WMObjectUrlLease>(await registry.PublishFileAsync("photo", 1, path, "image/png"));
+            using var reader = Assert.IsType<FileStream>(backend.OpenRead(lease.Url));
+            await registry.ReleaseAsync(lease);
+
+            Assert.Null(backend.OpenRead(lease.Url));
+            Assert.Equal(1, reader.ReadByte());
+            Assert.True(File.Exists(path));
+        }
+        finally { File.Delete(path); }
+    }
+
     private static async Task<WMObjectUrlLease?> PublishAsync(
         IWMObjectUrlRegistry registry,
         string owner,

@@ -21,6 +21,8 @@ public sealed partial class DesignerLayerTree
     private static readonly Thickness MenuShadowInsets = new(16, 12, 16, 36);
     private readonly DesktopHandCursors desktopHandCursors = new();
     private Border? activeDesktopGrip;
+    private string? lastDesktopPressId;
+    private bool lastDesktopPressDragged;
     private FontFamily? windowsLayerNameFont;
     private ContextMenu? desktopAddMenu;
     private ContextMenu? desktopContextMenu;
@@ -81,10 +83,13 @@ public sealed partial class DesignerLayerTree
             scroll.SetCurrentValue(ScrollViewer.OffsetProperty, offset.WithY(Math.Ceiling((bottom - scroll.Viewport.Height) * scaling) / scaling));
     }
 
-    private void ConfigureWindowsLayerGrip(Border row, Border grip, string id, bool locked)
+    private void ConfigureDesktopLayerDrag(Border row, Border grip, string id, bool locked)
     {
-        grip.Height = 10;
-        grip.VerticalAlignment = VerticalAlignment.Center;
+        if (UsesWindowsDesktopStyle)
+        {
+            grip.Height = 10;
+            grip.VerticalAlignment = VerticalAlignment.Center;
+        }
         ToolTip.SetTip(grip, locked ? "图层已锁定" : "拖动图层");
         if (locked) return;
 
@@ -93,24 +98,32 @@ public sealed partial class DesignerLayerTree
         {
             if (e.Source is Control source && !source.GetSelfAndVisualAncestors().Any(v => v is Button or TextBox))
             {
-                if (e.ClickCount >= 2)
+                var fromGrip = source.GetSelfAndVisualAncestors().Any(v => ReferenceEquals(v, grip));
+                if (!fromGrip && e.ClickCount >= 2 && !lastDesktopPressDragged && lastDesktopPressId == id)
                 {
+                    lastDesktopPressId = null;
+                    lastDesktopPressDragged = false;
                     BeginRename(id);
                     e.Handled = true;
                     return;
                 }
                 if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
                 {
-                    editor?.Select(id);
+                    lastDesktopPressId = id;
+                    lastDesktopPressDragged = false;
+                    if (!fromGrip) editor?.Select(id);
                     StartDrag(id, grip, e);
                 }
             }
         }, RoutingStrategies.Tunnel);
-        grip.PointerEntered += (_, e) =>
+        if (UsesWindowsDesktopStyle)
         {
-            if (!disposed && e.Pointer.Type != PointerType.Touch && activeDesktopGrip != grip)
-                grip.Cursor = desktopHandCursors.Get(grip, grabbing: false);
-        };
+            grip.PointerEntered += (_, e) =>
+            {
+                if (!disposed && e.Pointer.Type != PointerType.Touch && activeDesktopGrip != grip)
+                    grip.Cursor = desktopHandCursors.Get(grip, grabbing: false);
+            };
+        }
     }
 
     private void SetWindowsLayerGripPressed(Border grip)
@@ -306,6 +319,11 @@ public sealed partial class DesignerLayerTree
         CloseDesktopMenus();
         var menu = CreateDesktopMenu(entries, isAddMenu: false);
         desktopContextMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(desktopContextMenu, menu)) desktopContextMenu = null;
+            if (!disposed) InteractionEnded?.Invoke();
+        };
         if (activeRename is not null)
         {
             desktopContextRename = activeRename;

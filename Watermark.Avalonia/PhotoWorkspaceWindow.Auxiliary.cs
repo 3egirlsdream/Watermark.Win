@@ -17,12 +17,7 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private Task ShowMarketAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Market);
-    private Task ShowMarketFavoritesAsync()
-    {
-        if (closed || closing) return Task.CompletedTask;
-        PresentAuxiliary(DesktopAuxiliarySection.Market);
-        return marketPage.ShowFavoritesAsync();
-    }
+    private Task ShowMarketFavoritesAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Favorites);
     private Task ShowResourcesAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Resources);
     private Task ShowPreferencesAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Settings);
     private Task ShowDiagnosticsAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Diagnostics);
@@ -46,6 +41,9 @@ public sealed partial class PhotoWorkspaceWindow
             case DesktopAuxiliarySection.Market:
                 await marketPage.ShowFeedAsync();
                 break;
+            case DesktopAuxiliarySection.Favorites:
+                await marketPage.ShowFavoritesAsync();
+                break;
             case DesktopAuxiliarySection.Resources: await resourcesPage.ActivateAsync(); break;
             case DesktopAuxiliarySection.Settings: await preferencesPage.LoadAsync(); break;
             case DesktopAuxiliarySection.Diagnostics: await diagnosticsPage.ActivateAsync(); break;
@@ -57,48 +55,69 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var wasVisible = libraryPage.IsVisible;
         if (!wasVisible && section is null) return;
+        if (section.HasValue) DismissTour();
         HideAssetHover();
+        StopMediaPaneAnimation();
         var focused = FocusManager?.GetFocusedElement() as Control;
         if (!wasVisible)
         {
             workspaceReturnFocus = focused is { IsEffectivelyVisible: true } &&
-                focused.GetVisualAncestors().Any(control => ReferenceEquals(control, workspacePage) || ReferenceEquals(control, workspaceToolbar)) ? focused : null;
+                focused.GetVisualAncestors().Any(control => ReferenceEquals(control, workspacePage) || ReferenceEquals(control, titleBarMenuRoot)) ? focused : null;
             previewPane.EndComparison();
-            moreMenu.Close(); accountButton.Close();
+            CloseTitleBarMenus(); accountButton.Close();
         }
-        if (marketPage.IsVisible && section != DesktopAuxiliarySection.Market) marketPage.Deactivate();
+        var showMarket = section is DesktopAuxiliarySection.Market or DesktopAuxiliarySection.Favorites;
+        if (marketPage.IsVisible && !showMarket) marketPage.Deactivate();
         if (preferencesPage.IsVisible && section != DesktopAuxiliarySection.Settings) preferencesPage.Deactivate();
         if (resourcesPage.IsVisible && section != DesktopAuxiliarySection.Resources) resourcesPage.Deactivate();
         if (diagnosticsPage.IsVisible && section != DesktopAuxiliarySection.Diagnostics) diagnosticsPage.Deactivate();
         if (adminPage.IsVisible && section != DesktopAuxiliarySection.Admin) adminPage.Deactivate();
 
         templatePage.IsVisible = section == DesktopAuxiliarySection.Templates;
-        marketPage.IsVisible = section == DesktopAuxiliarySection.Market;
+        marketPage.IsVisible = showMarket;
         preferencesPage.IsVisible = section == DesktopAuxiliarySection.Settings;
         resourcesPage.IsVisible = section == DesktopAuxiliarySection.Resources;
         diagnosticsPage.IsVisible = section == DesktopAuxiliarySection.Diagnostics;
         adminPage.IsVisible = section == DesktopAuxiliarySection.Admin;
-        workspacePage.IsVisible = section is null;
-        libraryPage.IsVisible = section.HasValue;
+        var showFullScreenSystem = section.HasValue;
+        var showMedia = !showFullScreenSystem && mediaPaneVisible;
+        mediaPaneHost.IsVisible = showMedia;
+        mediaPane.IsVisible = showMedia;
+        mediaSplitter.IsVisible = showMedia;
+        workspacePage.IsVisible = !showFullScreenSystem;
+        libraryPage.IsVisible = showFullScreenSystem;
+        templateSidebar.SetPresentationActive(!showFullScreenSystem);
+        templatePage.SetPresentationActive(section == DesktopAuxiliarySection.Templates);
 
         if (section is { } target)
         {
-            var contentWidth = Math.Max(0, ClientSize.Width - mediaPane.Bounds.Width);
+            var contentWidth = Math.Max(0, ClientSize.Width);
             templatePage.SetDesktopViewportWidth(contentWidth);
             resourcesPage.SetDesktopViewportWidth(contentWidth);
             marketPage.SetDesktopViewportWidth(contentWidth);
             libraryPage.Present(target);
-            if (!wasVisible) libraryPage.Back.Focus();
-            else if (focused is not { IsEffectivelyVisible: true }) libraryPage.FocusNavigation();
+            UpdateTitleBarNavigation();
+            if (!wasVisible)
+            {
+                if (titleBarBackButton is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true })
+                    titleBarBackButton.Focus();
+                else
+                    libraryPage.Back.Focus();
+            }
+            else if (focused is not { IsEffectivelyVisible: true })
+            {
+                libraryPage.FocusNavigation();
+            }
         }
         else
         {
+            UpdateTitleBarNavigation();
             var restore = workspaceReturnFocus;
             workspaceReturnFocus = null;
             if (focused is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
                 && focused.GetVisualAncestors().Any(control => ReferenceEquals(control, mediaPane))) return;
             if (restore is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } || !restore.Focus())
-                workspaceToolbar.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsEffectivelyEnabled)?.Focus();
+                FocusDefaultTitleBarAction();
         }
     }
 }

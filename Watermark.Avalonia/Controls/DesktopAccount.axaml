@@ -34,7 +34,7 @@
     </ControlTheme>
   </Styles.Resources>
 
-  <Style Selector="Button.account-command, Button.desktop-browser-outline, Button.desktop-select-outline, Button.desktop-select-option, Button.text-editor-command, Button.multi-frame-role, Button.multi-frame-disclosure">
+  <Style Selector="Button.desktop-browser-outline, Button.desktop-select-outline, Button.desktop-select-option, Button.text-editor-command, Button.multi-frame-role, Button.multi-frame-disclosure">
     <Setter Property="ClipToBounds" Value="False" />
     <Setter Property="FocusAdorner" Value="{x:Null}" />
     <Setter Property="Template">
@@ -55,7 +55,7 @@
       </ControlTemplate>
     </Setter>
   </Style>
-  <Style Selector="Button.account-command:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline, Button.desktop-browser-outline:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline, Button.desktop-select-option:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline, Button.multi-frame-role:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline, Button.multi-frame-disclosure:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline">
+  <Style Selector="Button.desktop-browser-outline:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline, Button.desktop-select-option:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline, Button.multi-frame-role:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline, Button.multi-frame-disclosure:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline">
     <Setter Property="IsVisible" Value="True" />
   </Style>
   <Style Selector="Button.desktop-browser-outline /template/ controls|DesktopAccountFocusOutline#AccountFocusOutline">
@@ -67,27 +67,126 @@
   <Style Selector="Button.desktop-select-outline:focus-visible /template/ Border#SelectFocusOutline, Button.text-editor-command:focus-visible /template/ Border#SelectFocusOutline">
     <Setter Property="IsVisible" Value="True" />
   </Style>
-  <Style Selector="CheckBox.account-agreement">
+  <Style Selector="Button.account-link">
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="Button.account-link:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource AccentHoverBrush}" />
+  </Style>
+
+  <Style Selector="Button.account-card-primary, Button.account-card-vip-cta, Button.account-card-shortcut, Button.account-card-footer">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
     <Setter Property="ClipToBounds" Value="False" />
-    <Setter Property="Theme" Value="{StaticResource AccountAgreementTheme}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}"
+                            Foreground="{TemplateBinding Foreground}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          <controls:DesktopAccountFocusOutline Name="AccountCardFocusOutline"
+                                                Margin="-2"
+                                                TargetCornerRadius="{TemplateBinding CornerRadius}"
+                                                IsHitTestVisible="False"
+                                                IsVisible="False" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
   </Style>
-  <Style Selector="TextBox.account-field /template/ Border#PART_BorderElement, TextBox.account-field:pointerover /template/ Border#PART_BorderElement, TextBox.account-field:disabled /template/ Border#PART_BorderElement">
-    <Setter Property="Background" Value="#F7F8FA" />
-    <Setter Property="BorderBrush" Value="#DCE2E9" />
+  <Style Selector="Button.account-card-primary:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountCardFocusOutline, Button.account-card-vip-cta:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountCardFocusOutline, Button.account-card-shortcut:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountCardFocusOutline, Button.account-card-footer:focus-visible /template/ controls|DesktopAccountFocusOutline#AccountCardFocusOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Button.account-card-primary">
+    <Setter Property="Background" Value="#2463D4" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.account-card-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1E55B8" />
+  </Style>
+  <Style Selector="Button.account-card-primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#19479C" />
+  </Style>
+  <Style Selector="Button.account-card-vip-cta">
+    <Setter Property="Foreground" Value="#2A1B05" />
+    <Setter Property="BorderBrush" Value="#E8C268" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Background">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#F9DF96" />
+        <GradientStop Offset="0.55" Color="#EBC162" />
+        <GradientStop Offset="1" Color="#D49B35" />
+      </LinearGradientBrush>
+    </Setter>
   </Style>
-  <Style Selector="TextBox.account-field:focus /template/ Border#PART_BorderElement">
-    <Setter Property="Background" Value="#F7F8FA" />
-    <Setter Property="BorderBrush" Value="#5592DF" />
+  <Style Selector="Button.account-card-vip-cta:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#FCE7AC" />
+        <GradientStop Offset="0.55" Color="#F2CB70" />
+        <GradientStop Offset="1" Color="#DFA63F" />
+      </LinearGradientBrush>
+    </Setter>
+  </Style>
+  <Style Selector="Button.account-card-vip-cta:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#ECC973" />
+        <GradientStop Offset="1" Color="#C68D28" />
+      </LinearGradientBrush>
+    </Setter>
+  </Style>
+  <Style Selector="Button.account-card-shortcut">
+    <Setter Property="Background" Value="#F6F7F9" />
+    <Setter Property="Foreground" Value="#374151" />
+    <Setter Property="BorderBrush" Value="#E7E9EE" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="BoxShadow" Value="0 0 0 3 #1A1769D2" />
   </Style>
-  <Style Selector="Button.account-close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#EEF2F6" />
+  <Style Selector="Button.account-card-shortcut:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#ECEFF4" />
+    <Setter Property="BorderBrush" Value="#D6DBE4" />
   </Style>
-  <Style Selector="Button.account-submit:disabled">
-    <Setter Property="Opacity" Value="0.55" />
+  <Style Selector="Button.account-card-shortcut:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#E3E7EE" />
+  </Style>
+  <Style Selector="Button.account-card-shortcut.vip-tone">
+    <Setter Property="Background" Value="#FAF8F3" />
+    <Setter Property="Foreground" Value="#463820" />
+    <Setter Property="BorderBrush" Value="#EDE5D5" />
+  </Style>
+  <Style Selector="Button.account-card-shortcut.vip-tone:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#F4EFE3" />
+    <Setter Property="BorderBrush" Value="#DFD1B4" />
+  </Style>
+  <Style Selector="Button.account-card-shortcut.vip-tone:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#ECE4D3" />
+  </Style>
+  <Style Selector="Button.account-card-footer">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="#59606B" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.account-card-footer:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#EFF1F5" />
+    <Setter Property="Foreground" Value="#1D1D1F" />
+  </Style>
+  <Style Selector="Button.account-card-footer:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#E4E7ED" />
+  </Style>
+  <Style Selector="Button.account-card-footer.account-card-danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14BF3B43" />
+    <Setter Property="Foreground" Value="#BF3B43" />
+  </Style>
+  <Style Selector="Button.account-card-footer.account-card-danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#20BF3B43" />
+    <Setter Property="Foreground" Value="#A32E38" />
   </Style>
 </Styles>

@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Watermark.Avalonia.Controls;
@@ -9,34 +11,33 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
-    private readonly TextBlock modeTitle = new NativeCssTextBlock { Text = "水印模板", FontWeight = FontWeight.SemiBold, FontSize = 13,
-        LineHeight = 16, Foreground = StudioTheme.InkPrimary };
-    private readonly TextBlock modeSubtitle = new NativeCssTextBlock { Text = "照片水印与海报", FontSize = 10,
-        LineHeight = 13, Foreground = StudioTheme.InkMuted };
-
     private Button ToolbarCommand(string icon, string label, Func<Task> command, bool primary = false)
     {
         var button = Command(icon, label, command);
-        button.Classes.Add("workspace-toolbar-button");
-        button.Height = button.MinHeight = 30;
-        button.MinWidth = 54;
-        button.Padding = new(11, 0);
-        button.CornerRadius = new(7);
+        button.Classes.Clear();
+        button.Classes.Add(primary ? "primary" : "ghost");
+        button.Classes.Add("compact");
+        button.Height = button.MinHeight = 28;
+        button.MinWidth = primary ? 64 : 54;
+        button.Padding = new Thickness(10, 0);
+        button.CornerRadius = StudioTheme.RadiusInteraction;
         button.FontSize = 12;
         button.FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium;
-        button.Foreground = primary ? Brushes.White : StudioTheme.InkPrimary;
-        button.Background = primary ? StudioTheme.Accent : Brushes.Transparent;
         button.VerticalAlignment = VerticalAlignment.Center;
-        if (!primary) button.Classes.Add("workspace-toolbar-plain");
+
         var symbol = new PhosphorIcon(icon)
         {
-            Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, DisabledForeground = button.Foreground
+            Width = 14,
+            Height = 14,
+            VerticalAlignment = VerticalAlignment.Center
         };
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        if (primary) TextElement.SetForeground(symbol, Brushes.White);
+
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
         content.Children.Add(symbol);
-        var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
-        content.Children.Add(caption);
+        content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
         button.Content = content;
+        AutomationProperties.SetName(button, label);
         return button;
     }
 

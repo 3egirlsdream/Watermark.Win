@@ -18,11 +18,16 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
     private readonly CancellationTokenSource lifetime = new();
     private readonly HashSet<string> favorites = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> favoriteUpdates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<WMZipedTemplate> favoriteItems = [];
     private CancellationTokenSource? context;
     private WMTemplateMarketFeedState? active;
     private string? downloading;
     private string? recommending;
+    private string favoriteSearch = "";
+    private WMTemplateMarketplaceStatus favoritesStatus = WMTemplateMarketplaceStatus.Succeeded;
+    private string? favoritesError;
     private bool favoritesOnly;
+    private bool syncingSearch;
     private bool deactivated;
     private long accountVersion;
     private bool disposed;
@@ -36,6 +41,8 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
     public event Action<string, bool>? Notice;
     public event Action? LoginRequested;
     public event Func<Task>? Downloaded;
+    public event Func<Task>? FavoritesRequested;
+    public event Func<Task>? BrowseMarketRequested;
 
     public TemplateMarketControls(IWMTemplateMarketplaceService market, Func<string, bool> isDownloaded,
         Func<bool> isAdmin, Func<string, CancellationToken, Task<Bitmap?>>? imageLoader = null)
@@ -81,7 +88,8 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
         if (disposed) return;
         var request = StartBrowseRequest();
         favoritesOnly = false;
-        feeds.SelectedCategory = category; feeds.Search = keyword.Trim(); search.Text = keyword;
+        feeds.SelectedCategory = category; feeds.Search = keyword.Trim(); SetSearchText(keyword);
+        ArrangeResponsiveContent();
         var state = active = feeds.GetOrCreate(category, keyword);
         if (forceRefresh) state.Reset();
         var restoreOffset = state.ScrollTop;
@@ -120,23 +128,56 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
         finally { state.CompleteLoad(version); if (ReferenceEquals(request, context)) Refresh(); }
     }
 
-    public async Task ShowFavoritesAsync()
+    public Task ShowFavoritesAsync() => ShowFavoritesAsync(notifyRefresh: false);
+
+    private async Task ShowFavoritesAsync(bool notifyRefresh)
     {
         if (disposed) return;
         using var operation = Operation.Begin(this);
         var request = StartBrowseRequest();
         var token = request.Token;
         favoritesOnly = true;
+        favoritesStatus = WMTemplateMarketplaceStatus.Succeeded;
+        favoritesError = null;
+        SetSearchText(favoriteSearch);
+        ArrangeResponsiveContent();
         var state = new WMTemplateMarketFeedState(feeds.SelectedCategory, "") { IsLoading = true, HasMore = false }; active = state; Refresh();
         try
         {
             var result = await market.GetFavoritesAsync(token);
             token.ThrowIfCancellationRequested();
-            if (!result.IsSuccess) { Report(result.Status, result.Message ?? "收藏列表加载失败。"); return; }
-            favorites.Clear(); foreach (var item in result.Items) favorites.Add(item.WatermarkId); state.AppendUnique(result.Items); state.Initialized = true;
+            favoritesStatus = result.Status;
+            if (!result.IsSuccess)
+            {
+                favoritesError = result.Message ?? "收藏列表加载失败。";
+                favoriteItems.Clear();
+                Report(result.Status, favoritesError);
+                return;
+            }
+            favoritesError = null;
+            favorites.Clear();
+            favoriteItems.Clear();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in result.Items)
+            {
+                if (string.IsNullOrWhiteSpace(item.WatermarkId) || !seen.Add(item.WatermarkId)) continue;
+                favorites.Add(item.WatermarkId);
+                favoriteItems.Add(item);
+            }
+            state.AppendUnique(favoriteItems);
+            state.Initialized = true;
+            if (notifyRefresh) Notice?.Invoke("收藏列表已刷新。", false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { if (ReferenceEquals(request, context)) Notice?.Invoke(ex.Message, true); }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(request, context))
+            {
+                favoritesStatus = WMTemplateMarketplaceStatus.Failed;
+                favoritesError = ex.Message;
+                Notice?.Invoke(ex.Message, true);
+            }
+        }
         finally { state.IsLoading = false; if (ReferenceEquals(request, context)) Refresh(); }
     }
 
@@ -145,6 +186,9 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
         if (disposed) return;
         accountVersion++;
         favorites.Clear();
+        favoriteItems.Clear();
+        favoritesError = null;
+        favoritesStatus = WMTemplateMarketplaceStatus.Succeeded;
         if (deactivated) return;
         if (favoritesOnly) _ = ShowFavoritesAsync();
         else Refresh();
@@ -166,6 +210,30 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
     private void Report(WMTemplateMarketplaceStatus status, string message)
     { if (disposed) return; Notice?.Invoke(message, status != WMTemplateMarketplaceStatus.Succeeded); if (!deactivated && status == WMTemplateMarketplaceStatus.LoginRequired) LoginRequested?.Invoke(); }
     private bool IsDownloaded(string id) => isDownloaded(id) || feeds.IsDownloaded(id);
+
+    private IReadOnlyList<WMZipedTemplate> GetDisplayItems()
+    {
+        if (!favoritesOnly) return active?.Items ?? [];
+        if (active?.IsLoading == true) return [];
+        var query = favoriteSearch.Trim();
+        if (string.IsNullOrEmpty(query)) return favoriteItems;
+        return favoriteItems.Where(item =>
+            (item.Name?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+            (item.Desc?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+            (item.UserDisplayName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+            (item.Tags?.Any(tag => tag?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) == true)).ToArray();
+    }
+
+    private void SetSearchText(string value)
+    {
+        syncingSearch = true;
+        try { search.Text = value; }
+        finally { syncingSearch = false; }
+    }
+
+    private Task BrowseMarketAsync() => BrowseMarketRequested is not null
+        ? BrowseMarketRequested()
+        : ActivateAsync(feeds.SelectedCategory, feeds.Search);
 
     private async Task DownloadAsync(WMZipedTemplate item, Button origin)
     {
@@ -215,7 +283,21 @@ public sealed partial class TemplateMarketControls : Grid, IDisposable, IAsyncDi
         {
             var result = await market.SetFavoriteAsync(item, favorite, lifetime.Token);
             if (disposed || account != accountVersion) return;
-            if (result.IsSuccess) { if (favorite) favorites.Add(item.WatermarkId); else { favorites.Remove(item.WatermarkId); if (favoritesOnly) active?.Items.RemoveAll(value => value.WatermarkId == item.WatermarkId); } }
+            if (result.IsSuccess)
+            {
+                if (favorite)
+                {
+                    favorites.Add(item.WatermarkId);
+                    if (!favoriteItems.Any(value => string.Equals(value.WatermarkId, item.WatermarkId, StringComparison.OrdinalIgnoreCase)))
+                        favoriteItems.Insert(0, item);
+                }
+                else
+                {
+                    favorites.Remove(item.WatermarkId);
+                    favoriteItems.RemoveAll(value => string.Equals(value.WatermarkId, item.WatermarkId, StringComparison.OrdinalIgnoreCase));
+                    if (favoritesOnly) active?.Items.RemoveAll(value => string.Equals(value.WatermarkId, item.WatermarkId, StringComparison.OrdinalIgnoreCase));
+                }
+            }
             Report(result.Status, result.Message ?? (result.IsSuccess ? favorite ? "已收藏模板。" : "已取消收藏。" : "收藏状态更新失败。"));
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }

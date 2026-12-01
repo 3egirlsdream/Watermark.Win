@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -75,11 +76,19 @@ public sealed partial class NativeAccountMarketTests
             Click(window, "我的模板"); Click(window, "模板市场");
             await WaitAsync(() => window.GetVisualDescendants().OfType<TemplateMarketControls>().Single().IsVisible);
             Click(window, "返回工作台");
-            Click(window, "登录");
-            var accountCard = window.GetVisualDescendants().OfType<DesktopAccountMenu>().Single();
-            Click(accountCard.Card, "登录"); await WaitAsync(() => Dialogs().Any());
+            var accountMenu = window.GetVisualDescendants().OfType<DesktopAccountMenu>().Single();
+            window.UpdateLayout();
+            var trigger = accountMenu.Trigger;
+            Assert.Equal("登录", AutomationProperties.GetName(trigger));
+            var click = trigger.TranslatePoint(new(trigger.Bounds.Width / 2, trigger.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(click, MouseButton.Left);
+            window.MouseUp(click, MouseButton.Left);
+            await WaitAsync(() => Dialogs().Any());
+            Assert.False(accountMenu.IsOpen);
+            var account = Assert.Single(Dialogs());
+            Assert.Equal(NativeAccountMode.Login, account.Form.Mode);
             Assert.Empty(window.OwnedWindows);
-            window.Close(); Assert.True(window.IsVisible); var account = Assert.Single(Dialogs()); account.RequestClose();
+            window.Close(); Assert.True(window.IsVisible); account.RequestClose();
             await WaitAsync(() => !Dialogs().Any()); window.Close(); await WaitAsync(() => !window.IsVisible);
         }
         finally { foreach (var dialog in Dialogs().ToArray()) dialog.RequestClose(); foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close(); window.Close(); await WaitAsync(() => !window.IsVisible); if (Directory.Exists(root)) Directory.Delete(root, true); }

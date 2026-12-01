@@ -20,7 +20,7 @@ public sealed class InspectorOptionGroup<T> : StackPanel
     private bool selecting;
 
     public InspectorOptionGroup(string label, T value, IEnumerable<InspectorOption<T>> options, Action<T> changed,
-        bool inlineLabel = false, bool desktopTypography = false, bool fixedSelection = false)
+        bool inlineLabel = false, bool desktopTypography = false, bool fixedSelection = false, bool wrapOptions = false)
     {
         this.value = value; this.options = options.ToArray(); this.changed = changed; this.fixedSelection = fixedSelection;
         Spacing = 5; UseLayoutRounding = false; Classes.Add("inspector-options"); AutomationProperties.SetName(this, label);
@@ -60,6 +60,22 @@ public sealed class InspectorOptionGroup<T> : StackPanel
             button.KeyDown += (_, e) => Navigate(e, index);
             return button;
         }).ToArray();
+        if (wrapOptions && buttons.Length > 3)
+        {
+            grid.SizeChanged += (_, args) =>
+            {
+                var columns = args.NewSize.Width < 224 ? 2 : buttons.Length;
+                if (grid.ColumnDefinitions.Count == columns) return;
+                grid.ColumnDefinitions = new ColumnDefinitions(string.Join(',', Enumerable.Repeat("*", columns)));
+                grid.RowDefinitions = new RowDefinitions(string.Join(',', Enumerable.Repeat("Auto", (buttons.Length + columns - 1) / columns)));
+                grid.RowSpacing = columns == 2 ? 3 : 0;
+                for (var index = 0; index < buttons.Length; index++)
+                {
+                    Grid.SetColumn(buttons[index], index % columns);
+                    Grid.SetRow(buttons[index], index / columns);
+                }
+            };
+        }
         Select(Array.FindIndex(this.options, option => EqualityComparer<T>.Default.Equals(option.Value, value)), false);
     }
 

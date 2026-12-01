@@ -150,12 +150,12 @@ public sealed partial class NativePreferencesTests
         using var view = Preferences(); var window = new Window { Width = 1200, Height = 1000, Content = view }; window.Show();
         try
         {
-            await view.LoadAsync(); window.UpdateLayout(); var headers = view.GetVisualDescendants().OfType<Border>().Where(x => x.Width == 32 && x.Height == 32).ToArray();
+            await view.LoadAsync(); window.UpdateLayout(); var headers = view.GetVisualDescendants().OfType<Border>().Where(x => x.Width == 34 && x.Height == 34).ToArray();
             Assert.Equal(4, headers.Length);
             foreach (var frame in headers)
             {
-                var icon = Assert.IsType<PhosphorIcon>(frame.Child); Assert.Equal(24, icon.Bounds.Width); Assert.Equal(24, icon.Bounds.Height);
-                var center = icon.TranslatePoint(new(12, 12), frame)!.Value; Assert.InRange(Math.Abs(center.X - 16), 0, .5); Assert.InRange(Math.Abs(center.Y - 16), 0, .5);
+                var icon = Assert.IsType<PhosphorIcon>(frame.Child); Assert.Equal(18, icon.Bounds.Width); Assert.Equal(18, icon.Bounds.Height);
+                var center = icon.TranslatePoint(new(9, 9), frame)!.Value; Assert.InRange(Math.Abs(center.X - 17), 0, .5); Assert.InRange(Math.Abs(center.Y - 17), 0, .5);
             }
             foreach (var button in view.GetVisualDescendants().OfType<Button>())
                 foreach (var icon in button.GetVisualDescendants().OfType<PhosphorIcon>()) Assert.Equal(16, icon.Bounds.Width);

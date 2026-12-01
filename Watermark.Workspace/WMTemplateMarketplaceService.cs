@@ -121,6 +121,10 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
                 WMTemplateMarketplaceStatus.Succeeded,
                 response.data);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return new WMTemplateMarketplacePageResult(
@@ -151,6 +155,10 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             return success
                 ? new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Succeeded)
                 : new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Failed, "收藏状态更新失败，请检查网络后重试。");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

@@ -68,20 +68,24 @@ public sealed class DesktopWorkspaceLayoutTests
         Control Find(string id) => window.GetVisualDescendants().OfType<Control>()
             .Single(control => AutomationProperties.GetAutomationId(control) == id);
         var media = Find("desktop-media-strip");
+        var mediaSplitter = Find("workspace-media-splitter");
         var workspace = Assert.IsType<Grid>(Find("desktop-workspace"));
         var mediaOrigin = media.TranslatePoint(default, window)!.Value;
         var workspaceOrigin = workspace.TranslatePoint(default, window)!.Value;
         Assert.InRange(mediaOrigin.X, 0, 1);
         Assert.True(media.Bounds.Width > 0);
-        Assert.InRange(Math.Abs(workspaceOrigin.X - mediaOrigin.X - media.Bounds.Width), 0, 1);
+        Assert.True(mediaSplitter.Bounds.Width > 0);
+        Assert.InRange(Math.Abs(workspaceOrigin.X - mediaOrigin.X - media.Bounds.Width - 1), 0, 0.5);
         Assert.InRange(Math.Abs(workspaceOrigin.Y - mediaOrigin.Y), 0, 1);
         Assert.InRange(Math.Abs(workspaceOrigin.X + workspace.Bounds.Width - window.ClientSize.Width), 0, 1);
-        Assert.Equal(2, workspace.Children.Count);
+        Assert.Equal(3, workspace.Children.Count);
         var stage = Assert.IsType<Grid>(Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 0));
-        var inspector = Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 1);
+        var inspectorSplitter = Assert.IsType<GridSplitter>(Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 1));
+        var inspector = Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 2);
         Assert.True(stage.Bounds.Width > 0);
+        Assert.True(inspectorSplitter.Bounds.Width > 0);
         Assert.True(inspector.Bounds.Width > 0);
-        Assert.InRange(Math.Abs(stage.Bounds.Right - inspector.Bounds.Left), 0, 1);
+        Assert.InRange(Math.Abs(stage.Bounds.Right + 1 - inspector.Bounds.Left), 0, 0.5);
         Assert.True(stage.ClipToBounds);
     }
 

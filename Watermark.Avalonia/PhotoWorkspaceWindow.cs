@@ -13,6 +13,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Export;
 using Watermark.Avalonia.Rendering;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -26,7 +27,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private readonly WMNativeWorkspaceHost host;
     private readonly Func<WMCanvas>? getTemplate;
     private readonly WMNativeTemplateLibraryHost templateLibrary;
-    private readonly TemplateLibraryControls templateSidebar = new(true);
+    private readonly TemplateLibraryControls templateSidebar = new(sidebar: true, showSidebarActions: false);
     private readonly TemplateLibraryControls templatePage = new();
     private readonly IWMAccountService accounts;
     private readonly IWMTemplateMarketplaceService marketplace;
@@ -45,20 +46,30 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private DesktopMembershipDialog? membershipDialog;
     private DesktopTemplateUploadDialog? templateUploadDialog;
     private DesktopConfirmDialog? confirmationDialog;
-    private readonly Dictionary<string, Bitmap> templateBitmaps = new(StringComparer.Ordinal);
+    private readonly NativePreviewBitmapCache templateBitmaps = new(16L * 1024 * 1024, maxEntries: 64);
     private readonly HashSet<string> installedTemplateIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<string,bool,IWMPhotoPicker> photoPickers;
     private bool pickingPhotoFiles;
     private bool importingTemplate;
     private Task? templateImport;
     private bool importingDroppedPhotos;
-    private DesktopTemplateDesignerDialog? designerDialog;
     private bool openingDesigner;
+    private const double DefaultMediaPaneWidth = 260;
+    private const double CompactMediaPaneWidth = 228;
+    private const double MinMediaPaneWidth = 180;
+    private const double MaxMediaPaneWidth = 520;
     private readonly Grid workspacePage;
-    private readonly Border workspaceToolbar;
+    private readonly Border mediaPaneHost;
+    private readonly GridSplitter mediaSplitter;
+    private readonly GridSplitter inspectorSplitter;
+    private bool mediaPaneVisible = true;
+    private double lastExpandedMediaWidth = DefaultMediaPaneWidth;
+    private long mediaPaneAnimationGeneration;
+    private bool mediaPaneAnimating;
+    private bool userResizedMediaColumn;
+    private bool userResizedInspectorColumn;
     private readonly Grid applicationContent;
     private readonly Grid overlayRoot;
-    private DesktopNewTemplateDialog? newTemplateDialog;
     private DesktopPosterPhotoAssignmentDialog? posterAssignmentDialog;
     private readonly DesktopAuxiliaryShell libraryPage;
     private readonly DesktopMediaStrip mediaPane = new();
@@ -80,6 +91,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private PhotoMetadataWindow? metadataWindow;
     private (string? Session, long Generation, string? Media, bool Restore)? heldComparison;
     private readonly NativeToast toast = new();
+    private readonly DesktopImportProgressOverlay importProgressOverlay = new();
     private readonly NativeSelect scope = new() { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly Button cancel;
     private readonly MenuItem compare;
@@ -92,7 +104,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private readonly TemplateInspector appliedInspector = new() { EditDefaultPrimary = false };
     private readonly DesignerLayerTree appliedLayers = new(showAddMenu: false);
     private readonly TemplateComponentPalette appliedComponents;
-    private readonly TemplateLayoutOverlay appliedLayout;
+    private readonly TemplateLayoutPanel appliedLayout;
     private readonly WMNativeAppliedTemplateSession appliedSession;
     private readonly ComponentDesignHost appliedDesignHost = new();
     private WMTemplateEditorState? appliedDesignPresentedEditor;
@@ -101,6 +113,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private string? appliedProxyKey;
     public WMComponentDesignEngine AppliedDesignEngine => appliedDesignHost.Engine;
     private readonly Border appliedSettings;
+    private readonly Button replaceTemplate;
+    private readonly Border directTemplateHeader;
+    private readonly TextBlock directTemplateTitle;
     private readonly DesktopAppliedTemplateFooter appliedFooter;
     private readonly Button returnToWatermarkInspector;
     private bool appliedLayoutActive;
@@ -110,16 +125,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private readonly Grid watermarkPanel;
     private readonly Border watermarkActions;
     private readonly Border exportFrame;
-    private readonly DesktopExportControls exportSettings;
-    private bool showingExport;
-    private bool choosingExportDirectory;
-    private long exportDirectoryRequest;
-    private CancellationTokenSource? exportCancellation;
-    private TaskCompletionSource? exportCompletion;
-    private Task? exportRun;
+    private DesktopExportDialog? exportDialog;
     private readonly Button emptyPreview;
     private readonly List<Control> blockedWhileApplying = [];
-    private readonly Dictionary<string, (string Url, Bitmap Bitmap)> thumbnails = new(StringComparer.Ordinal);
+    private readonly NativePreviewBitmapCache thumbnails = new(8L * 1024 * 1024, maxEntries: 96);
+    private long previewSessionGeneration = -1;
     private readonly NativePreviewBitmapCache previewPixels = new();
     private NativePreviewBitmapCache.Lease? displayedPixels;
     private Bitmap? displayed;
@@ -128,9 +138,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private string? lastError;
     private int refreshQueued;
     private bool initialized;
-    private bool switchingWorkspace;
-    private (WorkspaceSessionsWindow Window, Task Completion)? recentSessionDialog;
-    private bool leavingWorkspace;
+    private readonly bool ephemeralSession;
     private bool closing;
     private bool closed;
 
@@ -141,8 +149,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null,
         IWMAdminDashboardService? adminDashboard = null, Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader = null,
         IWMExportSink? exportSink = null,
-        Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null, bool resumeRecentOnStartup = false)
+        Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null)
     {
+        ephemeralSession = workingRoot is null;
         photoPickers=photoPickerFactory??((title,multiple)=>NativePhotoPicker.ForWindow(this,title,multiple));
         this.commonImageLoader = commonImageLoader;
         this.getTemplate = getTemplate;
@@ -153,7 +162,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             exportSink: exportSink,
             watermarkOnly: true,
             traceStore: workingRoot is null ? new WMWorkspaceTraceStore(Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "diagnostics")) : null);
-        diagnosticsPage = new DiagnosticsControls(diagnosticsServices ?? new(host.Diagnostics, host.Traces, new NativeDiagnosticReportExporter(this)));
+        diagnosticsPage = new DiagnosticsControls(diagnosticsServices ?? new(host.Diagnostics, host.Traces, new NativeDiagnosticReportExporter(this)), showBackButton: false);
         diagnosticsPage.Notice += ShowToast; diagnosticsPage.ReturnRequested += ShowPreferencesAsync;
         appliedSession = new WMNativeAppliedTemplateSession(
             host.Controller,
@@ -168,9 +177,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedDesignHost.Presented += _ =>
         {
             if (closed || closing) return;
+            var wasReady = HasCurrentAppliedDesign;
             appliedDesignPresentedEditor = appliedCanvas.Editor;
             UpdateAppliedGeometryAvailability();
             appliedCanvas.InvalidateVisual();
+            if (!wasReady && HasCurrentAppliedDesign) Refresh();
         };
         appliedDesignHost.Failed += error => Dispatcher.UIThread.Post(() =>
         {
@@ -178,10 +189,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             appliedCanvas.EndFailedPresentation();
             ShowToast(error, true);
         });
-        templateLibrary = new WMNativeTemplateLibraryHost(libraryRoot ?? (workingRoot is null ? NativeApplicationPaths.DataRoot : Path.Combine(workingRoot, "native-resources")));
+        templateLibrary = new WMNativeTemplateLibraryHost(libraryRoot ?? (workingRoot is null ? NativeApplicationPaths.DataRoot : Path.Combine(workingRoot, "native-resources")),
+            previewsOnDemand: true);
         this.accounts = accounts ?? new WMAccountService(new APIHelper(), NativeDesktopIdentity.Key);
         var adminService = adminDashboard ?? new WMAdminDashboardService(new APIHelper(), this.accounts);
-        adminPage = new AdminDashboardControls(adminService, showClose: false) { LayoutViewportWidth = () => Math.Max(0, ClientSize.Width - mediaPane.Bounds.Width) };
+        adminPage = new AdminDashboardControls(adminService, showClose: false) { LayoutViewportWidth = () => Math.Max(0, ClientSize.Width) };
         adminDashboardOwner = DashboardOwner(this.accounts.State);
         adminDashboardPermission = adminPage.Session.IsAuthorized ? 1 : 0;
         adminPage.Notice += ShowToast; adminPage.ReturnRequested += () => { ShowLibrary(false); return Task.CompletedTask; };
@@ -201,6 +213,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             this.accounts, ConfirmOnUiAsync, () => this.accounts.RefreshAsync());
         marketPage = new TemplateMarketControls(this.marketplace, installedTemplateIds.Contains, () => adminService.IsAuthorized);
         marketPage.Notice += ShowToast; marketPage.LoginRequested += async () => await RunAsync(() => OpenAccountAsync(NativeAccountMode.Login));
+        marketPage.FavoritesRequested += ShowMarketFavoritesAsync;
+        marketPage.BrowseMarketRequested += ShowMarketAsync;
         marketPage.Downloaded += async () =>
         {
             if (marketplace is not null)
@@ -225,64 +239,58 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         Title = "轻影 / Watermark"; Width = 1280; Height = 850; MinWidth = 900; MinHeight = 600;
         var root = applicationContent = new Grid
         {
-            RowDefinitions = new RowDefinitions("48,*"), ColumnDefinitions = new ColumnDefinitions("204,*")
+            ColumnDefinitions = new ColumnDefinitions("260,1,*")
         };
-        var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = StudioTheme.ChromeSurface, UseLayoutRounding = false };
-        TextElement.SetFontFamily(toolbar, StudioTheme.UiFont);
-        var leading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        var importBtn = ToolbarCommand("image-square", "导入图片", ImportAsync);
-        importBtn.Background = StudioTheme.SubtleSurface;
-        importBtn.BorderBrush = StudioTheme.Border;
-        importBtn.BorderThickness = new Thickness(1);
-        var designerEntryBtn = ToolbarCommand("frame-corners", "模板设计器", OpenPhotoTemplateEditorAsync);
-        designerEntryBtn.Background = StudioTheme.ChromeSurface;
-        designerEntryBtn.Foreground = StudioTheme.InkPrimary;
-        designerEntryBtn.BorderBrush = StudioTheme.BorderStrong;
-        designerEntryBtn.BorderThickness = new Thickness(1);
-        leading.Children.Add(importBtn);
-        leading.Children.Add(designerEntryBtn);
-        blockedForRecovery.Add(leading); toolbar.Children.Add(leading);
-        var modeCopy = new StackPanel { Spacing = 1, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-        modeTitle.HorizontalAlignment = modeSubtitle.HorizontalAlignment = HorizontalAlignment.Left;
-        modeCopy.Children.Add(modeTitle); modeCopy.Children.Add(modeSubtitle);
-        toolbar.Children.Add(At(new Border { Child = modeCopy, BorderBrush = StudioTheme.Border, BorderThickness = new(1, 0, 0, 0),
-            Padding = new(12, 0, 0, 0), Margin = new(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Left }, 1));
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        root.ColumnDefinitions[0].MinWidth = MinMediaPaneWidth;
+        root.ColumnDefinitions[0].MaxWidth = MaxMediaPaneWidth;
+        root.ColumnDefinitions[2].MinWidth = 420;
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         compare = MoreCommand("对比原图", "images", TogglePinnedComparisonAsync);
         compare.ToggleType = MenuItemToggleType.CheckBox;
         removeMedia = MoreCommand("移除选中图片", "trash", RemoveSelectedMediaAsync);
         cancel = ToolbarCommand("stop-circle", "取消任务", CancelWorkspaceJobAsync);
         cancel.IsVisible = false;
-        cancel.HorizontalAlignment = HorizontalAlignment.Right;
-        cancel.Margin = new Thickness(0, 0, 12, 0);
-        toolbar.Children.Add(At(cancel, 1));
-        var exportButton = ToolbarCommand("export", "导出", () => { ToggleExport(); return Task.CompletedTask; }, primary: true);
+        actions.Children.Add(cancel);
+
+        var exportButton = ToolbarCommand("export", "导出", () => OpenExportDialogAsync(), primary: true);
         exportFrame = new Border
         {
-            Child = exportButton, CornerRadius = new CornerRadius(7), Background = Brushes.Transparent,
-            Classes = { "workspace-toolbar-export" },
-            BoxShadow = StudioTheme.PrimaryButtonShadow
+            Child = exportButton, CornerRadius = StudioTheme.RadiusInteraction, Background = Brushes.Transparent,
+            Classes = { "workspace-toolbar-export" }
         };
         actions.Children.Add(exportFrame);
         blockedForRecovery.Add(exportFrame);
-        moreButton = ToolbarCommand(ICONS.Setting, "更多", () => Task.CompletedTask);
-        moreMenu = CreateMoreMenu(); moreButton.ContextMenu = moreMenu;
-        moreButton.Click += (_, _) => { PrepareMoreMenu(); moreMenu.Open(moreButton); }; actions.Children.Add(moreButton);
-        accountButton = new DesktopAccountMenu(commonImageLoader) { Margin = new Thickness(6, 0, 0, 0),
-            Execute = (action, snapshot) => RunAsync(() => ExecuteAccountActionAsync(action, snapshot)) }; actions.Children.Add(accountButton);
+
+        accountButton = new DesktopAccountMenu(commonImageLoader)
+        {
+            Margin = new Thickness(2, 0, 0, 0),
+            Execute = (action, snapshot) => RunAsync(() => ExecuteAccountActionAsync(action, snapshot))
+        };
+        actions.Children.Add(accountButton);
         this.accounts.Changed += OnAccountChanged;
-        toolbar.Children.Add(At(actions, 2));
-        workspaceToolbar = new Border { Child = toolbar, Background = StudioTheme.ChromeSurface, BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 0, 0, 1), UseLayoutRounding = false };
-        AutomationProperties.SetAutomationId(workspaceToolbar, "desktop-workspace-toolbar");
-        Grid.SetColumnSpan(workspaceToolbar, 2);
-        root.Children.Add(workspaceToolbar);
-        blockedWhileApplying.AddRange(actions.Children.Where(control => control != exportFrame));
-        blockedWhileApplying.Add(leading);
-        workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("*,320"), ClipToBounds = true };
+
+        TitleBarContent = CreateTitleBarMenuBar(actions);
+        blockedForRecovery.AddRange(titleBarMenuButtons);
+        blockedWhileApplying.AddRange(titleBarMenuButtons);
+        blockedWhileApplying.Add(accountButton);
+
+        workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("*,1,320"), ClipToBounds = true };
+        workspacePage.ColumnDefinitions[0].MinWidth = 300;
+        workspacePage.ColumnDefinitions[2].MinWidth = 240;
+        workspacePage.ColumnDefinitions[2].MaxWidth = 520;
         AutomationProperties.SetAutomationId(workspacePage, "desktop-workspace");
-        Grid.SetRow(mediaPane, 1);
-        root.Children.Add(mediaPane);
+
+        mediaPaneHost = new Border { ClipToBounds = true, Child = mediaPane };
+        root.Children.Add(mediaPaneHost);
+        mediaSplitter = CreateLayoutSplitter("workspace-media-splitter", () =>
+        {
+            userResizedMediaColumn = true;
+            if (applicationContent.ColumnDefinitions[0].Width.Value >= MinMediaPaneWidth)
+                lastExpandedMediaWidth = applicationContent.ColumnDefinitions[0].Width.Value;
+        });
+        root.Children.Add(At(mediaSplitter, 1));
+
         mediaPane.ImportRequested += async () => await RunAsync(ImportAsync);
         mediaPane.Selected += async id => await RunAsync(() => SelectWorkspacePhotoAsync(id));
         mediaPane.Toggled += async id => await RunAsync(() => host.Controller.ToggleMediaSelectionAsync(id));
@@ -290,26 +298,42 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         mediaPane.ClearSelectionRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(false));
         mediaPane.RemoveSelectedRequested += async () => await RunAsync(RemoveSelectedMediaAsync);
         mediaPane.CreateMediaCommands = CreateAssetCommands;
-        mediaPane.Hovered += async (id, anchor) => await ShowAssetHoverAsync(id, anchor);
-        mediaPane.HoverEnded += HideAssetHover;
-        var stage = workspaceStage = new Grid { Background = Brush("#EDF0F4"), ClipToBounds = true };
-        appliedLayout = new TemplateLayoutOverlay(appliedCanvas, topInset: 53) { ReportError = message => ShowToast(message, true) };
-        previewPane = new DesktopPreviewControls(preview, null, appliedCanvas, appliedLayout); emptyPreview = previewPane.EmptyImportButton; caption = previewPane.EmptyCaption;
+        mediaPane.MenuClosed += HideAssetHover;
+        var stage = workspaceStage = new Grid { Background = StudioTheme.WorkspaceStage, ClipToBounds = true };
+        appliedLayout = new TemplateLayoutPanel(workbench: true)
+        {
+            GetFrame = () => appliedCanvas.CurrentFrame,
+            ReportError = message => ShowToast(message, true)
+        };
+        previewPane = new DesktopPreviewControls(preview, null, appliedCanvas); emptyPreview = previewPane.EmptyImportButton; caption = previewPane.EmptyCaption;
         previewPane.ImportRequested += async () => await RunAsync(ImportAsync);
         previewPane.ComparisonRequested += async active => await HoldComparisonAsync(active);
         previewPane.ExifRequested += async () => await RunAsync(ShowPhotoMetadataAsync);
+        previewPane.DesignTemplateRequested += async () => await RunAsync(EditCurrentPhotoTemplateAsync);
         stage.Children.Add(previewPane);
-        appliedComponents = new TemplateComponentPalette(appliedLayers) { IsVisible = false };
+        appliedComponents = new TemplateComponentPalette(appliedLayers, appliedLayout) { IsVisible = false };
         appliedComponents.AddRequested = type => RunAsync(() => AddAppliedLayerAsync(type, parent: null));
-        appliedComponents.Expanded += () => appliedLayers.Present(appliedSession.Editor);
+        appliedComponents.Expanded += () =>
+        {
+            appliedLayers.Present(ActiveTemplateEditor);
+            appliedLayout.Display(ActiveTemplateEditor);
+            if (tourOverlay.IsActive) DismissTour();
+        };
+        appliedComponents.Collapsed += () =>
+        {
+            appliedLayout.CloseEditors();
+            appliedLayout.Display(null);
+        };
         appliedComponents.ReportError = message => ShowToast(message, true);
         stage.Children.Add(appliedComponents);
         stage.Children.Add(recoveryControls);
         recoveryControls.RecoveryRequested += async request => await RunAsync(() => RecoverWorkspaceAsync(request));
         workspacePage.Children.Add(stage);
-        var work = workspaceInspector = new Grid(); workspacePage.Children.Add(At(work, 1));
-        Grid.SetRow(workspacePage, 1); root.Children.Add(At(workspacePage, 1));
-        libraryPage = new DesktopAuxiliaryShell(() => ShowLibrary(false), section => _ = RunAsync(() => NavigateAuxiliaryAsync(section))) { IsVisible = false };
+        inspectorSplitter = CreateLayoutSplitter("workspace-inspector-splitter", () => userResizedInspectorColumn = true);
+        workspacePage.Children.Add(At(inspectorSplitter, 1));
+        var work = workspaceInspector = new Grid { Background = StudioTheme.CardSurface }; workspacePage.Children.Add(At(work, 2));
+        root.Children.Add(At(workspacePage, 2));
+        libraryPage = new DesktopAuxiliaryShell(() => ShowLibrary(false), section => _ = RunAsync(() => NavigateAuxiliaryAsync(section)), showEmbeddedToolbar: false) { IsVisible = false };
         foreach (var page in new Control[] { templatePage, marketPage, preferencesPage, resourcesPage, diagnosticsPage, adminPage })
         {
             page.IsVisible = false;
@@ -321,9 +345,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             resourcesPage.SetDesktopViewportWidth(e.NewSize.Width);
             marketPage.SetDesktopViewportWidth(e.NewSize.Width);
         };
-        Grid.SetRow(libraryPage, 1); root.Children.Add(At(libraryPage, 1));
+        Grid.SetColumn(libraryPage, 0);
+        Grid.SetColumnSpan(libraryPage, 3);
+        root.Children.Add(libraryPage);
         assetHoverPanel = CreateAssetHoverPanel();
-        Grid.SetRow(assetHoverLayer, 1); root.Children.Add(At(assetHoverLayer, 1));
+        root.Children.Add(At(assetHoverLayer, 2));
         RefreshAccount();
         ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
         ConfigureTemplateDrop();
@@ -332,21 +358,15 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         scope.SelectedIndex = 0; AutomationProperties.SetName(scope, "应用范围"); templateOptions.Children.Add(scope);
         scope.SelectionChanged += (_, _) => { if (!syncingWorkspaceScope) host.Controller.SetApplyScope(ApplyScope); };
         var templateCommands = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
-        templateCommands.Children.Add(Command("frame-corners", getTemplate is null ? "调整水印" : "应用编辑器模板", ApplyTemplateAsync));
+        templateCommands.Children.Add(Command("pencil", getTemplate is null ? "编辑模板" : "应用编辑器模板", ApplyTemplateAsync));
         templateCommands.Children.Add(At(Command("x", "移除水印", () => host.Controller.CommitTemplateAsync(new(null, null), ApplyScope)), 1));
         templateOptions.Children.Add(templateCommands);
-        exportSettings = new DesktopExportControls { IsVisible = false };
-        exportSettings.CloseRequested += ToggleExport;
-        exportSettings.DraftChanged += async draft => await RunAsync(() => host.Controller.UpdateExportDraftAsync(draft));
-        exportSettings.DestinationRequested += async destination => await RunAsync(() => SetExportDestinationAsync(destination));
-        exportSettings.RunOrCancelRequested += async () => await RunAsync(() => ExportAsync());
-        exportSettings.RetryRequested += async () => await RunAsync(() => ExportAsync(retry: true));
         watermarkActions = new Border
         {
             Padding = new Thickness(12), Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.Border,
             BorderThickness = new Thickness(0, 1, 0, 0), Child = templateOptions, IsVisible = false
         };
-        returnToWatermarkInspector = Command("arrow-left", "返回水印调整", () => BrowseWatermarkTemplatesAsync(false));
+        returnToWatermarkInspector = Command("arrow-left", "返回模板设计", () => BrowseWatermarkTemplatesAsync(false));
         returnToWatermarkInspector.Margin = new Thickness(12, 10, 12, 0);
         returnToWatermarkInspector.IsVisible = false;
         Grid.SetRow(templateSidebar, 1);
@@ -356,25 +376,75 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
             Children = { returnToWatermarkInspector, templateSidebar, watermarkActions }
         };
-        work.Children.Add(watermarkPanel); work.Children.Add(exportSettings);
+        work.Children.Add(watermarkPanel);
         appliedFooter = new DesktopAppliedTemplateFooter();
-        var replaceTemplate = Command("frame-corners", "更换模板", () => BrowseWatermarkTemplatesAsync(true));
+        replaceTemplate = Command("frame-corners", "更换模板", () => BrowseWatermarkTemplatesAsync(true));
         replaceTemplate.Margin = new Thickness(12, 10, 12, 6);
+
+        var directIcon = new PhosphorIcon("pencil") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(directIcon, StudioTheme.Accent);
+        directTemplateTitle = new TextBlock
+        {
+            Text = "模板源文件编辑",
+            FontSize = 12,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = StudioTheme.Accent,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var directBack = new Button
+        {
+            Content = new TextBlock { Text = "返回", FontSize = 11, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center },
+            Height = 24,
+            MinHeight = 24,
+            MinWidth = 42,
+            Padding = new Thickness(8, 0),
+            CornerRadius = StudioTheme.RadiusSm,
+            Classes = { "ghost" },
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetAutomationId(directBack, "direct-template-exit-top");
+        AutomationProperties.SetName(directBack, "退出模板编辑");
+        directBack.Click += async (_, _) => await RunAsync(() => ConfirmCloseDirectTemplateEditorAsync());
+        var directHeaderGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6 };
+        directHeaderGrid.Children.Add(directIcon);
+        Grid.SetColumn(directTemplateTitle, 1);
+        directHeaderGrid.Children.Add(directTemplateTitle);
+        Grid.SetColumn(directBack, 2);
+        directHeaderGrid.Children.Add(directBack);
+        directTemplateHeader = new Border
+        {
+            Margin = new Thickness(12, 10, 12, 6),
+            Padding = new Thickness(10, 6),
+            Background = StudioTheme.AccentSoft,
+            BorderBrush = StudioTheme.AccentBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = StudioTheme.RadiusMd,
+            IsVisible = false,
+            Child = directHeaderGrid
+        };
+        AutomationProperties.SetAutomationId(directTemplateHeader, "direct-template-header");
+
+        var appliedTopHeader = new Grid { Children = { replaceTemplate, directTemplateHeader } };
         Grid.SetRow(appliedInspector, 1);
         Grid.SetRow(appliedFooter, 2);
         appliedSettings = new Border
         {
-            Background = Brushes.White, BorderBrush = Brush("#D7DDE6"), BorderThickness = new Thickness(1, 0, 0, 0),
+            Background = StudioTheme.CardSurface, BorderThickness = default,
             IsVisible = false, ClipToBounds = true,
-            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { replaceTemplate, appliedInspector, appliedFooter } }
+            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { appliedTopHeader, appliedInspector, appliedFooter } }
         };
         AutomationProperties.SetAutomationId(appliedSettings, "applied-inspector");
         work.Children.Add(appliedSettings);
         appliedFooter.ScopeChanged += host.Controller.SetApplyScope;
-        appliedFooter.CancelRequested += async () => await RunAsync(() => appliedSession.DiscardAsync());
-        appliedFooter.SaveTemplateRequested += async () => await RunAsync(SaveCurrentPhotoTemplateAsync);
-        appliedFooter.ApplyRequested += async () => await RunAsync(CommitAppliedTemplateAsync);
-        appliedInspector.PrimarySourceSize = () => host.Controller.State.CurrentMedia?.Artifact is { } source ? (source.Width, source.Height) : null;
+        appliedFooter.CancelRequested += async () => await RunAsync(() => IsEditingLibraryTemplate ? ConfirmCloseDirectTemplateEditorAsync() : appliedSession.DiscardAsync());
+        appliedFooter.SaveTemplateRequested += async () => await RunAsync(() => IsEditingLibraryTemplate ? SaveDirectTemplateAsCopyAsync() : SaveCurrentPhotoTemplateAsync());
+        appliedFooter.ApplyRequested += async () => await RunAsync(async () =>
+        {
+            if (IsEditingLibraryTemplate) await SaveDirectTemplateAsync();
+            else await CommitAppliedTemplateAsync();
+        });
+        appliedInspector.PrimarySourceSize = () => directTemplateEditor is null && host.Controller.State.CurrentMedia?.Artifact is { } source ? (source.Width, source.Height) : null;
         appliedLayout.PrimarySourceSize = appliedInspector.PrimarySourceSize;
         appliedInspector.GetFrame = () => appliedCanvas.CurrentFrame; appliedInspector.ReportError = error => ShowToast(error, true);
         appliedInspector.PickResourceAsync = PickInspectorResourceAsync;
@@ -388,20 +458,30 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedLayers.GetFrame = () => appliedCanvas.CurrentFrame;
         appliedLayers.Failed += message => ShowToast(message, true);
         appliedLayers.BusyChanged += Refresh;
-        appliedCanvas.CanvasContextRequested += (_, _) => appliedLayout.Open();
+        appliedCanvas.CanvasContextRequested += (_, _) =>
+        {
+            if (appliedComponents.IsEffectivelyVisible && appliedLayout.IsEffectivelyEnabled) appliedComponents.ExpandPinned();
+        };
         appliedCanvas.EditTextRequested += async id => await RunAsync(() => EditAppliedTextAsync(id));
         appliedCanvas.EditAssetRequested += id =>
         {
-            if (appliedSession.Editor is { } editor && WMControlTree.Find(editor.Draft, id) is { } node)
+            if (ActiveTemplateEditor is { } editor && WMControlTree.Find(editor.Draft, id) is { } node)
                 OpenAppliedAssetEditor(node);
         };
         appliedCanvas.RenameRequested += _ => appliedInspector.FocusName();
         appliedCanvas.DeleteRequested += async id => await RunAsync(() => DeleteAppliedLayerAsync(id));
-        appliedCanvas.SaveRequested += async () => await RunAsync(CommitAppliedTemplateAsync);
+        appliedCanvas.SaveRequested += async () => await RunAsync(async () =>
+        {
+            if (IsEditingLibraryTemplate) await SaveDirectTemplateAsync();
+            else await CommitAppliedTemplateAsync();
+        });
         overlayRoot = new Grid(); overlayRoot.Children.Add(root);
+        overlayRoot.Children.Add(importProgressOverlay);
+        overlayRoot.Children.Add(tourOverlay);
         overlayRoot.Children.Add(toast); Content = overlayRoot;
+        AttachToast(toast);
         appliedLayers.ConfirmDeleteAsync = (name, count) =>
-            DesktopLayerDeleteDialog.ConfirmAsync(this, overlayRoot, applicationContent, name, count, fromInspector: false);
+            DesktopLayerDeleteDialog.ConfirmAsync(this, ModalOverlayHost, applicationContent, name, count, fromInspector: false);
         host.Controller.Changed += OnStateChanged;
         Deactivated += (_, _) => { previewPane.EndComparison(); HideAssetHover(); };
         workspacePage.PropertyChanged += (_, args) =>
@@ -413,10 +493,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         KeyDown += HandleWorkspaceShortcut;
         templateLibrary.Library.Changed += OnLibraryChanged;
         SizeChanged += (_, _) => UpdateWorkspaceColumns(Bounds.Width);
-        Opened += async (_, _) => await RunAsync(() => InitializeWorkbenchAsync(workingRoot is null, resumeRecentOnStartup));
+        Opened += async (_, _) => await RunAsync(() => InitializeWorkbenchAsync(workingRoot is null));
         Closing += async (_, e) =>
         {
-            moreMenu.Close();
+            CloseTitleBarMenus();
+            StopMediaPaneAnimation();
             mediaPane.CloseMenus();
             HideAssetHover();
             accountButton.Close();
@@ -424,13 +505,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             e.Cancel = true;
             if (closing || editingApplied) return;
             if (confirmationDialog is { IsOpen: true }) return;
-            if (metadataWindow is { IsVisible: true } activeMetadata)
+            if (metadataWindow is not null)
             {
-                activeMetadata.Activate();
+                if (metadataWindow.IsVisible) metadataWindow.Activate();
                 return;
             }
             if (OwnedWindows.FirstOrDefault(dialog => dialog.IsVisible &&
-                dialog is NativeDialogs.DesktopConfirmationWindow or WorkspaceSessionsWindow or DesktopStartupUpdateWindow) is { } nativeModal)
+                dialog is NativeDialogs.DesktopConfirmationWindow or DesktopStartupUpdateWindow) is { } nativeModal)
             {
                 nativeModal.Activate();
                 return;
@@ -438,6 +519,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             if (recovering)
             {
                 closeAfterRecovery = true;
+                return;
+            }
+            if (exportDialog is { IsOpen: true } activeExport)
+            {
+                activeExport.KeepFocus();
                 return;
             }
             if (accountDialog is { IsOpen: true } activeAccount)
@@ -460,17 +546,21 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 activeImage.KeepFocus();
                 return;
             }
+            if (directTemplateExitDialog is { IsOpen: true } activeDirectExit)
+            {
+                activeDirectExit.KeepFocus();
+                return;
+            }
+            if (directTemplateEditor is not null && !await ConfirmCloseDirectTemplateEditorAsync()) return;
+            DismissTour();
             closing = true;
             try
             {
                 await CancelAndSettleWorkspaceJobsAsync();
-                if(newTemplateDialog is{} creating)await creating.DisposeAsync();
                 if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
                 if (membershipDialog is { } membershipEnding) await membershipEnding.DisposeAsync();
                 if (OwnedWindows.FirstOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } childDialog) { childDialog.Activate(); return; }
                 foreach (var commonImage in commonImageDialogs.ToArray()) await commonImage.DisposeAsync();
-                if (designerDialog is { } activeDesigner
-                    && !await activeDesigner.Designer.RequestCloseAsync(waitForSave: true)) return;
                 if (templateImport is { } pendingImport) await pendingImport;
                 startupWorkspaceLoad?.Cancel();
                 await accountButton.DisposeAsync();
@@ -484,22 +574,30 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                     foreach(var image in closingContent.GetVisualDescendants().OfType<Image>())image.Source=null;
                 CloseAppliedAssetEditor();
                 await appliedAssetDisposal;
+                templateSidebar.ClearCards();
+                templatePage.ClearCards();
+                mediaPane.ClearThumbnails();
                 Content = null;
+                importProgressOverlay.Dispose();
                 previewPane.Dispose();
                 await diagnosticsPage.DisposeAsync();
                 await adminPage.DisposeAsync();
-                appliedLayout.Dispose(); await appliedSession.DisposeAsync(); appliedLayers.Dispose(); appliedInspector.Dispose(); appliedCanvas.Dispose(); exportSettings.Dispose();
+                appliedLayout.Dispose(); await appliedSession.DisposeAsync(); appliedLayers.Dispose(); appliedInspector.Dispose(); appliedCanvas.Dispose();
                 this.accounts.Changed -= OnAccountChanged; await marketPage.DisposeAsync();
+                if (ephemeralSession)
+                {
+                    try { await host.Controller.DiscardAsync(); }
+                    catch { }
+                }
                 await host.DisposeAsync();
                 templateLibrary.Library.Changed -= OnLibraryChanged;
                 await templateLibrary.DisposeAsync();
-                foreach (var bitmap in templateBitmaps.Values) bitmap.Dispose(); templateBitmaps.Clear();
+                templateBitmaps.Dispose();
                 host.Controller.Changed -= OnStateChanged;
                 DetachAppliedDesignHost(clearCanvas: false);
                 appliedDesignHost.Dispose();
                 displayedPixels?.Dispose(); displayedPixels = null; displayed = null; previewPixels.Dispose();
-                foreach (var thumbnail in thumbnails.Values) thumbnail.Bitmap.Dispose();
-                thumbnails.Clear();
+                thumbnails.Dispose();
                 toast.Dispose(); closed = true; Dispatcher.UIThread.Post(Close);
             }
             finally { closing = false; }
@@ -514,6 +612,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         mediaPane.AddHandler(DragDrop.DropEvent, OnPhotoDrop);
     }
 
+    private Grid ModalOverlayHost => GetModalOverlayHost(overlayRoot);
     private WMApplyScope ApplyScope => scope.SelectedItem is Option<WMApplyScope> option ? option.Value : WMApplyScope.Selected;
     private static T At<T>(T control, int column) where T : Control { Grid.SetColumn(control, column); return control; }
     private static IBrush Brush(string hex) => new SolidColorBrush(Color.Parse(hex));
@@ -549,6 +648,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     {
         var state = host.Controller.State;
         if (!CanUseAssetCommands(state) || !state.Media.Any(item => item.Id == id)) return;
+        if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
+        state = host.Controller.State;
+        if (!CanUseAssetCommands(state) || !state.Media.Any(item => item.Id == id)) return;
         if (state.CurrentMediaId != id && appliedSession.HasEdits
             && !await ConfirmAsync("切换素材", "当前水印有未应用的调整。切换图片并放弃这些调整？", warning: true)) return;
         var current = host.Controller.State;
@@ -556,17 +658,18 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             || !current.Media.Any(item => item.Id == id)) return;
 
         HideAssetHover();
-        var wasOutsideWatermarkEditor = showingExport || browsingWatermarkTemplates;
-        showingExport = false;
+        var wasOutsideWatermarkEditor = browsingWatermarkTemplates;
         browsingWatermarkTemplates = false;
         if (libraryPage.IsVisible) ShowLibrary(false);
         if (state.CurrentMediaId == id)
         {
             if (wasOutsideWatermarkEditor) Refresh();
+            NotifyTourPhotoSelected();
             return;
         }
         templateApplicationVersion++;
         await host.Controller.SelectMediaAsync(id);
+        NotifyTourPhotoSelected();
     }
 
     private void ConfigureLibrary(TemplateLibraryControls control)
@@ -574,8 +677,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         control.OpenLibraryRequested += () => ShowLibrary(true);
         control.OpenMarketRequested += async () => await RunAsync(ShowMarketAsync);
         control.RefreshRequested += async () => await RunAsync(() => templateLibrary.Library.RefreshChangedAsync());
-        control.CreateRequested += async () => await RunAsync(CreateTemplateAsync);
-        control.EditRequested += async item => await RunAsync(() => EditTemplateAsync(item.ID, item.Path));
+        control.CreateRequested += async () => await RunAsync(StartNewTemplateFlowAsync);
+        control.EditRequested += async item => await RunAsync(() => OpenLibraryTemplateEditorAsync(item.ID, item.Path));
         control.DeleteRequested += async item => await RunAsync(() => DeleteTemplateAsync(item));
         control.UploadRequested += async item => await RunAsync(() => UploadTemplateAsync(item));
         control.UndoDeleteRequested += async () => await RunAsync(UndoDeleteTemplateAsync);
@@ -596,7 +699,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             existing.KeepFocus();
             return;
         }
-        moreMenu.Close();
+        CloseTitleBarMenus();
         accountButton.Close();
         previewPane.EndComparison();
         var form = new DesktopMembershipForm(application.Membership, accounts, application.External);
@@ -605,13 +708,14 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         var loginRequested = false;
         form.LoginRequested += () => loginRequested = true;
         form.Notice += ShowToast;
+        var modalHost = ModalOverlayHost;
         var toastOrder = toast.ZIndex;
         toast.ZIndex = Math.Max(1, toast.ZIndex);
-        overlayRoot.Children.Add(dialog);
+        modalHost.Children.Add(dialog);
         try { await dialog.Result; }
         finally
         {
-            overlayRoot.Children.Remove(dialog);
+            modalHost.Children.Remove(dialog);
             form.Notice -= ShowToast;
             await dialog.DisposeAsync();
             toast.ZIndex = toastOrder;
@@ -679,6 +783,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             case DesktopAccountAction.Login: await OpenAccountAsync(NativeAccountMode.Login); break;
             case DesktopAccountAction.Register: await OpenAccountAsync(NativeAccountMode.Register); break;
             case DesktopAccountAction.Membership: await OpenMembershipAsync(); break;
+            case DesktopAccountAction.Refresh:
+                await accounts.RefreshAsync();
+                if (!closed && !closing && accounts.State.IsAuthenticated && accounts.State.UserId == snapshot.UserId)
+                    ShowToast("账户信息已刷新");
+                break;
+            case DesktopAccountAction.ChangePassword: await OpenAccountAsync(NativeAccountMode.ChangePassword); break;
+            case DesktopAccountAction.Settings: await ShowPreferencesAsync(); break;
             case DesktopAccountAction.SignOut: await accounts.SignOutAsync(); ShowToast("已退出登录"); break;
         }
     }
@@ -691,20 +802,21 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             await existing.Result;
             return;
         }
-        moreMenu.Close();
+        CloseTitleBarMenus();
         accountButton.Close();
         previewPane.EndComparison();
         var form = new DesktopAccountForm(accounts, ConfirmWarningOnUiAsync, application.External.OpenUrlAsync, mode);
         var dialog = new DesktopAccountDialog(this, applicationContent, form);
         accountDialog = dialog;
         form.Notice += ShowToast;
+        var modalHost = ModalOverlayHost;
         var toastOrder = toast.ZIndex;
         toast.ZIndex = Math.Max(1, toast.ZIndex);
-        overlayRoot.Children.Add(dialog);
+        modalHost.Children.Add(dialog);
         try { await dialog.Result; }
         finally
         {
-            overlayRoot.Children.Remove(dialog);
+            modalHost.Children.Remove(dialog);
             form.Notice -= ShowToast;
             await dialog.DisposeAsync();
             toast.ZIndex = toastOrder;
@@ -726,20 +838,21 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             await existing.Result;
             return;
         }
-        moreMenu.Close();
+        CloseTitleBarMenus();
         accountButton.Close();
         previewPane.EndComparison();
         var form = new DesktopTemplateUploadForm(marketplace, item);
         var dialog = new DesktopTemplateUploadDialog(this, applicationContent, form);
         templateUploadDialog = dialog;
         form.Notice += ShowToast;
+        var modalHost = ModalOverlayHost;
         var toastOrder = toast.ZIndex;
         toast.ZIndex = Math.Max(1, toast.ZIndex);
-        overlayRoot.Children.Add(dialog);
+        modalHost.Children.Add(dialog);
         try { await dialog.Result; }
         finally
         {
-            overlayRoot.Children.Remove(dialog);
+            modalHost.Children.Remove(dialog);
             form.Notice -= ShowToast;
             await dialog.DisposeAsync();
             toast.ZIndex = toastOrder;
@@ -756,37 +869,75 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         return await Dispatcher.UIThread.InvokeAsync(() => PresentConfirmationAsync(title, text, warning));
     }
 
-    private void ToggleExport()
-    { showingExport = !showingExport; ShowLibrary(false); Refresh(); }
-
-    private Task SetExportDestinationAsync(WMExportDestinationKind destination)
+    public async Task OpenExportDialogAsync(IDesktopExportAdapter? adapterOverride = null)
     {
-        if (destination == WMExportDestinationKind.SystemPicker) return SelectExportDirectoryAsync();
-        exportDirectoryRequest++;
-        return host.Controller.UpdateExportDraftAsync(host.Controller.State.ExportTool.Draft with { Destination = destination, DestinationDirectory = null });
-    }
+        if (closed || closing || !initialized || recovering || host.Controller.State.Recovery is not null) return;
+        if (exportDialog is { IsOpen: true } existing)
+        {
+            existing.KeepFocus();
+            await existing.Result;
+            return;
+        }
+        if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
+        if (closed || closing) return;
 
-    private async Task<bool> SelectExportDirectoryAsync()
-    {
-        if (choosingExportDirectory || closing || closed) return false;
-        choosingExportDirectory = true;
-        var request = ++exportDirectoryRequest;
-        var state = host.Controller.State;
+        DismissTour();
+        CloseTitleBarMenus();
+        accountButton.Close();
+        previewPane.EndComparison();
+        HideAssetHover();
+        if (libraryPage.IsVisible) ShowLibrary(false);
+
+        var leases = new Dictionary<string, (string Url, NativePreviewBitmapCache.Lease Lease)>(StringComparer.Ordinal);
+        var adapter = adapterOverride ?? CreateWatermarkExportAdapter(leases);
+        var modalHost = ModalOverlayHost;
+        var toastOrder = toast.ZIndex;
+        toast.ZIndex = Math.Max(1, toast.ZIndex);
         try
         {
-            var directory = await application.External.PickFolderAsync();
-            if (request != exportDirectoryRequest || !IsWorkspaceContextCurrent(state) || string.IsNullOrWhiteSpace(directory)) return false;
-            await host.Controller.UpdateExportDraftAsync(host.Controller.State.ExportTool.Draft with { Destination = WMExportDestinationKind.SystemPicker, DestinationDirectory = directory });
-            return true;
+            await DesktopExportDialog.ShowAsync(
+                this,
+                modalHost,
+                applicationContent,
+                adapter,
+                notify: ShowToast,
+                trackActive: active => exportDialog = active);
         }
-        catch (Exception error)
+        finally
         {
-            if (request == exportDirectoryRequest && IsWorkspaceContextCurrent(state))
-                ShowToast($"无法选择导出目录：{error.Message}", true);
-            return false;
+            toast.ZIndex = toastOrder;
+            foreach (var entry in leases.Values) entry.Lease.Dispose();
+            leases.Clear();
+            if (!closed && !closing) Refresh();
         }
-        finally { choosingExportDirectory = false; }
     }
+
+    private WatermarkDesktopExportAdapter CreateWatermarkExportAdapter(
+        Dictionary<string, (string Url, NativePreviewBitmapCache.Lease Lease)> leases) =>
+        new(
+            host,
+            application.External,
+            thumbnailProvider: media =>
+            {
+                if (closing || closed) return null;
+                var url = host.Controller.GetMediaPreviewUrl(media.Id);
+                if (string.IsNullOrEmpty(url)) return null;
+                if (leases.TryGetValue(media.Id, out var cached) && string.Equals(cached.Url, url, StringComparison.Ordinal))
+                    return cached.Lease.Bitmap;
+                var lease = thumbnails.AcquireThumbnail(url, () => host.Surfaces.OpenRead(url), 160);
+                if (lease is null) return null;
+                if (leases.TryGetValue(media.Id, out var previous)) previous.Lease.Dispose();
+                leases[media.Id] = (url, lease);
+                return lease.Bitmap;
+            },
+            hasPendingTemplateEdits: () => appliedSession.HasEdits,
+            commitPendingTemplateEditsAsync: async () =>
+            {
+                if (appliedSession.Editor is null) return false;
+                if (!CommitAppliedInputs()) return false;
+                await appliedSession.CommitAsync();
+                return true;
+            });
 
     private void OnLibraryChanged()
     {
@@ -804,86 +955,18 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             installedTemplateIds.UnionWith(ids);
             marketPage.RefreshDownloads();
         }
-        var active = items.Select(item => item.Src).Where(url => !string.IsNullOrEmpty(url)).ToHashSet(StringComparer.Ordinal);
-        var retired=templateBitmaps.Where(pair=>!active.Contains(pair.Key)).ToArray();
-        if(retired.Length>0)
-        {
-            var bitmaps=retired.Select(pair=>pair.Value).ToHashSet();
-            // Hidden library cards remain attached and may have a pending compositor update.
-            // Detach every borrower before releasing the cached bitmap, not just visible cards.
-            foreach(var image in applicationContent.GetVisualDescendants().OfType<Image>())
-                if(image.Source is Bitmap bitmap&&bitmaps.Contains(bitmap))image.Source=null;
-            foreach(var pair in retired){templateBitmaps.Remove(pair.Key);pair.Value.Dispose();}
-        }
         var selectedPackage = FindTemplatePackage(host.Controller.State);
-        templateSidebar.Present(items, selectedPackage?.ID, Image, undoDeleteToken is not null, selectedPackage?.Path);
-        // The original full library exposes recovery in the bottom toast. The
-        // workbench sidebar retains its existing fallback for a dismissed notice.
-        if (templatePage.IsVisible) templatePage.Present(items, null, Image);
-        Bitmap? Image(string url)
-        {
-            if (string.IsNullOrEmpty(url)) return null;
-            if (templateBitmaps.TryGetValue(url, out var cached)) return cached;
-            using var stream = templateLibrary.Surfaces.OpenRead(url);
-            if (stream is null) return null;
-            var bitmap = Bitmap.DecodeToWidth(stream, 320); templateBitmaps[url] = bitmap; return bitmap;
-        }
-    }
+        templateSidebar.Present(items, selectedPackage?.ID, _ => null, undoDeleteToken is not null,
+            selectedPackage?.Path, Thumbnail, templateLibrary.Library.RequestPreview);
+        if (templatePage.IsVisible)
+            templatePage.Present(items, null, _ => null, thumbnailProvider: Thumbnail,
+                previewRequested: templateLibrary.Library.RequestPreview);
 
-    private async Task CreateTemplateAsync()
-    {
-        if (newTemplateDialog is not null || !CanUseAssetCommands(host.Controller.State)) return;
-        if (host.Controller.State.CurrentMediaId is not null)
-        {
-            await CreatePhotoTemplateAsync();
-            return;
-        }
-        previewPane.EndComparison();moreMenu.Close();accountButton.Close();
-        await using var dialog=new DesktopNewTemplateDialog(this,applicationContent,templateLibrary,photoPickers("选择默认主图",true));newTemplateDialog=dialog;overlayRoot.Children.Add(dialog);string? id;
-        try{id=await dialog.Result;}
-        finally{overlayRoot.Children.Remove(dialog);await dialog.DisposeAsync();if(ReferenceEquals(newTemplateDialog,dialog))newTemplateDialog=null;}
-        if (id is null||closed||closing) return;
-        await templateLibrary.Library.RefreshChangedAsync(); await EditTemplateAsync(id);
-    }
+        var active = items.Select(item => item.Src).Where(url => !string.IsNullOrEmpty(url)).ToHashSet(StringComparer.Ordinal);
+        templateBitmaps.ClearUnused(active.Contains);
 
-    private async Task EditTemplateAsync(string id, string? configPath = null)
-    {
-        if (openingDesigner || designerDialog is { IsOpen: true } || closing || closed) return;
-        openingDesigner = true;
-        try
-        {
-            var path = configPath ?? templateLibrary.ConfigPath(id);
-            var document = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
-            if (closing || closed) return;
-            if (!string.Equals(document.ID, id, StringComparison.Ordinal))
-                throw new IOException("这个文件夹中的模板已更换，请刷新模板库后重试。");
-            OpenDesigner(new DesktopTemplateDesigner(document, path, templateLibrary.TemplatesRoot, resources: application.Resources,
-                templateLibrary: templateLibrary));
-        }
-        finally { openingDesigner = false; }
-    }
-
-    private void OpenDesigner(DesktopTemplateDesigner designer)
-    {
-        if (closed || closing || designerDialog is { IsOpen: true })
-        { _ = RunAsync(async () => await designer.DisposeAsync()); return; }
-        previewPane.EndComparison(); moreMenu.Close(); accountButton.Close();
-        // Library-owned saves already refreshed the entry. Rescan external save roots
-        // without invalidating and publishing the same fingerprint a second time.
-        designer.TemplateSaved += saved => { _ = RunAsync(() => templateLibrary.Library.RefreshChangedAsync()); };
-        var dialog = new DesktopTemplateDesignerDialog(this, applicationContent, designer);
-        designerDialog = dialog; overlayRoot.Children.Add(dialog);
-        _ = RunAsync(() => ObserveDesignerAsync(dialog));
-    }
-
-    private async Task ObserveDesignerAsync(DesktopTemplateDesignerDialog dialog)
-    {
-        try { await dialog.Result; }
-        finally
-        {
-            overlayRoot.Children.Remove(dialog); await dialog.DisposeAsync();
-            if (ReferenceEquals(designerDialog, dialog)) designerDialog = null;
-        }
+        NativePreviewBitmapCache.Lease? Thumbnail(string url) =>
+            closing || closed ? null : templateBitmaps.AcquireThumbnail(url, () => templateLibrary.Surfaces.OpenRead(url), 320);
     }
 
     private async Task DeleteTemplateAsync(WMTemplateList item)
@@ -949,10 +1032,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         try
         {
             if (parent is not null) return await parent.ShowNestedAsync(Create);
+            var modalHost = ModalOverlayHost;
             await using var dialog = Create(applicationContent);
-            overlayRoot.Children.Add(dialog);
+            modalHost.Children.Add(dialog);
             try { return await dialog.Result; }
-            finally { overlayRoot.Children.Remove(dialog); }
+            finally { modalHost.Children.Remove(dialog); }
         }
         finally { confirmationDialog = null; }
     }
@@ -973,27 +1057,23 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private void Refresh()
     {
-        applicationContent.IsEnabled = !editingApplied && !leavingWorkspace;
+        applicationContent.IsEnabled = !editingApplied;
         var state = host.Controller.State;
-        if (!leavingWorkspace)
-        {
-            if (state.Recovery is null && state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
-            lastError = state.ErrorMessage;
-        }
+        if (state.Recovery is null && state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
+        lastError = state.ErrorMessage;
         var selectedPackage = FindTemplatePackage(state);
         templateSidebar.UpdateSidebarSelection(selectedPackage?.ID, selectedPackage?.Path);
         syncingWorkspaceScope = true;
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
         syncingWorkspaceScope = false;
-        PresentExportSettings(state);
         compare.IsChecked = state.IsComparingOriginal;
         compare.IsEnabled = CanUseMediaCommands(state);
         removeMedia.IsEnabled = compare.IsEnabled && state.Media.Any(media => media.IsSelected);
         cancel.IsEnabled = state.CanCancel;
-        cancel.IsVisible = cancel.IsEnabled;
+        cancel.IsVisible = cancel.IsEnabled && !libraryPage.IsVisible;
         exportFrame.IsEnabled = !appliedSession.IsBusy;
         foreach (var control in blockedWhileApplying) control.IsEnabled = !appliedSession.IsBusy && !appliedLayers.IsBusy && appliedAssetEditor is null;
-        caption.IsVisible = state.PreviewUrl is null;
+        caption.IsVisible = state.PreviewUrl is null && !IsEditingLibraryTemplate;
         emptyPreview.IsVisible = caption.IsVisible;
         var replacedPreview = !string.Equals(displayedUrl, state.PreviewUrl, StringComparison.Ordinal);
         NativePreviewBitmapCache.Lease? previousPreview = null;
@@ -1006,14 +1086,42 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         // The editing canvas borrows this bitmap. Repoint it before releasing the old preview.
         try { RefreshAppliedTemplate(state, replacedPreview); }
         finally { previousPreview?.Dispose(); }
+        if (previewSessionGeneration != state.SessionGeneration || state.Media.Count == 0)
+        {
+            previewSessionGeneration = state.SessionGeneration;
+            previewPixels.ClearUnused();
+        }
         RefreshRecovery(state);
         previewPane.IsVisible = state.Recovery is null && !recovering;
-        previewPane.Present($"{state.SessionId}:{state.SessionGeneration}:{state.CurrentMediaId}", state.PreviewUrl is not null || state.PreviewPresentation.BaseUrl is not null || state.PreviewPresentation.StableUrl is not null,
-            "模板预览",
-            state.Activity is WMWorkspaceActivity.Previewing or WMWorkspaceActivity.Exporting,
-            state.IsComparingOriginal, previewPane.IsVisible && !appliedSession.IsBusy && !editingApplied && appliedAssetEditor is null && state.CurrentMediaId is not null,
-            appliedLayoutActive, !appliedLayoutActive || state.TemplateLayout is not null && displayed is not null,
-            state.Activity == WMWorkspaceActivity.Previewing);
+        if (directTemplateEditor is { } direct)
+        {
+            var label = string.IsNullOrWhiteSpace(direct.Draft.Name) ? "模板编辑" : $"模板编辑 · {direct.Draft.Name}";
+            previewPane.Present($"library-template:{directTemplateConfigPath ?? direct.Draft.ID}",
+                hasPreview: true,
+                label: label,
+                busy: false,
+                original: false,
+                enableCompare: false,
+                applyingTemplate: true,
+                appliedReady: HasCurrentAppliedDesign,
+                updatingApplied: false,
+                hasAppliedTemplate: false,
+                isLibraryTemplateMode: true);
+        }
+        else
+        {
+            previewPane.Present($"{state.SessionId}:{state.SessionGeneration}:{state.CurrentMediaId}",
+                state.PreviewUrl is not null || state.PreviewPresentation.BaseUrl is not null || state.PreviewPresentation.StableUrl is not null,
+                "模板预览",
+                state.Activity is WMWorkspaceActivity.Previewing or WMWorkspaceActivity.Exporting,
+                state.IsComparingOriginal,
+                previewPane.IsVisible && !appliedSession.IsBusy && !editingApplied && appliedAssetEditor is null && state.CurrentMediaId is not null,
+                appliedLayoutActive,
+                !appliedLayoutActive || HasCurrentAppliedDesign || state.TemplateLayout is not null && displayed is not null,
+                state.Activity == WMWorkspaceActivity.Previewing,
+                hasAppliedTemplate: state.TemplateId is not null,
+                isLibraryTemplateMode: false);
+        }
         mediaPane.IsEnabled = CanUseAssetCommands(state);
         if (assetHoverSnapshot is { } hover && (!mediaPane.IsEnabled || !IsAssetHoverCurrent(hover))) HideAssetHover();
         var watermarked = new HashSet<string>(StringComparer.Ordinal);
@@ -1028,37 +1136,16 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         }));
         if (signature != mediaSignature)
         {
-            var retired = thumbnails.Where(item => previewUrls.GetValueOrDefault(item.Key) != item.Value.Url).ToArray();
-            foreach (var item in retired) thumbnails.Remove(item.Key);
-            try
-            {
-                mediaPane.Present(state.Media, state.CurrentMediaId,
-                    media => MediaThumbnail(media.Id, previewUrls.GetValueOrDefault(media.Id)), watermarked.Contains);
-                mediaSignature = signature;
-            }
-            finally
-            {
-                foreach (var item in retired) item.Value.Bitmap.Dispose();
-            }
+            var active = previewUrls.Values.OfType<string>().ToHashSet(StringComparer.Ordinal);
+            mediaPane.Present(state.Media, state.CurrentMediaId, _ => null, watermarked.Contains,
+                media => previewUrls.GetValueOrDefault(media.Id) is { } url && !closing && !closed
+                    ? thumbnails.AcquireThumbnail(url, () => host.Surfaces.OpenRead(url), 160)
+                    : null);
+            thumbnails.ClearUnused(active.Contains);
+            mediaSignature = signature;
         }
-    }
-
-    private Bitmap? MediaThumbnail(string id, string? url)
-    {
-        if (url is null || closing || closed) return null;
-        if (thumbnails.TryGetValue(id, out var cached)) return cached.Bitmap;
-        try
-        {
-            using var stream = host.Surfaces.OpenRead(url);
-            if (stream is null) return null;
-            var bitmap = Bitmap.DecodeToWidth(stream, 160);
-            thumbnails[id] = (url, bitmap);
-            return bitmap;
-        }
-        catch (Exception error) when (error is IOException or ArgumentException)
-        {
-            return null;
-        }
+        importProgressOverlay.Present(state.MediaImport, state.SessionGeneration);
+        SyncTourWithWorkspaceState();
     }
 
     private void RefreshRecovery(WMWorkspaceState state)
@@ -1068,7 +1155,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         workspaceInspector.IsEnabled = templateSidebar.IsEnabled = !needsRecovery && !recovering;
         foreach (var control in blockedForRecovery) control.IsEnabled &= !needsRecovery && !recovering;
         if (!needsRecovery && !recovering) return;
-        preview.IsVisible = appliedCanvas.IsVisible = appliedLayout.IsVisible = emptyPreview.IsVisible = false;
+        preview.IsVisible = appliedCanvas.IsVisible = appliedComponents.IsVisible = emptyPreview.IsVisible = false;
+        appliedComponents.Reset();
         compare.IsEnabled = false;
     }
 
@@ -1121,10 +1209,10 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     }
 
     private bool CanEditApplied => !closed && !closing && !editingApplied && !appliedSession.IsBusy && !appliedLayers.IsBusy && appliedAssetEditor is null
-        && appliedSession.Editor is { IsTransactionActive: false };
+        && ActiveTemplateEditor is { IsTransactionActive: false };
 
     private bool HasCurrentAppliedDesign => appliedDesignPresentedEditor is not null
-        && ReferenceEquals(appliedDesignPresentedEditor, appliedSession.Editor);
+        && ReferenceEquals(appliedDesignPresentedEditor, ActiveTemplateEditor);
 
     private void UpdateAppliedGeometryAvailability()
     {
@@ -1132,26 +1220,27 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedCanvas.IsHitTestVisible = appliedLayout.IsEnabled = enabled;
         // Keep the tree enabled while its own confirmation dialog settles.
         appliedComponents.IsEnabled = HasCurrentAppliedDesign && !editingApplied && !appliedSession.IsBusy && appliedAssetEditor is null;
+        if (directTemplateEditor is not null) RefreshDirectTemplateChrome();
     }
 
     private void DuplicateAppliedLayer(string id)
     {
         if (!CanEditApplied || !HasCurrentAppliedDesign) return;
-        try { TemplateLayerCommands.Duplicate(appliedSession.Editor!, id); }
+        try { TemplateLayerCommands.Duplicate(ActiveTemplateEditor!, id); }
         catch (Exception ex) { ShowToast(ex.Message, true); }
     }
 
     private async Task DeleteAppliedLayerAsync(string id)
     {
         if (!CanEditApplied || !HasCurrentAppliedDesign) return;
-        var origin = appliedSession.Editor!;
+        var origin = ActiveTemplateEditor!;
         var focus = FocusManager?.GetFocusedElement() as Control;
         editingApplied = true; Refresh();
         try
         {
             await TemplateLayerCommands.DeleteAsync(origin, id,
-                (name, count) => DesktopLayerDeleteDialog.ConfirmAsync(this, overlayRoot, applicationContent, name, count, fromInspector: true),
-                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(appliedSession.Editor, origin));
+                (name, count) => DesktopLayerDeleteDialog.ConfirmAsync(this, ModalOverlayHost, applicationContent, name, count, fromInspector: true),
+                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(ActiveTemplateEditor, origin));
         }
         finally
         {
@@ -1159,7 +1248,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             if (!closed)
             {
                 Refresh();
-                if (ReferenceEquals(appliedSession.Editor, origin) && origin.SelectedControlId == id
+                if (ReferenceEquals(ActiveTemplateEditor, origin) && origin.SelectedControlId == id
                     && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focus.GetVisualRoot() is not null)
                     focus.Focus();
             }
@@ -1169,17 +1258,17 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private async Task EditAppliedTextAsync(string id)
     {
         if (!CanEditApplied) return;
-        var origin = appliedSession.Editor!;
+        var origin = ActiveTemplateEditor!;
         editingApplied = true; Refresh();
         try
         {
-            await NativeTextContentDialog.EditAsync(this, overlayRoot, applicationContent, origin, id,
-                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(appliedSession.Editor, origin));
+            await NativeTextContentDialog.EditAsync(this, ModalOverlayHost, applicationContent, origin, id,
+                () => !closed && !closing && !appliedSession.IsBusy && ReferenceEquals(ActiveTemplateEditor, origin));
         }
         finally
         {
             editingApplied = false;
-            if (!closed) { Refresh(); if (ReferenceEquals(appliedSession.Editor, origin)) appliedInspector.FocusTextContent(id); }
+            if (!closed) { Refresh(); if (ReferenceEquals(ActiveTemplateEditor, origin)) appliedInspector.FocusTextContent(id); }
         }
     }
 
@@ -1187,51 +1276,55 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     {
         if (e.Handled) return;
         if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
-            || designerDialog is { IsOpen: true } || newTemplateDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
+            || exportDialog is { IsOpen: true }
+            || directTemplateExitDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
             || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
             || confirmationDialog is { IsOpen: true } || commonImageDialog is { IsOpen: true }) return;
+        if (e.Key == Key.Escape && tourOverlay.IsActive)
+        {
+            DismissTour();
+            e.Handled = true;
+            return;
+        }
         if (appliedAssetEditor is { } assets)
         {
             if (e.Key == Key.Escape) { assets.Back(); e.Handled = true; }
             return;
         }
-        if (e.Key == Key.Escape && (appliedLayers.TryHandleBack() || !appliedCanvas.IsInteracting && appliedLayout.TryClose()))
+        if (e.Key == Key.Escape && appliedLayers.TryHandleBack())
         { e.Handled = true; appliedCanvas.Focus(); return; }
         if (e.Key == Key.Escape && !appliedCanvas.IsInteracting && appliedComponents.TryClose())
         { e.Handled = true; return; }
         if (e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
-        if (command && (e.Key is Key.Z or Key.Y) && appliedSession.Editor is { IsTransactionActive: false } editor)
+        if (command && e.Key == Key.OemBackslash && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        { e.Handled = true; ToggleMediaPane(); }
+        else if (command && e.Key == Key.O && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        { e.Handled = true; await RunAsync(ImportAsync); }
+        else if (command && e.Key == Key.E && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        { e.Handled = true; await RunAsync(() => OpenExportDialogAsync()); }
+        else if (command && e.Key == Key.OemComma && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        { e.Handled = true; await RunAsync(ShowPreferencesAsync); }
+        else if (command && e.Key == Key.S && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && ActiveTemplateEditor is { IsTransactionActive: false })
+        {
+            e.Handled = true;
+            await RunAsync(async () =>
+            {
+                if (IsEditingLibraryTemplate) await SaveDirectTemplateAsync();
+                else await CommitAppliedTemplateAsync();
+            });
+        }
+        else if (command && (e.Key is Key.Z or Key.Y) && ActiveTemplateEditor is { IsTransactionActive: false } editor)
         {
             e.Handled = true;
             if (e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift)) editor.Redo();
             else editor.Undo();
         }
-        else if (e.Key == Key.Escape && appliedSession.Editor?.IsTransactionActive == true)
+        else if (e.Key == Key.Escape && ActiveTemplateEditor?.IsTransactionActive == true)
         { e.Handled = true; appliedCanvas.CancelGesture(); }
-        else if (e.Key == Key.Delete && appliedSession.Editor?.SelectedControlId is { } id)
+        else if (e.Key == Key.Delete && ActiveTemplateEditor?.SelectedControlId is { } id)
         { e.Handled = true; await RunAsync(() => DeleteAppliedLayerAsync(id)); }
-    }
-    private async Task OpenAppliedDesignerAsync()
-    {
-        if (closed || closing || !CanEditApplied || openingDesigner || designerDialog is { IsOpen: true }) return;
-        openingDesigner = true;
-        try
-        {
-            var expectedEditor = appliedSession.Editor;
-            await appliedSession.WaitForPreviewAsync();
-            if (closed || closing || !CanEditApplied || appliedSession.Editor is not { } editor || !ReferenceEquals(expectedEditor,editor)) return;
-            var instance = new NativeTemplateInstancePresenter(appliedSession.BeginInstanceDesign(editor), previewPixels);
-            try
-            {
-                var configPath = FindTemplatePackage(host.Controller.State)?.Path;
-                OpenDesigner(new DesktopTemplateDesigner(WMTemplateEditorState.Create(editor.Draft).Draft, configPath: configPath, applyInstance: async draft =>
-                { await instance.CommitDirectAsync(draft); ThrowWorkspaceError(); ShowToast("当前图片模板已应用"); }, resources: application.Resources, instancePreview: instance));
-            }
-            catch { await instance.DisposeAsync(); throw; }
-        }
-        finally { openingDesigner = false; }
     }
 
     private async Task CommitAppliedTemplateAsync()
@@ -1243,7 +1336,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private Task BrowseWatermarkTemplatesAsync(bool browse)
     {
-        if (!CanEditApplied) return Task.CompletedTask;
+        if (!CanEditApplied || IsEditingLibraryTemplate) return Task.CompletedTask;
         browsingWatermarkTemplates = browse;
         Refresh();
         if (browse) returnToWatermarkInspector.Focus();
@@ -1253,20 +1346,21 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private void RefreshAppliedTemplate(WMWorkspaceState state, bool replacedPreview)
     {
-        var active = appliedSession.Present(state);
+        var direct = directTemplateEditor;
+        var active = direct is not null || appliedSession.Present(state);
         if (appliedLayoutActive != active)
         {
             appliedLayoutActive = active;
             UpdateWorkspaceColumns(Bounds.Width);
         }
-        var editor = appliedSession.Editor;
+        var editor = direct ?? appliedSession.Editor;
         if (!ReferenceEquals(appliedCanvas.Editor, editor))
         {
             CloseAppliedAssetEditor();
             appliedComponents.Reset();
             DetachAppliedDesignHost(clearCanvas: true);
+            appliedInspector.EditDefaultPrimary = direct is not null;
             appliedCanvas.Editor = editor;
-            appliedLayout.Display(editor);
             appliedLayers.Present(editor);
             if (editor is null) appliedInspector.Clear(); else appliedInspector.Display(editor);
         }
@@ -1275,43 +1369,52 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             browsingWatermarkTemplates = false;
             DetachAppliedDesignHost(clearCanvas: true);
         }
-        appliedCanvas.IsVisible = active && !state.IsComparingOriginal && appliedAssetEditor?.CropView.IsVisible != true;
-        appliedLayout.IsVisible = appliedCanvas.IsVisible && appliedAssetEditor is null;
-        appliedComponents.IsVisible = appliedLayout.IsVisible && !browsingWatermarkTemplates;
+        var isDirect = direct is not null;
+        appliedCanvas.IsVisible = active && (isDirect || !state.IsComparingOriginal) && appliedAssetEditor?.CropView.IsVisible != true;
+        appliedComponents.IsVisible = appliedCanvas.IsVisible && appliedAssetEditor is null && (isDirect || !browsingWatermarkTemplates);
         if (!appliedComponents.IsVisible) appliedComponents.Reset();
         UpdateAppliedGeometryAvailability();
         appliedSettings.IsEnabled = !editingApplied;
         appliedInspector.IsEnabled = !appliedSession.IsBusy && !appliedLayers.IsBusy;
         appliedLayers.IsEnabled = !appliedSession.IsBusy;
         if (appliedComponents.IsExpanded && editor is { IsTransactionActive: false }) appliedLayers.Present(editor);
-        appliedSettings.IsVisible = active && !browsingWatermarkTemplates && appliedAssetEditor is null;
-        watermarkPanel.IsVisible = active ? browsingWatermarkTemplates : !showingExport;
+        appliedSettings.IsVisible = active && (isDirect || !browsingWatermarkTemplates) && appliedAssetEditor is null;
+        replaceTemplate.IsVisible = active && !isDirect;
+        directTemplateHeader.IsVisible = active && isDirect;
+        watermarkPanel.IsVisible = isDirect ? false : (!active || browsingWatermarkTemplates);
         watermarkActions.IsVisible = !active && (getTemplate is not null || state.TemplateId is not null);
-        returnToWatermarkInspector.IsVisible = browsingWatermarkTemplates;
-        preview.IsVisible = !active || state.IsComparingOriginal;
-        // The original workbench keeps the requested export panel behind the applied-template editor.
-        exportSettings.IsVisible = showingExport && !active;
+        returnToWatermarkInspector.IsVisible = !isDirect && browsingWatermarkTemplates;
+        preview.IsVisible = !active || !isDirect && state.IsComparingOriginal;
         if (active)
         {
             emptyPreview.IsVisible = false;
-            if (!state.IsComparingOriginal && editor is not null)
+            if (isDirect && direct is not null)
             {
-                EnsureAppliedDesignAttached(state, editor);
-                // Only show the workspace flat bitmap as a brief initial placeholder before
-                // the live per-component design engine finishes its first base build.
-                if (!HasCurrentAppliedDesign && displayed is not null && state.TemplateLayout is { } layout)
+                appliedDesignHost.Attach(direct, appliedCanvas, preTemplateProxy: null);
+                appliedCanvas.InvalidateVisual();
+                RefreshDirectTemplateChrome();
+            }
+            else
+            {
+                if (!state.IsComparingOriginal && editor is not null)
                 {
-                    var scenePresentation = host.Controller.TryAcquireTemplateScenePresentation(host.Controller.CurrentPreviewArtifact?.Fingerprint);
-                    appliedCanvas.PresentPreview(displayed, layout, state.PreviewVersion, scenePresentation);
+                    EnsureAppliedDesignAttached(state, editor);
+                    // Only show the workspace flat bitmap as a brief initial placeholder before
+                    // the live per-component design engine finishes its first base build.
+                    if (!HasCurrentAppliedDesign && displayed is not null && state.TemplateLayout is { } layout)
+                    {
+                        var scenePresentation = host.Controller.TryAcquireTemplateScenePresentation(host.Controller.CurrentPreviewArtifact?.Fingerprint);
+                        appliedCanvas.PresentPreview(displayed, layout, state.PreviewVersion, scenePresentation);
+                    }
                 }
+                else if (state.Activity is WMWorkspaceActivity.Idle or WMWorkspaceActivity.Failed && !state.CanCancel && !HasCurrentAppliedDesign)
+                {
+                    appliedCanvas.EndFailedPresentation();
+                }
+                appliedCanvas.InvalidateVisual();
+                appliedFooter.Present(state.ApplyScope, state.Media.Count(media => media.IsSelected), editor is not null,
+                    editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy, allowScopeChangeWhileBusy: true);
             }
-            else if (state.Activity is WMWorkspaceActivity.Idle or WMWorkspaceActivity.Failed && !state.CanCancel && !HasCurrentAppliedDesign)
-            {
-                appliedCanvas.EndFailedPresentation();
-            }
-            appliedCanvas.InvalidateVisual();
-            appliedFooter.Present(state.ApplyScope, state.Media.Count(media => media.IsSelected), editor is not null,
-                editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy, allowScopeChangeWhileBusy: true);
         }
     }
 
@@ -1376,100 +1479,160 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedProxy = null;
     }
 
+    private GridSplitter CreateLayoutSplitter(string automationId, Action onResized)
+    {
+        var splitter = new GridSplitter
+        {
+            ResizeDirection = GridResizeDirection.Columns,
+            ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            Classes = { "fk-splitter" }
+        };
+        AutomationProperties.SetAutomationId(splitter, automationId);
+        splitter.DragCompleted += (_, _) => onResized();
+        return splitter;
+    }
+
+    private void StopMediaPaneAnimation()
+    {
+        mediaPaneAnimationGeneration++;
+        if (!mediaPaneAnimating) return;
+        mediaPaneAnimating = false;
+        mediaPane.Width = double.NaN;
+        mediaPane.HorizontalAlignment = HorizontalAlignment.Stretch;
+        mediaPane.Opacity = 1;
+    }
+
+    private void ToggleMediaPane()
+    {
+        var startWidth = applicationContent.ColumnDefinitions[0].Width.Value;
+        var wasAnimating = mediaPaneAnimating;
+        StopMediaPaneAnimation();
+        if (mediaPaneVisible && !wasAnimating && startWidth >= MinMediaPaneWidth)
+            lastExpandedMediaWidth = startWidth;
+
+        mediaPaneVisible = !mediaPaneVisible;
+        UpdateSidebarToggleVisual();
+        if (!mediaPaneVisible) HideAssetHover();
+
+        var expandedWidth = Math.Clamp(
+            userResizedMediaColumn ? lastExpandedMediaWidth : (Bounds.Width <= 1120 ? CompactMediaPaneWidth : DefaultMediaPaneWidth),
+            MinMediaPaneWidth, MaxMediaPaneWidth);
+        var targetWidth = mediaPaneVisible ? expandedWidth : 0d;
+
+        var hasRealMacWindow = TryGetPlatformHandle() is global::Avalonia.Platform.IMacOSTopLevelPlatformHandle { NSView: not 0 };
+        var canAnimate = OperatingSystem.IsMacOS()
+            && hasRealMacWindow
+            && !Platforms.MacOS.MacWindowChrome.PrefersReducedMotion
+            && IsVisible
+            && !libraryPage.IsVisible;
+
+        if (!canAnimate)
+        {
+            var showMedia = mediaPaneVisible && !libraryPage.IsVisible;
+            mediaPane.IsVisible = showMedia;
+            mediaPaneHost.IsVisible = showMedia;
+            mediaSplitter.IsVisible = showMedia;
+            applicationContent.ColumnDefinitions[0].MinWidth = mediaPaneVisible ? MinMediaPaneWidth : 0;
+            applicationContent.ColumnDefinitions[0].Width = new GridLength(targetWidth);
+            applicationContent.ColumnDefinitions[1].Width = new GridLength(mediaPaneVisible ? 1 : 0);
+            return;
+        }
+
+        // Lock mediaPane at its full expanded width and right-align inside the clipping host
+        // so it glides smoothly in/out like a native macOS sidebar drawer without squishing content.
+        var expanding = mediaPaneVisible;
+        var generation = ++mediaPaneAnimationGeneration;
+        mediaPaneAnimating = true;
+        mediaPaneHost.IsVisible = true;
+        mediaPane.IsVisible = true;
+        mediaPane.Width = expandedWidth;
+        mediaPane.HorizontalAlignment = HorizontalAlignment.Right;
+        mediaSplitter.IsVisible = true;
+        applicationContent.ColumnDefinitions[0].MinWidth = 0;
+        applicationContent.ColumnDefinitions[1].Width = new GridLength(1);
+
+        var startTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        const double durationMs = 220;
+
+        void Step(TimeSpan _)
+        {
+            if (closed || closing || generation != mediaPaneAnimationGeneration) return;
+            var elapsedMs = System.Diagnostics.Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+            var t = Math.Clamp(elapsedMs / durationMs, 0, 1);
+            var eased = 1 - Math.Pow(1 - t, 3);
+            var width = startWidth + (targetWidth - startWidth) * eased;
+            applicationContent.ColumnDefinitions[0].Width = new GridLength(Math.Max(0, width));
+            mediaPane.Opacity = expandedWidth > 0 ? Math.Clamp(0.25 + 0.75 * (width / expandedWidth), 0, 1) : 1;
+
+            if (t >= 1)
+            {
+                mediaPaneAnimating = false;
+                mediaPane.Width = double.NaN;
+                mediaPane.HorizontalAlignment = HorizontalAlignment.Stretch;
+                mediaPane.Opacity = 1;
+                var showMedia = expanding && !libraryPage.IsVisible;
+                mediaPane.IsVisible = showMedia;
+                mediaPaneHost.IsVisible = showMedia;
+                mediaSplitter.IsVisible = showMedia;
+                applicationContent.ColumnDefinitions[0].MinWidth = expanding ? MinMediaPaneWidth : 0;
+                applicationContent.ColumnDefinitions[0].Width = new GridLength(expanding ? targetWidth : 0);
+                applicationContent.ColumnDefinitions[1].Width = new GridLength(expanding ? 1 : 0);
+                return;
+            }
+
+            RequestAnimationFrame(Step);
+        }
+
+        RequestAnimationFrame(Step);
+    }
+
+    private void ResetWorkspaceLayout()
+    {
+        StopMediaPaneAnimation();
+        mediaPaneVisible = true;
+        lastExpandedMediaWidth = DefaultMediaPaneWidth;
+        UpdateSidebarToggleVisual();
+        var showMedia = !libraryPage.IsVisible;
+        mediaPane.IsVisible = showMedia;
+        mediaPaneHost.IsVisible = showMedia;
+        mediaSplitter.IsVisible = showMedia;
+        applicationContent.ColumnDefinitions[0].MinWidth = MinMediaPaneWidth;
+        applicationContent.ColumnDefinitions[1].Width = new GridLength(1);
+        userResizedMediaColumn = false;
+        userResizedInspectorColumn = false;
+        UpdateWorkspaceColumns(Bounds.Width);
+    }
+
     private void UpdateWorkspaceColumns(double width)
     {
+        if (mediaPaneAnimating) return;
         var compact = width <= 1120;
-        applicationContent.ColumnDefinitions[0].Width = new GridLength(compact ? 180 : 204);
-        workspacePage.ColumnDefinitions[1].Width = new GridLength(compact ? 288 : 320);
-    }
-
-    private async Task OpenRecentAsync()
-    {
-        // The owner may receive another command while the dismissed overlay is still being cleaned up.
-        if (recentSessionDialog is { } dismissed && !dismissed.Window.IsVisible)
+        if (mediaPaneVisible)
         {
-            var generation = host.Controller.State.SessionGeneration;
-            await dismissed.Completion;
-            if (!IsWorkspaceSwitchCurrent(generation)) return;
-        }
-        if (!CanSwitchWorkspace()) return;
-        switchingWorkspace = true;
-        var initial = host.Controller.State;
-        TaskCompletionSource? dialogCompletion = null;
-        try
-        {
-            moreMenu.Close();
-            moreButton.Focus();
-            var sessions = await host.Sessions.ListRecentEntriesAsync(20);
-            if (!IsWorkspaceSwitchCurrent(initial.SessionGeneration)) return;
-            var dialog = new WorkspaceSessionsWindow(sessions, initial.SessionId);
-            dialogCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            recentSessionDialog = (dialog, dialogCompletion.Task);
-            var selection = await dialog.ShowInWorkbenchAsync(this);
-            if (!IsWorkspaceSwitchCurrent(initial.SessionGeneration)) return;
-            if (selection is null)
+            if (!userResizedMediaColumn)
             {
-                moreButton.Focus();
-                return;
+                applicationContent.ColumnDefinitions[0].Width = new GridLength(compact ? CompactMediaPaneWidth : DefaultMediaPaneWidth);
             }
-            // Returning to the open workbench keeps its live edits and jobs.
-            if (selection == initial.SessionId && host.Controller.State.Recovery is null
-                && sessions.Any(entry => entry.Id == selection && !entry.RequiresRecovery))
+            else if (width > 0)
             {
-                ShowLibrary(false);
-                moreButton.Focus();
-                return;
+                var maxLeft = Math.Max(MinMediaPaneWidth, Math.Min(MaxMediaPaneWidth, width - 560));
+                var current = applicationContent.ColumnDefinitions[0].Width.Value;
+                if (current > maxLeft) applicationContent.ColumnDefinitions[0].Width = new GridLength(maxLeft);
+                lastExpandedMediaWidth = applicationContent.ColumnDefinitions[0].Width.Value;
             }
-            await SettleWorkspaceBeforeSwitchAsync();
-            if (!IsWorkspaceSwitchCurrent(initial.SessionGeneration)) return;
-            showingExport = false;
-            ShowLibrary(false);
-            if (!await host.OpenAsync(selection) && !closing && !closed && host.Controller.State.Recovery is null)
-                ShowToast(host.Controller.State.ErrorMessage ?? "无法打开工作台", true);
         }
-        finally
+
+        if (!userResizedInspectorColumn)
         {
-            recentSessionDialog = null;
-            try { FinishWorkspaceSwitch(); }
-            finally { dialogCompletion?.SetResult(); }
+            workspacePage.ColumnDefinitions[2].Width = new GridLength(compact ? 288 : 320);
         }
-    }
-
-    private async Task CreateWorkspaceAsync()
-    {
-        if (!CanSwitchWorkspace()) return;
-        switchingWorkspace = true;
-        var generation = host.Controller.State.SessionGeneration;
-        try
+        else if (width > 0)
         {
-            moreMenu.Close();
-            await SettleWorkspaceBeforeSwitchAsync();
-            if (!IsWorkspaceSwitchCurrent(generation)) return;
-            await host.CreateAsync();
-            if (!closing && !closed) { showingExport = false; ShowLibrary(false); }
+            var leftWidth = mediaPaneVisible ? applicationContent.ColumnDefinitions[0].Width.Value + 1 : 0;
+            var maxRight = Math.Max(240, Math.Min(520, width - leftWidth - 310));
+            var currentRight = workspacePage.ColumnDefinitions[2].Width.Value;
+            if (currentRight > maxRight) workspacePage.ColumnDefinitions[2].Width = new GridLength(maxRight);
         }
-        finally { FinishWorkspaceSwitch(); }
-    }
-
-    private bool CanSwitchWorkspace() => initialized && !switchingWorkspace && !recovering && !closing && !closed && !editingApplied && appliedAssetEditor is null;
-
-    private bool IsWorkspaceSwitchCurrent(long generation) => !recovering && !closing && !closed && !editingApplied
-        && host.Controller.State.SessionGeneration == generation;
-
-    private Task SettleWorkspaceBeforeSwitchAsync()
-    {
-        leavingWorkspace = true;
-        applicationContent.IsEnabled = false;
-        exportDirectoryRequest++;
-        return Task.WhenAll(appliedSession.StopPendingPreviewAsync(), CancelAndSettleWorkspaceJobsAsync());
-    }
-
-    private void FinishWorkspaceSwitch()
-    {
-        switchingWorkspace = false;
-        if (!leavingWorkspace) return;
-        leavingWorkspace = false;
-        if (!closing && !closed) Refresh();
     }
 
     private async Task ImportAsync()
@@ -1484,7 +1647,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private bool CanAcceptPhotoDrop()
     {
         var state = host.Controller.State;
-        return initialized && !closed && !closing && !leavingWorkspace && !recovering && !editingApplied
+        return initialized && !closed && !closing && !recovering && !editingApplied
             && !appliedSession.IsBusy && !pickingPhotoFiles && !importingDroppedPhotos
             && state.SessionId is not null && state.Recovery is null && state.Activity != WMWorkspaceActivity.Loading
             && !state.ExportTool.IsBusy;
@@ -1532,7 +1695,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private bool IsWorkspaceContextCurrent(WMWorkspaceState expected)
     {
         var current = host.Controller.State;
-        return !closed && !closing && !leavingWorkspace && !recovering && current.Recovery is null
+        return !closed && !closing && !recovering && current.Recovery is null
             && current.SessionId == expected.SessionId && current.SessionGeneration == expected.SessionGeneration;
     }
 
@@ -1543,6 +1706,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private async Task ApplyTemplateCoreAsync(bool fromTemplateCard, WMTemplateList? requested = null)
     {
+        if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
         var initial = host.Controller.State;
         if (!initialized || recovering || initial.Recovery is not null || appliedLayers.IsBusy || appliedAssetEditor is not null || posterRun is { IsCompleted: false }) return;
         var version = ++templateApplicationVersion;
@@ -1604,7 +1768,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (!await StartPosterAsync(edit, selection.Sources)) return;
         // A successful poster changes the current photo to the generated output.
         if (!IsCurrentApplication(WMWorkspaceMode.Template, requireSamePhoto: false)) return;
-        showingExport = true;
         ThrowWorkspaceError(); Refresh();
         if (!host.Controller.State.HasTransientEdits) ShowToast("海报已生成");
     }
@@ -1653,10 +1816,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private async Task<bool> ConfirmPosterPhotoOrderAsync(WMNativePhotoSelection selection,int slots)
     {
         if(closed||closing||posterAssignmentDialog is not null)return false;
-        previewPane.EndComparison();moreMenu.Close();accountButton.Close();
-        var dialog=new DesktopPosterPhotoAssignmentDialog(this,applicationContent,selection,slots,photoPickers("替换照片",false));posterAssignmentDialog=dialog;dialog.Form.Notice+=ShowToast;overlayRoot.Children.Add(dialog);
+        previewPane.EndComparison();CloseTitleBarMenus();accountButton.Close();
+        var modalHost = ModalOverlayHost;
+        var dialog=new DesktopPosterPhotoAssignmentDialog(this,applicationContent,selection,slots,photoPickers("替换照片",false));posterAssignmentDialog=dialog;dialog.Form.Notice+=ShowToast;modalHost.Children.Add(dialog);
         try{return await dialog.Result&&!closed&&!closing;}
-        finally{overlayRoot.Children.Remove(dialog);dialog.Form.Notice-=ShowToast;await dialog.DisposeAsync();if(ReferenceEquals(posterAssignmentDialog,dialog))posterAssignmentDialog=null;}
+        finally{modalHost.Children.Remove(dialog);dialog.Form.Notice-=ShowToast;await dialog.DisposeAsync();if(ReferenceEquals(posterAssignmentDialog,dialog))posterAssignmentDialog=null;}
     }
 
     private Task CancelWorkspaceJobAsync()
@@ -1669,115 +1833,15 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             if (state.ActiveJob.CanCancel) poster.Cancel();
             return Task.CompletedTask;
         }
-        var owned = state.ActiveJob.Kind == WMWorkspaceJobKind.Export ? exportCancellation : null;
-        if (owned is null) return host.Controller.CancelActiveJobAsync();
-        owned.Cancel();
-        return Task.CompletedTask;
+        return host.Controller.CancelActiveJobAsync();
     }
 
     private async Task CancelAndSettleWorkspaceJobsAsync()
     {
-        // The export reservation may still be in a system picker. Only wait for work
-        // that reached the controller, so its terminal checkpoint can use this session.
-        var pending = new Task?[] { exportRun, posterRun };
-        exportCancellation?.Cancel();
         posterCancellation?.Cancel();
         host.Controller.CancelCurrentOperation();
-        // Each command's event handler owns error reporting.
-        await Task.WhenAll(pending.OfType<Task>()).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-    }
-
-    private async Task ExportAsync(bool retry = false)
-    {
-        var expected = host.Controller.State;
-        if (!initialized || choosingExportDirectory || !IsWorkspaceContextCurrent(expected)) return;
-        if (!retry && exportSettings.IsShowingCancel)
-        {
-            if (expected.ExportTool.IsBusy) await CancelWorkspaceJobAsync();
-            return;
-        }
-        if (expected.ExportTool.IsBusy || exportCancellation is { IsCancellationRequested: false }) return;
-        if (retry && expected.GetRetryableExportMediaIds().Count == 0) return;
-
-        var previous = exportCompletion;
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var cancellation = new CancellationTokenSource();
-        exportCompletion = completion;
-        exportCancellation = cancellation;
-        try
-        {
-            // A retry after cancellation waits for the previous checkpoint to settle.
-            if (previous is not null) await previous.Task;
-            if (!IsWorkspaceContextCurrent(expected) || cancellation.IsCancellationRequested) return;
-            if (host.Controller.State.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
-            var draft = host.Controller.State.ExportTool.Draft;
-            if ((draft.Destination == WMExportDestinationKind.SystemPicker || draft.Format == WMExportFormat.Tiff16)
-                && string.IsNullOrWhiteSpace(draft.DestinationDirectory) && !await SelectExportDirectoryAsync()) return;
-            if (!IsWorkspaceContextCurrent(expected) || cancellation.IsCancellationRequested) return;
-            var current = host.Controller.State;
-            if (current.HasTransientEdits) { ShowToast("请先应用或取消当前调整再导出"); return; }
-            var targets = retry
-                ? current.GetRetryableExportMediaIds()
-                : current.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
-            if (targets.Count == 0)
-            {
-                if (!retry) ShowToast("请先选择要导出的图片");
-                return;
-            }
-            // Only controller operations must settle before leaving the workspace.
-            exportRun = completion.Task;
-            if (retry) await host.Controller.RetryFailedExportAsync(cancellation.Token);
-            else await host.Controller.StartExportAsync(targets, cancellation.Token);
-            if (IsWorkspaceContextCurrent(expected) && !cancellation.IsCancellationRequested
-                && host.Controller.State.ErrorMessage is null)
-            {
-                var results = host.Controller.State.ExportTool.Results;
-                if (retry)
-                {
-                    var attempted = targets.ToHashSet(StringComparer.Ordinal);
-                    results = results.Where(result => attempted.Contains(result.MediaId)).ToArray();
-                }
-                ShowExportCompletion(results);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            if (ReferenceEquals(exportCompletion, completion) && IsWorkspaceContextCurrent(expected))
-            {
-                PresentExportSettings(host.Controller.State);
-                ShowToast("已取消导出。");
-            }
-        }
-        catch (Exception error)
-        {
-            if (IsWorkspaceContextCurrent(expected)) ShowToast(error.Message, true);
-        }
-        finally
-        {
-            if (ReferenceEquals(exportRun, completion.Task)) exportRun = null;
-            if (ReferenceEquals(exportCompletion, completion))
-            {
-                exportCancellation = null;
-                exportCompletion = null;
-            }
-            completion.SetResult();
-        }
-    }
-
-    private void PresentExportSettings(WMWorkspaceState state) => exportSettings.Present(state,
-        host.Capabilities.Probe(WMImagingFeature.Png16).IsAvailable,
-        host.Capabilities.Probe(WMImagingFeature.Tiff16).IsAvailable);
-
-    private void ShowExportCompletion(IReadOnlyList<WMExportItemResult> result)
-    {
-        var completed = result.Count(item => item.Status == WMExportItemStatus.Succeeded);
-        var failed = result.Count(item => item.Status == WMExportItemStatus.Failed);
-        if (completed == 0) { ShowToast(failed > 0 ? $"导出失败，共 {failed} 张未能保存。" : "没有生成可保存的图片。", true); return; }
-        var message = failed == 0 ? $"已导出 {completed} 张图片。" : $"已导出 {completed} 张，失败 {failed} 张。";
-        if (closing || closed) return;
-        var directory = result.Where(item => item.Status == WMExportItemStatus.Succeeded).Select(item => application.External.ResolveContainingFolder(item.DestinationHandle)).FirstOrDefault(path => !string.IsNullOrWhiteSpace(path));
-        if (directory is null) ShowToast(message);
-        else toast.Show(message, false, "打开目录", () => { _ = RunAsync(async () => { if (!await application.External.RevealFolderAsync(directory)) ShowToast("无法打开导出目录。", true); }); });
+        if (posterRun is { } pendingPoster)
+            await ((Task)pendingPoster).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private void ShowToast(string text, bool error = false)

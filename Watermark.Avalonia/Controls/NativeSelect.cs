@@ -29,14 +29,14 @@ public sealed class NativeSelect : ComboBox
     {
         init => caption.KeepCollapsedLineWidth = value;
     }
-    private static readonly FontFamily Families = new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
+    private static readonly FontFamily Families = StudioTheme.UiFont;
     private readonly Button trigger = Button("native-select-trigger");
     private readonly NativeCssTextBlock caption = Label();
     private readonly Grid triggerContent = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
     private readonly StackPanel options = new() { Spacing = 2 };
-    private readonly Border surface = new() { Padding = new(4), BorderThickness = new(1), CornerRadius = new(7) };
-    private readonly ScrollViewer scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AllowAutoHide = false };
-    private readonly Popup popup = new() { Name = "PART_Popup", Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 5, IsLightDismissEnabled = true, ShouldUseOverlayLayer = true };
+    private readonly Border surface = new() { Padding = new(6), BorderThickness = new(1), CornerRadius = StudioTheme.RadiusLg };
+    private readonly ScrollViewer scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AllowAutoHide = true };
+    private readonly Popup popup = new() { Name = "PART_Popup", Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 4, IsLightDismissEnabled = true, ShouldUseOverlayLayer = true, WindowManagerAddShadowHint = false };
     private readonly List<(Button Button, NativeCssTextBlock Label, Grid Layout)> rows = [];
     private int revision;
     private bool attached,detaching;
@@ -86,12 +86,16 @@ public sealed class NativeSelect : ComboBox
 
     public NativeSelect()
     {
-        UseLayoutRounding = false; MinWidth = MinHeight = 0; Height = 32; FontSize = 10; FontFamily = Families;
+        UseLayoutRounding = false; MinWidth = MinHeight = 0; Height = 32; FontSize = 12; FontFamily = Families;
         HorizontalAlignment = HorizontalAlignment.Stretch; IsTabStop = false;
-        trigger.CornerRadius = new(6); trigger.BorderThickness = new(1); trigger.Padding = new(8,0);
-        trigger.FocusAdorner = new FuncTemplate<Control>(()=>new Border { BorderThickness=new(2), BorderBrush=Brush("#4D176FD1"), CornerRadius=new(10), Margin=new(-4), IsHitTestVisible=false });
+        trigger.CornerRadius = StudioTheme.RadiusInteraction; trigger.BorderThickness = new(1); trigger.Padding = new(10,0);
+        trigger.FocusAdorner = new FuncTemplate<Control>(()=>new Border { BorderThickness=new(2), BorderBrush=StudioTheme.Accent, CornerRadius=StudioTheme.RadiusInteraction, Margin=new(-2), IsHitTestVisible=false });
         triggerContent.Children.Add(caption); trigger.Content = triggerContent;
-        scroll.Content = options; surface.Child = scroll; popup.Child = surface;
+        scroll.Content = options; surface.Child = scroll;
+        var popupContainer = new Border { Padding = new Thickness(12, 6, 12, 14), Background = Brushes.Transparent, Child = surface };
+        popup.Child = popupContainer;
+        popup.HorizontalOffset = -12;
+        popup.VerticalOffset = -2;
         scroll.Styles.Add(new Style(x=>x.OfType<ScrollBar>().Class(":vertical")) { Setters = { new Setter(WidthProperty,10d), new Setter(MinWidthProperty,0d), new Setter(MaxWidthProperty,10d) } });
         scroll.Styles.Add(new Style(x=>x.OfType<ScrollBar>().Class(":horizontal")) { Setters = { new Setter(WidthProperty,double.NaN), new Setter(MinWidthProperty,0d), new Setter(MaxWidthProperty,double.PositiveInfinity), new Setter(HeightProperty,10d), new Setter(MinHeightProperty,0d), new Setter(MaxHeightProperty,10d) } });
         Template = new FuncControlTemplate<NativeSelect>((_, scope) =>
@@ -204,24 +208,26 @@ public sealed class NativeSelect : ComboBox
         var open=IsDropDownOpen;var hover=open||trigger.IsPointerOver;
         trigger.IsEnabled=!ReadOnly;trigger.Opacity=IsEffectivelyEnabled&&!ReadOnly?1:.55;
         AutomationProperties.SetName(trigger,AutomationProperties.GetName(this));
-        trigger.Background=Brush(Dark?hover?"#15202C":"#101720":hover?"#FFFFFF":"#FBFCFD");
-        trigger.BorderBrush=Brush(Dark?hover?"#4A6584":"#2B394B":hover?"#94BCE2":"#D3DBE4");
-        trigger.Foreground=Brush(Dark?"#DBE5F2":"#38475A");caption.Foreground=trigger.Foreground;caption.FontSize=TouchStyle?12:10;caption.LineHeight=caption.FontSize*1.5;caption.Text=SelectedItem?.ToString()??(string.IsNullOrWhiteSpace(PlaceholderText)?"请选择":PlaceholderText);
-        SetIcon(triggerContent,open?"caret-up":"caret-down",trigger.Foreground);
-        surface.Background=Brush(Dark?"#121B26":"#FFFFFF");surface.BorderBrush=Brush(Dark?"#314156":"#D5DEE8");
-        surface.BoxShadow=new BoxShadows(new BoxShadow { OffsetY=12,Blur=Dark?30:28,Color=Color.Parse(Dark?"#52000000":"#261F3248") });
+        trigger.Background=Brush(Dark?hover?"#2B3038":"#24272D":hover?"#ECEEF2":"#F3F4F6");
+        trigger.BorderBrush=Brush(Dark?open?"#8AB4FF":"#343942":open?"#2463D4":"#E1E4E9");
+        trigger.Foreground=Brush(Dark?"#ECEEF2":"#1D1D1F");caption.Foreground=trigger.Foreground;caption.FontSize=TouchStyle?13:12;caption.LineHeight=caption.FontSize*1.5;caption.Text=SelectedItem?.ToString()??(string.IsNullOrWhiteSpace(PlaceholderText)?"请选择":PlaceholderText);
+        SetIcon(triggerContent,open?"caret-up":"caret-down",Brush(Dark?"#B8BEC8":"#4A505A"));
+        surface.Background=Brush(Dark?"#F2292D34":"#F6FFFFFF");surface.BorderBrush=Brush(Dark?"#343942":"#E1E4E9");
+        surface.BoxShadow=StudioTheme.FloatingShadow;
         for(var i=0;i<rows.Count;i++)
         {
             var (button,label,layout)=rows[i];var selected=i==SelectedIndex;
-            button.Background=Brush(selected?Dark?"#203A58":"#E9F3FD":button.IsPointerOver?Dark?"#1C2A39":"#F1F6FB":"#00000000");
-            button.Foreground=Brush(selected?Dark?"#8DC1FF":"#1769B8":button.IsPointerOver?Dark?"#FFFFFF":"#34465C":Dark?"#BDC9D8":"#526074");
-            label.Foreground=button.Foreground;label.FontSize=TouchStyle?12:9;label.LineHeight=label.FontSize*1.5;label.FontWeight=(FontWeight)(selected?720:400);label.FontFamily=selected?NativeCssSystemFonts.Resolve(Families,(FontWeight)720):Families;
+            button.CornerRadius=StudioTheme.RadiusInteraction;
+            button.Background=Brush(selected?Dark?"#283E61":"#E5EEFC":button.IsPointerOver?Dark?"#2B3038":"#ECEEF2":"#00000000");
+            button.Foreground=Brush(selected?Dark?"#8AB4FF":"#2463D4":Dark?"#ECEEF2":"#1D1D1F");
+            label.Foreground=button.Foreground;label.FontSize=TouchStyle?13:12;label.LineHeight=label.FontSize*1.5;label.FontWeight=selected?FontWeight.SemiBold:FontWeight.Normal;label.FontFamily=Families;
             SetIcon(layout,selected?"check":null,button.Foreground);
         }
         SizePopup();
     }
     private void SizePopup()
     {
+        if (!IsDropDownOpen) return;
         surface.Width=Math.Max(0,Bounds.Width-(ContentBoxLayout?8:0));surface.MaxHeight=ContentBoxLayout?200:190;
         if (UseDesktopOptionOutline)
         {

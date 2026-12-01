@@ -29,8 +29,13 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     public bool MobileStyle { get; }
     private readonly global::Avalonia.Controls.Primitives.Popup mobileMenu = new() { ShouldUseOverlayLayer = true, IsLightDismissEnabled = true, OverlayDismissEventPassThrough = false };
     public bool TryHandleBack() { if (mobileMenu.IsOpen) { mobileMenu.IsOpen = false; return true; } if (dragPointer is not null) { EndDrag(); return true; } return false; }
+    public bool AllowRootTailDrop { get; set; }
+    public bool IsDragging => dragPointer is not null || componentDragType is not null;
+    internal bool IsInteracting => IsDragging || desktopContextMenu is { IsOpen: true } || desktopAddMenu is { IsOpen: true };
+    internal bool UseCompactDesktopActions { get; set; }
     public bool IsBusy { get; private set; }
     public event Action? BusyChanged;
+    public event Action? InteractionEnded;
     public event Action<string>? Failed;
     public Func<Type, string?, Task>? AddRequested { get; set; }
     public Func<string, int, Task<bool>> ConfirmDeleteAsync { get; set; } = (_, _) => Task.FromResult(false);
@@ -191,7 +196,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         TextElement.SetForeground(grip, Brush("#98A2AF"));
         var drag = new Border { Width = MobileStyle ? 22 : 16, Background = Brushes.Transparent, Child = grip, Opacity = node.IsLocked ? .45 : 1 };
         if (node.IsLocked || !UsesWindowsDesktopStyle) drag.Cursor = new Cursor(node.IsLocked ? StandardCursorType.No : StandardCursorType.SizeAll);
-        if (UsesWindowsDesktopStyle) ConfigureWindowsLayerGrip(row, drag, id, node.IsLocked);
+        if (!MobileStyle) ConfigureDesktopLayerDrag(row, drag, id, node.IsLocked);
         else drag.PointerPressed += (_, e) => StartDrag(id, drag, e);
         AutomationProperties.SetAutomationId(drag, "drag-" + id); AutomationProperties.SetName(drag, node.IsLocked ? "图层已锁定" : "拖动图层");
         Grid.SetColumn(drag, 1); grid.Children.Add(drag);
@@ -236,26 +241,38 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var copy = Icon("copy", "复制图层", "copy-" + id, () => Duplicate(id));
         var delete = Icon("trash", "删除图层", "delete-" + id, () => _ = DeleteAsync(id));
-        var eye = Icon(node.Enabled ? "eye" : "eye-slash", "显示或隐藏图层", "visible-" + id, () => Mutate(id, "切换图层可见性", n => n.Enabled = !n.Enabled, WMTemplateChangeKind.Paint), MobileStyle ? 40 : 24);
-        var lockBtn = Icon(node.IsLocked ? "lock" : "lock-open", "锁定或解锁图层", "lock-" + id, () => Mutate(id, "切换图层锁定", n => n.IsLocked = !n.IsLocked, WMTemplateChangeKind.Selection), MobileStyle ? 40 : 24);
+        var eye = Icon(node.Enabled ? "eye" : "eye-slash", "显示或隐藏图层", "visible-" + id, () => ToggleVisibility(id), MobileStyle ? 40 : 24);
+        var lockBtn = Icon(node.IsLocked ? "lock" : "lock-open", "锁定或解锁图层", "lock-" + id, () => ToggleLock(id), MobileStyle ? 40 : 24);
+        Button? more = null;
         if (!MobileStyle) { actions.Children.Add(copy); actions.Children.Add(delete); }
         actions.Children.Add(eye);
         actions.Children.Add(lockBtn);
         if (MobileStyle) actions.Children.Add(Icon("dots-three", "更多图层操作", "more-" + id, () => ShowContext(id), 40));
-        else foreach (var action in actions.Children.OfType<Button>()) StyleDesktopRowButton(action, "#697789");
+        else
+        {
+            if (UseCompactDesktopActions)
+            {
+                more = Icon("dots-three", "更多图层操作", "more-" + id, () => ShowContext(id));
+                actions.Children.Add(more);
+            }
+            foreach (var action in actions.Children.OfType<Button>()) StyleDesktopRowButton(action, "#697789");
+        }
         Grid.SetColumn(actions, 4); grid.Children.Add(actions); row.Child = grid;
         void ShowActions(bool show)
         {
             if (MobileStyle) return;
-            copy.IsVisible = delete.IsVisible = show;
-            eye.IsVisible = show || !node.Enabled;
-            lockBtn.IsVisible = show || node.IsLocked;
+            var compact = HasCompactActions(row);
+            if (more is not null) more.IsVisible = compact && (show || !node.Enabled || node.IsLocked);
+            copy.IsVisible = delete.IsVisible = !compact && show;
+            eye.IsVisible = !compact && (show || !node.Enabled);
+            lockBtn.IsVisible = !compact && (show || node.IsLocked);
         }
         void UpdateActions() => ShowActions(selected || row.IsPointerOver || (!MobileStyle && row.IsKeyboardFocusWithin));
         ShowActions(selected); row.PointerEntered += (_, _) => { ShowActions(true); if (!selected && candidate?.View != row) row.Background = Brush("#EEF1F5"); };
         row.PointerExited += (_, _) => { UpdateActions(); if (!selected && candidate?.View != row) row.Background = Brushes.Transparent; };
         if (!MobileStyle)
         {
+            if (more is not null) row.SizeChanged += (_, _) => UpdateActions();
             row.PropertyChanged += (_, e) => { if (e.Property == IsKeyboardFocusWithinProperty) UpdateActions(); };
         }
         row.PointerPressed += (_, e) =>
@@ -288,6 +305,11 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             }
             UpdateActions();
         });
+        if (dragging && draggedId == id && !MobileStyle)
+        {
+            draggedRow = row;
+            row.Opacity = 0.55;
+        }
         body.Children.Add(row);
     }
 
@@ -381,6 +403,12 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         try { if (AddRequested is not null) await AddRequested(type, parent); }
         catch (Exception ex) { if (!disposed) Failed?.Invoke(ex.Message); }
     }
+    private bool HasCompactActions(Border row) => !MobileStyle && UseCompactDesktopActions && row.Bounds.Width is > 0 and < 192;
+
+    private void ToggleVisibility(string id) => Mutate(id, "切换图层可见性", node => node.Enabled = !node.Enabled, WMTemplateChangeKind.Paint);
+
+    private void ToggleLock(string id) => Mutate(id, "切换图层锁定", node => node.IsLocked = !node.IsLocked, WMTemplateChangeKind.Selection);
+
     private void ShowContext(string id)
     {
         if (!CanEdit || Find(id) is not { } node) return;
@@ -390,6 +418,13 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         if (!rows.TryGetValue(id, out var current)) return;
         var items = new List<MenuItem> { ContextCommand("pencil", "重命名", () => { BeginRename(id); return Task.CompletedTask; }),
             ContextCommand("copy", "复制", () => { Duplicate(id); return Task.CompletedTask; }) };
+        if (HasCompactActions(current.View))
+        {
+            items.Add(ContextCommand(node.Enabled ? "eye-slash" : "eye", node.Enabled ? "隐藏图层" : "显示图层",
+                () => { ToggleVisibility(id); return Task.CompletedTask; }));
+            items.Add(ContextCommand(node.IsLocked ? "lock-open" : "lock", node.IsLocked ? "解锁图层" : "锁定图层",
+                () => { ToggleLock(id); return Task.CompletedTask; }));
+        }
         if (node is WMContainer { IsLocked: false })
         {
             if (WMControlTree.FindParent(editor!.Draft, id) is null)

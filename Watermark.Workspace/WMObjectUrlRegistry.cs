@@ -38,16 +38,32 @@ public sealed class WMObjectUrlRegistry : IWMObjectUrlRegistry
         }
     }
 
-    public async ValueTask<WMObjectUrlLease?> PublishAsync(
+    public ValueTask<WMObjectUrlLease?> PublishAsync(
         string ownerKey,
         long ownerVersion,
         Stream content,
         string mimeType,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
         ArgumentNullException.ThrowIfNull(content);
         if (!content.CanRead) throw new ArgumentException("Blob 内容流不可读。", nameof(content));
+        return PublishCoreAsync(ownerKey, ownerVersion, mimeType,
+            (type, token) => backend.CreateAsync(content, type, token), cancellationToken);
+    }
+
+    public ValueTask<WMObjectUrlLease?> PublishFileAsync(
+        string ownerKey, long ownerVersion, string path, string mimeType, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return PublishCoreAsync(ownerKey, ownerVersion, mimeType,
+            (type, token) => backend.CreateFileAsync(path, type, token), cancellationToken);
+    }
+
+    private async ValueTask<WMObjectUrlLease?> PublishCoreAsync(
+        string ownerKey, long ownerVersion, string mimeType,
+        Func<string, CancellationToken, ValueTask<string>> create, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
         if (ownerVersion < 0) throw new ArgumentOutOfRangeException(nameof(ownerVersion));
 
         long candidateGeneration;
@@ -68,9 +84,9 @@ public sealed class WMObjectUrlRegistry : IWMObjectUrlRegistry
         {
             using (metrics.Measure(WMWorkspaceMetricStage.BlobCreate))
             {
-                candidateUrl = await backend.CreateAsync(content,
+                candidateUrl = await create(
                     string.IsNullOrWhiteSpace(mimeType) ? "application/octet-stream" : mimeType,
-                    cancellationToken);
+                    cancellationToken).ConfigureAwait(false);
             }
 
             WMObjectUrlLease? previous = null;
@@ -110,6 +126,9 @@ public sealed class WMObjectUrlRegistry : IWMObjectUrlRegistry
             TaskCompletionSource? drained = null;
             lock (gate)
             {
+                // Older in-flight requests also lose if the newer request has already finished.
+                if (requestedGenerations.TryGetValue(ownerKey, out var requested) && requested == candidateGeneration)
+                    requestedGenerations.Remove(ownerKey);
                 pendingPublishes--;
                 if (pendingPublishes == 0)
                 {

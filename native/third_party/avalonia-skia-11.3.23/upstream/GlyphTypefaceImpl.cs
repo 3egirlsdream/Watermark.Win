@@ -21,7 +21,7 @@ namespace Avalonia.Skia
         private readonly HorizontalHeadTable? _hhTable;
         private IReadOnlyList<OpenTypeTag>? _supportedFeatures;
 
-        public GlyphTypefaceImpl(SKTypeface typeface, FontSimulations fontSimulations)
+        public GlyphTypefaceImpl(SKTypeface typeface, FontSimulations fontSimulations, Typeface? requestedSystemTypeface = null)
         {
             SKTypeface = typeface ?? throw new ArgumentNullException(nameof(typeface));
 
@@ -87,8 +87,6 @@ namespace Avalonia.Skia
 
             GlyphCount = typeface.GlyphCount;
 
-            FontSimulations = fontSimulations;
-
             var fontWeight = _os2Table != null ? (FontWeight)_os2Table.WeightClass : FontWeight.Normal;
 
             Weight = (fontSimulations & FontSimulations.Bold) != 0 ? FontWeight.Bold : fontWeight;
@@ -105,6 +103,21 @@ namespace Avalonia.Skia
             var stretch = _os2Table != null ? (FontStretch)_os2Table.WidthClass : FontStretch.Normal;
 
             Stretch = stretch;
+
+            // CoreText has already selected the nearest face. Report the requested
+            // cache key and simulate missing traits on that face so Avalonia does
+            // not serialize the entire font to construct a second SKTypeface.
+            if (requestedSystemTypeface is { } requested)
+            {
+                if (requested.Weight >= FontWeight.DemiBold && Weight < requested.Weight)
+                    fontSimulations |= FontSimulations.Bold;
+                if (requested.Style != FontStyle.Normal && Style != requested.Style)
+                    fontSimulations |= FontSimulations.Oblique;
+                Weight = requested.Weight;
+                Style = requested.Style;
+                Stretch = requested.Stretch;
+            }
+            FontSimulations = fontSimulations;
 
             _nameTable = NameTable.Load(this);
 

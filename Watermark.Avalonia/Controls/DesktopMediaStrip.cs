@@ -3,26 +3,34 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>The desktop workspace's persistent thumbnail browser.</summary>
+/// <summary>FKFinder-styled persistent file browser with Grid/List view toggle, header sort bar and status bar.</summary>
 public sealed class DesktopMediaStrip : UserControl
 {
     private readonly DesktopAssetFileList files = new();
-    private readonly TextBlock count = Label("0 张", 11, StudioTheme.InkSecondary);
-    private readonly TextBlock empty = Label("将图片拖到这里，或点击导入。", 12, StudioTheme.InkSecondary);
+    private readonly TextBlock count = Label("0 张", 11, StudioTheme.InkMuted);
+    private readonly TextBlock emptyTitle = Label("暂无素材", 13, StudioTheme.InkSecondary, FontWeight.SemiBold);
+    private readonly TextBlock emptyHint = Label("将图片拖到这里，或点击上方导入按钮。", 11, StudioTheme.InkMuted);
+    private readonly StackPanel emptyState;
+    private readonly Border listColumnHeader;
+    private readonly Button gridModeButton;
+    private readonly Button listModeButton;
     private readonly Button selectAll;
     private readonly Button clearSelection;
     private readonly Button removeSelected;
     private readonly Button sortName;
+    private readonly Button importButton;
+    private readonly Grid viewport;
+    private readonly TextBlock listHeaderSortCaption;
 
     public ScrollViewer Scroller { get; }
+    public Button ImportButton => importButton;
+    public Control MediaViewport => viewport;
     public event Action? ImportRequested;
     public event Action<string>? Selected;
     public event Action<string>? Toggled;
@@ -31,6 +39,7 @@ public sealed class DesktopMediaStrip : UserControl
     public event Action? RemoveSelectedRequested;
     public event Action<string, Control>? Hovered;
     public event Action? HoverEnded;
+    public event Action? MenuClosed;
 
     public Func<string, IReadOnlyList<MenuItem>>? CreateMediaCommands
     {
@@ -45,88 +54,215 @@ public sealed class DesktopMediaStrip : UserControl
         files.Toggled += id => Toggled?.Invoke(id);
         files.Hovered += (id, anchor) => Hovered?.Invoke(id, anchor);
         files.HoverEnded += () => HoverEnded?.Invoke();
+        files.MenuClosed += () => MenuClosed?.Invoke();
 
-        var title = Label("素材", 14, StudioTheme.InkPrimary, FontWeight.SemiBold);
-        count.TextTrimming = TextTrimming.CharacterEllipsis;
-        var heading = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { title, count } };
-        var add = ActionButton("导入图片", "plus", () => ImportRequested?.Invoke(), "导入");
-        sortName = ActionButton("按文件名排序", "caret-up-down", () =>
+        // Top FKFinder file-list header bar
+        var title = Label("素材", 13, StudioTheme.InkPrimary, FontWeight.SemiBold);
+        title.VerticalAlignment = VerticalAlignment.Center;
+
+        // FKFinder segmented Grid / List view mode toggle
+        gridModeButton = CreateViewModeButton("网格视图", "squares-four", () => SetListView(false));
+        listModeButton = CreateViewModeButton("列表视图", "list", () => SetListView(true));
+        AutomationProperties.SetAutomationId(gridModeButton, "desktop-media-view-grid");
+        AutomationProperties.SetAutomationId(listModeButton, "desktop-media-view-list");
+        var viewModeTrack = new Border
+        {
+            Classes = { "fk-segmented-track" },
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 2,
+                Children = { gridModeButton, listModeButton }
+            }
+        };
+
+        sortName = IconActionButton("按文件名排序", "caret-up-down", () =>
         {
             files.SortByName();
             RefreshNameSort();
         });
-        sortName.Width = sortName.MinWidth = 25;
         AutomationProperties.SetAutomationId(sortName, "desktop-media-name-sort");
-        RefreshNameSort();
+
+        var add = importButton = IconActionButton("导入图片", "plus", () => ImportRequested?.Invoke());
+        AutomationProperties.SetAutomationId(add, "desktop-media-import");
+
         var actions = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4, 0, 0, 0), Children = { sortName, add }
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { viewModeTrack, sortName, add }
         };
         Grid.SetColumn(actions, 1);
+
         var header = new Grid
         {
-            ColumnDefinitions = new("*,Auto"), Margin = new Thickness(10, 11, 10, 9),
-            Children = { heading, actions }
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { title, actions }
         };
-        var borderedHeader = new Border { BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 0, 0, 1), Child = header };
+        var borderedHeader = new Border
+        {
+            Classes = { "file-list-header" },
+            Child = header
+        };
 
-        empty.Margin = new Thickness(14, 18, 14, 0);
-        empty.TextWrapping = TextWrapping.Wrap;
-        empty.IsHitTestVisible = false;
+        // FKFinder list-mode column header (visible when List view is active)
+        listHeaderSortCaption = new TextBlock
+        {
+            Text = "名称",
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = StudioTheme.InkMuted,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var columnSortBtn = new Button
+        {
+            Classes = { "ghost", "small" },
+            Padding = new Thickness(6, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Content = listHeaderSortCaption
+        };
+        columnSortBtn.Click += (_, _) =>
+        {
+            files.SortByName();
+            RefreshNameSort();
+        };
+        listColumnHeader = new Border
+        {
+            Height = 30,
+            Padding = new Thickness(32, 0, 10, 0),
+            Background = StudioTheme.CardSurface,
+            BorderBrush = StudioTheme.Border,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            IsVisible = false,
+            Child = columnSortBtn
+        };
+        Grid.SetRow(listColumnHeader, 1);
+
+        // FKFinder empty state
+        var emptyIcon = new PhosphorIcon("images")
+        {
+            Width = 36, Height = 36,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        TextElement.SetForeground(emptyIcon, StudioTheme.InkSubtle);
+        emptyTitle.HorizontalAlignment = HorizontalAlignment.Center;
+        emptyHint.HorizontalAlignment = HorizontalAlignment.Center;
+        emptyHint.TextAlignment = TextAlignment.Center;
+        emptyHint.TextWrapping = TextWrapping.Wrap;
+        emptyState = new StackPanel
+        {
+            Spacing = 6,
+            Margin = new Thickness(16),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Children = { emptyIcon, emptyTitle, emptyHint }
+        };
+
         Scroller = new ScrollViewer
         {
-            Content = files, Margin = new Thickness(8),
+            Content = files,
+            Padding = new Thickness(8, 8, 8, 8),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Classes = { "desktop-media-scroll" }
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        var viewport = new Grid { Background = StudioTheme.CardSurface, Children = { Scroller, empty } };
-        Grid.SetRow(viewport, 1);
+        viewport = new Grid
+        {
+            Background = StudioTheme.CardSurface,
+            Children = { Scroller, emptyState }
+        };
+        Grid.SetRow(viewport, 2);
 
-        selectAll = ActionButton("全选素材", "check-square", () => SelectAllRequested?.Invoke());
-        clearSelection = ActionButton("取消勾选", "x", () => ClearSelectionRequested?.Invoke());
-        removeSelected = ActionButton("移除选中素材", "trash", () => RemoveSelectedRequested?.Invoke());
+        // FKFinder bottom status bar
+        count.VerticalAlignment = VerticalAlignment.Center;
+        count.TextTrimming = TextTrimming.CharacterEllipsis;
+
+        selectAll = IconActionButton("全选素材", "check-square", () => SelectAllRequested?.Invoke());
+        clearSelection = IconActionButton("取消勾选", "x", () => ClearSelectionRequested?.Invoke());
+        removeSelected = IconActionButton("移除选中素材", "trash", () => RemoveSelectedRequested?.Invoke());
         var footerActions = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 4,
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
             Children = { selectAll, clearSelection, removeSelected }
+        };
+        Grid.SetColumn(footerActions, 1);
+
+        var footerGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 6,
+            Children = { count, footerActions }
         };
         var footer = new Border
         {
-            BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(8, 6), Child = footerActions
+            Classes = { "status-bar" },
+            Child = footerGrid
         };
-        Grid.SetRow(footer, 2);
+        Grid.SetRow(footer, 3);
 
-        var body = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { borderedHeader, viewport, footer } };
+        var body = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),
+            Children = { borderedHeader, listColumnHeader, viewport, footer }
+        };
         Content = new Border
         {
-            Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.Border,
-            BorderThickness = new Thickness(0, 0, 1, 0), Child = body
+            Background = StudioTheme.CardSurface,
+            ClipToBounds = true,
+            Child = body
         };
+
         AutomationProperties.SetAutomationId(this, "desktop-media-strip");
         AutomationProperties.SetAutomationId(header, "desktop-media-header");
         AutomationProperties.SetAutomationId(count, "desktop-media-count");
         AutomationProperties.SetAutomationId(Scroller, "desktop-media-scroll");
-        AutomationProperties.SetAutomationId(empty, "desktop-media-empty");
+        AutomationProperties.SetAutomationId(emptyState, "desktop-media-empty");
         AutomationProperties.SetName(files, "素材列表");
+
+        RefreshNameSort();
+        UpdateViewModeVisuals();
         Present([], null, _ => null);
     }
 
+    public bool IsListView
+    {
+        get => files.IsListView;
+        set => SetListView(value);
+    }
+
+    private void SetListView(bool listView)
+    {
+        files.IsListView = listView;
+        listColumnHeader.IsVisible = listView;
+        UpdateViewModeVisuals();
+    }
+
+    private void UpdateViewModeVisuals()
+    {
+        gridModeButton.Classes.Set("active", !files.IsListView);
+        listModeButton.Classes.Set("active", files.IsListView);
+    }
+
     public void Present(IReadOnlyList<WMWorkspaceMedia> media, string? currentId, Func<WMWorkspaceMedia, IImage?> thumbnail,
-        Func<string, bool>? hasWatermark = null)
+        Func<string, bool>? hasWatermark = null,
+        Func<WMWorkspaceMedia, NativePreviewBitmapCache.Lease?>? acquireThumbnail = null)
     {
         var selection = media.Count(item => item.IsSelected);
-        count.Text = selection == 0 ? $"{media.Count} 张" : $"{media.Count} 张 · 已选 {selection} 张";
+        count.Text = selection == 0 ? $"共 {media.Count} 张" : $"{media.Count} 张 · 已选 {selection}";
         selectAll.IsEnabled = selection < media.Count;
         clearSelection.IsEnabled = removeSelected.IsEnabled = selection > 0;
         sortName.IsEnabled = media.Count > 1;
-        empty.IsVisible = media.Count == 0;
-        files.Present(media, currentId, thumbnail, hasWatermark);
+        emptyState.IsVisible = media.Count == 0;
+        files.Present(media, currentId, thumbnail, hasWatermark, acquireThumbnail);
     }
 
     public void CloseMenus() => files.CloseMenus();
+    public void ClearThumbnails() => files.ClearThumbnails();
 
     private void RefreshNameSort()
     {
@@ -136,8 +272,14 @@ public sealed class DesktopMediaStrip : UserControl
             false => "caret-down",
             null => "caret-up-down"
         }) { Width = 14, Height = 14 };
-        TextElement.SetForeground(icon, StudioTheme.InkSecondary);
+        TextElement.SetForeground(icon, files.SortAscending.HasValue ? StudioTheme.Accent : StudioTheme.InkMuted);
         sortName.Content = icon;
+        listHeaderSortCaption.Text = files.SortAscending switch
+        {
+            true => "名称 ↑",
+            false => "名称 ↓",
+            null => "名称"
+        };
         AutomationProperties.SetHelpText(sortName, files.SortAscending switch
         {
             true => "名称升序",
@@ -146,30 +288,28 @@ public sealed class DesktopMediaStrip : UserControl
         });
     }
 
-    private static Button ActionButton(string name, string icon, Action action, string? label = null)
+    private static Button CreateViewModeButton(string name, string iconName, Action action)
     {
-        var symbol = new PhosphorIcon(icon) { Width = 16, Height = 16 };
-        TextElement.SetForeground(symbol, StudioTheme.InkSecondary);
-        var button = new DesktopRippleButton
+        var icon = new PhosphorIcon(iconName) { Width = 14, Height = 14 };
+        var button = new Button
         {
-            Height = 30, MinWidth = 30, MinHeight = 0, Padding = default,
-            CornerRadius = new CornerRadius(6), Background = StudioTheme.SubtleSurface, BorderThickness = default,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
+            Content = icon,
+            Classes = { "segment-btn" }
         };
-        if (label is null) button.Content = symbol;
-        else
+        AutomationProperties.SetName(button, name);
+        ToolTip.SetTip(button, name);
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private static Button IconActionButton(string name, string iconName, Action action)
+    {
+        var symbol = new PhosphorIcon(iconName) { Width = 15, Height = 15 };
+        var button = new Button
         {
-            button.Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal, Spacing = 4,
-                Children = { symbol, Label(label, 12, StudioTheme.InkPrimary, FontWeight.Medium) }
-            };
-            button.Padding = new Thickness(8, 0);
-        }
-        button.Styles.Add(new Style(s => s.OfType<Button>().Class(":pointerover"))
-        {
-            Setters = { new Setter(BackgroundProperty, StudioTheme.HoverSurface) }
-        });
+            Content = symbol,
+            Classes = { "icon-action" }
+        };
         AutomationProperties.SetName(button, name);
         ToolTip.SetTip(button, name);
         button.Click += (_, _) => action();
@@ -177,5 +317,5 @@ public sealed class DesktopMediaStrip : UserControl
     }
 
     private static TextBlock Label(string value, double size, IBrush color, FontWeight weight = FontWeight.Normal) =>
-        new() { Text = value, FontSize = size, FontWeight = weight, Foreground = color };
+        new() { Text = value, FontFamily = StudioTheme.UiFont, FontSize = size, FontWeight = weight, Foreground = color };
 }

@@ -1,11 +1,19 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Watermark.Avalonia.Controls">
   <Styles.Resources>
     <ControlTheme x:Key="SettingsRangeThumb" TargetType="Thumb">
-      <Setter Property="Width" Value="16" />
-      <Setter Property="Height" Value="16" />
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="ClipToBounds" Value="False" />
+      <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Template">
         <ControlTemplate>
-          <Border Background="#1769D2" CornerRadius="8" />
+          <Grid Background="Transparent" ClipToBounds="False">
+            <Border Name="thumbSurface" Width="16" Height="16"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="#FFFFFF" BorderBrush="#C9D0DC" BorderThickness="1"
+                    CornerRadius="8" BoxShadow="0 1 3 0 #2E0F172A, 0 1 1 0 #140F172A" />
+          </Grid>
         </ControlTemplate>
       </Setter>
     </ControlTheme>
@@ -15,29 +23,25 @@
         <ControlTemplate><Border Background="Transparent" /></ControlTemplate>
       </Setter>
     </ControlTheme>
-    <ControlTheme x:Key="SettingsRangeDoneButton" TargetType="RepeatButton" BasedOn="{StaticResource SettingsRangeButton}">
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Grid Background="Transparent">
-            <Border Height="8" VerticalAlignment="Center" Background="#1769D2" BorderBrush="#4776A7"
-                    BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Margin="0,0,-8,0"
-                    IsHitTestVisible="False" />
-          </Grid>
-        </ControlTemplate>
-      </Setter>
-    </ControlTheme>
     <ControlTheme x:Key="SettingsRange" TargetType="Slider">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="ClipToBounds" Value="False" />
       <Setter Property="Template">
         <ControlTemplate>
-          <Grid Background="Transparent">
-            <Border Height="8" VerticalAlignment="Center" Background="#EFEFEF" BorderBrush="#AEAEAE"
-                    BorderThickness="1" CornerRadius="4" IsHitTestVisible="False" />
+          <Grid Background="Transparent" ClipToBounds="False">
+            <Border Height="6" VerticalAlignment="Center" Background="#E6E9EF"
+                    CornerRadius="3" IsHitTestVisible="False" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Border Height="6" Width="8" Background="#2463D4" CornerRadius="3,0,0,3" />
+              <Border Height="6" Width="{Binding #PART_DecreaseButton.Bounds.Width}" Background="#2463D4" />
+            </StackPanel>
             <Track Name="PART_Track" Orientation="Horizontal"
+                   Margin="-6,0" ClipToBounds="False"
                    Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                    Value="{TemplateBinding Value, Mode=TwoWay}"
                    IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
               <Track.DecreaseButton>
-                <RepeatButton Name="PART_DecreaseButton" Theme="{StaticResource SettingsRangeDoneButton}" />
+                <RepeatButton Name="PART_DecreaseButton" Theme="{StaticResource SettingsRangeButton}" />
               </Track.DecreaseButton>
               <Track.Thumb>
                 <Thumb Name="thumb" Theme="{StaticResource SettingsRangeThumb}" />
@@ -52,41 +56,125 @@
     </ControlTheme>
     <ControlTheme x:Key="SettingsCheck" TargetType="CheckBox">
       <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Template">
         <ControlTemplate>
-          <Border Background="Transparent" Padding="{TemplateBinding Padding}">
-            <Grid ColumnDefinitions="*,17" ColumnSpacing="12">
+          <Border Name="rowSurface" Background="Transparent" Padding="{TemplateBinding Padding}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
               <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" />
-              <Border Name="mark" Grid.Column="1" Width="17" Height="17" CornerRadius="2.5"
-                      Background="White" BorderBrush="#767676" BorderThickness="1"
+              <Border Name="mark" Grid.Column="1" Width="38" Height="22" CornerRadius="11"
+                      Background="#D4D9E2" Padding="2"
                       HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Path Name="tick" Width="12" Height="10" Stretch="Uniform" HorizontalAlignment="Center"
-                      VerticalAlignment="Center" Data="M 0,4 L 4,8 L 11,0" Stroke="White" StrokeThickness="2" IsVisible="False" />
+                <Border.Transitions>
+                  <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
+                  </Transitions>
+                </Border.Transitions>
+                <Border Name="knob" Width="18" Height="18" CornerRadius="9"
+                        Background="#FFFFFF" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        BoxShadow="0 1 3 0 #2E0F172A, 0 0 1 0 #1A0F172A" />
               </Border>
             </Grid>
           </Border>
         </ControlTemplate>
       </Setter>
-      <Style Selector="^:checked /template/ Border#mark">
-        <Setter Property="Background" Value="#1769D2" />
-        <Setter Property="BorderBrush" Value="#1769D2" />
+      <Style Selector="^:pointerover /template/ Border#rowSurface">
+        <Setter Property="Background" Value="#F7F8FA" />
       </Style>
-      <Style Selector="^:checked /template/ Path#tick">
-        <Setter Property="IsVisible" Value="True" />
+      <Style Selector="^:pointerover:not(:checked) /template/ Border#mark">
+        <Setter Property="Background" Value="#C4CBD6" />
+      </Style>
+      <Style Selector="^:checked /template/ Border#mark">
+        <Setter Property="Background" Value="#2463D4" />
+      </Style>
+      <Style Selector="^:checked /template/ Border#knob">
+        <Setter Property="HorizontalAlignment" Value="Right" />
+      </Style>
+      <Style Selector="^:pointerover:checked /template/ Border#mark">
+        <Setter Property="Background" Value="#1F56BA" />
       </Style>
       <Style Selector="^:focus-visible /template/ Border#mark">
-        <Setter Property="BoxShadow" Value="0 0 0 2 #FFFFFF, 0 0 0 3 #101010" />
+        <Setter Property="BoxShadow" Value="0 0 0 2 #FFFFFF, 0 0 0 4 #592463D4" />
       </Style>
     </ControlTheme>
   </Styles.Resources>
+
   <Style Selector="CheckBox.settings-checkbox">
     <Setter Property="Theme" Value="{StaticResource SettingsCheck}" />
   </Style>
+
   <Style Selector="Slider.settings-slider">
     <Setter Property="Theme" Value="{StaticResource SettingsRange}" />
   </Style>
+  <Style Selector="Slider.settings-slider:pointerover /template/ Thumb /template/ Border#thumbSurface">
+    <Setter Property="BorderBrush" Value="#2463D4" />
+    <Setter Property="BoxShadow" Value="0 1 4 0 #332463D4, 0 0 0 3 #1F2463D4" />
+  </Style>
+  <Style Selector="Slider.settings-slider:pressed /template/ Thumb /template/ Border#thumbSurface">
+    <Setter Property="BorderBrush" Value="#1F56BA" />
+    <Setter Property="BoxShadow" Value="0 1 4 0 #402463D4, 0 0 0 4 #292463D4" />
+  </Style>
+
+  <Style Selector="NumericUpDown.settings-thread-input">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="NumericUpDown.settings-thread-input /template/ TextBox#PART_TextBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Foreground" Value="#2463D4" />
+  </Style>
+  <Style Selector="NumericUpDown.settings-thread-input /template/ TextBox#PART_TextBox:pointerover /template/ Border#PART_BorderElement,
+                   NumericUpDown.settings-thread-input /template/ TextBox#PART_TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+
+  <Style Selector="Button.settings-action controls|PhosphorIcon.settings-row-icon">
+    <Setter Property="TextElement.Foreground" Value="#8A94A6" />
+  </Style>
   <Style Selector="Button.settings-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#F7F9FB" />
-    <Setter Property="Foreground" Value="#1769D2" />
+    <Setter Property="Background" Value="#F6F8FB" />
+    <Setter Property="Foreground" Value="#1D1D1F" />
+  </Style>
+  <Style Selector="Button.settings-action:pointerover controls|PhosphorIcon.settings-row-icon">
+    <Setter Property="TextElement.Foreground" Value="#2463D4" />
+  </Style>
+
+  <Style Selector="Button.settings-action.settings-action-primary controls|PhosphorIcon.settings-row-icon">
+    <Setter Property="TextElement.Foreground" Value="#2463D4" />
+  </Style>
+  <Style Selector="Button.settings-action.settings-action-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#DCE8FD" />
+    <Setter Property="Foreground" Value="#1F56BA" />
+  </Style>
+
+  <Style Selector="Button.settings-action.settings-action-danger controls|PhosphorIcon.settings-row-icon">
+    <Setter Property="TextElement.Foreground" Value="#BF3B43" />
+  </Style>
+  <Style Selector="Button.settings-action.settings-action-danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#FEF2F2" />
+    <Setter Property="Foreground" Value="#A32E38" />
+  </Style>
+  <Style Selector="Button.settings-action.settings-action-danger:pointerover controls|PhosphorIcon.settings-row-icon">
+    <Setter Property="TextElement.Foreground" Value="#A32E38" />
+  </Style>
+
+  <Style Selector="Button.settings-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1F56BA" />
+  </Style>
+  <Style Selector="Button.settings-primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1B4CA3" />
+  </Style>
+
+  <Style Selector="Button.settings-pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#D8E6FA" />
   </Style>
 </Styles>

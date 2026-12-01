@@ -8,96 +8,138 @@ using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Controls;
 
-public enum DesktopAuxiliarySection { Templates, Market, Resources, Settings, Admin, Diagnostics }
+public enum DesktopAuxiliarySection { Templates, Market, Favorites, Resources, Settings, Admin, Diagnostics }
 
 public sealed class DesktopAuxiliaryShell : Grid
 {
-    private static readonly (DesktopAuxiliarySection Section, string Title, string Subtitle, string Icon)[] Routes =
+    private static readonly (DesktopAuxiliarySection Section, string Title, string Subtitle, string Icon, string Group)[] Routes =
     [
-        (DesktopAuxiliarySection.Templates, "我的模板", "管理和编辑本地模板", "grid-four"),
-        (DesktopAuxiliarySection.Market, "模板市场", "发现和下载模板", "shopping-bag"),
-        (DesktopAuxiliarySection.Resources, "图标与字体", "管理桌面设计资源", "images"),
-        (DesktopAuxiliarySection.Settings, "设置", "桌面偏好与账号", "gear"),
-        (DesktopAuxiliarySection.Admin, "运营看板", "数据概览与运营分析", "squares-four")
+        (DesktopAuxiliarySection.Templates, "我的模板", "管理和编辑本地模板", "grid-four", "资源"),
+        (DesktopAuxiliarySection.Market, "模板市场", "发现和下载模板", "shopping-bag", "资源"),
+        (DesktopAuxiliarySection.Favorites, "模板收藏", "查看和管理收藏的模板", "heart", "资源"),
+        (DesktopAuxiliarySection.Resources, "图标与字体", "管理桌面设计资源", "images", "资源"),
+        (DesktopAuxiliarySection.Settings, "设置", "桌面偏好与账号", "gear", "系统"),
+        (DesktopAuxiliarySection.Admin, "运营看板", "数据概览与运营分析", "squares-four", "系统")
     ];
 
-    private readonly Grid body = new() { ColumnDefinitions = new("184,*"), Background = Brush("#EDF0F4") };
-    private readonly Grid sidebar = new() { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 4 };
+    private readonly Grid body = new() { ColumnDefinitions = new("208,1,*"), Background = StudioTheme.WindowBackground };
+    private readonly Grid sidebar = new() { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 6 };
     private readonly Border sidebarFrame;
-    private readonly TextBlock title = Text(13, 14.3, "#1F2937", 760);
-    private readonly TextBlock subtitle = Text(10, 11, "#7B8492");
-    private readonly TextBlock account = Text(11, 16.5, "#FFFFFF", 760);
+    private readonly Border sessionNote;
+    private bool userResizedSidebar;
+    private readonly TextBlock title = Text(13, 18, "#1D1D1F", 600);
+    private readonly TextBlock subtitle = Text(11, 15, "#59606B");
+    private readonly TextBlock account = Text(11, 16.5, "#FFFFFF", 600);
     private readonly Border accountBadge;
     private readonly Dictionary<DesktopAuxiliarySection, Button> routes = [];
     private DesktopAuxiliarySection selected;
+    private readonly Border toolbar;
 
-    public Button Back { get; } = Command("返回工作台", new PhosphorIcon("arrow-left") { Width = 16, Height = 16 }, "auxiliary-back");
-    public Grid Pages { get; } = new() { Background = Brush("#F2F4F7"), ClipToBounds = true };
+    public Button Back { get; } = Command("返回主界面", new PhosphorIcon("arrow-left") { Width = 16, Height = 16 }, "auxiliary-back");
+    public Grid Pages { get; } = new() { Background = StudioTheme.CardSurface, ClipToBounds = true };
+    public string CurrentTitle { get; private set; } = "我的模板";
+    public string CurrentSubtitle { get; private set; } = "管理和编辑本地模板";
 
-    public DesktopAuxiliaryShell(Action returnToWorkspace, Action<DesktopAuxiliarySection> navigate)
+    public DesktopAuxiliaryShell(Action returnToWorkspace, Action<DesktopAuxiliarySection> navigate, bool showEmbeddedToolbar = true)
     {
         UseLayoutRounding = false;
-        global::Avalonia.Controls.Documents.TextElement.SetFontFamily(this,
-            new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif"));
-        RowDefinitions = new("44,*");
+        global::Avalonia.Controls.Documents.TextElement.SetFontFamily(this, StudioTheme.UiFont);
+        body.ColumnDefinitions[0].MinWidth = 156;
+        body.ColumnDefinitions[0].MaxWidth = 320;
+        body.ColumnDefinitions[2].MinWidth = 320;
+        RowDefinitions = new("Auto,*");
         var header = new Grid { ColumnDefinitions = new("30,Auto,*,26"), ColumnSpacing = 10 };
         Back.Width = Back.Height = 30;
         Back.VerticalAlignment = VerticalAlignment.Center;
         Back.Click += (_, _) => returnToWorkspace();
-        ToolTip.SetTip(Back, "返回工作台");
+        ToolTip.SetTip(Back, "返回主界面");
         header.Children.Add(Back);
         var copy = new StackPanel { Spacing = 1 };
         copy.Children.Add(title); copy.Children.Add(subtitle);
         var pageTitle = new Border
         {
             Child = copy, Padding = new Thickness(11, 0, 0, 0), BorderThickness = new Thickness(1, 0, 0, 0),
-            BorderBrush = Brush("#DFE4EA"), VerticalAlignment = VerticalAlignment.Center
+            BorderBrush = StudioTheme.Border, VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetColumn(pageTitle, 1); header.Children.Add(pageTitle);
         accountBadge = new Border
         {
-            Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Brush("#1769D2"),
+            Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = StudioTheme.Accent,
             VerticalAlignment = VerticalAlignment.Center, Child = account
         };
         account.HorizontalAlignment = HorizontalAlignment.Center; account.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(accountBadge, 3); header.Children.Add(accountBadge);
-        var toolbar = new Border
+        toolbar = new Border
         {
-            Child = header, Padding = new Thickness(10, 0), Background = Brush("#F5FFFFFF"),
-            BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = Brush("#1A1F2937")
+            Child = header, Height = 44, Padding = new Thickness(12, 0), Background = StudioTheme.CardSurface,
+            BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = StudioTheme.Border,
+            IsVisible = showEmbeddedToolbar
         };
         Children.Add(toolbar);
 
-        var menu = new StackPanel { Spacing = 4 };
-        var heading = new StackPanel { Spacing = 4, Margin = new Thickness(9, 2, 9, 13) };
-        var kicker = Text(8, 12, "#99A3B1", 760); kicker.Text = "DESKTOP"; kicker.LetterSpacing = .96;
-        var menuTitle = Text(14, 21, "#344054", 700); menuTitle.Text = "功能中心";
+        var menu = new StackPanel { Spacing = 3 };
+        var heading = new StackPanel { Spacing = 2, Margin = new Thickness(10, 2, 10, 14) };
+        var kicker = Text(10, 14, "#8A92A0", 600); kicker.Text = "LITOGRAPH"; kicker.LetterSpacing = 1.1;
+        var menuTitle = Text(15, 21, "#1D1D1F", 600); menuTitle.Text = "功能中心";
         heading.Children.Add(kicker); heading.Children.Add(menuTitle); menu.Children.Add(heading);
+
+        string? currentGroup = null;
         foreach (var route in Routes)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
-            row.Children.Add(new PhosphorIcon(route.Icon) { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center });
-            row.Children.Add(new NativeCssTextBlock { Text = route.Title, VerticalAlignment = VerticalAlignment.Center });
+            if (route.Group != currentGroup)
+            {
+                if (currentGroup is not null)
+                    menu.Children.Add(new Border { Height = 1, Background = Brush("#ECEEF2"), Margin = new Thickness(10, 8, 10, 6) });
+                var groupLabel = Text(11, 15, "#8A92A0", 500);
+                groupLabel.Text = route.Group;
+                groupLabel.Margin = new Thickness(10, 0, 10, 4);
+                menu.Children.Add(groupLabel);
+                currentGroup = route.Group;
+            }
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+            var routeIcon = new PhosphorIcon(route.Icon) { Width = 17, Height = 17, VerticalAlignment = VerticalAlignment.Center, Classes = { "auxiliary-route-icon" } };
+            row.Children.Add(routeIcon);
+            row.Children.Add(new NativeCssTextBlock { Text = route.Title, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             var button = Command(route.Title, row, "auxiliary-route");
-            button.Height = 36; button.CornerRadius = new CornerRadius(7); button.FontWeight = (FontWeight)650;
-            button.BorderThickness = new Thickness(1); button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.Height = 36; button.HorizontalContentAlignment = HorizontalAlignment.Left;
             button.Click += (_, _) => navigate(route.Section);
             routes.Add(route.Section, button); menu.Children.Add(button);
         }
         sidebar.Children.Add(menu);
 
-        var note = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-        note.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), Background = Brush("#35A36F"), VerticalAlignment = VerticalAlignment.Center });
-        var noteText = Text(8, 10.8, "#8A94A4"); noteText.Text = "返回时继续当前工作会话";
-        note.Children.Add(noteText);
-        var session = new Border
+        var statusDot = new Border
         {
-            Child = note, BorderBrush = Brush("#E2E6EC"), BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(4, 12, 4, 2), Margin = new Thickness(5, 0)
+            Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Background = Brush("#2223784D"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = StudioTheme.Success, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
         };
-        Grid.SetRow(session, 2); sidebar.Children.Add(session);
-        sidebarFrame = new Border { Child = sidebar, Background = Brush("#F7F8FA"), BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(0, 0, 1, 0) };
-        body.Children.Add(sidebarFrame); Grid.SetColumn(Pages, 1); body.Children.Add(Pages);
+        var note = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 };
+        note.Children.Add(statusDot);
+        var noteText = Text(11, 15, "#59606B", 500);
+        noteText.Text = "返回时保留当前编辑状态";
+        noteText.VerticalAlignment = VerticalAlignment.Center;
+        noteText.TextTrimming = TextTrimming.CharacterEllipsis;
+        Grid.SetColumn(noteText, 1);
+        note.Children.Add(noteText);
+        sessionNote = new Border
+        {
+            Child = note, Background = Brush("#F3F4F6"), BorderBrush = Brush("#E6E8ED"), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9), Padding = new Thickness(10, 9), Margin = new Thickness(2, 6, 2, 0)
+        };
+        Grid.SetRow(sessionNote, 2); sidebar.Children.Add(sessionNote);
+        sidebarFrame = new Border { Child = sidebar, Background = Brush("#FAFAFB") };
+        var splitter = new GridSplitter
+        {
+            ResizeDirection = GridResizeDirection.Columns,
+            ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            Classes = { "fk-splitter" }
+        };
+        splitter.DragCompleted += (_, _) => userResizedSidebar = true;
+        Identify(splitter, "auxiliary-sidebar-splitter");
+        body.Children.Add(sidebarFrame);
+        Grid.SetColumn(splitter, 1); body.Children.Add(splitter);
+        Grid.SetColumn(Pages, 2); body.Children.Add(Pages);
         Grid.SetRow(body, 1); Children.Add(body);
         MeasureNavigation(false);
         SizeChanged += (_, e) => MeasureNavigation(e.NewSize.Width <= 960);
@@ -106,15 +148,15 @@ public sealed class DesktopAuxiliaryShell : Grid
         Identify(this, "desktop-auxiliary-shell"); Identify(toolbar, "auxiliary-toolbar"); Identify(Back, "auxiliary-back");
         Identify(pageTitle, "auxiliary-title"); Identify(title, "auxiliary-title-text"); Identify(subtitle, "auxiliary-subtitle");
         Identify(accountBadge, "auxiliary-account"); Identify(Pages, "auxiliary-main"); Identify(sidebarFrame, "auxiliary-sidebar");
-        Identify(heading, "auxiliary-heading"); Identify(session, "auxiliary-session-note");
+        Identify(heading, "auxiliary-heading"); Identify(sessionNote, "auxiliary-session-note");
     }
 
     public void Present(DesktopAuxiliarySection section)
     {
         selected = section == DesktopAuxiliarySection.Diagnostics ? DesktopAuxiliarySection.Settings : section;
         var route = Routes.Single(item => item.Section == selected);
-        title.Text = section == DesktopAuxiliarySection.Diagnostics ? "诊断与日志" : route.Title;
-        subtitle.Text = route.Subtitle;
+        CurrentTitle = title.Text = section == DesktopAuxiliarySection.Diagnostics ? "诊断与日志" : route.Title;
+        CurrentSubtitle = subtitle.Text = section == DesktopAuxiliarySection.Diagnostics ? "本机能力与工作台诊断" : route.Subtitle;
         foreach (var (candidate, button) in routes) button.Classes.Set("active", candidate == selected);
     }
 
@@ -133,13 +175,15 @@ public sealed class DesktopAuxiliaryShell : Grid
 
     private void MeasureNavigation(bool compact)
     {
-        body.ColumnDefinitions[0].Width = new GridLength(compact ? 154 : 184);
-        sidebarFrame.Padding = new Thickness(compact ? 8 : 10, 15, compact ? 8 : 10, 12);
+        if (!userResizedSidebar)
+            body.ColumnDefinitions[0].Width = new GridLength(compact ? 186 : 208);
+        sidebarFrame.Padding = new Thickness(compact ? 8 : 12, 16, compact ? 8 : 12, 14);
+        sessionNote.Padding = new Thickness(compact ? 8 : 10, compact ? 8 : 9);
         foreach (var button in routes.Values)
         {
-            button.Padding = new Thickness(compact ? 8 : 10, 0);
-            button.FontSize = compact ? 11 : 12;
-            if (button.Content is StackPanel { Children: [_, TextBlock label] }) label.LineHeight = button.FontSize * 1.5;
+            button.Padding = new Thickness(compact ? 12 : 14, 0, compact ? 8 : 10, 0);
+            button.FontSize = compact ? 12 : 13;
+            if (button.Content is StackPanel { Children: [_, TextBlock label] }) label.LineHeight = button.FontSize * 1.45;
         }
     }
 
@@ -149,7 +193,7 @@ public sealed class DesktopAuxiliaryShell : Grid
     private static Button Command(string name, Control content, string style)
     {
         var button = new Button { Content = content, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
-            ClipToBounds = false, CornerRadius = new CornerRadius(6), HorizontalAlignment = HorizontalAlignment.Stretch,
+            ClipToBounds = false, CornerRadius = new CornerRadius(9), HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
             Classes = { "auxiliary-command", style } };
         AutomationProperties.SetName(button, name);

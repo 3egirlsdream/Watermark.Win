@@ -18,9 +18,11 @@ public sealed partial class DesignerLayerTree
     private readonly DispatcherTimer scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private IPointer? dragPointer;
     private TopLevel? dragKeyScope;
+    private Border? draggedRow;
     private string? draggedId, hoverId;
     private Point dragStart, lastPoint;
     private bool dragging;
+    private bool desktopDragCursorActive;
     private bool refreshDropAfterLayout;
     private DropCandidate? candidate;
     private sealed record DropCandidate(Control View, string? Parent, int Index, string? IntoContainer, bool After);
@@ -87,7 +89,7 @@ public sealed partial class DesignerLayerTree
         EndDrag(); draggedId = id; dragPointer = e.Pointer; dragStart = lastPoint = e.GetPosition(this);
         if (UsesWindowsDesktopStyle && e.Pointer.Type != PointerType.Touch) SetWindowsLayerGripPressed(grip);
         e.Pointer.Capture(this);
-        if (UsesWindowsDesktopStyle && TopLevel.GetTopLevel(this) is { } host)
+        if (!MobileStyle && TopLevel.GetTopLevel(this) is { } host)
         {
             // Preserve keyboard focus while the pointer is captured, including a live rename draft.
             dragKeyScope = host;
@@ -102,23 +104,44 @@ public sealed partial class DesignerLayerTree
         if (!ReferenceEquals(dragPointer, e.Pointer) || draggedId is null) return;
         lastPoint = e.GetPosition(this);
         if (!dragging && ((Vector)(lastPoint - dragStart)).Length < (e.Pointer.Type == PointerType.Touch ? 8 : 4)) return;
-        dragging = true; UpdateCandidate(lastPoint); scrollTimer.Start(); e.Handled = true;
+        if (!dragging)
+        {
+            dragging = true;
+            lastDesktopPressDragged = true;
+            if (!MobileStyle && !UsesWindowsDesktopStyle && e.Pointer.Type != PointerType.Touch)
+            {
+                desktopDragCursorActive = true;
+                SetCurrentValue(CursorProperty, new Cursor(StandardCursorType.SizeAll));
+            }
+            if (!MobileStyle && rows.TryGetValue(draggedId, out var row))
+            {
+                draggedRow = row.View;
+                draggedRow.Opacity = 0.55;
+            }
+        }
+        UpdateCandidate(lastPoint); scrollTimer.Start(); e.Handled = true;
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         if (ReferenceEquals(dragPointer, e.Pointer))
         {
             var id = draggedId;
+            var wasDragging = dragging;
             // WebView uses the last indicated target if the release has no hit and no intervening move cleared it.
-            var drop = dragging ? Locate(e.GetPosition(this)) ?? (UsesWindowsDesktopStyle ? candidate : null) : null;
+            var drop = wasDragging ? Locate(e.GetPosition(this)) ?? (UsesWindowsDesktopStyle ? candidate : null) : null;
             EndDrag();
-            if (id is not null && drop is not null && CanEdit
+            if (!wasDragging)
+            {
+                if (!MobileStyle && !UsesWindowsDesktopStyle && id is not null && rows.TryGetValue(id, out var clicked))
+                    clicked.View.Focus(NavigationMethod.Pointer);
+            }
+            else if (id is not null && drop is not null && CanEdit
                 && ValidateDrop(id, drop.Parent, drop.Index, out _, out var changesOrder))
             {
                 if (changesOrder)
                 {
                     // Commit a pending name before the move. On Windows only the hover timer expands the destination.
-                    if (UsesWindowsDesktopStyle && renameBox is not null && GetFrame() is not null)
+                    if (!MobileStyle && renameBox is not null && GetFrame() is not null)
                         CommitPendingRename();
                     var joinFlow = drop.Parent is not null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
                     PreserveWindowsLayerFocus(() => MoveLayer(id, drop.Parent, drop.Index, expandDestination: !UsesWindowsDesktopStyle, joinFlow: joinFlow));
@@ -166,8 +189,10 @@ public sealed partial class DesignerLayerTree
                 return new(row.View, id, container.Controls.Count, id, false);
             return new(row.View, row.Parent, row.Index + (fraction > .5 ? 1 : 0), null, fraction > .5);
         }
-        // Keep the existing touch shortcut below the last root item.
-        if (MobileStyle && body.TranslatePoint(new Point(0, body.Bounds.Height), this) is { } end && point.Y >= end.Y)
+        // Keep the existing touch shortcut below the last root item, and enable it in the floating palette
+        // so children can be dragged out of containers into the open space below the list.
+        var lastChild = body.Children.LastOrDefault() ?? (Control)body;
+        if ((MobileStyle || AllowRootTailDrop) && lastChild.TranslatePoint(new Point(0, lastChild.Bounds.Height), this) is { } end && point.Y >= end.Y)
             return new(slots.LastOrDefault(slot => slot.Parent is null).View ?? body, null, editor!.Draft.Children.Count, null, true);
         return null;
     }
@@ -255,11 +280,15 @@ public sealed partial class DesignerLayerTree
     }
     private void EndDrag()
     {
+        var hadInteraction = dragPointer is not null || componentDragType is not null;
         var pointer = dragPointer; dragPointer = null; draggedId = null; dragging = false; componentDragType = null; refreshDropAfterLayout = false;
+        if (draggedRow is not null) { draggedRow.Opacity = 1; draggedRow = null; }
+        if (desktopDragCursorActive) { desktopDragCursorActive = false; ClearValue(CursorProperty); }
         scrollTimer.Stop(); ClearCandidate();
         dragKeyScope?.RemoveHandler(KeyDownEvent, CancelDragOnEscape);
         dragKeyScope = null;
         ResetWindowsLayerGrip();
         if (ReferenceEquals(pointer?.Captured, this)) pointer!.Capture(null);
+        if (hadInteraction && !disposed) InteractionEnded?.Invoke();
     }
 }

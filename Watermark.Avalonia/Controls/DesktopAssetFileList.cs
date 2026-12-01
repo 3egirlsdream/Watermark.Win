@@ -5,7 +5,6 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
-using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -15,45 +14,76 @@ using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>Two-column thumbnail browser with viewport-based realization.</summary>
+/// <summary>FKFinder-styled virtualized media file browser with fixed-size tiles/rows so panel resizing never stretches or jumps items.</summary>
 internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 {
-    private const int Columns = 2;
-    private const double Gap = 8;
-    private const int OverscanRows = 1;
+    internal const double FixedTileSize = 90;
+    private const double GridGap = 8;
+    private const double GridStride = FixedTileSize + GridGap;
+    internal const double ListRowHeight = 36;
+    private const double ListRowGap = 2;
+    private const double ListRowStride = ListRowHeight + ListRowGap;
+    private const int OverscanRows = 2;
+
+    private static readonly IBrush HoverFill = StudioTheme.HoverSurface;
+    private static readonly IBrush SelectedFill = StudioTheme.AccentSoft;
+    private static readonly IBrush SelectedHoverFill = StudioTheme.AccentSoftHover;
+    private static readonly IBrush AlternateRowFill = StudioTheme.AlternateRowSurface;
     private static readonly Pen DefaultOutline = new(StudioTheme.Border, 1);
     private static readonly Pen HoverOutline = new(StudioTheme.BorderStrong, 1);
     private static readonly Pen CurrentOutline = new(StudioTheme.Accent, 2);
     private static readonly Pen FocusOutline = new(StudioTheme.AccentPressed, 2);
 
     private readonly Dictionary<string, Tile> realized = new(StringComparer.Ordinal);
-    private readonly TileOutlines outlines;
+    private readonly RowBackdropLayer backdropLayer;
     private IReadOnlyList<WMWorkspaceMedia> original = [];
     private IReadOnlyList<WMWorkspaceMedia> items = [];
     private Dictionary<string, int> indices = new(StringComparer.Ordinal);
     private Func<WMWorkspaceMedia, IImage?> thumbnail = _ => null;
+    private Func<WMWorkspaceMedia, NativePreviewBitmapCache.Lease?>? acquireThumbnail;
     private Func<string, bool>? hasWatermark;
     private string? currentId;
     private Size viewport;
+    private int lastColumns = 2;
     private double offset;
     private Tile? hovered;
     private ContextMenu? openMenu;
+    private bool isListView;
 
     public event Action<string>? Selected;
     public event Action<string>? Toggled;
     public event Action<string, Control>? Hovered;
     public event Action? HoverEnded;
+    public event Action? MenuClosed;
     public Func<string, IReadOnlyList<MenuItem>>? CreateMediaCommands { get; set; }
 
     public DesktopAssetFileList()
     {
         Background = StudioTheme.CardSurface;
         ClipToBounds = true;
-        outlines = new TileOutlines(this) { IsHitTestVisible = false };
-        Children.Add(outlines);
+        backdropLayer = new RowBackdropLayer(this) { IsHitTestVisible = false };
+        Children.Add(backdropLayer);
     }
 
     public bool? SortAscending { get; private set; }
+
+    public bool IsListView
+    {
+        get => isListView;
+        set
+        {
+            if (isListView == value) return;
+            isListView = value;
+            CloseMenus();
+            ClearRealizedTiles();
+            offset = 0;
+            lastColumns = ColumnsFor(viewport.Width);
+            RealizeTiles(refresh: true);
+            InvalidateMeasure();
+            backdropLayer.InvalidateVisual();
+            RaiseScrollInvalidated(EventArgs.Empty);
+        }
+    }
 
     public void SortByName()
     {
@@ -62,21 +92,36 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     }
 
     public void Present(IReadOnlyList<WMWorkspaceMedia> media, string? currentMediaId,
-        Func<WMWorkspaceMedia, IImage?> getThumbnail, Func<string, bool>? getHasWatermark)
+        Func<WMWorkspaceMedia, IImage?> getThumbnail, Func<string, bool>? getHasWatermark,
+        Func<WMWorkspaceMedia, NativePreviewBitmapCache.Lease?>? getThumbnailLease = null)
     {
         original = media;
         currentId = currentMediaId;
         thumbnail = getThumbnail;
+        acquireThumbnail = getThumbnailLease;
         hasWatermark = getHasWatermark;
         UpdateItems();
     }
 
+    private void ClearRealizedTiles()
+    {
+        foreach (var tile in realized.Values.ToArray())
+        {
+            EndHover(tile);
+            tile.ContextMenu?.Close();
+            tile.SetThumbnail(null, null);
+            Children.Remove(tile);
+        }
+        realized.Clear();
+    }
+
     private void UpdateItems(bool keepAnchor = true)
     {
-        // Keep the top visible photo in view across passive changes to the library.
-        var oldRow = (int)Math.Floor(offset / RowStride);
-        var oldIndex = oldRow * Columns;
-        var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
+        var cols = ActiveColumns;
+        var stride = ActiveRowStride;
+        var oldRow = stride > 0 ? (int)Math.Floor(offset / stride) : 0;
+        var oldIndex = oldRow * cols;
+        var anchor = keepAnchor && oldIndex >= 0 && oldIndex < items.Count ? items[oldIndex].Id : null;
         items = SortAscending switch
         {
             true => original.OrderBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray(),
@@ -87,12 +132,17 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         for (var index = 0; index < items.Count; index++) indices.Add(items[index].Id, index);
 
         var anchored = anchor is not null && indices.TryGetValue(anchor, out var newIndex)
-            ? newIndex / Columns * RowStride + offset - oldRow * RowStride : keepAnchor ? offset : 0;
+            ? newIndex / cols * stride + offset - oldRow * stride : keepAnchor ? offset : 0;
         SetOffset(anchored);
         RealizeTiles(refresh: true);
         InvalidateMeasure();
-        outlines.InvalidateVisual();
+        backdropLayer.InvalidateVisual();
         RaiseScrollInvalidated(EventArgs.Empty);
+    }
+
+    public void ClearThumbnails()
+    {
+        foreach (var tile in realized.Values) tile.SetThumbnail(null, null);
     }
 
     public void CloseMenus()
@@ -106,8 +156,8 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     public bool IsLogicalScrollEnabled => true;
     public Size Viewport => viewport;
     public Size Extent => new(viewport.Width, ContentHeight(viewport.Width));
-    public Size ScrollSize => new(0, RowStride);
-    public Size PageScrollSize => new(0, Math.Max(RowStride, viewport.Height - RowStride));
+    public Size ScrollSize => new(0, ActiveRowStride);
+    public Size PageScrollSize => new(0, Math.Max(ActiveRowStride, viewport.Height - ActiveRowStride));
     public event EventHandler? ScrollInvalidated;
     public void RaiseScrollInvalidated(EventArgs e) => ScrollInvalidated?.Invoke(this, e);
 
@@ -119,7 +169,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             if (!SetOffset(value.Y)) return;
             RealizeTiles();
             InvalidateMeasure();
-            outlines.InvalidateVisual();
+            backdropLayer.InvalidateVisual();
             RaiseScrollInvalidated(EventArgs.Empty);
         }
     }
@@ -127,7 +177,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     private bool SetOffset(double value)
     {
         var next = double.IsFinite(value) ? Math.Clamp(value, 0, Math.Max(0, Extent.Height - viewport.Height)) : 0;
-        if (offset == next) return false;
+        if (Math.Abs(offset - next) < 0.001) return false;
         offset = next;
         CloseMenus();
         return true;
@@ -144,64 +194,120 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     private bool ScrollToTile(int index)
     {
         var previous = offset;
-        var top = index / Columns * RowStride;
+        var top = index / ActiveColumns * ActiveRowStride;
+        var itemHeight = isListView ? ListRowHeight : FixedTileSize;
         if (top < offset) Offset = new Vector(0, top);
-        else if (top + CellSize > offset + viewport.Height) Offset = new Vector(0, top + CellSize - viewport.Height);
+        else if (top + itemHeight > offset + viewport.Height) Offset = new Vector(0, top + itemHeight - viewport.Height);
         return previous != offset;
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
         var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 204;
-        var size = new Size(width, double.IsFinite(availableSize.Height) ? availableSize.Height : Math.Min(ContentHeight(width), 600));
-        var changed = viewport != size;
-        var oldStride = RowStride;
+        var height = double.IsFinite(availableSize.Height) ? availableSize.Height : Math.Min(ContentHeight(width), 600);
+        var size = new Size(width, height);
+        var previousViewport = viewport;
+        var previousCols = lastColumns;
+        var previousExtentHeight = ContentHeight(previousViewport.Width);
+
         viewport = size;
-        SetOffset(oldStride == RowStride ? offset : offset / oldStride * RowStride);
-        RealizeTiles();
-        outlines.Measure(size);
-        var cell = new Size(CellSize, CellSize);
-        foreach (var tile in realized.Values) tile.Measure(cell);
-        if (changed)
+        var nextCols = ColumnsFor(width);
+        lastColumns = nextCols;
+
+        // Only adjust scroll anchor when the grid column count actually changes;
+        // resizing within the same column count keeps scroll offset and item sizes completely stable.
+        if (!isListView && previousCols != nextCols && items.Count > 0 && previousCols > 0)
         {
-            CloseMenus();
-            outlines.InvalidateVisual();
+            var topRow = (int)Math.Floor(offset / GridStride);
+            var firstVisibleIndex = Math.Clamp(topRow * previousCols, 0, items.Count - 1);
+            var remainder = offset - topRow * GridStride;
+            SetOffset(firstVisibleIndex / nextCols * GridStride + remainder);
+        }
+        else if (Math.Abs(previousViewport.Height - size.Height) > 0.5)
+        {
+            SetOffset(offset);
+        }
+
+        RealizeTiles();
+        backdropLayer.Measure(size);
+        var itemSize = isListView ? new Size(Math.Max(0, viewport.Width), ListRowHeight) : new Size(FixedTileSize, FixedTileSize);
+        foreach (var tile in realized.Values) tile.Measure(itemSize);
+
+        var nextExtentHeight = ContentHeight(width);
+        var heightOrColumnsChanged = previousCols != nextCols
+            || Math.Abs(previousViewport.Height - size.Height) > 0.5
+            || Math.Abs(previousExtentHeight - nextExtentHeight) > 0.5;
+        if (heightOrColumnsChanged)
+        {
+            backdropLayer.InvalidateVisual();
             RaiseScrollInvalidated(EventArgs.Empty);
+        }
+        else if (isListView && Math.Abs(previousViewport.Width - size.Width) > 0.5)
+        {
+            backdropLayer.InvalidateVisual();
         }
         return size;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        outlines.Arrange(new Rect(finalSize));
+        if (Math.Abs(viewport.Width - finalSize.Width) > 0.5 || Math.Abs(viewport.Height - finalSize.Height) > 0.5)
+        {
+            viewport = finalSize;
+            lastColumns = ColumnsFor(finalSize.Width);
+        }
+        backdropLayer.Arrange(new Rect(finalSize));
         foreach (var tile in realized.Values) tile.Arrange(TileBounds(tile.Index));
         return finalSize;
     }
 
-    private int RowCount => (items.Count + Columns - 1) / Columns;
-    private static double CellSizeFor(double width) => Math.Max(0, Math.Floor((width - Gap) / Columns));
-    private double CellSize => CellSizeFor(viewport.Width);
-    private double RowStride => CellSize + Gap;
-    private double ContentHeight(double width) => RowCount == 0 ? 0 : RowCount * (CellSizeFor(width) + Gap) - Gap;
+    private int ColumnsFor(double width)
+    {
+        if (isListView) return 1;
+        if (width <= 0) return 1;
+        return Math.Max(1, (int)Math.Floor((width + GridGap) / GridStride));
+    }
 
-    private Rect TileBounds(int index) => new((viewport.Width - Columns * CellSize - Gap) / 2 + index % Columns * RowStride,
-        index / Columns * RowStride - offset, CellSize, CellSize);
+    private int ActiveColumns => ColumnsFor(viewport.Width);
+    private int RowCount => (items.Count + ActiveColumns - 1) / ActiveColumns;
+    private double ActiveRowStride => isListView ? ListRowStride : GridStride;
+
+    private double ContentHeight(double width)
+    {
+        if (items.Count == 0) return 0;
+        if (isListView) return items.Count * ListRowStride - ListRowGap;
+        var cols = ColumnsFor(width);
+        var rows = (items.Count + cols - 1) / cols;
+        return rows * GridStride - GridGap;
+    }
+
+    private Rect TileBounds(int index)
+    {
+        if (isListView)
+            return new Rect(0, index * ListRowStride - offset, Math.Max(0, viewport.Width), ListRowHeight);
+        var cols = ActiveColumns;
+        // Left-aligned fixed-size grid (matching FKFinder FastFileListLayout) — zero horizontal shift on resize.
+        return new Rect(index % cols * GridStride, index / cols * GridStride - offset, FixedTileSize, FixedTileSize);
+    }
 
     private (int First, int End) VisibleRange()
     {
-        if (CellSize <= 0 || viewport.Height <= 0) return (0, 0);
-        var first = Math.Min(items.Count, (int)Math.Floor(offset / RowStride) * Columns);
-        var end = Math.Min(items.Count, (int)Math.Ceiling((offset + viewport.Height) / RowStride) * Columns);
+        var stride = ActiveRowStride;
+        if (stride <= 0 || viewport.Height <= 0) return (0, 0);
+        var cols = ActiveColumns;
+        var first = Math.Min(items.Count, Math.Max(0, (int)Math.Floor(offset / stride) * cols));
+        var end = Math.Min(items.Count, Math.Max(0, (int)Math.Ceiling((offset + viewport.Height) / stride) * cols));
         return (first, end);
     }
 
     private void RealizeTiles(bool refresh = false)
     {
+        var cols = ActiveColumns;
         var (first, end) = VisibleRange();
         if (end > first)
         {
-            first = Math.Max(0, first - OverscanRows * Columns);
-            end = Math.Min(items.Count, end + OverscanRows * Columns);
+            first = Math.Max(0, first - OverscanRows * cols);
+            end = Math.Min(items.Count, end + OverscanRows * cols);
         }
 
         foreach (var tile in realized.Values.ToArray())
@@ -213,7 +319,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             }
             EndHover(tile);
             tile.ContextMenu?.Close();
-            tile.Thumbnail.Source = null;
+            tile.SetThumbnail(null, null);
             realized.Remove(tile.MediaId);
             Children.Remove(tile);
         }
@@ -223,31 +329,59 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             var item = items[index];
             if (!realized.TryGetValue(item.Id, out var tile))
             {
-                tile = new Tile(this, item.Id, index);
+                tile = new Tile(this, item.Id, index, isListView);
                 realized.Add(item.Id, tile);
-                tile.Present(item, item.Id == currentId, thumbnail(item), hasWatermark?.Invoke(item.Id) == true);
+                PresentTile(tile, item);
                 Children.Insert(index - first + 1, tile);
             }
             else
             {
                 var childIndex = index - first + 1;
-                if (Children[childIndex] != tile)
+                if (childIndex < Children.Count && Children[childIndex] != tile)
                     Children.Move(Children.IndexOf(tile), childIndex);
-                if (refresh) tile.Present(item, item.Id == currentId, thumbnail(item), hasWatermark?.Invoke(item.Id) == true);
+                if (refresh) PresentTile(tile, item);
             }
         }
     }
 
-    private void DrawTiles(DrawingContext context)
+    private void PresentTile(Tile tile, WMWorkspaceMedia item)
+    {
+        var pixels = acquireThumbnail?.Invoke(item);
+        tile.SetThumbnail(pixels?.Bitmap ?? thumbnail(item), pixels);
+        tile.Present(item, item.Id == currentId, hasWatermark?.Invoke(item.Id) == true);
+    }
+
+    private void DrawBackdrop(DrawingContext context)
     {
         var (first, end) = VisibleRange();
         for (var index = first; index < end; index++)
         {
-            var id = items[index].Id;
-            var focus = realized.TryGetValue(id, out var tile) && tile.Open.IsFocused
+            var item = items[index];
+            var id = item.Id;
+            var bounds = TileBounds(index);
+            var isCurrent = id == currentId;
+            var isHovered = hovered?.MediaId == id;
+            var isFocused = realized.TryGetValue(id, out var tile) && tile.Open.IsFocused
                 && tile.Open.Classes.Contains(":focus-visible");
-            var pen = focus ? FocusOutline : id == currentId ? CurrentOutline : hovered?.MediaId == id ? HoverOutline : DefaultOutline;
-            context.DrawRectangle(null, pen, new RoundedRect(TileBounds(index).Deflate(1), 7));
+
+            if (isListView)
+            {
+                var fill = isCurrent
+                    ? (isHovered ? SelectedHoverFill : SelectedFill)
+                    : isHovered ? HoverFill
+                    : index % 2 == 1 ? AlternateRowFill : null;
+                var pen = isFocused ? FocusOutline : null;
+                if (fill is not null || pen is not null)
+                    context.DrawRectangle(fill, pen, new RoundedRect(bounds.Deflate(0.5), 8));
+            }
+            else
+            {
+                var fill = isCurrent
+                    ? (isHovered ? SelectedHoverFill : SelectedFill)
+                    : isHovered ? HoverFill : null;
+                var pen = isFocused ? FocusOutline : isCurrent ? CurrentOutline : isHovered ? HoverOutline : DefaultOutline;
+                context.DrawRectangle(fill, pen, new RoundedRect(bounds.Deflate(1), 8));
+            }
         }
     }
 
@@ -256,11 +390,13 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         base.OnKeyDown(e);
         if (e.Handled || e.KeyModifiers != KeyModifiers.None || items.Count == 0 || e.Source is not Control source
             || source.GetVisualAncestors().OfType<Tile>().FirstOrDefault() is not { } tile || !Owns(tile)) return;
-        var page = Math.Max(1, (int)(viewport.Height / RowStride) - 1);
+        var cols = ActiveColumns;
+        var stride = Math.Max(1, ActiveRowStride);
+        var page = Math.Max(1, (int)(viewport.Height / stride) - 1);
         var next = e.Key switch
         {
-            Key.Left => tile.Index % Columns == 0 ? tile.Index : tile.Index - 1,
-            Key.Right => tile.Index % Columns == Columns - 1 ? tile.Index : Math.Min(items.Count - 1, tile.Index + 1),
+            Key.Left => isListView ? tile.Index : (tile.Index % cols == 0 ? tile.Index : tile.Index - 1),
+            Key.Right => isListView ? tile.Index : (tile.Index % cols == cols - 1 ? tile.Index : Math.Min(items.Count - 1, tile.Index + 1)),
             Key.Up => VerticalIndex(tile.Index, -1),
             Key.Down => VerticalIndex(tile.Index, 1),
             Key.Home => 0,
@@ -281,8 +417,9 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
     private int VerticalIndex(int index, int rowDelta)
     {
-        var row = Math.Clamp(index / Columns + rowDelta, 0, RowCount - 1);
-        return Math.Min(row * Columns + index % Columns, items.Count - 1);
+        var cols = ActiveColumns;
+        var row = Math.Clamp(index / cols + rowDelta, 0, Math.Max(0, RowCount - 1));
+        return Math.Min(row * cols + index % cols, items.Count - 1);
     }
 
     private bool Owns(Tile tile) => realized.TryGetValue(tile.MediaId, out var active) && ReferenceEquals(active, tile);
@@ -293,7 +430,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             || openMenu is not null || !IsEffectivelyEnabled || ReferenceEquals(hovered, tile) || !Owns(tile)) return;
         EndHover();
         hovered = tile;
-        outlines.InvalidateVisual();
+        backdropLayer.InvalidateVisual();
         Hovered?.Invoke(tile.MediaId, tile);
     }
 
@@ -301,13 +438,13 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     {
         if (hovered is null || tile is not null && !ReferenceEquals(hovered, tile)) return;
         hovered = null;
-        outlines.InvalidateVisual();
+        backdropLayer.InvalidateVisual();
         HoverEnded?.Invoke();
     }
 
-    private sealed class TileOutlines(DesktopAssetFileList list) : Control
+    private sealed class RowBackdropLayer(DesktopAssetFileList list) : Control
     {
-        public override void Render(DrawingContext context) => list.DrawTiles(context);
+        public override void Render(DrawingContext context) => list.DrawBackdrop(context);
     }
 
     private sealed class Tile : Grid
@@ -323,56 +460,145 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             names.Register(presenter.Name, presenter);
             return presenter;
         });
+
         private readonly Control watermark;
         private readonly Control placeholder;
+        private readonly TextBlock? listNameLabel;
         private bool updating;
 
-        public Tile(DesktopAssetFileList list, string mediaId, int index)
+        public Tile(DesktopAssetFileList list, string mediaId, int index, bool listMode)
         {
             MediaId = mediaId;
             Index = index;
-            var icon = new PhosphorIcon("file-image", "light")
+
+            if (listMode)
             {
-                Width = 23, Height = 23, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-            };
-            TextElement.SetForeground(icon, StudioTheme.InkSecondary);
-            placeholder = icon;
-            var frame = new Border
+                ColumnDefinitions = new ColumnDefinitions("Auto,*");
+                var icon = new PhosphorIcon("file-image", "light")
+                {
+                    Width = 15, Height = 15,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                };
+                TextElement.SetForeground(icon, StudioTheme.InkMuted);
+                placeholder = icon;
+
+                var thumbFrame = new Border
+                {
+                    Width = 24, Height = 24,
+                    Background = StudioTheme.SubtleSurface,
+                    CornerRadius = StudioTheme.RadiusSm,
+                    BoxShadow = StudioTheme.ThumbnailShadow,
+                    ClipToBounds = true,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new Grid { Children = { Thumbnail, icon } }
+                };
+                AutomationProperties.SetAutomationId(thumbFrame, "desktop-media-thumb");
+
+                listNameLabel = new TextBlock
+                {
+                    FontFamily = StudioTheme.UiFont,
+                    FontSize = 13,
+                    Foreground = StudioTheme.InkPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+
+                var wmBadge = new Border
+                {
+                    Background = StudioTheme.AccentSoft,
+                    CornerRadius = StudioTheme.RadiusSm,
+                    Padding = new Thickness(5, 1),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsVisible = false,
+                    Child = new TextBlock
+                    {
+                        Text = "水印",
+                        FontFamily = StudioTheme.UiFont,
+                        FontSize = 10,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = StudioTheme.Accent
+                    }
+                };
+                watermark = wmBadge;
+
+                var rowContent = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                    ColumnSpacing = 8,
+                    Margin = new Thickness(4, 0, 8, 0)
+                };
+                rowContent.Children.Add(thumbFrame);
+                Grid.SetColumn(listNameLabel, 1);
+                rowContent.Children.Add(listNameLabel);
+                Grid.SetColumn(wmBadge, 2);
+                rowContent.Children.Add(wmBadge);
+
+                Open = new Button
+                {
+                    Content = rowContent, Template = OpenTemplate, MinWidth = 0, MinHeight = 0, Padding = default,
+                    FocusAdorner = null, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    Cursor = new Cursor(StandardCursorType.Hand)
+                };
+                Grid.SetColumn(Open, 1);
+
+                Check = CreateSelectionCheckBox(list, listMode: true);
+                Grid.SetColumn(Check, 0);
+                Children.Add(Check);
+                Children.Add(Open);
+            }
+            else
             {
-                Background = StudioTheme.SubtleSurface, CornerRadius = new CornerRadius(5), ClipToBounds = true, Child = Thumbnail
-            };
-            var art = new Grid { Margin = new Thickness(3), Children = { frame, icon } };
-            AutomationProperties.SetAutomationId(frame, "desktop-media-thumb");
-            var watermarkIcon = new PhosphorIcon("frame-corners") { Width = 14, Height = 14 };
-            TextElement.SetForeground(watermarkIcon, StudioTheme.AccentHover);
-            watermark = new Border
-            {
-                Background = Brushes.White, CornerRadius = new CornerRadius(4), BoxShadow = StudioTheme.CardShadow,
-                Width = 21, Height = 19, Margin = new Thickness(7), HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false, IsVisible = false, Child = watermarkIcon
-            };
-            Open = new Button
-            {
-                Content = art, Template = OpenTemplate, MinWidth = 0, MinHeight = 0, Padding = default,
-                FocusAdorner = null, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
-            };
+                var icon = new PhosphorIcon("file-image", "light")
+                {
+                    Width = 22, Height = 22,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                };
+                TextElement.SetForeground(icon, StudioTheme.InkMuted);
+                placeholder = icon;
+
+                var frame = new Border
+                {
+                    Background = StudioTheme.SubtleSurface,
+                    CornerRadius = StudioTheme.RadiusMd,
+                    BoxShadow = StudioTheme.ThumbnailShadow,
+                    ClipToBounds = true,
+                    Child = Thumbnail
+                };
+                var art = new Grid { Margin = new Thickness(4), Children = { frame, icon } };
+                AutomationProperties.SetAutomationId(frame, "desktop-media-thumb");
+
+                var watermarkIcon = new PhosphorIcon("frame-corners") { Width = 13, Height = 13 };
+                TextElement.SetForeground(watermarkIcon, StudioTheme.Accent);
+                watermark = new Border
+                {
+                    Background = StudioTheme.CardSurface,
+                    BorderBrush = StudioTheme.Border,
+                    BorderThickness = new Thickness(0.5),
+                    CornerRadius = StudioTheme.RadiusSm,
+                    BoxShadow = StudioTheme.CardShadow,
+                    Width = 22, Height = 20, Margin = new Thickness(8),
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+                    IsHitTestVisible = false, IsVisible = false,
+                    Child = watermarkIcon
+                };
+
+                Open = new Button
+                {
+                    Content = art, Template = OpenTemplate, MinWidth = 0, MinHeight = 0, Padding = default,
+                    FocusAdorner = null, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    Cursor = new Cursor(StandardCursorType.Hand)
+                };
+
+                Check = CreateSelectionCheckBox(list, listMode: false);
+                Children.Add(Open);
+                Children.Add(watermark);
+                Children.Add(Check);
+            }
+
             AutomationProperties.SetAutomationId(Open, "desktop-media-open");
             Open.Click += (_, _) => { if (list.Owns(this)) list.Selected?.Invoke(MediaId); };
-            Open.GotFocus += (_, _) => list.outlines.InvalidateVisual();
-            Open.LostFocus += (_, _) => list.outlines.InvalidateVisual();
-
-            Check = new CheckBox
-            {
-                Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = default, FocusAdorner = null,
-                Template = SelectionTemplate(), Classes = { "desktop-media-selection" },
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(4)
-            };
-            AutomationProperties.SetAutomationId(Check, "desktop-media-check");
-            Check.IsCheckedChanged += (_, _) =>
-            {
-                if (!updating && list.Owns(this)) list.Toggled?.Invoke(MediaId);
-            };
+            Open.GotFocus += (_, _) => list.backdropLayer.InvalidateVisual();
+            Open.LostFocus += (_, _) => list.backdropLayer.InvalidateVisual();
 
             var menu = new ContextMenu();
             menu.Opening += (_, args) =>
@@ -390,17 +616,34 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             {
                 if (ReferenceEquals(list.openMenu, menu)) list.openMenu = null;
                 menu.ItemsSource = null;
+                list.MenuClosed?.Invoke();
             };
             AutomationProperties.SetAutomationId(menu, "desktop-media-context-menu");
             ContextMenu = menu;
-            Children.Add(Open);
-            Children.Add(watermark);
-            Children.Add(Check);
+
             PointerEntered += (_, args) => list.BeginHover(this, args);
             PointerMoved += (_, args) => list.BeginHover(this, args);
             PointerExited += (_, _) => list.EndHover(this);
             AddHandler(PointerPressedEvent, (_, _) => list.EndHover(this), RoutingStrategies.Tunnel);
             AutomationProperties.SetAutomationId(this, "desktop-media-tile");
+        }
+
+        private CheckBox CreateSelectionCheckBox(DesktopAssetFileList list, bool listMode)
+        {
+            var check = new CheckBox
+            {
+                Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = default, FocusAdorner = null,
+                Template = SelectionTemplate(), Classes = { "desktop-media-selection" },
+                HorizontalAlignment = listMode ? HorizontalAlignment.Center : HorizontalAlignment.Right,
+                VerticalAlignment = listMode ? VerticalAlignment.Center : VerticalAlignment.Top,
+                Margin = listMode ? new Thickness(6, 0, 2, 0) : new Thickness(5)
+            };
+            AutomationProperties.SetAutomationId(check, "desktop-media-check");
+            check.IsCheckedChanged += (_, _) =>
+            {
+                if (!updating && list.Owns(this)) list.Toggled?.Invoke(MediaId);
+            };
+            return check;
         }
 
         public string MediaId { get; }
@@ -409,7 +652,18 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         public CheckBox Check { get; }
         public Image Thumbnail { get; } = new() { Stretch = Stretch.UniformToFill };
 
-        public void Present(WMWorkspaceMedia item, bool current, IImage? thumbnail, bool hasWatermark)
+        private NativePreviewBitmapCache.Lease? thumbnailLease;
+
+        public void SetThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease)
+        {
+            var previous = thumbnailLease;
+            thumbnailLease = lease;
+            Thumbnail.Source = image;
+            placeholder.IsVisible = image is null;
+            previous?.Dispose();
+        }
+
+        public void Present(WMWorkspaceMedia item, bool current, bool hasWatermark)
         {
             AutomationProperties.SetName(Open, item.DisplayName);
             AutomationProperties.SetHelpText(Open, hasWatermark ? "已设置水印" : "");
@@ -418,9 +672,8 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             Check.IsChecked = item.IsSelected;
             updating = false;
             Open.Classes.Set("current", current);
-            Thumbnail.Source = thumbnail;
-            placeholder.IsVisible = thumbnail is null;
             watermark.IsVisible = hasWatermark;
+            if (listNameLabel is not null) listNameLabel.Text = item.DisplayName;
         }
     }
 
@@ -428,18 +681,19 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     {
         var square = new Border
         {
-            Width = 14, Height = 14, CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1), BoxShadow = StudioTheme.CardShadow,
+            Width = 16, Height = 16, CornerRadius = StudioTheme.RadiusSm, BorderThickness = new Thickness(0),
+            BoxShadow = StudioTheme.CardShadow,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         var mark = new PhosphorIcon("check") { Width = 11, Height = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(mark, Brushes.White);
-        var icon = new Grid { Width = 14, Height = 14, Children = { square, mark } };
+        var icon = new Grid { Width = 16, Height = 16, Children = { square, mark } };
         AutomationProperties.SetAutomationId(icon, "desktop-media-checkbox-square");
-        square.Bind(Border.BackgroundProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected == true ? StudioTheme.Accent : Brushes.White));
-        square.Bind(Border.BorderBrushProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected == true ? StudioTheme.Accent : StudioTheme.BorderStrong));
+        square.Bind(Border.BackgroundProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected =>
+            selected == true ? StudioTheme.Info : StudioTheme.Brush("#E9E9E9")));
         mark.Bind(IsVisibleProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected == true));
         var frame = new Border { Child = icon, Background = Brushes.Transparent };
-        var outline = new DesktopAccountFocusOutline { TargetCornerRadius = new CornerRadius(3), SnapToDevicePixels = true, IsHitTestVisible = false };
+        var outline = new DesktopAccountFocusOutline { TargetCornerRadius = StudioTheme.RadiusSm, SnapToDevicePixels = true, IsHitTestVisible = false };
         return new Grid { Children = { frame, outline } };
     });
 }

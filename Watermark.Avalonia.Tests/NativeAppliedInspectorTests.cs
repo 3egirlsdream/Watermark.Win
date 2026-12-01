@@ -36,7 +36,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Equal("AFTER", view.PreviewText);
         AssertStages(before, context.Host.Metrics.Snapshot(), 0);
         Assert.False(ByName<Button>(context.Window, "应用模板").IsEffectivelyEnabled);
-        Click(context.Window, "应用模板"); Click(context.Window, "取消预览"); Click(context.Inspector, "复制");
+        Click(context.Window, "应用模板"); Click(context.Window, "退出"); Click(context.Inspector, "复制");
         context.Window.Close(); await Task.Delay(20);
         Assert.True(context.Window.IsVisible); Assert.True(dialog.IsVisible); Assert.Equal(history, editor.HistoryCount);
         Click(view, complete ? "完成" : "取消"); await Until(() => !dialog.IsVisible && !Field<bool>(context.Window, "editingApplied"));
@@ -221,7 +221,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         lock (Field<object>(context.Session, "gate")) pending.Add(settled.Task);
         try
         {
-            Click(footer, "取消预览");
+            Click(footer, "退出");
             await Until(() => commands.All(command => !command.IsEffectivelyEnabled));
             var scope = footer.GetVisualDescendants().OfType<CheckBox>().Single();
             Assert.True(scope.IsEffectivelyEnabled);
@@ -414,7 +414,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             await File.WriteAllBytesAsync(asset, png.ToArray());
         }
         await library.Library.RefreshChangedAsync();
-        Click(context.Window, "取消预览");
+        Click(context.Window, "退出");
         await Until(() => !context.Host.Controller.State.HasTransientEdits);
         var sidebar = Field<TemplateLibraryControls>(context.Window, "templateSidebar");
         await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用模板 改名目录的套用模板"));
@@ -728,7 +728,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task AppliedV2Template_KeepsItsNestedFlexLayoutAndCommitsFromTheLayoutOverlay()
+    public async Task AppliedV2Template_KeepsItsNestedFlexLayoutAndCommitsFromTheCombinedPanel()
     {
         await using var context = await OpenAsync(document =>
         {
@@ -756,20 +756,31 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.DoesNotContain(context.Inspector.GetVisualDescendants().OfType<Control>(),
             control => AutomationProperties.GetName(control) is "定位方式" or "排列方向" or "统一间距");
 
-        var overlay = Assert.Single(context.Window.GetVisualDescendants().OfType<TemplateLayoutOverlay>());
+        var palette = Assert.Single(context.Window.GetVisualDescendants().OfType<TemplateComponentPalette>());
         var initialFrame = context.Surface.CurrentFrame!;
         var initialSecond = Assert.Single(initialFrame.Layers, layer => layer.NodeId == "SECOND").Bounds;
         Assert.Equal("GROUP", initialSecond.ParentId);
         var before = context.Host.Metrics.Snapshot();
         var history = editor.HistoryCount;
-        Click(overlay, "布局");
+        Assert.False(palette.IsExpanded);
+        Click(palette, "组件、图层和布局");
         Dispatcher.UIThread.RunJobs();
         context.Window.UpdateLayout();
-        Assert.True(overlay.IsOpen);
+        var layout = Assert.Single(palette.GetVisualDescendants().OfType<TemplateLayoutPanel>());
+        var layers = Assert.Single(palette.GetVisualDescendants().OfType<DesignerLayerTree>());
+        Assert.True(palette.IsExpanded);
+        Assert.True(layers.IsEffectivelyVisible);
+        Assert.True(layout.IsEffectivelyVisible);
+        var panel = Assert.Single(palette.GetVisualDescendants().OfType<Border>(),
+            border => AutomationProperties.GetAutomationId(border) == "template-components-panel");
+        Assert.True(panel.IsVisualAncestorOf(layout));
+        Assert.True(panel.IsVisualAncestorOf(layers));
+        Assert.True(layers.TranslatePoint(default, panel)!.Value.X < layout.TranslatePoint(default, panel)!.Value.X);
+        Assert.Empty(context.Window.GetVisualDescendants().OfType<TemplateLayoutOverlay>());
         Assert.True(context.Surface.IsEffectivelyEnabled);
-        Assert.Contains(overlay.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "连续布局");
+        Assert.Contains(layout.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "连续布局");
 
-        var gap = ByName<NumericUpDown>(overlay, "统一间距");
+        var gap = ByName<NumericUpDown>(layout, "统一间距");
         gap.Value = 2m;
         gap.Value = 4m;
         Assert.True(editor.IsTransactionActive);
@@ -780,7 +791,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Equal("GROUP", updated.ParentId);
         Assert.Equal(0.04 * Math.Min(initialFrame.ContentViewport.Width, initialFrame.ContentViewport.Height),
             updated.X - initialSecond.X, 6);
-        Assert.True(overlay.CommitPendingInputs());
+        Assert.True(layout.CommitPendingInputs());
         Assert.False(editor.IsTransactionActive);
         Assert.Equal(history + 1, editor.HistoryCount);
         AssertStages(before, context.Host.Metrics.Snapshot(), 0);
@@ -797,7 +808,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task AppliedTemplate_LineKeepsAppearanceInTheInspectorAndPositionInTheCanvasOverlay()
+    public async Task AppliedTemplate_LineKeepsAppearanceInTheInspectorAndPositionInTheCombinedPanel()
     {
         await using var context = await OpenAsync(document => document.Children.Add(new WMLine
         {
@@ -809,23 +820,29 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Contains(inspector.GetVisualDescendants().OfType<NumericUpDown>(), field => AutomationProperties.GetName(field) == "粗细");
         Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<NumericUpDown>(),
             field => AutomationProperties.GetName(field) is "水平坐标" or "上外边距");
-        var overlay = Assert.Single(context.Window.GetVisualDescendants().OfType<TemplateLayoutOverlay>());
+        var palette = Assert.Single(context.Window.GetVisualDescendants().OfType<TemplateComponentPalette>());
         var before = context.Host.Metrics.Snapshot();
         var frame = context.Surface.CurrentFrame;
-        Click(overlay, "布局");
         context.Window.UpdateLayout();
-        Assert.True(overlay.IsOpen);
+        var canvasCorner = context.Surface.TranslatePoint(
+            new Point(context.Surface.Bounds.Width - 16, context.Surface.Bounds.Height - 16), context.Window)!.Value;
+        context.Window.MouseDown(canvasCorner, MouseButton.Right);
+        context.Window.MouseUp(canvasCorner, MouseButton.Right);
+        context.Window.UpdateLayout();
+        var layout = Assert.Single(palette.GetVisualDescendants().OfType<TemplateLayoutPanel>());
+        Assert.True(palette.IsExpanded);
+        Assert.True(layout.IsEffectivelyVisible);
         Assert.True(context.Surface.IsEffectivelyEnabled);
-        var advanced = ByName<Expander>(overlay, "高级布局");
+        var advanced = ByName<Expander>(layout, "高级布局");
         advanced.IsExpanded = true;
         context.Window.UpdateLayout();
-        Assert.NotNull(ByName<NumericUpDown>(overlay, "水平坐标"));
-        Assert.NotNull(ByName<NumericUpDown>(overlay, "垂直坐标"));
+        Assert.NotNull(ByName<NumericUpDown>(layout, "水平坐标"));
+        Assert.NotNull(ByName<NumericUpDown>(layout, "垂直坐标"));
         await context.SelectAsync("LOGO");
         Dispatcher.UIThread.RunJobs();
         context.Window.UpdateLayout();
-        Assert.True(overlay.IsOpen);
-        var offset = ByName<NumericUpDown>(overlay, "水平坐标");
+        Assert.True(layout.IsEffectivelyVisible);
+        var offset = ByName<NumericUpDown>(layout, "水平坐标");
         var logo = Assert.IsType<WMLogo>(WMControlTree.Find(context.Editor.Draft, "LOGO"));
         Assert.Equal((decimal)logo.Style.Transform.OffsetXPercent, offset.Value);
         Assert.Same(frame, context.Surface.CurrentFrame);
@@ -838,9 +855,13 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Assert.Equal(1, context.Editor.HistoryCount);
         var adjusted = Assert.Single(context.Surface.CurrentFrame!.Layers, layer => layer.NodeId == "LOGO").Bounds;
         Assert.Equal(3, adjusted.Transform.OffsetXPercent - original.Transform.OffsetXPercent, 6);
-        Assert.True(overlay.CommitPendingInputs());
+        Assert.True(layout.CommitPendingInputs());
         Assert.False(context.Editor.IsTransactionActive);
         Assert.Equal(2, context.Editor.HistoryCount);
+        context.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        context.Window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Assert.False(palette.IsExpanded);
+        Assert.False(layout.IsEffectivelyVisible);
         await EditHistoryAsync(context);
         var undone = Assert.Single(context.Surface.CurrentFrame!.Layers, layer => layer.NodeId == "LOGO").Bounds;
         Assert.Equal(original.Transform.OffsetXPercent, undone.Transform.OffsetXPercent, 6);

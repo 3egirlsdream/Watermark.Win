@@ -341,7 +341,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         };
         AutomationProperties.SetAutomationId(scroll, "desktop-export-scroll");
         var layout = new ExportLayout(scroll, resultScroll, footerFrame, footerSpace, panel);
-        surface = new Border { BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(1, 0, 0, 0), Child = layout };
+        surface = new Border { Background = StudioTheme.CardSurface, BorderThickness = default, Child = layout };
         Content = surface;
         Quality.GotFocus += (_, _) => layout.RevealAboveFooter(Quality);
         customSize.GotFocus += (_, _) => layout.RevealAboveFooter(custom);

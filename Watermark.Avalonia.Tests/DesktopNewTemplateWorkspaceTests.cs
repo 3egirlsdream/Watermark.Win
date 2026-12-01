@@ -46,10 +46,13 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var canvas = Field<TemplateCanvas>(window, "appliedCanvas");
         var preview = Field<DesktopPreviewControls>(window, "previewPane");
         var layers = Field<DesignerLayerTree>(window, "appliedLayers");
+        var tour = Field<DesktopTourOverlay>(window, "tourOverlay");
 
-        Click(Button(window, "模板设计器"));
+        // Trigger new template from sidebar "+" while a photo is already selected -> enters inline design + non-blocking coachmark.
+        Click(Button(Field<TemplateLibraryControls>(window, "templateSidebar"), "新建模板"));
         await Until(() => canvas is { CurrentFrame: not null, IsEffectivelyVisible: true, IsHitTestVisible: true }
             && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        await Until(() => tour.IsActive && tour.Mode == DesktopTourMode.Coachmark);
         Assert.Contains(canvas, preview.GetVisualDescendants());
         Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
         Assert.Equal("Actual camera", Field<WMPreTemplateProxy>(window, "appliedProxy").Exif["Make"]);
@@ -57,8 +60,10 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var draft = canvas.Editor!;
         Assert.Equal(WMCanvasSizingMode.FollowPrimary, draft.Draft.CanvasSizing.Mode);
         draft.Mutate("重命名模板", () => draft.Draft.Name = "从当前照片建立");
-        Click(Button(window, "组件和图层"));
-        await Until(() => layers.IsEffectivelyVisible);
+
+        // The template panel opens immediately and dismisses the coachmark.
+        Click(Button(window, "组件、图层和布局"));
+        await Until(() => layers.IsEffectivelyVisible && !tour.IsActive);
         Click(Button(window, "添加分割线"));
         Assert.Single(draft.Draft.Children.OfType<WMLine>());
         var beforeSave = host.Controller.State;
@@ -77,10 +82,15 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Assert.Same(beforeSave, host.Controller.State);
         Assert.Equal(beforeMetrics.Calls, host.Metrics.Snapshot().Calls);
 
-        Click(Button(window, "取消预览"));
+        var exit = Button(window, "退出");
+        Assert.Equal("退出", Assert.IsAssignableFrom<TextBlock>(exit.Content).Text);
+        Click(exit);
         await Until(() => !canvas.IsEffectivelyVisible);
         var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
-        Click(Button(sidebar, "应用模板 从当前照片建立"));
+        const string savedTemplateAction = "应用模板 从当前照片建立";
+        await Until(() => sidebar.GetVisualDescendants().OfType<Button>()
+            .Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == savedTemplateAction));
+        Click(Button(sidebar, savedTemplateAction));
         await Until(() => canvas.IsEffectivelyVisible && canvas.Editor?.Draft.ID == saved.ID && canvas.CurrentFrame is not null);
         Assert.Equal("Actual camera", Field<WMPreTemplateProxy>(window, "appliedProxy").Exif["Make"]);
         Assert.Single(canvas.Editor!.Draft.Children.OfType<WMLine>());
@@ -96,7 +106,10 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var host = fixture.Host;
         var canvas = Field<TemplateCanvas>(window, "appliedCanvas");
         var layers = Field<DesignerLayerTree>(window, "appliedLayers");
-        Button(window, "模板设计器").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        var preview = Field<DesktopPreviewControls>(window, "previewPane");
+        Assert.True(preview.DesignTemplateButton.IsEffectivelyVisible);
+        Assert.Equal("设计模板", AutomationProperties.GetName(preview.DesignTemplateButton));
+        preview.DesignTemplateButton.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
         await Until(() => canvas is { CurrentFrame: not null, IsEffectivelyVisible: true, IsHitTestVisible: true }
             && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         var editor = canvas.Editor!;
@@ -114,7 +127,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Assert.Equal("添加容器", AutomationProperties.GetName(tile));
         window.MouseMove(Center(tile, window));
         Assert.True(palette.IsExpanded);
-        window.MouseMove(Center(canvas, window));
+        window.MouseMove(canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, canvas.Bounds.Height - 16), window)!.Value);
         await Until(() => !palette.IsExpanded);
 
         Assert.True(toggle.Focus());
@@ -172,31 +185,155 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task RealWorkbench_NewTemplateUsesInClientModalAndReturnsWithoutPhotoProcessing()
+    public async Task RealWorkbench_EmptyWorkspaceNewTemplateRunsFourStepSpotlightTourAndSupportsEscape()
     {
-        await using var fixture=await Fixture.Open(startEmpty: true);var window=fixture.Window;var host=fixture.Host;
-        var sidebar=Field<TemplateLibraryControls>(window,"templateSidebar");await Until(()=>sidebar.IsEffectivelyVisible);window.UpdateLayout();var trigger=Button(sidebar,"新建模板");trigger.Focus();var preview=host.Controller.State.PreviewUrl;var history=host.Controller.State.History.ToArray();var metrics=host.Metrics.Snapshot();var library=Field<WMNativeTemplateLibraryHost>(window,"templateLibrary");var libraryMetrics=library.Metrics.Snapshot();
-        Click(trigger);await Until(()=>Field<DesktopNewTemplateDialog?>(window,"newTemplateDialog")is{IsOpen:true});var dialog=Field<DesktopNewTemplateDialog>(window,"newTemplateDialog");window.UpdateLayout();
-        var background=Field<Control>(window,"applicationContent");Assert.Empty(window.OwnedWindows);Assert.Equal(background.Bounds.Size,dialog.Bounds.Size);Assert.True(background.IsEnabled);Assert.False(background.IsHitTestVisible);
-        Button(dialog,"关闭新建模板").Focus();window.KeyPressQwerty(PhysicalKey.Z,RawInputModifiers.Control);window.KeyReleaseQwerty(PhysicalKey.Z,RawInputModifiers.Control);await Task.Delay(30);
-        Assert.Equal(preview,host.Controller.State.PreviewUrl);Assert.Equal(history,host.Controller.State.History);Assert.True(dialog.IsOpen);
-        // Escape belongs to the popup before it belongs to the dialog.
-        var mode=dialog.Form.GetVisualDescendants().OfType<NativeSelect>().Single(s=>AutomationProperties.GetName(s)=="画布策略");mode.IsDropDownOpen=true;window.UpdateLayout();Escape();Assert.False(mode.IsDropDownOpen);Assert.True(dialog.IsOpen);Escape();
-        await Until(()=>Field<DesktopNewTemplateDialog?>(window,"newTemplateDialog")is null);window.UpdateLayout();Assert.True(trigger.IsFocused);Assert.True(background.IsHitTestVisible);Assert.Empty(window.OwnedWindows);
-        Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));Assert.Equal(libraryMetrics.Calls.OrderBy(p=>p.Key),library.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
-        void Click(Control control){var point=Center(control,window);window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);}
-        void Escape(){window.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();window.UpdateLayout();}
+        var tempDir = Path.Combine(Path.GetTempPath(), "watermark-tour-test", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var photoPath = Path.Combine(tempDir, "tour-photo.png");
+        using (var bitmap = new SkiaSharp.SKBitmap(240, 160))
+        {
+            bitmap.Erase(SkiaSharp.SKColors.CornflowerBlue);
+            using var bytes = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(photoPath, bytes.ToArray());
+        }
+        try
+        {
+            var picker = new SingleFilePhotoPicker(photoPath);
+            await using var fixture = await Fixture.Open(
+                photoPickerFactory: (_, _) => picker,
+                startEmpty: true);
+            var window = fixture.Window;
+            var host = fixture.Host;
+            var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
+            var tour = Field<DesktopTourOverlay>(window, "tourOverlay");
+            var canvas = Field<TemplateCanvas>(window, "appliedCanvas");
+            var palette = Assert.Single(window.GetVisualDescendants().OfType<TemplateComponentPalette>());
+            await Until(() => sidebar.IsEffectivelyVisible);
+            window.UpdateLayout();
+
+            var beforeMetrics = host.Metrics.Snapshot();
+            var trigger = Button(sidebar, "新建模板");
+            Click(trigger);
+            await Until(() => tour.IsActive && tour.Mode == DesktopTourMode.Spotlight && tour.CurrentStepId == "import");
+            Assert.Empty(window.OwnedWindows);
+            Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+
+            // Pressing Escape dismisses the tour cleanly without mutating photo state.
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            await Until(() => !tour.IsActive);
+            Assert.Equal(beforeMetrics.Calls.OrderBy(p => p.Key), host.Metrics.Snapshot().Calls.OrderBy(p => p.Key));
+
+            // Walk through all 4 steps: 导入图片 -> 选择图片 -> 编辑 -> 触发模板设计.
+            Click(trigger);
+            await Until(() => tour.IsActive && tour.CurrentStepId == "import");
+
+            // Step 1: 导入图片
+            Click(ById<Button>(tour, "tour-primary-action"));
+            await Until(() => host.Controller.State.Media.Count == 1
+                && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady
+                && tour.CurrentStepId == "select"
+                && ById<Button>(tour, "tour-primary-action").IsEnabled);
+
+            // Step 2: 选择图片
+            Click(ById<Button>(tour, "tour-primary-action"));
+            await Until(() => tour.CurrentStepId == "edit" && ById<Button>(tour, "tour-primary-action").IsEnabled);
+
+            // Step 3: 编辑 (enters live workspace template editing)
+            Click(ById<Button>(tour, "tour-primary-action"));
+            await Until(() => canvas is { CurrentFrame: not null, IsEffectivelyVisible: true }
+                && tour.CurrentStepId == "design"
+                && ById<Button>(tour, "tour-primary-action").IsEnabled);
+            Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+
+            // Step 4: 触发模板设计 -> expands component palette & dismisses tour
+            Click(ById<Button>(tour, "tour-primary-action"));
+            await Until(() => !tour.IsActive && palette.IsExpanded);
+
+            static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            static T ById<T>(Control owner, string id) where T : Control =>
+                Assert.Single(owner.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
     }
 
     [AvaloniaFact]
-    public async Task RealWorkbench_NewTemplateCreatesCanonicalV2OpensDesignerAndOwnerCloseDisposesModal()
+    public async Task RealWorkbench_TemplateMenuOmitsStandaloneDesignersAndUsesUnifiedEntries()
     {
-        await using var fixture=await Fixture.Open(startEmpty: true);var window=fixture.Window;var sidebar=Field<TemplateLibraryControls>(window,"templateSidebar");await Until(()=>sidebar.IsEffectivelyVisible);window.UpdateLayout();
-        Click(Button(sidebar,"新建模板"));await Until(()=>Field<DesktopNewTemplateDialog?>(window,"newTemplateDialog")is{IsOpen:true});var dialog=Field<DesktopNewTemplateDialog>(window,"newTemplateDialog");
-        dialog.Form.GetVisualDescendants().OfType<TextBox>().Single().Text="桌面弹层创建";var selects=dialog.Form.GetVisualDescendants().OfType<NativeSelect>().ToArray();selects.Single(s=>AutomationProperties.GetName(s)=="画布策略").SelectedIndex=1;selects.Single(s=>AutomationProperties.GetName(s)=="画布比例").SelectedItem="3:4";dialog.Form.GetVisualDescendants().OfType<ToggleSwitch>().Single().IsChecked=false;window.UpdateLayout();
-        Click(Button(dialog,"创建并编辑"));await Until(()=>Field<DesktopNewTemplateDialog?>(window,"newTemplateDialog")is null&&window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());var id=await dialog.Result;Assert.NotNull(id);
-        var library=Field<WMNativeTemplateLibraryHost>(window,"templateLibrary");var saved=await WMTemplateDocument.LoadAsync(library.ConfigPath(id!));Assert.Equal(WMLayoutMigration.CurrentSchemaVersion,saved.LayoutSchemaVersion);Assert.Equal("桌面弹层创建",saved.Name);Assert.Equal(WMCanvasSizingMode.Fixed,saved.CanvasSizing.Mode);Assert.Equal((4500,6000),(saved.CanvasSizing.ReferenceWidth,saved.CanvasSizing.ReferenceHeight));Assert.False(saved.HasPrimaryImage);Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(saved));
-        var designer=window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Single();await designer.RequestCloseAsync();await Until(()=>!designer.IsVisible);await Until(()=>sidebar.IsEffectivelyVisible);window.UpdateLayout();Click(Button(sidebar,"新建模板"));await Until(()=>Field<DesktopNewTemplateDialog?>(window,"newTemplateDialog")is{IsOpen:true});var second=Field<DesktopNewTemplateDialog>(window,"newTemplateDialog");window.Close();await Until(()=>!window.IsVisible);Assert.Null(await second.Result);await second.Form.PendingDisposal;
-        void Click(Control control){var point=Center(control,window);window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);}
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var templateMenuButton = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+            button => AutomationProperties.GetAutomationId(button) == "desktop-titlebar-menu-templates");
+        var headers = templateMenuButton.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header as string).ToArray();
+        Assert.Equal(new[] { "新建模板", "编辑当前模板", "导入模板…", "我的模板", "模板市场", "模板收藏", "图标库" }, headers);
+        Assert.DoesNotContain("模板设计器", headers);
+        Assert.DoesNotContain("空白模板编辑器", headers);
+        Assert.DoesNotContain("单独打开当前模板编辑器", headers);
+    }
+
+    [AvaloniaFact]
+    public void TourOverlay_PillCutoutClampsRadiusAndDimsOutsideUniformly()
+    {
+        var target = new Border
+        {
+            Width = 96, Height = 28,
+            HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top,
+            Margin = new Thickness(0, 14, 0, 0),
+            Background = global::Avalonia.Media.Brushes.White
+        };
+        var tour = new DesktopTourOverlay();
+        var root = new Grid
+        {
+            Width = 800, Height = 500,
+            Background = global::Avalonia.Media.Brushes.White,
+            Children = { target, tour }
+        };
+        var window = new Window { Width = 800, Height = 500, Content = root };
+        window.Show();
+        try
+        {
+            tour.ShowTour([
+                new DesktopTourStep(
+                    "edit", "编辑", "第 3 步 · 进入模板编辑", "测试胶囊按钮聚光镂空",
+                    () => target, "进入模板编辑", CutoutPadding: 6, CutoutRadius: 999)
+            ], 0);
+            window.UpdateLayout();
+            tour.RefreshLayout();
+            window.UpdateLayout();
+
+            using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(800, 500), new Vector(96, 96));
+            rtb.Render(root);
+            using var stream = new MemoryStream();
+            rtb.Save(stream);
+            stream.Position = 0;
+            using var sk = SkiaSharp.SKBitmap.Decode(stream);
+            Assert.NotNull(sk);
+
+            // Center of pill cutout (400, 28) must remain bright white (un-dimmed).
+            var inside = sk!.GetPixel(400, 28);
+            Assert.True(inside.Red > 245 && inside.Green > 245 && inside.Blue > 245, $"Expected white inside cutout, got {inside}");
+
+            // Points outside the cutout and tour card (directly below cutout, bottom-left, bottom-center, bottom-right)
+            // must all be uniformly dimmed by the scrim (no diagonal white bowtie wedges).
+            foreach (var (x, y) in new[] { (400, 220), (400, 420), (120, 350), (680, 420), (260, 180) })
+            {
+                var px = sk.GetPixel(x, y);
+                Assert.True(px.Red < 200 && px.Green < 200 && px.Blue < 200,
+                    $"Expected dimmed scrim at ({x},{y}), got {px}");
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed class SingleFilePhotoPicker(string path) : IWMPhotoPicker
+    {
+        public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken cancellationToken = default,
+            WMPhotoPickerPresentation presentation = default) =>
+            Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([
+                new WMPhotoImportSource(Path.GetFileName(path), _ => Task.FromResult<Stream>(File.OpenRead(path)))
+            ]);
     }
 }

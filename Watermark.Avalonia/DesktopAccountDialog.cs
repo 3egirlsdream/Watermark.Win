@@ -22,11 +22,11 @@ public sealed class DesktopAccountDialog : DesktopModalDialog<bool>
             Padding = default,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
-        }, 390, "desktop-account-dialog", "账号", false, form.Dispose, () => form.Disposed, form.RequestClose)
+        }, 390, "desktop-account-dialog", form.CurrentTitle, false, form.Dispose, () => form.Disposed, form.RequestClose)
     {
         Form = form;
-        Frame.CornerRadius = new CornerRadius(11);
-        Frame.BoxShadow = new(new BoxShadow { OffsetY = 20, Blur = 58, Color = Color.Parse("#3D18202C") });
+        form.TitleChanged += SetDialogTitle;
+        form.BusyChanged += busy => SetDialogCanClose(!busy);
         CycleFocus(() => Form.GetVisualDescendants().OfType<Control>()
             .Where(control => control.Classes.Contains("account-command") || control.Classes.Contains("account-field")
                 || control.Classes.Contains("account-agreement"))

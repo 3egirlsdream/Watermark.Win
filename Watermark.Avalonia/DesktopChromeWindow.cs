@@ -7,50 +7,130 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Platforms.MacOS;
 
 namespace Watermark.Avalonia;
 
-/// <summary>Shared desktop frame adapted from FKFinder's AppWindow.</summary>
+/// <summary>Shared desktop window frame migrated from FKFinder's AppWindow for ARM macOS.</summary>
 public abstract class DesktopChromeWindow : Window
 {
-    private static readonly IBrush FrameSurface = StudioTheme.Brush("#F3F4F6");
-    private static readonly IBrush FrameOutline = StudioTheme.Brush("#E8E8E8");
+    public static readonly StyledProperty<bool> ShowTitleBarProperty =
+        AvaloniaProperty.Register<DesktopChromeWindow, bool>(nameof(ShowTitleBar), true);
+
+    public static readonly StyledProperty<bool> ShowTitleBarDividerProperty =
+        AvaloniaProperty.Register<DesktopChromeWindow, bool>(nameof(ShowTitleBarDivider), true);
+
+    public static readonly StyledProperty<bool> ExtendContentToTopProperty =
+        AvaloniaProperty.Register<DesktopChromeWindow, bool>(nameof(ExtendContentToTop));
+
+    public static readonly StyledProperty<bool> FullHeightContentProperty =
+        AvaloniaProperty.Register<DesktopChromeWindow, bool>(nameof(FullHeightContent));
+
+    public static readonly StyledProperty<Control?> TitleBarContentProperty =
+        AvaloniaProperty.Register<DesktopChromeWindow, Control?>(nameof(TitleBarContent));
+
     internal static readonly StyledProperty<bool> IsCaptionBlockedProperty =
         AvaloniaProperty.Register<DesktopChromeWindow, bool>(nameof(IsCaptionBlocked));
 
     private int captionBlockCount;
     private WindowState stateBeforeFullScreen = WindowState.Normal;
+    private bool nativeChromeRefreshPending;
+    private DesktopWindowTitleBar? titleBar;
+    private ContentPresenter? contentPresenter;
+    private Border? windowFrame;
+    private Control? pendingToast;
 
+    public bool ShowTitleBar { get => GetValue(ShowTitleBarProperty); set => SetValue(ShowTitleBarProperty, value); }
+    public bool ShowTitleBarDivider { get => GetValue(ShowTitleBarDividerProperty); set => SetValue(ShowTitleBarDividerProperty, value); }
+    public bool ExtendContentToTop { get => GetValue(ExtendContentToTopProperty); set => SetValue(ExtendContentToTopProperty, value); }
+    public bool FullHeightContent { get => GetValue(FullHeightContentProperty); set => SetValue(FullHeightContentProperty, value); }
+    public Control? TitleBarContent { get => GetValue(TitleBarContentProperty); set => SetValue(TitleBarContentProperty, value); }
     internal bool IsCaptionBlocked => GetValue(IsCaptionBlockedProperty);
+    /// <summary>Full-window modal overlay host spanning both the title bar and content, seated below window traffic lights.</summary>
+    internal Grid? WindowOverlayHost { get; private set; }
+    /// <summary>Full-window toast layer seated above modal overlays and below window traffic lights.</summary>
+    internal Grid? WindowToastHost { get; private set; }
+    internal Grid GetModalOverlayHost(Grid fallback) => WindowOverlayHost ?? fallback;
+
+    internal void AttachToast(Control toast)
+    {
+        pendingToast = toast;
+        if (WindowToastHost is null) return;
+        if (toast.Parent is Panel oldParent && !ReferenceEquals(oldParent, WindowToastHost))
+            oldParent.Children.Remove(toast);
+        if (!WindowToastHost.Children.Contains(toast))
+            WindowToastHost.Children.Add(toast);
+    }
 
     protected DesktopChromeWindow()
     {
         if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows()) return;
 
-        // Keep the platform resize frame. AppKit requires an extended client area
-        // to let the custom caption occupy the hidden system title bar.
         SystemDecorations = SystemDecorations.BorderOnly;
         ExtendClientAreaChromeHints = ExtendClientAreaChromeHints.NoChrome;
-        ExtendClientAreaTitleBarHeightHint = 0;
         ExtendClientAreaToDecorationsHint = OperatingSystem.IsMacOS();
+        ExtendClientAreaTitleBarHeightHint = OperatingSystem.IsMacOS() ? 44 : 0;
+        Focusable = true;
         Background = Brushes.Transparent;
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
-        TransparencyBackgroundFallback = FrameSurface;
+        TransparencyBackgroundFallback = Brushes.Transparent;
         Template = new FuncControlTemplate<DesktopChromeWindow>((window, names) => window.BuildFrame(names));
+
+        AddHandler(WindowOpenedEvent, (_, _) => MacWindowChrome.PrepareToShow(this));
+        Opened += (_, _) =>
+        {
+            ApplyNativeWindowChrome();
+            UpdateWindowPseudoClasses();
+        };
+        Closed += (_, _) => MacWindowChrome.RemoveVibrancy(this);
+        Activated += (_, _) => { RequestNativeWindowChrome(); UpdateWindowPseudoClasses(); };
+        Deactivated += (_, _) => UpdateWindowPseudoClasses();
+        ActualThemeVariantChanged += (_, _) => RequestNativeWindowChrome();
+        UpdateWindowPseudoClasses();
     }
 
     protected override Type StyleKeyOverride => typeof(Window);
 
+    internal void ApplyNativeWindowChrome()
+    {
+        nativeChromeRefreshPending = false;
+        MacWindowChrome.MakeTransparent(this);
+    }
+
+    private void RequestNativeWindowChrome()
+    {
+        if (nativeChromeRefreshPending) return;
+        nativeChromeRefreshPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (nativeChromeRefreshPending) ApplyNativeWindowChrome();
+        });
+    }
+
     internal void SetCaptionBlocked(bool blocked)
     {
         captionBlockCount = blocked ? captionBlockCount + 1 : Math.Max(0, captionBlockCount - 1);
-        SetValue(IsCaptionBlockedProperty, captionBlockCount > 0);
+        var isBlocked = captionBlockCount > 0;
+        SetValue(IsCaptionBlockedProperty, isBlocked);
+        if (titleBar is not null)
+            KeyboardNavigation.SetTabNavigation(titleBar, isBlocked ? KeyboardNavigationMode.None : KeyboardNavigationMode.Continue);
+        UpdateWindowPseudoClasses();
     }
 
     internal void ToggleMaximize()
     {
-        if (!CanMaximize || IsCaptionBlocked || WindowState is not (WindowState.Normal or WindowState.Maximized))
+        if (!CanMaximize || WindowState is not (WindowState.Normal or WindowState.Maximized))
+            return;
+
+        if (MacWindowChrome.TryToggleZoom(this, maximized =>
+        {
+            if (!IsVisible || WindowState == WindowState.FullScreen) return;
+            var finalState = maximized ? WindowState.Maximized : WindowState.Normal;
+            if (WindowState != finalState) WindowState = finalState;
+        }))
             return;
 
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -58,8 +138,14 @@ public abstract class DesktopChromeWindow : Window
 
     internal void ToggleFullScreen()
     {
-        if (!CanMaximize || IsCaptionBlocked) return;
-        WindowState = WindowState == WindowState.FullScreen ? stateBeforeFullScreen : WindowState.FullScreen;
+        if (!CanMaximize) return;
+        if (WindowState == WindowState.FullScreen)
+        {
+            WindowState = stateBeforeFullScreen;
+            return;
+        }
+        stateBeforeFullScreen = WindowState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
+        WindowState = WindowState.FullScreen;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -86,8 +172,68 @@ public abstract class DesktopChromeWindow : Window
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == WindowStateProperty && WindowState is WindowState.Normal or WindowState.Maximized)
-            stateBeforeFullScreen = WindowState;
+        if (change.Property == WindowStateProperty)
+        {
+            if (WindowState is WindowState.Normal or WindowState.Maximized)
+                stateBeforeFullScreen = WindowState;
+            UpdateWindowPseudoClasses();
+            RequestNativeWindowChrome();
+        }
+        else if (change.Property == IsVisibleProperty)
+        {
+            RequestNativeWindowChrome();
+        }
+        else if (change.Property == IsCaptionBlockedProperty
+                 || change.Property == ExtendContentToTopProperty
+                 || change.Property == FullHeightContentProperty
+                 || change.Property == ShowTitleBarProperty)
+        {
+            UpdateWindowPseudoClasses();
+            UpdateContentPlacement();
+        }
+    }
+
+    private void UpdateWindowPseudoClasses()
+    {
+        PseudoClasses.Set(":titlebar-hidden", !ShowTitleBar);
+        PseudoClasses.Set(":extended-content", ExtendContentToTop);
+        PseudoClasses.Set(":full-height-content", FullHeightContent);
+        PseudoClasses.Set(":normal", WindowState == WindowState.Normal);
+        PseudoClasses.Set(":maximized", WindowState == WindowState.Maximized);
+        PseudoClasses.Set(":fullscreen", WindowState == WindowState.FullScreen);
+        PseudoClasses.Set(":active", IsActive);
+        PseudoClasses.Set(":inactive", !IsActive);
+        PseudoClasses.Set(":modal-blocked", IsCaptionBlocked);
+    }
+
+    private void UpdateContentPlacement()
+    {
+        if (contentPresenter is not null)
+        {
+            if (!ShowTitleBar)
+            {
+                Grid.SetRow(contentPresenter, 0);
+                Grid.SetRowSpan(contentPresenter, 2);
+                contentPresenter.Margin = default;
+            }
+            else if (ExtendContentToTop)
+            {
+                Grid.SetRow(contentPresenter, 0);
+                Grid.SetRowSpan(contentPresenter, 2);
+                contentPresenter.Margin = FullHeightContent ? default : new Thickness(0, 44, 0, 0);
+            }
+            else
+            {
+                Grid.SetRow(contentPresenter, 1);
+                Grid.SetRowSpan(contentPresenter, 1);
+                contentPresenter.Margin = default;
+            }
+        }
+        if (windowFrame is not null)
+        {
+            var bgKey = ExtendContentToTop || this is DesktopDialogWindow ? "DialogContentBrush" : "WindowBackgroundBrush";
+            windowFrame[!Border.BackgroundProperty] = windowFrame.GetResourceObservable(bgKey).ToBinding();
+        }
     }
 
     private Control BuildFrame(INameScope names)
@@ -95,7 +241,7 @@ public abstract class DesktopChromeWindow : Window
         var fallback = new Border { Name = "PART_TransparencyFallback", IsHitTestVisible = false };
         names.Register(fallback.Name, fallback);
 
-        var content = new ContentPresenter { Name = "PART_ContentPresenter" };
+        var content = contentPresenter = new ContentPresenter { Name = "PART_ContentPresenter" };
         names.Register(content.Name, content);
         content[!ContentPresenter.ContentProperty] = new TemplateBinding(ContentProperty);
         content[!ContentPresenter.ContentTemplateProperty] = new TemplateBinding(ContentTemplateProperty);
@@ -103,31 +249,99 @@ public abstract class DesktopChromeWindow : Window
         content[!ContentPresenter.VerticalContentAlignmentProperty] = new TemplateBinding(VerticalContentAlignmentProperty);
         content[!MarginProperty] = new TemplateBinding(PaddingProperty);
 
-        var caption = new DesktopWindowTitleBar(this);
+        var caption = titleBar = new DesktopWindowTitleBar(this);
+        caption.Bind(IsVisibleProperty, this.GetObservable(ShowTitleBarProperty));
         caption.Bind(IsEnabledProperty, this.GetObservable(IsCaptionBlockedProperty, blocked => !blocked));
-        var captionShield = new Border { Background = Brushes.Black, Opacity = .32 };
-        captionShield.Bind(IsVisibleProperty, this.GetObservable(IsCaptionBlockedProperty));
+        caption.Bind(DesktopWindowTitleBar.TitleBarContentProperty, this.GetObservable(TitleBarContentProperty));
+        caption.Bind(DesktopWindowTitleBar.ShowDividerProperty, this.GetObservable(ShowTitleBarDividerProperty));
+        if (IsCaptionBlocked)
+            KeyboardNavigation.SetTabNavigation(caption, KeyboardNavigationMode.None);
+
+        var overlayHost = WindowOverlayHost = new Grid { Name = "PART_WindowOverlayHost" };
+        names.Register(overlayHost.Name, overlayHost);
+        Grid.SetRow(overlayHost, 0);
+        Grid.SetRowSpan(overlayHost, 2);
+
+        var toastHost = WindowToastHost = new Grid { Name = "PART_WindowToastHost" };
+        names.Register(toastHost.Name, toastHost);
+        Grid.SetRow(toastHost, 0);
+        Grid.SetRowSpan(toastHost, 2);
+        if (pendingToast is not null) AttachToast(pendingToast);
+
+        var windowControls = caption.WindowControlsOverlay;
+        windowControls.Bind(IsVisibleProperty, this.GetObservable(ShowTitleBarProperty));
+        Grid.SetRow(windowControls, 0);
+
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         Grid.SetRow(content, 1);
-        grid.Children.Add(caption);
-        grid.Children.Add(captionShield);
         grid.Children.Add(content);
+        grid.Children.Add(caption);
+        grid.Children.Add(overlayHost);
+        grid.Children.Add(toastHost);
+        grid.Children.Add(windowControls);
 
         var outline = new Border { IsHitTestVisible = false };
-        var frame = new Border
+        outline[!Border.BorderBrushProperty] = outline.GetResourceObservable("WindowBorderBrush").ToBinding();
+        outline.BorderThickness = new Thickness(OperatingSystem.IsMacOS() ? 0.5 : 1);
+
+        var frame = windowFrame = new Border
         {
-            Background = FrameSurface,
+            Name = "WindowFrame",
             ClipToBounds = true,
             Child = new Panel { Children = { new VisualLayerManager { Child = grid }, outline } }
         };
+        names.Register(frame.Name, frame);
+        UpdateContentPlacement();
+
         frame.Bind(Border.CornerRadiusProperty, this.GetObservable(WindowStateProperty, state =>
-            state is WindowState.Maximized or WindowState.FullScreen ? default : new CornerRadius(OperatingSystem.IsMacOS() ? 14 : 8)));
+            state is WindowState.FullScreen ? default : new CornerRadius(OperatingSystem.IsMacOS() ? 14 : 8)));
         outline.Bind(Border.CornerRadiusProperty, frame.GetObservable(Border.CornerRadiusProperty));
-        outline.Bind(IsVisibleProperty, this.GetObservable(WindowStateProperty, state =>
-            state is not (WindowState.Maximized or WindowState.FullScreen)));
-        outline.BorderBrush = FrameOutline;
-        outline.BorderThickness = new Thickness(OperatingSystem.IsMacOS() ? .5 : 1);
+        outline.Bind(IsVisibleProperty, this.GetObservable(WindowStateProperty, state => state != WindowState.FullScreen));
 
         return new Panel { Children = { fallback, frame } };
+    }
+}
+
+/// <summary>Migrated from MacExplorer/FKFinder DialogWindow for compact modal macOS/Windows dialog windows.</summary>
+public abstract class DesktopDialogWindow : DesktopChromeWindow
+{
+    private readonly TextBlock defaultTitleContent;
+
+    protected DesktopDialogWindow()
+    {
+        ExtendContentToTop = true;
+        CanResize = false;
+        CanMinimize = false;
+        CanMaximize = false;
+        ShowTitleBarDivider = true;
+        Resources["TitleBarBackgroundBrush"] = Brushes.Transparent;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+        defaultTitleContent = new TextBlock
+        {
+            Classes = { "dialog-window-title", "centered" },
+            Margin = OperatingSystem.IsMacOS() ? new Thickness(0, 0, 82, 0) : new Thickness(136, 0, 0, 0)
+        };
+        TitleBarContent = defaultTitleContent;
+
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || e.Handled) return;
+            if (this.GetVisualDescendants().OfType<Button>().Any(button =>
+                    button.IsCancel && button.IsEffectivelyVisible && button.IsEffectivelyEnabled))
+                return;
+            e.Handled = true;
+            Close();
+        };
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == TitleProperty)
+        {
+            defaultTitleContent.Text = Title ?? "";
+            ToolTip.SetTip(defaultTitleContent, Title);
+        }
     }
 }

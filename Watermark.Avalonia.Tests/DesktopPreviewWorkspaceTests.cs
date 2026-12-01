@@ -301,7 +301,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用模板 侧栏应用")); window.UpdateLayout();
         await Until(() => sidebar.GetVisualDescendants().OfType<Image>().Count() == 1);
         var session = host.Controller.State.SessionId; var generation = host.Controller.State.SessionGeneration; var preview = host.Controller.State.PreviewUrl; var history = host.Controller.State.History.Count; var metrics = host.Metrics.Snapshot();
-        var bitmap = sidebar.GetVisualDescendants().OfType<Image>().Single().Source; var libraryMetrics = library.Metrics.Snapshot(); var cached = Field<Dictionary<string, Bitmap>>(window, "templateBitmaps").ToDictionary(pair=>pair.Key,pair=>pair.Value);
+        var bitmap = sidebar.GetVisualDescendants().OfType<Image>().Single().Source; var libraryMetrics = library.Metrics.Snapshot(); var templateCache = Field<NativePreviewBitmapCache>(window, "templateBitmaps"); var templateDecodes = templateCache.DecodeCount;
         void Click(Button button) { var point = Center(button, window); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); }
         Click(Button(sidebar, "模板市场")); await Until(() => Field<TemplateMarketControls>(window, "marketPage").IsEffectivelyVisible && market.Searches == 1);
         window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回工作台")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
@@ -309,7 +309,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回工作台")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
         Assert.Equal(session, host.Controller.State.SessionId); Assert.Equal(generation, host.Controller.State.SessionGeneration); Assert.Equal(preview, host.Controller.State.PreviewUrl); Assert.Equal(history, host.Controller.State.History.Count);
         Assert.Same(bitmap, sidebar.GetVisualDescendants().OfType<Image>().Single().Source); Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
-        Assert.Equal(libraryMetrics.Calls.OrderBy(p=>p.Key),library.Metrics.Snapshot().Calls.OrderBy(p=>p.Key)); Assert.Equal(cached.Count,Field<Dictionary<string, Bitmap>>(window,"templateBitmaps").Count); foreach(var pair in cached) Assert.Same(pair.Value,Field<Dictionary<string, Bitmap>>(window,"templateBitmaps")[pair.Key]);
+        Assert.Equal(libraryMetrics.Calls.OrderBy(p=>p.Key),library.Metrics.Snapshot().Calls.OrderBy(p=>p.Key)); Assert.Equal(templateDecodes, templateCache.DecodeCount);
         Click(Button(sidebar, "应用模板 侧栏应用")); await Until(() => host.Controller.State.TemplateId == canvas.ID && host.Controller.State.HasTransientEdits && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         var afterPreview = host.Metrics.Snapshot(); await host.Controller.CommitTemplateAsync(host.Controller.State.TemplateEdit!, WMApplyScope.Selected);
         Assert.Empty(host.Controller.State.History); Assert.Equal(afterPreview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
@@ -449,7 +449,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady && Active(firstCard));
         Assert.True(Active(firstCard));
         var pendingHistory = host.Controller.State.History.Count;
-        Click(Button(window, "取消预览"));
+        Click(Button(window, "退出"));
         await Until(() => !host.Controller.State.HasTransientEdits && panel.IsEffectivelyVisible && !Active(firstCard));
         Assert.Null(host.Controller.State.TemplateId);
         Assert.False(Active(firstCard));

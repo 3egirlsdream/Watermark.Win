@@ -74,6 +74,7 @@ public sealed partial class WMWorkspaceController
     private long intentRevision;
     private long nextPreviewVersion;
     private long nextBlobVersion;
+    private long nextMediaImportId;
     private bool closed = true;
     private string? colorReferencePath;
     private string? colorReferenceName;
@@ -605,6 +606,18 @@ public sealed partial class WMWorkspaceController
         {
             IReadOnlyList<WMWorkspaceMedia> imported = [];
             var published = false;
+            var importCompleted = false;
+            var operationId = Interlocked.Increment(ref nextMediaImportId);
+            PublishMediaImportState(
+                context.Epoch,
+                new WMMediaImportState(
+                    true,
+                    0,
+                    sources.Count,
+                    0,
+                    WMOperationStage.Staging,
+                    $"正在导入 {sources.Count} 张图片…",
+                    operationId));
             try
             {
                 try
@@ -615,6 +628,7 @@ public sealed partial class WMWorkspaceController
                         sources,
                         sessionStore.GetSessionDirectory(context.Session.Id),
                         executionProfiles.GetInteractiveProfile(),
+                        detailedProgress: report => ReportMediaImportProgress(context.Epoch, operationId, context.Token, report),
                         cancellationToken: context.Token).ConfigureAwait(false);
                 }
                 finally
@@ -622,6 +636,18 @@ public sealed partial class WMWorkspaceController
                     await WMNativePhotoSelection.DisposeSourcesAsync(sources.Distinct<IWMPhotoImportSource>(ReferenceEqualityComparer.Instance)).ConfigureAwait(false);
                 }
                 if (imported.Count == 0) return;
+
+                PublishMediaImportState(
+                    context.Epoch,
+                    new WMMediaImportState(
+                        true,
+                        imported.Count,
+                        sources.Count,
+                        96,
+                        WMOperationStage.Writing,
+                        $"正在载入 {imported.Count} 张素材…",
+                        operationId),
+                    requireOperationId: operationId);
 
                 var catalog = Catalog(context.Session).Concat(imported)
                     .GroupBy(item => item.Id, StringComparer.Ordinal)
@@ -658,12 +684,75 @@ public sealed partial class WMWorkspaceController
                     Message = $"已导入 {imported.Count} 张素材"
                 }, publicationToken: context.Token, beforePublish: () => published = true);
                 await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
+                importCompleted = true;
+                PublishMediaImportState(
+                    context.Epoch,
+                    new WMMediaImportState(
+                        false,
+                        imported.Count,
+                        sources.Count,
+                        100,
+                        WMOperationStage.Completed,
+                        $"已导入 {imported.Count} 张素材",
+                        operationId),
+                    requireOperationId: operationId);
             }
             finally
             {
                 if (!published) WMImageImportService.DeleteUnpublishedStorageImports(imported);
+                if (!importCompleted)
+                    PublishMediaImportState(context.Epoch, WMMediaImportState.Idle, requireOperationId: operationId);
             }
         }, cancellationToken);
+    }
+
+    private void PublishMediaImportState(long requiredEpoch, WMMediaImportState nextImport, long? requireOperationId = null)
+    {
+        WMWorkspaceState? snapshot = null;
+        lock (gate)
+        {
+            if (!IsCurrentLocked(requiredEpoch)) return;
+            if (requireOperationId is { } expected && state.MediaImport.OperationId != expected) return;
+            if (Equals(state.MediaImport, nextImport)) return;
+            state = snapshot = state with { MediaImport = nextImport };
+        }
+        if (snapshot is not null) Changed.Invoke(snapshot);
+    }
+
+    private void ReportMediaImportProgress(
+        long requiredEpoch,
+        long operationId,
+        CancellationToken token,
+        WMImageImportProgress report)
+    {
+        WMWorkspaceState? snapshot = null;
+        var scaledProgress = Math.Clamp(report.Percentage * 0.94, 0, 94);
+        lock (gate)
+        {
+            if (token.IsCancellationRequested || !IsCurrentLocked(requiredEpoch)) return;
+            var current = state.MediaImport;
+            if (!current.IsBusy || current.OperationId != operationId) return;
+            var nextProgress = Math.Max(current.Progress, scaledProgress);
+            var nextCompleted = Math.Max(current.CompletedCount, report.CompletedCount);
+            var message = string.IsNullOrWhiteSpace(report.Message) ? current.Message : report.Message;
+            if (nextProgress - current.Progress < 0.4
+                && nextCompleted == current.CompletedCount
+                && report.Stage == current.Stage
+                && string.Equals(message, current.Message, StringComparison.Ordinal))
+                return;
+            state = snapshot = state with
+            {
+                MediaImport = current with
+                {
+                    CompletedCount = nextCompleted,
+                    TotalCount = Math.Max(current.TotalCount, report.TotalCount),
+                    Progress = nextProgress,
+                    Stage = report.Stage,
+                    Message = message
+                }
+            };
+        }
+        if (snapshot is not null) Changed.Invoke(snapshot);
     }
 
     public Task RemoveMediaAsync(
@@ -3494,16 +3583,18 @@ public sealed partial class WMWorkspaceController
                 operation.Token.ThrowIfCancellationRequested();
                 var media = mediaItems[index];
                 var renderMedia = media with { Artifact = GetWorkspaceArtifact(current, media) };
+                var beforeProgress = 100d * index / mediaItems.Count;
+                var exportingMessage = $"已导出 {index}/{mediaItems.Count} · 正在导出 {media.DisplayName}";
                 TryUpdate(currentEpoch, null, value => value with
                 {
                     Stage = WMOperationStage.Processing,
-                    Progress = 100d * index / mediaItems.Count,
-                    Message = $"正在导出 {index + 1}/{mediaItems.Count}：{media.DisplayName}",
+                    Progress = beforeProgress,
+                    Message = exportingMessage,
                     ActiveJob = value.ActiveJob with
                     {
                         Stage = WMOperationStage.Processing,
-                        Progress = 100d * index / mediaItems.Count,
-                        Message = $"正在导出 {index + 1}/{mediaItems.Count}：{media.DisplayName}",
+                        Progress = beforeProgress,
+                        Message = exportingMessage,
                         CanCancel = true
                     }
                 });
@@ -3552,6 +3643,28 @@ public sealed partial class WMWorkspaceController
                         ex.Message));
                     await RecordLogSafeAsync(WMDiagnosticLogLevel.Error, "workspace-export-item-failed",
                         ex.Message, current.Id, ex).ConfigureAwait(false);
+                }
+
+                var completedFiles = index + 1;
+                if (completedFiles < mediaItems.Count)
+                {
+                    var partialResults = MergeExportResults(previousResults, results);
+                    var completedProgress = 100d * completedFiles / mediaItems.Count;
+                    var completedMessage = $"已导出 {completedFiles}/{mediaItems.Count}";
+                    TryUpdate(currentEpoch, null, value => value with
+                    {
+                        Stage = WMOperationStage.Processing,
+                        Progress = completedProgress,
+                        Message = completedMessage,
+                        ExportTool = value.ExportTool with { Results = partialResults },
+                        ActiveJob = value.ActiveJob with
+                        {
+                            Stage = WMOperationStage.Processing,
+                            Progress = completedProgress,
+                            Message = completedMessage,
+                            CanCancel = true
+                        }
+                    });
                 }
             }
             if (!IsCurrent(currentEpoch)) throw new OperationCanceledException(operation.Token);
@@ -3771,13 +3884,10 @@ public sealed partial class WMWorkspaceController
             WMObjectUrlLease? published;
             try
             {
-                await using var content = new FileStream(
-                    path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                    64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                published = await objectUrls.PublishAsync(
+                published = await objectUrls.PublishFileAsync(
                     MediaPreviewOwnerPrefix + item.Id,
                     Interlocked.Increment(ref nextBlobVersion),
-                    content,
+                    path,
                     MimeFromPath(path),
                     cancellationToken).ConfigureAwait(false);
             }
@@ -4287,6 +4397,7 @@ public sealed partial class WMWorkspaceController
 
         await durableCommands.DrainAsync().ConfigureAwait(false);
         await AwaitOwnedTasksAsync().ConfigureAwait(false);
+        previewService.ClearRetainedPreviews();
 
         await ReleasePhotoPreviewsAsync(previews).ConfigureAwait(false);
         if (colorReference is not null) await objectUrls.ReleaseAsync(colorReference).ConfigureAwait(false);

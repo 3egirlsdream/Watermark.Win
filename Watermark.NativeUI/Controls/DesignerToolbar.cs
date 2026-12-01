@@ -34,7 +34,7 @@ public sealed class DesignerToolbar : Border
         Foreground = StudioTheme.InkPrimary, TextAlignment = TextAlignment.Center,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly Button undo, redo, zoomOut, zoomIn, zoomPresetBtn, snapToggle, save, exportBtn;
+    private readonly Button backButton, undo, redo, zoomOut, zoomIn, zoomPresetBtn, snapToggle, save, exportBtn;
     private readonly Button addContainer, addText, addLogo, addLine;
     private readonly TextBlock saveText = new()
     {
@@ -79,7 +79,8 @@ public sealed class DesignerToolbar : Border
 
         // Left: Back + Template identity + Undo / Redo
         var leading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        leading.Children.Add(IconBtn("caret-left", "返回上一页", () => ExitRequested?.Invoke()));
+        backButton = IconBtn("caret-left", "返回上一页", () => ExitRequested?.Invoke());
+        leading.Children.Add(backButton);
         var identity = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 4, 0) };
         identity.Children.Add(name);
         identity.Children.Add(dirty);
@@ -183,6 +184,8 @@ public sealed class DesignerToolbar : Border
         Child = grid;
         Present("未命名模板", false, false, false, 1);
     }
+
+    public void SetBackButtonVisible(bool visible) => backButton.IsVisible = visible;
 
     public void Present(string templateName, bool isDirty, bool canUndo, bool canRedo, double scale,
         bool saving = false, bool snapping = true)

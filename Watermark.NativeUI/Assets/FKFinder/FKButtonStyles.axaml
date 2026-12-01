@@ -1,0 +1,353 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Watermark.Avalonia.Controls">
+    <!-- Migrated from FKFinder Assets/ButtonStyles.axaml -->
+    <Styles.Resources>
+        <ControlTheme x:Key="StandardMenuFlyoutPresenterTheme" TargetType="MenuFlyoutPresenter">
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MaxWidth" Value="{DynamicResource FlyoutThemeMaxWidth}"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Classes="context-submenu-surface">
+                        <ScrollViewer HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                      VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                            <ItemsPresenter Name="PART_ItemsPresenter"
+                                            ItemsPanel="{TemplateBinding ItemsPanel}"
+                                            KeyboardNavigation.TabNavigation="Continue"
+                                            Grid.IsSharedSizeScope="True"/>
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <ControlTheme x:Key="IconActionButtonTheme" TargetType="Button">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Background="{TemplateBinding Background}"
+                                      CornerRadius="{TemplateBinding CornerRadius}"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Padding="{TemplateBinding Padding}"
+                                      HorizontalContentAlignment="Center"
+                                      VerticalContentAlignment="Center"/>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <ControlTheme x:Key="IconActionToggleTheme" TargetType="ToggleButton" BasedOn="{StaticResource IconActionButtonTheme}"/>
+
+        <ControlTheme x:Key="TrafficLightButtonTheme" TargetType="Button">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Grid Background="Transparent">
+                        <ContentPresenter x:Name="PART_ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          HorizontalContentAlignment="Center"
+                                          VerticalContentAlignment="Center"/>
+                        <Ellipse x:Name="FocusRing" Width="22" Height="22"
+                                 Stroke="{DynamicResource AccentBrush}" StrokeThickness="2"
+                                 IsHitTestVisible="False"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^ /template/ Ellipse#FocusRing">
+                <Setter Property="Opacity" Value="0"/>
+            </Style>
+            <Style Selector="^:focus-visible /template/ Ellipse#FocusRing">
+                <Setter Property="Opacity" Value="1"/>
+            </Style>
+        </ControlTheme>
+
+        <ControlTheme x:Key="SurfaceButtonTheme" TargetType="Button">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Background="{TemplateBinding Background}"
+                                      BorderBrush="{TemplateBinding BorderBrush}"
+                                      BorderThickness="{TemplateBinding BorderThickness}"
+                                      CornerRadius="{TemplateBinding CornerRadius}"
+                                      Padding="{TemplateBinding Padding}"
+                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <StreamGeometry x:Key="ViewModeTrackGeometry">
+            M 68,16 C 68,20.22 68,22.52 67.18,25.05 C 66.14,27.90 63.90,30.14 61.05,31.18 C 58.45,32 56.03,32 51.18,32 L 16.82,32 C 11.97,32 9.55,32 6.95,31.18 C 4.10,30.14 1.86,27.90 0.82,25.05 C 0,22.52 0,20.22 0,16 C 0,11.78 0,9.48 0.82,6.95 C 1.86,4.10 4.10,1.86 6.95,0.82 C 9.55,0 11.97,0 16.82,0 L 51.18,0 C 56.03,0 58.45,0 61.05,0.82 C 63.90,1.86 66.14,4.10 67.18,6.95 C 68,9.48 68,11.78 68,16 Z
+        </StreamGeometry>
+        <StreamGeometry x:Key="ViewModeSegmentGeometry">
+            M 32,14.24 C 32,18.20 32,20.18 31.33,22.32 C 30.48,24.64 28.64,26.48 26.32,27.33 C 24.18,28 22.20,28 18.24,28 L 13.76,28 C 9.80,28 7.82,28 5.68,27.33 C 3.36,26.48 1.52,24.64 0.67,22.32 C 0,20.18 0,18.20 0,14.24 L 0,13.76 C 0,9.80 0,7.82 0.67,5.68 C 1.52,3.36 3.36,1.52 5.68,0.67 C 7.82,0 9.80,0 13.76,0 L 18.24,0 C 22.20,0 24.18,0 26.32,0.67 C 28.64,1.52 30.48,3.36 31.33,5.68 C 32,7.82 32,9.80 32,13.76 Z
+        </StreamGeometry>
+    </Styles.Resources>
+
+    <!-- Core button language (FKFinder) -->
+    <Style Selector="Button, ToggleButton">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilyButton}"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}"/>
+        <Setter Property="FontWeight" Value="{StaticResource FontWeightRegular}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Foreground" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button:pointerover, ToggleButton:pointerover">
+        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+    </Style>
+    <Style Selector="Button:disabled, ToggleButton:disabled">
+        <Setter Property="Opacity" Value="{DynamicResource InteractionDisabledOpacity}"/>
+        <Setter Property="Cursor" Value="Arrow"/>
+    </Style>
+
+    <Style Selector="Button.primary, ToggleButton.primary">
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ButtonPrimaryForegroundBrush}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.primary:pointerover, ToggleButton.primary:pointerover">
+        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ButtonPrimaryForegroundBrush}"/>
+    </Style>
+    <Style Selector="Button.primary:pressed, ToggleButton.primary:pressed">
+        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ButtonPrimaryForegroundBrush}"/>
+    </Style>
+
+    <Style Selector="Button.secondary, ToggleButton.secondary">
+        <Setter Property="Background" Value="{DynamicResource SurfaceElevatedBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.secondary:pointerover, ToggleButton.secondary:pointerover">
+        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+    </Style>
+
+    <Style Selector="Button.ghost, ToggleButton.ghost">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.ghost:pointerover, ToggleButton.ghost:pointerover">
+        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+    </Style>
+
+    <Style Selector="Button.danger, ToggleButton.danger">
+        <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ButtonDangerForegroundBrush}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.danger:pointerover, ToggleButton.danger:pointerover, Button.danger:pressed, ToggleButton.danger:pressed">
+        <Setter Property="Background" Value="{DynamicResource DangerHoverBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ButtonDangerForegroundBrush}"/>
+    </Style>
+
+    <Style Selector="Button.compact, ToggleButton.compact">
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="Padding" Value="{StaticResource CompactControlPadding}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeLabel}"/>
+    </Style>
+    <Style Selector="Button.small, ToggleButton.small">
+        <Setter Property="Height" Value="24"/>
+        <Setter Property="MinHeight" Value="24"/>
+        <Setter Property="Padding" Value="8,0"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeLabel}"/>
+    </Style>
+    <Style Selector="Button.large, ToggleButton.large">
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="MinHeight" Value="36"/>
+    </Style>
+    <Style Selector="Button.dialog-action, ToggleButton.dialog-action">
+        <Setter Property="MinWidth" Value="80"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="Padding" Value="14,0"/>
+    </Style>
+
+    <Style Selector="Button.icon-action, ToggleButton.icon-action">
+        <Setter Property="Width" Value="28"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="MinWidth" Value="28"/>
+        <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="Padding" Value="5"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}"/>
+    </Style>
+    <Style Selector="Button.icon-action">
+        <Setter Property="Theme" Value="{StaticResource IconActionButtonTheme}"/>
+    </Style>
+    <Style Selector="ToggleButton.icon-action">
+        <Setter Property="Theme" Value="{StaticResource IconActionToggleTheme}"/>
+    </Style>
+    <Style Selector="Button.icon-action:pointerover, ToggleButton.icon-action:pointerover">
+        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+    <Style Selector="ToggleButton.icon-action:checked">
+        <Setter Property="Background" Value="{DynamicResource InteractionSelectedBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+
+    <!-- Titlebar nav & menu buttons (FKFinder WindowTitleBar) -->
+    <Style Selector="Button.title-nav-button">
+        <Setter Property="Width" Value="30"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="MinWidth" Value="30"/>
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.title-nav-button:pointerover">
+        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+    <Style Selector="Button.title-nav-button.active">
+        <Setter Property="Background" Value="{DynamicResource InteractionSelectedBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+
+    <Style Selector="Button.title-menu-button">
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="Padding" Value="10,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}"/>
+        <Setter Property="FontWeight" Value="{StaticResource FontWeightMedium}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.title-menu-button:pointerover">
+        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+    </Style>
+    <Style Selector="Button.title-menu-button.menu-open">
+        <Setter Property="Background" Value="{DynamicResource InteractionSelectedBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+
+    <!-- View mode segmented toggle (FKFinder FinderToolbar) -->
+    <Style Selector="Border.fk-segmented-track">
+        <Setter Property="Background" Value="{DynamicResource ViewModeToggleBg}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}"/>
+        <Setter Property="Padding" Value="2"/>
+        <Setter Property="Height" Value="28"/>
+    </Style>
+    <Style Selector="Button.segment-btn">
+        <Setter Property="MinHeight" Value="24"/>
+        <Setter Property="Height" Value="24"/>
+        <Setter Property="MinWidth" Value="26"/>
+        <Setter Property="Padding" Value="6,0"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeLabel}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.segment-btn:pointerover">
+        <Setter Property="Background" Value="{DynamicResource ViewModeToggleHoverBg}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+    <Style Selector="Button.segment-btn.active">
+        <Setter Property="Background" Value="{DynamicResource ViewModeToggleSelectedBg}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="FontWeight" Value="{StaticResource FontWeightSemibold}"/>
+    </Style>
+
+    <!-- Traffic lights (FKFinder WindowTitleBar) -->
+    <Style Selector="Ellipse.traffic-light">
+        <Setter Property="Stroke" Value="{DynamicResource TrafficLightOutlineBrush}"/>
+        <Setter Property="StrokeThickness" Value="0.5"/>
+    </Style>
+    <Style Selector="Ellipse.traffic-close">
+        <Setter Property="Fill" Value="{DynamicResource WindowCloseBrush}"/>
+    </Style>
+    <Style Selector="Ellipse.traffic-minimize">
+        <Setter Property="Fill" Value="{DynamicResource WindowMinimizeBrush}"/>
+    </Style>
+    <Style Selector="Ellipse.traffic-fullscreen">
+        <Setter Property="Fill" Value="{DynamicResource WindowMaximizeBrush}"/>
+    </Style>
+    <Style Selector="Button.window-control">
+        <Setter Property="Theme" Value="{StaticResource TrafficLightButtonTheme}"/>
+        <Setter Property="Width" Value="24"/>
+        <Setter Property="Height" Value="24"/>
+        <Setter Property="MinWidth" Value="24"/>
+        <Setter Property="MinHeight" Value="24"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Cursor" Value="Arrow"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="12"/>
+    </Style>
+
+    <!-- ComboBox (FKFinder) -->
+    <Style Selector="ComboBox">
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="MinHeight" Value="32"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}"/>
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilyButton}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}"/>
+        <Setter Property="Background" Value="{DynamicResource AddressbarBg}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="10,0"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    </Style>
+    <Style Selector="ComboBoxItem">
+        <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+
+    <!-- Shared frosted glass surface for ContextMenu, submenus, MenuFlyout, ComboBox popups -->
+    <Style Selector="Border.context-submenu-surface,
+                     Border.toolbar-popup,
+                     MenuItem[IsSubMenuOpen=True] /template/ Popup > Border,
+                     ComboBox:dropdownopen /template/ Border#PopupBorder">
+        <Setter Property="controls:FKPopupGlass.IsEnabled" Value="True"/>
+        <Setter Property="Margin" Value="12"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}"/>
+        <Setter Property="Padding" Value="6"/>
+        <Setter Property="BoxShadow" Value="{DynamicResource PopupShadow}"/>
+        <Setter Property="ClipToBounds" Value="False"/>
+    </Style>
+
+    <Style Selector="MenuFlyoutPresenter">
+        <Setter Property="Theme" Value="{StaticResource StandardMenuFlyoutPresenterTheme}"/>
+    </Style>
+</Styles>

@@ -91,6 +91,39 @@ public sealed class WMWorkspacePreviewServiceTests : IDisposable
         Assert.Equal(firstMetrics.Calls, secondMetrics.Calls);
     }
 
+    [Fact]
+    public async Task FailedCachePublicationDisposesTheUnpublishedScene()
+    {
+        var previewDirectory = Path.Combine(root, "session", "previews");
+        Directory.CreateDirectory(previewDirectory);
+        var source = Path.Combine(previewDirectory, "source.png");
+        WriteSource(source);
+
+        var canvas = new WMCanvas { Name = "unpublished-scene" };
+        var media = new WMWorkspaceMedia
+        {
+            Id = "media",
+            DisplayName = "source.png",
+            OriginalReference = source,
+            Artifact = new WMImageArtifact
+            {
+                Id = "source", FilePath = source, PreviewPath = source,
+                CanvasSnapshotJson = Global.CanvasSerialize(canvas), Width = 32, Height = 24
+            }
+        };
+        var session = new WMWorkspaceSession { Id = "session", Media = [media], CurrentMediaId = media.Id, TemplateId = canvas.ID };
+        var plan = await new WMRenderPlanCompiler().CompileAsync(session, media.Id, WMRenderTarget.SettledPreview(), CancellationToken.None);
+        using var scheduler = new WMProcessingScheduler();
+        var renderer = new SceneRenderer();
+        var service = new WMWorkspacePreviewService(renderer, null, scheduler, new TestProfiles(), new WMWorkspacePerformanceCounters(), new FailingCache());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => service.RenderAsync(plan, 1, CancellationToken.None));
+
+        Assert.NotNull(renderer.Snapshot);
+        Assert.Null(renderer.Snapshot.TryCreatePresentation());
+        Assert.Null(service.TryAcquireScenePresentation(await service.CreateFingerprintAsync(plan)));
+    }
+
     public void Dispose()
     {
         try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
@@ -129,6 +162,41 @@ public sealed class WMWorkspacePreviewServiceTests : IDisposable
             RenderCalls++;
             return source.Copy();
         }
+    }
+
+    private sealed class SceneRenderer : IWMTemplateRenderer
+    {
+        public WMRetainedSceneSnapshot? Snapshot { get; private set; }
+
+        public Task<byte[]> RenderAsync(WMTemplateRenderRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public SKBitmap RenderBitmap(WMCanvas canvas, SKBitmap source, CancellationToken cancellationToken = default) =>
+            source.Copy();
+
+        public WMTemplateBitmapRenderResult RenderBitmapWithLayout(WMCanvas canvas, SKBitmap source,
+            bool captureScenePresentation, CancellationToken cancellationToken = default)
+        {
+            var viewport = new WMDesignViewport(0, 0, source.Width, source.Height);
+            var frame = new WMDesignSceneFrame(1, source.Width, source.Height, viewport, null, "base", 1, [], [], true);
+            Snapshot = new WMRetainedSceneSnapshot(frame, source.Copy(), []);
+            return new WMTemplateBitmapRenderResult(source.Copy(), source.Width, source.Height, viewport, [])
+            {
+                SceneSnapshot = Snapshot
+            };
+        }
+    }
+
+    private sealed class FailingCache : IWMArtifactCache
+    {
+        public Task<WMArtifactCacheEntry?> TryGetAsync(string sessionDirectory, string fingerprint, CancellationToken cancellationToken = default) =>
+            Task.FromResult<WMArtifactCacheEntry?>(null);
+
+        public Task<WMArtifactCacheEntry> CommitAsync(string sessionDirectory, string fingerprint, string filePath, long budgetBytes,
+            CancellationToken cancellationToken = default) => throw new OperationCanceledException();
+
+        public IDisposable AcquireLease(string sessionDirectory, string fingerprint) => throw new NotSupportedException();
+        public Task TrimAsync(string sessionDirectory, long budgetBytes, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class TestProfiles : IWMExecutionProfileProvider

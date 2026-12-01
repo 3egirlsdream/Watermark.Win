@@ -46,41 +46,29 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
         if(slots<1||selection.Sources.Count>slots)throw new ArgumentOutOfRangeException(nameof(slots));
         this.selection=selection;this.slots=slots;this.picker=picker;this.haptic=haptic;UseLayoutRounding=false;TextElement.SetFontFamily(this,Families);TextElement.SetFontSize(this,16);TextElement.SetForeground(this,Brush("#DE000000"));
         // MCard does not receive the parent's scoped-CSS attribute.
-        var layout=new Grid{RowDefinitions=new("Auto,*,Auto")};card=new Border{Child=layout,Background=Brushes.White,CornerRadius=new(4),ClipToBounds=true};Children.Add(card);Id(card,"poster-assignment-card");
-        var heading=new Grid{ColumnDefinitions=new("*,50"),ColumnSpacing=16};headingCopy=new StackPanel();var copy=headingCopy;
-        var kicker=Text("PHOTO SLOTS",10.88,16.32,"#155FCF",800);kicker.LetterSpacing=1.3056;
-        copy.Children.Add(new Border{Height=24,Child=kicker});var title=Text("确认照片顺序",18.56,27.84,"#DE000000",700);title.Margin=new(0,4,0,0);copy.Children.Add(title);
-        var description=Text("照片会按从上到下的顺序填入海报槽位。",12.48,18.72,"#687386");description.Margin=new(0,5,0,0);description.TextWrapping=TextWrapping.Wrap;copy.Children.Add(description);heading.Children.Add(copy);
-        var close=Command("关闭照片确认",new PhosphorIcon("x"){Width=24,Height=24},()=>Finish(false));close.Width=50;close.Height=28;close.VerticalAlignment=VerticalAlignment.Top;footerCommands.Add(close);Grid.SetColumn(close,1);heading.Children.Add(close);
-        header=new Border{Child=heading};layout.Children.Add(header);Id(header,"poster-assignment-header");Id(close,"poster-assignment-close");Id(kicker,"poster-assignment-kicker");
+        var layout=new Grid{RowDefinitions=new("Auto,*,Auto")};card=new Border{Child=layout,Background=Brushes.Transparent,ClipToBounds=true};Children.Add(card);Id(card,"poster-assignment-card");
+        var heading=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=12};headingCopy=new StackPanel{Spacing=2};var copy=headingCopy;
+        var title=new TextBlock{Text="确认照片顺序",Classes={"dialog-window-title"}};copy.Children.Add(title);
+        var description=new TextBlock{Text="照片会按从上到下的顺序填入海报槽位。",Classes={"dialog-subtitle"}};copy.Children.Add(description);heading.Children.Add(copy);
+        var close=FKDialogChrome.CreateCloseButton("关闭照片确认",()=>Finish(false));footerCommands.Add(close);Grid.SetColumn(close,1);heading.Children.Add(close);
+        header=new Border{Child=heading,Classes={"fk-dialog-header"}};layout.Children.Add(header);Id(header,"poster-assignment-header");Id(close,"poster-assignment-close");
         scroll=new ScrollViewer{Content=rows,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalAlignment=VerticalAlignment.Top};Grid.SetRow(scroll,1);layout.Children.Add(scroll);Id(scroll,"poster-assignment-list");
-        var footer=new Grid{ColumnDefinitions=new("*,Auto,Auto"),ColumnSpacing=8};count.VerticalAlignment=VerticalAlignment.Center;footer.Children.Add(count);Id(count,"poster-assignment-count");
-        var cancel=FooterButton("取消照片顺序","取消",()=>Finish(false));var done=FooterButton("生成海报","生成海报",()=>Finish(true));done.Background=Brush("#2563EB");done.Foreground=Brushes.White;
-        Grid.SetColumn(cancel,1);Grid.SetColumn(done,2);footer.Children.Add(cancel);footer.Children.Add(done);footerCommands.Add(cancel);footerCommands.Add(done);
-        footerFrame=new Border{Child=footer,Padding=new(8)};Grid.SetRow(footerFrame,2);layout.Children.Add(footerFrame);Id(footerFrame,"poster-assignment-footer");
-        done.TemplateApplied+=(_,_)=>PaintButtons();dragScroll.Tick+=(_,_)=>ScrollDrag();ApplyViewport(1280,850);Refresh();
+        count.FontSize=12;count.Foreground=StudioTheme.InkMuted;count.VerticalAlignment=VerticalAlignment.Center;Id(count,"poster-assignment-count");
+        var cancel=FKDialogChrome.CreateActionButton("取消","secondary",()=>Finish(false),isCancel:true,automationName:"取消照片顺序");
+        var done=FKDialogChrome.CreateActionButton("生成海报","primary",()=>Finish(true),isDefault:true);
+        footerCommands.Add(cancel);footerCommands.Add(done);
+        footerFrame=FKDialogChrome.CreateFooter(count,cancel,done);Grid.SetRow(footerFrame,2);layout.Children.Add(footerFrame);Id(footerFrame,"poster-assignment-footer");
+        dragScroll.Tick+=(_,_)=>ScrollDrag();ApplyViewport(1280,850);Refresh();
     }
 
     public void UseDesktopDialogLayout()
     {
         if (desktopDialog || disposed) return;
         desktopDialog = true;
-        foreach (var button in footerCommands)
-            button.Classes.AddRange(["desktop-dialog-button", "desktop-dialog-tint"]);
-        footerCommands[^1].Classes.Add("desktop-dialog-primary");
+        header.IsVisible = false; // MacExplorer FKDialogTitleBar owns the dialog title and traffic lights.
+        footerCommands[0].IsVisible = false;
         headingCopy.HorizontalAlignment = HorizontalAlignment.Left;
-        footerFrame.Padding = new Thickness(16, 8);
         count.HorizontalAlignment = HorizontalAlignment.Left;
-        scroll.AllowAutoHide = false;
-        scroll.Styles.Add(new Style(selector => selector.OfType<ScrollBar>())
-        {
-            Setters =
-            {
-                new Setter(WidthProperty, 11d),
-                new Setter(MinWidthProperty, 0d),
-                new Setter(MaxWidthProperty, 11d)
-            }
-        });
         ApplyViewport(viewportWidth, viewportHeight);
         Refresh();
     }
@@ -88,9 +76,7 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     public void ApplyViewport(double width,double height)
     {
         if(disposed)return;viewportWidth=Math.Max(0,width);viewportHeight=Math.Max(0,height);var next=viewportWidth<=600;var changed=next!=narrow;narrow=next;
-        header.Padding=narrow?new(16,18,16,12):new(22,22,22,14);
-        var listPadding = narrow ? new Thickness(12, 4, 12, 16) : new Thickness(18, 4, 18, 16);
-        // The CSS inset is part of the scroll extent and counts toward the height cap.
+        var listPadding = narrow ? new Thickness(12, 10, 12, 12) : new Thickness(16, 12, 16, 14);
         rows.Margin = desktopDialog ? listPadding : default;
         scroll.Padding = desktopDialog ? default : listPadding;
         scroll.MaxHeight=narrow?double.PositiveInfinity:Math.Min(viewportHeight*.54,480);scroll.VerticalScrollBarVisibility=narrow?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto;
@@ -166,13 +152,10 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     }
     private void PaintButtons()
     {
-        foreach(var button in footerCommands)
-        {
-            button.IsEnabled=!busy;var primary=AutomationProperties.GetName(button)=="生成海报";button.Background=primary?Brush(busy?"#1F000000":"#2563EB"):Brushes.Transparent;button.Foreground=Brush(busy?"#42000000":primary?"#FFFFFF":"#DE000000");if(button.Content is TextBlock text)text.Foreground=button.Foreground;
-            if(primary&&button.GetVisualDescendants().OfType<ContentPresenter>().FirstOrDefault(p=>p.Name=="PART_ContentPresenter")is{} presenter)
-                presenter.BoxShadow=!busy?new BoxShadows(new BoxShadow{OffsetY=3,Blur=1,Spread=-2,Color=Color.Parse("#33000000")},[new BoxShadow{OffsetY=2,Blur=2,Color=Color.Parse("#24000000")},new BoxShadow{OffsetY=1,Blur=5,Color=Color.Parse("#1F000000")}]) :default;
-        }
-        foreach(var button in rowCommands)button.Opacity=button.IsEnabled?1:.38;
+        foreach (var button in footerCommands)
+            button.IsEnabled = !busy;
+        foreach (var button in rowCommands)
+            button.Opacity = button.IsEnabled ? 1 : .38;
     }
     private void Finish(bool result){if(!disposed&&!busy)Finished?.Invoke(result);}
     public void RequestCancel()=>Finish(false);

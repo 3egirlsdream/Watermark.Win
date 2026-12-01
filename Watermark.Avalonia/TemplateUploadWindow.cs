@@ -6,7 +6,8 @@ using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia;
 
-public sealed class TemplateUploadWindow : Window
+/// <summary>Standalone MacExplorer/FKFinder DialogWindow host for template upload.</summary>
+public sealed class TemplateUploadWindow : DesktopDialogWindow
 {
     public event Action<string, bool>? Notice;
 
@@ -16,11 +17,10 @@ public sealed class TemplateUploadWindow : Window
         var toast = new NativeToast();
         Title = "上传模板";
         Width = 420;
-        Height = 590;
-        MinWidth = 280;
-        MinHeight = 250;
+        SizeToContent = SizeToContent.Height;
+        MinWidth = 340;
+        MaxHeight = 640;
         ShowInTaskbar = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Content = new Grid { Children = { DesktopTemplateUploadForm.Scrollable(form), toast } };
         form.Notice += (message, error) =>
         {

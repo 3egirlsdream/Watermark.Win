@@ -1,13 +1,10 @@
-using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
 namespace Watermark.Avalonia;
 
-/// <summary>Standalone host for the common image presentation.</summary>
-public sealed class NativeImageWindow : Window, IAsyncDisposable
+/// <summary>Standalone MacExplorer/FKFinder DialogWindow host for the common image presentation.</summary>
+public sealed class NativeImageWindow : DesktopDialogWindow, IAsyncDisposable
 {
     private readonly NativeCommonImageSurface surface;
     public string ImageUrl { get; }
@@ -15,8 +12,10 @@ public sealed class NativeImageWindow : Window, IAsyncDisposable
 
     public NativeImageWindow(string title, string url, Func<string, CancellationToken, Task<Bitmap?>>? loader = null)
     {
-        Title = title; ImageUrl = url; Width = Height = 300; CanResize = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = Brushes.White;
+        Title = title;
+        ImageUrl = url;
+        Width = 332;
+        Height = 368;
         surface = new NativeCommonImageSurface(title, url, loader);
         Content = surface.View;
         Opened += (_, _) => surface.View.Focus();

@@ -73,12 +73,20 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Margin = new Thickness(16, 0) };
         var cancel = Command("取消", null, () => Cancelled?.Invoke()); cancel.HorizontalAlignment = HorizontalAlignment.Left; header.Children.Add(cancel);
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        title.Children.Add(mobileStyle?new TextBlock { Text = "编辑文字内容", FontWeight = FontWeight.Bold, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center }:DesktopCopy("编辑文字内容",14,21,"#202A38",780));
-        ((TextBlock)title.Children[0]).HorizontalAlignment=HorizontalAlignment.Center;
-        count = mobileStyle ? Caption("", 9, "#98A2B0") : DesktopCopy("", 9, 13.5, "#98A2B0");
+        if (mobileStyle)
+        {
+            var titleText = new TextBlock { Text = "编辑文字内容", FontWeight = FontWeight.Bold, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center };
+            title.Children.Add(titleText);
+        }
+        count = mobileStyle ? Caption("", 9, "#98A2B0") : DesktopCopy("", 11, 16, "#59606B");
         if(!mobileStyle)DesktopHeaderCommand(cancel,false);
         count.HorizontalAlignment = HorizontalAlignment.Center; title.Children.Add(count); Grid.SetColumn(title, 1); header.Children.Add(title);
-        var done = Command("完成", null, Complete); done.Foreground = Brush("#176FD1"); done.FontWeight = FontWeight.Bold;
+        var done = Command("完成", null, Complete);
+        if (mobileStyle)
+        {
+            done.Foreground = Brush("#176FD1");
+            done.FontWeight = FontWeight.Bold;
+        }
         done.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(done, 2); header.Children.Add(done);
         if(!mobileStyle)DesktopHeaderCommand(done,true);
         var headerFrame=new Border { Child = header, Background = mobileStyle?Brushes.White:Brush("#FAFFFFFF"), BorderBrush = Brush("#DDE3EA"), BorderThickness = new Thickness(0, 0, 0, 1) };

@@ -28,11 +28,13 @@ public sealed partial class TemplateLibraryControls
         var title = SidebarText("预设", 16, 19.2, "#182131", 760); copy.Children.Add(kicker); copy.Children.Add(title);
         var createIcon = Icon("plus", 16, "#253247");
         var create = SidebarButton("新建模板", createIcon, () => CreateRequested?.Invoke()); create.Width = create.Height = 28; create.Background = Brush("#EEF2F7"); create.CornerRadius = new(7); SidebarHover(create);
+        ToolTip.SetTip(create, "新建模板");
+        create.IsVisible = showSidebarActions;
         var heading = new Grid { ColumnDefinitions = new("*,Auto") }; heading.Children.Add(copy); Grid.SetColumn(create,1); heading.Children.Add(create);
-        var header = new Border { Child = heading, Padding = new Thickness(14,16,14,10) }; root.Children.Add(header);
+        var header = new Border { Child = heading, Padding = showSidebarActions ? new Thickness(14,16,14,10) : new Thickness(14,12,14,8) }; root.Children.Add(header);
         var commands = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8, Height = 32 };
         commands.Children.Add(SidebarAction("我的模板", "grid-four", () => OpenLibraryRequested?.Invoke())); var market = SidebarAction("模板市场", "shopping-bag", () => OpenMarketRequested?.Invoke()); Grid.SetColumn(market,1); commands.Children.Add(market);
-        var actions = new Border { Child = commands, Padding = new Thickness(12,0,12,10) }; Grid.SetRow(actions,1); root.Children.Add(actions);
+        var actions = new Border { Child = commands, Padding = new Thickness(12,0,12,10), IsVisible = showSidebarActions }; Grid.SetRow(actions,1); root.Children.Add(actions);
         search.Classes.Add("template-library-search"); search.Classes.Add("template-sidebar-search-input");
         search.FocusAdorner = null; search.MinWidth = search.MinHeight = 0; search.Height = 18; search.FontSize = 12; search.Padding = new(0); search.BorderThickness = new(0); search.Background = Brushes.Transparent; search.Foreground = Brush("#1F2937"); search.VerticalContentAlignment = VerticalAlignment.Center; search.VerticalAlignment = VerticalAlignment.Center;
         // Preserve the original search glyph's advance while using the required Phosphor icon.
@@ -48,42 +50,57 @@ public sealed partial class TemplateLibraryControls
         sidebarScroll = new ScrollViewer { Content = asset, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top, AllowAutoHide = false };
         sidebarScroll.Styles.Add(new Style(s=>s.OfType<ScrollBar>()) { Setters = { new Setter(WidthProperty,10d), new Setter(MinWidthProperty,0d), new Setter(MaxWidthProperty,10d) } }); Grid.SetRow(sidebarScroll,3); root.Children.Add(sidebarScroll);
         undo.Margin = new Thickness(12,0,12,10); undo.Height = 28; Grid.SetRow(undo,4); root.Children.Add(undo);
-        Content = new Border { Child = root, Background = Brush("#F7F8FA"), BorderBrush = Brush("#1A1F2937"), BorderThickness = new Thickness(0,0,1,0) };
+        Content = new Border { Child = root, Background = StudioTheme.CardSurface, BorderThickness = default };
         SidebarId(this,"template-sidebar"); SidebarId(header,"template-sidebar-header"); SidebarId(kicker,"template-sidebar-kicker"); SidebarId(title,"template-sidebar-title"); SidebarId(create,"template-sidebar-create"); SidebarId(createIcon,"template-sidebar-create-icon"); SidebarId(actions,"template-sidebar-actions"); SidebarId(field,"template-sidebar-search"); SidebarId(searchGlyph,"template-sidebar-search-glyph"); SidebarId(search,"template-sidebar-input"); SidebarId(sidebarScroll,"template-sidebar-scroll"); SidebarId(asset,"template-sidebar-asset"); SidebarId(section,"template-sidebar-section"); SidebarId(sectionTitle,"template-sidebar-section-title"); SidebarId(count,"template-sidebar-count"); SidebarId(cards,"template-sidebar-grid");
         search.TextChanged += (_,_) => RefreshSidebar(); cards.SizeChanged += (_,_) => ResizeSidebar();
     }
 
     private void RefreshSidebar()
     {
-        var filtered = templates.Where(item => string.IsNullOrWhiteSpace(search.Text) || (item.Canvas.Name ?? "").Contains(search.Text, StringComparison.OrdinalIgnoreCase)).OrderBy(item=>item.Canvas.Name).ToArray();
-        count.Text = filtered.Length.ToString();
-        var keys = filtered.Select(item => (item.ID, item.Path)).ToHashSet();
-        foreach (var key in sidebarCards.Keys.Where(key => !keys.Contains(key)).ToArray())
+        filteredTemplates = templates.Where(item => string.IsNullOrWhiteSpace(search.Text) || (item.Canvas.Name ?? "").Contains(search.Text, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(item => item.Canvas.Name).ToArray();
+        count.Text = filteredTemplates.Length.ToString();
+        ResizeSidebar();
+    }
+
+    private void RealizeSidebarCards(int first, int end)
+    {
+        var visible = filteredTemplates[first..end].Select(item => (item.ID, item.Path)).ToHashSet();
+        foreach (var key in sidebarCards.Keys.Where(key => !visible.Contains(key)).ToArray())
         {
-            cards.Children.Remove(sidebarCards[key].Root);
+            var card = sidebarCards[key];
+            card.Thumbnail.Clear();
+            cards.Children.Remove(card.Root);
             sidebarCards.Remove(key);
         }
-        for (var i=0;i<filtered.Length;i++)
+        var imageWidth = SidebarImageWidth();
+        for (var i = first; i < end; i++)
         {
-            var item = filtered[i];
+            var item = filteredTemplates[i];
             var key = (item.ID, item.Path);
-            if (!sidebarCards.TryGetValue(key, out var row)) { row = CreateSidebarCard(item); sidebarCards.Add(key, row); }
-            row.Item = item; row.Name.Text = item.Canvas.Name;
-            var slots = WMPosterAssetSlots.OrderedPhotoSlots(item.Canvas).Count;
-            row.Capability.Text = (item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布") + (slots == 0 ? " · 无照片槽" : $" · {slots} 个照片槽");
-            AutomationProperties.SetName(row.Apply,"应用模板 " + item.Canvas.Name); AutomationProperties.SetName(row.Edit,"编辑模板 " + item.Canvas.Name);
-            var bitmap = image(item.Src);
-            if (bitmap is not null)
+            if (!sidebarCards.TryGetValue(key, out var row))
             {
-                if (row.Preview.Child is not Image current || !ReferenceEquals(current.Source,bitmap)) row.Preview.Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill };
+                row = CreateSidebarCard(item);
+                sidebarCards.Add(key, row);
+                cards.Children.Insert(i - first, row.Root);
             }
-            else if (row.Preview.Child is not PhosphorIcon) row.Preview.Child = Icon("image",16,"#7B8492");
+            if (!ReferenceEquals(row.Item.Canvas, item.Canvas) || string.IsNullOrEmpty(row.Name.Text))
+            {
+                row.Name.Text = item.Canvas.Name;
+                var slots = WMPosterAssetSlots.OrderedPhotoSlots(item.Canvas).Count;
+                row.Capability.Text = (item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布")
+                    + (slots == 0 ? " · 无照片槽" : $" · {slots} 个照片槽");
+                AutomationProperties.SetName(row.Apply, "应用模板 " + item.Canvas.Name);
+                AutomationProperties.SetName(row.Edit, "编辑模板 " + item.Canvas.Name);
+            }
+            row.Item = item;
+            PresentThumbnail(row.Thumbnail, item);
             row.SetSelected(key == selectedSidebarKey);
-            if (cards.Children.IndexOf(row.Root) != i) { cards.Children.Remove(row.Root); cards.Children.Insert(i,row.Root); }
-            Grid.SetColumn(row.Root,i%2); Grid.SetRow(row.Root,i/2);
+            PositionCard(row.Root, i, first, columns: 2);
+            row.Preview.Height = imageWidth / 1.45;
+            if (row.Preview.Clip is not RectangleGeometry clip || clip.Rect.Width != imageWidth)
+                row.Preview.Clip = new RectangleGeometry(new Rect(0, 0, imageWidth, imageWidth / 1.45), 6, 6);
         }
-        cards.RowDefinitions = new RowDefinitions(string.Join(',',Enumerable.Repeat("Auto",(filtered.Length+1)/2)));
-        ResizeSidebar();
     }
 
     public void UpdateSidebarSelection(string? selected, string? configPath = null)
@@ -108,7 +125,13 @@ public sealed partial class TemplateLibraryControls
 
     private SidebarCard CreateSidebarCard(WMTemplateList item)
     {
-        var preview = new Border { Background = Brush("#EEF1F5"), CornerRadius = new(6), ClipToBounds = true };
+        var photo = new Image { Stretch = Stretch.UniformToFill, IsVisible = false };
+        var placeholder = Icon("image", 16, "#7B8492");
+        var preview = new Border
+        {
+            Background = Brush("#EEF1F5"), CornerRadius = new(6), ClipToBounds = true,
+            Child = placeholder
+        };
         var name = SidebarText("",12,24,"#263247",640); name.TextTrimming = TextTrimming.CharacterEllipsis;
         var capability = SidebarText("",10,14,"#6F7B8D"); capability.TextTrimming = TextTrimming.CharacterEllipsis;
         var body = new Grid { RowDefinitions = new("Auto,24,14"), RowSpacing = 6 }; body.Children.Add(preview); Grid.SetRow(name,1); body.Children.Add(name); Grid.SetRow(capability,2); body.Children.Add(capability);
@@ -121,9 +144,10 @@ public sealed partial class TemplateLibraryControls
         apply.Classes.Remove("color-action");
         apply.Classes.Add("template-sidebar-apply-command");
         var editIcon = Icon("pencil",12,"#155FCF");
-        var editText = SidebarText("编辑",11,11,"#155FCF",760); editText.VerticalAlignment = VerticalAlignment.Center; editText.ClipToBounds = false; editText.CenterTightLineBox = true;
+        var editText = SidebarText("编辑模板",11,11,"#155FCF",760); editText.VerticalAlignment = VerticalAlignment.Center; editText.ClipToBounds = false; editText.CenterTightLineBox = true;
         var editCopy = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center }; editCopy.Children.Add(editIcon); editCopy.Children.Add(editText);
-        var edit = SidebarButton("编辑模板",editCopy,()=> { if(Current()) EditRequested?.Invoke(row!.Item); }); edit.Height = 24; edit.MinWidth = 50; edit.Padding = new Thickness(7,0); edit.BorderThickness = new(1); edit.BorderBrush = StudioTheme.AccentBorder; edit.Background = Brush("#F2FFFFFF"); edit.CornerRadius = new(6); edit.HorizontalAlignment = HorizontalAlignment.Right; edit.VerticalAlignment = VerticalAlignment.Top; edit.Margin = new Thickness(0,5,5,0); edit.Opacity = 0;
+        var edit = SidebarButton("编辑模板",editCopy,()=> { if(Current()) EditRequested?.Invoke(row!.Item); }); edit.Height = 24; edit.MinWidth = 66; edit.Padding = new Thickness(7,0); edit.BorderThickness = new(1); edit.BorderBrush = StudioTheme.AccentBorder; edit.Background = Brush("#F2FFFFFF"); edit.CornerRadius = new(6); edit.HorizontalAlignment = HorizontalAlignment.Right; edit.VerticalAlignment = VerticalAlignment.Top; edit.Margin = new Thickness(0,5,5,0); edit.Opacity = 0;
+        ToolTip.SetTip(edit, "在主界面直接编辑模板源文件");
         var layout = new Grid(); layout.Children.Add(apply); layout.Children.Add(edit);
         var card = new Border { Child = layout, Padding = new(7), BorderThickness = new(1), CornerRadius = new(8), Background = Brushes.White };
         card.PointerEntered += (_,_)=> { card.Background = Brush("#F8FAFC"); edit.Opacity = 1; edit.Background = StudioTheme.Accent; edit.BorderBrush = StudioTheme.Accent; editText.Foreground = Brushes.White; global::Avalonia.Controls.Documents.TextElement.SetForeground(editIcon,Brushes.White); };
@@ -131,19 +155,16 @@ public sealed partial class TemplateLibraryControls
         edit.GotFocus += (_, _) => edit.Opacity = 1;
         edit.LostFocus += (_, _) => { if (!card.IsPointerOver) edit.Opacity = 0; };
         SidebarId(card,"template-sidebar-card"); SidebarId(apply,"template-sidebar-apply"); SidebarId(preview,"template-sidebar-preview"); SidebarId(name,"template-sidebar-name"); SidebarId(capability,"template-sidebar-capability"); SidebarId(edit,"template-sidebar-edit"); SidebarId(editIcon,"template-sidebar-edit-icon"); SidebarId(editText,"template-sidebar-edit-text");
-        row = new SidebarCard(item,card,apply,edit,preview,name,capability); return row;
+        row = new SidebarCard(item,card,apply,edit,preview,new CardThumbnail(photo, placeholder, preview),name,capability); return row;
     }
 
-    private void ResizeSidebar()
+    private double SidebarImageWidth()
     {
-        if (cards.Bounds.Width <= 0) return;
-        var imageWidth = Math.Max(0,(cards.Bounds.Width-9)/2-16);
-        foreach (var row in sidebarCards.Values)
-        {
-            row.Preview.Height = imageWidth/1.45;
-            row.Preview.Clip = new RectangleGeometry(new Rect(0,0,imageWidth,imageWidth/1.45),6,6);
-        }
+        var width = cards.Bounds.Width > 0 ? cards.Bounds.Width : Math.Max(0, Bounds.Width - 24);
+        return Math.Max(0, (width - cards.ColumnSpacing) / 2 - 16);
     }
+
+    private void ResizeSidebar() => UpdateCardRows(2, SidebarImageWidth() / 1.45 + 66);
     private Button SidebarAction(string text, string iconName, Action action)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -165,10 +186,10 @@ public sealed partial class TemplateLibraryControls
     }
     private static NativeCssTextBlock SidebarText(string text,double size,double line,string color,int weight=400) => new() { Text=text,FontSize=size,LineHeight=line,Foreground=Brush(color),FontWeight=(FontWeight)weight };
     private static void SidebarId(Control control,string id) => AutomationProperties.SetAutomationId(control,id);
-    private sealed class SidebarCard(WMTemplateList item,Border root,Button apply,Button edit,Border preview,TextBlock name,TextBlock capability)
+    private sealed class SidebarCard(WMTemplateList item,Border root,Button apply,Button edit,Border preview,CardThumbnail thumbnail,TextBlock name,TextBlock capability)
     {
         public WMTemplateList Item = item;
-        public Border Root = root; public Button Apply = apply, Edit = edit; public Border Preview = preview; public TextBlock Name = name, Capability = capability;
+        public Border Root = root; public Button Apply = apply, Edit = edit; public Border Preview = preview; public CardThumbnail Thumbnail = thumbnail; public TextBlock Name = name, Capability = capability;
 
         public void SetSelected(bool selected)
         {

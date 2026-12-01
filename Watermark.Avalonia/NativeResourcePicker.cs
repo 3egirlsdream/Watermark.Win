@@ -26,12 +26,16 @@ public static class NativeResourcePicker
         using var library = new ResourceLibraryControls(resources, (_, _) => Task.FromResult(false), selectionMode: true);
         using var toast = new NativeToast();
         var panel = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        var fileButton = new Button { Content = "从文件选择", Margin = new global::Avalonia.Thickness(24, 12),
-            HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Right };
+        var fileButton = new Button
+        {
+            Content = "从文件选择",
+            Margin = new global::Avalonia.Thickness(16, 10),
+            HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Right,
+            Classes = { "secondary", "compact" }
+        };
         global::Avalonia.Automation.AutomationProperties.SetName(fileButton, "从文件选择");
         panel.Children.Add(fileButton); Grid.SetRow(library, 1); panel.Children.Add(library); Grid.SetRowSpan(toast, 2); panel.Children.Add(toast);
-        var dialog = new Window { Title = "选择图片资源", Width = 760, Height = 620, MinWidth = 420, MinHeight = 420,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = panel, ShowInTaskbar = false };
+        var dialog = new ResourcePickerWindow(panel);
         library.Notice += toast.Show;
         fileButton.Click += async (_, _) =>
         {
@@ -65,4 +69,19 @@ public static class NativeResourcePicker
 
     public static Task<string> ImportFontAsync(IWMResourceLibraryService resources, string fileName, Stream content, string? fontDirectory = null)
         => NativeFontImport.ImportAsync(resources, fileName, content, fontDirectory);
+
+    private sealed class ResourcePickerWindow : DesktopDialogWindow
+    {
+        public ResourcePickerWindow(Control content)
+        {
+            Title = "选择图片资源";
+            Width = 760;
+            Height = 620;
+            MinWidth = 420;
+            MinHeight = 420;
+            CanResize = true;
+            ShowInTaskbar = false;
+            Content = content;
+        }
+    }
 }

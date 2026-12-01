@@ -5,8 +5,8 @@
     <RootNamespace>Avalonia.Skia</RootNamespace>
     <Version>11.3.23</Version>
     <AssemblyVersion>11.3.23.0</AssemblyVersion>
-    <FileVersion>11.3.23.1</FileVersion>
-    <InformationalVersion>11.3.23-watermark-font-lifetime.1</InformationalVersion>
+    <FileVersion>11.3.23.2</FileVersion>
+    <InformationalVersion>11.3.23-watermark-font-lifetime.2</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <SignAssembly>true</SignAssembly>
     <AssemblyOriginatorKeyFile>build/avalonia.snk</AssemblyOriginatorKeyFile>

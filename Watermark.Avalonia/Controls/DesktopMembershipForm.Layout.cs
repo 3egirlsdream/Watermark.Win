@@ -38,43 +38,27 @@ public sealed partial class DesktopMembershipForm
     private readonly StackPanel order = new() { Spacing = 8, IsVisible = false };
     private readonly StackPanel payInfo = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Border statusDot = new() { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), Background = Brush("#98A2B3"), VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button primary = ActionButton("前往支付宝付款", "arrow-square-out");
+    private readonly Button primary = ActionButton("前往支付宝付款", "arrow-square-out", isPrimary: true);
     private readonly Button refresh = ActionButton("刷新状态", "arrows-clockwise");
     private readonly Button reopen = ActionButton("重新打开支付页", "arrow-square-out");
-    private readonly Button close = new()
-    {
-        Content = new PhosphorIcon("x") { Width = 24, Height = 24 }, Width = 28, Height = 28,
-        MinWidth = 0, MinHeight = 0, Padding = default, BorderThickness = default, CornerRadius = new(14),
-        VerticalAlignment = VerticalAlignment.Top, Background = Brushes.Transparent, Foreground = Brush("#172033"),
-        Classes = { "color-action", "membership-close", "desktop-dialog-button" }
-    };
     private readonly DispatcherTimer animation = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch animationClock = new();
     private (bool Creating, bool Polling) animationState;
     private bool narrow;
     public IReadOnlyList<Control> KeyboardOrder { get; private set; } = [];
+    public event Action<bool>? BlocksDismissalChanged;
 
     private void Build()
     {
         UseLayoutRounding = false;
-        Background = Brushes.White;
-        CornerRadius = new CornerRadius(12);
-        Padding = new Thickness(22);
-        TextElement.SetFontFamily(this, Font);
-        TextElement.SetForeground(this, Brush("#172033"));
+        Background = Brushes.Transparent;
+        Padding = new Thickness(0);
+        TextElement.SetFontFamily(this, StudioTheme.UiFont);
+        TextElement.SetForeground(this, StudioTheme.InkPrimary);
 
-        var content = new StackPanel { Spacing = 18 };
-        var header = new Grid { ColumnDefinitions = new("*,28"), ColumnSpacing = 16 };
-        var titles = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left };
-        var eyebrow = Text("MEMBERSHIP", 11, 11, "#6B7280", 760); eyebrow.Margin = new Thickness(0, 0, 0, 6);
-        var title = Text("开通会员", 22, 26.4, "#172033", 780);
-        var description = Text("选择套餐后前往支付宝网页付款，支付成功会自动刷新账号状态。", 13, 19.5, "#667085");
-        description.Margin = new Thickness(0, 8, 0, 0); description.TextWrapping = TextWrapping.Wrap;
-        titles.Children.Add(eyebrow); titles.Children.Add(title); titles.Children.Add(description);
-        header.Children.Add(titles); Grid.SetColumn(close, 1); header.Children.Add(close);
-        content.Children.Add(header);
-        AutomationProperties.SetName(close, "关闭");
-        close.Click += (_, _) => RequestClose();
+        var content = new StackPanel { Spacing = 14, Margin = new Thickness(18, 14, 18, 18) };
+        var description = new TextBlock { Text = "选择套餐后前往支付宝网页付款，支付成功会自动刷新账号状态。", Classes = { "settings-description" } };
+        content.Children.Add(description);
 
         BuildPlans();
         content.Children.Add(planGrid);
@@ -83,43 +67,48 @@ public sealed partial class DesktopMembershipForm
         checkoutHint.HorizontalAlignment = HorizontalAlignment.Center; checkoutHint.TextAlignment = TextAlignment.Center;
         checkout.Children.Add(idleIcon); checkout.Children.Add(readyIcon); checkout.Children.Add(spinner);
         checkout.Children.Add(checkoutLabel); checkout.Children.Add(checkoutHint);
-        TextElement.SetForeground(idleIcon, Brush("#98A2B3")); TextElement.SetForeground(readyIcon, Brush("#3483FA"));
+        TextElement.SetForeground(idleIcon, StudioTheme.InkSubtle); TextElement.SetForeground(readyIcon, StudioTheme.Accent);
         checkoutPanel.Child = checkout;
         order.Children.Add(OrderRow("订单号", orderNumber)); order.Children.Add(OrderRow("套餐", orderPlan));
         var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, Children = { statusDot, statusTitle } };
-        statusMessage.Margin = new Thickness(0, 10, 0, 14); statusMessage.TextWrapping = TextWrapping.Wrap;
+        statusMessage.Margin = new Thickness(0, 8, 0, 12); statusMessage.TextWrapping = TextWrapping.Wrap;
         payInfo.Children.Add(status); payInfo.Children.Add(statusMessage); payInfo.Children.Add(order);
         payGrid.Children.Add(checkoutPanel); payGrid.Children.Add(payInfo);
         var payment = new Border
         {
-            Child = payGrid, BorderThickness = new Thickness(1), BorderBrush = Brush("#E4E7EC"),
-            Background = Brush("#F8FAFC"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16)
+            Child = payGrid,
+            Classes = { "settings-group" },
+            Padding = new Thickness(16)
         };
         content.Children.Add(payment);
         ArrangeColumns();
 
         var actions = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), ColumnSpacing = 8 };
-        reopen.Width = 162;
         actions.Children.Add(reopen); Grid.SetColumn(refresh, 2); actions.Children.Add(refresh);
         Grid.SetColumn(primary, 3); actions.Children.Add(primary); content.Children.Add(actions);
-        primary.Background = Brush("#4318FF"); primary.Foreground = Brushes.White; primary.Classes.Add("membership-primary");
 
         var agreementLink = new Button
         {
-            Content = Text("《会员服务协议》", 11.52, 16.704, "#155FCF", 720), Classes = { "color-action", "membership-agreement", "desktop-dialog-button" },
-            Background = Brushes.Transparent, BorderThickness = default, Padding = new Thickness(1, 0), MinHeight = 0,
-            Height = 16.704, VerticalContentAlignment = VerticalAlignment.Center
+            Content = "《会员服务协议》",
+            Classes = { "ghost", "membership-agreement" },
+            Foreground = StudioTheme.Accent,
+            FontSize = 11,
+            Padding = new Thickness(3, 0),
+            MinHeight = 18,
+            Height = 18,
+            MinWidth = 0,
+            VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(agreementLink, "《会员服务协议》");
-        KeyboardOrder = [close, .. planGrid.Children, reopen, refresh, primary, agreementLink];
+        KeyboardOrder = [.. planGrid.Children, reopen, refresh, primary, agreementLink];
         agreementLink.Click += (_, _) => Track(OpenAgreementAsync());
         var agreement = new Border
         {
-            Padding = new Thickness(12, 2), HorizontalAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(8, 0), HorizontalAlignment = HorizontalAlignment.Center,
             Child = new WrapPanel
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Children = { Text("开通或续费会员即表示您已阅读并同意 ", 11.52, 16.704, "#687386"), agreementLink }
+                Children = { new TextBlock { Text = "开通或续费会员即表示您已阅读并同意", FontSize = 11, Foreground = StudioTheme.InkMuted, VerticalAlignment = VerticalAlignment.Center }, agreementLink }
             }
         };
         content.Children.Add(agreement);
@@ -132,8 +121,7 @@ public sealed partial class DesktopMembershipForm
         AttachedToVisualTree += (_, _) => UpdateAnimation();
         DetachedFromVisualTree += (_, _) => StopAnimation();
 
-        Id(this, "membership-card"); Id(header, "membership-header"); Id(eyebrow, "membership-eyebrow");
-        Id(title, "membership-title"); Id(description, "membership-description"); Id(close, "membership-close");
+        Id(this, "membership-card"); Id(description, "membership-description");
         Id(planGrid, "membership-plans"); Id(payment, "membership-payment"); Id(checkoutPanel, "membership-checkout");
         Id(idleIcon, "membership-idle-icon"); Id(readyIcon, "membership-ready-icon"); Id(spinner, "membership-spinner");
         Id(checkoutLabel, "membership-checkout-label"); Id(checkoutHint, "membership-checkout-hint");
@@ -213,14 +201,13 @@ public sealed partial class DesktopMembershipForm
             button.Classes.Set("active", active);
         }
         primary.IsEnabled = !Busy && selected is not null;
+        refresh.IsVisible = HasOrder;
         refresh.IsEnabled = HasOrder && !Busy;
+        reopen.IsVisible = HasOrder && !string.IsNullOrWhiteSpace(paymentUrl);
         reopen.IsEnabled = !string.IsNullOrWhiteSpace(paymentUrl) && !creating && !opening;
-        primary.Opacity = primary.IsEnabled ? 1 : .38;
-        refresh.Opacity = refresh.IsEnabled ? 1 : .38;
-        reopen.Opacity = reopen.IsEnabled ? 1 : .38;
-        close.IsEnabled = !BlocksDismissal;
+        BlocksDismissalChanged?.Invoke(BlocksDismissal);
         SetActionLabel(primary, !HasOrder ? "前往支付宝付款" : polling is not null ? "等待支付" : "重新创建订单");
-        statusDot.Background = Brush(HasOrder ? "#3483FA" : "#98A2B3");
+        statusDot.Background = HasOrder ? StudioTheme.Accent : StudioTheme.InkSubtle;
         order.IsVisible = HasOrder;
         orderNumber.Text = orderId ?? "";
         orderPlan.Text = selected is null ? "" : $"{selected.Name} · ¥{selected.Price:0.##}";
@@ -280,18 +267,17 @@ public sealed partial class DesktopMembershipForm
         return row;
     }
 
-    private static Button ActionButton(string label, string icon)
+    private static Button ActionButton(string label, string icon, bool isPrimary = false)
     {
-        var copy = Text(label, 14, 21, "#172033", 500);
-        copy.LetterSpacing = 1.25; copy.VerticalAlignment = VerticalAlignment.Center;
-        var body = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        body.Children.Add(new PhosphorIcon(icon) { Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center }); body.Children.Add(copy);
+        var copy = new TextBlock { Text = label, FontSize = 12, FontWeight = isPrimary ? FontWeight.SemiBold : FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
+        var glyph = new PhosphorIcon(icon) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center };
+        if (isPrimary) TextElement.SetForeground(glyph, Brushes.White);
+        var body = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { glyph, copy } };
         var button = new Button
         {
-            Content = body, Height = 36, Padding = new Thickness(12, 0, 16, 0), BorderThickness = default,
-            CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Foreground = Brush("#172033"),
-            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
-            Classes = { "color-action", "membership-action", "desktop-dialog-button" }
+            Content = body,
+            Padding = new Thickness(12, 0),
+            Classes = { isPrimary ? "primary" : "secondary", "compact" }
         };
         SetActionLabel(button, label);
         return button;
@@ -301,9 +287,6 @@ public sealed partial class DesktopMembershipForm
     {
         var copy = (TextBlock)((StackPanel)button.Content!).Children[1];
         copy.Text = value;
-        copy.Foreground = button.Foreground;
-        copy.Measure(Size.Infinity);
-        button.Width = 55.25 + copy.DesiredSize.Width;
         AutomationProperties.SetName(button, value);
     }
 

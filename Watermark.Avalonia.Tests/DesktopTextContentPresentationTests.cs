@@ -3,9 +3,12 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
@@ -18,6 +21,46 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopTextContentPresentationTests
 {
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DoneButton_UsesPrimaryThemeColorsInPointerStates(bool dark)
+    {
+        using var view = Editor();
+        var window = Show(view);
+        try
+        {
+            var button = Named<Button>(view, "完成");
+            button.Transitions = null;
+            var theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            window.RequestedThemeVariant = theme;
+            Pump(window);
+            var presenter = Assert.Single(button.GetVisualDescendants().OfType<ContentPresenter>());
+            var center = button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value;
+
+            AssertColors("AccentBrush");
+            window.MouseMove(center);
+            Pump(window);
+            Assert.True(button.IsPointerOver);
+            AssertColors("AccentHoverBrush");
+            window.MouseDown(center, MouseButton.Left);
+            Pump(window);
+            Assert.True(button.IsPressed);
+            AssertColors("AccentHoverBrush");
+
+            void AssertColors(string backgroundResource)
+            {
+                Assert.True(button.TryFindResource(backgroundResource, theme, out var background));
+                Assert.True(button.TryFindResource("ButtonPrimaryForegroundBrush", theme, out var foreground));
+                Assert.Equal(BrushColor(background), BrushColor(presenter.Background));
+                Assert.Equal(BrushColor(foreground), BrushColor(presenter.Foreground));
+            }
+        }
+        finally { window.Close(); }
+
+        static Color BrushColor(object? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+    }
+
     [AvaloniaTheory]
     [InlineData(false)][InlineData(true)]
     public void HeaderCommandsAndTitle_FollowOriginalCssSizesAndStayCentered(bool empty)

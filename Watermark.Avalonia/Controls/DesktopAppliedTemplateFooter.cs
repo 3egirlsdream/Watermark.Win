@@ -14,10 +14,15 @@ namespace Watermark.Avalonia.Controls;
 
 public sealed class DesktopAppliedTemplateFooter : Border
 {
+    private const string ExitPreviewText = "退出";
+
     private readonly CheckBox scope;
     private readonly TextBlock scopeLabel;
+    private readonly StackPanel libraryStatus;
+    private readonly Border libraryStatusDot;
+    private readonly TextBlock libraryStatusLabel;
     private readonly Button cancel, saveTemplate, apply;
-    private readonly TextBlock applyLabel;
+    private readonly TextBlock cancelLabel, saveTemplateLabel, applyLabel;
     private bool presenting;
 
     public event Action<WMApplyScope>? ScopeChanged;
@@ -48,8 +53,23 @@ public sealed class DesktopAppliedTemplateFooter : Border
             if (!presenting) ScopeChanged?.Invoke(scope.IsChecked == true ? WMApplyScope.Selected : WMApplyScope.Current);
         };
 
-        cancel = Command("取消预览", "cancel", false, subtle: false, out _);
-        saveTemplate = Command("保存为模板", "save-template", false, subtle: true, out _);
+        libraryStatusDot = new Border
+        {
+            Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5),
+            Background = StudioTheme.Success, VerticalAlignment = VerticalAlignment.Center
+        };
+        libraryStatusLabel = Label("正在编辑模板源文件 · 已保存", 18, "#3F4B5A");
+        libraryStatusLabel.HorizontalAlignment = HorizontalAlignment.Left;
+        libraryStatus = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 7, Height = 18,
+            VerticalAlignment = VerticalAlignment.Center, IsVisible = false,
+            Children = { libraryStatusDot, libraryStatusLabel }
+        };
+        Id(libraryStatus, "applied-library-status");
+
+        cancel = Command(ExitPreviewText, "cancel", false, subtle: false, out cancelLabel);
+        saveTemplate = Command("保存为模板", "save-template", false, subtle: true, out saveTemplateLabel);
         apply = Command("应用模板", "apply", true, subtle: false, out applyLabel);
         cancel.Click += (_, _) => CancelRequested?.Invoke();
         saveTemplate.Click += (_, _) => SaveTemplateRequested?.Invoke();
@@ -63,21 +83,45 @@ public sealed class DesktopAppliedTemplateFooter : Border
             ColumnSpacing = 8, RowSpacing = 8, Children = { cancel, saveTemplate, apply }
         };
         Id(actions, "applied-actions");
-        Child = new StackPanel { Spacing = 10, Children = { scope, actions } };
+        var headerSlot = new Grid { Children = { scope, libraryStatus } };
+        Child = new StackPanel { Spacing = 10, Children = { headerSlot, actions } };
         Present(WMApplyScope.Current, 0, false, false);
     }
 
     public void Present(WMApplyScope selection, int selectedCount, bool ready, bool busy, bool allowScopeChangeWhileBusy = false)
     {
+        scope.IsVisible = true;
+        libraryStatus.IsVisible = false;
         presenting = true;
         scope.IsChecked = selection == WMApplyScope.Selected;
         presenting = false;
         scopeLabel.Text = $"同时应用到已选 {selectedCount} 张图片";
         AutomationProperties.SetName(scope, scopeLabel.Text);
+        cancelLabel.Text = ExitPreviewText;
+        AutomationProperties.SetName(cancel, ExitPreviewText);
+        saveTemplateLabel.Text = "保存为模板";
+        AutomationProperties.SetName(saveTemplate, "保存为模板");
         applyLabel.Text = selection == WMApplyScope.Selected && selectedCount > 0
             ? $"应用模板到 {selectedCount} 张图片"
             : "应用模板到当前图片";
+        AutomationProperties.SetName(apply, "应用模板");
         scope.IsEnabled = !busy || allowScopeChangeWhileBusy;
+        cancel.IsEnabled = !busy;
+        saveTemplate.IsEnabled = apply.IsEnabled = ready && !busy;
+    }
+
+    public void PresentLibraryTemplate(bool ready, bool busy, bool isDirty)
+    {
+        scope.IsVisible = false;
+        libraryStatus.IsVisible = true;
+        libraryStatusDot.Background = isDirty ? StudioTheme.Warning : StudioTheme.Success;
+        libraryStatusLabel.Text = isDirty ? "正在编辑模板源文件 · 有未保存修改" : "正在编辑模板源文件 · 已保存";
+        cancelLabel.Text = "退出编辑";
+        AutomationProperties.SetName(cancel, "退出编辑");
+        saveTemplateLabel.Text = "另存为新模板";
+        AutomationProperties.SetName(saveTemplate, "另存为新模板");
+        applyLabel.Text = "保存模板";
+        AutomationProperties.SetName(apply, "保存模板");
         cancel.IsEnabled = !busy;
         saveTemplate.IsEnabled = apply.IsEnabled = ready && !busy;
     }

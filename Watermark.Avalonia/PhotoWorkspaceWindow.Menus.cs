@@ -1,13 +1,11 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Presenters;
-using Avalonia.Controls.Templates;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Styling;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -16,167 +14,406 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
-    private const double MoreMenuWidth = 192.6328125;
-    private const double ToolbarMenuTop = 36;
-    private const double ToolbarMenuListPadding = 8;
-    private static readonly Thickness ToolbarMenuShadowInsets = new(16, 12, 12, 20);
-    private readonly ContextMenu moreMenu;
-    private readonly Button moreButton;
+    private readonly List<(Button Trigger, ContextMenu Menu)> titleBarMenus = [];
+    private readonly List<Control> titleBarMenuButtons = [];
+    private Grid? titleBarMenuRoot;
+    private StackPanel? titleBarMenusPanel;
+    private StackPanel? titleBarBackStrip;
+    private Button? titleBarBackButton;
+    private Button? sidebarToggleButton;
+    private Border? sidebarTogglePaneFill;
+    private Border? sidebarTogglePaneDivider;
+    private TextBlock? titleBarPageTitle;
+    private Button? primaryMenuFocusTarget;
+    private ContextMenu? openTitleBarMenu;
+    private Button? openTitleBarMenuButton;
+    private MenuItem? toggleMediaPaneMenuItem;
+    private MenuItem? returnToMainMenuItem;
     private readonly Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader;
     private readonly HashSet<DesktopCommonImageDialog> commonImageDialogs = [];
     private DesktopCommonImageDialog? commonImageDialog;
 
-    private MenuItem MoreCommand(string label, string icon, Func<Task>? command = null)
+    internal void OpenPreferencesFromMenu() => _ = RunAsync(ShowPreferencesAsync);
+
+    private MenuItem MoreCommand(string label, string icon, Func<Task>? command = null, KeyGesture? gesture = null)
     {
-        var item = new MenuItem { Header = label, Icon = new PhosphorIcon(icon) { Width = 24, Height = 24 }, MinHeight = 40,
-            FontSize = 13, FontWeight = FontWeight.Medium, Padding = new(16, 0) };
+        var symbol = new PhosphorIcon(icon) { Width = 15, Height = 15 };
+        TextElement.SetForeground(symbol, StudioTheme.InkSecondary);
+        var item = new MenuItem
+        {
+            Header = label,
+            Icon = symbol,
+            InputGesture = gesture
+        };
         AutomationProperties.SetName(item, label);
         if (command is not null) item.Click += async (_, _) => await RunAsync(command);
         return item;
     }
 
-    private ContextMenu CreateMoreMenu()
+    private Control CreateTitleBarMenuBar(Control trailingActions)
     {
-        var width = MoreMenuWidth + ToolbarMenuShadowInsets.Left + ToolbarMenuShadowInsets.Right;
-        var menu = new ContextMenu
+        titleBarMenus.Clear();
+        titleBarMenuButtons.Clear();
+
+        var menusPanel = titleBarMenusPanel = new StackPanel
         {
-            Width = width, MinWidth = width, Placement = PlacementMode.BottomEdgeAlignedRight, UseLayoutRounding = false,
-            Template = new FuncControlTemplate<ContextMenu>((control, names) => BuildToolbarMenuPanel(control, names, "desktop-more-menu-panel"))
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center
         };
-        menu.Resources["MenuFlyoutPresenterBackground"] = Brushes.White;
-        menu.Resources["MenuFlyoutPresenterBorderThemeThickness"] = new Thickness(0);
-        menu.Resources["OverlayCornerRadius"] = new CornerRadius(4);
-        menu.Resources["MenuFlyoutScrollerMargin"] = new Thickness(0, 8);
-        menu.Resources["MenuIconPresenterMargin"] = new Thickness(0, 0, 12, 0);
-        menu.Styles.Add(new Style(selector => selector.OfType<MenuItem>().Template().OfType<ContentControl>().Name("PART_IconPresenter"))
-        { Setters = { new Setter(WidthProperty, 24d), new Setter(HeightProperty, 24d) } });
-        void Add(string label, string icon, Func<Task>? command = null) => menu.Items.Add(MoreCommand(label, icon, command));
-        void Divider() => menu.Items.Add(new Separator { Height = 1, MinHeight = 1, Margin = default, Background = Brush("#1F000000") });
-        Add("新建模板", ICONS.Pencil, CreateTemplateAsync);
-        Add("我的模板", ICONS.Star, () => { ShowLibrary(true); return Task.CompletedTask; });
-        Add("模板市场", ICONS.Market, ShowMarketAsync); Add("图标库", ICONS.ImageStore, ShowResourcesAsync);
-        Divider(); Add("注册账号", ICONS.AccountAdd, () => OpenAccountAsync(NativeAccountMode.Register));
-        Add("注销账号", ICONS.Logout, () => OpenAccountAsync(NativeAccountMode.Delete));
-        Divider(); Add("设置", ICONS.Setting, ShowPreferencesAsync); menu.Items.Add(adminMenu);
-        Add("官网", ICONS.Web, application.External.OpenWebsiteAsync);
-        Add("提交反馈", ICONS.Feedback, () => application.External.OpenUrlAsync("https://github.com/3egirlsdream/Watermark.Win/issues"));
-        Add("安卓版", ICONS.Android, ShowAndroidQrAsync);
-        Divider(); Add("交流群：836325187", ICONS.QQ);
-        // Keep existing native workspace commands, including the directly
-        // addressable recent-session recovery entry, alongside the original menu.
-        Divider(); Add("新建工作台", "plus-square", CreateWorkspaceAsync); Add("最近工作台", "clock-counter-clockwise", OpenRecentAsync);
-        var workspace = MoreCommand("工作台", "squares-four");
-        workspace.TemplateApplied += (_, args) =>
+
+        // macOS sidebar collapse/expand button directly to the right of the traffic lights
+        sidebarToggleButton = CreateSidebarToggleButton();
+        menusPanel.Children.Add(sidebarToggleButton);
+        menusPanel.Children.Add(new Border
         {
-            // Fluent fixes this placement in its template; an ordinary style
-            // cannot override it. Keep the trailing submenu inside this window.
-            if (args.NameScope.Find<Popup>("PART_Popup") is { } popup)
-            { popup.Placement = PlacementMode.LeftEdgeAlignedBottom; popup.HorizontalOffset = 4; }
-        };
-        workspace.Items.Add(MoreCommand("导入模板", "file-arrow-down", ImportTemplateAsync));
-        workspace.Items.Add(MoreCommand("模板收藏", "heart", ShowMarketFavoritesAsync));
-        workspace.Items.Add(MoreCommand("空白模板编辑器", "pencil", () =>
+            Width = 1,
+            Height = 14,
+            Margin = new Thickness(6, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = StudioTheme.Border,
+            IsHitTestVisible = false
+        });
+        UpdateSidebarToggleVisual();
+
+        // 1. 文件 (File)
+        var fileMenu = CreateDropdownMenu("desktop-menu-file");
+        fileMenu.Items.Add(MoreCommand("导入图片…", "image-square", ImportAsync, new KeyGesture(Key.O, KeyModifiers.Meta)));
+        fileMenu.Items.Add(MoreCommand("导出…", "export", () => OpenExportDialogAsync(), new KeyGesture(Key.E, KeyModifiers.Meta)));
+        fileMenu.Items.Add(new Separator());
+        fileMenu.Items.Add(MoreCommand("关闭窗口", "x", () => { Close(); return Task.CompletedTask; }, new KeyGesture(Key.W, KeyModifiers.Meta)));
+        var fileButton = AddTitleBarMenu(menusPanel, "文件", "desktop-titlebar-menu-file", fileMenu);
+        primaryMenuFocusTarget = fileButton;
+
+        // 2. 模板 (Templates)
+        var templateMenu = CreateDropdownMenu("desktop-menu-templates");
+        templateMenu.Items.Add(MoreCommand("新建模板", ICONS.Pencil, StartNewTemplateFlowAsync));
+        templateMenu.Items.Add(MoreCommand("导入模板…", "file-arrow-down", ImportTemplateAsync));
+        templateMenu.Items.Add(new Separator());
+        templateMenu.Items.Add(MoreCommand("我的模板", ICONS.Star, () => { ShowLibrary(true); return Task.CompletedTask; }));
+        templateMenu.Items.Add(MoreCommand("模板市场", ICONS.Market, ShowMarketAsync));
+        templateMenu.Items.Add(MoreCommand("模板收藏", "heart", ShowMarketFavoritesAsync));
+        templateMenu.Items.Add(MoreCommand("图标库", ICONS.ImageStore, ShowResourcesAsync));
+        AddTitleBarMenu(menusPanel, "模板", "desktop-titlebar-menu-templates", templateMenu);
+
+        // 3. 图片 (Image / Media)
+        var mediaMenu = CreateDropdownMenu("desktop-menu-media");
+        mediaMenu.Items.Add(compare);
+        mediaMenu.Items.Add(MoreCommand("查看 EXIF 信息", "info", ShowPhotoMetadataAsync));
+        mediaMenu.Items.Add(new Separator());
+        mediaMenu.Items.Add(MoreCommand("全选素材", "check-square", () => SetAllMediaSelectionAsync(true)));
+        mediaMenu.Items.Add(MoreCommand("取消勾选", "x", () => SetAllMediaSelectionAsync(false)));
+        mediaMenu.Items.Add(removeMedia);
+        AddTitleBarMenu(menusPanel, "图片", "desktop-titlebar-menu-media", mediaMenu);
+
+        // 4. 视图 (View / Layout)
+        var viewMenu = CreateDropdownMenu("desktop-menu-view");
+        toggleMediaPaneMenuItem = MoreCommand("收起素材库", "layout", () =>
         {
-            OpenDesigner(new DesktopTemplateDesigner(defaultTemplatesRoot: templateLibrary.TemplatesRoot, resources: application.Resources,
-                templateLibrary: templateLibrary));
+            ToggleMediaPane();
+            return Task.CompletedTask;
+        }, new KeyGesture(Key.OemBackslash, KeyModifiers.Meta));
+        viewMenu.Items.Add(toggleMediaPaneMenuItem);
+        viewMenu.Items.Add(MoreCommand("重置面板宽度", "columns", () =>
+        {
+            ResetWorkspaceLayout();
             return Task.CompletedTask;
         }));
-        var standalone = MoreCommand("单独打开当前模板编辑器", "frame-corners", OpenAppliedDesignerAsync);
-        workspace.Items.Add(standalone);
-        workspace.SubmenuOpened += (_, _) => standalone.IsVisible = appliedSession.Editor is not null;
-        workspace.Items.Add(MoreCommand("会员与权益", "crown", OpenMembershipAsync));
-        workspace.Items.Add(MoreCommand("诊断与日志", "pulse", ShowDiagnosticsAsync));
-        workspace.Items.Add(new Separator());
-        workspace.Items.Add(compare);
-        workspace.Items.Add(removeMedia);
-        menu.Items.Add(workspace);
-        foreach (var item in menu.Items.OfType<MenuItem>()) item.TemplateApplied += ArrangeMoreMenuItem;
-        menu.Opening += (_, _) => PrepareMoreMenu(); return menu;
+        viewMenu.Items.Add(new Separator());
+        returnToMainMenuItem = MoreCommand("返回主界面", "arrow-left", () =>
+        {
+            ShowLibrary(false);
+            return Task.CompletedTask;
+        });
+        viewMenu.Items.Add(returnToMainMenuItem);
+        viewMenu.Opening += (_, _) =>
+        {
+            if (toggleMediaPaneMenuItem is not null)
+                toggleMediaPaneMenuItem.Header = mediaPaneVisible ? "收起素材库" : "展开素材库";
+            if (returnToMainMenuItem is not null)
+                returnToMainMenuItem.IsEnabled = libraryPage.IsVisible;
+        };
+        AddTitleBarMenu(menusPanel, "视图", "desktop-titlebar-menu-view", viewMenu);
+
+        // 5. 管理 (Account & Preferences)
+        var manageMenu = CreateDropdownMenu("desktop-menu-manage");
+        manageMenu.Items.Add(MoreCommand("会员与权益", "crown", OpenMembershipAsync));
+        manageMenu.Items.Add(MoreCommand("注册账号", ICONS.AccountAdd, () => OpenAccountAsync(NativeAccountMode.Register)));
+        manageMenu.Items.Add(MoreCommand("注销账号", ICONS.Logout, () => OpenAccountAsync(NativeAccountMode.Delete)));
+        manageMenu.Items.Add(new Separator());
+        manageMenu.Items.Add(MoreCommand("偏好设置…", ICONS.Setting, ShowPreferencesAsync, new KeyGesture(Key.OemComma, KeyModifiers.Meta)));
+        manageMenu.Items.Add(adminMenu);
+        manageMenu.Items.Add(MoreCommand("诊断与日志", "pulse", ShowDiagnosticsAsync));
+        AddTitleBarMenu(menusPanel, "管理", "desktop-titlebar-menu-manage", manageMenu);
+
+        // 6. 帮助 (Help)
+        var helpMenu = CreateDropdownMenu("desktop-menu-help");
+        helpMenu.Items.Add(MoreCommand("官方网站", ICONS.Web, application.External.OpenWebsiteAsync));
+        helpMenu.Items.Add(MoreCommand("提交反馈", ICONS.Feedback, () => application.External.OpenUrlAsync("https://github.com/3egirlsdream/Watermark.Win/issues")));
+        helpMenu.Items.Add(MoreCommand("安卓版", ICONS.Android, ShowAndroidQrAsync));
+        helpMenu.Items.Add(new Separator());
+        helpMenu.Items.Add(MoreCommand("交流群：836325187", ICONS.QQ, async () =>
+        {
+            if (Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync("836325187");
+                ShowToast("已复制交流群号：836325187");
+            }
+        }));
+        AddTitleBarMenu(menusPanel, "帮助", "desktop-titlebar-menu-help", helpMenu);
+
+        // Unified back navigation strip placed immediately to the right of window traffic lights in full-screen modes.
+        var backIcon = new PhosphorIcon("arrow-left") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(backIcon, StudioTheme.InkPrimary);
+        var backLabel = new TextBlock { Text = "返回", FontSize = 12, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
+        var backBtn = titleBarBackButton = new Button
+        {
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { backIcon, backLabel } },
+            Classes = { "titlebar-back-button" },
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetName(backBtn, "返回主界面");
+        AutomationProperties.SetAutomationId(backBtn, "desktop-titlebar-back");
+        ToolTip.SetTip(backBtn, "返回主界面");
+        backBtn.Click += (_, _) => HandleTitleBarBack();
+
+        var backDivider = new Border
+        {
+            Width = 1,
+            Height = 14,
+            Background = StudioTheme.DialogDivider,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+
+        var pageTitle = titleBarPageTitle = new TextBlock
+        {
+            FontSize = 13,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = StudioTheme.InkPrimary,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            IsHitTestVisible = false
+        };
+        AutomationProperties.SetAutomationId(pageTitle, "desktop-titlebar-page-title");
+
+        var backStrip = titleBarBackStrip = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = false,
+            Children = { backBtn, backDivider, pageTitle }
+        };
+        AutomationProperties.SetAutomationId(backStrip, "desktop-titlebar-back-strip");
+
+        var leadingHost = new Grid
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { menusPanel, backStrip }
+        };
+
+        var root = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            Background = Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        Grid.SetColumn(leadingHost, 0);
+        Grid.SetColumn(trailingActions, 2);
+        root.Children.Add(leadingHost);
+        root.Children.Add(trailingActions);
+        AutomationProperties.SetAutomationId(root, "desktop-workspace-toolbar");
+        titleBarMenuRoot = root;
+        return root;
     }
 
-    private static Control BuildToolbarMenuPanel(ContextMenu menu, INameScope names, string panelId)
+    private void HandleTitleBarBack()
     {
-        var items = new ItemsPresenter { Name = "PART_ItemsPresenter", ItemsPanel = menu.ItemsPanel, Margin = new Thickness(0, ToolbarMenuListPadding) };
-        names.Register(items.Name, items);
-        Grid.SetIsSharedSizeScope(items, true);
-        KeyboardNavigation.SetTabNavigation(items, KeyboardNavigationMode.Continue);
-        var scroll = new ScrollViewer
-        {
-            Content = items, Padding = default, AllowAutoHide = false, Classes = { "desktop-webview-scroll" },
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
-        var panel = new Border
-        {
-            Child = scroll, Background = Brushes.White, CornerRadius = new CornerRadius(4), Margin = ToolbarMenuShadowInsets,
-            BoxShadow = BoxShadows.Parse("0 5 5 -3 #33000000, 0 8 10 1 #24000000, 0 3 14 2 #1F000000")
-        };
-        AutomationProperties.SetAutomationId(panel, panelId);
-        // The windowed popup needs its own space for the shadow.
-        var surface = new Panel { Background = Brushes.Transparent, Children = { panel } };
-        surface.PointerPressed += (_, args) =>
-        {
-            // Descendant popups can bubble input from outside this panel.
-            if (!ReferenceEquals(args.Source, surface)) return;
-            args.Handled = true;
-            menu.Close();
-        };
-        return surface;
+        if (closed || closing) return;
+        if (libraryPage.IsVisible)
+            ShowLibrary(false);
     }
 
-    private static void ArrangeMoreMenuItem(object? sender, TemplateAppliedEventArgs args)
+    private void UpdateTitleBarNavigation()
     {
-        if (args.NameScope.Find<Border>("PART_LayoutRoot") is not { Child: Grid row }
-            || args.NameScope.Find<ContentControl>("PART_IconPresenter") is not { } icon
-            || args.NameScope.Find<ContentPresenter>("PART_HeaderPresenter") is not { } caption) return;
-        // Retain Fluent's MenuItem selection, access keys and submenu machinery.
-        row.ColumnDefinitions[1].Width = GridLength.Star;
-        row.ColumnDefinitions[1].SharedSizeGroup = null;
-        row.ColumnDefinitions[2].Width = GridLength.Auto;
-        row.ColumnDefinitions[3].SharedSizeGroup = null;
-        row.ColumnDefinitions[4].SharedSizeGroup = null;
-        Grid.SetColumn(caption, 1);
-        Grid.SetColumn(icon, 2);
-        icon.Margin = default;
-        if (sender is MenuItem { InputGesture: null } && args.NameScope.Find<TextBlock>("PART_InputGestureText") is { } gesture)
-            gesture.IsVisible = false;
+        var fullScreenMode = libraryPage.IsVisible;
+
+        if (titleBarMenusPanel is not null) titleBarMenusPanel.IsVisible = !fullScreenMode;
+        if (titleBarBackStrip is not null) titleBarBackStrip.IsVisible = fullScreenMode;
+        if (titleBarPageTitle is not null) titleBarPageTitle.Text = libraryPage.CurrentTitle;
+        if (titleBarBackButton is not null)
+        {
+            const string label = "返回主界面";
+            AutomationProperties.SetName(titleBarBackButton, label);
+            ToolTip.SetTip(titleBarBackButton, label);
+        }
+        exportFrame.IsVisible = !fullScreenMode;
+        accountButton.IsVisible = true;
+        if (fullScreenMode)
+            cancel.IsVisible = false;
+        else
+            cancel.IsVisible = cancel.IsEnabled;
     }
 
-    private void PrepareMoreMenu()
+    private Button CreateSidebarToggleButton()
     {
-        moreMenu.FontFamily = FontFamily; moreMenu.Foreground = Brush("#DE000000");
-        var rows = moreMenu.Items.OfType<Control>().Where(item => item.IsVisible).Sum(item => item.MinHeight);
-        SizeToolbarMenu(moreMenu, MoreMenuWidth, rows);
-        if (moreButton.TranslatePoint(new Point(moreButton.Bounds.Width, moreButton.Bounds.Height), this) is { } bottomRight)
+        var ink = StudioTheme.Brush("#3F444E");
+        sidebarTogglePaneFill = new Border
         {
-            // WebView2 places this trailing menu 216 DIP from the client right edge.
-            moreMenu.HorizontalOffset = ClientSize.Width - 216 + moreMenu.Width - ToolbarMenuShadowInsets.Left - bottomRight.X;
-            moreMenu.VerticalOffset = ToolbarMenuTop - bottomRight.Y - ToolbarMenuShadowInsets.Top;
+            Width = 5,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Background = ink,
+            CornerRadius = new CornerRadius(1.2, 0, 0, 1.2),
+            IsHitTestVisible = false
+        };
+        sidebarTogglePaneDivider = new Border
+        {
+            Width = 1.25,
+            Margin = new Thickness(4.5, 0, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Background = ink,
+            IsHitTestVisible = false
+        };
+        var iconFrame = new Border
+        {
+            Width = 16,
+            Height = 13,
+            CornerRadius = new CornerRadius(2.5),
+            BorderBrush = ink,
+            BorderThickness = new Thickness(1.35),
+            Background = Brushes.Transparent,
+            ClipToBounds = true,
+            IsHitTestVisible = false,
+            Child = new Grid { Children = { sidebarTogglePaneFill, sidebarTogglePaneDivider } }
+        };
+
+        var button = new Button
+        {
+            Content = iconFrame,
+            Width = 28,
+            Height = 28,
+            MinWidth = 28,
+            MinHeight = 28,
+            Padding = default,
+            Classes = { "title-nav-button" }
+        };
+        AutomationProperties.SetAutomationId(button, "desktop-media-sidebar-toggle");
+        button.Click += (_, _) => ToggleMediaPane();
+        return button;
+    }
+
+    private void UpdateSidebarToggleVisual()
+    {
+        if (sidebarTogglePaneFill is not null)
+            sidebarTogglePaneFill.IsVisible = mediaPaneVisible;
+        if (sidebarTogglePaneDivider is not null)
+            sidebarTogglePaneDivider.IsVisible = !mediaPaneVisible;
+        if (sidebarToggleButton is not null)
+        {
+            var label = mediaPaneVisible ? "收起素材库" : "展开素材库";
+            AutomationProperties.SetName(sidebarToggleButton, label);
+            ToolTip.SetTip(sidebarToggleButton, label);
         }
     }
 
-    private void SizeToolbarMenu(ContextMenu menu, double contentWidth, double rowsHeight)
+    private ContextMenu CreateDropdownMenu(string automationId)
     {
-        var available = Math.Max(0, ClientSize.Height - ToolbarMenuTop);
-        // The WebView2 scrollbar reserves 11 DIP without moving the captions or icons.
-        var scrollbar = rowsHeight + 2 * ToolbarMenuListPadding > available ? 11 : 0;
-        menu.Width = menu.MinWidth = contentWidth + scrollbar + ToolbarMenuShadowInsets.Left + ToolbarMenuShadowInsets.Right;
-        menu.MaxHeight = available + ToolbarMenuShadowInsets.Top + ToolbarMenuShadowInsets.Bottom;
+        var menu = new ContextMenu
+        {
+            Placement = PlacementMode.BottomEdgeAlignedLeft,
+            HorizontalOffset = -12,
+            VerticalOffset = -8
+        };
+        AutomationProperties.SetAutomationId(menu, automationId);
+        return menu;
+    }
+
+    private Button AddTitleBarMenu(StackPanel parent, string label, string automationId, ContextMenu menu)
+    {
+        var button = new Button
+        {
+            Content = label,
+            Classes = { "title-menu-button" },
+            ContextMenu = menu
+        };
+        AutomationProperties.SetName(button, label);
+        AutomationProperties.SetAutomationId(button, automationId);
+
+        menu.Opened += (_, _) =>
+        {
+            openTitleBarMenu = menu;
+            openTitleBarMenuButton = button;
+            button.Classes.Set("menu-open", true);
+        };
+        menu.Closed += (_, _) =>
+        {
+            button.Classes.Set("menu-open", false);
+            if (ReferenceEquals(openTitleBarMenu, menu))
+            {
+                openTitleBarMenu = null;
+                openTitleBarMenuButton = null;
+            }
+        };
+
+        button.Click += (_, _) =>
+        {
+            if (ReferenceEquals(openTitleBarMenu, menu))
+            {
+                menu.Close();
+                return;
+            }
+            CloseTitleBarMenus();
+            accountButton.Close();
+            menu.Open(button);
+        };
+
+        button.PointerEntered += (_, _) =>
+        {
+            if (openTitleBarMenu is not null && !ReferenceEquals(openTitleBarMenu, menu) && button.IsEffectivelyEnabled)
+            {
+                openTitleBarMenu.Close();
+                menu.Open(button);
+            }
+        };
+
+        titleBarMenus.Add((button, menu));
+        titleBarMenuButtons.Add(button);
+        parent.Children.Add(button);
+        return button;
+    }
+
+    private void CloseTitleBarMenus()
+    {
+        foreach (var (_, menu) in titleBarMenus)
+            if (menu.IsOpen) menu.Close();
+        openTitleBarMenu = null;
+        openTitleBarMenuButton = null;
+    }
+
+    private void FocusDefaultTitleBarAction()
+    {
+        if (primaryMenuFocusTarget is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true })
+            primaryMenuFocusTarget.Focus();
     }
 
     private async Task ShowAndroidQrAsync()
     {
         if (commonImageDialog is { IsOpen: true } existing) { existing.KeepFocus(); return; }
-        moreMenu.Close();
-        moreButton.Focus();
+        CloseTitleBarMenus();
+        FocusDefaultTitleBarAction();
         previewPane.EndComparison();
+        var modalHost = ModalOverlayHost;
         var dialog = new DesktopCommonImageDialog(this, applicationContent, "安卓版", "https://cdn.thankful.top/andorid.png", commonImageLoader);
         commonImageDialog = dialog;
         commonImageDialogs.Add(dialog);
-        overlayRoot.Children.Add(dialog);
+        modalHost.Children.Add(dialog);
         try { await dialog.Result; }
         finally
         {
-            overlayRoot.Children.Remove(dialog);
+            modalHost.Children.Remove(dialog);
             try { await dialog.DisposeAsync(); }
             finally
             {

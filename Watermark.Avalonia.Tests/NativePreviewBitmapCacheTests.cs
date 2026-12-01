@@ -29,6 +29,21 @@ public sealed class NativePreviewBitmapCacheTests
     }
 
     [AvaloniaFact]
+    public void ThumbnailLongEdgeIsBoundedEvenWhenTheShortEdgeRoundsToZero()
+    {
+        using var source = new SKBitmap(1, 1200);
+        source.Erase(SKColors.Coral);
+        using var encoded = source.Encode(SKEncodedImageFormat.Png, 100);
+        using var cache = new NativePreviewBitmapCache();
+
+        using var thumbnail = Assert.IsType<NativePreviewBitmapCache.Lease>(
+            cache.AcquireThumbnail("portrait", () => new MemoryStream(encoded.ToArray()), 160));
+        Assert.Equal(1, thumbnail.Bitmap.PixelSize.Width);
+        Assert.Equal(160, thumbnail.Bitmap.PixelSize.Height);
+        Assert.Equal(1, cache.DecodeCount);
+    }
+
+    [AvaloniaFact]
     public async Task PreviewingStateCannotAssociateThePreviousBitmapWithANewlyPublishedPhoto()
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-preview-cache", Guid.NewGuid().ToString("N"));

@@ -57,6 +57,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     public event Action? Closed;
     public bool IsClosed => closeApproved;
     public Task PendingDisposal => closedCompletion.Task;
+    internal void SetToolbarBackButtonVisible(bool visible) => toolbar.SetBackButtonVisible(visible);
     private Window HostWindow => TopLevel.GetTopLevel(this) as Window
         ?? throw new InvalidOperationException("设计器尚未连接到桌面宿主。");
 
@@ -117,7 +118,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         commands.Add(MenuCommand("export", "导出当前预览", ExportAsync));
         toolbar.MoreMenu.ItemsSource = commands;
         root.Children.Add(toolbar);
-        var work = editorWorkspace = new Grid { ColumnDefinitions = new ColumnDefinitions("256,4,*,4,320"), ClipToBounds = true };
+        var work = editorWorkspace = new Grid { ColumnDefinitions = new ColumnDefinitions("256,1,*,1,320"), ClipToBounds = true };
         work.ColumnDefinitions[0].MinWidth = 200; work.ColumnDefinitions[0].MaxWidth = 380;
         work.ColumnDefinitions[2].MinWidth = 340;
         work.ColumnDefinitions[4].MinWidth = 270; work.ColumnDefinitions[4].MaxWidth = 440;
@@ -189,9 +190,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         {
             ResizeDirection = GridResizeDirection.Columns,
             ResizeBehavior = GridResizeBehavior.PreviousAndNext,
-            Background = StudioTheme.Border,
-            Width = 4,
-            Focusable = false
+            Classes = { "fk-splitter" }
         };
         splitter.DragCompleted += (_, _) => userResizedPanels = true;
         return splitter;
@@ -358,10 +357,14 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             IsEnabled = false;
             if (exitDialog is { } prompt) await prompt.DisposeAsync();
             foreach (var dialog in overlayRoot.Children.OfType<DesktopLayerDeleteDialog>().ToArray()) await dialog.DisposeAsync();
+            if (ModalHost is { } activeModalHost && !ReferenceEquals(activeModalHost, overlayRoot))
+                foreach (var dialog in activeModalHost.Children.OfType<DesktopLayerDeleteDialog>().ToArray()) await dialog.DisposeAsync();
             CloseAssetEditor();
             await assetDisposal;
             if (saving && saveCompletion is { } pendingSave) await pendingSave.Task;
             foreach (var dialog in overlayRoot.Children.OfType<DesktopTextContentDialog>().ToArray()) await dialog.DisposeAsync();
+            if (ModalHost is { } activeTextHost && !ReferenceEquals(activeTextHost, overlayRoot))
+                foreach (var dialog in activeTextHost.Children.OfType<DesktopTextContentDialog>().ToArray()) await dialog.DisposeAsync();
             layoutOverlay.Dispose(); inspector.Dispose(); layers.Dispose();
             var instanceDisposal = instancePreview?.DisposeAsync().AsTask();
             instanceSourceCts?.Cancel();
@@ -444,8 +447,10 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         }, DispatcherPriority.Input);
     }
 
+    private Grid ModalHost => TopLevel.GetTopLevel(this) is DesktopChromeWindow { WindowOverlayHost: { } host } ? host : overlayRoot;
+
     private Task<bool> ConfirmLayerDeleteAsync(string name, int descendants, bool fromInspector) =>
-        DesktopLayerDeleteDialog.ConfirmAsync(HostWindow, overlayRoot, editorRoot, name, descendants, fromInspector);
+        DesktopLayerDeleteDialog.ConfirmAsync(HostWindow, ModalHost, editorRoot, name, descendants, fromInspector);
 
     private Task DeleteCanvasLayerAsync(string id) =>
         layers.DeleteAsync(id, (name, descendants) => NativeDialogs.ConfirmAsync(HostWindow, "删除图层", $"删除“{name}”及其 {descendants} 个子图层？此操作可以撤销。"));
@@ -552,7 +557,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         editingContent = true; RefreshToolbar();
         try
         {
-            await NativeTextContentDialog.EditAsync(HostWindow, overlayRoot, editorRoot, origin, id, () => !disposing && ReferenceEquals(editor, origin));
+            await NativeTextContentDialog.EditAsync(HostWindow, ModalHost, editorRoot, origin, id, () => !disposing && ReferenceEquals(editor, origin));
         }
         finally
         {
@@ -742,17 +747,21 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         var validInputs = inspector.CommitPendingInputs() & layoutOverlay.CommitPendingInputs();
         inspector.CloseEditors();
         if (validInputs && !editor.IsDirty) return true;
+        var modalHost = ModalHost;
         var dialog = new DesktopDesignerExitDialog(HostWindow, editorRoot, async () =>
         {
             try { return await TrySaveAsync(); }
             catch (Exception ex) { ShowToast(ex.Message, true); return false; }
         });
         exitDialog = dialog;
-        overlayRoot.Children.Insert(overlayRoot.Children.IndexOf(toast), dialog);
+        if (ReferenceEquals(modalHost, overlayRoot))
+            overlayRoot.Children.Insert(overlayRoot.Children.IndexOf(toast), dialog);
+        else
+            modalHost.Children.Add(dialog);
         try { return await dialog.Result; }
         finally
         {
-            overlayRoot.Children.Remove(dialog);
+            modalHost.Children.Remove(dialog);
             await dialog.DisposeAsync();
             exitDialog = null;
         }

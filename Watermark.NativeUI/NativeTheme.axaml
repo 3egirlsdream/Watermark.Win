@@ -74,11 +74,17 @@
     </Style>
     <FluentTheme>
       <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Light" Accent="#2563EB" />
-        <ColorPaletteResources x:Key="Dark" Accent="#2563EB" />
+        <ColorPaletteResources x:Key="Light" Accent="#2463D4" />
+        <ColorPaletteResources x:Key="Dark" Accent="#8AB4FF" />
       </FluentTheme.Palettes>
     </FluentTheme>
     <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
+    <!-- FKFinder Design System (Tokens, ScrollBars, Buttons, Components, ContextMenu) -->
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKThemeTokens.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKScrollBarStyles.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKButtonStyles.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKComponentStyles.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKDialogStyles.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSlider.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/PreferencesStyles.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopAccount.axaml" />
@@ -91,19 +97,6 @@
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopPosterAssetEditor.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSwitch.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorOptionGroup.axaml" />
-    <Style Selector="Window">
-      <Setter Property="FontFamily" Value="Microsoft YaHei UI, PingFang SC, sans-serif" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Background" Value="#F5F6F8" />
-      <Setter Property="Foreground" Value="#263244" />
-    </Style>
-    <Style Selector="Button">
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="Padding" Value="10,0" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
     <Style Selector="Button.tool">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -241,25 +234,9 @@
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="TextBox">
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="Padding" Value="8,4" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="CornerRadius" Value="5" />
-      <Setter Property="BorderBrush" Value="#CFD6DF" />
-      <Setter Property="Foreground" Value="#2E3A4A" />
-    </Style>
     <Style Selector="NumericUpDown">
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="FormatString" Value="0.###" />
-      <Setter Property="BorderBrush" Value="#CFD6DF" />
-      <Setter Property="CornerRadius" Value="5" />
-    </Style>
-    <Style Selector="ComboBox">
-      <Setter Property="BorderBrush" Value="#CFD6DF" />
-      <Setter Property="Background" Value="White" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorHeader.axaml" />

@@ -8,10 +8,22 @@ namespace Watermark.Avalonia;
 internal static class NativeDialogs
 {
     internal static readonly BoxShadows DesktopDialogShadow = BoxShadows.Parse(
-        "0 11 15 -7 #33000000, 0 24 38 3 #24000000, 0 9 46 8 #1F000000");
+        "0 0 34 -10 #30000000, 0 4 14 -4 #1C000000");
 
-    public static Task<bool> ConfirmAsync(Window owner, string title, string text, bool warning = false) =>
-        new DesktopConfirmationWindow(title, text, warning).ShowConfirmationAsync(owner);
+    public static Task<bool> ConfirmAsync(Window owner, string title, string text, bool warning = false)
+    {
+        if (owner is DesktopChromeWindow { WindowOverlayHost: { } host } && owner.Content is Control background)
+            return ShowInHostAsync(owner, host, background, (o, bg) => new DesktopConfirmDialog(o, bg, title, text, warning));
+        return new DesktopConfirmationWindow(title, text, warning).ShowConfirmationAsync(owner);
+    }
+
+    internal static async Task<T?> ShowInHostAsync<T>(Window owner, Grid host, Control background, Func<Window, Control, DesktopModalDialog<T>> factory)
+    {
+        await using var dialog = factory(owner, background);
+        host.Children.Add(dialog);
+        try { return await dialog.Result; }
+        finally { host.Children.Remove(dialog); }
+    }
 
     public static Task OpenUrlAsync(string url)
     {

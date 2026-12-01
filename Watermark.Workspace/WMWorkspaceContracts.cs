@@ -537,6 +537,19 @@ public sealed record WMWorkspaceJobState(
         null, null, null, WMOperationStage.Queued, 0, string.Empty, false, false);
 }
 
+public sealed record WMMediaImportState(
+    bool IsBusy,
+    int CompletedCount,
+    int TotalCount,
+    double Progress,
+    WMOperationStage Stage,
+    string Message,
+    long OperationId = 0)
+{
+    public static WMMediaImportState Idle { get; } = new(
+        false, 0, 0, 0, WMOperationStage.Queued, string.Empty, 0);
+}
+
 public sealed record WMColorReferenceState(
     string? DisplayName,
     string? PreviewUrl);
@@ -793,6 +806,7 @@ public sealed record WMWorkspaceState
     public WMTemplateDesignToolState? TemplateDesign { get; init; }
     public WMWorkspaceOpenResult? Recovery { get; init; }
     public WMWorkspaceJobState ActiveJob { get; init; } = WMWorkspaceJobState.Idle;
+    public WMMediaImportState MediaImport { get; init; } = WMMediaImportState.Idle;
 
     public WMWorkspaceMedia? CurrentMedia =>
         Media.FirstOrDefault(item => string.Equals(item.Id, CurrentMediaId, StringComparison.Ordinal));
@@ -909,6 +923,14 @@ public interface IWMObjectUrlRegistry : IAsyncDisposable
         Stream content,
         string mimeType,
         CancellationToken cancellationToken = default);
+    /// <summary>Publishes a durable artifact that the caller retains for the lifetime of the address.</summary>
+    async ValueTask<WMObjectUrlLease?> PublishFileAsync(
+        string ownerKey, long ownerVersion, string path, string mimeType, CancellationToken cancellationToken = default)
+    {
+        await using var content = File.OpenRead(path);
+        return await PublishAsync(ownerKey, ownerVersion, content, mimeType, cancellationToken).ConfigureAwait(false);
+    }
+
     ValueTask ReleaseAsync(WMObjectUrlLease lease);
 }
 

@@ -17,19 +17,34 @@ public sealed partial class WMWorkspaceController
     /// so <see cref="WMComponentDesignEngine"/> can render and stitch template components independently
     /// without running monolithic workspace PNG previews during editing.
     /// </summary>
-    public async Task<WMPreTemplateProxy> AcquireTemplateDesignSourceAsync(CancellationToken cancellationToken = default)
+    public Task<WMPreTemplateProxy> AcquireTemplateDesignSourceAsync(CancellationToken cancellationToken = default)
     {
-        WMWorkspaceSession snapshot;
-        string mediaId;
         lock (gate)
         {
-            if (closed || session is null || state.CurrentMediaId is not { Length: > 0 } currentId)
-                throw new InvalidOperationException("当前没有可编辑的照片。");
-            snapshot = session;
-            mediaId = currentId;
+            if (closed || epochCancellation is null || session is null || state.CurrentMediaId is not { Length: > 0 } mediaId)
+                return Task.FromException<WMPreTemplateProxy>(new InvalidOperationException("当前没有可编辑的照片。"));
+
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, epochCancellation.Token);
+            var task = AcquireAsync(session, mediaId, cancellation);
+            TrackOwned(task);
+            return task;
         }
-        var (plan, _) = await CompileSettledPreviewPlanAsync(snapshot, mediaId, cancellationToken).ConfigureAwait(false);
-        return await previewService.AcquirePreTemplateProxyAsync(plan, cancellationToken).ConfigureAwait(false);
+
+        async Task<WMPreTemplateProxy> AcquireAsync(WMWorkspaceSession snapshot, string mediaId, CancellationTokenSource cancellation)
+        {
+            using (cancellation)
+            {
+                var token = cancellation.Token;
+                var (plan, _) = await CompileSettledPreviewPlanAsync(snapshot, mediaId, token).ConfigureAwait(false);
+                var proxy = await previewService.AcquirePreTemplateProxyAsync(plan, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested)
+                {
+                    proxy.Dispose();
+                    token.ThrowIfCancellationRequested();
+                }
+                return proxy;
+            }
+        }
     }
 
     /// <summary>Matches the artifact and its URL against one captured preview state.</summary>

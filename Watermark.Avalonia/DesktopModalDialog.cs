@@ -31,14 +31,58 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
     public Task<T?> Result=>result.Task;
     public bool IsOpen{get;private set;}=true;
     protected Border Frame => frame;
+    protected FKDialogTitleBar? DialogTitleBar { get; }
+    protected override Type StyleKeyOverride => typeof(Grid);
     protected virtual double HorizontalViewportInset => 24;
     protected virtual Size? FrameSizeForViewport(Size viewport) => null;
-    protected DesktopModalDialog(Window owner,Control backgroundContent,Control content,double width,string prefix,string name,bool persistent,Action disposeForm,Func<Task> pendingDisposal,Action? requestClose=null,Func<bool>? handleBack=null,bool fullscreen=false)
+    protected void SetDialogTitle(string title)
+    {
+        if (DialogTitleBar is not null) DialogTitleBar.Title = title;
+        AutomationProperties.SetName(frame, title);
+    }
+    protected void SetDialogCanClose(bool canClose)
+    {
+        if (DialogTitleBar is not null) DialogTitleBar.CanClose = canClose;
+    }
+    protected DesktopModalDialog(Window owner,Control backgroundContent,Control content,double width,string prefix,string name,bool persistent,Action disposeForm,Func<Task> pendingDisposal,Action? requestClose=null,Func<bool>? handleBack=null,bool fullscreen=false,bool showTitleBar=true)
     {
         this.owner=owner;this.backgroundContent=backgroundContent;this.width=width;this.persistent=persistent;this.fullscreen=fullscreen;this.disposeForm=disposeForm;this.pendingDisposal=pendingDisposal;this.requestClose=requestClose;this.handleBack=handleBack;
         previousHitTest=backgroundContent.IsHitTestVisible;previousTabNavigation=KeyboardNavigation.GetTabNavigation(backgroundContent);previousFocus=owner.FocusManager?.GetFocusedElement()as Control;
-        UseLayoutRounding=false;Background=new SolidColorBrush(Colors.Black,.32);
-        frame=new Border{Child=content,Focusable=!fullscreen,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};Children.Add(frame);KeyboardNavigation.SetTabNavigation(frame,KeyboardNavigationMode.Cycle);
+        UseLayoutRounding=false;
+        if (!fullscreen)
+        {
+            if (Application.Current is null) Background = StudioTheme.OverlayScrim;
+            Classes.Add("fk-modal-scrim");
+        }
+        else
+        {
+            Background = Brushes.Transparent;
+        }
+        Control frameChild = content;
+        if (!fullscreen && showTitleBar)
+        {
+            var titleBar = DialogTitleBar = new FKDialogTitleBar(name);
+            titleBar.CloseRequested += RequestClose;
+            var shell = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+            shell.Children.Add(titleBar);
+            Grid.SetRow(content, 1);
+            shell.Children.Add(content);
+            frameChild = shell;
+        }
+        frame=new Border
+        {
+            Child=frameChild, Focusable=!fullscreen,
+            HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center
+        };
+        if (fullscreen)
+        {
+            frame.Background = Brushes.Transparent;
+        }
+        else
+        {
+            frame.Classes.Add("fk-dialog-card");
+        }
+        Children.Add(frame);KeyboardNavigation.SetTabNavigation(frame,KeyboardNavigationMode.Cycle);
         AutomationProperties.SetAutomationId(this,prefix+"-overlay");AutomationProperties.SetAutomationId(frame,prefix+"-frame");AutomationProperties.SetName(frame,name);
         AddHandler(PointerPressedEvent,OnPointerPressed,RoutingStrategies.Tunnel);AddHandler(PointerReleasedEvent,OnPointerReleased,RoutingStrategies.Tunnel);
         KeyDown+=(_,e)=>{if(e.Key==Key.Escape&&!e.Handled){Escape();e.Handled=true;}};
@@ -94,12 +138,12 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         || source is ILogical logical && logical.GetLogicalAncestors().Contains(frame);
     private void OnPointerPressed(object? sender,PointerPressedEventArgs e)
     {
-        if(!IsOpen||nestedOpen)return;outsidePressed=!InFrame(e.Source)&&!frame.Bounds.Contains(e.GetPosition(this))&&e.GetCurrentPoint(this).Properties.IsLeftButtonPressed;if(outsidePressed)e.Handled=true;
+        if(!IsOpen||nestedOpen)return;outsidePressed=!InFrame(e.Source)&&!frame.Bounds.Contains(e.GetPosition(this));if(outsidePressed)e.Handled=true;
     }
     private void OnPointerReleased(object? sender,PointerReleasedEventArgs e)
     {
-        var dismiss=outsidePressed&&!frame.Bounds.Contains(e.GetPosition(this))&&e.InitialPressMouseButton==MouseButton.Left;outsidePressed=false;
-        if(IsOpen&&!nestedOpen&&dismiss){e.Handled=true;if(!persistent)RequestClose();}
+        var blocked=outsidePressed;outsidePressed=false;
+        if(IsOpen&&!nestedOpen&&blocked)e.Handled=true;
     }
     private void OwnerGotFocus(object? sender,GotFocusEventArgs e)
     {
@@ -121,7 +165,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         foreach(var control in backgroundContent.GetVisualDescendants().OfType<Control>())control.ContextMenu?.Close();
         if (!subscribed)
         {
-            if (owner is DesktopChromeWindow chrome) chrome.SetCaptionBlocked(true);
+            if (owner is DesktopChromeWindow chrome && !fullscreen) chrome.SetCaptionBlocked(true);
             owner.AddHandler(GotFocusEvent, OwnerGotFocus, RoutingStrategies.Bubble, true);
             owner.AddHandler(KeyDownEvent, OwnerKeyDown, RoutingStrategies.Tunnel);
             owner.AddHandler(TextInputEvent, OwnerTextInput, RoutingStrategies.Tunnel);
@@ -143,7 +187,11 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
             LimitFrameHeight(viewport.Height);
         }
     }
-    protected virtual void LimitFrameHeight(double viewportHeight) => frame.MaxHeight = Math.Max(0, viewportHeight * .9);
+    protected virtual void LimitFrameHeight(double viewportHeight)
+    {
+        var maxHeight = Math.Max(0, Math.Min(viewportHeight * .9, viewportHeight - 64));
+        frame.MaxHeight = maxHeight;
+    }
     private void Unsubscribe()
     {
         if (!subscribed) return;
@@ -151,7 +199,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         owner.RemoveHandler(KeyDownEvent, OwnerKeyDown);
         owner.RemoveHandler(TextInputEvent, OwnerTextInput);
         owner.Closed -= OwnerClosed;
-        if (owner is DesktopChromeWindow chrome) chrome.SetCaptionBlocked(false);
+        if (owner is DesktopChromeWindow chrome && !fullscreen) chrome.SetCaptionBlocked(false);
         subscribed = false;
     }
     public async ValueTask DisposeAsync(){Complete(default);await pendingDisposal();}

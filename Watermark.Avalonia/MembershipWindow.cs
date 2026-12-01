@@ -1,14 +1,13 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
-using Avalonia.Media;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
 
-/// <summary>Standalone host for membership callers without a workspace overlay.</summary>
-public sealed class MembershipWindow : Window
+/// <summary>Standalone MacExplorer/FKFinder DialogWindow host for membership.</summary>
+public sealed class MembershipWindow : DesktopDialogWindow
 {
     private readonly DesktopMembershipForm form;
     private readonly NativeToast toast = new();
@@ -24,11 +23,7 @@ public sealed class MembershipWindow : Window
         Width = 720;
         MaxHeight = 800;
         SizeToContent = SizeToContent.Height;
-        CanResize = false;
         ShowInTaskbar = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        SystemDecorations = SystemDecorations.None;
-        Background = Brushes.Transparent;
         form = new DesktopMembershipForm(membership, accounts, external, clock);
         Content = new Grid
         {

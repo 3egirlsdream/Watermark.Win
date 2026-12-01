@@ -7,12 +7,20 @@ using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
 
+public readonly record struct WMImageImportProgress(
+    int CompletedCount,
+    int TotalCount,
+    double Percentage,
+    WMOperationStage Stage,
+    string Message);
+
 /// <summary>
 /// Stages every source once, decodes the staged source once and creates the
 /// reusable workspace proxy consumed by preview processors and color analysis.
 /// </summary>
 public sealed class WMImageImportService
 {
+    private const int ItemProgressUnits = 1000;
     private static readonly HashSet<string> RawExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".dng", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".sr2", ".raf",
@@ -41,8 +49,8 @@ public sealed class WMImageImportService
         WMOperationExecutionOptions execution,
         IProgress<WMOperationProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
-        ImportBatchAsync(sources, sessionDirectory, execution, progress, cancellationToken,
-            Path.GetFileName, sourceStager.StageAsync);
+        ImportBatchAsync(sources, sessionDirectory, execution, progress, detailedProgress: null, cancellationToken,
+            Path.GetFileName, (source, dir, _, token) => sourceStager.StageAsync(source, dir, token));
 
     public Task<IReadOnlyList<WMWorkspaceMedia>> ImportAsync(
         IReadOnlyList<IWMPhotoImportSource> sources,
@@ -50,7 +58,16 @@ public sealed class WMImageImportService
         WMOperationExecutionOptions execution,
         IProgress<WMOperationProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
-        ImportBatchAsync(sources, sessionDirectory, execution, progress, cancellationToken,
+        ImportBatchAsync(sources, sessionDirectory, execution, progress, detailedProgress: null, cancellationToken,
+            static source => source.DisplayName, StageStorageSourceAsync);
+
+    public Task<IReadOnlyList<WMWorkspaceMedia>> ImportAsync(
+        IReadOnlyList<IWMPhotoImportSource> sources,
+        string sessionDirectory,
+        WMOperationExecutionOptions execution,
+        Action<WMImageImportProgress>? detailedProgress,
+        CancellationToken cancellationToken = default) =>
+        ImportBatchAsync(sources, sessionDirectory, execution, progress: null, detailedProgress, cancellationToken,
             static source => source.DisplayName, StageStorageSourceAsync);
 
     private async Task<IReadOnlyList<WMWorkspaceMedia>> ImportBatchAsync<T>(
@@ -58,9 +75,10 @@ public sealed class WMImageImportService
         string sessionDirectory,
         WMOperationExecutionOptions execution,
         IProgress<WMOperationProgress>? progress,
+        Action<WMImageImportProgress>? detailedProgress,
         CancellationToken cancellationToken,
         Func<T, string?> displayName,
-        Func<T, string, CancellationToken, Task<WMStagedSource>> stage)
+        Func<T, string, Action<double>?, CancellationToken, Task<WMStagedSource>> stage)
     {
         if (sources.Count == 0) return [];
         var sourceDirectory = Path.Combine(sessionDirectory, "sources");
@@ -69,31 +87,79 @@ public sealed class WMImageImportService
         Directory.CreateDirectory(previewDirectory);
         var stagedSources = new WMStagedSource?[sources.Count];
         var output = new WMWorkspaceMedia[sources.Count];
+        var itemUnits = new int[sources.Count];
+        long totalUnits = 0;
         var completed = 0;
+        var totalPossibleUnits = (double)(sources.Count * ItemProgressUnits);
+        var trackProgress = progress is not null || detailedProgress is not null;
+
+        void ReportItem(int index, int targetUnits, WMOperationStage stageKind, string message, int? completedOverride = null)
+        {
+            if (!trackProgress) return;
+            var clamped = Math.Clamp(targetUnits, 0, ItemProgressUnits);
+            var previous = Volatile.Read(ref itemUnits[index]);
+            while (clamped > previous)
+            {
+                var observed = Interlocked.CompareExchange(ref itemUnits[index], clamped, previous);
+                if (observed == previous)
+                {
+                    Interlocked.Add(ref totalUnits, clamped - previous);
+                    break;
+                }
+                previous = observed;
+            }
+
+            var aggregate = Volatile.Read(ref totalUnits);
+            var done = completedOverride ?? Volatile.Read(ref completed);
+            var percentage = Math.Clamp(aggregate * 100d / totalPossibleUnits, 0, 100);
+            detailedProgress?.Invoke(new WMImageImportProgress(done, sources.Count, percentage, stageKind, message));
+            if (progress is not null)
+            {
+                var whole = Math.Min(sources.Count, (int)(aggregate / ItemProgressUnits));
+                var remainder = whole >= sources.Count
+                    ? 0d
+                    : (aggregate % ItemProgressUnits) * 100d / ItemProgressUnits;
+                progress.Report(new WMOperationProgress(
+                    whole,
+                    sources.Count,
+                    message,
+                    stageKind,
+                    ItemPercentage: remainder));
+            }
+        }
+
         using var semaphore = new SemaphoreSlim(execution.MaxConcurrentImages, execution.MaxConcurrentImages);
-        var tasks = sources.Select(async (source, index) =>
+        var tasks = sources.Select((source, index) => Task.Run(async () =>
         {
             await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new WMOperationProgress(
-                    Volatile.Read(ref completed), sources.Count, $"正在导入 {displayName(source)}",
-                    WMOperationStage.Staging));
-                var staged = await stage(source, sourceDirectory, cancellationToken).ConfigureAwait(false);
+                var name = displayName(source) ?? $"图片 {index + 1}";
+                ReportItem(index, 50, WMOperationStage.Staging, $"正在导入 {name}");
+                Action<double>? stageProgress = trackProgress
+                    ? fraction => ReportItem(index, 50 + (int)Math.Round(Math.Clamp(fraction, 0, 1) * 170),
+                        WMOperationStage.Staging, $"正在读取 {name}")
+                    : null;
+                var staged = await stage(source, sourceDirectory, stageProgress, cancellationToken).ConfigureAwait(false);
                 stagedSources[index] = staged;
+                ReportItem(index, 220, WMOperationStage.Decoding, $"正在解码 {name}");
+                Action<int, WMOperationStage, string>? itemReporter = trackProgress
+                    ? (units, stageKind, message) => ReportItem(index, units, stageKind, message)
+                    : null;
                 output[index] = await ImportOneAsync(
-                    staged, previewDirectory, execution.PreviewMaxEdge, cancellationToken).ConfigureAwait(false);
+                    staged, previewDirectory, execution.PreviewMaxEdge, name, itemReporter, cancellationToken).ConfigureAwait(false);
                 var done = Interlocked.Increment(ref completed);
-                progress?.Report(new WMOperationProgress(
-                    done, sources.Count, $"已导入 {done}/{sources.Count}",
-                    done == sources.Count ? WMOperationStage.Completed : WMOperationStage.Processing));
+                ReportItem(index, ItemProgressUnits,
+                    done == sources.Count ? WMOperationStage.Completed : WMOperationStage.Processing,
+                    $"已导入 {done}/{sources.Count}",
+                    done);
             }
             finally
             {
                 semaphore.Release();
             }
-        }).ToArray();
+        })).ToArray();
         try
         {
             // Join every worker before removing the files it owns.
@@ -126,7 +192,10 @@ public sealed class WMImageImportService
     }
 
     private static async Task<WMStagedSource> StageStorageSourceAsync(
-        IWMPhotoImportSource source, string sourceDirectory, CancellationToken cancellationToken)
+        IWMPhotoImportSource source,
+        string sourceDirectory,
+        Action<double>? reportProgress,
+        CancellationToken cancellationToken)
     {
         var extension = SafeExtension(source.DisplayName);
         var stagedPath = Path.Combine(sourceDirectory, $"{Guid.NewGuid():N}{extension}");
@@ -138,7 +207,32 @@ public sealed class WMImageImportService
             await using var staged = new FileStream(stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
             ownsCopy = true;
-            await input.CopyToAsync(staged, cancellationToken).ConfigureAwait(false);
+            if (reportProgress is not null && input.CanSeek && input.Length > 0)
+            {
+                var totalLength = input.Length;
+                var buffer = new byte[Math.Min(256 * 1024, (int)Math.Max(16 * 1024, totalLength))];
+                long copied = 0;
+                var lastReported = 0d;
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                    if (read == 0) break;
+                    await staged.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    copied += read;
+                    var fraction = Math.Clamp((double)copied / totalLength, 0, 1);
+                    if (fraction - lastReported >= 0.1 || fraction >= 1)
+                    {
+                        lastReported = fraction;
+                        reportProgress(fraction);
+                    }
+                }
+            }
+            else
+            {
+                await input.CopyToAsync(staged, cancellationToken).ConfigureAwait(false);
+                reportProgress?.Invoke(1);
+            }
             await staged.FlushAsync(cancellationToken).ConfigureAwait(false);
             return new WMStagedSource(source.DisplayName, stagedPath, true);
         }
@@ -205,7 +299,7 @@ public sealed class WMImageImportService
         var extension = SafeExtension(source.DisplayName);
         if (RawExtensions.Contains(extension))
             throw new NotSupportedException("海报素材暂不支持 RAW 输入，请先转换为 JPEG、PNG 或 WebP。");
-        var staged = await StageStorageSourceAsync(source, sourceDirectory, cancellationToken).ConfigureAwait(false);
+        var staged = await StageStorageSourceAsync(source, sourceDirectory, reportProgress: null, cancellationToken).ConfigureAwait(false);
         var stagedPath = staged.LocalPath;
         try
         {
@@ -280,6 +374,8 @@ public sealed class WMImageImportService
         WMStagedSource staged,
         string previewDirectory,
         int previewMaxEdge,
+        string displayName,
+        Action<int, WMOperationStage, string>? reportItem,
         CancellationToken cancellationToken)
     {
         var mediaId = Guid.NewGuid().ToString("N");
@@ -300,6 +396,7 @@ public sealed class WMImageImportService
             {
                 contentHash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
             }
+            reportItem?.Invoke(340, WMOperationStage.Decoding, $"正在解码 {displayName}");
 
             int width;
             int height;
@@ -321,11 +418,17 @@ public sealed class WMImageImportService
                     || string.IsNullOrWhiteSpace(decoded.LinearArtifactPath)
                     || !File.Exists(decoded.LinearArtifactPath))
                     throw new PlatformNotSupportedException(decoded.Error ?? "当前设备无法解码这张 RAW 图片。");
+                reportItem?.Invoke(660, WMOperationStage.Processing, $"正在生成预览 {displayName}");
                 width = decoded.Width;
                 height = decoded.Height;
                 highPrecisionPath = decoded.LinearArtifactPath;
                 using var reader = new WM16FileReader(highPrecisionPath);
-                WriteLinearPreview(reader, previewPath, previewMaxEdge, metrics, cancellationToken);
+                Action<double>? linearProgress = reportItem is null
+                    ? null
+                    : fraction => reportItem(660 + (int)Math.Round(Math.Clamp(fraction, 0, 1) * 180),
+                        WMOperationStage.Encoding, $"正在生成预览 {displayName}");
+                WriteLinearPreview(reader, previewPath, previewMaxEdge, metrics, linearProgress, cancellationToken);
+                reportItem?.Invoke(920, WMOperationStage.Processing, $"正在读取元数据 {displayName}");
                 highPrecision = new WMHighPrecisionArtifact
                 {
                     FilePath = highPrecisionPath,
@@ -344,16 +447,19 @@ public sealed class WMImageImportService
                                    ?? throw new InvalidOperationException($"无法解码图片：{Path.GetFileName(staged.OriginalReference)}"))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    reportItem?.Invoke(580, WMOperationStage.Processing, $"正在校正色彩 {displayName}");
                     var oriented = WatermarkHelper.AutoOrient(codec, decoded);
                     using var orientedOwner = ReferenceEquals(oriented, decoded) ? null : oriented;
                     using var normalized = WMImageBitmap.NormalizeToSrgb(oriented);
                     width = normalized.Width;
                     height = normalized.Height;
+                    reportItem?.Invoke(680, WMOperationStage.Processing, $"正在生成预览 {displayName}");
                     var maximumEdge = Math.Clamp(previewMaxEdge, 320, 4096);
                     var scale = Math.Min(1f, maximumEdge / (float)Math.Max(width, height));
                     using var resized = scale < .9999f
                         ? ResizePreview(normalized, width, height, scale)
                         : normalized.Copy();
+                    reportItem?.Invoke(800, WMOperationStage.Encoding, $"正在编码预览 {displayName}");
 
                     using (metrics.Measure(WMWorkspaceMetricStage.Encode))
                     using (var image = SKImage.FromBitmap(resized))
@@ -366,6 +472,7 @@ public sealed class WMImageImportService
                         data.SaveTo(file);
                         await file.FlushAsync(cancellationToken).ConfigureAwait(false);
                     }
+                    reportItem?.Invoke(920, WMOperationStage.Processing, $"正在读取元数据 {displayName}");
                 }
             }
 
@@ -448,6 +555,7 @@ public sealed class WMImageImportService
         string path,
         int previewMaxEdge,
         IWMWorkspacePerformanceCounters metrics,
+        Action<double>? reportProgress,
         CancellationToken cancellationToken)
     {
         var maximumEdge = Math.Clamp(previewMaxEdge, 320, 4096);
@@ -459,6 +567,7 @@ public sealed class WMImageImportService
         {
             var cachedTileIndex = -1;
             WMLinearTile? tile = null;
+            var lastReported = 0d;
             for (var y = 0; y < height; y++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -481,6 +590,15 @@ public sealed class WMImageImportService
                     pixels[pixel + 3] = source.Channels == 4
                         ? (byte)(tile.Samples[sample + 3] >> 8)
                         : (byte)255;
+                }
+                if (reportProgress is not null)
+                {
+                    var fraction = (y + 1d) / height;
+                    if (fraction - lastReported >= 0.1 || y + 1 == height)
+                    {
+                        lastReported = fraction;
+                        reportProgress(fraction);
+                    }
                 }
             }
         }

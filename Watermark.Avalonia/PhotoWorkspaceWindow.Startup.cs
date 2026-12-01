@@ -6,7 +6,7 @@ public sealed partial class PhotoWorkspaceWindow
 {
     private CancellationTokenSource? startupWorkspaceLoad;
 
-    private async Task InitializeWorkbenchAsync(bool loadInstalledSettings, bool resumeRecent)
+    private async Task InitializeWorkbenchAsync(bool loadInstalledSettings)
     {
         if (startupWorkspaceLoad is not null || initialized) return;
         using var startup = new CancellationTokenSource();
@@ -24,16 +24,8 @@ public sealed partial class PhotoWorkspaceWindow
                 }
             }
             token.ThrowIfCancellationRequested();
-            var restored = false;
-            if (resumeRecent)
-            {
-                // Keep the original desktop's five-candidate order. Template
-                // design drafts have their own opening and recovery flow.
-                var recent = await host.Sessions.ListRecentAsync(5, token);
-                var candidate = recent.FirstOrDefault(session => session.Mode != WMWorkspaceMode.TemplateDesign);
-                if (candidate is not null) restored = await host.OpenAsync(candidate.Id, token);
-            }
-            if (!restored && host.Controller.State.Recovery is null) await host.CreateAsync(token);
+            // Always launch into a clean blank window without resuming prior workspace sessions.
+            await host.CreateAsync(token);
             token.ThrowIfCancellationRequested();
             initialized = true;
             Refresh();

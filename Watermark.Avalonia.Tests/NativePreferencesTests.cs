@@ -501,11 +501,11 @@ public sealed partial class NativePreferencesTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WorkbenchStartup_SettingsReadFailureStillAllowsOpeningAndUsingThePhotoSession(bool resumeRecent)
+    public async Task WorkbenchStartup_SettingsReadFailureStillStartsCleanBlankSession(bool hasPreviousSession)
     {
         var root = Path.Combine(Path.GetTempPath(), "wm-startup-settings", Guid.NewGuid().ToString("N"));
         string? savedId = null;
-        if (resumeRecent)
+        if (hasPreviousSession)
         {
             await using var previous = new WMNativeWorkspaceHost(root);
             savedId = await previous.CreateAsync();
@@ -516,11 +516,11 @@ public sealed partial class NativePreferencesTests
         var services = new NativeApplicationServices(new Membership(), settings, new Cache(), new Updates(), new Resources(), new External());
         var photo = Convert.FromBase64String(PngData(SKColors.Coral).Split(',')[1]);
         var window = new PhotoWorkspaceWindow(workingRoot: root, accounts: new Accounts(false), applicationServices: services,
-            photoPickerFactory: (_, _) => new StartupPhotoPicker(photo), resumeRecentOnStartup: resumeRecent);
+            photoPickerFactory: (_, _) => new StartupPhotoPicker(photo));
         var host = (WMNativeWorkspaceHost)NativeDesignerTestAccess.Field(window, "host");
         var startupMethod = typeof(PhotoWorkspaceWindow).GetMethod("InitializeWorkbenchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         // Use the installed app's startup path with an isolated workspace and settings service.
-        var startup = (Task)startupMethod.Invoke(window, [true, resumeRecent])!;
+        var startup = (Task)startupMethod.Invoke(window, [true])!;
         window.Show();
         try
         {
@@ -528,9 +528,8 @@ public sealed partial class NativePreferencesTests
             await startup.WaitAsync(TimeSpan.FromSeconds(15));
             var current = host.Controller.State;
             Assert.NotNull(current.SessionId);
-            if (resumeRecent) Assert.Equal(savedId, current.SessionId);
+            if (hasPreviousSession) Assert.NotEqual(savedId, current.SessionId);
             Assert.Empty(current.Media);
-            Assert.Single(Directory.EnumerateFiles(root, "manifest.json", SearchOption.AllDirectories));
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text =>
                 text.IsEffectivelyVisible && text.Text?.Contains("设置文件读取失败", StringComparison.Ordinal) == true);
 

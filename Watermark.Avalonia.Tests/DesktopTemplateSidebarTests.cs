@@ -96,6 +96,37 @@ public sealed class DesktopTemplateSidebarTests
     }
 
     [AvaloniaFact]
+    public void LargeLibraryRealizesOnlyTheViewportAndLoadsTheLastRowAfterScrolling()
+    {
+        using var bitmap = Pixels();
+        var items = Enumerable.Range(0, 120).Select(index =>
+        {
+            var id = $"template-{index:D3}";
+            return new WMTemplateList { ID = id, Canvas = new WMCanvas { ID = id, Name = id }, Src = id };
+        }).ToArray();
+        var requested = new HashSet<string>(StringComparer.Ordinal);
+        var view = new TemplateLibraryControls(true);
+        view.Present(items, null, url => { requested.Add(url); return bitmap; });
+        var window = new Window { Width = 300, Height = 520, Content = view };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            Assert.InRange(requested.Count, 2, 20);
+            Assert.DoesNotContain(items[^1].Src, requested);
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "template-sidebar-scroll");
+            scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
+            window.UpdateLayout();
+            Assert.Contains(items[^1].Src, requested);
+            Assert.InRange(requested.Count, 4, 40);
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(), button =>
+                AutomationProperties.GetName(button) == "应用模板 template-000");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void KeyboardFocus_MatchesTheOriginalOutlineAndIsIndependentOfTheSelectedPhoto()
     {
         using var pixels = Pixels();

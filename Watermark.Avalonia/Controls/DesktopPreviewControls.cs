@@ -26,7 +26,9 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     private readonly Grid emptyFrame;
     private readonly Border toolbar, originalBadge, busyFrame;
     private readonly TextBlock mode = Text("模板预览", 12, "#0F172A", 600);
-    private readonly Button hold, exif, stageThemeButton;
+    private readonly Button designTemplate, hold, exif, stageThemeButton;
+    private readonly TextBlock designTemplateText;
+    private readonly Border toolbarDivider;
     private readonly PhosphorIcon stageThemeIcon;
     private readonly DesktopLoadingSpinner spinner, appliedSpinner;
     private bool darkStage;
@@ -48,13 +50,15 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     private TimeSpan? previousBusyFrame;
     private readonly List<Visual> visibilityAncestors = [];
     public Button EmptyImportButton { get; }
+    public Button DesignTemplateButton => designTemplate;
     public TextBlock EmptyCaption { get; } = Text("导入图片开始编辑", 13, "#6B7280");
     public Control ImageViewport => surface;
     public event Action<bool>? ComparisonRequested;
     public event Action? ExifRequested;
     public event Action? ImportRequested;
+    public event Action? DesignTemplateRequested;
 
-    public DesktopPreviewControls(Image image, Control? gpu, Control appliedCanvas, Control? layoutOverlay = null)
+    public DesktopPreviewControls(Image image, Control? gpu, Control appliedCanvas)
     {
         UseLayoutRounding = false; ClipToBounds = true;
         FontFamily = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
@@ -90,6 +94,21 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         emptyFrame.Children.Add(new Rectangle { Fill = Brush("#A8FFFFFF"), Stroke = Brush("#4264748B"), StrokeThickness = 1, StrokeDashArray = new AvaloniaList<double> { 3, 3 }, RadiusX = 10, RadiusY = 10, IsHitTestVisible = false }); emptyFrame.Children.Add(EmptyImportButton); root.Children.Add(emptyFrame);
         AutomationProperties.SetAutomationId(emptyFrame, "desktop-preview-empty");
         mode.Margin = new Thickness(2, 0, 6, 0); mode.VerticalAlignment = VerticalAlignment.Center; mode.TextWrapping = TextWrapping.Wrap;
+        var designIcon = new PhosphorIcon("pencil") { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(designIcon, StudioTheme.Accent);
+        designTemplateText = Text("设计模板", 11, "#1D4ED8", 600);
+        designTemplateText.VerticalAlignment = VerticalAlignment.Center;
+        var designContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { designIcon, designTemplateText } };
+        designTemplate = Button("设计模板", designContent, "color-action");
+        designTemplate.Padding = new Thickness(10, 4);
+        designTemplate.BorderThickness = new Thickness(1);
+        designTemplate.BorderBrush = StudioTheme.AccentBorder;
+        designTemplate.Background = StudioTheme.AccentSoft;
+        designTemplate.CornerRadius = new CornerRadius(999);
+        designTemplate.Cursor = new Cursor(StandardCursorType.Hand);
+        AutomationProperties.SetAutomationId(designTemplate, "preview-design-template");
+        ToolTip.SetTip(designTemplate, "基于当前图片在主界面设计或编辑模板");
+        designTemplate.Click += (_, _) => { EndComparison(); if (!disposed) DesignTemplateRequested?.Invoke(); };
         var holdText = Text("按住看原图", 11, "#465268"); holdText.TextWrapping = TextWrapping.Wrap; holdText.TextAlignment = TextAlignment.Center;
         hold = Button("按住看原图", holdText, "preview-compare"); hold.Padding = new Thickness(9, 5); hold.BorderThickness = new Thickness(1); hold.BorderBrush = Brush("#3864748B"); hold.Background = Brush("#E6FFFFFF"); hold.CornerRadius = new CornerRadius(999);
         hold.FocusAdorner = new FuncTemplate<Control>(() => new Border
@@ -112,11 +131,10 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
             root.Background = darkStage ? darkStageBackground : (ambientGlow.IsVisible ? normalBackground : appliedBackground);
             ambientGlow.Opacity = darkStage ? 0 : 1;
         };
-        var divider = new Border { Width = 1, Height = 14, Background = StudioTheme.BorderStrong, Margin = new Thickness(2, 0), VerticalAlignment = VerticalAlignment.Center };
-        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { mode, hold, divider, stageThemeButton, exif } };
+        toolbarDivider = new Border { Width = 1, Height = 14, Background = StudioTheme.BorderStrong, Margin = new Thickness(2, 0), VerticalAlignment = VerticalAlignment.Center };
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { mode, designTemplate, hold, toolbarDivider, stageThemeButton, exif } };
         toolbar = new Border { Child = commands, Background = Brush("#F2FFFFFF"), BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(999), Padding = new Thickness(12, 4, 6, 4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0), BoxShadow = StudioTheme.FloatingShadow }; root.Children.Add(toolbar);
         AutomationProperties.SetAutomationId(toolbar, "desktop-preview-toolbar");
-        if (layoutOverlay is not null) root.Children.Add(layoutOverlay);
         originalBadge = new Border { Child = Text("原图", 11, "#FFFFFF"), Background = Brush("#C71F2937"), CornerRadius = new CornerRadius(999), Padding = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 14, 14), IsHitTestVisible = false }; root.Children.Add(originalBadge);
         AutomationProperties.SetAutomationId(originalBadge, "desktop-preview-original");
         spinner = new DesktopLoadingSpinner { HorizontalAlignment = HorizontalAlignment.Center };
@@ -150,24 +168,34 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     }
 
     public void Present(string? identity, bool hasPreview, string label, bool busy, bool original, bool enableCompare,
-        bool applyingTemplate = false, bool appliedReady = true, bool updatingApplied = false)
+        bool applyingTemplate = false, bool appliedReady = true, bool updatingApplied = false,
+        bool hasAppliedTemplate = false, bool isLibraryTemplateMode = false)
     {
         if (disposed) return;
-        if (!string.Equals(mediaIdentity, identity, StringComparison.Ordinal) || !hasPreview || !enableCompare) EndComparison();
-        mediaIdentity = identity; canCompare = hasPreview && enableCompare;
-        var showBusy = hasPreview && busy && !applyingTemplate;
+        if (!string.Equals(mediaIdentity, identity, StringComparison.Ordinal) || !hasPreview || !enableCompare || isLibraryTemplateMode) EndComparison();
+        mediaIdentity = identity; canCompare = hasPreview && enableCompare && !isLibraryTemplateMode;
+        var showBusy = !isLibraryTemplateMode && hasPreview && busy && !applyingTemplate;
         var showPreparing = applyingTemplate && !appliedReady && !original;
-        var showAppliedProgress = applyingTemplate && updatingApplied;
+        var showAppliedProgress = !isLibraryTemplateMode && applyingTemplate && updatingApplied;
         if (busyLayer.IsVisible != showBusy || appliedLoading.IsVisible != showPreparing || appliedProgress.IsVisible != showAppliedProgress)
             StopBusyAnimation(reset: true);
         root.Background = darkStage ? darkStageBackground : (applyingTemplate ? appliedBackground : normalBackground);
         ambientGlow.IsVisible = !applyingTemplate;
         ambientGlow.Opacity = darkStage ? 0 : 1;
-        mode.Text = applyingTemplate ? "模板实时预览" : label;
-        surface.IsVisible = hasPreview && (!applyingTemplate || original);
-        emptyFrame.IsVisible = !hasPreview && !applyingTemplate;
-        toolbar.IsVisible = hasPreview;
-        originalBadge.IsVisible = hasPreview && original;
+        mode.Text = isLibraryTemplateMode ? label : (applyingTemplate ? "模板设计" : label);
+        surface.IsVisible = !isLibraryTemplateMode && hasPreview && (!applyingTemplate || original);
+        emptyFrame.IsVisible = !isLibraryTemplateMode && !hasPreview && !applyingTemplate;
+        toolbar.IsVisible = isLibraryTemplateMode || hasPreview;
+        designTemplate.IsVisible = !isLibraryTemplateMode && hasPreview && !applyingTemplate;
+        designTemplate.IsEnabled = canCompare;
+        var designActionLabel = hasAppliedTemplate ? "编辑模板" : "设计模板";
+        designTemplateText.Text = designActionLabel;
+        AutomationProperties.SetName(designTemplate, designActionLabel);
+        ToolTip.SetTip(designTemplate, hasAppliedTemplate ? "在主界面编辑当前图片的模板" : "基于当前图片在主界面开始设计模板");
+        hold.IsVisible = !isLibraryTemplateMode;
+        exif.IsVisible = !isLibraryTemplateMode;
+        toolbarDivider.IsVisible = !isLibraryTemplateMode;
+        originalBadge.IsVisible = !isLibraryTemplateMode && hasPreview && original;
         busyLayer.IsVisible = busyFrame.IsVisible = showBusy;
         if (appliedLoading.IsVisible != showPreparing)
         {
@@ -176,7 +204,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
             else root.Children.Remove(appliedLoading);
         }
         appliedProgress.IsVisible = showAppliedProgress;
-        hold.IsEnabled = canCompare; exif.IsEnabled = hasPreview;
+        hold.IsEnabled = canCompare; exif.IsEnabled = !isLibraryTemplateMode && hasPreview;
         UpdateBusyAnimation();
     }
     private void StopBusyAnimation(bool reset = false)

@@ -288,7 +288,6 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         var document = Template("单次预览");
         await new WMTemplateStore().SaveAsync(document, Path.Combine(data, "Templates"));
         var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: data);
-        DesktopTemplateDesigner? designer = null;
         window.Show();
         try
         {
@@ -301,26 +300,22 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             var before = library.Metrics.Snapshot();
             window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "编辑模板 单次预览")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
-            designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
-            await ((Task)NativeDesignerTestAccess.Field(designer, "renderTask"))
-                .WaitAsync(TimeSpan.FromSeconds(15));
+            var canvas = (TemplateCanvas)typeof(PhotoWorkspaceWindow)
+                .GetField("appliedCanvas", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
             await WaitForAsync(() =>
             {
                 window.UpdateLayout();
-                return designer.GetVisualDescendants().OfType<TemplateCanvas>().Any(canvas => canvas.CurrentFrame is not null)
-                    && designer.GetVisualDescendants().OfType<TextBox>().Any(input => input.IsEffectivelyVisible
+                return canvas is { IsEffectivelyVisible: true, CurrentFrame: not null }
+                    && window.GetVisualDescendants().OfType<TextBox>().Any(input => input.IsEffectivelyVisible
                         && input.Bounds.Width > 0 && AutomationProperties.GetName(input) == "背景颜色");
             });
-            var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            designer.TemplateSaved += _ => saved.TrySetResult();
-            var color = designer.GetVisualDescendants().OfType<TextBox>().Single(input => AutomationProperties.GetName(input) == "背景颜色");
+            Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+            var color = window.GetVisualDescendants().OfType<TextBox>().Single(input => AutomationProperties.GetName(input) == "背景颜色");
             color.BringIntoView(); Assert.True(color.Focus()); color.Text = "#102030FF";
-            var save = designer.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "保存");
+            var save = window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "保存模板");
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await saved.Task.WaitAsync(TimeSpan.FromSeconds(15));
-            // Queue behind the workbench's save notification refresh, then await the current
-            // entry rather than accepting an older preview that finished during that refresh.
+            await WaitForAsync(() => !canvas.Editor!.IsDirty && !(bool)typeof(PhotoWorkspaceWindow)
+                .GetField("editingApplied", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!);
             await library.Library.RefreshChangedAsync();
             await library.Library.EnsurePreviewAsync(document.ID);
             await WaitForAsync(() => Assert.Single(library.Library.Templates) is { Src.Length: > 0 } item
@@ -333,11 +328,10 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             Assert.False(library.Surfaces.TryGet(previous, out _));
             var ready = Assert.Single(library.Library.Templates);
             var json = await File.ReadAllBytesAsync(library.ConfigPath(document.ID));
-            var savedAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            designer.TemplateSaved += _ => savedAgain.TrySetResult();
             await WaitForAsync(() => save.IsEffectivelyEnabled);
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await savedAgain.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await WaitForAsync(() => !(bool)typeof(PhotoWorkspaceWindow)
+                .GetField("editingApplied", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!);
             await library.Library.RefreshChangedAsync();
             await library.Library.EnsurePreviewAsync(document.ID);
             Assert.Equal(json, await File.ReadAllBytesAsync(library.ConfigPath(document.ID)));
@@ -347,11 +341,9 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         }
         finally
         {
-            if (designer is { IsClosed: false })
-            {
-                ((WMTemplateEditorState)NativeDesignerTestAccess.Field(designer, "editor")).MarkSaved();
-                Assert.True(await designer.RequestCloseAsync());
-            }
+            var directEditor = (WMTemplateEditorState?)typeof(PhotoWorkspaceWindow)
+                .GetField("directTemplateEditor", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);
+            directEditor?.MarkSaved();
             window.Close(); await WaitForAsync(() => !window.IsVisible);
         }
     }
@@ -487,23 +479,31 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             await WaitForAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑模板 关闭保护"));
             var edit = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "编辑模板 关闭保护");
             edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
-            var designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
-            Button Tool(string label) => Assert.Single(designer.GetVisualDescendants().OfType<Button>(), button => button.Content is StackPanel panel && panel.Children.OfType<TextBlock>().Any(text => text.Text == label));
-            NativeLayerTestActions.AddLine(designer);
-            IEnumerable<DesktopDesignerExitForm> Confirmations() => designer.GetVisualDescendants().OfType<DesktopDesignerExitForm>();
+            var canvas = (TemplateCanvas)typeof(PhotoWorkspaceWindow)
+                .GetField("appliedCanvas", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            await WaitForAsync(() => canvas is { IsEffectivelyVisible: true, CurrentFrame: not null, IsHitTestVisible: true });
+            Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
+            var paletteToggle = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "组件、图层和布局");
+            paletteToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "添加分割线" && button.IsEffectivelyVisible));
+            Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "添加分割线")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForAsync(() => canvas.Editor!.IsDirty);
+            IEnumerable<DesktopDesignerExitForm> Confirmations() => window.GetVisualDescendants().OfType<DesktopDesignerExitForm>();
             window.Close(); await WaitForAsync(() => Confirmations().Any());
             var confirmation = Assert.Single(Confirmations());
             Assert.Empty(window.OwnedWindows);
             var keepEditing = Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "继续编辑");
             keepEditing.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitForAsync(() => !Confirmations().Any());
-            Assert.True(window.IsVisible); Assert.True(designer.IsVisible);
-            Tool("保存").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            Assert.True(window.IsVisible); Assert.True(canvas.IsEffectivelyVisible);
+            var save = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "保存模板");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForAsync(() => !canvas.Editor!.IsDirty && !(bool)typeof(PhotoWorkspaceWindow)
+                .GetField("editingApplied", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!);
             var config = Directory.GetFiles(Path.Combine(data, "Templates"), "config.json", SearchOption.AllDirectories).Single();
-            Assert.True(System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(config))!["Lines"]!.AsArray().Count > 0, string.Join(" | ", designer.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text)));
-            window.Close(); await Task.Delay(500);
+            Assert.True(System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(config))!["Lines"]!.AsArray().Count > 0);
+            window.Close();
             await WaitForAsync(() => !window.IsVisible);
-            Assert.False(designer.IsVisible);
         }
         finally { if (window.IsVisible) window.Close(); }
     }

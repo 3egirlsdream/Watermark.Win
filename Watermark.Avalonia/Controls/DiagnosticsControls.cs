@@ -26,14 +26,17 @@ public sealed class DiagnosticsControls : Grid, IAsyncDisposable
     public event Action<string, bool>? Notice;
     public event Func<Task>? ReturnRequested;
 
-    public DiagnosticsControls(NativeDiagnosticsServices services)
+    public DiagnosticsControls(NativeDiagnosticsServices services, bool showBackButton = true)
     {
         session = new(services); session.Changed += SessionChanged; session.Notice += Report; Background = Brush("#F4F6F8"); RowDefinitions = new RowDefinitions("Auto,*");
-        var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("48,*,48"), ColumnSpacing = 10, Margin = new Thickness(18), MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var back = Command("返回", "arrow-left", () => ReturnRequested?.Invoke() ?? Task.CompletedTask); back.Width = back.Height = 48; heading.Children.Add(back);
+        var heading = new Grid { ColumnDefinitions = new ColumnDefinitions(showBackButton ? "48,*,48" : "*,48"), ColumnSpacing = 10, Margin = new Thickness(18), MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Stretch };
+        if (showBackButton)
+        {
+            var back = Command("返回", "arrow-left", () => ReturnRequested?.Invoke() ?? Task.CompletedTask); back.Width = back.Height = 48; heading.Children.Add(back);
+        }
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; title.Children.Add(Label("本机诊断", 12));
-        title.Children.Add(new TextBlock { Text = "诊断与日志", FontSize = 26, FontWeight = FontWeight.SemiBold, Foreground = Brush("#172033") }); Grid.SetColumn(title, 1); heading.Children.Add(title);
-        refresh = Command("重新检测", "arrows-clockwise", RefreshAsync); refresh.Width = refresh.Height = 48; Grid.SetColumn(refresh, 2); heading.Children.Add(refresh); Children.Add(heading);
+        title.Children.Add(new TextBlock { Text = "诊断与日志", FontSize = 26, FontWeight = FontWeight.SemiBold, Foreground = Brush("#172033") }); Grid.SetColumn(title, showBackButton ? 1 : 0); heading.Children.Add(title);
+        refresh = Command("重新检测", "arrows-clockwise", RefreshAsync); refresh.Width = refresh.Height = 48; Grid.SetColumn(refresh, showBackButton ? 2 : 1); heading.Children.Add(refresh); Children.Add(heading);
         var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 1); Children.Add(scroll);
         export = Command("导出诊断日志", "file-arrow-up", ExportAsync); export.Background = Brush("#155FCF"); export.Foreground = Brushes.White; export.MinHeight = 58;

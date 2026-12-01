@@ -14,13 +14,13 @@ public sealed class WMNativeTemplateLibraryHost : IAsyncDisposable
     public WMTemplateStore Store { get; } = new();
     public string TemplatesRoot { get; }
 
-    public WMNativeTemplateLibraryHost(string? dataRoot = null, IWMWatermarkHelper? helper = null)
+    public WMNativeTemplateLibraryHost(string? dataRoot = null, IWMWatermarkHelper? helper = null, bool previewsOnDemand = false)
     {
         var root = dataRoot ?? Global.AppPath.BasePath;
         TemplatesRoot = dataRoot is null ? Global.AppPath.TemplatesFolder : Path.Combine(root, "Templates");
         urls = new WMObjectUrlRegistry(Surfaces, Metrics);
         Library = new WMTemplateLibraryService(helper ?? new WatermarkHelper(), urls, Metrics,
-            TemplatesRoot, Path.Combine(root, "Cache", "template-previews"));
+            TemplatesRoot, Path.Combine(root, "Cache", "template-previews"), previewsOnDemand);
         Local = new WMLocalTemplateService(Store, Library, TemplatesRoot, root);
     }
 

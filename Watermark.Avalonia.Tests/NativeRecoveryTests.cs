@@ -592,31 +592,25 @@ public sealed class NativeRecoveryTests : IDisposable
             Directory.SetLastWriteTimeUtc(previous.Sessions.GetSessionDirectory(future), now);
         }
 
-        var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot, resumeRecentOnStartup: true);
+        var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot);
         var host = WorkbenchHost(window);
         window.Show();
         try
         {
-            var displayed = typeof(PhotoWorkspaceWindow).GetField("displayed", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            await WaitAsync(() => WorkbenchInitialized(window) && displayed.GetValue(window) is not null);
+            await WaitAsync(() => WorkbenchInitialized(window));
             var state = host.Controller.State;
-            Assert.Equal(savedId, state.SessionId);
-            Assert.Equal(currentMedia, state.CurrentMediaId);
+            Assert.NotNull(state.SessionId);
+            Assert.NotEqual(savedId, state.SessionId);
+            Assert.Empty(state.Media);
             Assert.Empty(state.History);
             Assert.False(state.CanUndo);
             Assert.False(state.CanRedo);
-            Assert.Equal(WMCropSettings.Identity, state.CropTool.Committed);
+            Assert.False(state.HasTransientEdits);
+            Assert.Null(state.Recovery);
             var persisted = (await host.Sessions.OpenAsync(savedId)).Session!;
             Assert.Equal(savedCursor, persisted.HistoryCursor);
             Assert.Equal(savedHistory, persisted.Transactions.Count);
             Assert.Equal(savedCrop, persisted.CropSettingsByMediaId[currentMedia!]);
-            Assert.False(state.HasTransientEdits);
-            Assert.Null(state.Recovery);
-            Assert.Equal(3, Directory.EnumerateFiles(sessionsRoot, "manifest.json", SearchOption.AllDirectories).Count());
-            var counts = host.Metrics.Snapshot().Calls;
-            Assert.InRange(counts.GetValueOrDefault(WMWorkspaceMetricStage.Decode), 0, 1);
-            Assert.InRange(counts.GetValueOrDefault(WMWorkspaceMetricStage.Replay), 0, 1);
-            Assert.InRange(counts.GetValueOrDefault(WMWorkspaceMetricStage.Encode), 0, 1);
         }
         finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
     }
@@ -636,7 +630,7 @@ public sealed class NativeRecoveryTests : IDisposable
             await File.WriteAllTextAsync(Manifest(future), contents);
         }
 
-        var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot, resumeRecentOnStartup: true);
+        var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot);
         window.Show();
         try
         {
@@ -654,100 +648,35 @@ public sealed class NativeRecoveryTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task StartupResume_KeepsAllPhotosUncheckedAndDoesNotExportWhileTheSelectionIsEmpty()
+    public async Task StartupCleanBlank_StartsFreshAndExportModalDisablesActionWhenSelectionIsEmpty()
     {
         var sessionsRoot = Path.Combine(root, "sessions");
-        string id;
-        string currentMedia;
-        string otherMedia;
         await using (var previous = await HostAsync())
         {
-            await previous.Controller.BeginCropEditAsync();
-            await previous.Controller.UpdateCropDraftAsync(WMCropSettings.Identity with { VisibleWidth = .6 });
-            await previous.Controller.CommitCropDraftAsync();
-            await previous.Controller.UndoAsync();
-            var state = previous.Controller.State;
-            id = state.SessionId!;
-            currentMedia = state.CurrentMediaId!;
-            otherMedia = Assert.Single(state.Media, item => item.Id != currentMedia).Id;
+            Assert.NotNull(previous.Controller.State.SessionId);
         }
 
-        var first = ShowWorkbench();
+        var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot, libraryRoot: Path.Combine(root, "library"))
+        { Width = 1100, Height = 650 };
+        window.Show();
         try
         {
-            await WaitAsync(() => WorkbenchInitialized(first) && Checkboxes(first).Length == 2);
-            var host = WorkbenchHost(first);
-            Assert.All(Checkboxes(first), checkbox => Assert.True(checkbox.IsChecked));
-            var preview = host.Controller.State.PreviewUrl;
-            var metrics = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
-            var checkboxes = Checkboxes(first);
-            for (var index = 0; index < checkboxes.Length; index++)
-            {
-                Toggle(first, checkboxes[index]);
-                var remaining = checkboxes.Length - index - 1;
-                await WaitAsync(() => host.Controller.State.Media.Count(media => media.IsSelected) == remaining);
-            }
-            var export = await OpenExportAsync(first);
-            Assert.False(export.IsEnabled);
-            Assert.Equal(preview, host.Controller.State.PreviewUrl);
-            Assert.Equal(metrics, host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-        }
-        finally { first.Close(); await WaitAsync(() => !first.IsVisible); }
-
-        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(Manifest(id)))!;
-        Assert.Empty(manifest["selectedMediaIds"]!.AsArray());
-        Assert.Equal(currentMedia, manifest["currentMediaId"]!.GetValue<string>());
-        var restored = ShowWorkbench();
-        try
-        {
-            await WaitAsync(() => WorkbenchInitialized(restored) && Checkboxes(restored).Length == 2);
-            var host = WorkbenchHost(restored);
-            Assert.Equal(id, host.Controller.State.SessionId);
-            Assert.DoesNotContain(host.Controller.State.Media, media => media.IsSelected);
-            Assert.Equal(currentMedia, host.Controller.State.CurrentMediaId);
-            Assert.False(host.Controller.State.CanRedo);
-            Assert.All(Checkboxes(restored), checkbox => Assert.False(checkbox.IsChecked));
-            var export = await OpenExportAsync(restored);
-            Assert.Equal("导出 0 张照片", AutomationProperties.GetHelpText(export));
-            Assert.False(export.IsEnabled);
-
-            Assert.All(host.Controller.State.Media, media => Assert.False(media.IsSelected));
-            Toggle(restored, Assert.Single(Checkboxes(restored), checkbox => AutomationProperties.GetName(checkbox) == "选择 blue.png"));
-            await WaitAsync(() => Button(restored, "导出选中图片").IsEnabled);
-            Assert.Equal(otherMedia, Assert.Single(host.Controller.State.Media, item => item.IsSelected).Id);
-            Assert.Equal(currentMedia, host.Controller.State.CurrentMediaId);
-            Assert.False(host.Controller.State.CanRedo);
-            Assert.Equal("导出 1 张照片", AutomationProperties.GetHelpText(export));
-        }
-        finally { restored.Close(); await WaitAsync(() => !restored.IsVisible); }
-
-        PhotoWorkspaceWindow ShowWorkbench()
-        {
-            var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot, libraryRoot: Path.Combine(root, "library"), resumeRecentOnStartup: true)
-            { Width = 1100, Height = 650 };
-            window.Show();
-            return window;
-        }
-
-        static CheckBox[] Checkboxes(PhotoWorkspaceWindow window) => window.GetVisualDescendants().OfType<CheckBox>()
-            .Where(checkbox => AutomationProperties.GetAutomationId(checkbox) == "desktop-media-check").ToArray();
-
-        static async Task<Button> OpenExportAsync(PhotoWorkspaceWindow window)
-        {
+            await WaitAsync(() => WorkbenchInitialized(window));
+            var host = WorkbenchHost(window);
+            Assert.Empty(host.Controller.State.Media);
             Click(Button(window, "导出"));
-            Button? export = null;
-            await WaitAsync(() => (export = window.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
-                button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "导出选中图片")) is not null);
-            return export!;
-        }
-
-        static void Toggle(PhotoWorkspaceWindow window, CheckBox checkbox)
-        {
+            await WaitAsync(() => window.GetVisualDescendants().OfType<DesktopExportDialog>().Any(dialog => dialog.IsOpen));
             window.UpdateLayout();
-            var point = checkbox.TranslatePoint(new Point(checkbox.Bounds.Width / 2, checkbox.Bounds.Height / 2), window)!.Value;
-            window.MouseDown(point, MouseButton.Left);
-            window.MouseUp(point, MouseButton.Left);
+            var primary = window.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "export-primary-button");
+            Assert.False(primary.IsEnabled);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "export-close-button");
+            Click(window.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "fk-dialog-close"));
+            await WaitAsync(() => !window.GetVisualDescendants().OfType<DesktopExportDialog>().Any());
         }
+        finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
     }
 
     private static WMNativeWorkspaceHost WorkbenchHost(PhotoWorkspaceWindow window) =>

@@ -1,104 +1,68 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Watermark.Avalonia.Controls;
 
 namespace Watermark.Avalonia;
 
+/// <summary>Migrated from MacExplorer/FKFinder Views/Dialogs/ConfirmDialog.cs with 44px dialog titlebar.</summary>
 internal sealed class DesktopConfirmDialog : DesktopModalDialog<bool>
 {
-    private static readonly FontFamily Typeface = new("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
-    private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#DE000000"));
-    private static readonly BoxShadows ButtonShadow = BoxShadows.Parse("0 3 1 -2 #33000000, 0 2 2 0 #24000000, 0 1 5 0 #1F000000");
-
     public DesktopConfirmDialog(Window owner, Control background, string title, string message, bool warning)
-        : this(owner, background, title, Build(title, message, warning))
+        : this(owner, background, title, Build(message, warning))
     {
     }
 
     private DesktopConfirmDialog(Window owner, Control background, string title, (ScrollViewer Content, Button Cancel, Button Confirm) form)
         : base(owner, background, form.Content, 420, "desktop-confirm", title, true, () => { }, () => Task.CompletedTask)
     {
-        Frame.Background = Brushes.White;
-        Frame.CornerRadius = new CornerRadius(4);
-        Frame.BoxShadow = NativeDialogs.DesktopDialogShadow;
         form.Cancel.Click += (_, _) => Complete(false);
         form.Confirm.Click += (_, _) => Complete(true);
         CycleButtonFocus([form.Cancel, form.Confirm]);
     }
 
-    private static (ScrollViewer Content, Button Cancel, Button Confirm) Build(string title, string message, bool warning)
+    private static (ScrollViewer Content, Button Cancel, Button Confirm) Build(string message, bool warning)
     {
-        var accent = new SolidColorBrush(Color.Parse(warning ? "#FB8C00" : "#2196F3"));
-        var icon = WithId(new PhosphorIcon(warning ? "warning-circle" : "info")
+        var body = WithId(new TextBlock
         {
-            Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center
-        }, "icon");
-        TextElement.SetForeground(icon, accent);
-        var heading = WithId(Text(title, 20, 32, FontWeight.Medium, Ink), "title");
-        heading.LetterSpacing = .25;
-        heading.TextWrapping = TextWrapping.Wrap;
-        var header = WithId(new Grid
-        {
-            ColumnDefinitions = new("24,*"), ColumnSpacing = 8,
-            Margin = new Thickness(24, 16, 24, 10), Children = { icon, heading }
-        }, "header");
-        Grid.SetColumn(heading, 1);
+            Text = message,
+            Classes = { "settings-description" },
+            FontSize = 13,
+            LineHeight = 20,
+            Foreground = StudioTheme.InkSecondary,
+            TextWrapping = TextWrapping.Wrap
+        }, "message");
 
-        var body = WithId(Text(message, 14, 22, FontWeight.Normal, Ink), "message");
-        body.Margin = new Thickness(24, 0);
-        body.TextWrapping = TextWrapping.Wrap;
-        var cancel = Action("取消", "cancel", Brushes.Transparent, Ink);
-        var confirm = Action("确定", "accept", accent, Brushes.White);
+        var cancel = WithId(FKDialogChrome.CreateActionButton("取消", "secondary", isCancel: true), "cancel");
+        var confirm = WithId(FKDialogChrome.CreateActionButton("确定", warning ? "danger" : "primary", isDefault: true), "accept");
+
         var footer = WithId(new StackPanel
         {
-            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8, Margin = new Thickness(16, 8),
-            Children = { cancel, new Border { CornerRadius = new CornerRadius(4), BoxShadow = ButtonShadow, Child = confirm } }
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancel, confirm }
         }, "actions");
+
+        var card = new StackPanel
+        {
+            Margin = new Thickness(16),
+            Spacing = 16,
+            Children = { body, footer }
+        };
+
         var scroll = new ScrollViewer
         {
-            Padding = default, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Padding = default,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel { Children = { header, body, footer } }
+            Content = card
         };
         return (scroll, cancel, confirm);
     }
-
-    private static Button Action(string name, string id, IBrush background, IBrush foreground)
-    {
-        var action = WithId(new Button
-        {
-            Width = 64, Height = 36, MinWidth = 0, MinHeight = 0, Padding = default,
-            BorderThickness = default, CornerRadius = new CornerRadius(4),
-            Background = background, Foreground = foreground, Content = name,
-            ContentTemplate = new FuncDataTemplate<string>((label, _) =>
-            {
-                var copy = WithId(Text(label ?? "", 14, 18.5, FontWeight.Medium, foreground), id + "-label");
-                copy.Width = 48;
-                copy.Height = 18.5;
-                copy.TextAlignment = TextAlignment.Center;
-                copy.LetterSpacing = 1.25;
-                return copy;
-            }),
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-            Classes = { "desktop-confirm-action" }
-        }, id);
-        AutomationProperties.SetName(action, name);
-        return action;
-    }
-
-    private static TextBlock Text(string value, double size, double lineHeight, FontWeight weight, IBrush foreground) =>
-        new TextBlock
-        {
-            Text = value, FontFamily = Typeface, FontSize = size, LineHeight = lineHeight,
-            FontWeight = weight, Foreground = foreground
-        };
 
     private static T WithId<T>(T control, string id) where T : Control
     {

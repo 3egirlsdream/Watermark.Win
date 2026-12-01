@@ -22,6 +22,7 @@ public sealed partial class TemplateMarketControls
         private readonly Border seal = new() { Width = 13, Height = 13, Child = Icon("seal-check", 13, "#FF6948") };
         private readonly Button download = OverlayCommand("下载", "market-download", "download-simple");
         private readonly Button recommend = OverlayCommand("加入推荐", "market-recommend", "star");
+        private readonly Button favoriteButton;
         private readonly NativeCssTextBlock title = Copy("", 11, "#263244", 760);
         private readonly NativeCssTextBlock creator = Copy("", 9, "#7D899B");
         private readonly NativeCssTextBlock count = Copy("", 9, "#718096");
@@ -65,6 +66,22 @@ public sealed partial class TemplateMarketControls
             AutomationProperties.SetAutomationId(creator, "market-card-creator");
             AutomationProperties.SetAutomationId(seal, "market-card-seal");
             ToolTip.SetTip(seal, "认证创作者");
+            favoriteButton = new Button
+            {
+                Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(6),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Classes = { "market-command", "market-favorite" },
+                Content = Icon("heart", 13)
+            };
+            AutomationProperties.SetAutomationId(favoriteButton, "market-card-favorite");
+            favoriteButton.Click += async (_, _) => await owner.FavoriteAsync(this.item);
+            var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 4 };
+            titleRow.Children.Add(title);
+            Grid.SetColumn(favoriteButton, 1);
+            titleRow.Children.Add(favoriteButton);
             var creatorLine = new DockPanel();
             DockPanel.SetDock(seal, Dock.Right);
             seal.Margin = new Thickness(4, 0, 0, 0);
@@ -81,7 +98,7 @@ public sealed partial class TemplateMarketControls
             details.Children.Add(creatorLine);
             Grid.SetColumn(downloads, 1);
             details.Children.Add(downloads);
-            var copy = Tagged(new StackPanel { Spacing = 3, Margin = new Thickness(3, 8, 3, 3), Children = { title, details } }, "market-card-copy");
+            var copy = Tagged(new StackPanel { Spacing = 3, Margin = new Thickness(3, 8, 3, 3), Children = { titleRow, details } }, "market-card-copy");
             Child = new StackPanel { Children = { preview, copy } };
 
             favorite.Click += async (_, _) => await owner.FavoriteAsync(this.item);
@@ -135,10 +152,16 @@ public sealed partial class TemplateMarketControls
             ToolTip.SetTip(recommend, recommendLabel);
             recommendedBadge.IsVisible = current.Recommend;
 
-            var favoriteLabel = owner.favorites.Contains(current.WatermarkId) ? "取消收藏" : "收藏";
+            var isFavorited = owner.favorites.Contains(current.WatermarkId);
+            var favoriteLabel = isFavorited ? "取消收藏" : "收藏";
+            var favoriteUpdating = owner.favoriteUpdates.Contains(current.WatermarkId);
             favorite.Header = favoriteLabel;
-            favorite.IsEnabled = !owner.favoriteUpdates.Contains(current.WatermarkId);
+            favorite.IsEnabled = !favoriteUpdating;
             AutomationProperties.SetName(favorite, favoriteLabel + "模板 " + current.Name);
+            favoriteButton.Classes.Set("favorited", isFavorited);
+            favoriteButton.IsEnabled = !favoriteUpdating;
+            ToolTip.SetTip(favoriteButton, favoriteLabel);
+            AutomationProperties.SetName(favoriteButton, favoriteLabel + "模板 " + current.Name);
         }
 
         public void SetPreviewHeight(double height) => preview.Height = height;

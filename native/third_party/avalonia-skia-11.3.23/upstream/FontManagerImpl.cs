@@ -153,7 +153,10 @@ namespace Avalonia.Skia
                 fontSimulations |= FontSimulations.Oblique;
             }
 
-            glyphTypeface = new GlyphTypefaceImpl(skTypeface, fontSimulations);
+            Typeface? requestedSystemTypeface = OperatingSystemEx.IsMacOS()
+                ? new Typeface(familyName, style, weight, stretch)
+                : null;
+            glyphTypeface = new GlyphTypefaceImpl(skTypeface, fontSimulations, requestedSystemTypeface);
 
             return true;
         }

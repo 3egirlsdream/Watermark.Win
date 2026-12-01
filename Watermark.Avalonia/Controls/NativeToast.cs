@@ -1,24 +1,51 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>The same compact, single bottom notice used by the desktop workspace.</summary>
+/// <summary>Bottom-centered single toast styled with FKFinder's frosted glass notification card.</summary>
 public sealed class NativeToast : Border, IDisposable
 {
-    private static readonly Thickness MessagePadding = new(13, 9);
-    private static readonly Thickness TrailingGutter = new(0, 0, 5, 0);
-    private static readonly IBrush NoticeBackground = DesktopColorTypography.Brush("#263447");
-    private static readonly IBrush ErrorBackground = DesktopColorTypography.Brush("#B34434");
-    private static readonly IBrush ActionForeground = DesktopColorTypography.Brush("#DCEAFF");
+    private static readonly IBrush SurfaceBrush = StudioTheme.Brush("#ECFAFCFF");
+    private static readonly IBrush BorderColor = StudioTheme.Brush("#D8E1E8F0");
+    private static readonly IBrush InfoBadgeBg = StudioTheme.Brush("#18007AFF");
+    private static readonly IBrush InfoIconInk = StudioTheme.Brush("#007AFF");
+    private static readonly IBrush ErrorBadgeBg = StudioTheme.Brush("#18FF3B4D");
+    private static readonly IBrush ErrorIconInk = StudioTheme.Brush("#E52636");
+    private static readonly BoxShadows CardShadow = BoxShadows.Parse("0 6 22 -4 #2C0F233F, 0 2 6 0 #160F233F");
+
     private static WeakReference<NativeToast>? active;
     private readonly NativeCssTextBlock text = new()
     {
-        FontFamily = DesktopColorTypography.Family, Foreground = Brushes.White,
-        FontSize = 11, LineHeight = 16, TextWrapping = TextWrapping.Wrap, Margin = MessagePadding
+        FontFamily = StudioTheme.UiFont,
+        Foreground = StudioTheme.InkPrimary,
+        FontSize = 13,
+        LineHeight = 19,
+        TextWrapping = TextWrapping.Wrap,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly Border badge = new()
+    {
+        Width = 28,
+        Height = 28,
+        CornerRadius = new CornerRadius(14),
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly Grid contentRow = new()
+    {
+        ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+        ColumnSpacing = 10
+    };
+    private readonly DesktopBackdropBlur blur = new()
+    {
+        Sigma = 12,
+        Radius = 14,
+        MirrorEdges = true,
+        IsHitTestVisible = false
     };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(5) };
     private Action? onAction;
@@ -26,16 +53,26 @@ public sealed class NativeToast : Border, IDisposable
 
     public NativeToast()
     {
-        Child = text;
         IsVisible = false;
-        CornerRadius = new CornerRadius(7);
-        MinHeight = 34;
+        CornerRadius = StudioTheme.RadiusXl;
+        MinHeight = 44;
+        MaxWidth = 480;
         UseLayoutRounding = false;
-        Padding = TrailingGutter;
-        Margin = new Thickness(16, 0, 16, 18);
-        BoxShadow = new BoxShadows(new BoxShadow { Blur = 28, OffsetY = 10, Color = Color.Parse("#331F2937") });
+        Background = SurfaceBrush;
+        BorderBrush = BorderColor;
+        BorderThickness = new Thickness(1);
+        Margin = new Thickness(16, 0, 16, 20);
+        BoxShadow = CardShadow;
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Bottom;
+
+        Grid.SetColumn(badge, 0);
+        Grid.SetColumn(text, 1);
+        contentRow.Children.Add(badge);
+        contentRow.Children.Add(text);
+
+        var padded = new Border { Padding = new Thickness(12, 8, 14, 8), Child = contentRow };
+        Child = new Grid { Children = { blur, padded } };
         timer.Tick += (_, _) => Hide();
     }
 
@@ -47,27 +84,37 @@ public sealed class NativeToast : Border, IDisposable
         active = new WeakReference<NativeToast>(this);
         var requested = ++version;
         onAction = action;
-        Child = null;
-        if (text.Parent is Grid oldRow) oldRow.Children.Remove(text);
+
+        while (contentRow.Children.Count > 2) contentRow.Children.RemoveAt(2);
+
+        var icon = new PhosphorIcon(error ? "warning-circle" : "info")
+        {
+            Width = 16,
+            Height = 16,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        TextElement.SetForeground(icon, error ? ErrorIconInk : InfoIconInk);
+        badge.Background = error ? ErrorBadgeBg : InfoBadgeBg;
+        badge.Child = icon;
+
         if (action is not null && !string.IsNullOrWhiteSpace(actionLabel))
         {
-            // Masa's button label reserves one additional letter space at the leading edge.
-            const double letterSpacing = 11d * 1.25 / 14;
-            var label = new NativeCssTextBlock
-            {
-                Text = actionLabel, FontFamily = DesktopColorTypography.Family,
-                FontSize = 11, LineHeight = 14.5, FontWeight = FontWeight.Medium,
-                LetterSpacing = letterSpacing, Padding = new Thickness(letterSpacing, 0, 0, 0),
-                Foreground = ActionForeground, IsHitTestVisible = false
-            };
             var link = new Button
             {
-                Content = label, FontSize = label.FontSize, FontWeight = label.FontWeight,
-                Foreground = ActionForeground, Background = Brushes.Transparent,
-                MinWidth = 0, MinHeight = 0, Height = 28, Padding = new Thickness(8, 0),
-                CornerRadius = new CornerRadius(4), BorderThickness = default, FocusAdorner = null,
-                VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-                HorizontalContentAlignment = HorizontalAlignment.Center, Classes = { "native-toast-action" }
+                Content = actionLabel,
+                Height = 28,
+                MinHeight = 28,
+                MinWidth = 0,
+                Padding = new Thickness(10, 0),
+                CornerRadius = StudioTheme.RadiusInteraction,
+                FontSize = 12,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = StudioTheme.Accent,
+                Background = StudioTheme.AccentSoft,
+                BorderThickness = default,
+                VerticalAlignment = VerticalAlignment.Center,
+                Classes = { "native-toast-action" }
             };
             global::Avalonia.Automation.AutomationProperties.SetName(link, actionLabel);
             link.Click += (_, _) =>
@@ -77,30 +124,14 @@ public sealed class NativeToast : Border, IDisposable
                 Hide();
                 invoke?.Invoke();
             };
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            row.Children.Add(text);
-            Grid.SetColumn(link, 1);
-            row.Children.Add(link);
-            Child = row;
+            Grid.SetColumn(link, 2);
+            contentRow.Children.Add(link);
         }
-        else
-        {
-            Child = text;
-        }
+
         text.Text = message;
-        Background = error ? ErrorBackground : NoticeBackground;
         IsVisible = true;
         timer.Stop();
         timer.Start();
-    }
-
-    protected override Size MeasureOverride(Size availableSize)
-    {
-        var size = base.MeasureOverride(availableSize);
-        // A wrapped message uses the full viewport allowance, even if its longest line ends early.
-        return double.IsFinite(availableSize.Width) && text.TextLayout.TextLines.Count > 1
-            ? size.WithWidth(availableSize.Width)
-            : size;
     }
 
     private void Hide()

@@ -18,6 +18,7 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
     private readonly Action cancel;
     private readonly WindowsRange? windowsRange;
     private readonly GradientStops? rangeGradient;
+    private readonly TextBlock? responsiveCaption;
     public Control View => this;
     public void CloseEditor() => End();
     public void Dispose() => End();
@@ -27,14 +28,14 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
 
     public InspectorNumericField(string label, double value, double min, double max, double step,
         Action<double> changed, Action begin, Action end, Action cancel, string unit = "", bool showLabel = true,
-        bool desktopInspector = false)
-        : this(null, label, value, min, max, step, changed, begin, end, cancel, unit, showLabel, desktopInspector)
+        bool desktopInspector = false, bool responsive = false)
+        : this(null, label, value, min, max, step, changed, begin, end, cancel, unit, showLabel, desktopInspector, responsive: responsive)
     {
     }
 
     internal InspectorNumericField(NumericUpDown? number, string label, double value, double min, double max, double step,
         Action<double> changed, Action begin, Action end, Action cancel, string unit = "", bool showLabel = true,
-        bool desktopInspector = false, bool matchBrowserRange = false)
+        bool desktopInspector = false, bool matchBrowserRange = false, bool responsive = false)
     {
         this.begin = begin; this.end = end; this.cancel = cancel;
         var stepText = step.ToString("0.########", CultureInfo.InvariantCulture);
@@ -109,6 +110,14 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         suffix.Margin = new Thickness(2, 0, inset, 0);
         suffix.IsVisible = unit.Length > 0;
         Grid.SetColumn(suffix, 1); readout.Children.Add(suffix); Grid.SetColumn(readout, showLabel ? 2 : 1); Children.Add(readout);
+        if (responsive && showLabel)
+        {
+            responsiveCaption = caption;
+            RowDefinitions = new RowDefinitions("0,Auto");
+            SetRow(caption, 1);
+            SetRow(Track, 1);
+            SetRow(readout, 1);
+        }
         ToolTip.SetTip(Track, label); ToolTip.SetTip(Number, label);
         global::Avalonia.Automation.AutomationProperties.SetName(Track, label);
         global::Avalonia.Automation.AutomationProperties.SetName(Number, label);
@@ -156,6 +165,22 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
             SetValue(next);
             changed(next);
         }
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (responsiveCaption is { } caption)
+        {
+            var compact = availableSize.Width < 225;
+            ColumnDefinitions[0].Width = compact ? new GridLength(0) : GridLength.Auto;
+            RowDefinitions[0].Height = compact ? GridLength.Auto : new GridLength(0);
+            SetRow(caption, compact ? 0 : 1);
+            SetColumnSpan(caption, compact ? 3 : 1);
+            // The first column is still present at zero width in the compact grid.
+            ColumnSpacing = compact ? 5 : 10;
+            Track.MinWidth = compact ? 0 : 70;
+        }
+        return base.MeasureOverride(availableSize);
     }
 
     private sealed class WindowsRange

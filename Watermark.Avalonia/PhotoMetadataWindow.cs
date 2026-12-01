@@ -9,70 +9,55 @@ using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
 
-/// <summary>Displays a photographer-friendly EXIF summary and searchable raw EXIF table.</summary>
+/// <summary>Displays a photographer-friendly EXIF summary and searchable raw EXIF table in an FKFinder modal.</summary>
 public sealed class PhotoMetadataWindow : Window
 {
+    private readonly WMWorkspaceMedia media;
+    private readonly IReadOnlyDictionary<string, string> snapshot;
     private readonly PhotoExifDialog overlay;
 
     public PhotoMetadataWindow(WMWorkspaceMedia media)
     {
+        this.media = media;
         Title = "照片信息 · " + media.DisplayName;
         Width = 620;
         Height = 640;
         NativeDialogs.ConfigureClientOverlay(this);
 
-        var snapshot = media.Artifact.Exif.Count == 0 && media.Artifact.Metadata is { } metadata
+        snapshot = media.Artifact.Exif.Count == 0 && media.Artifact.Metadata is { } metadata
             ? metadata.ToExifDictionary()
             : media.Artifact.Exif;
 
-        var backdrop = new Grid { Background = new SolidColorBrush(Color.Parse("#660F172A")) };
-        var content = BuildContent(media, snapshot, () => Close());
-        overlay = new PhotoExifDialog(this, backdrop, content);
+        var backdrop = new Grid();
+        var content = BuildContent(media, snapshot);
+        overlay = new PhotoExifDialog(this, backdrop, content, Title, () => Close());
         Content = new Grid { Children = { backdrop, overlay } };
         Opened += (_, _) => UpdateLayout();
     }
 
-    internal Task ShowInWorkbenchAsync(Window owner) => NativeDialogs.ShowOverClientAsync(owner, this, overlay);
-
-    private static Control BuildContent(WMWorkspaceMedia media, IReadOnlyDictionary<string, string> snapshot, Action close)
+    internal Task ShowInWorkbenchAsync(Window owner)
     {
-        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), Background = StudioTheme.ChromeSurface };
+        if (owner is DesktopChromeWindow { WindowOverlayHost: { } host } && owner.Content is Control background)
+            return NativeDialogs.ShowInHostAsync(owner, host, background,
+                (o, bg) => new PhotoExifDialog(o, bg, BuildContent(media, snapshot), Title ?? "照片信息"));
+        return NativeDialogs.ShowOverClientAsync(owner, this, overlay);
+    }
+
+    private static Control BuildContent(WMWorkspaceMedia media, IReadOnlyDictionary<string, string> snapshot)
+    {
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), Background = Brushes.Transparent };
         TextElement.SetFontFamily(root, StudioTheme.UiFont);
 
-        // Header
-        var titleStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        titleStack.Children.Add(new TextBlock
-        {
-            Text = media.DisplayName, FontSize = 15, FontWeight = FontWeight.Bold,
-            Foreground = StudioTheme.InkPrimary, TextTrimming = TextTrimming.CharacterEllipsis
-        });
         var dims = media.Artifact.Width > 0 && media.Artifact.Height > 0
             ? $"{media.Artifact.Width} × {media.Artifact.Height} px · 共 {snapshot.Count} 项元数据"
             : $"共 {snapshot.Count} 项元数据";
-        titleStack.Children.Add(new TextBlock { Text = dims, FontSize = 11, Foreground = StudioTheme.InkMuted });
-
-        var closeIcon = new PhosphorIcon("x") { Width = 16, Height = 16 };
-        TextElement.SetForeground(closeIcon, StudioTheme.InkSecondary);
-        var closeBtn = new Button
+        var metaBar = new Border
         {
-            Content = closeIcon, Width = 30, Height = 30, MinWidth = 0, MinHeight = 0, Padding = default,
-            CornerRadius = new CornerRadius(7), Background = Brushes.Transparent, BorderThickness = default,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
+            Padding = new Thickness(16, 10, 16, 0),
+            Child = new TextBlock { Text = dims, Classes = { "settings-description" } }
         };
-        AutomationProperties.SetName(closeBtn, "关闭照片信息");
-        closeBtn.Click += (_, _) => close();
+        root.Children.Add(metaBar);
 
-        var headerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
-        headerGrid.Children.Add(titleStack);
-        Grid.SetColumn(closeBtn, 1); headerGrid.Children.Add(closeBtn);
-        var header = new Border
-        {
-            Child = headerGrid, Padding = new Thickness(18, 14),
-            BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 0, 0, 1)
-        };
-        root.Children.Add(header);
-
-        // Quick photography summary card
         var summaryItems = new (string Label, string? Value)[]
         {
             ("相机", Pick(snapshot, "Model", "CameraModelName", "Make")),
@@ -93,7 +78,7 @@ public sealed class PhotoMetadataWindow : Window
             for (var i = 0; i < summaryItems.Length; i++)
             {
                 var cellStack = new StackPanel { Spacing = 2 };
-                cellStack.Children.Add(new TextBlock { Text = summaryItems[i].Label, FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkMuted });
+                cellStack.Children.Add(new TextBlock { Text = summaryItems[i].Label, FontSize = 11, Foreground = StudioTheme.InkMuted });
                 cellStack.Children.Add(new TextBlock
                 {
                     Text = summaryItems[i].Value, FontSize = 12, FontWeight = FontWeight.SemiBold,
@@ -101,35 +86,31 @@ public sealed class PhotoMetadataWindow : Window
                 });
                 var tile = new Border
                 {
-                    Child = cellStack, Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.Border,
-                    BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7)
+                    Child = cellStack, Classes = { "settings-group" }, Padding = new Thickness(10, 7)
                 };
                 Grid.SetColumn(tile, i % 2); Grid.SetRow(tile, i / 2);
                 summaryGrid.Children.Add(tile);
             }
             var summaryWrap = new Border
             {
-                Child = summaryGrid, Padding = new Thickness(18, 12, 18, 10),
-                BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(0, 0, 0, 1)
+                Child = summaryGrid, Padding = new Thickness(16, 12, 16, 10),
+                BorderBrush = StudioTheme.DialogDivider, BorderThickness = new Thickness(0, 0, 0, 1)
             };
             Grid.SetRow(summaryWrap, 1);
             root.Children.Add(summaryWrap);
         }
 
-        // Search box
         var searchBox = new TextBox
         {
             Watermark = "搜索 EXIF 字段名或数值（如 ISO、Lens、Aperture）...",
-            FontSize = 12, Height = 34, MinHeight = 0, Padding = new Thickness(10, 0),
-            CornerRadius = new CornerRadius(8), BorderBrush = StudioTheme.BorderStrong, BorderThickness = new Thickness(1),
-            Background = StudioTheme.PanelSurface, VerticalContentAlignment = VerticalAlignment.Center
+            FontSize = 12, Height = 32, MinHeight = 32, Padding = new Thickness(10, 0),
+            VerticalContentAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(searchBox, "搜索 EXIF 字段");
-        var searchWrap = new Border { Child = searchBox, Padding = new Thickness(18, 10) };
+        var searchWrap = new Border { Child = searchBox, Padding = new Thickness(16, 10) };
         Grid.SetRow(searchWrap, 2);
         root.Children.Add(searchWrap);
 
-        // Filtered table host
         var tableHost = new Grid();
         tableHost.Children.Add(new DesktopPhotoExifTable(snapshot));
         searchBox.TextChanged += (_, _) =>
@@ -166,21 +147,15 @@ public sealed class PhotoMetadataWindow : Window
 
     private sealed class PhotoExifDialog : DesktopModalDialog<bool>
     {
-        public PhotoExifDialog(Window owner, Control background, Control content)
-            : base(owner, background, content, 580, "desktop-photo-exif", owner.Title!, false,
-                () => { }, () => Task.CompletedTask, requestClose: owner.Close)
+        public PhotoExifDialog(Window owner, Control background, Control content, string title, Action? requestClose = null)
+            : base(owner, background, content, 580, "desktop-photo-exif", title, false,
+                () => { }, () => Task.CompletedTask, requestClose: requestClose)
         {
-            Frame.Background = StudioTheme.ChromeSurface;
-            Frame.CornerRadius = new CornerRadius(12);
-            Frame.ClipToBounds = true;
-            Frame.BorderBrush = StudioTheme.Border;
-            Frame.BorderThickness = new Thickness(1);
-            Frame.BoxShadow = StudioTheme.FloatingShadow;
         }
 
         protected override Size? FrameSizeForViewport(Size viewport)
         {
-            var height = Math.Min(640, Math.Max(360, viewport.Height * .86));
+            var height = Math.Min(640, Math.Max(360, viewport.Height - 72));
             var width = Math.Min(580, Math.Max(320, viewport.Width - 48));
             return new Size(width, height);
         }

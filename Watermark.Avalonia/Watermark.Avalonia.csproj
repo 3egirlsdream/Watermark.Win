@@ -56,4 +56,18 @@
   </ItemGroup>
   <Import Project="../native/Watermark.Native.Desktop.targets" />
   <Import Project="../native/Avalonia.Skia.Source.props" />
+  <Target Name="BuildMacOSChromeLibrary" AfterTargets="Build"
+          Condition="$([MSBuild]::IsOSPlatform('osx'))"
+          Inputs="Platforms/MacOS/WindowShadow.mm"
+          Outputs="$(OutputPath)libWatermarkMacChrome.dylib">
+    <PropertyGroup>
+      <_MacChromeArch Condition="'$(RuntimeIdentifier)' == 'osx-x64'">x86_64</_MacChromeArch>
+      <_MacChromeArch Condition="'$(_MacChromeArch)' == ''">arm64</_MacChromeArch>
+    </PropertyGroup>
+    <Exec Command="clang++ -fobjc-arc -dynamiclib -arch $(_MacChromeArch) -mmacosx-version-min=12.0 'Platforms/MacOS/WindowShadow.mm' -framework AppKit -framework Foundation -framework QuartzCore -install_name @rpath/libWatermarkMacChrome.dylib -o '$(OutputPath)libWatermarkMacChrome.dylib'" />
+  </Target>
+  <Target Name="CopyMacOSChromeLibraryToPublish" AfterTargets="Publish"
+          Condition="$([MSBuild]::IsOSPlatform('osx')) And Exists('$(OutputPath)libWatermarkMacChrome.dylib')">
+    <Copy SourceFiles="$(OutputPath)libWatermarkMacChrome.dylib" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

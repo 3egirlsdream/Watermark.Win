@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -10,25 +12,35 @@ using Avalonia.VisualTree;
 
 namespace Watermark.Avalonia.Controls;
 
-public sealed class TemplateComponentPalette : StackPanel
+public sealed class TemplateComponentPalette : Grid
 {
+    private readonly DesignerLayerTree layers;
     private readonly Button trigger;
     private readonly Border panel;
+    private readonly UniformGrid tiles;
+    private readonly ScrollViewer? layoutScroll;
     private readonly DispatcherTimer dismissTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private bool pinned;
     private bool dragging;
 
+    private bool IsBusyInteracting => dragging || layers.IsInteracting;
     public bool IsExpanded => panel.IsVisible;
+    public Button ToggleButton => trigger;
     public Func<Type, Task>? AddRequested { get; set; }
     public Action<string>? ReportError { get; set; }
     public event Action? Expanded;
+    public event Action? Collapsed;
 
-    public TemplateComponentPalette(DesignerLayerTree layers)
+    public TemplateComponentPalette(DesignerLayerTree layers, Control? layout = null)
     {
+        this.layers = layers;
+        layers.AllowRootTailDrop = true;
+        layers.InteractionEnded += ScheduleDismiss;
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
-        Spacing = 5;
-        Margin = new Thickness(14, 12, 0, 0);
+        RowDefinitions = new RowDefinitions("Auto,*");
+        RowSpacing = 5;
+        Margin = new Thickness(14, 12, 8, 8);
         TextElement.SetFontFamily(this, StudioTheme.UiFont);
         trigger = new Button
         {
@@ -40,8 +52,9 @@ public sealed class TemplateComponentPalette : StackPanel
             Cursor = new Cursor(StandardCursorType.Hand), Classes = { "color-action" }
         };
         AutomationProperties.SetAutomationId(trigger, "template-components-toggle");
-        AutomationProperties.SetName(trigger, "组件和图层");
-        ToolTip.SetTip(trigger, "组件和图层");
+        var triggerName = layout is null ? "组件和图层" : "组件、图层和布局";
+        AutomationProperties.SetName(trigger, triggerName);
+        ToolTip.SetTip(trigger, triggerName);
         trigger.Click += (_, _) =>
         {
             if (pinned) TryClose();
@@ -53,14 +66,9 @@ public sealed class TemplateComponentPalette : StackPanel
             CornerRadius = new CornerRadius(9), BoxShadow = StudioTheme.FloatingShadow
         });
 
-        var tiles = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 5 };
-        var column = 0;
+        tiles = new UniformGrid { Columns = 4, ColumnSpacing = 5, RowSpacing = 5 };
         foreach (var component in TemplateComponentDrag.Components)
-        {
-            var tile = new ComponentButton(this, component);
-            Grid.SetColumn(tile, column++);
-            tiles.Children.Add(tile);
-        }
+            tiles.Children.Add(new ComponentButton(this, component));
         var tools = new StackPanel
         {
             Spacing = 7, Margin = new Thickness(10, 9, 10, 10),
@@ -73,19 +81,53 @@ public sealed class TemplateComponentPalette : StackPanel
         var divider = new Border { Height = 1, Background = StudioTheme.Border };
         Grid.SetRow(divider, 1);
         Grid.SetRow(layers, 2);
+        var components = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Children = { tools, divider, layers } };
+        Control content = components;
+        if (layout is not null)
+        {
+            layers.UseCompactDesktopActions = true;
+            var layoutHeading = new Border
+            {
+                Background = StudioTheme.SubtleSurface, BorderBrush = StudioTheme.Border,
+                BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(10, 7),
+                Child = new TextBlock { Text = "布局", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkPrimary }
+            };
+            layoutScroll = new ScrollViewer
+            {
+                Background = StudioTheme.PanelSurface, Content = layout,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+            AutomationProperties.SetName(layoutScroll, "布局");
+            // Keep layout gestures and their popups open when the pointer leaves the panel.
+            layoutScroll.AddHandler(PointerPressedEvent, (_, _) => pinned = true, RoutingStrategies.Tunnel);
+            SetRow(layoutScroll, 1);
+            var layoutSection = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { layoutHeading, layoutScroll } };
+            var columnDivider = new Border { Background = StudioTheme.Border };
+            SetColumn(columnDivider, 1);
+            SetColumn(layoutSection, 2);
+            content = new Grid { ColumnDefinitions = new ColumnDefinitions("5*,1,7*"), Children = { components, columnDivider, layoutSection } };
+        }
+        var panelContent = new Border
+        {
+            CornerRadius = new CornerRadius(9),
+            ClipToBounds = true,
+            Child = content
+        };
         panel = new Border
         {
-            Width = 276, Height = 315, IsVisible = false,
+            IsVisible = false,
             Background = StudioTheme.CardSurface, BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10), BoxShadow = StudioTheme.FloatingShadow,
-            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Children = { tools, divider, layers } }
+            Child = panelContent
         };
+        SetRow(panel, 1);
         AutomationProperties.SetAutomationId(panel, "template-components-panel");
         Children.Add(panel);
         dismissTimer.Tick += (_, _) =>
         {
             dismissTimer.Stop();
-            if (pinned || dragging || IsPointerOver) return;
+            if (pinned || IsBusyInteracting || IsPointerOver) return;
             if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox input
                 && input.FindAncestorOfType<TemplateComponentPalette>() == this) return;
             SetExpanded(false);
@@ -95,17 +137,33 @@ public sealed class TemplateComponentPalette : StackPanel
 
     public bool TryClose()
     {
-        if (!IsExpanded || dragging) return false;
+        if (!IsExpanded || IsBusyInteracting) return false;
         var restoreFocus = IsKeyboardFocusWithin;
         Reset();
         if (restoreFocus) trigger.Focus();
         return true;
     }
 
+    public void ExpandPinned()
+    {
+        pinned = true;
+        SetExpanded(true);
+    }
+
     public void Reset()
     {
         pinned = false;
         SetExpanded(false);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var availablePanelHeight = Math.Max(0, availableSize.Height - trigger.Height - RowSpacing);
+        var hasLayout = layoutScroll is not null;
+        panel.Width = Math.Min(hasLayout ? 610 : 276, availableSize.Width);
+        panel.Height = hasLayout ? Math.Min(510, availablePanelHeight * .72) : Math.Min(315, availablePanelHeight);
+        tiles.Columns = hasLayout && panel.Width < 450 ? 2 : 4;
+        return base.MeasureOverride(availableSize);
     }
 
     protected override void OnPointerEntered(PointerEventArgs e)
@@ -132,12 +190,17 @@ public sealed class TemplateComponentPalette : StackPanel
         if (IsExpanded == expanded) return;
         panel.IsVisible = expanded;
         trigger.Classes.Set("active", expanded);
-        if (expanded) Expanded?.Invoke();
+        if (expanded)
+        {
+            if (layoutScroll is not null) layoutScroll.Offset = default;
+            Expanded?.Invoke();
+        }
+        else Collapsed?.Invoke();
     }
 
     private void ScheduleDismiss()
     {
-        if (IsExpanded && !pinned && !dragging && !IsPointerOver) dismissTimer.Start();
+        if (IsExpanded && !pinned && !IsBusyInteracting && !IsPointerOver) dismissTimer.Start();
     }
 
     private async Task DragAsync(Type type, PointerEventArgs e)
