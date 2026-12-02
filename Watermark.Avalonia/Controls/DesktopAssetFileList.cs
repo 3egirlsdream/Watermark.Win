@@ -482,6 +482,8 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         private readonly Control placeholder;
         private readonly TextBlock? listNameLabel;
         private readonly TextBlock? galleryCaption;
+        private readonly TextBlock sourceLabel = new() { FontFamily = StudioTheme.UiFont, FontSize = 10,
+            Foreground = StudioTheme.InkMuted, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false };
         private bool updating;
 
         public Tile(DesktopAssetFileList list, string mediaId, int index, bool listMode)
@@ -541,14 +543,17 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
                 var rowContent = new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
                     ColumnSpacing = 8,
                     Margin = new Thickness(4, 0, 8, 0)
                 };
                 rowContent.Children.Add(thumbFrame);
                 Grid.SetColumn(listNameLabel, 1);
                 rowContent.Children.Add(listNameLabel);
-                Grid.SetColumn(wmBadge, 2);
+                Grid.SetColumn(sourceLabel, 2);
+                sourceLabel.VerticalAlignment = VerticalAlignment.Center;
+                rowContent.Children.Add(sourceLabel);
+                Grid.SetColumn(wmBadge, 3);
                 rowContent.Children.Add(wmBadge);
 
                 Open = new Button
@@ -585,8 +590,10 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
                 galleryCaption = new TextBlock { FontSize = 10, Foreground = StudioTheme.InkSecondary,
                     TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false };
                 Grid.SetRow(galleryCaption, 1);
-                var art = new Grid { Margin = new Thickness(4), RowDefinitions = new("*,Auto"),
-                    Children = { frame, icon, galleryCaption } };
+                Grid.SetRow(sourceLabel, 2);
+                sourceLabel.TextAlignment = TextAlignment.Center;
+                var art = new Grid { Margin = new Thickness(4), RowDefinitions = new("*,Auto,Auto"),
+                    Children = { frame, icon, galleryCaption, sourceLabel } };
                 AutomationProperties.SetAutomationId(frame, "desktop-media-thumb");
 
                 var watermarkIcon = new PhosphorIcon("frame-corners") { Width = 13, Height = 13 };
@@ -716,8 +723,11 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         public void Present(DesktopAssetRow item, bool selected, bool current, bool hasWatermark)
         {
             AutomationProperties.SetName(Open, item.DisplayName);
-            ToolTip.SetTip(Open, item.DisplayName);
-            AutomationProperties.SetHelpText(Open, hasWatermark ? "已设置水印" : "");
+            sourceLabel.Text = item.SourceLabel;
+            sourceLabel.IsVisible = item.SourceLabel is not null;
+            var details = item.SourceDetails;
+            ToolTip.SetTip(Open, details ?? item.DisplayName);
+            AutomationProperties.SetHelpText(Open, hasWatermark ? (details is null ? "已设置水印" : $"已设置水印\n{details}") : details ?? "");
             AutomationProperties.SetName(Check, "选择 " + item.DisplayName);
             updating = true;
             Check.IsChecked = selected;

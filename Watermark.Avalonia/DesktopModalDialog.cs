@@ -112,7 +112,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
             if (next.Focus(NavigationMethod.Tab)) next.BringIntoView(new Rect(next.Bounds.Size).Inflate(revealPadding));
         }, RoutingStrategies.Tunnel);
     }
-    internal async Task<T?> ShowNestedAsync(Func<Control, DesktopModalDialog<T>> create)
+    internal async Task<TResult?> ShowNestedAsync<TResult>(Func<Control, DesktopModalDialog<TResult>> create)
     {
         if (!IsOpen || nestedOpen) return default;
         await using var child = create(frame);

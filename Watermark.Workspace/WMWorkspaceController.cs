@@ -604,11 +604,17 @@ public sealed partial class WMWorkspaceController
 
     public Task ImportMediaAsync(
         IReadOnlyList<IWMPhotoImportSource> sources,
+        CancellationToken cancellationToken = default, long? requiredGeneration = null) =>
+        ImportMediaWithResultAsync(sources, cancellationToken, requiredGeneration);
+
+    public async Task<IReadOnlyList<WMWorkspaceMedia>> ImportMediaWithResultAsync(
+        IReadOnlyList<IWMPhotoImportSource> sources,
         CancellationToken cancellationToken = default, long? requiredGeneration = null)
     {
         ArgumentNullException.ThrowIfNull(sources);
-        if (sources.Count == 0) return Task.CompletedTask;
-        return RunDurableCommandAsync(async context =>
+        if (sources.Count == 0) return [];
+        IReadOnlyList<WMWorkspaceMedia> committed = [];
+        await RunDurableCommandAsync(async context =>
         {
             IReadOnlyList<WMWorkspaceMedia> imported = [];
             var published = false;
@@ -691,6 +697,7 @@ public sealed partial class WMWorkspaceController
                 }, publicationToken: context.Token, beforePublish: () => published = true);
                 await PersistAndPreviewAsync(updated, context.Epoch, intent, context.Token).ConfigureAwait(false);
                 importCompleted = true;
+                committed = imported;
                 PublishMediaImportState(
                     context.Epoch,
                     new WMMediaImportState(
@@ -709,7 +716,8 @@ public sealed partial class WMWorkspaceController
                 if (!importCompleted)
                     PublishMediaImportState(context.Epoch, WMMediaImportState.Idle, requireOperationId: operationId);
             }
-        }, cancellationToken, requiredGeneration: requiredGeneration);
+        }, cancellationToken, requiredGeneration: requiredGeneration).ConfigureAwait(false);
+        return committed;
     }
 
     private void PublishMediaImportState(long requiredEpoch, WMMediaImportState nextImport, long? requireOperationId = null)

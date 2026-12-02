@@ -31,6 +31,10 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         var restored = await new PhotoGalleryCatalog(root).ReadAsync();
         var result = await LastSnapshot(restored[0]);
         Assert.Equal(new[] { a, b }.Order(), result.Files.Select(f => f.Path).Order());
+        Assert.Equal(first, result.Files.Single(f => f.Path == a).SourceFolder);
+        Assert.True(result.Files.Single(f => f.Path == a).Imported);
+        Assert.Equal(second, result.Files.Single(f => f.Path == b).SourceFolder);
+        Assert.False(result.Files.Single(f => f.Path == b).Imported);
         Assert.Empty((await LastSnapshot(restored[1])).Files);
         await catalog.UpdateAsync(all => [PhotoGalleryCatalog.RemoveFiles(all[0], [a]), all[1]]);
         Assert.True(File.Exists(a));
@@ -156,6 +160,249 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 .Where(b => AutomationProperties.GetAutomationId(b) == "desktop-media-open").ToArray();
         }
         finally { window.Close(); await Until(() => !window.IsVisible); }
+    }
+
+    [AvaloniaFact]
+    public async Task ManagerEditsAnotherGalleryAndTracksBothSourcesInGridAndList()
+    {
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        var folder = Directory.CreateDirectory(Path.Combine(root, "旅行原片")).FullName;
+        var path = Path.Combine(folder, "photo.png");
+        using (var image = new SKBitmap(16, 16))
+        using (var png = image.Encode(SKEncodedImageFormat.Png, 90))
+            File.WriteAllBytes(path, png.ToArray());
+        var first = PhotoGallery.Create("工作");
+        var second = PhotoGallery.Create("旅行") with { Folders = [folder] };
+        await catalog.UpdateAsync(_ => [first, second]);
+        var window = new PhotoWorkspaceWindow(workingRoot: root, photoPickerFactory: (_, _) => new PathPicker(path));
+        window.Show();
+        try
+        {
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            var switcher = Named<NativeSelect>(window, "图库");
+            await Until(() => switcher.Items.Count == 2);
+            switcher.SelectedIndex = 0;
+            Click(Named<Button>(window, "管理图库"));
+            var manager = Overlay(window);
+            var galleryList = Named<ListBox>(manager, "图库列表");
+            galleryList.SelectedIndex = 1;
+            var imports = Named<ListBox>(manager, "单独导入的图片");
+            Assert.Empty(imports.Items);
+            Click(Named<Button>(manager, "导入图片"));
+            await Until(() => imports.Items.Count == 1);
+            Assert.Equal(path, imports.Items[0]);
+            Assert.Equal(first.Id, Assert.IsType<PhotoGallery>(switcher.SelectedItem).Id);
+            Click(Named<Button>(manager, "打开图库"));
+            await Until(() => switcher.SelectedIndex == 1 && Tiles().Length == 1);
+            foreach (var list in new[] { false, true })
+            {
+                strip.IsListView = list;
+                window.UpdateLayout();
+                var tile = Assert.Single(Tiles());
+                Assert.Contains(folder, AutomationProperties.GetHelpText(tile));
+                Assert.Contains(path, AutomationProperties.GetHelpText(tile));
+                Assert.Contains(tile.GetVisualDescendants().OfType<TextBlock>(), b => b.IsVisible && b.Text == "文件夹 + 导入");
+            }
+
+            var command = strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, "查看图库来源…"));
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            manager = Overlay(window);
+            imports = Named<ListBox>(manager, "单独导入的图片");
+            Assert.Equal(folder, Named<ListBox>(manager, "来源文件夹").SelectedItem);
+            Assert.Equal(path, imports.SelectedItem);
+            Click(Named<Button>(manager, "移除导入记录"));
+            await Until(() => imports.Items.Count == 0);
+            Click(Named<Button>(manager, "完成"));
+            await Until(() => Tiles().Any(b => AutomationProperties.GetHelpText(b)?.Contains("来源文件夹") == true &&
+                !AutomationProperties.GetHelpText(b)!.Contains("导入图片")));
+            Assert.True(File.Exists(path));
+            var restored = await new PhotoGalleryCatalog(Path.Combine(root, "Galleries")).ReadAsync();
+            Assert.Empty(restored.Single(g => g.Id == first.Id).Files);
+            var remaining = Assert.Single((await LastSnapshot(restored.Single(g => g.Id == second.Id))).Files);
+            Assert.Equal(folder, remaining.SourceFolder);
+            Assert.False(remaining.Imported);
+
+            Button[] Tiles() => strip.GetVisualDescendants().OfType<Button>()
+                .Where(b => AutomationProperties.GetAutomationId(b) == "desktop-media-open").ToArray();
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task OverviewImportRequiresDestinationAndManagerCanRemoveOnlyTheFolder()
+    {
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        var folder = Directory.CreateDirectory(Path.Combine(root, "相机")).FullName;
+        var path = Path.Combine(folder, "local.jpg");
+        File.WriteAllBytes(path, []);
+        var a = PhotoGallery.Create("甲");
+        var b = PhotoGallery.Create("乙") with { Folders = [folder] };
+        await catalog.UpdateAsync(_ => [a, b]);
+        var window = new PhotoWorkspaceWindow(workingRoot: root, photoPickerFactory: (_, _) => new PathPicker(path));
+        window.Show();
+        try
+        {
+            var switcher = Named<NativeSelect>(window, "图库");
+            await Until(() => switcher.Items.Count == 2);
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            Click(strip.ImportButton);
+            var chooser = window.GetVisualDescendants().OfType<GalleryDestinationDialog>().Single();
+            Assert.Null(Named<NativeSelect>(chooser, "目标图库").SelectedItem);
+            Click(Named<Button>(chooser, "取消"));
+            await Until(() => !window.GetVisualDescendants().OfType<GalleryDestinationDialog>().Any());
+            Assert.All(await catalog.ReadAsync(), g => Assert.Empty(g.Files));
+            Click(strip.ImportButton);
+            chooser = window.GetVisualDescendants().OfType<GalleryDestinationDialog>().Single();
+            Named<NativeSelect>(chooser, "目标图库").SelectedIndex = 1;
+            Click(Named<Button>(chooser, "选择"));
+            await Until(() => switcher.SelectedIndex == 1);
+            Click(Named<Button>(window, "管理图库"));
+            var manager = Overlay(window);
+            var folders = Named<ListBox>(manager, "来源文件夹");
+            folders.SelectedIndex = 0;
+            Click(Named<Button>(manager, "移除文件夹"));
+            await Until(() => folders.Items.Count == 0);
+            var restored = await catalog.ReadAsync();
+            Assert.Empty(restored[0].Files);
+            var file = Assert.Single((await LastSnapshot(restored[1])).Files);
+            Assert.True(file.Imported);
+            Assert.Null(file.SourceFolder);
+            Assert.Equal(path, file.Path);
+
+            // Deleting a different gallery keeps the currently open gallery and its file.
+            Named<ListBox>(manager, "图库列表").SelectedIndex = 0;
+            Click(Named<Button>(manager, "删除图库"));
+            window.UpdateLayout();
+            var confirmation = manager.GetVisualDescendants().OfType<DesktopConfirmDialog>().Single();
+            Click(Named<Button>(confirmation, "确定"));
+            await Until(() => switcher.Items.Count == 1);
+            Assert.Equal(b.Id, Assert.IsType<PhotoGallery>(switcher.SelectedItem).Id);
+            Click(Named<Button>(manager, "完成"));
+            Assert.True(File.Exists(path));
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task ManagerCreatesAndRenamesWithoutOpeningAnyGallery()
+    {
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        await catalog.UpdateAsync(_ => []);
+        var window = new PhotoWorkspaceWindow(workingRoot: root);
+        window.Show();
+        try
+        {
+            var manage = Named<Button>(window, "管理图库");
+            await Until(() => manage.IsEffectivelyEnabled);
+            Click(manage);
+            var manager = Overlay(window);
+            var list = Named<ListBox>(manager, "图库列表");
+            Assert.Empty(list.Items);
+            Click(Named<Button>(manager, "新建图库"));
+            SaveName("旅行");
+            await Until(() => list.SelectedItem?.ToString() == "旅行");
+            Click(Named<Button>(manager, "重命名"));
+            SaveName("冬季旅行");
+            await Until(() => list.SelectedItem?.ToString() == "冬季旅行");
+            Assert.Null(Named<NativeSelect>(window, "图库").SelectedItem);
+            Assert.Equal("冬季旅行", Assert.Single(await catalog.ReadAsync()).Name);
+            Click(Named<Button>(manager, "完成"));
+
+            void SaveName(string value)
+            {
+                window.UpdateLayout();
+                var name = manager.GetVisualDescendants().OfType<GalleryNameDialog>().Single(d => d.IsOpen);
+                Named<TextBox>(name, "名称").Text = value;
+                Click(Named<Button>(name, "确定"));
+            }
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task EditingAGalleryKeepsStreamOnlyImportsAndReusesTheirWorkspaceMedia()
+    {
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        var first = Path.Combine(root, "first.png");
+        var cloudFile = Path.Combine(root, "cloud.png");
+        using (var bitmap = new SKBitmap(24, 24))
+        using (var png = bitmap.Encode(SKEncodedImageFormat.Png, 90))
+        {
+            File.WriteAllBytes(first, png.ToArray());
+            File.WriteAllBytes(cloudFile, png.ToArray());
+        }
+        await catalog.UpdateAsync(_ => [PhotoGallery.Create("相机") with { Files = [first] }]);
+        var picker = new PathPicker(cloudFile, virtualFile: true);
+        var window = new PhotoWorkspaceWindow(workingRoot: root, photoPickerFactory: (_, _) => picker);
+        window.Show();
+        try
+        {
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            var select = Named<NativeSelect>(window, "图库");
+            await Until(() => select.Items.Count == 1);
+            select.SelectedIndex = 0;
+            await Until(() => strip.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "first.png"));
+            var edit = strip.CreateMediaCommands!(first).OfType<MenuItem>().Single(m => Equals(m.Header, "水印编辑"));
+            edit.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(() => !select.IsEffectivelyVisible && strip.IsEffectivelyEnabled);
+            Click(strip.ImportButton);
+            await Until(() => strip.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "cloud.png"));
+            var saved = (await catalog.ReadAsync())[0];
+            var managed = Assert.Single(saved.Files, f => Path.GetFileName(f) == "cloud.png");
+            Assert.NotEqual(cloudFile, managed);
+            Assert.Equal(await File.ReadAllBytesAsync(cloudFile), await File.ReadAllBytesAsync(managed));
+            Assert.Equal(1, picker.Opens);
+            var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            var decodes = host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode);
+            Click(Named<Button>(strip, "cloud.png"));
+            await Until(() => host.Controller.State.Media.Single(m => m.Id == host.Controller.State.CurrentMediaId).DisplayName == "cloud.png");
+            Assert.Equal(2, host.Controller.State.Media.Count);
+            Assert.Equal(decodes, host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [Fact]
+    public async Task FinalBatchIncludesSourcesDiscoveredAfterAnEntireBatchOfImports()
+    {
+        var paths = Enumerable.Range(0, 256).Select(i => Path.Combine(root, $"{i}.png")).ToArray();
+        foreach (var path in paths) File.WriteAllBytes(path, []);
+        var gallery = PhotoGallery.Create("导入重叠") with { Files = paths, Folders = [root] };
+        var snapshots = new List<GallerySnapshot>();
+        await foreach (var snapshot in GalleryFileLoader.LoadAsync(gallery)) snapshots.Add(snapshot);
+        Assert.Equal(paths.Length, snapshots[0].Files.Length);
+        Assert.All(snapshots[0].Files, f => Assert.Null(f.SourceFolder));
+        Assert.Equal(paths.Length, snapshots[^1].Files.Length);
+        Assert.All(snapshots[^1].Files, f => { Assert.True(f.Imported); Assert.Equal(root, f.SourceFolder); });
+    }
+
+    private static Control Overlay(Window window) => window.GetVisualDescendants().OfType<Control>()
+        .Single(c => AutomationProperties.GetAutomationId(c) == "gallery-manager-overlay");
+
+    private static T Named<T>(Control scope, string name) where T : Control => scope.GetVisualDescendants().OfType<T>()
+        .Single(c => AutomationProperties.GetName(c) == name || c is Button { Content: string label } && label == name);
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static async Task CloseGalleryWindowAsync(Window window)
+    {
+        foreach (var dialog in window.GetVisualDescendants().OfType<DesktopConfirmDialog>().ToArray()) dialog.RequestClose();
+        foreach (var dialog in window.GetVisualDescendants().OfType<DesktopModalDialog<string>>().Reverse().ToArray())
+            dialog.RequestClose();
+        foreach (var dialog in window.GetVisualDescendants().OfType<GalleryDestinationDialog>().ToArray()) dialog.RequestClose();
+        await Until(() => !window.GetVisualDescendants().OfType<DesktopModalDialog<string>>().Any()
+            && !window.GetVisualDescendants().OfType<GalleryDestinationDialog>().Any());
+        window.Close();
+        await Until(() => !window.IsVisible);
+    }
+
+    private sealed class PathPicker(string path, bool virtualFile = false) : IWMPhotoPicker
+    {
+        public int Opens { get; private set; }
+        public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken token = default,
+            WMPhotoPickerPresentation presentation = default) =>
+            Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([new WMPhotoImportSource(Path.GetFileName(path),
+                _ => { Opens++; return Task.FromResult<Stream>(File.OpenRead(path)); }, localPath: virtualFile ? null : path)]);
     }
 
     private static async Task<GallerySnapshot> LastSnapshot(PhotoGallery gallery)

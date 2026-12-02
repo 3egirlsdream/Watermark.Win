@@ -54,7 +54,7 @@ internal sealed class PhotoGalleryCatalog(string directory)
         finally { File.Delete(temp); }
     }
 
-    public async Task<PhotoGallery[]> ImportAsync(string galleryId, IReadOnlyList<IWMPhotoImportSource> sources)
+    public async Task<(PhotoGallery[] Galleries, string[] Paths)> ImportAsync(string galleryId, IReadOnlyList<IWMPhotoImportSource> sources)
     {
         var paths = new List<string>();
         var managed = new List<string>();
@@ -79,11 +79,13 @@ internal sealed class PhotoGalleryCatalog(string directory)
                 paths.Add(target);
             }
             if (paths.Count == 0) throw new IOException("请选择照片或 RAW 文件。");
-            return await UpdateAsync(all =>
+            var importedPaths = paths.ToArray();
+            var galleries = await UpdateAsync(all =>
             {
                 if (!all.Any(g => g.Id == galleryId)) throw new IOException("图库已被移除。");
-                return all.Select(g => g.Id == galleryId ? AddFiles(g, paths.ToArray()) : g).ToArray();
+                return all.Select(g => g.Id == galleryId ? AddFiles(g, importedPaths) : g).ToArray();
             });
+            return (galleries, importedPaths);
         }
         catch
         {
@@ -104,6 +106,12 @@ internal sealed class PhotoGalleryCatalog(string directory)
     internal static string[] Include(IEnumerable<string> existing, IEnumerable<string> additions) =>
         existing.Concat(additions.Select(Path.GetFullPath)).Distinct(Paths).ToArray();
 
+    internal static string[] IncludeFolders(IEnumerable<string> existing, IEnumerable<string> additions) =>
+        existing.Concat(additions).Select(p => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p))).Distinct(Paths).ToArray();
+
+    internal static bool ContainsFolder(PhotoGallery gallery, string? folder) => folder is not null &&
+        gallery.Folders.Any(f => Paths.Equals(Path.TrimEndingDirectorySeparator(f), folder));
+
     internal static PhotoGallery AddFiles(PhotoGallery gallery, string[] files) => gallery with
     {
         Files = Include(gallery.Files, files),
@@ -113,7 +121,7 @@ internal sealed class PhotoGalleryCatalog(string directory)
     internal static PhotoGallery RemoveFiles(PhotoGallery gallery, string[] paths) => gallery with
     {
         Files = gallery.Files.Except(paths, Paths).ToArray(),
-        Excluded = Include(gallery.Excluded, paths.Where(path => gallery.Folders.Contains(Path.GetDirectoryName(path), Paths)))
+        Excluded = Include(gallery.Excluded, paths.Where(path => ContainsFolder(gallery, Path.GetDirectoryName(path))))
     };
 
     internal static PhotoGallery RenameFile(PhotoGallery gallery, string source, string target)

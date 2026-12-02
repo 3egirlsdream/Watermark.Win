@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Watermark.Avalonia.Controls;
@@ -40,8 +39,8 @@ public sealed partial class PhotoWorkspaceWindow
     private bool openingGalleryPhotos;
     private bool galleryNameOpen;
     private bool enteredEditor;
-    private readonly Dictionary<string, string> renamedOriginals = new(StringComparer.Ordinal);
-    private string? OriginalPath(WMWorkspaceMedia item) => renamedOriginals.TryGetValue(item.Id, out var path) ? path :
+    private readonly Dictionary<string, string> originalPathsByMediaId = new(StringComparer.Ordinal);
+    private string? OriginalPath(WMWorkspaceMedia item) => originalPathsByMediaId.TryGetValue(item.Id, out var path) ? path :
         Path.IsPathFullyQualified(item.OriginalReference) ? item.OriginalReference : null;
 
     private Control CreateGalleryPane()
@@ -55,39 +54,25 @@ public sealed partial class PhotoWorkspaceWindow
                 await RunAsync(() => OpenGalleryAsync(selected));
         };
         var add = ToolbarCommand("plus", "新建图库", CreateGalleryAsync);
-        var sources = ToolbarCommand("folders", "管理图库", () => Task.CompletedTask);
-        sources.ContextMenu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft };
-        sources.Click += (_, _) =>
-        {
-            if (activeGallery is not { } gallery) return;
-            var menu = sources.ContextMenu;
-            menu.Items.Clear();
-            menu.Items.Add(MoreCommand("添加文件夹…", "folder-open", () => AddGalleryFoldersAsync(gallery)));
-            var remove = MoreCommand("移除来源文件夹", "folder");
-            foreach (var folder in gallery.Folders)
-                remove.Items.Add(MoreCommand(folder, "folder", () => ChangeGalleryAsync(gallery.Id, g =>
-                    g with { Folders = g.Folders.Except([folder], PhotoGalleryCatalog.Paths).ToArray() })));
-            remove.IsEnabled = gallery.Folders.Length > 0;
-            menu.Items.Add(remove);
-            menu.Items.Add(new Separator());
-            menu.Items.Add(MoreCommand("重命名图库…", "pencil", () => RenameGalleryAsync(gallery)));
-            menu.Items.Add(MoreCommand("删除图库…", "trash", () => DeleteGalleryAsync(gallery)));
-            menu.Open(sources);
-        };
+        var sources = ToolbarCommand("folders", "管理图库", () => ManageGalleriesAsync());
+        ToolTip.SetTip(gallerySelect, "切换图库");
+        var switchLabel = new TextBlock { Text = "切换图库", FontSize = 12, Foreground = StudioTheme.InkSecondary,
+            VerticalAlignment = VerticalAlignment.Center };
         var refresh = ToolbarCommand("arrows-clockwise", "刷新", () => ReloadGalleryAsync());
         galleryEdit = ToolbarCommand("frame-corners", "水印编辑", () => EditGalleryPhotosAsync(SelectedGalleryPaths()), primary: true);
         gallerySelect.PropertyChanged += (_, e) =>
         {
             if (e.Property == NativeSelect.SelectedItemProperty)
-                sources.IsEnabled = refresh.IsEnabled = gallerySelect.SelectedItem is PhotoGallery;
+                refresh.IsEnabled = gallerySelect.SelectedItem is PhotoGallery;
         };
-        sources.IsEnabled = refresh.IsEnabled = galleryEdit.IsEnabled = false;
+        refresh.IsEnabled = galleryEdit.IsEnabled = false;
         var toolbar = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12, Margin = new Thickness(14, 8) };
         toolbar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
-            Children = { gallerySelect, add, sources, refresh } });
+            Children = { switchLabel, gallerySelect, add, sources, refresh } });
         toolbar.Children.Add(At(galleryStatus, 1));
         toolbar.Children.Add(At(galleryEdit, 2));
         galleryToolbar = toolbar;
+        galleryToolbar.IsEnabled = false;
         var backgroundMenu = new ContextMenu();
         backgroundMenu.Opening += (_, e) =>
         {
@@ -114,10 +99,22 @@ public sealed partial class PhotoWorkspaceWindow
         updatingGallerySelect = true;
         try
         {
+            var previous = activeGallery;
             galleries = options;
             activeGallery = galleries.FirstOrDefault(g => g.Id == selected);
+            if (previous is not null && activeGallery is null)
+            {
+                galleryLoad?.Cancel();
+                galleryFiles = [];
+                currentPath = null;
+                checkedPaths.Clear();
+                galleryStatus.Text = "";
+                ToolTip.SetTip(galleryStatus, null);
+                PresentGalleryFiles();
+            }
             gallerySelect.ItemsSource = galleries;
             gallerySelect.SelectedItem = activeGallery;
+            galleryManager?.SetGalleries(options, galleryManager.SelectedGallery?.Id);
             galleryOverview.IsVisible = galleryMode && activeGallery is null && options.Length > 0;
             if (galleryOverview.IsVisible) BuildGalleryCards();
         }
@@ -173,7 +170,7 @@ public sealed partial class PhotoWorkspaceWindow
             await foreach (var snapshot in GalleryFileLoader.LoadAsync(gallery, load.Token))
             {
                 if (load.IsCancellationRequested || closed || closing) return;
-                if (last is null || snapshot.Files.Length != last.Files.Length)
+                if (!ReferenceEquals(snapshot.Files, last?.Files))
                 {
                     galleryFiles = snapshot.Files;
                     PresentGalleryFiles();
@@ -233,8 +230,12 @@ public sealed partial class PhotoWorkspaceWindow
     {
         if (galleryNameOpen) return null;
         galleryNameOpen = true;
-        try { return await NativeDialogs.ShowInHostAsync<string>(this, ModalOverlayHost, applicationContent,
-            (owner, background) => new GalleryNameDialog(owner, background, title, initial)); }
+        try
+        {
+            GalleryNameDialog Create(Control background) => new(this, background, title, initial);
+            return galleryManager is { IsOpen: true } manager ? await manager.ShowNestedAsync(Create)
+                : await NativeDialogs.ShowInHostAsync<string>(this, ModalOverlayHost, applicationContent, (_, bg) => Create(bg));
+        }
         finally { galleryNameOpen = false; }
     }
 
@@ -244,7 +245,8 @@ public sealed partial class PhotoWorkspaceWindow
         var gallery = PhotoGallery.Create(name);
         var options = await galleryCatalog.UpdateAsync(all => [.. all, gallery]);
         SetGalleryOptions(options, activeGallery?.Id);
-        await OpenGalleryAsync(gallery);
+        if (galleryManager is { IsOpen: true } manager) manager.SelectGallery(gallery.Id);
+        else await OpenGalleryAsync(gallery);
     }
 
     private async Task RenameGalleryAsync(PhotoGallery gallery)
@@ -255,12 +257,11 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task DeleteGalleryAsync(PhotoGallery gallery)
     {
-        if (!await ConfirmAsync("删除图库", $"删除「{gallery.Name}」的图库配置？原始图片会保留。", warning: true)) return;
+        var message = $"删除「{gallery.Name}」的图库配置？原始图片会保留。";
+        if (galleryManager is not { IsOpen: true } manager ||
+            !await manager.ShowNestedAsync(bg => new DesktopConfirmDialog(this, bg, "删除图库", message, true))) return;
         var options = await galleryCatalog.UpdateAsync(all => all.Where(g => g.Id != gallery.Id).ToArray());
-        galleryLoad?.Cancel();
-        SetGalleryOptions(options, null);
-        galleryFiles = []; currentPath = null; checkedPaths.Clear(); galleryStatus.Text = "";
-        PresentGalleryFiles();
+        SetGalleryOptions(options, activeGallery?.Id);
     }
 
     private async Task ChangeGalleryAsync(string id, Func<PhotoGallery, PhotoGallery> change)
@@ -281,37 +282,79 @@ public sealed partial class PhotoWorkspaceWindow
         try
         {
             var paths = picked.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
-            if (paths.Length > 0) await ChangeGalleryAsync(gallery.Id, g => g with { Folders = PhotoGalleryCatalog.Include(g.Folders, paths) });
+            if (paths.Length > 0) await ChangeGalleryAsync(gallery.Id, g => g with { Folders = PhotoGalleryCatalog.IncludeFolders(g.Folders, paths) });
         }
         finally { NativePhotoPicker.ReleaseStorageItems(picked); }
     }
 
-    private PhotoGallery? ImportDestination() => activeGallery ?? galleries.FirstOrDefault();
+    private bool choosingImportGallery;
 
-    private async Task ImportIntoGalleryAsync(PhotoGallery gallery, IReadOnlyList<IWMPhotoImportSource> sources)
+    private async Task<PhotoGallery?> ChooseImportGalleryAsync()
     {
-        var options = await galleryCatalog.ImportAsync(gallery.Id, sources);
+        if (activeGallery is not null) return activeGallery;
+        if (galleries.Length == 1) return galleries[0];
+        if (galleries.Length == 0)
+        {
+            if (galleryMode) await CreateGalleryAsync();
+            return activeGallery;
+        }
+        if (choosingImportGallery) return null;
+        choosingImportGallery = true;
+        try
+        {
+            return await NativeDialogs.ShowInHostAsync<PhotoGallery>(this, ModalOverlayHost, applicationContent,
+                (owner, background) => new GalleryDestinationDialog(owner, background, galleries));
+        }
+        finally { choosingImportGallery = false; }
+    }
+
+    private async Task ImportIntoGalleryAsync(PhotoGallery gallery, IReadOnlyList<IWMPhotoImportSource> sources, bool openFromOverview = true)
+    {
+        var (options, _) = await galleryCatalog.ImportAsync(gallery.Id, sources);
         if (closed || closing) return;
-        SetGalleryOptions(options, activeGallery?.Id ?? gallery.Id);
+        SetGalleryOptions(options, activeGallery?.Id ?? (openFromOverview ? gallery.Id : null));
         if (activeGallery?.Id == gallery.Id) await ReloadGalleryAsync();
     }
 
     private async Task ImportIntoEditorAsync(IReadOnlyList<IWMPhotoImportSource> sources)
     {
-        var gallery = ImportDestination();
-        var paths = sources.Select(s => s.LocalPath).OfType<string>().Where(GalleryFileLoader.IsPhoto).ToArray();
-        await host.Controller.ImportMediaAsync(sources);
-        if (gallery is not null && paths.Length > 0 && !closed && !closing)
-            await ChangeGalleryAsync(gallery.Id, g => PhotoGalleryCatalog.AddFiles(g, paths));
+        var expected = host.Controller.State;
+        var gallery = await ChooseImportGalleryAsync();
+        if ((gallery is null && galleries.Length > 0) || !IsWorkspaceContextCurrent(expected)) return;
+        // Picker items can lose their local URL when the controller releases the native selection.
+        var localPaths = sources.Select(s => s.LocalPath).ToArray();
+        var imported = await host.Controller.ImportMediaWithResultAsync(sources, requiredGeneration: expected.SessionGeneration);
+        if (gallery is null || imported.Count == 0 || !IsWorkspaceContextCurrent(expected)) return;
+
+        var supported = imported.Select((media, index) => (Media: media, Path: localPaths[index]))
+            .Where(item => GalleryFileLoader.IsPhoto(item.Media.DisplayName)).ToArray();
+        if (supported.Length == 0) return;
+        // Stream-only items already have a staged original. Keep a durable gallery copy without reopening the picker.
+        var originals = supported.Select(item => new WMPhotoImportSource(item.Media.DisplayName,
+            _ => Task.FromResult<Stream>(File.OpenRead(item.Media.Artifact.FilePath)), localPath: item.Path)).ToArray();
+        var (options, paths) = await galleryCatalog.ImportAsync(gallery.Id, originals);
+        if (!IsWorkspaceContextCurrent(expected)) return;
+        for (var i = 0; i < supported.Length; i++) originalPathsByMediaId[supported[i].Media.Id] = paths[i];
+        SetGalleryOptions(options, activeGallery?.Id);
+        if (activeGallery?.Id == gallery.Id)
+        {
+            checkedPaths.UnionWith(paths);
+            currentPath ??= paths[0];
+            await ReloadGalleryAsync();
+            for (var i = 0; i < supported.Length; i++)
+                if (indexedGalleryFiles.TryGetValue(paths[i], out var file))
+                    editedFileVersions[supported[i].Media.Id] = (file.Length, file.Modified);
+        }
     }
 
     private async Task PasteGalleryFilesAsync()
     {
-        if (Clipboard is null || ImportDestination() is not { } gallery) return;
+        if (Clipboard is null) return;
         var items = await Clipboard.TryGetFilesAsync();
         if (items is not { Length: > 0 }) { ShowToast("剪贴板中没有图片文件。"); return; }
         await using var selection = new WMNativePhotoSelection(NativePhotoPicker.FromDroppedItems(items));
-        if (selection.Sources.Count > 0) await ImportIntoGalleryAsync(gallery, selection.Sources);
+        if (selection.Sources.Count > 0 && await ChooseImportGalleryAsync() is { } gallery)
+            await ImportIntoGalleryAsync(gallery, selection.Sources);
     }
 
     private string[] SelectedGalleryPaths() => checkedPaths.Count > 0 ? checkedPaths.ToArray() :

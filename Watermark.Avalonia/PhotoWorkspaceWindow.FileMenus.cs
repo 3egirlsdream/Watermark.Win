@@ -40,6 +40,8 @@ public sealed partial class PhotoWorkspaceWindow
         removeWatermark.IsEnabled = canChange && media is not null && host.Controller.GetMediaTemplateId(media.Id) is not null;
         menu.Add(removeWatermark);
         menu.Add(new Separator());
+        if (galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file))
+            menu.Add(MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask));
         menu.AddRange(CreateFileCommands(paths));
         menu.Add(new Separator());
         menu.Add(MoreCommand("从图库移除", "minus-square", () => Current() ? RemoveGalleryFilesAsync(paths) : Task.CompletedTask));
@@ -175,7 +177,7 @@ public sealed partial class PhotoWorkspaceWindow
         var affected = host.Controller.State.Media.Where(m => PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), path)).ToArray();
         var options = await Task.Run(() => galleryCatalog.UpdateAsync(all => all.Select(g => PhotoGalleryCatalog.RenameFile(g, path, target)).ToArray(),
             beforeReplace: () => File.Move(path, target), rollback: () => File.Move(target, path)));
-        foreach (var item in affected) renamedOriginals[item.Id] = target;
+        foreach (var item in affected) originalPathsByMediaId[item.Id] = target;
         if (PhotoGalleryCatalog.Paths.Equals(currentPath, path)) currentPath = target;
         if (checkedPaths.Remove(path)) checkedPaths.Add(target);
         SetGalleryOptions(options, activeGallery?.Id);
@@ -189,7 +191,13 @@ public sealed partial class PhotoWorkspaceWindow
         finally
         {
             if (gallery is not null && copies.Count > 0)
-                await ChangeGalleryAsync(gallery.Id, g => PhotoGalleryCatalog.AddFiles(g, copies.ToArray()));
+                await ChangeGalleryAsync(gallery.Id, g => g with
+                {
+                    Files = PhotoGalleryCatalog.Include(g.Files, copies.Where(path =>
+                        !PhotoGalleryCatalog.ContainsFolder(g, Path.GetDirectoryName(path)) ||
+                        (File.GetAttributes(path) & GalleryFileLoader.SkippedAttributes) != 0)),
+                    Excluded = g.Excluded.Except(copies, PhotoGalleryCatalog.Paths).ToArray()
+                });
         }
     }
 

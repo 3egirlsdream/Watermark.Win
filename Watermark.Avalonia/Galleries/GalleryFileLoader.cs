@@ -6,14 +6,16 @@ using Watermark.Avalonia.Controls;
 
 namespace Watermark.Avalonia.Galleries;
 
-internal sealed record GalleryFile(string Path, long Length, long Modified)
+internal sealed record GalleryFile(string Path, long Length, long Modified, string? SourceFolder, bool Imported)
 {
-    public DesktopAssetRow Row { get; } = new(Path, System.IO.Path.GetFileName(Path), false, $"{Path}|{Length}|{Modified}");
+    public DesktopAssetRow Row { get; } = new(Path, System.IO.Path.GetFileName(Path), false, $"{Path}|{Length}|{Modified}",
+        SourceFolder: SourceFolder, Imported: Imported);
 }
 internal sealed record GallerySnapshot(GalleryFile[] Files, string[] Unavailable);
 
 internal static class GalleryFileLoader
 {
+    internal const FileAttributes SkippedAttributes = FileAttributes.Hidden | FileAttributes.System;
     private static readonly HashSet<string> Extensions = NativePhotoPicker.Photos.Patterns!
         .Select(pattern => pattern.TrimStart('*')).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -32,16 +34,30 @@ internal static class GalleryFileLoader
         {
             try
             {
-                var seen = new HashSet<string>(gallery.Excluded, PhotoGalleryCatalog.Paths);
+                var excluded = gallery.Excluded.ToHashSet(PhotoGalleryCatalog.Paths);
+                var indices = new Dictionary<string, int>(PhotoGalleryCatalog.Paths);
                 var files = new List<GalleryFile>();
                 var unavailable = new List<string>();
+                GalleryFile[]? publishedFiles = null;
                 long published = 0;
                 async ValueTask AddAsync(GalleryFile file)
                 {
-                    if (!seen.Add(file.Path)) return;
-                    files.Add(file);
+                    if (excluded.Contains(file.Path)) return;
+                    if (indices.TryGetValue(file.Path, out var index))
+                    {
+                        var previous = files[index];
+                        if (file.SourceFolder is null || previous.SourceFolder is not null) return;
+                        files[index] = new(previous.Path, previous.Length, previous.Modified, file.SourceFolder, previous.Imported);
+                    }
+                    else
+                    {
+                        indices.Add(file.Path, files.Count);
+                        files.Add(file);
+                    }
+                    publishedFiles = null;
                     if (files.Count % 256 != 0 || Stopwatch.GetElapsedTime(published).TotalMilliseconds < 100) return;
-                    await channel.Writer.WriteAsync(new(files.ToArray(), unavailable.ToArray()), token);
+                    publishedFiles = files.ToArray();
+                    await channel.Writer.WriteAsync(new(publishedFiles, unavailable.ToArray()), token);
                     published = Stopwatch.GetTimestamp();
                 }
 
@@ -52,7 +68,7 @@ internal static class GalleryFileLoader
                     try
                     {
                         var info = new FileInfo(path);
-                        await AddAsync(new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks));
+                        await AddAsync(new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks, null, true));
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unavailable.Add(path); }
                 }
@@ -63,8 +79,8 @@ internal static class GalleryFileLoader
                     try
                     {
                         var entries = new FileSystemEnumerable<GalleryFile>(folder,
-                            (ref FileSystemEntry e) => new(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks),
-                            new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System })
+                            (ref FileSystemEntry e) => new(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks, folder, false),
+                            new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = SkippedAttributes })
                         {
                             ShouldIncludePredicate = (ref FileSystemEntry e) =>
                             {
@@ -81,7 +97,7 @@ internal static class GalleryFileLoader
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unavailable.Add(folder); }
                 }
 
-                await channel.Writer.WriteAsync(new(files.ToArray(), unavailable.ToArray()), token);
+                await channel.Writer.WriteAsync(new(publishedFiles ?? files.ToArray(), unavailable.ToArray()), token);
                 channel.Writer.TryComplete();
             }
             catch (Exception error) { channel.Writer.TryComplete(error); }

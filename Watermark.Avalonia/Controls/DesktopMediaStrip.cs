@@ -10,7 +10,24 @@ using Watermark.Razor.Workspace;
 namespace Watermark.Avalonia.Controls;
 
 public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelected, string? ThumbnailKey = null,
-    WMWorkspaceMedia? WorkspaceMedia = null);
+    WMWorkspaceMedia? WorkspaceMedia = null, string? SourceFolder = null, bool Imported = false)
+{
+    public string? SourceLabel => (SourceFolder, Imported) switch
+    {
+        (not null, true) => "文件夹 + 导入",
+        (not null, false) => "文件夹",
+        (null, true) => "单独导入",
+        _ => null
+    };
+
+    public string? SourceDetails => (SourceFolder, Imported) switch
+    {
+        (not null, true) => $"来源文件夹：{SourceFolder}\n导入图片：{Id}",
+        (not null, false) => $"来源文件夹：{SourceFolder}\n图片：{Id}",
+        (null, true) => $"导入图片：{Id}",
+        _ => null
+    };
+}
 
 /// <summary>FKFinder-styled persistent file browser with Grid/List view toggle, header sort bar and status bar.</summary>
 public sealed class DesktopMediaStrip : UserControl

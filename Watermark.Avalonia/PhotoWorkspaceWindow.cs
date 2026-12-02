@@ -511,7 +511,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             if (closed) return;
             e.Cancel = true;
             if (closing || editingApplied) return;
-            if (galleryNameOpen || confirmationDialog is { IsOpen: true }) return;
+            if (galleryNameOpen || galleryManager is { IsOpen: true } || choosingImportGallery || confirmationDialog is { IsOpen: true }) return;
             if (metadataWindow is not null)
             {
                 if (metadataWindow.IsVisible) metadataWindow.Activate();
@@ -1141,7 +1141,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 hasAppliedTemplate: state.TemplateId is not null,
                 isLibraryTemplateMode: false);
         }
-        mediaPane.IsEnabled = !openingGalleryPhotos && CanUseAssetCommands(state);
+        galleryToolbar.IsEnabled = mediaPane.IsEnabled = !openingGalleryPhotos && CanUseAssetCommands(state);
         if (assetHoverSnapshot is { } hover && (!mediaPane.IsEnabled || !IsAssetHoverCurrent(hover))) HideAssetHover();
         var watermarked = new HashSet<string>(StringComparer.Ordinal);
         var previewUrls = new Dictionary<string, string?>(state.Media.Count, StringComparer.Ordinal);
@@ -1299,7 +1299,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private async void HandleWorkspaceShortcut(object? sender, KeyEventArgs e)
     {
         if (e.Handled) return;
-        if (galleryNameOpen || closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
+        if (galleryNameOpen || galleryManager is not null || choosingImportGallery || closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
             || exportDialog is { IsVisible: true }
             || directTemplateExitDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
             || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
@@ -1680,8 +1680,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (!initialized || recovering || host.Controller.State.Recovery is not null) return;
         var expected=host.Controller.State;
         var browse = galleryMode;
-        var destination = ImportDestination();
-        if (browse && destination is null) { await CreateGalleryAsync(); destination = activeGallery; if (destination is null) return; }
+        var destination = browse ? await ChooseImportGalleryAsync() : null;
+        if (browse && destination is null) return;
         await using var selection=await PickWorkspacePhotosAsync("导入图片",true);
         if(selection is null||selection.Sources.Count==0||!IsWorkspaceContextCurrent(expected))return;
         if (browse)
@@ -1695,7 +1695,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     {
         var state = host.Controller.State;
         return initialized && !closed && !closing && !recovering && !editingApplied
-            && !appliedSession.IsBusy && !pickingPhotoFiles && !importingDroppedPhotos
+            && !appliedSession.IsBusy && galleryManager is null && !choosingImportGallery && !galleryNameOpen && !pickingPhotoFiles && !importingDroppedPhotos
             && state.SessionId is not null && state.Recovery is null && state.Activity != WMWorkspaceActivity.Loading
             && !state.ExportTool.IsBusy;
     }
@@ -1730,8 +1730,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         {
             if (galleryMode)
             {
-                var gallery = ImportDestination();
-                if (gallery is null) { await CreateGalleryAsync(); gallery = activeGallery; }
+                var gallery = await ChooseImportGalleryAsync();
                 if (gallery is not null) await ImportIntoGalleryAsync(gallery, selection.Sources);
             }
             else await ImportIntoEditorAsync(selection.Sources);
