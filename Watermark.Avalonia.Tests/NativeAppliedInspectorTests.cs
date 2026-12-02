@@ -252,6 +252,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     {
         await using var context = await OpenAsync();
         var controller = context.Host.Controller;
+        var oldPreview = controller.State.PreviewUrl;
         var metrics = context.Host.Metrics.Snapshot();
         var pixels = Field<NativePreviewBitmapCache>(context.Window, "previewPixels");
         var decoded = pixels.DecodeCount;
@@ -264,6 +265,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         Click(Field<DesktopAppliedTemplateFooter>(context.Window, "appliedFooter"), "应用模板");
         await Until(() => !controller.State.HasTransientEdits);
         await Until(() => controller.State.Activity == WMWorkspaceActivity.PreviewReady
+            && !context.Session.IsCommitting && controller.State.PreviewUrl != oldPreview
             && controller.State.TemplateEdit is { CanvasJson: { } json }
             && Global.ReadConfig(json).BorderThickness.Bottom == 17);
         AssertStages(metrics, context.Host.Metrics.Snapshot(), 1);

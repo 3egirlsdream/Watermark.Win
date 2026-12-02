@@ -67,18 +67,6 @@ internal static class NativeDesignerTestAccess
         throw new InvalidOperationException($"Missing non-public field '{name}' on {target.GetType().Name}.");
     }
 
-    public static void SetField(object context, string name, object value)
-    {
-        var target = Target(context);
-        var field = target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
-        if (field is not null)
-        {
-            field.SetValue(target, value);
-            return;
-        }
-        throw new InvalidOperationException($"Missing non-public field '{name}' on {target.GetType().Name}.");
-    }
-
     public static void OpenFullProperties(Control designer)
     {
         Dispatcher.UIThread.RunJobs();

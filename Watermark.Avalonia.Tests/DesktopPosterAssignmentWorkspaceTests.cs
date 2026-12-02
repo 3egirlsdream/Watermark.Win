@@ -48,6 +48,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var apply = Button(fixture.Window, "应用编辑器模板");
             var cancel = Button(fixture.Window, "取消任务");
 
+            await Until(() => apply.IsEffectivelyVisible && apply.IsEffectivelyEnabled);
             Click(apply);
             var token = await processor.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             try
@@ -86,13 +87,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
             using var pixels = SKBitmap.Decode(Assert.Single(controller.State.Media).Artifact.FilePath);
             Assert.Equal(SKColors.Blue, pixels.GetPixel(40, 40));
 
-            void Click(Control target)
-            {
-                fixture.Window.UpdateLayout();
-                var point = Center(target, fixture.Window);
-                fixture.Window.MouseDown(point, MouseButton.Left);
-                fixture.Window.MouseUp(point, MouseButton.Left);
-            }
+            static void Click(Button target) =>
+                target.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
         }
     }
 

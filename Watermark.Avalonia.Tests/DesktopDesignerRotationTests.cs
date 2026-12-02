@@ -48,15 +48,13 @@ public sealed class DesktopDesignerRotationTests
             window.MouseDown(from, MouseButton.Left);
             Assert.True(editor.IsTransactionActive);
             var destination = from;
-            var preparedFrame = initial;
-            var preparedMetrics = metrics;
             foreach (var step in new[] { .5, 1 })
             {
                 destination = rotate
                     ? center + (Vector)Matrix.CreateRotation(step * Math.PI / 2).Transform((Point)(from - center))
                     : from + new Vector(step * 48, 0);
                 window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
-                Assert.Same(preparedFrame, canvas.CurrentFrame);
+                Assert.Same(initial, canvas.CurrentFrame);
                 Assert.Equal(1, editor.HistoryCount);
                 var moved = RedArtwork(canvas);
                 if (rotate)
@@ -71,8 +69,8 @@ public sealed class DesktopDesignerRotationTests
                     Assert.Equal(0, Assert.Single(editor.Draft.Children).Style.Transform.OffsetYPercent, 6);
                 }
                 await Settled(window);
-                Assert.Same(preparedFrame, canvas.CurrentFrame);
-                Assert.Equal(preparedMetrics, preview.Metrics);
+                Assert.Same(initial, canvas.CurrentFrame);
+                Assert.Equal(metrics, preview.Metrics);
             }
 
             if (cancel) canvas.CancelGesture();
@@ -80,7 +78,7 @@ public sealed class DesktopDesignerRotationTests
             await Settled(window);
             Assert.False(editor.IsTransactionActive);
             Assert.Equal(cancel ? 1 : 2, editor.HistoryCount);
-            Assert.Equal(preparedMetrics.CompositeCount + 1, preview.Metrics!.CompositeCount);
+            Assert.Equal(metrics.CompositeCount + 1, preview.Metrics!.CompositeCount);
             Assert.Equal(metrics.DecodeCount, preview.Metrics.DecodeCount);
             Assert.Equal(metrics.EncodeCount, preview.Metrics.EncodeCount);
             if (!cancel)
