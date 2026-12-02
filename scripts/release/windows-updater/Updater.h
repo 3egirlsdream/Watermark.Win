@@ -17,10 +17,21 @@ struct Options {
     bool quiet = false;
 };
 
+enum class Stage {
+    Preparing,
+    Downloading,
+    Verifying,
+    Installing,
+    Completed,
+    Failed
+};
+
 struct Progress {
     std::wstring message;
     int percent = -1;
     bool installing = false;
+    Stage stage = Stage::Preparing;
+    std::wstring version;
 };
 
 struct Failure { std::wstring message; };

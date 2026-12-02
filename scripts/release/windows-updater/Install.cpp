@@ -5,6 +5,7 @@
 #include <winhttp.h>
 #include <winrt/Windows.Data.Json.h>
 #include <array>
+#include <cstdio>
 #include <fstream>
 #include <vector>
 
@@ -181,8 +182,20 @@ std::string ExpectedHash(const std::wstring& version, const std::wstring& url,
     return hash;
 }
 
+std::wstring FormatBytes(uint64_t bytes) {
+    wchar_t buffer[32]{};
+    if (bytes >= 1024ull * 1024ull) {
+        swprintf_s(buffer, L"%.1f MB", double(bytes) / (1024.0 * 1024.0));
+    } else if (bytes >= 1024ull) {
+        swprintf_s(buffer, L"%.0f KB", double(bytes) / 1024.0);
+    } else {
+        swprintf_s(buffer, L"%llu B", static_cast<unsigned long long>(bytes));
+    }
+    return buffer;
+}
+
 void FetchArchive(const std::wstring& url, const fs::path& file, const std::string& expected,
-                  const Report& report, const std::atomic_bool& cancelled) {
+                  const std::wstring& version, const Report& report, const std::atomic_bool& cancelled) {
     Download download(url);
     const auto total = download.Length();
     Require(total <= maxArchive, L"更新包超过允许的大小。");
@@ -197,6 +210,7 @@ void FetchArchive(const std::wstring& url, const fs::path& file, const std::stri
         L"无法初始化 SHA-256 校验。");
     std::array<char, 65536> bytes{};
     uint64_t received = 0;
+    uint64_t lastReportedBytes = 0;
     int last = -2;
     for (;;) {
         CheckCancel(cancelled);
@@ -209,15 +223,21 @@ void FetchArchive(const std::wstring& url, const fs::path& file, const std::stri
         Require(BCryptHashData(hash.value, reinterpret_cast<PUCHAR>(bytes.data()), count, 0) >= 0,
             L"无法校验更新包。");
         const int percent = total ? int((std::min)(100ull, received * 100 / total)) : -1;
-        if (percent != last) {
-            const auto message = percent < 0 ? L"正在下载最新程序..." : L"已下载" + std::to_wstring(percent) + L"%";
-            report({message, percent < 0 ? 10 : (15 + percent) * 4 / 5});
+        const bool shouldReport = total
+            ? (percent != last || received - lastReportedBytes >= 262144)
+            : (received - lastReportedBytes >= 262144 || last == -2);
+        if (shouldReport) {
+            const auto message = total
+                ? L"正在下载更新包 · " + FormatBytes(received) + L" / " + FormatBytes(total)
+                : L"正在下载更新包 · " + FormatBytes(received);
+            report({message, percent < 0 ? -1 : (10 + percent * 72 / 100), false, Stage::Downloading, version});
             last = percent;
+            lastReportedBytes = received;
         }
     }
     output.close();
     Require(bool(output) && received > 0 && (!total || received == total), L"更新包下载不完整。");
-    report({L"正在校验更新包...", 90});
+    report({L"正在校验更新包完整性...", 85, false, Stage::Verifying, version});
     std::array<UCHAR, 32> digest{};
     Require(BCryptFinishHash(hash.value, digest.data(), DWORD(digest.size()), 0) >= 0, L"无法校验更新包。");
     std::string actual;
@@ -279,6 +299,9 @@ void Apply(const fs::path& stage, const fs::path& destination, const Report& rep
         files.push_back({entry.path().lexically_relative(stage)});
     }
     try {
+        const size_t totalFiles = files.size();
+        size_t copied = 0;
+        int lastPercent = 93;
         for (auto& file : files) {
             const auto target = destination / file.relative;
             EnsureDirectory(target.parent_path());
@@ -292,9 +315,17 @@ void Apply(const fs::path& stage, const fs::path& destination, const Report& rep
             }
             file.copying = true;
             fs::copy_file(stage / file.relative, target);
+            ++copied;
+            if (totalFiles > 0) {
+                const int percent = 93 + int(copied * 6 / totalFiles);
+                if (percent != lastPercent) {
+                    report({L"正在写入程序文件...", percent, true, Stage::Installing, {}});
+                    lastPercent = percent;
+                }
+            }
         }
     } catch (...) {
-        report({L"安装未完成，正在恢复原文件...", 90, true});
+        report({L"安装未完成，正在恢复原文件...", 93, true, Stage::Installing, {}});
         std::error_code error;
         for (auto it = files.rbegin(); it != files.rend(); ++it) {
             const auto target = destination / it->relative;
@@ -339,7 +370,7 @@ void WaitForApp(DWORD pid, const fs::path& executable, const Report& report,
     if (!matches && !required) return;
     Require(matches, L"正在运行的轻影与目标目录不匹配。");
     CheckCancel(cancelled);
-    report({L"等待轻影关闭，请先保存当前工作。", 90});
+    report({L"等待轻影关闭，请先保存当前工作...", 91, false, Stage::Installing, {}});
     EnumWindows(RequestClose, pid);
     for (int attempt = 0; attempt < 1200; ++attempt) {
         CheckCancel(cancelled);
@@ -377,10 +408,11 @@ void Install(const Options& options, const Report& report, const std::atomic_boo
     winrt::init_apartment();
     const auto destination = fs::absolute(options.directory).lexically_normal();
     Require(destination.has_relative_path(), L"请选择一个安装文件夹。");
-    report({L"正在下载最新程序...", 10});
+    report({L"正在获取版本信息...", -1, false, Stage::Preparing, options.version});
     const auto version = options.version.empty() ? AvailableVersion(cancelled) : options.version;
     const auto expected = ParseVersion(version);
     Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的轻影。");
+    report({L"正在连接下载服务器...", 8, false, Stage::Downloading, version});
     const auto url = ArchiveUrl(version);
     const auto expectedHash = ExpectedHash(version, url, cancelled);
     Scratch scratch{NewDirectory(fs::temp_directory_path())};
@@ -388,15 +420,15 @@ void Install(const Options& options, const Report& report, const std::atomic_boo
     const auto stage = scratch.path / L"files";
     fs::create_directory(stage);
     CheckCancel(cancelled);
-    FetchArchive(url, archive, expectedHash, report, cancelled);
+    FetchArchive(url, archive, expectedHash, version, report, cancelled);
     CheckCancel(cancelled);
-    report({L"正在安装...", 90});
+    report({L"正在解压更新包...", 88, false, Stage::Installing, version});
     Extract(archive, stage, cancelled);
     Require(FileVersion(stage / appFile) == expected, L"更新包中的程序版本与发布版本不符。");
     WaitForInstalledApps(options, destination / appFile, report, cancelled);
     CheckCancel(cancelled);
     Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的轻影。");
-    report({L"正在安装...", 90, true});
+    report({L"正在写入程序文件...", 93, true, Stage::Installing, version});
     Apply(stage, destination, report);
 }
 }
