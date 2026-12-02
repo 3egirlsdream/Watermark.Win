@@ -63,17 +63,16 @@ public sealed partial class PhotoWorkspaceWindow
             details.Children.Add(new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 4,
                 Children = { title, At(rename, 1), At(delete, 2) } });
 
-            folders = new SourceSection(owner, "来源文件夹", "还没有来源文件夹",
-                "添加文件夹", "folder-open", () => ForSelected(owner.AddGalleryFoldersAsync),
-                "移除文件夹", paths => ForSelected(g => owner.ChangeGalleryAsync(g.Id, current => current with
+            folders = owner.CreateFolderSection(_ => ForSelected(owner.AddGalleryFoldersAsync),
+                (_, paths) => ForSelected(g => owner.ChangeGalleryAsync(g.Id, current => current with
                 { Folders = current.Folders.Except(paths, PhotoGalleryCatalog.Paths).ToArray() })));
             imports = new SourceSection(owner, "单独导入的图片", "还没有单独导入的图片",
-                "导入图片", "file-arrow-down", () => ForSelected(async gallery =>
+                "导入图片", "file-arrow-down", _ => ForSelected(async gallery =>
                 {
                     await using var selection = await owner.PickWorkspacePhotosAsync($"导入图片到「{gallery.Name}」", true);
                     if (selection?.Sources.Count > 0) await owner.ImportIntoGalleryAsync(gallery, selection.Sources, openFromOverview: false);
                 }),
-                "移除导入记录", paths => ForSelected(g => owner.ChangeGalleryAsync(g.Id, current => current with
+                "移除导入记录", (_, paths) => ForSelected(g => owner.ChangeGalleryAsync(g.Id, current => current with
                 { Files = current.Files.Except(paths, PhotoGalleryCatalog.Paths).ToArray() })));
             Grid.SetRow(folders, 1);
             Grid.SetRow(imports, 2);
@@ -121,79 +120,85 @@ public sealed partial class PhotoWorkspaceWindow
             folders.Show(gallery?.Folders ?? []);
             imports.Show(gallery?.Files ?? []);
         }
+    }
 
-        private sealed class SourceSection : Grid
+    private SourceSection CreateFolderSection(Func<SourceSection, Task> add, Func<SourceSection, string[], Task> remove) =>
+        new(this, "来源文件夹", "还没有来源文件夹", "添加文件夹", "folder-open", add, "移除文件夹", remove);
+
+    private sealed class SourceSection : Grid
+    {
+        private readonly string label;
+        private readonly TextBlock heading;
+        private readonly TextBlock hint;
+        private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
+        private readonly Button remove;
+
+        public SourceSection(PhotoWorkspaceWindow owner, string label, string emptyText, string addLabel, string addIcon,
+            Func<SourceSection, Task> addPaths, string removeLabel, Func<SourceSection, string[], Task> removePaths)
         {
-            private readonly string label;
-            private readonly TextBlock heading;
-            private readonly TextBlock hint;
-            private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
-            private readonly Button remove;
-
-            public SourceSection(PhotoWorkspaceWindow owner, string label, string emptyText, string addLabel, string addIcon,
-                Func<Task> addPaths, string removeLabel, Func<string[], Task> removePaths)
+            this.label = label;
+            RowDefinitions = new("Auto,*");
+            RowSpacing = 4;
+            heading = Heading(label);
+            var add = owner.ToolbarCommand(addIcon, addLabel, () => addPaths(this));
+            remove = owner.ToolbarCommand("minus-square", removeLabel, () =>
+                list.SelectedItems is { Count: > 0 } selected ? removePaths(this, selected.OfType<string>().ToArray()) : Task.CompletedTask);
+            remove.IsEnabled = false;
+            Children.Add(new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 4,
+                Children = { heading, At(add, 1), At(remove, 2) } });
+            ConfigureList(list, label);
+            list.ItemTemplate = new FuncDataTemplate<string>((path, _) =>
             {
-                this.label = label;
-                RowDefinitions = new("Auto,*");
-                RowSpacing = 4;
-                heading = Heading(label);
-                var add = owner.ToolbarCommand(addIcon, addLabel, addPaths);
-                remove = owner.ToolbarCommand("minus-square", removeLabel, () =>
-                    list.SelectedItems is { Count: > 0 } selected ? removePaths(selected.OfType<string>().ToArray()) : Task.CompletedTask);
-                remove.IsEnabled = false;
-                Children.Add(new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 4,
-                    Children = { heading, At(add, 1), At(remove, 2) } });
-                ConfigureList(list, label);
-                list.ItemTemplate = new FuncDataTemplate<string>((path, _) =>
-                {
-                    if (path is null) return null;
-                    var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-                    var fullPath = ItemText(path);
-                    fullPath.FontSize = 11;
-                    fullPath.Foreground = StudioTheme.InkMuted;
-                    var row = new StackPanel { Children = { ItemText(name.Length == 0 ? path : name), fullPath } };
-                    ToolTip.SetTip(row, path);
-                    return row;
-                });
-                list.SelectionChanged += (_, _) => remove.IsEnabled = list.SelectedItems?.Count > 0;
-                hint = EmptyMessage(emptyText);
-                var group = new Border { Classes = { "settings-group" }, Child = new Grid { Children = { list, hint } } };
-                Grid.SetRow(group, 1);
-                Children.Add(group);
-            }
-
-            internal void SelectPath(string path)
-            {
-                var match = list.Items.OfType<string>().FirstOrDefault(item => PhotoGalleryCatalog.Paths.Equals(item, path));
-                if (match is null) return;
-                list.SelectedItem = match;
-                list.ScrollIntoView(match);
-            }
-
-            internal void Show(string[] paths)
-            {
-                heading.Text = $"{label}（{paths.Length}）";
-                list.ItemsSource = paths;
-                hint.IsVisible = paths.Length == 0;
-            }
+                if (path is null) return null;
+                var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+                var fullPath = ItemText(path);
+                fullPath.FontSize = 11;
+                fullPath.Foreground = StudioTheme.InkMuted;
+                var row = new StackPanel { Children = { ItemText(name.Length == 0 ? path : name), fullPath } };
+                ToolTip.SetTip(row, path);
+                return row;
+            });
+            list.SelectionChanged += (_, _) => remove.IsEnabled = list.SelectedItems?.Count > 0;
+            hint = EmptyMessage(emptyText);
+            var group = new Border { Classes = { "settings-group" }, Child = new Grid { Children = { list, hint } } };
+            Grid.SetRow(group, 1);
+            Children.Add(group);
         }
 
-        private static TextBlock ItemText(string text) => new() { Text = text, FontSize = 13,
-            Foreground = StudioTheme.InkPrimary, TextTrimming = TextTrimming.CharacterEllipsis };
-
-        private static TextBlock Heading(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold,
-            FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-
-        private static TextBlock EmptyMessage(string text) => new() { Text = text, Foreground = StudioTheme.InkMuted,
-            FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false };
-
-        private static void ConfigureList(ListBox list, string label)
+        internal void SelectPath(string path)
         {
-            AutomationProperties.SetName(list, label);
-            list.Background = Brushes.Transparent;
-            list.BorderThickness = default;
-            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+            var match = list.Items.OfType<string>().FirstOrDefault(item => PhotoGalleryCatalog.Paths.Equals(item, path));
+            if (match is null) return;
+            list.SelectedItem = match;
+            list.ScrollIntoView(match);
         }
+
+        internal string[] Paths { get; private set; } = [];
+
+        internal void Show(string[] paths)
+        {
+            heading.Text = $"{label}（{paths.Length}）";
+            Paths = paths;
+            list.ItemsSource = paths;
+            hint.IsVisible = paths.Length == 0;
+        }
+    }
+
+    private static TextBlock ItemText(string text) => new() { Text = text, FontSize = 13,
+        Foreground = StudioTheme.InkPrimary, TextTrimming = TextTrimming.CharacterEllipsis };
+
+    private static TextBlock Heading(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold,
+        FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+
+    private static TextBlock EmptyMessage(string text) => new() { Text = text, Foreground = StudioTheme.InkMuted,
+        FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        IsHitTestVisible = false };
+
+    private static void ConfigureList(ListBox list, string label)
+    {
+        AutomationProperties.SetName(list, label);
+        list.Background = Brushes.Transparent;
+        list.BorderThickness = default;
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
     }
 }

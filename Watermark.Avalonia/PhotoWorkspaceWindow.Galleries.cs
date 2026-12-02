@@ -35,7 +35,7 @@ public sealed partial class PhotoWorkspaceWindow
     private readonly ScrollViewer galleryOverview = new() { Background = StudioTheme.CardSurface, IsVisible = false };
     private readonly Grid galleryToolbar = new() { ColumnDefinitions = new("*,Auto,Auto,Auto,Auto"), ColumnSpacing = 6,
         Margin = new Thickness(8, 4), IsEnabled = false };
-    private Button galleryEdit = null!;
+    private Button galleryImport = null!;
     private Button galleryReturn = null!;
     private bool galleryMode = true;
     private bool ShowingGalleryFiles => galleryMode || activeGallery is not null;
@@ -58,19 +58,20 @@ public sealed partial class PhotoWorkspaceWindow
                 await RunAsync(() => OpenGalleryAsync(gallery));
         };
         galleryRefresh = ToolbarCommand("arrows-clockwise", "刷新", ReloadGalleryAsync);
-        galleryEdit = ToolbarCommand("frame-corners", "水印编辑", () => EditGalleryPhotosAsync(SelectedGalleryPaths()), primary: true);
+        galleryImport = ToolbarCommand("file-arrow-down", "导入图片", ImportAsync, primary: true);
+        AutomationProperties.SetAutomationId(galleryImport, "gallery-import");
         var add = ToolbarCommand("plus", "新建图库", CreateGalleryAsync);
         add.Content = new PhosphorIcon("plus") { Width = 16, Height = 16 };
         add.MinWidth = add.Width = 30;
         add.Padding = default;
         AutomationProperties.SetAutomationId(add, "gallery-add-tab");
         ToolTip.SetTip(add, "新建图库");
-        galleryRefresh.IsEnabled = galleryEdit.IsEnabled = false;
+        galleryRefresh.IsEnabled = galleryImport.IsEnabled = false;
         galleryToolbar.Children.Add(galleryTabs);
         galleryToolbar.Children.Add(At(new StackPanel { VerticalAlignment = VerticalAlignment.Center,
             Children = { galleryStatus, galleryMetadataStatus } }, 1));
         galleryToolbar.Children.Add(At(galleryRefresh, 2));
-        galleryToolbar.Children.Add(At(galleryEdit, 3));
+        galleryToolbar.Children.Add(At(galleryImport, 3));
         galleryToolbar.Children.Add(At(add, 4));
         var backgroundMenu = new ContextMenu();
         backgroundMenu.Opening += (_, e) =>
@@ -118,6 +119,7 @@ public sealed partial class PhotoWorkspaceWindow
             addedIndices = (activeGallery?.AddedOrder ?? activeGallery?.Files ?? []).Distinct(PhotoGalleryCatalog.Paths)
                 .Select((path,index) => (path,index)).ToDictionary(p => p.path, p => (long)p.index, PhotoGalleryCatalog.Paths);
             galleryTabs.UpdateTabs(galleries, activeGallery?.Id);
+            galleryImport.IsEnabled = activeGallery is not null;
             galleryRefresh.IsEnabled = activeGallery is not null;
             galleryManager?.SetGalleries(options, galleryManager.SelectedGallery?.Id);
             galleryOverview.IsVisible = galleryMode && activeGallery is null && options.Length > 0;
@@ -196,7 +198,6 @@ public sealed partial class PhotoWorkspaceWindow
             var lostCurrent = currentPath is not null && !found.Contains(currentPath);
             if (lostCurrent) currentPath = null;
             if (lostCurrent || checkedPaths.Count != previousCount) PresentGalleryFiles();
-            galleryEdit.IsEnabled = currentPath is not null || checkedPaths.Count != 0;
             galleryStatus.Text = last?.Unavailable.Length > 0 ? $"{last.Unavailable.Length} 个来源无法读取" : "";
             ToolTip.SetTip(galleryStatus, last?.Unavailable.Length > 0 ? string.Join(Environment.NewLine, last.Unavailable.Take(20)) : null);
         }
@@ -219,7 +220,6 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPane.SetEmptyMessage(activeGallery is null ? "选择图库" : "图库中还没有图片",
             activeGallery is null ? "点击图库页签，或用右上角的「＋」新建图库。" : "导入图片，或在「文件 → 管理图库」中添加文件夹。");
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths);
-        galleryEdit.IsEnabled = currentPath is not null || checkedPaths.Count > 0;
         removeMedia.IsEnabled = checkedPaths.Count > 0;
         SyncPhotoDetails();
     }
@@ -241,13 +241,13 @@ public sealed partial class PhotoWorkspaceWindow
         finally { thumbnailSlots.Release(); }
     }
 
-    private async Task<string?> AskGalleryNameAsync(string title, string initial)
+    private async Task<string?> AskGalleryNameAsync(string title, string initial, Control? folders = null)
     {
         if (galleryNameOpen) return null;
         galleryNameOpen = true;
         try
         {
-            GalleryNameDialog Create(Control background) => new(this, background, title, initial);
+            GalleryNameDialog Create(Control background) => new(this, background, title, initial, folders);
             return galleryManager is { IsOpen: true } manager ? await manager.ShowNestedAsync(Create)
                 : await NativeDialogs.ShowInHostAsync<string>(this, ModalOverlayHost, applicationContent, (_, bg) => Create(bg));
         }
@@ -256,8 +256,19 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task CreateGalleryAsync()
     {
-        if (await AskGalleryNameAsync("新建图库", "") is not { } name) return;
-        var gallery = PhotoGallery.Create(name);
+        var folders = CreateFolderSection(async section =>
+        {
+            var picked = await pickGalleryFolders();
+            if (picked.Length > 0) section.Show(PhotoGalleryCatalog.IncludeFolders(section.Paths, picked));
+        }, (section, selected) =>
+        {
+            section.Show(section.Paths.Except(selected, PhotoGalleryCatalog.Paths).ToArray());
+            return Task.CompletedTask;
+        });
+        folders.Height = 168;
+        folders.Show([]);
+        if (await AskGalleryNameAsync("新建图库", "", folders) is not { } name) return;
+        var gallery = PhotoGallery.Create(name) with { Folders = folders.Paths };
         var options = await galleryCatalog.UpdateAsync(all => [.. all, gallery]);
         SetGalleryOptions(options, activeGallery?.Id);
         if (galleryManager is { IsOpen: true } manager) manager.SelectGallery(gallery.Id);
@@ -293,11 +304,16 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task AddGalleryFoldersAsync(PhotoGallery gallery)
     {
+        var paths = await pickGalleryFolders();
+        if (paths.Length > 0) await ChangeGalleryAsync(gallery.Id, g => g with { Folders = PhotoGalleryCatalog.IncludeFolders(g.Folders, paths) });
+    }
+
+    private async Task<string[]> PickGalleryFoldersAsync()
+    {
         var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "添加来源文件夹", AllowMultiple = true });
         try
         {
-            var paths = picked.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
-            if (paths.Length > 0) await ChangeGalleryAsync(gallery.Id, g => g with { Folders = PhotoGalleryCatalog.IncludeFolders(g.Folders, paths) });
+            return picked.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
         }
         finally { NativePhotoPicker.ReleaseStorageItems(picked); }
     }

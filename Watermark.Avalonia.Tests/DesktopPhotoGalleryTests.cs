@@ -352,6 +352,82 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task CreateGallerySavesNameAndOnlyConfirmedFolders()
+    {
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        var first = Directory.CreateDirectory(Path.Combine(root, "旅行")).FullName;
+        var second = Directory.CreateDirectory(Path.Combine(root, "相机")).FullName;
+        var photo = Path.Combine(second, "湖边.png");
+        using (var bitmap = new SKBitmap(8, 8))
+        using (var png = bitmap.Encode(SKEncodedImageFormat.Png, 90)) File.WriteAllBytes(photo, png.ToArray());
+        var window = new PhotoWorkspaceWindow(workingRoot: root,
+            galleryFolderPicker: () => Task.FromResult(new[] { first, second, second + Path.DirectorySeparatorChar }));
+        window.Show();
+        try
+        {
+            var tabs = Named<TabStrip>(window, "图库");
+            var add = Named<Button>(window, "新建图库");
+            await Until(() => add.IsEffectivelyEnabled && tabs.Items.Count == 1);
+            Click(add);
+            var dialog = window.GetVisualDescendants().OfType<GalleryNameDialog>().Single();
+            Click(Named<Button>(dialog, "添加文件夹"));
+            Assert.Equal(2, Named<ListBox>(dialog, "来源文件夹").Items.Count);
+            Assert.False(Named<Button>(dialog, "确定").IsEnabled);
+            Click(Named<Button>(dialog, "取消"));
+            await Until(() => !window.GetVisualDescendants().OfType<GalleryNameDialog>().Any());
+            Assert.Empty(Assert.Single(await catalog.ReadAsync()).Folders);
+
+            Click(add);
+            dialog = window.GetVisualDescendants().OfType<GalleryNameDialog>().Single();
+            var folders = Named<ListBox>(dialog, "来源文件夹");
+            Assert.Empty(folders.Items);
+            Named<TextBox>(dialog, "名称").Text = "  周末  ";
+            Click(Named<Button>(dialog, "添加文件夹"));
+            Click(Named<Button>(dialog, "添加文件夹"));
+            Assert.Equal(new[] { first, second }, folders.Items.Cast<string>());
+            folders.SelectedIndex = 0;
+            Click(Named<Button>(dialog, "移除文件夹"));
+            Click(Named<Button>(dialog, "确定"));
+            await Until(() => tabs.SelectedItem?.ToString() == "周末" && window.GetVisualDescendants().OfType<Button>()
+                .Any(b => AutomationProperties.GetName(b) == "湖边.png"));
+            var created = (await catalog.ReadAsync()).Single(g => g.Name == "周末");
+            Assert.Equal(second, Assert.Single(created.Folders));
+            Assert.Empty(created.Files);
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task ToolbarImportsIntoTheActiveEmptyGalleryAndStaysInTheBrowser()
+    {
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        await catalog.UpdateAsync(_ => [PhotoGallery.Create("甲"), PhotoGallery.Create("乙")]);
+        var path = Path.Combine(root, "imported.png");
+        using (var bitmap = new SKBitmap(8, 8))
+        using (var png = bitmap.Encode(SKEncodedImageFormat.Png, 90)) File.WriteAllBytes(path, png.ToArray());
+        var window = new PhotoWorkspaceWindow(workingRoot: root, photoPickerFactory: (_, _) => new PathPicker(path));
+        window.Show();
+        try
+        {
+            var tabs = Named<TabStrip>(window, "图库");
+            var import = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "gallery-import");
+            await Until(() => tabs.Items.Count == 2);
+            Assert.Equal("导入图片", AutomationProperties.GetName(import));
+            Assert.False(import.IsEffectivelyEnabled);
+            tabs.SelectedIndex = 1;
+            await Until(() => import.IsEffectivelyEnabled);
+            Click(import);
+            await Until(() => window.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "imported.png"));
+            Assert.True(tabs.IsEffectivelyVisible);
+            Assert.Equal(1, tabs.SelectedIndex);
+            var saved = await catalog.ReadAsync();
+            Assert.Empty(saved[0].Files);
+            Assert.Equal(path, Assert.Single(saved[1].Files));
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [AvaloniaFact]
     public async Task ManagerCreatesAndRenamesWithoutOpeningAnyGallery()
     {
         var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));

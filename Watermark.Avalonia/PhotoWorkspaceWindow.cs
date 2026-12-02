@@ -50,6 +50,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private readonly NativePreviewBitmapCache templateBitmaps = new(16L * 1024 * 1024, maxEntries: 64);
     private readonly HashSet<string> installedTemplateIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<string,bool,IWMPhotoPicker> photoPickers;
+    private readonly Func<Task<string[]>> pickGalleryFolders;
     private bool pickingPhotoFiles;
     private bool importingTemplate;
     private Task? templateImport;
@@ -149,12 +150,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null,
         IWMAdminDashboardService? adminDashboard = null, Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader = null,
         IWMExportSink? exportSink = null,
-        Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null)
+        Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null, Func<Task<string[]>>? galleryFolderPicker = null)
     {
         var galleriesRoot = Path.Combine(workingRoot ?? NativeApplicationPaths.DataRoot, "Galleries");
         galleryCatalog = new(galleriesRoot);
         browserStore = new(Path.Combine(galleriesRoot, "browser.json"), PhotoBrowserJson.Default.PhotoBrowserState, PhotoBrowserState.Empty);
         ephemeralSession = workingRoot is null;
+        pickGalleryFolders = galleryFolderPicker ?? PickGalleryFoldersAsync;
         photoPickers=photoPickerFactory??((title,multiple)=>NativePhotoPicker.ForWindow(this,title,multiple));
         this.commonImageLoader = commonImageLoader;
         this.getTemplate = getTemplate;
