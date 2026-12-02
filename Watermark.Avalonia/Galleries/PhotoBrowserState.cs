@@ -15,6 +15,14 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
         return this with { Notes = notes, TagLibrary = MergeTags(TagLibrary, value?.Tags ?? []) };
     }
 
+    public PhotoBrowserState RemoveNotes(IEnumerable<string> paths)
+    {
+        var notes = new Dictionary<string, PhotoNotes>(Notes, PhotoGalleryCatalog.Paths);
+        var changed = false;
+        foreach (var path in paths) changed |= notes.Remove(path);
+        return changed ? this with { Notes = notes } : this;
+    }
+
     public PhotoBrowserState EditNotes(IReadOnlyDictionary<string, PhotoNotes> originals, Func<PhotoNotes, PhotoNotes> edit)
     {
         var notes = new Dictionary<string, PhotoNotes>(Notes, PhotoGalleryCatalog.Paths);

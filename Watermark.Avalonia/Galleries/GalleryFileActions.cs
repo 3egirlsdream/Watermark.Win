@@ -5,6 +5,24 @@ namespace Watermark.Avalonia.Galleries;
 
 internal static class GalleryFileActions
 {
+    internal static string TrashName => OperatingSystem.IsMacOS() ? "废纸篓" : "回收站";
+
+    internal static void Trash(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || !File.Exists(path))
+            throw new FileNotFoundException($"找不到原始文件「{Path.GetFileName(path)}」。", path);
+
+        if (OperatingSystem.IsWindows()) WindowsRecycleBin.Recycle(path);
+        else if (OperatingSystem.IsMacOS())
+        {
+            if (TrashMacFile(path) != 0) throw new IOException($"无法将「{Path.GetFileName(path)}」移到废纸篓。");
+        }
+        else throw new PlatformNotSupportedException();
+    }
+
+    [DllImport("libWatermarkMacChrome", EntryPoint = "WMTrashFile")]
+    private static extern int TrashMacFile([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
     internal static string RenamedPath(string source, string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name != Path.GetFileName(name)

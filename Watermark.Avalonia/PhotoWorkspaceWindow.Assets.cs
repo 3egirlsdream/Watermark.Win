@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
@@ -67,7 +68,9 @@ public sealed partial class PhotoWorkspaceWindow
             .Select(m => (WorkspaceFile(m), (WMWorkspaceMedia?)m)).ToArray();
         var organize = OrganizationCommands(targets, () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles, id);
         return OriginalPath(media) is { } path && File.Exists(path)
-            ? [FileQuickActions([path], "从当前工作台移除素材，保留原始文件", RemoveFromWorkspace, removeAsset.IsEnabled), new Separator(), comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark, new Separator(), .. CreateFileCommands([path]), new Separator(), removeAsset]
+            ? [FileQuickActions([path], "从当前工作台移除素材，保留原始文件", RemoveFromWorkspace,
+                () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles && PhotoGalleryCatalog.Paths.Equals(OriginalPath(media), path), removeAsset.IsEnabled),
+                new Separator(), comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark, new Separator(), .. CreateFileCommands([path]), new Separator(), removeAsset]
             : [comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark, MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(id)), removeAsset];
 
         bool CanRemove()

@@ -293,13 +293,89 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 var quick = context.ItemsView.OfType<MenuItem>().First();
                 quick.ApplyTemplate();
                 var buttons = quick.GetVisualDescendants().OfType<Button>().ToArray();
-                Assert.Equal(new[] { "复制", "移除", "重命名" }, buttons.Select(AutomationProperties.GetName));
+                Assert.Equal(new[] { "复制", "移除", "重命名", "删除" }, buttons.Select(AutomationProperties.GetName));
                 return buttons.Single(b => AutomationProperties.GetName(b) == name);
             }
             Button[] Tiles() => strip.GetVisualDescendants().OfType<Button>()
                 .Where(b => AutomationProperties.GetAutomationId(b) == "desktop-media-open").ToArray();
         }
         finally { window.Close(); await Until(() => !window.IsVisible); }
+    }
+
+    [AvaloniaFact]
+    public async Task TrashQuickActionConfirmsSelectionAndOnlyForgetsRecycledOriginals()
+    {
+        var files = new[] { "one.png", "two.png", "three.png" }.Select(name => Path.Combine(root, name)).ToArray();
+        using (var image = new SKBitmap(8, 8))
+        using (var png = image.Encode(SKEncodedImageFormat.Png, 90))
+            foreach (var path in files) File.WriteAllBytes(path, png.ToArray());
+
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        var gallery = PhotoGalleryCatalog.AddFiles(PhotoGallery.Create("原图"), files);
+        var other = PhotoGalleryCatalog.AddFiles(PhotoGallery.Create("另一图库"), files);
+        await catalog.UpdateAsync(_ => [gallery, other]);
+        var trash = Directory.CreateDirectory(Path.Combine(root, "trash")).FullName;
+        var window = new PhotoWorkspaceWindow(workingRoot: root)
+        {
+            MoveOriginalToTrash = path =>
+            {
+                if (path == files[1]) throw new IOException("测试文件正在使用");
+                File.Move(path, Path.Combine(trash, Path.GetFileName(path)));
+            }
+        };
+        window.Show();
+        try
+        {
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            var tabs = Named<TabStrip>(window, "图库");
+            await Until(() => tabs.Items.Count == 3);
+            tabs.SelectedIndex = 0;
+            await Until(() => strip.VisibleRows.Count == files.Length);
+            window.UpdateLayout();
+            var tile = Tile(files[0]);
+            var delete = OpenDelete();
+            Assert.Equal($"将原始文件移到{GalleryFileActions.TrashName}", ToolTip.GetTip(delete));
+            if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) { Assert.False(delete.IsEnabled); return; }
+            Click(delete);
+            var dialog = await Confirmation("one.png");
+            Click(Named<Button>(dialog, "取消"));
+            await Until(() => !dialog.IsOpen);
+            Assert.All(files, path => Assert.True(File.Exists(path)));
+            Assert.Empty(Directory.EnumerateFiles(trash));
+
+            foreach (var path in files.Take(2))
+                Tile(path).GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+            Click(OpenDelete());
+            Click(Named<Button>(await Confirmation("2 个原始文件"), "确定"));
+            await Until(() => strip.VisibleRows.Count == 2);
+            Assert.True(File.Exists(Path.Combine(trash, "one.png")));
+            Assert.False(File.Exists(files[0]));
+            Assert.All(files.Skip(1), path => Assert.True(File.Exists(path)));
+            foreach (var saved in await catalog.ReadAsync())
+            {
+                Assert.Equal(files.Skip(1), saved.Files);
+                Assert.Equal(files.Skip(1), saved.AddedOrder);
+            }
+
+            Control Tile(string path) => Named<Button>(strip, Path.GetFileName(path)).GetVisualAncestors().OfType<Control>()
+                .First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            Button OpenDelete()
+            {
+                tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+                var quick = tile.ContextMenu!.ItemsView.OfType<MenuItem>().First();
+                quick.ApplyTemplate();
+                return Named<Button>(quick, "删除");
+            }
+            async Task<DesktopConfirmDialog> Confirmation(string expected)
+            {
+                await Until(() => window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Any(d => d.IsOpen));
+                window.UpdateLayout();
+                var confirm = window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Single(d => d.IsOpen);
+                Assert.Contains(confirm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains(expected) == true);
+                return confirm;
+            }
+        }
+        finally { await CloseGalleryWindowAsync(window); }
     }
 
     [AvaloniaFact]

@@ -12,6 +12,8 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
+    internal Action<string> MoveOriginalToTrash { get; init; } = GalleryFileActions.Trash;
+
     private IReadOnlyList<Control> CreateGalleryCommands(string path)
     {
         if (activeTab is not { } tab || !CanUseAssetCommands(host.Controller.State) || openingGalleryPhotos) return [];
@@ -30,7 +32,7 @@ public sealed partial class PhotoWorkspaceWindow
                 GalleryTabKind.Favorites => "取消收藏",
                 GalleryTabKind.Tag => $"移除「{tab.Name}」标签",
                 _ => "从当前图库移除，保留原始文件"
-            }, RemoveFromGallery), new Separator(),
+            }, RemoveFromGallery, Current), new Separator(),
             CreatePhotoComparisonCommand(checkedPaths.Contains(path))
         };
         var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (Watermark.Razor.Workspace.WMWorkspaceMedia?)null)).ToArray();
@@ -83,12 +85,16 @@ public sealed partial class PhotoWorkspaceWindow
         });
     }
 
-    private MenuItem FileQuickActions(string[] paths, string removeTip, Func<Task> remove, bool canRemove = true)
+    private MenuItem FileQuickActions(string[] paths, string removeTip, Func<Task> remove, Func<bool> current, bool canRemove = true)
     {
-        var bar = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 4, MinWidth = 204 };
+        bool CanTrash(string path) => (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            && current() && CanUseAssetCommands(host.Controller.State) && Path.IsPathFullyQualified(path);
+        var bar = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 4, MinWidth = 204 };
         Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths));
         Add("移除", removeTip, "minus-square", remove, canRemove);
         Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1);
+        Add("删除", $"将原始文件移到{GalleryFileActions.TrashName}", "trash", () => TrashOriginalsAsync(paths, CanTrash),
+            paths.All(CanTrash));
         return new MenuItem
         {
             Focusable = false, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -112,6 +118,52 @@ public sealed partial class PhotoWorkspaceWindow
             Grid.SetColumn(button, bar.Children.Count);
             bar.Children.Add(button);
         }
+    }
+
+    private async Task TrashOriginalsAsync(string[] paths, Func<string, bool> canTrash)
+    {
+        if (!paths.All(canTrash)) return;
+        var target = GalleryFileActions.TrashName;
+        var files = paths.Length == 1 ? $"原始文件「{Path.GetFileName(paths[0])}」" : $"选中的 {paths.Length} 个原始文件";
+        if (!await ConfirmAsync($"移到{target}", $"将{files}移到{target}？", warning: true) || !paths.All(canTrash)) return;
+
+        details.CommitNotes();
+        var recycled = new HashSet<string>(PhotoGalleryCatalog.Paths);
+        try
+        {
+            foreach (var path in paths)
+            {
+                if (!canTrash(path)) break;
+                try { await Task.Run(() => MoveOriginalToTrash(path)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+                {
+                    throw new IOException($"「{Path.GetFileName(path)}」未能移到{target}。{e.Message}", e);
+                }
+                recycled.Add(path);
+            }
+        }
+        finally
+        {
+            if (recycled.Count > 0) await ForgetRecycledOriginalsAsync(recycled);
+        }
+    }
+
+    private async Task ForgetRecycledOriginalsAsync(HashSet<string> recycled)
+    {
+        UpdateBrowser(b => b.RemoveNotes(recycled));
+        try
+        {
+            var options = await galleryCatalog.UpdateAsync(all => all.Select(g => g with
+            {
+                Files = g.Files.Where(p => !recycled.Contains(p)).ToArray(),
+                AddedOrder = g.AddedOrder?.Where(p => !recycled.Contains(p)).ToArray(),
+                Excluded = g.Excluded.Where(p => !recycled.Contains(p)).ToArray()
+            }).ToArray());
+            if (closed || closing) return;
+            details.SetKnownTags(browser.TagLibrary);
+            SetGalleryOptions(options, activeTab);
+        }
+        finally { if (!closed && !closing) await ReloadGalleryAsync(); }
     }
 
     private async Task MoveOriginalsAsync(string[] paths)
