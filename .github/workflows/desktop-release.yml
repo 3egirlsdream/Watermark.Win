@@ -75,19 +75,13 @@ jobs:
           ./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime win-x64 -Smoke
           ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory artifacts/windows-aot/win-x64 -NativeAot
           if (!(Test-Path "artifacts/windows-release/Litograph-Windows-$env:VERSION.zip")) { throw 'Windows version mismatch' }
-      - name: Build the standalone Windows web installer
+      - name: Build and test the native Windows installer
         shell: pwsh
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
-          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
-          if ((Get-FileHash $setup).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'Inno Setup hash mismatch' }
-          $tools = Join-Path $env:RUNNER_TEMP 'inno'
-          $process = Start-Process $setup -ArgumentList "/PORTABLE=1 /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$tools`"" -Wait -PassThru
-          if ($process.ExitCode) { throw "Inno Setup installation failed ($($process.ExitCode))" }
-          ./scripts/release/Build-WindowsInstaller.ps1 -Version $env:VERSION -Compiler "$tools/ISCC.exe"
-          ./scripts/release/Test-WindowsInstaller.ps1 -Version $env:VERSION -Compiler "$tools/ISCC.exe"
+          ./scripts/release/Build-WindowsInstaller.ps1 -Version $env:VERSION
+          ./scripts/release/Test-WindowsInstaller.ps1 -Version $env:VERSION
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:

@@ -101,8 +101,10 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 
 | 平台 | 用户下载 | 应用内升级 |
 | --- | --- | --- |
-| Windows x64 | 官网沿用 `Watermark.Win.Update.exe`。全新安装默认在当前用户的 Programs 目录，也可识别旧快捷方式或手动选择目录。 | 安装器查询 `WatermarkV3`，校验最新 ZIP 的 SHA-256，覆盖安装目录中的程序和原生 DLL。应用采用 .NET 10 Native AOT。 |
+| Windows x64 | 官网沿用 `Watermark.Win.Update.exe`。原生 Win32 安装器无需安装 .NET 或 VC++ 运行库，默认使用当前用户的 Programs 目录，也可识别旧快捷方式或手动选择目录。 | 更新器固定使用应用已确认的版本和安装目录，下载、校验并暂存 ZIP 后才请求应用退出。覆盖失败会恢复已替换的原文件。 |
 | macOS Intel / Apple Silicon | 官网沿用 `Litograph.pkg`，两种架构共用 Developer ID 签名、公证的安装包。 | `WatermarkMac` 返回对应版本的应用 ZIP。客户端校验签名团队、Bundle ID、版本和架构，试运行后等待旧应用退出，替换并重启。无目录写权限时打开同版本 PKG。 |
+
+Windows 发布工作流用 Visual Studio C++ 工具构建更新器，更新器在用户机器上使用 Windows 自带的 ZIP 解压工具。官网版读取 `WatermarkV3` 渠道。应用内更新使用对应版本的更新器和内置的 ZIP SHA-256。两个入口共用更新包格式和覆盖安装流程。
 
 Mac 包沿用 `Litograph.app`、主程序 `Litograph`、显示名「轻影」、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。
 

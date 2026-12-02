@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using Avalonia;
-using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Threading;
 
 namespace Watermark.Avalonia.Platforms.Windows;
 
@@ -10,8 +7,8 @@ internal static class WindowsSideloadUpdate
     private static readonly HttpClient Http = new();
     internal static async Task StartAsync(string version)
     {
-        // Versioned installers understand /DIR even while the legacy website
-        // alias is cached. The installer independently checks the latest ZIP.
+        // Fetch the updater paired with the confirmed release, even when the
+        // website alias still serves an older updater.
         var expected = Version.Parse(version);
         var source = $"https://cdn.thankful.top/releases/windows/{expected}/Watermark.Win.Update.exe";
         var directory = Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "updates");
@@ -29,11 +26,14 @@ internal static class WindowsSideloadUpdate
                 throw new InvalidDataException("安装器的产品或版本与当前更新不符。");
             File.Move(partial, installer, true);
             var info = new ProcessStartInfo(installer) { UseShellExecute = true };
-            if (RequiresElevation(AppContext.BaseDirectory)) info.ArgumentList.Add("/ALLUSERS");
+            if (RequiresElevation(AppContext.BaseDirectory)) info.Verb = "runas";
             info.ArgumentList.Add("/DIR=" + Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+            info.ArgumentList.Add("--version");
+            info.ArgumentList.Add(expected.ToString());
+            info.ArgumentList.Add("--pid");
+            info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            // The updater requests a normal application close after staging the ZIP.
             using var process = Process.Start(info) ?? throw new IOException("无法启动轻影安装器。");
-            Dispatcher.UIThread.Post(() =>
-                (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow?.Close());
         }
         finally { File.Delete(partial); }
     }
