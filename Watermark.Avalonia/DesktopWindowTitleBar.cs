@@ -12,7 +12,6 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
-using Watermark.Avalonia.Platforms.MacOS;
 
 namespace Watermark.Avalonia;
 
@@ -68,7 +67,7 @@ internal sealed class DesktopWindowTitleBar : UserControl
         MinHeight = 44;
 
         var dragSurface = new Border { Background = Brushes.Transparent };
-        dragSurface.PointerPressed += OnCaptionPressed;
+        dragSurface.PointerPressed += owner.OnCaptionPressed;
 
         title = new TextBlock
         {
@@ -108,11 +107,11 @@ internal sealed class DesktopWindowTitleBar : UserControl
         buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 0,
+            Spacing = mac ? 0 : 12,
             HorizontalAlignment = mac ? HorizontalAlignment.Left : HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = mac ? new Thickness(14, 0, 0, 0) : new Thickness(0, 0, 5, 0),
-            Background = Brushes.Transparent
+            Background = mac ? Brushes.Transparent : null
         };
 
         void Minimize() => owner.WindowState = WindowState.Minimized;
@@ -199,9 +198,10 @@ internal sealed class DesktopWindowTitleBar : UserControl
         WindowControlsOverlay = new Border
         {
             Child = buttons,
-            Background = Brushes.Transparent,
+            Background = mac ? Brushes.Transparent : null,
             HorizontalAlignment = mac ? HorizontalAlignment.Left : HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
+            Padding = mac ? default : new Thickness(6, 0),
             Margin = mac ? new Thickness(14, 0, 0, 0) : new Thickness(0, 0, 5, 0)
         };
         buttons.Margin = default;
@@ -303,7 +303,7 @@ internal sealed class DesktopWindowTitleBar : UserControl
             || IsInteractiveControl(source))
             return;
 
-        OnCaptionPressed(sender, e);
+        owner.OnCaptionPressed(sender, e);
     }
 
     private static bool IsInteractiveControl(Control control)
@@ -315,23 +315,6 @@ internal sealed class DesktopWindowTitleBar : UserControl
             if (current is DesktopWindowTitleBar) break;
         }
         return false;
-    }
-
-    private void OnCaptionPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (owner.IsCaptionBlocked || owner.WindowState == WindowState.FullScreen
-            || !e.Pointer.IsPrimary
-            || e.GetCurrentPoint(owner).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
-            return;
-
-        e.Handled = true;
-        var isDoubleClick = mac && e.Pointer.Type == PointerType.Mouse
-            ? MacWindowChrome.IsCurrentMouseDoubleClick() || e.ClickCount == 2
-            : e.ClickCount == 2;
-        if (isDoubleClick)
-            owner.ToggleMaximize();
-        else
-            owner.BeginMoveDrag(e);
     }
 
     private static PhosphorIcon CreateWinIcon(string name) => new(name)
@@ -346,7 +329,7 @@ internal sealed class DesktopWindowTitleBar : UserControl
         var button = new Button
         {
             Content = icon,
-            Width = 44, Height = 32, MinHeight = 0, MinWidth = 0,
+            Width = 32, Height = 32, MinHeight = 0, MinWidth = 0,
             Padding = default, BorderThickness = default, CornerRadius = new CornerRadius(5),
             Cursor = new Cursor(StandardCursorType.Arrow),
             Template = CreateSurfaceTemplate()

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
@@ -41,7 +42,7 @@ public abstract class DesktopChromeWindow : Window
     private int captionBlockCount;
     private WindowState stateBeforeFullScreen = WindowState.Normal;
     private bool nativeChromeRefreshPending;
-    private DesktopWindowTitleBar? titleBar;
+    private Control? titleBar;
     private ContentPresenter? contentPresenter;
     private Border? windowFrame;
     private Control? pendingToast;
@@ -152,6 +153,23 @@ public abstract class DesktopChromeWindow : Window
         WindowState = WindowState.FullScreen;
     }
 
+    internal void OnCaptionPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Handled || IsCaptionBlocked || WindowState == WindowState.FullScreen
+            || !e.Pointer.IsPrimary
+            || e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+            return;
+
+        e.Handled = true;
+        var isDoubleClick = OperatingSystem.IsMacOS() && e.Pointer.Type == PointerType.Mouse
+            ? MacWindowChrome.IsCurrentMouseDoubleClick() || e.ClickCount == 2
+            : e.ClickCount == 2;
+        if (isDoubleClick)
+            ToggleMaximize();
+        else
+            BeginMoveDrag(e);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
@@ -253,11 +271,33 @@ public abstract class DesktopChromeWindow : Window
         content[!ContentPresenter.VerticalContentAlignmentProperty] = new TemplateBinding(VerticalContentAlignmentProperty);
         content[!MarginProperty] = new TemplateBinding(PaddingProperty);
 
-        var caption = titleBar = new DesktopWindowTitleBar(this);
+        Control caption;
+        Control? windowControls = null;
+        if (this is DesktopDialogWindow)
+        {
+            var dialogCaption = new FKDialogTitleBar();
+            dialogCaption.Bind(FKDialogTitleBar.TitleProperty, this.GetObservable(TitleProperty));
+            dialogCaption.Bind(FKDialogTitleBar.CanCloseProperty, this.GetObservable(CanCloseProperty));
+            dialogCaption.Bind(FKDialogTitleBar.ShowDividerProperty, this.GetObservable(ShowTitleBarDividerProperty));
+            dialogCaption.CloseRequested += Close;
+            dialogCaption.PointerPressed += OnCaptionPressed;
+            AutomationProperties.SetAutomationId(dialogCaption, "desktop-window-title-bar");
+            AutomationProperties.SetAutomationId(dialogCaption.CloseButton, "desktop-window-close");
+            caption = dialogCaption;
+        }
+        else
+        {
+            var windowCaption = new DesktopWindowTitleBar(this);
+            windowCaption.Bind(DesktopWindowTitleBar.TitleBarContentProperty, this.GetObservable(TitleBarContentProperty));
+            windowCaption.Bind(DesktopWindowTitleBar.ShowDividerProperty, this.GetObservable(ShowTitleBarDividerProperty));
+            windowControls = windowCaption.WindowControlsOverlay;
+            windowControls.Bind(IsVisibleProperty, this.GetObservable(ShowTitleBarProperty));
+            caption = windowCaption;
+        }
+
+        titleBar = caption;
         caption.Bind(IsVisibleProperty, this.GetObservable(ShowTitleBarProperty));
         caption.Bind(IsEnabledProperty, this.GetObservable(IsCaptionBlockedProperty, blocked => !blocked));
-        caption.Bind(DesktopWindowTitleBar.TitleBarContentProperty, this.GetObservable(TitleBarContentProperty));
-        caption.Bind(DesktopWindowTitleBar.ShowDividerProperty, this.GetObservable(ShowTitleBarDividerProperty));
         if (IsCaptionBlocked)
             KeyboardNavigation.SetTabNavigation(caption, KeyboardNavigationMode.None);
 
@@ -272,17 +312,13 @@ public abstract class DesktopChromeWindow : Window
         Grid.SetRowSpan(toastHost, 2);
         if (pendingToast is not null) AttachToast(pendingToast);
 
-        var windowControls = caption.WindowControlsOverlay;
-        windowControls.Bind(IsVisibleProperty, this.GetObservable(ShowTitleBarProperty));
-        Grid.SetRow(windowControls, 0);
-
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         Grid.SetRow(content, 1);
         grid.Children.Add(content);
         grid.Children.Add(caption);
         grid.Children.Add(overlayHost);
         grid.Children.Add(toastHost);
-        grid.Children.Add(windowControls);
+        if (windowControls is not null) grid.Children.Add(windowControls);
 
         var outline = new Border { IsHitTestVisible = false };
         outline[!Border.BorderBrushProperty] = outline.GetResourceObservable("WindowBorderBrush").ToBinding();
@@ -309,8 +345,6 @@ public abstract class DesktopChromeWindow : Window
 /// <summary>Migrated from MacExplorer/FKFinder DialogWindow for compact modal macOS/Windows dialog windows.</summary>
 public abstract class DesktopDialogWindow : DesktopChromeWindow
 {
-    private readonly TextBlock defaultTitleContent;
-
     protected DesktopDialogWindow()
     {
         ExtendContentToTop = true;
@@ -318,15 +352,7 @@ public abstract class DesktopDialogWindow : DesktopChromeWindow
         CanMinimize = false;
         CanMaximize = false;
         ShowTitleBarDivider = true;
-        Resources["TitleBarBackgroundBrush"] = Brushes.Transparent;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-
-        defaultTitleContent = new TextBlock
-        {
-            Classes = { "dialog-window-title", "centered" },
-            Margin = OperatingSystem.IsMacOS() ? new Thickness(0, 0, 82, 0) : new Thickness(136, 0, 0, 0)
-        };
-        TitleBarContent = defaultTitleContent;
 
         KeyDown += (_, e) =>
         {
@@ -340,14 +366,4 @@ public abstract class DesktopDialogWindow : DesktopChromeWindow
     }
 
     protected virtual void HandleEscape() => Close();
-
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-    {
-        base.OnPropertyChanged(change);
-        if (change.Property == TitleProperty)
-        {
-            defaultTitleContent.Text = Title ?? "";
-            ToolTip.SetTip(defaultTitleContent, Title);
-        }
-    }
 }

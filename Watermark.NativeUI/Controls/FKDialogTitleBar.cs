@@ -167,7 +167,7 @@ public sealed class FKDialogTitleBar : UserControl
             closeButton = new Button
             {
                 Content = icon,
-                Width = 34,
+                Width = 28,
                 Height = 28,
                 MinWidth = 0,
                 MinHeight = 0,
@@ -178,7 +178,7 @@ public sealed class FKDialogTitleBar : UserControl
                 Template = CreateSurfaceTemplate(),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0)
+                Margin = new Thickness(0, 0, 11, 0)
             };
             closeButton.Styles.Add(new Style(x => x.OfType<Button>())
             {

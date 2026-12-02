@@ -8,6 +8,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -69,6 +70,46 @@ public sealed class DesktopStandaloneExportTests
     }
 
     [AvaloniaFact]
+    public async Task WindowsWorkbenchCaption_UsesSquareHoverSurfacesWithGaps()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var root = TempDir("caption-hover");
+        var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 1280, Height = 820 };
+        try
+        {
+            window.Show();
+            await UntilAsync(() => IsInitialized(window));
+            window.UpdateLayout();
+
+            var controls = ById<Border>(window, "desktop-window-controls");
+            var buttons = new[] { "minimize", "expand", "close" }
+                .Select(id => ById<Button>(controls, $"desktop-window-{id}")).ToArray();
+            var positions = buttons.Select(button => button.TranslatePoint(default, window)!.Value).ToArray();
+            Assert.Equal(new Size(132, 32), controls.Bounds.Size);
+            Assert.All(buttons, button => Assert.Equal(new Size(32, 32), button.Bounds.Size));
+            Assert.Equal(44, positions[1].X - positions[0].X, 2);
+            Assert.Equal(44, positions[2].X - positions[1].X, 2);
+
+            for (var index = 0; index < buttons.Length; index++)
+            {
+                var button = buttons[index];
+                window.MouseMove(positions[index] + new Vector(16, 16));
+                Assert.True(button.IsPointerOver);
+                var expected = index == 2 ? StudioTheme.Danger : StudioTheme.HoverSurface;
+                Assert.Equal(((ISolidColorBrush)expected).Color, Assert.IsAssignableFrom<ISolidColorBrush>(button.Background).Color);
+            }
+
+            window.MouseMove(positions[1] + new Vector(38, 16));
+            Assert.All(buttons, button => Assert.False(button.IsPointerOver));
+        }
+        finally
+        {
+            await CloseAndCleanupAsync(window, root);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task ExportButton_OpensBlockingWatermarkModalAndExportsViaCanonicalPipelineWithoutDuplicateRenders()
     {
         var root = TempDir("watermark-export");
@@ -93,7 +134,14 @@ public sealed class DesktopStandaloneExportTests
             Assert.Equal(WindowStartupLocation.CenterOwner, dialog.WindowStartupLocation);
             Assert.False(dialog.ShowInTaskbar);
             Assert.Equal("导出水印图片", dialog.Title);
-            Assert.NotNull(ById<Control>(dialog, "desktop-window-title-bar"));
+            var titleBar = ById<FKDialogTitleBar>(dialog, "desktop-window-title-bar");
+            Assert.Equal(dialog.Title, titleBar.Title);
+            Assert.Equal(44, titleBar.Bounds.Height);
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Same(titleBar.CloseButton, Assert.Single(titleBar.GetVisualDescendants().OfType<Button>()));
+                Assert.Equal(new Size(28, 28), titleBar.CloseButton.Bounds.Size);
+            }
             var repeatedOpen = window.OpenExportDialogAsync();
             Assert.Same(dialog, Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>()));
             Assert.False(repeatedOpen.IsCompleted);
@@ -116,7 +164,11 @@ public sealed class DesktopStandaloneExportTests
 
             Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<Button>(),
                 b => AutomationProperties.GetAutomationId(b) == "export-close-button");
-            Click(ById<Button>(dialog, "desktop-window-close"));
+            var closeBounds = titleBar.CloseButton.Bounds;
+            var closeCenter = titleBar.CloseButton.TranslatePoint(new Point(closeBounds.Width / 2, closeBounds.Height / 2), dialog);
+            Assert.NotNull(closeCenter);
+            dialog.MouseDown(closeCenter.Value, MouseButton.Left);
+            dialog.MouseUp(closeCenter.Value, MouseButton.Left);
             await UntilAsync(() => !window.OwnedWindows.OfType<DesktopExportDialog>().Any());
             await repeatedOpen.WaitAsync(TimeSpan.FromSeconds(10));
         }
