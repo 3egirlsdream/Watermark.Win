@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Export;
+using Watermark.Avalonia.Galleries;
 using Watermark.Avalonia.Rendering;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -88,7 +89,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private readonly Image preview = new() { Stretch = Stretch.Uniform };
     private readonly TextBlock caption;
     private readonly DesktopPreviewControls previewPane;
-    private PhotoMetadataWindow? metadataWindow;
     private (string? Session, long Generation, string? Media, bool Restore)? heldComparison;
     private readonly NativeToast toast = new();
     private readonly DesktopImportProgressOverlay importProgressOverlay = new();
@@ -151,7 +151,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         IWMExportSink? exportSink = null,
         Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null)
     {
-        galleryCatalog = new(Path.Combine(workingRoot ?? NativeApplicationPaths.DataRoot, "Galleries"));
+        var galleriesRoot = Path.Combine(workingRoot ?? NativeApplicationPaths.DataRoot, "Galleries");
+        galleryCatalog = new(galleriesRoot);
+        browserStore = new(Path.Combine(galleriesRoot, "browser.json"), PhotoBrowserJson.Default.PhotoBrowserState, PhotoBrowserState.Empty);
         ephemeralSession = workingRoot is null;
         photoPickers=photoPickerFactory??((title,multiple)=>NativePhotoPicker.ForWindow(this,title,multiple));
         this.commonImageLoader = commonImageLoader;
@@ -296,6 +298,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         });
         root.Children.Add(At(mediaSplitter, 1));
 
+        ConfigurePhotoBrowser();
         mediaPane.ImportRequested += async () => await RunAsync(ImportAsync);
         mediaPane.Selected += async id => await RunAsync(() => SelectAssetAsync(id));
         mediaPane.Toggled += async id => await RunAsync(() => ToggleAssetAsync(id));
@@ -512,11 +515,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             e.Cancel = true;
             if (closing || editingApplied) return;
             if (galleryNameOpen || galleryManager is { IsOpen: true } || choosingImportGallery || confirmationDialog is { IsOpen: true }) return;
-            if (metadataWindow is not null)
-            {
-                if (metadataWindow.IsVisible) metadataWindow.Activate();
-                return;
-            }
             if (OwnedWindows.FirstOrDefault(dialog => dialog.IsVisible &&
                 dialog is NativeDialogs.DesktopConfirmationWindow or DesktopStartupUpdateWindow) is { } nativeModal)
             {
@@ -583,6 +581,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 await appliedAssetDisposal;
                 templateSidebar.ClearCards();
                 templatePage.ClearCards();
+                enrichment?.Cancel(); detailsLoad?.Cancel();
+                details.Clear(); detailsPixels?.Dispose(); detailsPixels = null;
+                await browserSave;
                 galleryLoad?.Cancel();
                 mediaPane.ClearThumbnails();
                 galleryThumbnails.Dispose();
@@ -1167,7 +1168,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                     : null);
             thumbnails.ClearUnused(active.Contains);
             mediaSignature = signature;
+            if (enrichment is null && NeedsMetadata(browser.Ordering) && state.Media.Any(media =>
+                NeedsOriginalMetadata(media) && photoMetadata.Cached(WorkspaceFile(media)) is null))
+                _ = RunAsync(EnrichGalleryAsync);
         }
+        SyncPhotoDetails();
         importProgressOverlay.Present(state.MediaImport, state.SessionGeneration);
         SyncTourWithWorkspaceState();
     }

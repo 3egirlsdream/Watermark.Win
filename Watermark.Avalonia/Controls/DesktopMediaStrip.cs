@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Watermark.Razor.Workspace;
@@ -10,7 +11,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.Avalonia.Controls;
 
 public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelected, string? ThumbnailKey = null,
-    WMWorkspaceMedia? WorkspaceMedia = null, string? SourceFolder = null, bool Imported = false)
+    WMWorkspaceMedia? WorkspaceMedia = null, string? SourceFolder = null, bool Imported = false, PhotoFileFacts? Facts = null)
 {
     public string? SourceLabel => (SourceFolder, Imported) switch
     {
@@ -43,7 +44,19 @@ public sealed class DesktopMediaStrip : UserControl
     private readonly Button selectAll;
     private readonly Button clearSelection;
     private readonly Button removeSelected;
-    private readonly Button sortName;
+    private readonly Button sortBy = new() { Classes = { "secondary", "compact" }, Height = 32, MinWidth = 0, Padding = new Thickness(7,0) };
+    private readonly TextBlock sortCaption = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ContentControl sortIcon = new() { Width = 14, Height = 14 };
+    private readonly Dictionary<PhotoSort,MenuItem> sortItems = [];
+    private readonly MenuItem ascending = new() { Header = "升序", ToggleType = MenuItemToggleType.Radio, GroupName = "direction" };
+    private readonly MenuItem descending = new() { Header = "降序", ToggleType = MenuItemToggleType.Radio, GroupName = "direction" };
+    private readonly NativeSelect groupBy = new() { MinWidth = 0 };
+    private readonly Button info;
+    private bool syncingOptions;
+    public event Action<PhotoListOptions>? OptionsChanged;
+    public event Action? InfoRequested;
+    public Func<WMWorkspaceMedia, PhotoFileFacts>? WorkspaceFacts { get; set; }
+    public PhotoListOptions Options => files.Options;
     private readonly Button importButton;
     private readonly Grid viewport;
     private readonly TextBlock listHeaderSortCaption;
@@ -99,12 +112,8 @@ public sealed class DesktopMediaStrip : UserControl
             }
         };
 
-        sortName = IconActionButton("按文件名排序", "caret-up-down", () =>
-        {
-            files.SortByName();
-            RefreshNameSort();
-        });
-        AutomationProperties.SetAutomationId(sortName, "desktop-media-name-sort");
+        info = IconActionButton("展开详情面板", "info", () => InfoRequested?.Invoke());
+        AutomationProperties.SetAutomationId(info, "desktop-media-details-toggle");
 
         var add = importButton = IconActionButton("导入图片", "plus", () => ImportRequested?.Invoke());
         AutomationProperties.SetAutomationId(add, "desktop-media-import");
@@ -114,13 +123,13 @@ public sealed class DesktopMediaStrip : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { viewModeTrack, sortName, add }
+            Children = { viewModeTrack, info, add }
         };
-        Grid.SetColumn(actions, 1);
+        Grid.SetColumn(actions, 2);
 
         var header = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), RowDefinitions = new("Auto,Auto"),
             VerticalAlignment = VerticalAlignment.Center,
             Children = { title, actions }
         };
@@ -148,8 +157,7 @@ public sealed class DesktopMediaStrip : UserControl
         };
         columnSortBtn.Click += (_, _) =>
         {
-            files.SortByName();
-            RefreshNameSort();
+            ChooseOptions(Options with { Sort = PhotoSort.Name, Descending = Options.Sort == PhotoSort.Name && !Options.Descending });
         };
         listColumnHeader = new Border
         {
@@ -228,6 +236,29 @@ public sealed class DesktopMediaStrip : UserControl
         };
         Grid.SetRow(footer, 3);
 
+        var ordering = new Grid { ColumnDefinitions = new("1.2*,*"), ColumnSpacing = 4, MaxWidth = 235,
+            Margin = new Thickness(6, 2), HorizontalAlignment = HorizontalAlignment.Stretch };
+        ConfigureSortMenu();
+        groupBy.ItemsSource = PhotoListOrdering.Groups.Select(o => o.Label).ToArray();
+        AutomationProperties.SetName(groupBy, "分组依据");
+        ToolTip.SetTip(groupBy, "分组依据");
+        Grid.SetColumn(groupBy,1);
+        ordering.Children.Add(sortBy); ordering.Children.Add(groupBy);
+        groupBy.SelectionChanged += (_, _) =>
+        {
+            if (!syncingOptions && groupBy.SelectedIndex >= 0) ChooseOptions(Options with { Group = PhotoListOrdering.Groups[groupBy.SelectedIndex].Key });
+        };
+        Grid.SetColumn(ordering,1);
+        header.Children.Add(ordering);
+        header.SizeChanged += (_, e) =>
+        {
+            var narrow = e.NewSize.Width < 450;
+            borderedHeader.Height = narrow ? 72 : 38;
+            Grid.SetRow(ordering,narrow ? 1 : 0);
+            Grid.SetColumn(ordering,narrow ? 0 : 1);
+            Grid.SetColumnSpan(ordering,narrow ? 3 : 1);
+            ordering.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        };
         var body = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),
@@ -247,7 +278,7 @@ public sealed class DesktopMediaStrip : UserControl
         AutomationProperties.SetAutomationId(emptyState, "desktop-media-empty");
         AutomationProperties.SetName(files, "素材列表");
 
-        RefreshNameSort();
+        SetOptions(Options);
         UpdateViewModeVisuals();
         Present([], null, _ => null);
     }
@@ -275,7 +306,7 @@ public sealed class DesktopMediaStrip : UserControl
         Func<string, bool>? hasWatermark = null,
         Func<WMWorkspaceMedia, NativePreviewBitmapCache.Lease?>? acquireThumbnail = null)
     {
-        var rows = media.Select(m => new DesktopAssetRow(m.Id, m.DisplayName, m.IsSelected, WorkspaceMedia: m)).ToArray();
+        var rows = media.Select(m => new DesktopAssetRow(m.Id, m.DisplayName, m.IsSelected, WorkspaceMedia: m, Facts: WorkspaceFacts?.Invoke(m) ?? new PhotoFileFacts(Photo: m.Artifact.Metadata))).ToArray();
         UpdateCounts(rows.Count(r => r.IsSelected), rows.Length);
         files.Present(rows, currentId, row => thumbnail(row.WorkspaceMedia!), hasWatermark,
             acquireThumbnail is null ? null : row => acquireThumbnail(row.WorkspaceMedia!));
@@ -299,7 +330,7 @@ public sealed class DesktopMediaStrip : UserControl
         count.Text = selection == 0 ? $"共 {total} 张" : $"{total} 张 · 已选 {selection}";
         selectAll.IsEnabled = selection < total;
         clearSelection.IsEnabled = removeSelected.IsEnabled = selection > 0;
-        sortName.IsEnabled = total > 1;
+
         emptyState.IsVisible = total == 0;
 
     }
@@ -307,28 +338,57 @@ public sealed class DesktopMediaStrip : UserControl
     public void CloseMenus() => files.CloseMenus();
     public void ClearThumbnails() => files.ClearThumbnails();
 
-    private void RefreshNameSort()
+    private void ConfigureSortMenu()
     {
-        var icon = new PhosphorIcon(files.SortAscending switch
+        var menu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var (key,label) in PhotoListOrdering.Sorts)
         {
-            true => "caret-up",
-            false => "caret-down",
-            null => "caret-up-down"
-        }) { Width = 14, Height = 14 };
-        TextElement.SetForeground(icon, files.SortAscending.HasValue ? StudioTheme.Accent : StudioTheme.InkMuted);
-        sortName.Content = icon;
-        listHeaderSortCaption.Text = files.SortAscending switch
+            var item = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, GroupName = "sort" };
+            item.Click += (_, _) => ChooseOptions(Options with { Sort = key, Seed = key == PhotoSort.Random ? Random.Shared.Next() : Options.Seed });
+            sortItems.Add(key,item); menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        ascending.Click += (_, _) => ChooseOptions(Options with { Descending = false });
+        descending.Click += (_, _) => ChooseOptions(Options with { Descending = true });
+        menu.Items.Add(ascending); menu.Items.Add(descending);
+        sortBy.ContextMenu = menu;
+        sortBy.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
+            Children = { sortIcon, sortCaption, new PhosphorIcon("caret-down") { Width = 10, Height = 10 } } };
+        sortBy.Click += (_, _) => { if (menu.IsOpen) menu.Close(); else menu.Open(sortBy); };
+        AutomationProperties.SetName(sortBy, "排序依据");
+        ToolTip.SetTip(sortBy, "排序依据和方向");
+    }
+
+    private void ChooseOptions(PhotoListOptions value)
+    {
+        SetOptions(value);
+        OptionsChanged?.Invoke(value);
+    }
+
+    public void SetOptions(PhotoListOptions value)
+    {
+        files.SetOptions(value);
+        syncingOptions = true;
+        try
         {
-            true => "名称 ↑",
-            false => "名称 ↓",
-            null => "名称"
-        };
-        AutomationProperties.SetHelpText(sortName, files.SortAscending switch
-        {
-            true => "名称升序",
-            false => "名称降序",
-            null => "导入顺序"
-        });
+            foreach (var (key, item) in sortItems) item.IsChecked = key == value.Sort;
+            ascending.IsChecked = !value.Descending; descending.IsChecked = value.Descending;
+            sortCaption.Text = PhotoListOrdering.Sorts.First(o => o.Key == value.Sort).Label;
+            sortIcon.Content = new PhosphorIcon(value.Descending ? "arrow-down" : "arrow-up") { Width = 14, Height = 14 };
+            AutomationProperties.SetHelpText(sortBy, $"{sortCaption.Text} · {(value.Descending ? "降序" : "升序")}");
+            groupBy.SelectedIndex = Array.FindIndex(PhotoListOrdering.Groups, o => o.Key == value.Group);
+            listHeaderSortCaption.Text = value.Sort == PhotoSort.Name ? value.Descending ? "名称 ↓" : "名称 ↑" : "名称";
+        }
+        finally { syncingOptions = false; }
+    }
+
+    public void SetInfoVisible(bool visible)
+    {
+        var label = visible ? "收起详情面板" : "展开详情面板";
+        AutomationProperties.SetName(info, label);
+        ToolTip.SetTip(info, label);
+        info.Foreground = visible ? StudioTheme.Accent : StudioTheme.InkSecondary;
+        info.Background = visible ? StudioTheme.AccentSoft : Brushes.Transparent;
     }
 
     private static Button CreateViewModeButton(string name, string iconName, Action action)

@@ -40,14 +40,19 @@ public sealed class DesktopMediaStripOverflowTests
             window.UpdateLayout();
             var tiles = RealizedTiles();
             Assert.True(tiles.Length >= 3);
-            var rowStride = Position(tiles[2]).Y - Position(tiles[0]).Y;
-            Assert.True(rowStride > tiles[0].Bounds.Height);
-            Assert.True(Position(tiles[0]).X + tiles[0].Bounds.Width < Position(tiles[1]).X);
-            Assert.InRange(tiles.Length, 3, 2 * ((int)Math.Ceiling(view.Scroller.Viewport.Height / rowStride) + 5));
+            var fileList = Assert.IsAssignableFrom<Control>(view.Scroller.Content);
+            const int tileSize = 90, gap = 8;
+            var columns = Math.Max(1, (int)((fileList.Bounds.Width + gap) / (tileSize + gap)));
+            var rowStride = Position(tiles[columns]).Y - Position(tiles[0]).Y;
+            Assert.Equal(tileSize + gap, rowStride);
+            if (columns > 1) Assert.True(Position(tiles[0]).X + tiles[0].Bounds.Width < Position(tiles[1]).X);
+            Assert.InRange(tiles.Length, 3, columns * ((int)Math.Ceiling(view.Scroller.Viewport.Height / rowStride) + 5));
+            var groupBy = view.GetVisualDescendants().OfType<NativeSelect>().Single(c => AutomationProperties.GetName(c) == "分组依据");
+            Assert.True(Position(groupBy).Y + groupBy.Bounds.Height <= Position(view.Scroller).Y);
             for (var index = 0; index < tiles.Length; index++)
             {
-                Assert.Equal(Position(tiles[index % 2]).X, Position(tiles[index]).X);
-                Assert.Equal(Position(tiles[index / 2 * 2]).Y, Position(tiles[index]).Y);
+                Assert.Equal(Position(tiles[index % columns]).X, Position(tiles[index]).X);
+                Assert.Equal(Position(tiles[index / columns * columns]).Y, Position(tiles[index]).Y);
             }
             var bottom = view.Scroller.Extent.Height - view.Scroller.Viewport.Height;
             Assert.True(bottom > 0);
@@ -61,7 +66,7 @@ public sealed class DesktopMediaStripOverflowTests
             var lastTile = RealizedTiles()[^1];
             var position = Position(lastTile);
             Assert.Equal(Position(RealizedTiles()[0]).X, position.X);
-            var viewportTop = Position(view.Scroller).Y;
+            var viewportTop = Position(fileList).Y;
             Assert.InRange(position.Y, viewportTop, viewportTop + view.Scroller.Viewport.Height);
             Assert.InRange(position.Y + lastTile.Bounds.Height, viewportTop, viewportTop + view.Scroller.Viewport.Height + 1);
 

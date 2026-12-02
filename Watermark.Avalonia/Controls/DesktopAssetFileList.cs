@@ -68,7 +68,18 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         Children.Add(backdropLayer);
     }
 
-    public bool? SortAscending { get; private set; }
+    private readonly PhotoGroupLayout groups = new();
+    private readonly Dictionary<int, TextBlock> headers = [];
+    private bool Grouped => groups.Sections.Count > 0;
+    internal PhotoListOptions Options { get; private set; } = new();
+
+    internal void SetOptions(PhotoListOptions options)
+    {
+        if (Options == options) return;
+        Options = options;
+        CloseMenus();
+        UpdateItems(keepAnchor: false);
+    }
 
     public bool IsListView
     {
@@ -86,12 +97,6 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             backdropLayer.InvalidateVisual();
             RaiseScrollInvalidated(EventArgs.Empty);
         }
-    }
-
-    public void SortByName()
-    {
-        SortAscending = SortAscending != true;
-        UpdateItems(keepAnchor: false);
     }
 
     public void Present(IReadOnlyList<DesktopAssetRow> media, string? currentMediaId,
@@ -129,22 +134,18 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
     private void UpdateItems(bool keepAnchor = true)
     {
-        var cols = ActiveColumns;
-        var stride = ActiveRowStride;
-        var oldRow = stride > 0 ? (int)Math.Floor(offset / stride) : 0;
-        var oldIndex = oldRow * cols;
-        var anchor = keepAnchor && oldIndex >= 0 && oldIndex < items.Count ? items[oldIndex].Id : null;
-        items = SortAscending switch
-        {
-            true => original.OrderBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray(),
-            false => original.OrderByDescending(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray(),
-            null => original
-        };
+        var oldIndex = VisibleRange().First;
+        var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
+        var remainder = anchor is null ? 0 : -TileBounds(oldIndex).Y;
+        items = PhotoListOrdering.Order(original, Options);
         indices = new Dictionary<string, int>(items.Count, StringComparer.Ordinal);
         for (var index = 0; index < items.Count; index++) indices.Add(items[index].Id, index);
-
+        foreach (var header in headers.Values) Children.Remove(header);
+        headers.Clear();
+        groups.Reset(items, Options.Group);
+        groups.Arrange(ActiveColumns, ActiveRowStride);
         var anchored = anchor is not null && indices.TryGetValue(anchor, out var newIndex)
-            ? newIndex / cols * stride + offset - oldRow * stride : keepAnchor ? offset : 0;
+            ? TileBounds(newIndex).Y + offset + remainder : keepAnchor ? offset : 0;
         SetOffset(anchored);
         RealizeTiles(refresh: true);
         InvalidateMeasure();
@@ -206,7 +207,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     private bool ScrollToTile(int index)
     {
         var previous = offset;
-        var top = index / ActiveColumns * ActiveRowStride;
+        var top = TileBounds(index).Y + offset;
         var itemHeight = isListView ? ListRowHeight : FixedTileSize;
         if (top < offset) Offset = new Vector(0, top);
         else if (top + itemHeight > offset + viewport.Height) Offset = new Vector(0, top + itemHeight - viewport.Height);
@@ -222,18 +223,18 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         var previousCols = lastColumns;
         var previousExtentHeight = ContentHeight(previousViewport.Width);
 
+        var oldFirst = items.Count == 0 ? 0 : Math.Min(VisibleRange().First, items.Count - 1);
+        var remainder = items.Count == 0 ? 0 : -TileBounds(oldFirst).Y;
         viewport = size;
         var nextCols = ColumnsFor(width);
         lastColumns = nextCols;
+        groups.Arrange(nextCols, ActiveRowStride);
 
         // Only adjust scroll anchor when the grid column count actually changes;
         // resizing within the same column count keeps scroll offset and item sizes completely stable.
         if (!isListView && previousCols != nextCols && items.Count > 0 && previousCols > 0)
         {
-            var topRow = (int)Math.Floor(offset / GridStride);
-            var firstVisibleIndex = Math.Clamp(topRow * previousCols, 0, items.Count - 1);
-            var remainder = offset - topRow * GridStride;
-            SetOffset(firstVisibleIndex / nextCols * GridStride + remainder);
+            SetOffset(TileBounds(oldFirst).Y + offset + remainder);
         }
         else if (Math.Abs(previousViewport.Height - size.Height) > 0.5)
         {
@@ -242,6 +243,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
         RealizeTiles();
         backdropLayer.Measure(size);
+        foreach (var header in headers.Values) header.Measure(new Size(width, PhotoGroupLayout.HeaderHeight));
         var itemSize = isListView ? new Size(Math.Max(0, viewport.Width), ListRowHeight) : new Size(FixedTileSize, FixedTileSize);
         foreach (var tile in realized.Values) tile.Measure(itemSize);
 
@@ -267,8 +269,12 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         {
             viewport = finalSize;
             lastColumns = ColumnsFor(finalSize.Width);
+            groups.Arrange(lastColumns, ActiveRowStride);
+            RealizeTiles();
         }
         backdropLayer.Arrange(new Rect(finalSize));
+        foreach (var (index, header) in headers)
+            header.Arrange(new Rect(0, groups.Sections[index].Top - offset, finalSize.Width, PhotoGroupLayout.HeaderHeight));
         foreach (var tile in realized.Values) tile.Arrange(TileBounds(tile.Index));
         return finalSize;
     }
@@ -287,6 +293,11 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     private double ContentHeight(double width)
     {
         if (items.Count == 0) return 0;
+        if (Grouped)
+        {
+            groups.Arrange(ColumnsFor(width), ActiveRowStride);
+            return groups.Height - (isListView ? ListRowGap : GridGap);
+        }
         if (isListView) return items.Count * ListRowStride - ListRowGap;
         var cols = ColumnsFor(width);
         var rows = (items.Count + cols - 1) / cols;
@@ -295,6 +306,13 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
     private Rect TileBounds(int index)
     {
+        if (Grouped)
+        {
+            groups.Arrange(ActiveColumns, ActiveRowStride);
+            var pos = groups.Position(index);
+            return new Rect(pos.Column * GridStride, pos.Y - offset, isListView ? viewport.Width : FixedTileSize,
+                isListView ? ListRowHeight : FixedTileSize);
+        }
         if (isListView)
             return new Rect(0, index * ListRowStride - offset, Math.Max(0, viewport.Width), ListRowHeight);
         var cols = ActiveColumns;
@@ -307,6 +325,11 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         var stride = ActiveRowStride;
         if (stride <= 0 || viewport.Height <= 0) return (0, 0);
         var cols = ActiveColumns;
+        if (Grouped)
+        {
+            groups.Arrange(cols, stride);
+            return (groups.FirstAt(offset), Math.Min(items.Count, groups.FirstAt(offset + viewport.Height) + cols));
+        }
         var first = Math.Min(items.Count, Math.Max(0, (int)Math.Floor(offset / stride) * cols));
         var end = Math.Min(items.Count, Math.Max(0, (int)Math.Ceiling((offset + viewport.Height) / stride) * cols));
         return (first, end);
@@ -316,6 +339,29 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     {
         var cols = ActiveColumns;
         var (first, end) = VisibleRange();
+        if (Grouped)
+        {
+            groups.Arrange(cols, ActiveRowStride);
+            var start = groups.SectionAt(offset);
+            var last = groups.SectionAt(offset + viewport.Height);
+            foreach (var i in headers.Keys.Where(i => i < start || i > last).ToArray())
+            {
+                Children.Remove(headers[i]);
+                headers.Remove(i);
+            }
+            for (var i = start; i <= last; i++)
+            {
+                if (headers.ContainsKey(i)) continue;
+                var section = groups.Sections[i];
+                var header = new TextBlock { Text = $"{section.Label}  ·  {section.Count}", FontSize = 12,
+                    FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkSecondary, Padding = new Thickness(4, 6),
+                    TextTrimming = TextTrimming.CharacterEllipsis, IsHitTestVisible = false };
+                AutomationProperties.SetName(header, section.Label);
+                AutomationProperties.SetAutomationId(header, "desktop-media-group");
+                headers.Add(i, header);
+                Children.Add(header);
+            }
+        }
         if (end > first)
         {
             first = Math.Max(0, first - OverscanRows * cols);
@@ -410,10 +456,11 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         var cols = ActiveColumns;
         var stride = Math.Max(1, ActiveRowStride);
         var page = Math.Max(1, (int)(viewport.Height / stride) - 1);
+        var column = Grouped ? groups.Position(tile.Index).Column : tile.Index % cols;
         var next = e.Key switch
         {
-            Key.Left => isListView ? tile.Index : (tile.Index % cols == 0 ? tile.Index : tile.Index - 1),
-            Key.Right => isListView ? tile.Index : (tile.Index % cols == cols - 1 ? tile.Index : Math.Min(items.Count - 1, tile.Index + 1)),
+            Key.Left => isListView ? tile.Index : (column == 0 ? tile.Index : tile.Index - 1),
+            Key.Right => isListView ? tile.Index : ((column == cols - 1 || Grouped && tile.Index + 1 < items.Count && groups.Position(tile.Index + 1).Column == 0) ? tile.Index : Math.Min(items.Count - 1, tile.Index + 1)),
             Key.Up => VerticalIndex(tile.Index, -1),
             Key.Down => VerticalIndex(tile.Index, 1),
             Key.Home => 0,
@@ -435,6 +482,11 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     private int VerticalIndex(int index, int rowDelta)
     {
         var cols = ActiveColumns;
+        if (Grouped)
+        {
+            var pos = groups.Position(index);
+            return groups.IndexAt(Math.Clamp(pos.Row + rowDelta, 0, groups.Rows - 1), pos.Column);
+        }
         var row = Math.Clamp(index / cols + rowDelta, 0, Math.Max(0, RowCount - 1));
         return Math.Min(row * cols + index % cols, items.Count - 1);
     }

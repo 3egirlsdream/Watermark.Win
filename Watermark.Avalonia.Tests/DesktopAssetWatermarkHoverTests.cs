@@ -54,6 +54,14 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
 
             var mediaId = Assert.Single(host.Controller.State.Media).Id;
 
+            // The controller publishes PreviewReady before the queued media strip refresh.
+            await WaitForAsync(() =>
+            {
+                window.UpdateLayout();
+                return mediaStrip.GetVisualDescendants().OfType<Control>().Any(c =>
+                    AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            });
+
             // 1. Hovering an item in the asset list (Grid view) must NOT trigger hover preview.
             var gridTile = Assert.Single(mediaStrip.GetVisualDescendants().OfType<Control>(),
                 c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");

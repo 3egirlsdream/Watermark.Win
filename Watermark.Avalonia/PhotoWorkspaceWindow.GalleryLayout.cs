@@ -8,6 +8,7 @@ public sealed partial class PhotoWorkspaceWindow
 {
     private Task SelectAssetAsync(string id)
     {
+        inspectedFile = null;
         if (!ShowingGalleryFiles) return SelectWorkspacePhotoAsync(id);
         if (!galleryMode) return EditGalleryPhotosAsync([id], selection: checkedPaths.ToArray());
         currentPath = id;
@@ -103,5 +104,7 @@ public sealed partial class PhotoWorkspaceWindow
         UpdateWorkspaceColumns(Bounds.Width);
         UpdateSidebarToggleVisual();
         UpdateTitleBarNavigation();
+        LayoutPhotoDetails();
+        SyncPhotoDetails();
     }
 }

@@ -1,0 +1,282 @@
+using Avalonia;
+using Avalonia.Controls;
+using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Galleries;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+
+namespace Watermark.Avalonia;
+
+public sealed partial class PhotoWorkspaceWindow
+{
+    private readonly AtomicGalleryJson<PhotoBrowserState> browserStore;
+    private PhotoBrowserState browser = PhotoBrowserState.Empty();
+    private Task browserSave = Task.CompletedTask;
+    private readonly GalleryMetadataIndex photoMetadata = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WMImageArtifact, GalleryPhotoMetadata> workspaceMetadata = new();
+    private readonly Dictionary<string, (string Path, GalleryFile File)> workspaceFiles = [];
+    private readonly PhotoDetailsPanel details = new() { IsVisible = false, ZIndex = 5 };
+    private readonly Grid galleryDetailsHost = new() { Width = 335, IsVisible = false };
+    private Dictionary<string, long> addedIndices = new(PhotoGalleryCatalog.Paths);
+    private CancellationTokenSource? enrichment;
+    private CancellationTokenSource? detailsLoad;
+    private NativePreviewBitmapCache.Lease? detailsPixels;
+    private string? detailsKey;
+    private (string? Selection, string Path)? inspectedFile;
+
+    private void ConfigurePhotoBrowser()
+    {
+        mediaPane.OptionsChanged += options =>
+        {
+            UpdateBrowser(state => state with { Ordering = options });
+            _ = RunAsync(EnrichGalleryAsync);
+        };
+        mediaPane.InfoRequested += () => SetDetailsOpen(!browser.InfoOpen);
+        mediaPane.WorkspaceFacts = media =>
+        {
+            var file = WorkspaceFile(media);
+            var data = photoMetadata.Cached(file) ?? WorkspaceMetadata(media);
+            return FactsFor(file, data);
+        };
+        details.SectionsChanged += collapsed => UpdateBrowser(state => state with { CollapsedSections = collapsed });
+        details.CloseRequested += () => SetDetailsOpen(false);
+        details.RefreshRequested += () =>
+        {
+            workspaceFiles.Clear();
+            if (DetailsTarget() is { } t) photoMetadata.Invalidate(t.File.Row.ThumbnailKey!);
+            detailsKey = null;
+            SyncPhotoDetails();
+            _ = RunAsync(EnrichGalleryAsync);
+        };
+        details.PreviewModeChanged += show => UpdateBrowser(state => state with { Histogram = show });
+        details.CopyRequested += name => _ = RunAsync(async () => { if (Clipboard is { } clipboard) await clipboard.SetTextAsync(name); });
+        details.MapRequested += url => _ = RunAsync(() => NativeDialogs.OpenUrlAsync(url));
+        details.NotesChanged += (path, note) =>
+        {
+            UpdateBrowser(state => state.WithNote(path, note));
+            presentedFiles = null;
+            if (ShowingGalleryFiles) PresentGalleryFiles();
+            else { mediaSignature = null; if (!closing && !closed) Refresh(); }
+        };
+    }
+
+    private void UpdateBrowser(Func<PhotoBrowserState, PhotoBrowserState> change)
+    {
+        browser = change(browser);
+        browserSave = SaveAsync(browserSave);
+        async Task SaveAsync(Task previous)
+        {
+            await previous;
+            try { await browserStore.UpdateAsync(stored => change(stored.Normalize())); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            { if (!closed) ShowToast($"保存图库设置失败：{e.Message}", true); }
+        }
+    }
+
+    private PhotoFileFacts FactsFor(GalleryFile file, GalleryPhotoMetadata? data)
+    {
+        var notes = browser.Notes.GetValueOrDefault(file.Path) ?? data?.EmbeddedNotes;
+        return new(file.Length >= 0 ? file.Length : null, file.Created > 0 ? file.Created : null,
+            file.Modified > 0 ? file.Modified : null, addedIndices.TryGetValue(file.Path, out var added) ? added : long.MaxValue,
+            data?.Photo, data?.DurationMs, data?.Place, notes, Path.GetDirectoryName(file.Path));
+    }
+
+    private static bool NeedsMetadata(PhotoListOptions options) =>
+        options.Sort is PhotoSort.Taken or PhotoSort.Dimensions or PhotoSort.Duration ||
+        options.Group is PhotoGroup.Day or PhotoGroup.Month or PhotoGroup.Year or PhotoGroup.Place or PhotoGroup.Camera or PhotoGroup.Lens or PhotoGroup.Rating;
+
+    private async Task EnrichGalleryAsync()
+    {
+        enrichment?.Cancel();
+        galleryMetadataStatus.IsVisible = false;
+        if (!NeedsMetadata(browser.Ordering) || closed || closing) return;
+        var gallery = ShowingGalleryFiles;
+        var files = gallery ? galleryFiles : host.Controller.State.Media.Where(NeedsOriginalMetadata).Select(WorkspaceFile).ToArray();
+        if (files.Length == 0) return;
+        galleryMetadataStatus.IsVisible = gallery && files.Length > 64 && files.Any(file => photoMetadata.Cached(file) is null);
+        using var load = new CancellationTokenSource();
+        enrichment = load;
+        try
+        {
+            await Task.Run(() =>
+            {
+                foreach (var file in files)
+                {
+                    load.Token.ThrowIfCancellationRequested();
+                    photoMetadata.Read(file, load.Token);
+                }
+            }, load.Token);
+            if (load.IsCancellationRequested || closing || closed) return;
+            if (gallery && ReferenceEquals(files, galleryFiles))
+            {
+                presentedFiles = null;
+                PresentGalleryFiles();
+            }
+            else if (!gallery && !ShowingGalleryFiles)
+            {
+                enrichment = null;
+                mediaSignature = null;
+                Refresh();
+            }
+        }
+        catch (OperationCanceledException) when (load.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(enrichment, load))
+            {
+                enrichment = null;
+                galleryMetadataStatus.IsVisible = false;
+            }
+        }
+    }
+
+    private bool NeedsOriginalMetadata(WMWorkspaceMedia media)
+    {
+        if (media.Artifact.Metadata is null) return true;
+        return browser.Ordering.Sort == PhotoSort.Duration && IsAnimationFormat(media.DisplayName);
+    }
+
+    private static bool IsAnimationFormat(string name) =>
+        Path.GetExtension(name).ToLowerInvariant() is ".webp" or ".png";
+
+    private async Task RememberGalleryOrderAsync(PhotoGallery gallery, CancellationToken token)
+    {
+        if (galleryFiles.All(f => addedIndices.ContainsKey(f.Path))) return;
+        var discovered = galleryFiles.Select(f => f.Path).ToArray();
+        var options = await galleryCatalog.UpdateAsync(all => all.Select(g => g.Id == gallery.Id
+            ? g with { AddedOrder = (g.AddedOrder ?? g.Files).Concat(discovered).Distinct(PhotoGalleryCatalog.Paths).ToArray() } : g).ToArray());
+        token.ThrowIfCancellationRequested();
+        if (activeGallery?.Id != gallery.Id || closed || closing) return;
+        SetGalleryOptions(options, gallery.Id);
+        presentedFiles = null;
+        PresentGalleryFiles();
+    }
+
+    private GalleryFile WorkspaceFile(WMWorkspaceMedia media)
+    {
+        var path = OriginalPath(media) ?? media.Artifact.FilePath;
+        if (indexedGalleryFiles.TryGetValue(path, out var file)) return file;
+        if (workspaceFiles.TryGetValue(media.Id, out var cached) && PhotoGalleryCatalog.Paths.Equals(cached.Path, path))
+            return cached.File;
+        var info = new FileInfo(path);
+        try
+        {
+            if (info.Exists)
+            {
+                var original = new GalleryFile(path, info.Length, info.LastWriteTimeUtc.Ticks, null, true, info.CreationTimeUtc.Ticks);
+                workspaceFiles[media.Id] = (path, original);
+                return original;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return new(path, -1, 0, null, true);
+    }
+
+    private GalleryPhotoMetadata WorkspaceMetadata(WMWorkspaceMedia media) =>
+        workspaceMetadata.GetValue(media.Artifact, artifact =>
+        {
+            var photo = artifact.Metadata ?? new WMPhotoMetadata();
+            return GalleryPhotoMetadata.From(photo with { Width = photo.Width ?? artifact.Width, Height = photo.Height ?? artifact.Height },
+                artifact.Exif);
+        });
+
+    private string? BrowserSelection => ShowingGalleryFiles ? currentPath : host.Controller.State.CurrentMediaId;
+
+    private (GalleryFile File, WMWorkspaceMedia? Media)? DetailsTarget()
+    {
+        if (inspectedFile is { } requested && requested.Selection != BrowserSelection) inspectedFile = null;
+        var requestedPath = inspectedFile?.Path;
+        if ((requestedPath ?? currentPath) is { } original && ShowingGalleryFiles && indexedGalleryFiles.TryGetValue(original, out var file))
+            return (file, null);
+        if (galleryMode) return null;
+        var media = requestedPath is null ? host.Controller.State.CurrentMedia : host.Controller.State.Media.FirstOrDefault(m =>
+            m.Id == requestedPath || PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), requestedPath));
+        return media is null ? null : (WorkspaceFile(media), media);
+    }
+
+    private void SetDetailsOpen(bool open)
+    {
+        if (open != browser.InfoOpen) UpdateBrowser(state => state with { InfoOpen = open });
+        LayoutPhotoDetails();
+        SyncPhotoDetails();
+    }
+
+    private void LayoutPhotoDetails()
+    {
+        var parent = galleryMode ? galleryDetailsHost : workspacePage;
+        if (!ReferenceEquals(details.Parent, parent))
+        {
+            (details.Parent as Panel)?.Children.Remove(details);
+            Grid.SetColumn(details, galleryMode ? 0 : 2);
+            parent.Children.Add(details);
+        }
+        galleryDetailsHost.IsVisible = galleryMode && browser.InfoOpen;
+        details.IsVisible = browser.InfoOpen && !libraryPage.IsVisible;
+        workspaceInspector.IsVisible = galleryMode || !browser.InfoOpen;
+        mediaPane.SetInfoVisible(browser.InfoOpen);
+    }
+
+    private Task ShowPhotoMetadataAsync()
+    {
+        inspectedFile = null;
+        SetDetailsOpen(true);
+        return Task.CompletedTask;
+    }
+
+    private Task ShowFileMetadataAsync(string path)
+    {
+        inspectedFile = (BrowserSelection, path);
+        SetDetailsOpen(true);
+        return Task.CompletedTask;
+    }
+
+    private void SyncPhotoDetails()
+    {
+        if (closing || closed) return;
+        var target = browser.InfoOpen && details.IsVisible ? DetailsTarget() : null;
+        var key = target is { } t ? $"{t.File.Row.ThumbnailKey}|{t.Media?.Id}" : null;
+        if (detailsKey == key) return;
+        detailsKey = key;
+        detailsLoad?.Cancel();
+        details.Clear(key is null ? "选择图片以查看详细信息" : "正在读取图片信息…");
+        detailsPixels?.Dispose(); detailsPixels = null;
+        if (target is { } selected) _ = RunAsync(() => LoadPhotoDetailsAsync(selected.File, selected.Media));
+    }
+
+    private async Task LoadPhotoDetailsAsync(GalleryFile file, WMWorkspaceMedia? media)
+    {
+        using var load = new CancellationTokenSource();
+        detailsLoad = load;
+        NativePreviewBitmapCache.Lease? lease = null;
+        try
+        {
+            var data = media is null ? null : WorkspaceMetadata(media);
+            if (data is null || (file.Length >= 0 && (media!.Artifact.Metadata is null || IsAnimationFormat(media.DisplayName))))
+            {
+                var original = await Task.Run(() => photoMetadata.Read(file, load.Token, includeTags: true), load.Token);
+                if (data is null) data = original;
+                else if (media!.Artifact.Metadata is not null) data = data with { DurationMs = original.DurationMs };
+                else
+                {
+                    var tags = new Dictionary<string, string>(original.Exif, StringComparer.Ordinal);
+                    foreach (var (key, value) in data.Exif) tags[key] = value;
+                    data = GalleryPhotoMetadata.From(original.Photo with
+                    {
+                        Width = original.Photo.Width ?? data.Photo.Width,
+                        Height = original.Photo.Height ?? data.Photo.Height
+                    }, tags, original.DurationMs);
+                }
+            }
+            if (load.IsCancellationRequested || closing || closed) return;
+            details.Show(file, data, browser.Notes.GetValueOrDefault(file.Path) ?? data.EmbeddedNotes, media?.DisplayName);
+            if (media is not null && host.Controller.GetMediaPreviewUrl(media.Id) is { } url)
+                lease = thumbnails.AcquireThumbnail(url, () => host.Surfaces.OpenRead(url), 160);
+            else lease = await LoadGalleryThumbnailAsync(file.Row, load.Token);
+            if (load.IsCancellationRequested || closing || closed) return;
+            details.SetPreview(lease?.Bitmap);
+            detailsPixels = lease; lease = null;
+        }
+        catch (OperationCanceledException) when (load.IsCancellationRequested) { }
+        finally { lease?.Dispose(); if (ReferenceEquals(detailsLoad, load)) detailsLoad = null; }
+    }
+}

@@ -27,6 +27,16 @@ public sealed partial class PhotoWorkspaceWindow
             // Always launch into a clean blank window without resuming prior workspace sessions.
             await host.CreateAsync(token);
             token.ThrowIfCancellationRequested();
+            try
+            {
+                browser = (await browserStore.ReadAsync()).Normalize();
+                mediaPane.SetOptions(browser.Ordering);
+                details.SetMode(browser.Histogram);
+                details.SetSections(browser.CollapsedSections);
+                LayoutPhotoDetails();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            { ShowToast($"读取浏览设置失败：{ex.Message}", true); }
             try { SetGalleryOptions(await galleryCatalog.ReadAsync(), null); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
             { ShowToast($"读取图库配置失败：{ex.Message}", true); }

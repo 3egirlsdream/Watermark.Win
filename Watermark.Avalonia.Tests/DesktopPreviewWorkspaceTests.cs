@@ -250,11 +250,17 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var preview = Assert.IsType<string>(fixture.Host.Controller.State.PreviewUrl);
         await Until(() => Field<string?>(window, "displayedUrl") == preview && Field<Bitmap?>(window, "displayed") is not null);
         var before = fixture.Host.Metrics.Snapshot(); var cache = Field<NativePreviewBitmapCache>(window, "previewPixels"); var decodes = cache.DecodeCount;
+        await Until(() =>
+        {
+            window.UpdateLayout();
+            return window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "查看 EXIF");
+        });
         Button(window, "查看 EXIF").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
-        await Until(() => window.OwnedWindows.OfType<PhotoMetadataWindow>().Any()); var dialog = window.OwnedWindows.OfType<PhotoMetadataWindow>().Single();
-        Assert.All(dialog.GetVisualDescendants().OfType<TextBox>().Where(field => AutomationProperties.GetName(field) != "搜索 EXIF 字段"),
-            field => Assert.True(field.IsReadOnly));
-        dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); await Until(() => !dialog.IsVisible); window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        var panel = window.GetVisualDescendants().OfType<Galleries.PhotoDetailsPanel>().Single();
+        await Until(() => panel.IsEffectivelyVisible && panel.GetVisualDescendants().OfType<TextBox>().Any(t => t.IsEffectivelyVisible));
+        Assert.Empty(window.OwnedWindows.OfType<PhotoMetadataWindow>());
+        Button(panel, "收起详细信息").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await Until(() => !panel.IsVisible);
         Assert.Equal(decodes, cache.DecodeCount); Assert.Equal(before.Calls.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
     }
 

@@ -6,10 +6,10 @@ using Watermark.Avalonia.Controls;
 
 namespace Watermark.Avalonia.Galleries;
 
-internal sealed record GalleryFile(string Path, long Length, long Modified, string? SourceFolder, bool Imported)
+internal sealed record GalleryFile(string Path, long Length, long Modified, string? SourceFolder, bool Imported, long Created = 0)
 {
     public DesktopAssetRow Row { get; } = new(Path, System.IO.Path.GetFileName(Path), false, $"{Path}|{Length}|{Modified}",
-        SourceFolder: SourceFolder, Imported: Imported);
+        SourceFolder: SourceFolder, Imported: Imported, Facts: new(Bytes: Length, Created: Created, Modified: Modified));
 }
 internal sealed record GallerySnapshot(GalleryFile[] Files, string[] Unavailable);
 
@@ -47,7 +47,7 @@ internal static class GalleryFileLoader
                     {
                         var previous = files[index];
                         if (file.SourceFolder is null || previous.SourceFolder is not null) return;
-                        files[index] = new(previous.Path, previous.Length, previous.Modified, file.SourceFolder, previous.Imported);
+                        files[index] = new(previous.Path, previous.Length, previous.Modified, file.SourceFolder, previous.Imported, previous.Created);
                     }
                     else
                     {
@@ -68,7 +68,7 @@ internal static class GalleryFileLoader
                     try
                     {
                         var info = new FileInfo(path);
-                        await AddAsync(new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks, null, true));
+                        await AddAsync(new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks, null, true, info.CreationTimeUtc.Ticks));
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unavailable.Add(path); }
                 }
@@ -79,7 +79,7 @@ internal static class GalleryFileLoader
                     try
                     {
                         var entries = new FileSystemEnumerable<GalleryFile>(folder,
-                            (ref FileSystemEntry e) => new(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks, folder, false),
+                            (ref FileSystemEntry e) => new(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks, folder, false, e.CreationTimeUtc.UtcTicks),
                             new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = SkippedAttributes })
                         {
                             ShouldIncludePredicate = (ref FileSystemEntry e) =>

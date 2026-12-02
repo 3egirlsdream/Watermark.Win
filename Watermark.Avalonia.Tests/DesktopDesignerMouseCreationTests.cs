@@ -735,7 +735,7 @@ public sealed class DesktopDesignerMouseCreationTests
     /// Injects a standard JPEG APP1 EXIF segment (IFD0 + ExifIFD + GPSIFD) so the synthetic photo
     /// behaves like a real camera JPEG when loaded into DesktopTemplateDesigner.
     /// </summary>
-    private static void EmbedRealCameraExif(string jpegPath)
+    internal static void EmbedRealCameraExif(string jpegPath)
     {
         var jpeg = File.ReadAllBytes(jpegPath);
         Assert.True(jpeg.Length > 2 && jpeg[0] == 0xFF && jpeg[1] == 0xD8);

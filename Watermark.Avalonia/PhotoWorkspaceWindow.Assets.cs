@@ -63,7 +63,7 @@ public sealed partial class PhotoWorkspaceWindow
         var media = expected.Media.First(m => m.Id == id);
         return OriginalPath(media) is { } path && File.Exists(path)
             ? [FileQuickActions([path]), new Separator(), open, setWatermark, removeWatermark, new Separator(), .. CreateFileCommands([path]), new Separator(), removeAsset]
-            : [open, setWatermark, removeWatermark, removeAsset];
+            : [open, setWatermark, removeWatermark, MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(id)), removeAsset];
 
         bool CanRemove()
         {

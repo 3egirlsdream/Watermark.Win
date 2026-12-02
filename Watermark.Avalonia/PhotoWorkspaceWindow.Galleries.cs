@@ -16,6 +16,8 @@ public sealed partial class PhotoWorkspaceWindow
     private readonly NativeSelect gallerySelect = new() { Width = 185, PlaceholderText = "选择图库…" };
     private readonly TextBlock galleryStatus = new() { FontSize = 12, Foreground = StudioTheme.InkMuted,
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis };
+    private readonly TextBlock galleryMetadataStatus = new() { Text = "正在读取图片信息…", FontSize = 12, Foreground = StudioTheme.InkMuted,
+        VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
     private readonly NativePreviewBitmapCache galleryThumbnails = new(24L * 1024 * 1024, 300);
     private readonly SemaphoreSlim thumbnailSlots = new(3);
     private readonly HashSet<string> checkedPaths = new(PhotoGalleryCatalog.Paths);
@@ -67,7 +69,7 @@ public sealed partial class PhotoWorkspaceWindow
         refresh.IsEnabled = galleryEdit.IsEnabled = false;
         galleryToolbar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
             Children = { switchLabel, gallerySelect, refresh } });
-        galleryToolbar.Children.Add(At(galleryStatus, 1));
+        galleryToolbar.Children.Add(At(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { galleryStatus, galleryMetadataStatus } }, 1));
         galleryToolbar.Children.Add(At(galleryEdit, 2));
         var backgroundMenu = new ContextMenu();
         backgroundMenu.Opening += (_, e) =>
@@ -83,7 +85,10 @@ public sealed partial class PhotoWorkspaceWindow
             }
         };
         mediaPane.MediaViewport.ContextMenu = backgroundMenu;
-        var pane = new Grid { RowDefinitions = new("Auto,*") };
+        var pane = new Grid { RowDefinitions = new("Auto,*"), ColumnDefinitions = new("*,Auto") };
+        Grid.SetColumn(galleryDetailsHost, 1);
+        Grid.SetRowSpan(galleryDetailsHost, 2);
+        pane.Children.Add(galleryDetailsHost);
         pane.Children.Add(galleryToolbar);
         Grid.SetRow(mediaPane, 1);
         pane.Children.Add(mediaPane);
@@ -108,6 +113,8 @@ public sealed partial class PhotoWorkspaceWindow
                 ToolTip.SetTip(galleryStatus, null);
                 PresentGalleryFiles();
             }
+            addedIndices = (activeGallery?.AddedOrder ?? activeGallery?.Files ?? []).Distinct(PhotoGalleryCatalog.Paths)
+                .Select((path,index) => (path,index)).ToDictionary(p => p.path, p => (long)p.index, PhotoGalleryCatalog.Paths);
             gallerySelect.ItemsSource = galleries;
             gallerySelect.SelectedItem = activeGallery;
             galleryManager?.SetGalleries(options, galleryManager.SelectedGallery?.Id);
@@ -143,6 +150,8 @@ public sealed partial class PhotoWorkspaceWindow
         galleryLoad?.Cancel();
         if (activeGallery?.Id != gallery.Id)
         {
+            inspectedFile = null;
+            enrichment?.Cancel();
             galleryFiles = [];
             checkedPaths.Clear();
             currentPath = null;
@@ -156,6 +165,7 @@ public sealed partial class PhotoWorkspaceWindow
     private async Task ReloadGalleryAsync()
     {
         galleryLoad?.Cancel();
+        enrichment?.Cancel();
         if (activeGallery is not { } gallery) return;
         using var load = new CancellationTokenSource();
         galleryLoad = load;
@@ -173,6 +183,11 @@ public sealed partial class PhotoWorkspaceWindow
                 }
                 last = snapshot;
             }
+            await RememberGalleryOrderAsync(gallery, load.Token);
+            load.Token.ThrowIfCancellationRequested();
+            photoMetadata.Retain(galleryFiles.Select(f => f.Row.ThumbnailKey!).ToHashSet(StringComparer.Ordinal));
+            await EnrichGalleryAsync();
+            load.Token.ThrowIfCancellationRequested();
             var found = galleryFiles.Select(f => f.Path).ToHashSet(PhotoGalleryCatalog.Paths);
             var previousCount = checkedPaths.Count;
             checkedPaths.IntersectWith(found);
@@ -193,7 +208,7 @@ public sealed partial class PhotoWorkspaceWindow
         galleryOverview.IsVisible = galleryMode && activeGallery is null && galleries.Length > 0;
         if (!ReferenceEquals(presentedFiles, galleryFiles))
         {
-            galleryRows = galleryFiles.Select(file => file.Row).ToArray();
+            galleryRows = galleryFiles.Select(file => file.Row with { Facts = FactsFor(file, photoMetadata.Cached(file)) }).ToArray();
             indexedGalleryFiles = galleryFiles.ToDictionary(f => f.Path, PhotoGalleryCatalog.Paths);
             presentedFiles = galleryFiles;
         }
@@ -204,6 +219,7 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths);
         galleryEdit.IsEnabled = currentPath is not null || checkedPaths.Count > 0;
         removeMedia.IsEnabled = checkedPaths.Count > 0;
+        SyncPhotoDetails();
     }
 
     private async Task<NativePreviewBitmapCache.Lease?> LoadGalleryThumbnailAsync(DesktopAssetRow row, CancellationToken token)

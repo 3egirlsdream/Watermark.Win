@@ -1,10 +1,9 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia.Galleries;
 
-internal sealed record PhotoGallery(string Id, string Name, string[] Folders, string[] Files, string[] Excluded)
+internal sealed record PhotoGallery(string Id, string Name, string[] Folders, string[] Files, string[] Excluded, string[]? AddedOrder = null)
 {
     public static PhotoGallery Create(string name) => new(Guid.NewGuid().ToString("N"), name, [], [], []);
     public override string ToString() => Name;
@@ -18,41 +17,12 @@ internal sealed class PhotoGalleryCatalog(string directory)
     internal static readonly StringComparer Paths = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    private string ConfigPath => Path.Combine(directory, "galleries.json");
+    private readonly AtomicGalleryJson<PhotoGallery[]> config = new(Path.Combine(directory, "galleries.json"),
+        GalleryJsonContext.Default.PhotoGalleryArray, () => [new("default", "我的图库", [], [], [])]);
 
-    public async Task<PhotoGallery[]> ReadAsync()
-    {
-        try
-        {
-            using var stream = new FileStream(ConfigPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            return await JsonSerializer.DeserializeAsync(stream, GalleryJsonContext.Default.PhotoGalleryArray)
-                ?? throw new InvalidDataException("图库配置为空。");
-        }
-        catch (FileNotFoundException) { return DefaultCatalog(); }
-        catch (DirectoryNotFoundException) { return DefaultCatalog(); }
-    }
-
-    private static PhotoGallery[] DefaultCatalog() => [new("default", "我的图库", [], [], [])];
-
-    // Reload under the writer lock: different windows can edit different galleries concurrently.
-    public async Task<PhotoGallery[]> UpdateAsync(Func<PhotoGallery[], PhotoGallery[]> update,
-        Action? beforeReplace = null, Action? rollback = null)
-    {
-        Directory.CreateDirectory(directory);
-        using var writer = await AcquireWriterAsync();
-        var updated = update(await ReadAsync());
-        var temp = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            await using (var stream = File.Create(temp))
-                await JsonSerializer.SerializeAsync(stream, updated, GalleryJsonContext.Default.PhotoGalleryArray);
-            beforeReplace?.Invoke();
-            try { File.Move(temp, ConfigPath, overwrite: true); }
-            catch { rollback?.Invoke(); throw; }
-            return updated;
-        }
-        finally { File.Delete(temp); }
-    }
+    public Task<PhotoGallery[]> ReadAsync() => config.ReadAsync();
+    public Task<PhotoGallery[]> UpdateAsync(Func<PhotoGallery[], PhotoGallery[]> update, Action? beforeReplace = null,
+        Action? rollback = null) => config.UpdateAsync(update, beforeReplace, rollback);
 
     public async Task<(PhotoGallery[] Galleries, string[] Paths)> ImportAsync(string galleryId, IReadOnlyList<IWMPhotoImportSource> sources)
     {
@@ -94,15 +64,6 @@ internal sealed class PhotoGalleryCatalog(string directory)
         }
     }
 
-    private async Task<FileStream> AcquireWriterAsync()
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            try { return new FileStream(ConfigPath + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
-            catch (IOException) when (attempt < 50) { await Task.Delay(40); }
-        }
-    }
-
     internal static string[] Include(IEnumerable<string> existing, IEnumerable<string> additions) =>
         existing.Concat(additions.Select(Path.GetFullPath)).Distinct(Paths).ToArray();
 
@@ -115,18 +76,20 @@ internal sealed class PhotoGalleryCatalog(string directory)
     internal static PhotoGallery AddFiles(PhotoGallery gallery, string[] files) => gallery with
     {
         Files = Include(gallery.Files, files),
+        AddedOrder = Include(gallery.AddedOrder ?? gallery.Files, files),
         Excluded = gallery.Excluded.Except(files, Paths).ToArray()
     };
 
     internal static PhotoGallery RemoveFiles(PhotoGallery gallery, string[] paths) => gallery with
     {
         Files = gallery.Files.Except(paths, Paths).ToArray(),
+        AddedOrder = gallery.AddedOrder?.Except(paths, Paths).ToArray(),
         Excluded = Include(gallery.Excluded, paths.Where(path => ContainsFolder(gallery, Path.GetDirectoryName(path))))
     };
 
     internal static PhotoGallery RenameFile(PhotoGallery gallery, string source, string target)
     {
         string[] Replace(string[] paths) => paths.Select(p => Paths.Equals(p, source) ? target : p).Distinct(Paths).ToArray();
-        return gallery with { Files = Replace(gallery.Files), Excluded = Replace(gallery.Excluded) };
+        return gallery with { Files = Replace(gallery.Files), Excluded = Replace(gallery.Excluded), AddedOrder = gallery.AddedOrder is { } order ? Replace(order) : null };
     }
 }

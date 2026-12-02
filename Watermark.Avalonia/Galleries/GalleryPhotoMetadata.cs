@@ -1,0 +1,130 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Shared.Models;
+
+namespace Watermark.Avalonia.Galleries;
+
+internal sealed record GalleryPhotoMetadata(WMPhotoMetadata Photo, IReadOnlyDictionary<string, string> Exif, long? DurationMs,
+    string? Place, PhotoNotes EmbeddedNotes)
+{
+    public static GalleryPhotoMetadata From(WMPhotoMetadata photo, IReadOnlyDictionary<string, string> tags, long? duration = null)
+    {
+        string? Tag(params string[] names) => names.Select(n => tags.GetValueOrDefault(n)).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+        int.TryParse(Tag("Rating", "StarRating"), out var stars);
+        var city = Tag("City", "Sub-location", "Sublocation", "Location");
+        var region = Tag("ProvinceState", "State", "CountryPrimaryLocationName", "Country");
+        var place = string.Join(" · ", new[] { city, region }.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct());
+        if (place.Length == 0 && photo.Latitude is { } lat && photo.Longitude is { } lon)
+            place = FormattableString.Invariant($"{lat:F3}, {lon:F3}");
+        return new(photo, tags, duration, place.Length == 0 ? null : place, new(Rating: Math.Clamp(stars, 0, 5),
+            Title: Tag("ObjectName", "Title", "XPTitle") ?? "", Description: Tag("ImageDescription", "CaptionAbstract", "Description") ?? ""));
+    }
+}
+
+internal sealed class GalleryMetadataIndex
+{
+    private sealed class Entry
+    {
+        public GalleryPhotoMetadata? Summary;
+        public GalleryPhotoMetadata? Details;
+    }
+    private static readonly Dictionary<string, string> NoTags = [];
+    private readonly Queue<Entry> recent = new();
+    private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    public void Retain(IReadOnlySet<string> keys)
+    {
+        foreach (var key in entries.Keys)
+            if (!keys.Contains(key)) entries.TryRemove(key, out _);
+    }
+    public void Invalidate(string key) => entries.TryRemove(key, out _);
+    public GalleryPhotoMetadata? Cached(GalleryFile file) => entries.TryGetValue(file.Row.ThumbnailKey!, out var e) ? Volatile.Read(ref e.Summary) : null;
+    public GalleryPhotoMetadata Read(GalleryFile file, CancellationToken token, bool includeTags = false)
+    {
+        var entry = entries.GetOrAdd(file.Row.ThumbnailKey!, _ => new());
+        lock (entry)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!includeTags && entry.Summary is { } summary) return summary;
+            if (Volatile.Read(ref entry.Details) is { } full) return full;
+            var data = ReadFile(file.Path, token);
+            Volatile.Write(ref entry.Summary, data with { Exif = NoTags });
+            // Sorting a large folder needs only compact fields; keep full EXIF for recent selections.
+            lock (recent)
+            {
+                Volatile.Write(ref entry.Details, data);
+                recent.Enqueue(entry);
+                if (recent.Count > 16) Volatile.Write(ref recent.Dequeue().Details, null);
+            }
+            return data;
+        }
+    }
+    internal static GalleryPhotoMetadata ReadFile(string path, CancellationToken token = default)
+    {
+        var reader = new WMMetadataExtractorReader();
+        var result = reader.Read(path);
+        var photo = result.Metadata;
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        long? duration = null;
+        try
+        {
+            if (photo.Width is not > 0 || photo.Height is not > 0 || extension is ".png" or ".webp")
+            {
+                using var stream = File.OpenRead(path);
+                if (extension == ".webp")
+                {
+                    result = reader.Read(stream);
+                    photo = result.Metadata;
+                }
+                if (extension == ".png") duration = ReadPngDuration(stream, token);
+                if (photo.Width is not > 0 || photo.Height is not > 0 || extension == ".webp")
+                {
+                    stream.Position = 0;
+                    using var codec = SKCodec.Create(stream);
+                    if (codec is not null)
+                    {
+                        photo = photo with { Width = photo.Width ?? codec.Info.Width, Height = photo.Height ?? codec.Info.Height };
+                        if (codec.FrameCount > 1) duration = codec.FrameInfo.Sum(frame => (long)frame.Duration);
+                    }
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        return GalleryPhotoMetadata.From(photo, result.ToCompatibilityExifDictionary(), duration);
+    }
+
+    // Skia exposes only the first PNG frame. Read APNG frame delays and seek past compressed image data.
+    private static long? ReadPngDuration(Stream stream, CancellationToken token)
+    {
+        Span<byte> chunk = stackalloc byte[8];
+        Span<byte> frame = stackalloc byte[26];
+        stream.ReadExactly(chunk);
+        if (BinaryPrimitives.ReadUInt64BigEndian(chunk) != 0x89504E470D0A1A0A) return null;
+        var animated = false;
+        var count = 0;
+        double milliseconds = 0;
+        while (stream.Length - stream.Position >= 12)
+        {
+            token.ThrowIfCancellationRequested();
+            stream.ReadExactly(chunk);
+            var length = BinaryPrimitives.ReadUInt32BigEndian(chunk);
+            var end = stream.Position + length + 4;
+            if (end > stream.Length) return null;
+            var type = chunk[4..];
+            if (type.SequenceEqual("acTL"u8)) animated = true;
+            else if (!animated && type.SequenceEqual("IDAT"u8)) return null;
+            else if (animated && length == 26 && type.SequenceEqual("fcTL"u8))
+            {
+                stream.ReadExactly(frame);
+                var numerator = BinaryPrimitives.ReadUInt16BigEndian(frame[20..]);
+                var denominator = BinaryPrimitives.ReadUInt16BigEndian(frame[22..]);
+                milliseconds += numerator * 1000.0 / (denominator == 0 ? 100 : denominator);
+                count++;
+            }
+            else if (type.SequenceEqual("IEND"u8)) break;
+            stream.Position = end;
+        }
+        return count > 1 ? (long)Math.Round(milliseconds) : null;
+    }
+}
