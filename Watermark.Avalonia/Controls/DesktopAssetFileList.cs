@@ -17,7 +17,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.Avalonia.Controls;
 
 /// <summary>Virtualized photo grid and file list sharing selection, keyboard navigation and group headers.</summary>
-internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
+internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
 {
     internal const double ListRowHeight = 36;
     private const int OverscanRows = 2;
@@ -78,6 +78,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         ClipToBounds = true;
         backdropLayer = new RowBackdropLayer(this) { IsHitTestVisible = false };
         Children.Add(backdropLayer);
+        ConfigureBoxSelection();
         ratioRefresh.Tick += (_, _) =>
         {
             if (IsViewportMoving && Appearance.Compact && !isListView) return;
@@ -134,6 +135,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         set
         {
             if (isListView == value) return;
+            EndBoxSelection();
             isListView = value;
             if (!value && Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
             CloseMenus();
@@ -184,6 +186,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
     private void UpdateItems(bool keepAnchor = true)
     {
+        EndBoxSelection();
         StopMorph();
         var oldIndex = VisibleRange().First;
         var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
@@ -387,6 +390,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        EndBoxSelection();
         ratioRefresh.Stop();
         StopMorph();
         ClearThumbnails();
@@ -453,6 +457,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         SetViewport(new(width, height));
         RealizeTiles();
         backdropLayer.Measure(viewport);
+        if (selectionLayer.IsVisible) selectionLayer.Measure(viewport);
         foreach (var header in headers.Values) header.Measure(new Size(width, PhotoGroupLayout.HeaderHeight));
         foreach (var tile in realized.Values) tile.Measure(TileLayoutSize(tile, groups.Bounds(tile.Index).Size));
         return viewport;
@@ -466,6 +471,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             RealizeTiles();
         }
         backdropLayer.Arrange(new Rect(finalSize));
+        if (selectionLayer.IsVisible) selectionLayer.Arrange(new Rect(finalSize));
         foreach (var (index, header) in headers)
             header.Arrange(new Rect(0, groups.Sections[index].Top - offset, finalSize.Width, PhotoGroupLayout.HeaderHeight));
         foreach (var tile in realized.Values)

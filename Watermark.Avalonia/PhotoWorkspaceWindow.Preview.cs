@@ -1,7 +1,38 @@
+using Avalonia.Controls;
+using Watermark.Avalonia.Controls;
+
 namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
+    private MenuItem CreatePhotoComparisonCommand(bool contextSelected = true)
+    {
+        var pair = contextSelected ? mediaPane.SelectedVisibleRows.Take(2).ToArray() : [];
+        var state = host.Controller.State;
+        var galleryId = activeGallery?.Id;
+        var inGallery = galleryMode;
+        var command = MoreCommand("对比照片", "columns", async () =>
+        {
+            if (pair.Length != 2 || !IsWorkspaceContextCurrent(state) ||
+                activeGallery?.Id != galleryId || galleryMode != inGallery) return;
+            var window = new PhotoComparisonWindow(pair[0].DisplayName, pair[1].DisplayName);
+            await window.ShowForAsync(this, (index, token) => LoadPhotoAsync(pair[index], token));
+        });
+        command.IsEnabled = pair.Length == 2;
+        return command;
+
+        Task<NativePreviewBitmapCache.Lease?> LoadPhotoAsync(DesktopAssetRow row, CancellationToken token)
+        {
+            var media = row.WorkspaceMedia ?? state.Media.FirstOrDefault(m =>
+                MatchesGalleryVersion(m) && Galleries.PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), row.Id));
+            if (media is not null && !inGallery)
+                return Task.Run(() => host.Controller.ReadMediaPreviewAsync(media.Id, state.SessionGeneration, previewPixels.Acquire, token), token);
+            if (media is not null && host.Controller.GetMediaPreviewUrl(media.Id) is { } originalUrl)
+                return Task.Run(() => previewPixels.Acquire(originalUrl, () => host.Surfaces.OpenRead(originalUrl)), token);
+            return Task.Run(() => host.GalleryPhotos.ReadAsync(row.Id, state.SessionGeneration, null, previewPixels.Acquire, token), token);
+        }
+    }
+
     private async Task HoldComparisonAsync(bool active)
     {
         if (active)

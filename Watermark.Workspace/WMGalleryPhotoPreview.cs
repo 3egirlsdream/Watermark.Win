@@ -2,7 +2,7 @@ using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
 
-/// <summary>One uncommitted gallery original can be hovered across templates, then adopted by the editor.</summary>
+/// <summary>Retains the last two prepared originals for photo comparison, template previews and adoption by the editor.</summary>
 public sealed class WMGalleryPhotoPreview
 {
     private readonly WMNativeWorkspaceHost host;
@@ -10,13 +10,13 @@ public sealed class WMGalleryPhotoPreview
     private readonly IWMExecutionProfileProvider profiles;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly CancellationToken lifetime;
-    private PreparedSource? cached;
+    private readonly List<PreparedSource> cached = new(2);
 
     internal WMGalleryPhotoPreview(WMNativeWorkspaceHost host, WMImageImportService importer,
         IWMExecutionProfileProvider profiles, CancellationToken lifetime)
     { this.host = host; this.importer = importer; this.profiles = profiles; this.lifetime = lifetime; }
 
-    public async Task<T?> ReadAsync<T>(string path, long generation, WMWorkspaceTemplateEdit edit,
+    public async Task<T?> ReadAsync<T>(string path, long generation, WMWorkspaceTemplateEdit? edit,
         Func<WMWorkspacePreview, T?> read, CancellationToken token) where T : class
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
@@ -27,15 +27,22 @@ public sealed class WMGalleryPhotoPreview
             if (state.SessionGeneration != generation || state.SessionId is null) return null;
             var directory = host.Sessions.GetSessionDirectory(state.SessionId);
             var file = new FileInfo(path);
-            if (cached?.Matches(file, generation) != true)
+            var source = cached.Find(s => s.Matches(file, generation));
+            if (source is null)
             {
-                Clear();
                 var version = (file.Length, file.LastWriteTimeUtc.Ticks);
                 var media = await importer.ImportAsync([path], directory, profiles.GetInteractiveProfile(),
                     cancellationToken: linked.Token).ConfigureAwait(false);
-                cached = new PreparedSource(path, generation, version, directory, media.Single());
+                source = new PreparedSource(path, generation, version, directory, media.Single());
+                if (cached.Count == 2)
+                {
+                    cached[0].Release();
+                    cached.RemoveAt(0);
+                }
             }
-            return await host.Controller.ReadGalleryCandidateAsync(cached.Media!, generation, edit, read, linked.Token).ConfigureAwait(false);
+            else cached.Remove(source);
+            cached.Add(source);
+            return await host.Controller.ReadGalleryCandidateAsync(source.Media!, generation, edit, read, linked.Token).ConfigureAwait(false);
         }
         finally { gate.Release(); }
     }
@@ -45,14 +52,17 @@ public sealed class WMGalleryPhotoPreview
         await gate.WaitAsync(lifetime).ConfigureAwait(false);
         try
         {
-            var sources = paths.Select(path => cached?.Matches(new FileInfo(path), generation) == true
-                ? (IWMPhotoImportSource)cached : new WMPhotoImportSource(Path.GetFileName(path),
-                    _ => Task.FromResult<Stream>(File.OpenRead(path)), localPath: path)).ToArray();
+            var sources = paths.Select(path =>
+            {
+                var file = new FileInfo(path);
+                return (IWMPhotoImportSource?)cached.Find(s => s.Matches(file, generation))
+                    ?? new WMPhotoImportSource(file.Name, _ => Task.FromResult<Stream>(File.OpenRead(path)), localPath: path);
+            }).ToArray();
             await host.Controller.ImportMediaAsync(sources, lifetime, generation).ConfigureAwait(false);
         }
         finally
         {
-            if (cached?.Media is null) cached = null;
+            cached.RemoveAll(s => s.Media is null);
             gate.Release();
         }
     }
@@ -66,8 +76,8 @@ public sealed class WMGalleryPhotoPreview
 
     private void Clear()
     {
-        cached?.Release();
-        cached = null;
+        foreach (var source in cached) source.Release();
+        cached.Clear();
     }
 
     internal sealed class PreparedSource(string path, long generation, (long, long) version, string directory, WMWorkspaceMedia photo)

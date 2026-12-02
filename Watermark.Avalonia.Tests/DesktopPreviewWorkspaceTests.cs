@@ -23,6 +23,46 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed partial class DesktopPreviewWorkspaceTests
 {
+    [AvaloniaFact]
+    public async Task PhotoComparisonReopensVirtualWorkspacePhotosFromCacheWithoutChangingSelection()
+    {
+        await using var fixture = await Fixture.Open();
+        var controller = fixture.Host.Controller;
+        await controller.SetAllMediaSelectionAsync(true, controller.SessionGeneration);
+        var strip = fixture.Window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+        await Until(() => strip.SelectedVisibleRows.Count() == 2);
+        var current = controller.State.CurrentMediaId;
+        var url = controller.State.PreviewUrl;
+        var cache = Field<NativePreviewBitmapCache>(fixture.Window, "previewPixels");
+        var first = await OpenComparisonAsync();
+        var decodes = cache.DecodeCount;
+        var metrics = fixture.Host.Metrics.Snapshot().Calls;
+        first.Close();
+        var second = await OpenComparisonAsync();
+        Assert.Equal(decodes, cache.DecodeCount);
+        Assert.Equal(metrics.OrderBy(p => p.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(p => p.Key));
+        Assert.Equal(current, controller.State.CurrentMediaId);
+        Assert.Equal(url, controller.State.PreviewUrl);
+        Assert.Equal(2, strip.SelectedVisibleRows.Count());
+        second.Close();
+
+        async Task<PhotoComparisonWindow> OpenComparisonAsync()
+        {
+            var rows = strip.SelectedVisibleRows.ToArray();
+            var command = strip.CreateMediaCommands!(rows[1].Id).OfType<MenuItem>().Single(m => Equals(m.Header, "对比照片"));
+            Assert.True(command.IsEnabled);
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var window = fixture.Window.OwnedWindows.OfType<PhotoComparisonWindow>().Single();
+            for (var index = 0; index < rows.Length; index++)
+            {
+                var name = $"图 {index + 1} · {rows[index].DisplayName}";
+                await Until(() => window.GetVisualDescendants().OfType<Image>()
+                    .Any(image => AutomationProperties.GetName(image) == name && image.Source is not null));
+            }
+            return window;
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData("empty-274-390")][InlineData("empty-421-390")][InlineData("empty-580-673")][InlineData("empty-660-650")][InlineData("empty-1024-700")]
     [InlineData("image-274-390")][InlineData("image-300-390")][InlineData("image-320-390")][InlineData("image-334-390")]

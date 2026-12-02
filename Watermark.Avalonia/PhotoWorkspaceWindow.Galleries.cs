@@ -131,8 +131,11 @@ public sealed partial class PhotoWorkspaceWindow
         var backgroundMenu = new ContextMenu();
         backgroundMenu.Opening += (_, e) =>
         {
-            if (!galleryMode || !CanUseAssetCommands(host.Controller.State) || openingGalleryPhotos) { e.Cancel = true; return; }
+            if (!CanUseAssetCommands(host.Controller.State) || openingGalleryPhotos) { e.Cancel = true; return; }
             backgroundMenu.Items.Clear();
+            var comparison = CreatePhotoComparisonCommand();
+            if (comparison.IsEnabled) backgroundMenu.Items.Add(comparison);
+            if (!galleryMode) { e.Cancel = !comparison.IsEnabled; return; }
             backgroundMenu.Items.Add(MoreCommand("导入图片…", "file-arrow-down", ImportAsync));
             backgroundMenu.Items.Add(MoreCommand("粘贴图片到图库", "copy", PasteGalleryFilesAsync));
             if (activeGallery is { } gallery)

@@ -34,7 +34,7 @@ public sealed partial class WMWorkspaceController
         return ReadCandidateAsync(mediaId, null, generation, templateOverride, read, token);
     }
 
-    internal Task<T?> ReadGalleryCandidateAsync<T>(WMWorkspaceMedia media, long generation, WMWorkspaceTemplateEdit edit,
+    internal Task<T?> ReadGalleryCandidateAsync<T>(WMWorkspaceMedia media, long generation, WMWorkspaceTemplateEdit? edit,
         Func<WMWorkspacePreview, T?> read, CancellationToken token) where T : class =>
         ReadCandidateAsync(media.Id, media, generation, edit, read, token);
 

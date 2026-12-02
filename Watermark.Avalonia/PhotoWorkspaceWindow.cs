@@ -304,6 +304,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         mediaPane.ImportRequested += async () => await RunAsync(ImportAsync);
         mediaPane.Selected += async id => await RunAsync(() => SelectAssetAsync(id));
         mediaPane.Toggled += async id => await RunAsync(() => ToggleAssetAsync(id));
+        mediaPane.BoxSelected += async ids => await RunAsync(() => SetVisiblePhotoSelectionAsync(ids));
         mediaPane.SelectAllRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(true));
         mediaPane.ClearSelectionRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(false));
         mediaPane.RemoveSelectedRequested += async () => await RunAsync(RemoveSelectedMediaAsync);
@@ -1054,11 +1055,22 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private Task SetAllMediaSelectionAsync(bool selected)
     {
+        if (!ShowingGalleryFiles && mediaPane.Filter == PhotoFilter.All)
+        {
+            var state = host.Controller.State;
+            return CanUseMediaCommands(state) ? host.Controller.SetAllMediaSelectionAsync(selected, state.SessionGeneration) : Task.CompletedTask;
+        }
+        return SetVisiblePhotoSelectionAsync(selected ? mediaPane.VisibleRows.Select(row => row.Id).ToArray() : []);
+    }
+
+    private Task SetVisiblePhotoSelectionAsync(string[] ids)
+    {
         if (ShowingGalleryFiles)
         {
+            if (openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return Task.CompletedTask;
             var visible = mediaPane.VisibleRows;
             var selection = checkedPaths.Where(path => !mediaPane.InFilter(path)).ToHashSet(PhotoGalleryCatalog.Paths);
-            if (selected) selection.UnionWith(visible.Select(row => row.Id));
+            selection.UnionWith(ids);
             if (!galleryMode && visible.Count > 0)
             {
                 var first = currentPath is not null && mediaPane.InFilter(currentPath) ? currentPath : visible[0].Id;
@@ -1071,9 +1083,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         }
         var state = host.Controller.State;
         if (!CanUseMediaCommands(state)) return Task.CompletedTask;
-        if (mediaPane.Filter == PhotoFilter.All) return host.Controller.SetAllMediaSelectionAsync(selected, state.SessionGeneration);
-        var ids = state.Media.Where(m => mediaPane.InFilter(m.Id) ? selected : m.IsSelected).Select(m => m.Id).ToArray();
-        return host.Controller.SetMediaSelectionAsync(ids, state.SessionGeneration);
+        var hidden = state.Media.Where(m => m.IsSelected && !mediaPane.InFilter(m.Id)).Select(m => m.Id);
+        return host.Controller.SetMediaSelectionAsync(ids.Concat(hidden).ToArray(), state.SessionGeneration);
     }
 
     private void OnStateChanged(WMWorkspaceState state)

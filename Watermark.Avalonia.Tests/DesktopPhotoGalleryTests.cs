@@ -20,6 +20,119 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("litograph-gallery-").FullName;
 
+    [AvaloniaFact]
+    public async Task BoxSelectionComparesFirstTwoVisiblePhotosAndWipesWithoutReloading()
+    {
+        var paths = new[] { "A.png", "B.png", "C.png" }.Select(name => Path.Combine(root, name)).ToArray();
+        var colors = new[] { SKColors.Red, SKColors.Blue, SKColors.Green };
+        for (var i = 0; i < paths.Length; i++)
+        {
+            using var sample = new SKBitmap(i == 0 ? 200 : 80, 100);
+            sample.Erase(colors[i]);
+            using var png = sample.Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(paths[i], png.ToArray());
+        }
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        await catalog.UpdateAsync(_ => [PhotoGallery.Create("对比") with { Files = paths, AddedOrder = paths }]);
+        var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 1200, Height = 780 };
+        window.Show();
+        PhotoComparisonWindow? comparison = null;
+        try
+        {
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            await Until(() => Named<TabStrip>(window, "图库").Items.Count == 1);
+            Named<TabStrip>(window, "图库").SelectedIndex = 0;
+            await Until(() => strip.VisibleRows.Count == 3 && strip.CreateMediaCommands!(paths[0]).Count > 0);
+            window.UpdateLayout();
+            var before = host.Metrics.Snapshot();
+            MenuItem Compare(string path) => strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, "对比照片"));
+            Assert.False(Compare(paths[0]).IsEnabled);
+
+            var first = Named<Button>(strip, "A.png");
+            var last = Named<Button>(strip, "C.png");
+            var from = first.TranslatePoint(new Point(15, 30), window)!.Value;
+            var to = last.TranslatePoint(new Point(25, 65), window)!.Value;
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(to, MouseButton.Left);
+            Assert.Equal(paths, strip.SelectedVisibleRows.Select(row => row.Id));
+
+            // The context tile is third, even when the menu was opened on it.
+            var tile = last.GetVisualAncestors().OfType<Control>().First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            var menu = tile.ContextMenu!;
+            var command = menu.ItemsView.OfType<MenuItem>().Single(m => Equals(m.Header, "对比照片"));
+            Assert.True(command.IsEnabled);
+            Click(command);
+            menu.Close();
+            await Until(() => window.OwnedWindows.OfType<PhotoComparisonWindow>().Any());
+            comparison = window.OwnedWindows.OfType<PhotoComparisonWindow>().Single();
+            var left = Named<Image>(comparison, "图 1 · A.png");
+            var right = Named<Image>(comparison, "图 2 · B.png");
+            await Until(() => left.Source is not null && right.Source is not null);
+            Assert.True(comparison.CanMaximize && comparison.CanResize);
+            if (OperatingSystem.IsWindows()) Assert.True(Named<Button>(comparison, "最大化窗口").IsEnabled);
+            Assert.Empty(host.Controller.State.Media);
+            var loaded = host.Metrics.Snapshot();
+            Assert.Equal(2, loaded.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode) - before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
+            var leftPixels = left.Source;
+            var rightPixels = right.Source;
+            var stage = (Grid)left.Parent!.Parent!;
+            AssertColors(.25, SKColors.Red, .75, SKColors.Blue);
+            ClickMode("重叠对比");
+            AssertColors(.44, SKColors.Red, .56, SKColors.Blue);
+            var grip = Named<Grid>(comparison, "调整照片对比分界线");
+            var center = grip.TranslatePoint(new Point(grip.Bounds.Width / 2, grip.Bounds.Height / 2), comparison)!.Value;
+            var moved = center + new Vector(stage.Bounds.Width * .25, 0);
+            Assert.True(comparison.InputHitTest(center) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(grip),
+                $"Divider at {center}, bounds {grip.Bounds}, hit {comparison.InputHitTest(center)}");
+            comparison.MouseDown(center, MouseButton.Left);
+            comparison.MouseMove(moved, RawInputModifiers.LeftMouseButton);
+            comparison.MouseUp(moved, MouseButton.Left);
+            Assert.InRange(((global::Avalonia.Media.RectangleGeometry)((Border)left.Parent!).Clip!).Rect.Width / stage.Bounds.Width, .74, .76);
+            AssertColors(.56, SKColors.Red, .65, SKColors.Red);
+            // B is portrait. Its empty right margin must never reveal photo A.
+            Assert.NotEqual(SKColors.Red, Pixel(.90));
+            comparison.Width = 920;
+            comparison.Height = 580;
+            ClickMode("左右分屏");
+            AssertColors(.25, SKColors.Red, .75, SKColors.Blue);
+            ClickMode("重叠对比");
+            AssertColors(.56, SKColors.Red, .65, SKColors.Red);
+            Assert.Same(leftPixels, left.Source);
+            Assert.Same(rightPixels, right.Source);
+            Assert.Equal(loaded.Calls.OrderBy(p => p.Key), host.Metrics.Snapshot().Calls.OrderBy(p => p.Key));
+
+            void ClickMode(string mode)
+            {
+                Click(comparison.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, mode)));
+                comparison.UpdateLayout();
+            }
+            void AssertColors(double x1, SKColor c1, double x2, SKColor c2)
+            {
+                Assert.Equal(c1, Pixel(x1));
+                Assert.Equal(c2, Pixel(x2));
+            }
+            SKColor Pixel(double fraction)
+            {
+                comparison.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var target = comparison.CaptureRenderedFrame()!;
+                using var stream = new MemoryStream();
+                target.Save(stream);
+                using var bitmap = SKBitmap.Decode(stream.ToArray());
+                var pos = stage.TranslatePoint(new Point(stage.Bounds.Width * fraction, stage.Bounds.Height / 2), comparison)!.Value;
+                return bitmap.GetPixel((int)(pos.X * comparison.RenderScaling), (int)(pos.Y * comparison.RenderScaling));
+            }
+        }
+        finally
+        {
+            comparison?.Close();
+            await CloseGalleryWindowAsync(window);
+        }
+    }
+
     [Fact]
     public async Task FolderCollectionsDeduplicateImportsAndKeepRemovalsAfterRestart()
     {

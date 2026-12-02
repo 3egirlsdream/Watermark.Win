@@ -69,6 +69,7 @@ public sealed partial class DesktopMediaStrip : UserControl
 
     public PhotoFilter Filter => files.Filter;
     public IReadOnlyList<DesktopAssetRow> VisibleRows => files.VisibleRows;
+    public IEnumerable<DesktopAssetRow> SelectedVisibleRows => files.VisibleRows.Where(files.RowSelected);
     public bool InFilter(string id) => Filter == PhotoFilter.All || files.ContainsVisibleId(id);
     public Func<IEnumerable<string>>? AvailableTags { get; set; }
     public event Action? FilterChanged;
@@ -81,6 +82,11 @@ public sealed partial class DesktopMediaStrip : UserControl
     public event Action<string>? Selected;
     public event Action<string>? Activated;
     public event Action<string>? Toggled;
+    public event Action<string[]>? BoxSelected
+    {
+        add => files.BoxSelected += value;
+        remove => files.BoxSelected -= value;
+    }
     public event Action? SelectAllRequested;
     public event Action? ClearSelectionRequested;
     public event Action? RemoveSelectedRequested;

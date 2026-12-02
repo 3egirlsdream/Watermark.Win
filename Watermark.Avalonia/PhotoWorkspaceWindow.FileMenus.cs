@@ -25,7 +25,8 @@ public sealed partial class PhotoWorkspaceWindow
         Task RemoveFromGallery() => Current() ? RemoveGalleryFilesAsync(paths) : Task.CompletedTask;
         var menu = new List<Control>
         {
-            FileQuickActions(paths, "从当前图库移除，保留原始文件", RemoveFromGallery), new Separator()
+            FileQuickActions(paths, "从当前图库移除，保留原始文件", RemoveFromGallery), new Separator(),
+            CreatePhotoComparisonCommand(checkedPaths.Contains(path))
         };
         var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (Watermark.Razor.Workspace.WMWorkspaceMedia?)null)).ToArray();
         if (targets.Length > 0)
