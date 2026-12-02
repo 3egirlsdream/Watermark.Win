@@ -1,0 +1,30 @@
+<Project>
+  <!-- Fetch the original archive from Xiaomi. Only the application distributes the embedded faces. -->
+  <PropertyGroup>
+    <_MiSansUrl>https://cdn.cnbj1.fds.api.mi-img.com/vipmlmodel/font/MiSans/MiSans.zip</_MiSansUrl>
+    <WatermarkMiSansArchive Condition="'$(WatermarkMiSansArchive)' == '' And Exists('$(MSBuildProjectDirectory)/../native/downloads/MiSans.zip')">$(MSBuildProjectDirectory)/../native/downloads/MiSans.zip</WatermarkMiSansArchive>
+  </PropertyGroup>
+  <ItemGroup>
+    <_MiSansFace Include="MiSans-Regular.ttf;MiSans-Medium.ttf;MiSans-Semibold.ttf;MiSans-Bold.ttf" />
+    <Content Include="Assets/Licenses/MiSans-License.pdf" Link="licenses/MiSans-License.pdf"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="AddWindowsMiSansResources" BeforeTargets="_GenerateAvaloniaResourcesDependencyCache"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_MiSansIntermediateDir>$(IntermediateOutputPath)MiSans/</_MiSansIntermediateDir>
+      <_MiSansArchive>$(WatermarkMiSansArchive)</_MiSansArchive>
+      <_MiSansArchive Condition="'$(_MiSansArchive)' == ''">$(_MiSansIntermediateDir)MiSans.zip</_MiSansArchive>
+    </PropertyGroup>
+    <DownloadFile Condition="'$(WatermarkMiSansArchive)' == '' And !Exists('$(_MiSansArchive)')"
+                  SourceUrl="$(_MiSansUrl)" DestinationFolder="$(_MiSansIntermediateDir)" DestinationFileName="MiSans.zip"
+                  Retries="2" Timeout="180000" />
+    <VerifyFileHash File="$(_MiSansArchive)" Hash="38bdec9525024ee9ce1ee56ebc5a32a37efaecf86b385ec3da71898708dad7f6" />
+    <Unzip SourceFiles="$(_MiSansArchive)" DestinationFolder="$(_MiSansIntermediateDir)"
+           Include="@(_MiSansFace->'MiSans 开发下载字重/%(Identity)')" />
+    <ItemGroup>
+      <AvaloniaResource Include="@(_MiSansFace->'$(_MiSansIntermediateDir)MiSans 开发下载字重/%(Identity)')"
+                        Link="Assets/WindowsFonts/%(Filename)%(Extension)" />
+    </ItemGroup>
+  </Target>
+</Project>

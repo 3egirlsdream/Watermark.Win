@@ -16,7 +16,9 @@ internal static class NativeCssSystemFonts
     public static FontFamily Resolve(FontFamily families,FontWeight weight)
     {
         var manager=FontManager.Current;
-        var family=NativeCssFontWeight.SystemTypeface(families,weight).FontFamily.Name;
+        var matchedFamily=NativeCssFontWeight.SystemTypeface(families,weight).FontFamily;
+        if (matchedFamily == WindowsUiFont.Family) return matchedFamily;
+        var family=matchedFamily.Name;
         lock(Gate)
         {
             if(!Collections.TryGetValue(manager,out var collection))

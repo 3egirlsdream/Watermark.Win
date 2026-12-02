@@ -26,8 +26,15 @@ internal static class Program
         }
     }
 
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
-        .UsePlatformDetect().LogToTrace();
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        var builder = AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
+#if WATERMARK_WINDOWS_UI_FONT
+        if (OperatingSystem.IsWindows())
+            WindowsUiFonts.Configure(builder);
+#endif
+        return builder;
+    }
 
     private static void LogFatal(Exception? ex)
     {

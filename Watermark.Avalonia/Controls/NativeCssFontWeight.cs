@@ -4,7 +4,7 @@ using SkiaSharp;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>CSS weight matching against installed faces, without synthesizing a second bold version of an already bold face.</summary>
+/// <summary>CSS weight matching for the embedded UI font and installed fallback faces.</summary>
 public static class NativeCssFontWeight
 {
     private readonly record struct SystemFace(FontWeight CssWeight, FontWeight NativeWeight);
@@ -12,8 +12,12 @@ public static class NativeCssFontWeight
     public static Typeface SystemTypeface(FontFamily families, FontWeight requested)
     {
         var manager = FontManager.Current;
+        var hasEmbeddedUiFont = manager.DefaultFontFamily == WindowsUiFont.Family;
         foreach (var name in families.FamilyNames.Append(manager.DefaultFontFamily.Name))
         {
+            if (hasEmbeddedUiFont && name is "MiSans" or "System Font" or FontFamily.DefaultFontFamilyName)
+                return new Typeface(WindowsUiFont.Family, FontStyle.Normal, requested);
+
             var faces = SystemFaces.GetOrAdd(name, static family =>
             {
                 using var styles = SKFontManager.Default.GetFontStyles(family); var values = new List<SystemFace>();

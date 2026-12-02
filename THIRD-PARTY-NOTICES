@@ -1,6 +1,12 @@
 Watermark / Litograph third-party notices
 =========================================
 
+MiSans (Windows desktop interface)
+Source: https://hyperos.mi.com/font/download
+Copyright (c) 2020-2021 Beijing Xiaomi Mobile Software Co., Ltd.
+The Windows application embeds the original Regular, Medium, Semibold and Bold
+faces. The license agreement is included as licenses/MiSans-License.pdf.
+
 Avalonia.Skia 11.3.23 (font stream lifetime source backport)
 Source: https://github.com/AvaloniaUI/Avalonia/tree/11.3.23
 Commit: 03bd7e694d8ae1247663b8a9a36f536f785c2bd3

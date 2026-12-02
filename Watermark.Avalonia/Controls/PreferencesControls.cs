@@ -459,6 +459,9 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         AutomationProperties.SetAutomationId(version, "settings-version-row");
         versionBody.Children.Add(version);
 
+        if (FontManager.Current.DefaultFontFamily == WindowsUiFont.Family)
+            copy.Children.Add(Label("界面使用小米 MiSans 字体", 11.5, "#737A86"));
+
         if (state.UpdateAvailable)
         {
             var start = Row("获取版本 " + state.AvailableVersion, "arrow-square-out", async () => { var result = await updates.StartUpdateAsync(lifetime.Token); Report(result.Message, !result.Succeeded); });

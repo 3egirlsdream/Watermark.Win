@@ -14,6 +14,8 @@
   <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">
     <AssemblyName>Watermark.Win</AssemblyName>
     <Version>1.2.28</Version>
+    <DefineConstants>$(DefineConstants);WATERMARK_WINDOWS_UI_FONT</DefineConstants>
+    <WatermarkWindowsDesktop>true</WatermarkWindowsDesktop>
   </PropertyGroup>
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
     <DefineConstants>$(DefineConstants);WATERMARK_NATIVE_AOT</DefineConstants>
@@ -30,6 +32,7 @@
     <TrimmerRootAssembly Include="$(AssemblyName)" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Watermark.Avalonia.Tests" />
     <AvaloniaResource Include="Assets/app.ico" />
     <AvaloniaResource Include="Assets/app-macos.icns" />
     <EmbeddedResource Include="Assets/Account/Vip.svg" LogicalName="Account.Vip.svg" />
@@ -54,6 +57,7 @@
     <Content Include="../native/third_party/tiff-4.7.2/LICENSE.md" Link="licenses/LibTIFF-4.7.2.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../native/licenses/OCIO-DEPENDENCIES.txt" Link="licenses/OCIO-DEPENDENCIES.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="Platforms/Windows/MiSans.targets" Condition="'$(WatermarkWindowsDesktop)' == 'true'" />
   <Import Project="../native/Watermark.Native.Desktop.targets" />
   <Import Project="../native/Avalonia.Skia.Source.props" />
   <Target Name="BuildMacOSChromeLibrary" AfterTargets="Build"
