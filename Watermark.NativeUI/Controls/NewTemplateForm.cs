@@ -122,7 +122,7 @@ public partial class NewTemplateForm : Grid, IDisposable
         fixedOptions.Children.Add(fixedRatioRow);
         fixedOptions.Children.Add(fixedPrimaryRow);
 
-        var nameRow = FKDialogChrome.CreateRow("模板名称", name, divider: true, labelWidth: 68);
+        var nameRow = FKDialogChrome.CreateRow(nameField.Label, nameField, divider: true, labelWidth: 68);
         var modeRow = FKDialogChrome.CreateRow("画布策略", mode, divider: false, labelWidth: 68);
         var configGroup = FKDialogChrome.CreateGroup(nameRow, modeRow);
         fields.Children.Add(configGroup);

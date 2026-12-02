@@ -15,7 +15,7 @@ internal sealed class NewTemplateNameField : StackPanel, IDisposable
         Foreground = StudioTheme.InkPrimary, VerticalContentAlignment = VerticalAlignment.Center, FocusAdorner = null
     };
 
-    private readonly NativeCssTextBlock label = new()
+    public NativeCssTextBlock Label { get; } = new()
     {
         Text = "模板名称", FontFamily = StudioTheme.UiFont, FontSize = 11, LineHeight = 15,
         FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkSecondary
@@ -40,13 +40,12 @@ internal sealed class NewTemplateNameField : StackPanel, IDisposable
             Background = StudioTheme.ChromeSurface, BorderThickness = new Thickness(1),
             BorderBrush = StudioTheme.BorderStrong
         };
-        Children.Add(label);
         Children.Add(box);
         Children.Add(error);
         AutomationProperties.SetAutomationId(this, "new-template-name");
         AutomationProperties.SetAutomationId(box, "new-template-name-outline");
         AutomationProperties.SetAutomationId(Input, "new-template-name-input");
-        AutomationProperties.SetAutomationId(label, "new-template-name-label");
+        AutomationProperties.SetAutomationId(Label, "new-template-name-label");
         AutomationProperties.SetAutomationId(error, "new-template-name-error");
         Input.TemplateApplied += (_, e) =>
         {
@@ -67,7 +66,7 @@ internal sealed class NewTemplateNameField : StackPanel, IDisposable
 
     private void Present()
     {
-        label.Foreground = invalid ? StudioTheme.Danger : Input.IsFocused ? StudioTheme.Accent : StudioTheme.InkSecondary;
+        Label.Foreground = invalid ? StudioTheme.Danger : Input.IsFocused ? StudioTheme.Accent : StudioTheme.InkSecondary;
         box.BorderBrush = invalid ? StudioTheme.Danger : Input.IsFocused ? StudioTheme.Accent : Input.IsPointerOver ? StudioTheme.InkMuted : StudioTheme.BorderStrong;
         box.BorderThickness = new Thickness(Input.IsFocused || invalid ? 1.5 : 1);
     }

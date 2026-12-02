@@ -152,12 +152,10 @@ public static class FKDialogChrome
     }
 
     public static Border CreateRow(string label, Control input, bool divider = true, double labelWidth = 76, bool compact = true)
+        => CreateRow(new TextBlock { Text = label, Classes = { "settings-label" } }, input, divider, labelWidth, compact);
+
+    internal static Border CreateRow(Control caption, Control input, bool divider = true, double labelWidth = 76, bool compact = true)
     {
-        var caption = new TextBlock
-        {
-            Text = label,
-            Classes = { "settings-label" }
-        };
         var grid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions($"{labelWidth},*"),
