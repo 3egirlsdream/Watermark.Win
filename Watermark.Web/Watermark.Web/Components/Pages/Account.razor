@@ -1,0 +1,109 @@
+@page "/account/register"
+@rendermode InteractiveServer
+@using Watermark.Razor.Workspace
+@inject IWMAccountService Accounts
+
+<PageTitle>注册轻影账号｜Litograph</PageTitle>
+<HeadContent>
+    <meta name="description" content="注册轻影 Litograph 账号，在 macOS、Windows、Android、iOS 客户端登录同一账号，同步会员与模板权益。" />
+    <link rel="stylesheet" href="client-account.css" />
+</HeadContent>
+
+<div class="wm-web-account">
+    <header class="wm-web-account-bar">
+        <a class="wm-web-account-brand" href="/" data-enhance-nav="false" aria-label="返回轻影官网">
+            <img src="images/home/app-icon.svg" alt="" />
+            <span>轻影 <b>Litograph</b></span>
+        </a>
+    </header>
+
+    <main class="wm-web-account-body">
+        @if (Accounts.State.IsAuthenticated)
+        {
+            <section class="wm-web-account-done" role="status">
+                <h1>账号已创建</h1>
+                <p>使用刚才的邮箱和密码在轻影客户端登录，会员、收藏与模板权益会在所有设备同步。</p>
+                <div class="wm-web-account-done-actions">
+                    <a class="wm-web-account-primary" href="/#download" data-enhance-nav="false">下载轻影</a>
+                    <a class="wm-web-account-link" href="/" data-enhance-nav="false">返回首页</a>
+                </div>
+            </section>
+        }
+        else
+        {
+            <section class="wm-web-account-done">
+                <h1>注册轻影账号</h1>
+                <p>同一个账号可在 macOS、Windows、Android 与 iOS 端同步会员和模板权益。</p>
+                <div class="wm-web-account-form">
+                    <label for="reg-email">邮箱</label>
+                    <input id="reg-email" type="email" @bind="email" placeholder="name@example.com" autocomplete="email" />
+
+                    <label for="reg-code">邮箱验证码</label>
+                    <div style="display:flex;gap:8px;">
+                        <input id="reg-code" @bind="code" placeholder="输入 6 位验证码" style="flex:1;" />
+                        <button type="button" disabled="@sendingCode" @onclick="SendCodeAsync">@(sendingCode ? "发送中…" : "获取验证码")</button>
+                    </div>
+
+                    <label for="reg-name">展示名称</label>
+                    <input id="reg-name" @bind="displayName" placeholder="你的称呼" autocomplete="nickname" />
+
+                    <label for="reg-pwd">密码（至少 9 位）</label>
+                    <input id="reg-pwd" type="password" @bind="password" placeholder="至少 9 个字符" autocomplete="new-password" />
+
+                    @if (!string.IsNullOrWhiteSpace(message))
+                    {
+                        <p role="status" style="color:@(isError ? "#bf3b43" : "#23784d");">@message</p>
+                    }
+
+                    <button type="button" class="wm-web-account-primary" disabled="@submitting" @onclick="RegisterAsync">
+                        @(submitting ? "正在注册…" : "完成注册")
+                    </button>
+                    <p><a href="/account" data-enhance-nav="false">已有账号？返回登录</a></p>
+                </div>
+            </section>
+        }
+    </main>
+</div>
+
+@code {
+    private string email = "";
+    private string code = "";
+    private string displayName = "";
+    private string password = "";
+    private string? message;
+    private bool isError;
+    private bool sendingCode;
+    private bool submitting;
+
+    private async Task SendCodeAsync()
+    {
+        sendingCode = true;
+        message = null;
+        try
+        {
+            var result = await Accounts.SendVerificationCodeAsync(email, CancellationToken.None);
+            isError = !result.Succeeded;
+            message = result.Message;
+        }
+        finally
+        {
+            sendingCode = false;
+        }
+    }
+
+    private async Task RegisterAsync()
+    {
+        submitting = true;
+        message = null;
+        try
+        {
+            var result = await Accounts.RegisterAsync(new WMRegisterRequest(email, displayName, password, code), CancellationToken.None);
+            isError = !result.Succeeded;
+            message = result.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+}
