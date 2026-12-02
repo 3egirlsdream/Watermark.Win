@@ -124,6 +124,51 @@ public sealed class DesktopPhotoBrowserTests
     }
 
     [AvaloniaFact]
+    public void FileColumnsAlignWithHeadersAndSourceAndWatermarkStayNextToTheName()
+    {
+        var modified = new DateTime(2025, 2, 7, 14, 5, 0, DateTimeKind.Utc);
+        var strip = new DesktopMediaStrip { ShowGalleryColumns = true, IsListView = true };
+        var rows = Enumerable.Range(0, 90).Select(i => new DesktopAssetRow($"id-{i}", $"Lake-{i}.jpg", false,
+            SourceFolder: "Camera", Imported: i == 1, Facts: new(Bytes: 2560, Modified: modified.Ticks))).ToArray();
+        strip.PresentGallery(rows, null, (_, _) => Task.FromResult<NativePreviewBitmapCache.Lease?>(null), id => id is "id-0" or "id-1", new HashSet<string>());
+        var window = new Window { Width = 960, Height = 400, Content = strip };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var row = Named<Button>(strip, rows[0].DisplayName);
+            var filename = Label(row, rows[0].DisplayName);
+            var source = Label(row, "文件夹");
+            var mark = Label(row, "水印");
+            Assert.InRange(X(source) - (X(filename) + filename.Bounds.Width), 0, 16);
+            Assert.InRange(X(mark) - (X(source) + source.Bounds.Width), 0, 18);
+            foreach (var (header, value) in new[] { ("修改时间", modified.ToLocalTime().ToString("yyyy/MM/dd HH:mm")),
+                         ("文件类型", "JPG"), ("大小", "2.5 KB") })
+            {
+                var heading = Label(strip, header);
+                var cell = Label(row, value);
+                Assert.InRange(Math.Abs(X(cell) - X(heading)), 0, 1);
+                Assert.True(X(mark) + mark.Bounds.Width < X(cell));
+            }
+            strip.ShowGalleryColumns = false;
+            window.Width = 180;
+            window.UpdateLayout();
+            Assert.False(Label(row, "2.5 KB").IsEffectivelyVisible);
+            Assert.True(source.IsEffectivelyVisible && mark.IsEffectivelyVisible);
+            Assert.True(X(mark) + mark.Bounds.Width <= strip.Bounds.Width);
+            Assert.True(filename.Bounds.Width >= 45);
+            var combined = Named<Button>(strip, rows[1].DisplayName);
+            var narrowMark = Label(combined, "水印");
+            var nameCell = narrowMark.GetVisualAncestors().OfType<DockPanel>().First();
+            Assert.True(X(narrowMark) + narrowMark.Bounds.Width <= X(nameCell) + nameCell.Bounds.Width);
+
+            double X(Control c) => c.TranslatePoint(default, strip)!.Value.X;
+            static TextBlock Label(Control root, string text) => root.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == text);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task DetailsFollowSelectionShareThumbnailAndRestoreOrganizationAfterRestart()
     {
         var root = Directory.CreateTempSubdirectory();
@@ -144,7 +189,7 @@ public sealed class DesktopPhotoBrowserTests
             var catalog = new PhotoGalleryCatalog(Path.Combine(root.FullName, "Galleries"));
             await catalog.UpdateAsync(_ => [PhotoGallery.Create("旅行") with { Folders = [folder] }]);
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName); window.Show();
-            var select = Named<NativeSelect>(window, "图库");
+            var select = Named<TabStrip>(window, "图库");
             await Until(() => select.Items.Count == 1); select.SelectedIndex = 0;
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             var cache = (NativePreviewBitmapCache)typeof(PhotoWorkspaceWindow).GetField("galleryThumbnails", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
@@ -181,7 +226,7 @@ public sealed class DesktopPhotoBrowserTests
             settings.IsOpen = false;
             window.Close(); await Until(() => !window.IsVisible);
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName); window.Show();
-            select = Named<NativeSelect>(window, "图库"); await Until(() => select.Items.Count == 1);
+            select = Named<TabStrip>(window, "图库"); await Until(() => select.Items.Count == 1);
             strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             panel = window.GetVisualDescendants().OfType<PhotoDetailsPanel>().Single();
             Assert.True(panel.IsEffectivelyVisible);

@@ -264,8 +264,7 @@ internal sealed class PhotoDetailsPanel : Border
         Set("文件夹", folder is null ? null : Path.GetFileName(folder) is { Length: > 0 } leaf ? leaf : folder);
         ToolTip.SetTip(values["文件夹"], folder);
         Set("来源", file.Row.SourceLabel);
-        Set("大小", file.Length < 0 ? null : file.Length < 1024 ? $"{file.Length} B" : file.Length < 1048576
-            ? $"{file.Length / 1024d:0.#} KB" : $"{file.Length / 1048576d:0.##} MB");
+        Set("大小", file.Row.Facts?.SizeText);
         var w = photo.Width; var h = photo.Height;
         if (photo.Orientation is >= 5 and <= 8) (w, h) = (h, w);
         if (w is > 0 && h is > 0)

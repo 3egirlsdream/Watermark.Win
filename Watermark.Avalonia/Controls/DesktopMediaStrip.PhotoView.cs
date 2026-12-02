@@ -11,7 +11,10 @@ namespace Watermark.Avalonia.Controls;
 
 public sealed partial class DesktopMediaStrip
 {
-    private readonly Slider photoSize = new()
+    private readonly Slider photoSize = SizeSlider();
+    private readonly Slider inlineSize = SizeSlider();
+
+    private static Slider SizeSlider() => new()
     {
         Minimum = PhotoGridAppearance.Minimum, Maximum = PhotoGridAppearance.Maximum, SmallChange = 1, LargeChange = 16,
         IsSnapToTickEnabled = false, Classes = { "compact-slider" }, Margin = new Thickness(8, 0)
@@ -34,6 +37,9 @@ public sealed partial class DesktopMediaStrip
         photoViewButton = IconActionButton("缩略图显示设置", "resize", () => photoViewPopup.IsOpen = !photoViewPopup.IsOpen);
         AutomationProperties.SetAutomationId(photoViewButton, "desktop-photo-view-settings");
         AutomationProperties.SetName(photoSize, "缩略图大小");
+        AutomationProperties.SetName(inlineSize, "缩略图大小");
+        AutomationProperties.SetAutomationId(inlineSize, "desktop-media-zoom");
+        ToolTip.SetTip(inlineSize, "缩略图大小");
         AutomationProperties.SetName(compactPhotos, "紧凑模式");
         AutomationProperties.SetName(externalNames, "文件名显示在图片下方");
         var labels = new Grid { ColumnDefinitions = new("*,Auto,*"), Margin = new Thickness(12, 0) };
@@ -77,10 +83,18 @@ public sealed partial class DesktopMediaStrip
             photoViewButton.Focus();
             e.Handled = true;
         };
-        photoSize.ValueChanged += (_, _) => PreviewAppearance();
-        photoSize.AddHandler(PointerReleasedEvent, (_, _) => CommitAppearance(), RoutingStrategies.Bubble, handledEventsToo: true);
-        photoSize.AddHandler(Thumb.DragCompletedEvent, (_, _) => CommitAppearance(), RoutingStrategies.Bubble, handledEventsToo: true);
-        photoSize.AddHandler(KeyUpEvent, (_, _) => CommitAppearance(), RoutingStrategies.Bubble, handledEventsToo: true);
+        photoSize.ValueChanged += (_, _) =>
+        {
+            inlineSize.Value = photoSize.Value;
+            PreviewAppearance();
+        };
+        inlineSize.ValueChanged += (_, _) => photoSize.Value = inlineSize.Value;
+        foreach (var slider in new[] { photoSize, inlineSize })
+        {
+            slider.AddHandler(PointerReleasedEvent, (_, _) => CommitAppearance(), RoutingStrategies.Bubble, handledEventsToo: true);
+            slider.AddHandler(Thumb.DragCompletedEvent, (_, _) => CommitAppearance(), RoutingStrategies.Bubble, handledEventsToo: true);
+            slider.AddHandler(KeyUpEvent, (_, _) => CommitAppearance(), RoutingStrategies.Bubble, handledEventsToo: true);
+        }
         compactPhotos.IsCheckedChanged += (_, _) => { PreviewAppearance(); CommitAppearance(); };
         externalNames.IsCheckedChanged += (_, _) => { PreviewAppearance(); CommitAppearance(); };
         SetAppearance(savedAppearance);

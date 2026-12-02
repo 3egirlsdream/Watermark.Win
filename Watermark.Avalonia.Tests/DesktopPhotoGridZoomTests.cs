@@ -112,6 +112,34 @@ public sealed class DesktopPhotoGridZoomTests
         finally { window.Close(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(180)]
+    [InlineData(960)]
+    public void StatusBarSliderCanBeDraggedDirectlyAtEitherWidth(int width)
+    {
+        var strip = new DesktopMediaStrip();
+        strip.SetAppearance(new(120));
+        var window = new Window { Width = width, Height = 420, Content = strip };
+        var changes = new List<PhotoGridAppearance>();
+        strip.AppearanceChanged += changes.Add;
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var slider = strip.GetVisualDescendants().OfType<Slider>().Single(s => AutomationProperties.GetAutomationId(s) == "desktop-media-zoom");
+            var thumb = slider.GetVisualDescendants().OfType<Thumb>().Single();
+            var start = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            window.MouseMove(start + new Vector(8.5, 0), RawInputModifiers.LeftMouseButton);
+            Assert.True(strip.Appearance.Size > 120);
+            Assert.Empty(changes);
+            window.MouseUp(start + new Vector(8.5, 0), MouseButton.Left);
+            Assert.Equal(strip.Appearance, Assert.Single(changes));
+            Assert.Equal(strip.Appearance.Size, slider.Value);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void LargerCachedThumbnailsServeSmallerSizesAndDetailsWithoutAnotherDecode()
     {

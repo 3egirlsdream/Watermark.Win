@@ -55,7 +55,7 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPaneVisible = true;
         mediaSignature = null;
         mediaPane.CloseMenus();
-        mediaPane.SetEmptyMessage("暂无素材", "将图片拖到这里，或点击上方导入按钮。");
+        mediaPane.SetEmptyMessage("暂无素材", "将图片拖到这里，或点击底部导入按钮。");
         ApplyGalleryLayout();
         var target = applicationContent.ColumnDefinitions[0].Width.Value;
         if (width > target && IsVisible && !libraryPage.IsVisible && TryGetPlatformHandle() is { Handle: not 0 }
@@ -90,6 +90,7 @@ public sealed partial class PhotoWorkspaceWindow
         Grid.SetColumn(assetHoverLayer, galleryMode ? 0 : 2);
         Grid.SetColumnSpan(assetHoverLayer, galleryMode ? 3 : 1);
         galleryToolbar.IsVisible = galleryMode;
+        mediaPane.ShowGalleryColumns = galleryMode;
         galleryOverview.IsVisible = galleryMode && activeGallery is null && galleries.Length > 0;
         mediaPane.IsVisible = mediaPaneHost.IsVisible = visible && (galleryMode || mediaPaneVisible);
         mediaSplitter.IsEnabled = true;

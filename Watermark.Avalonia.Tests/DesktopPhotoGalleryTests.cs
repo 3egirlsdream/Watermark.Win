@@ -1,7 +1,11 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using SkiaSharp;
@@ -97,7 +101,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         try
         {
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
-            var select = window.GetVisualDescendants().OfType<NativeSelect>().Single(c => AutomationProperties.GetName(c) == "图库");
+            var select = window.GetVisualDescendants().OfType<TabStrip>().Single(c => AutomationProperties.GetName(c) == "图库");
             var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
             await Until(() => select.Items.Count == 1);
             window.UpdateLayout();
@@ -192,7 +196,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         try
         {
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
-            var switcher = Named<NativeSelect>(window, "图库");
+            var switcher = Named<TabStrip>(window, "图库");
             await Until(() => switcher.Items.Count == 2);
             switcher.SelectedIndex = 0;
             Click(OpenFileMenuItem(window, "管理图库"));
@@ -204,7 +208,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Click(Named<Button>(manager, "导入图片"));
             await Until(() => imports.Items.Count == 1);
             Assert.Equal(path, imports.Items[0]);
-            Assert.Equal(first.Id, Assert.IsType<PhotoGallery>(switcher.SelectedItem).Id);
+            Assert.Equal(first.Id, Assert.IsType<GalleryTab>(switcher.SelectedItem).Id);
             Click(Named<Button>(manager, "打开图库"));
             await Until(() => switcher.SelectedIndex == 1 && Tiles().Length == 1);
             foreach (var list in new[] { false, true })
@@ -255,7 +259,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         window.Show();
         try
         {
-            var switcher = Named<NativeSelect>(window, "图库");
+            var switcher = Named<TabStrip>(window, "图库");
             await Until(() => switcher.Items.Count == 2);
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             Click(strip.ImportButton);
@@ -289,9 +293,60 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var confirmation = manager.GetVisualDescendants().OfType<DesktopConfirmDialog>().Single();
             Click(Named<Button>(confirmation, "确定"));
             await Until(() => switcher.Items.Count == 1);
-            Assert.Equal(b.Id, Assert.IsType<PhotoGallery>(switcher.SelectedItem).Id);
+            Assert.Equal(b.Id, Assert.IsType<GalleryTab>(switcher.SelectedItem).Id);
             Click(Named<Button>(manager, "完成"));
             Assert.True(File.Exists(path));
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task OverflowTabsScrollAndSwitchFilesWhileTheAddButtonStaysPinned()
+    {
+        var path = Path.Combine(root, "last.png");
+        using (var bitmap = new SKBitmap(8, 8))
+        using (var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 90)) File.WriteAllBytes(path, encoded.ToArray());
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        var galleries = Enumerable.Range(1, 24).Select(i => PhotoGallery.Create($"旅行相册 {i:00}")).ToArray();
+        galleries[^1] = galleries[^1] with { Files = [path] };
+        await catalog.UpdateAsync(_ => galleries);
+        var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 900 };
+        window.Show();
+        try
+        {
+            var tabs = Named<TabStrip>(window, "图库");
+            var add = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "gallery-add-tab");
+            var scroll = tabs.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            await Until(() => tabs.Items.Count == galleries.Length && scroll.Extent.Width > scroll.Viewport.Width);
+            var addX = add.TranslatePoint(default, window)!.Value.X;
+            Assert.InRange(addX + add.Bounds.Width, window.ClientSize.Width - 32, window.ClientSize.Width);
+            Assert.Null(tabs.SelectedItem);
+            scroll.Offset = new Vector(scroll.Extent.Width, 0);
+            window.UpdateLayout();
+            var last = Assert.IsType<TabStripItem>(tabs.ContainerFromIndex(galleries.Length - 1));
+            Assert.True(scroll.Offset.X > 0);
+            var center = last.TranslatePoint(new Point(last.Bounds.Width / 2, last.Bounds.Height / 2), window)!.Value;
+            Assert.True(center.X < addX);
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            await Until(() => tabs.SelectedIndex == galleries.Length - 1 && window.GetVisualDescendants().OfType<Button>()
+                .Any(b => AutomationProperties.GetName(b) == "last.png"));
+            Assert.Equal(addX, add.TranslatePoint(default, window)!.Value.X);
+            Assert.True(scroll.Offset.X > 0);
+
+            tabs.SelectedIndex = 0;
+            await Until(() => scroll.Offset.X < 1);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "last.png");
+            Click(add);
+            var dialog = window.GetVisualDescendants().OfType<GalleryNameDialog>().Single(d => d.IsOpen);
+            Named<TextBox>(dialog, "名称").Text = "新相册";
+            Click(Named<Button>(dialog, "确定"));
+            await Until(() => tabs.SelectedIndex == galleries.Length && scroll.Offset.X > 0);
+            window.UpdateLayout();
+            var selected = tabs.ContainerFromIndex(tabs.SelectedIndex)!;
+            var rightEdge = selected.TranslatePoint(new Point(selected.Bounds.Width, 0), scroll)!.Value.X;
+            Assert.InRange(rightEdge, 1, scroll.Bounds.Width + 1);
+
         }
         finally { await CloseGalleryWindowAsync(window); }
     }
@@ -306,7 +361,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         try
         {
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(),
-                b => AutomationProperties.GetName(b) is "新建图库" or "管理图库");
+                b => AutomationProperties.GetName(b) == "管理图库");
             var manage = OpenFileMenuItem(window, "管理图库");
             await Until(() => manage.IsEffectivelyEnabled);
             Click(manage);
@@ -319,14 +374,14 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Click(Named<Button>(manager, "重命名"));
             SaveName("冬季旅行");
             await Until(() => list.SelectedItem?.ToString() == "冬季旅行");
-            Assert.Null(Named<NativeSelect>(window, "图库").SelectedItem);
+            Assert.Null(Named<TabStrip>(window, "图库").SelectedItem);
             Assert.Equal("冬季旅行", Assert.Single(await catalog.ReadAsync()).Name);
             Click(Named<Button>(manager, "完成"));
 
             await Until(() => !manager.IsEffectivelyVisible);
-            Click(OpenFileMenuItem(window, "新建图库"));
+            Click(window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "gallery-add-tab"));
             SaveName("工作");
-            await Until(() => Named<NativeSelect>(window, "图库").SelectedItem?.ToString() == "工作");
+            await Until(() => Named<TabStrip>(window, "图库").SelectedItem?.ToString() == "工作");
             Assert.Equal(new[] { "冬季旅行", "工作" }, (await catalog.ReadAsync()).Select(g => g.Name));
 
             void SaveName(string value)
@@ -359,7 +414,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         try
         {
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
-            var select = Named<NativeSelect>(window, "图库");
+            var select = Named<TabStrip>(window, "图库");
             await Until(() => select.Items.Count == 1);
             select.SelectedIndex = 0;
             await Until(() => strip.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "first.png"));

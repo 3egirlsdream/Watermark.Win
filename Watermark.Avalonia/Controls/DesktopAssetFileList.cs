@@ -88,6 +88,15 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     private bool Grouped => groups.HasHeaders;
     internal PhotoListOptions Options { get; private set; } = new();
 
+    public bool ShowFileColumns { get; private set; }
+
+    public void SetFileColumns(bool visible)
+    {
+        if (ShowFileColumns == visible) return;
+        ShowFileColumns = visible;
+        foreach (var tile in realized.Values) tile.SetFileColumns(visible);
+    }
+
     internal void SetOptions(PhotoListOptions options)
     {
         if (Options == options) return;
@@ -551,6 +560,9 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         private readonly Control watermark;
         private readonly Control placeholder;
         private readonly TextBlock? listNameLabel;
+        private readonly PhotoListFileColumns? fileColumns;
+        private readonly Border? sourceTag;
+        private readonly Grid? tags;
         private readonly TextBlock? galleryCaption;
         private readonly Grid? photoArt;
         private readonly Border? captionShade;
@@ -623,20 +635,34 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
                 };
                 watermark = wmBadge;
 
+                sourceTag = new Border
+                {
+                    Background = StudioTheme.InputSurface, CornerRadius = StudioTheme.RadiusSm,
+                    Padding = new Thickness(5, 1), Child = sourceLabel
+                };
+                Grid.SetColumn(wmBadge, 1);
+                tags = new Grid
+                {
+                    ColumnDefinitions = new("*,Auto"), HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center, Children = { sourceTag, wmBadge }
+                };
+                var nameCell = new DockPanel
+                {
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                    ClipToBounds = true, Children = { tags, listNameLabel }
+                };
+                fileColumns = new PhotoListFileColumns();
+                SetFileColumns(list.ShowFileColumns);
                 var rowContent = new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
-                    ColumnSpacing = 8,
-                    Margin = new Thickness(4, 0, 8, 0)
+                    ColumnDefinitions = new("Auto,*,Auto"), Margin = new Thickness(4, 0, 8, 0)
                 };
+                thumbFrame.Margin = new Thickness(0, 0, 8, 0);
+                Grid.SetColumn(nameCell, 1);
+                Grid.SetColumn(fileColumns, 2);
                 rowContent.Children.Add(thumbFrame);
-                Grid.SetColumn(listNameLabel, 1);
-                rowContent.Children.Add(listNameLabel);
-                Grid.SetColumn(sourceLabel, 2);
-                sourceLabel.VerticalAlignment = VerticalAlignment.Center;
-                rowContent.Children.Add(sourceLabel);
-                Grid.SetColumn(wmBadge, 3);
-                rowContent.Children.Add(wmBadge);
+                rowContent.Children.Add(nameCell);
+                rowContent.Children.Add(fileColumns);
 
                 Open = new Button
                 {
@@ -841,12 +867,28 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             previous?.Dispose();
         }
 
+        public void SetFileColumns(bool visible)
+        {
+            if (fileColumns is null || tags is null) return;
+            fileColumns.IsVisible = visible;
+            DockPanel.SetDock(tags, visible ? Dock.Right : Dock.Bottom);
+            tags.Margin = visible ? new Thickness(6, 0, 0, 0) : default;
+            sourceTag!.Padding = new Thickness(visible ? 5 : 3, 1);
+        }
+
         public void Present(DesktopAssetRow item, bool selected, bool current, bool hasWatermark)
         {
             AutomationProperties.SetName(Open, item.DisplayName);
             sourceLabel.Text = item.SourceLabel;
             sourceLabel.IsVisible = item.SourceLabel is not null && (photoArt is null || item.Imported && item.SourceFolder is not null);
-            if (formatLabel is not null) formatLabel.Text = Path.GetExtension(item.DisplayName).TrimStart('.').ToUpperInvariant();
+            if (sourceTag is not null) sourceTag.IsVisible = sourceLabel.IsVisible;
+            if (tags is not null)
+            {
+                tags.IsVisible = sourceLabel.IsVisible || hasWatermark;
+                watermark.Margin = sourceLabel.IsVisible ? new Thickness(3, 0, 0, 0) : default;
+            }
+            fileColumns?.Present(item);
+            if (formatLabel is not null) formatLabel.Text = item.FileType;
             var details = item.SourceDetails;
             ToolTip.SetTip(Open, details ?? item.DisplayName);
             AutomationProperties.SetHelpText(Open, hasWatermark ? (details is null ? "已设置水印" : $"已设置水印\n{details}") : details ?? "");

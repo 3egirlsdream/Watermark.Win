@@ -2,6 +2,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -191,7 +192,7 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
         {
             var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
             var host = Field<WMNativeWorkspaceHost>(window, "host");
-            var select = window.GetVisualDescendants().OfType<NativeSelect>().Single(c => AutomationProperties.GetName(c) == "图库");
+            var select = window.GetVisualDescendants().OfType<TabStrip>().Single(c => AutomationProperties.GetName(c) == "图库");
             await WaitForAsync(() => select.Items.Count == 1 && library.Library.Templates.Count == 1);
             select.SelectedIndex = 0;
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();

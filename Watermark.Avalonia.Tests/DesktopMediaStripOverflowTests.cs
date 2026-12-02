@@ -47,8 +47,17 @@ public sealed class DesktopMediaStripOverflowTests
             Assert.Equal(tileSize + gap, rowStride);
             if (columns > 1) Assert.True(Position(tiles[0]).X + tiles[0].Bounds.Width < Position(tiles[1]).X);
             Assert.InRange(tiles.Length, 3, columns * ((int)Math.Ceiling(view.Scroller.Viewport.Height / rowStride) + 5));
-            var groupBy = view.GetVisualDescendants().OfType<NativeSelect>().Single(c => AutomationProperties.GetName(c) == "分组依据");
-            Assert.True(Position(groupBy).Y + groupBy.Bounds.Height <= Position(view.Scroller).Y);
+            var more = view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "更多素材操作");
+            var slider = view.GetVisualDescendants().OfType<Slider>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-zoom");
+            Assert.InRange(Position(more).X + more.Bounds.Width, 0, width);
+            Assert.InRange(Position(slider).X + slider.Bounds.Width, 0, width);
+            Assert.True(slider.Bounds.Width >= 52);
+            Assert.True(Position(slider).Y >= Position(view.Scroller).Y + view.Scroller.Bounds.Height);
+            Click(Center(more));
+            Assert.True(more.ContextMenu!.IsOpen);
+            var groupMenu = more.ContextMenu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "分组依据"));
+            Assert.Equal(Enum.GetValues<PhotoGroup>().Length, groupMenu.ItemCount);
+            more.ContextMenu.Close();
             for (var index = 0; index < tiles.Length; index++)
             {
                 Assert.Equal(Position(tiles[index % columns]).X, Position(tiles[index]).X);

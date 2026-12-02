@@ -13,6 +13,8 @@ namespace Watermark.Avalonia.Controls;
 public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelected, string? ThumbnailKey = null,
     WMWorkspaceMedia? WorkspaceMedia = null, string? SourceFolder = null, bool Imported = false, PhotoFileFacts? Facts = null)
 {
+    public string FileType => Path.GetExtension(DisplayName).TrimStart('.').ToUpperInvariant();
+
     public string? SourceLabel => (SourceFolder, Imported) switch
     {
         (not null, true) => "文件夹 + 导入",
@@ -30,13 +32,13 @@ public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelec
     };
 }
 
-/// <summary>FKFinder-styled persistent file browser with Grid/List view toggle, header sort bar and status bar.</summary>
+/// <summary>FKFinder-styled persistent file browser with Grid/List view toggle, adaptive status bar.</summary>
 public sealed partial class DesktopMediaStrip : UserControl
 {
     private readonly DesktopAssetFileList files = new();
     private readonly TextBlock count = Label("0 张", 11, StudioTheme.InkMuted);
     private readonly TextBlock emptyTitle = Label("暂无素材", 13, StudioTheme.InkSecondary, FontWeight.SemiBold);
-    private readonly TextBlock emptyHint = Label("将图片拖到这里，或点击上方导入按钮。", 11, StudioTheme.InkMuted);
+    private readonly TextBlock emptyHint = Label("将图片拖到这里，或点击底部导入按钮。", 11, StudioTheme.InkMuted);
     private readonly StackPanel emptyState;
     private readonly Border listColumnHeader;
     private readonly Button gridModeButton;
@@ -47,9 +49,6 @@ public sealed partial class DesktopMediaStrip : UserControl
     private readonly Button sortBy = new() { Classes = { "secondary", "compact" }, Height = 32, MinWidth = 0, Padding = new Thickness(7,0) };
     private readonly TextBlock sortCaption = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly ContentControl sortIcon = new() { Width = 14, Height = 14 };
-    private readonly Dictionary<PhotoSort,MenuItem> sortItems = [];
-    private readonly MenuItem ascending = new() { Header = "升序", ToggleType = MenuItemToggleType.Radio, GroupName = "direction" };
-    private readonly MenuItem descending = new() { Header = "降序", ToggleType = MenuItemToggleType.Radio, GroupName = "direction" };
     private readonly NativeSelect groupBy = new() { MinWidth = 0 };
     private readonly Button info;
     private bool syncingOptions;
@@ -60,6 +59,12 @@ public sealed partial class DesktopMediaStrip : UserControl
     private readonly Button importButton;
     private readonly Grid viewport;
     private readonly TextBlock listHeaderSortCaption;
+    private readonly PhotoListFileColumns columnHeadings = new(header: true) { IsVisible = false };
+    public bool ShowGalleryColumns
+    {
+        get => files.ShowFileColumns;
+        set { files.SetFileColumns(value); columnHeadings.IsVisible = value; }
+    }
 
     public ScrollViewer Scroller { get; }
     public Button ImportButton => importButton;
@@ -92,10 +97,6 @@ public sealed partial class DesktopMediaStrip : UserControl
         files.HoverEnded += () => HoverEnded?.Invoke();
         files.MenuClosed += () => MenuClosed?.Invoke();
 
-        // Top FKFinder file-list header bar
-        var title = Label("素材", 13, StudioTheme.InkPrimary, FontWeight.SemiBold);
-        title.VerticalAlignment = VerticalAlignment.Center;
-
         // FKFinder segmented Grid / List view mode toggle
         gridModeButton = CreateViewModeButton("网格视图", "squares-four", () => SetListView(false));
         listModeButton = CreateViewModeButton("列表视图", "list", () => SetListView(true));
@@ -115,34 +116,13 @@ public sealed partial class DesktopMediaStrip : UserControl
         info = IconActionButton("展开详情面板", "info", () => InfoRequested?.Invoke());
         AutomationProperties.SetAutomationId(info, "desktop-media-details-toggle");
 
-        var add = importButton = IconActionButton("导入图片", "plus", () => ImportRequested?.Invoke());
-        AutomationProperties.SetAutomationId(add, "desktop-media-import");
-
-        var actions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 4,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { viewModeTrack, info, add }
-        };
-        Grid.SetColumn(actions, 2);
-
-        var header = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), RowDefinitions = new("Auto,Auto"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { title, actions }
-        };
-        var borderedHeader = new Border
-        {
-            Classes = { "file-list-header" },
-            Child = header
-        };
+        importButton = IconActionButton("导入图片", "plus", () => ImportRequested?.Invoke());
+        AutomationProperties.SetAutomationId(importButton, "desktop-media-import");
 
         // FKFinder list-mode column header (visible when List view is active)
         listHeaderSortCaption = new TextBlock
         {
-            Text = "名称",
+            Text = "文件名",
             FontSize = 11,
             FontWeight = FontWeight.SemiBold,
             Foreground = StudioTheme.InkMuted,
@@ -151,7 +131,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         var columnSortBtn = new Button
         {
             Classes = { "ghost", "small" },
-            Padding = new Thickness(6, 0),
+            Padding = default, Margin = new Thickness(66, 0, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left,
             Content = listHeaderSortCaption
         };
@@ -159,17 +139,24 @@ public sealed partial class DesktopMediaStrip : UserControl
         {
             ChooseOptions(Options with { Sort = PhotoSort.Name, Descending = Options.Sort == PhotoSort.Name && !Options.Descending });
         };
+        var headerCells = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Left, ColumnDefinitions = new("*,Auto"),
+            Margin = new Thickness(8, 0, 0, 0), Children = { columnSortBtn, columnHeadings }
+        };
+        Grid.SetColumn(columnHeadings, 1);
+        columnHeadings.Margin = new Thickness(0, 0, 8, 0);
+        // Match the actual file viewport, including the space taken by the native scrollbar.
+        files.SizeChanged += (_, e) => headerCells.Width = e.NewSize.Width;
         listColumnHeader = new Border
         {
             Height = 30,
-            Padding = new Thickness(32, 0, 10, 0),
             Background = StudioTheme.CardSurface,
             BorderBrush = StudioTheme.Border,
             BorderThickness = new Thickness(0, 0, 0, 1),
             IsVisible = false,
-            Child = columnSortBtn
+            Child = headerCells
         };
-        Grid.SetRow(listColumnHeader, 1);
 
         // FKFinder empty state
         var emptyIcon = new PhosphorIcon("images")
@@ -205,7 +192,7 @@ public sealed partial class DesktopMediaStrip : UserControl
             Background = StudioTheme.CardSurface,
             Children = { Scroller, emptyState }
         };
-        Grid.SetRow(viewport, 2);
+        Grid.SetRow(viewport, 1);
 
         // FKFinder bottom status bar
         count.VerticalAlignment = VerticalAlignment.Center;
@@ -214,55 +201,20 @@ public sealed partial class DesktopMediaStrip : UserControl
         selectAll = IconActionButton("全选素材", "check-square", () => SelectAllRequested?.Invoke());
         clearSelection = IconActionButton("取消勾选", "x", () => ClearSelectionRequested?.Invoke());
         removeSelected = IconActionButton("移除选中素材", "trash", () => RemoveSelectedRequested?.Invoke());
-        var footerActions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 2,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { CreatePhotoViewPicker(), selectAll, clearSelection, removeSelected }
-        };
-        Grid.SetColumn(footerActions, 1);
-
-        var footerGrid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 6,
-            Children = { count, footerActions }
-        };
-        var footer = new Border
-        {
-            Classes = { "status-bar" },
-            Child = footerGrid
-        };
-        Grid.SetRow(footer, 3);
-
-        var ordering = new Grid { ColumnDefinitions = new("1.2*,*"), ColumnSpacing = 4, MaxWidth = 235,
-            Margin = new Thickness(6, 2), HorizontalAlignment = HorizontalAlignment.Stretch };
         ConfigureSortMenu();
         groupBy.ItemsSource = PhotoListOrdering.Groups.Select(o => o.Label).ToArray();
         AutomationProperties.SetName(groupBy, "分组依据");
         ToolTip.SetTip(groupBy, "分组依据");
-        Grid.SetColumn(groupBy,1);
-        ordering.Children.Add(sortBy); ordering.Children.Add(groupBy);
         groupBy.SelectionChanged += (_, _) =>
         {
             if (!syncingOptions && groupBy.SelectedIndex >= 0) ChooseOptions(Options with { Group = PhotoListOrdering.Groups[groupBy.SelectedIndex].Key });
         };
-        Grid.SetColumn(ordering,1);
-        header.Children.Add(ordering);
-        header.SizeChanged += (_, e) =>
-        {
-            var narrow = e.NewSize.Width < 450;
-            borderedHeader.Height = narrow ? 72 : 38;
-            Grid.SetRow(ordering,narrow ? 1 : 0);
-            Grid.SetColumn(ordering,narrow ? 0 : 1);
-            Grid.SetColumnSpan(ordering,narrow ? 3 : 1);
-            ordering.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-        };
+        var footer = CreateStatusBar(viewModeTrack);
+        Grid.SetRow(footer, 2);
         var body = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),
-            Children = { borderedHeader, listColumnHeader, viewport, footer }
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+            Children = { listColumnHeader, viewport, footer }
         };
         Content = new Border
         {
@@ -272,7 +224,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         };
 
         AutomationProperties.SetAutomationId(this, "desktop-media-strip");
-        AutomationProperties.SetAutomationId(header, "desktop-media-header");
+        AutomationProperties.SetAutomationId(footer, "desktop-media-status");
         AutomationProperties.SetAutomationId(count, "desktop-media-count");
         AutomationProperties.SetAutomationId(Scroller, "desktop-media-scroll");
         AutomationProperties.SetAutomationId(emptyState, "desktop-media-empty");
@@ -293,7 +245,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     {
         if (listView) photoViewPopup.IsOpen = false;
         files.IsListView = listView;
-        photoViewButton.IsVisible = !listView;
+        UpdateStatusLayout();
         UpdateThumbnailResolution();
         listColumnHeader.IsVisible = listView;
         UpdateViewModeVisuals();
@@ -340,6 +292,8 @@ public sealed partial class DesktopMediaStrip : UserControl
 
     public void CloseMenus()
     {
+        more.ContextMenu?.Close();
+        sortBy.ContextMenu?.Close();
         photoViewPopup.IsOpen = false;
         CommitAppearance();
         files.CloseMenus();
@@ -349,22 +303,45 @@ public sealed partial class DesktopMediaStrip : UserControl
     private void ConfigureSortMenu()
     {
         var menu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft };
-        foreach (var (key,label) in PhotoListOrdering.Sorts)
-        {
-            var item = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, GroupName = "sort" };
-            item.Click += (_, _) => ChooseOptions(Options with { Sort = key, Seed = key == PhotoSort.Random ? Random.Shared.Next() : Options.Seed });
-            sortItems.Add(key,item); menu.Items.Add(item);
-        }
-        menu.Items.Add(new Separator());
-        ascending.Click += (_, _) => ChooseOptions(Options with { Descending = false });
-        descending.Click += (_, _) => ChooseOptions(Options with { Descending = true });
-        menu.Items.Add(ascending); menu.Items.Add(descending);
-        sortBy.ContextMenu = menu;
+        ConfigureMenu(sortBy, menu, SortCommands);
         sortBy.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
             Children = { sortIcon, sortCaption, new PhosphorIcon("caret-down") { Width = 10, Height = 10 } } };
-        sortBy.Click += (_, _) => { if (menu.IsOpen) menu.Close(); else menu.Open(sortBy); };
         AutomationProperties.SetName(sortBy, "排序依据");
         ToolTip.SetTip(sortBy, "排序依据和方向");
+    }
+
+    private static void ConfigureMenu(Button button, ContextMenu menu, Func<Control[]> commands)
+    {
+        menu.ItemsSource = commands();
+        button.ContextMenu = menu;
+        menu.Opening += (_, _) => menu.ItemsSource = commands();
+        button.Click += (_, _) =>
+        {
+            if (menu.IsOpen) { menu.Close(); return; }
+            menu.ItemsSource = commands();
+            menu.Open(button);
+        };
+    }
+
+    private Control[] SortCommands()
+    {
+        var commands = new List<Control>();
+        foreach (var (key, label) in PhotoListOrdering.Sorts)
+            commands.Add(Choice("sort", label, key == Options.Sort, () => ChooseOptions(Options with
+            {
+                Sort = key, Seed = key == PhotoSort.Random ? Random.Shared.Next() : Options.Seed
+            })));
+        commands.Add(new Separator());
+        commands.Add(Choice("direction", "升序", !Options.Descending, () => ChooseOptions(Options with { Descending = false })));
+        commands.Add(Choice("direction", "降序", Options.Descending, () => ChooseOptions(Options with { Descending = true })));
+        return commands.ToArray();
+    }
+
+    private static MenuItem Choice(string group, string label, bool selected, Action action)
+    {
+        var item = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, GroupName = group, IsChecked = selected };
+        item.Click += (_, _) => action();
+        return item;
     }
 
     private void ChooseOptions(PhotoListOptions value)
@@ -379,13 +356,11 @@ public sealed partial class DesktopMediaStrip : UserControl
         syncingOptions = true;
         try
         {
-            foreach (var (key, item) in sortItems) item.IsChecked = key == value.Sort;
-            ascending.IsChecked = !value.Descending; descending.IsChecked = value.Descending;
             sortCaption.Text = PhotoListOrdering.Sorts.First(o => o.Key == value.Sort).Label;
             sortIcon.Content = new PhosphorIcon(value.Descending ? "arrow-down" : "arrow-up") { Width = 14, Height = 14 };
             AutomationProperties.SetHelpText(sortBy, $"{sortCaption.Text} · {(value.Descending ? "降序" : "升序")}");
             groupBy.SelectedIndex = Array.FindIndex(PhotoListOrdering.Groups, o => o.Key == value.Group);
-            listHeaderSortCaption.Text = value.Sort == PhotoSort.Name ? value.Descending ? "名称 ↓" : "名称 ↑" : "名称";
+            listHeaderSortCaption.Text = value.Sort == PhotoSort.Name ? value.Descending ? "文件名 ↓" : "文件名 ↑" : "文件名";
         }
         finally { syncingOptions = false; }
     }
@@ -413,7 +388,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         return button;
     }
 
-    private static Button IconActionButton(string name, string iconName, Action action)
+    private static Button IconActionButton(string name, string iconName, Action? action = null)
     {
         var symbol = new PhosphorIcon(iconName) { Width = 15, Height = 15 };
         var button = new Button
@@ -423,7 +398,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         };
         AutomationProperties.SetName(button, name);
         ToolTip.SetTip(button, name);
-        button.Click += (_, _) => action();
+        if (action is not null) button.Click += (_, _) => action();
         return button;
     }
 

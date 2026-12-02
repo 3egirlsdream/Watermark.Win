@@ -26,7 +26,7 @@ public sealed class DesktopChromeWorkspaceTests
     [AvaloniaTheory]
     [InlineData("rail-900")][InlineData("rail-1120")][InlineData("rail-1121")][InlineData("rail-1360")]
     [InlineData("media-empty-274-126")][InlineData("media-empty-660-126")][InlineData("media-image-274-126")][InlineData("media-image-421-220")][InlineData("media-image-660-126")][InlineData("media-stars-274-220")][InlineData("media-missing-421-96")]
-    public async Task RailRetainsOriginalGeometryAndMediaUsesTwoThumbnailColumns(string name)
+    public async Task RailRetainsOriginalGeometryAndMediaFitsTheAvailableViewport(string name)
     {
         using var stream = typeof(DesktopChromeWorkspaceTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopChromeBrowserBaseline.json")!;
         using var json = await JsonDocument.ParseAsync(stream); var sample = json.RootElement.GetProperty("cases").EnumerateArray().Single(item => item.GetProperty("name").GetString() == name);
@@ -56,9 +56,9 @@ public sealed class DesktopChromeWorkspaceTests
             }
             else
             {
-                var header = Id("desktop-media-header").Single();
+                var status = Id("desktop-media-status").Single();
                 var scroller = Id("desktop-media-scroll").Single();
-                Assert.True(header.TranslatePoint(default, view)!.Value.Y < scroller.TranslatePoint(default, view)!.Value.Y);
+                Assert.True(status.TranslatePoint(default, view)!.Value.Y >= scroller.TranslatePoint(default, view)!.Value.Y + scroller.Bounds.Height);
                 var tiles = Id("desktop-media-tile").Select(tile => new Rect(tile.TranslatePoint(default, view)!.Value, tile.Bounds.Size)).ToArray();
                 if (name.Contains("empty"))
                 {
@@ -70,11 +70,11 @@ public sealed class DesktopChromeWorkspaceTests
                     var media = Media();
                     Assert.Equal(media.Length, tiles.Length);
                     Assert.True(tiles[0].Right < tiles[1].Left);
-                    Assert.True(tiles[0].Bottom < tiles[2].Top);
+                    var columns = tiles.TakeWhile(tile => tile.Top == tiles[0].Top).Count();
                     for (var index = 0; index < tiles.Length; index++)
                     {
-                        Assert.Equal(tiles[index % 2].X, tiles[index].X);
-                        Assert.Equal(tiles[index / 2 * 2].Y, tiles[index].Y);
+                        Assert.Equal(tiles[index % columns].X, tiles[index].X);
+                        Assert.Equal(tiles[index / columns * columns].Y, tiles[index].Y);
                         Assert.InRange(Math.Abs(tiles[index].Width - tiles[index].Height), 0, 1);
                     }
                     var thumbnails = Id("desktop-media-tile").Select(tile => Assert.Single(tile.GetVisualDescendants().OfType<Image>())).ToArray();
@@ -82,8 +82,8 @@ public sealed class DesktopChromeWorkspaceTests
                     {
                         Assert.Same(name.Contains("missing") ? null : pixels, thumbnail.Source);
                     });
-                    Assert.DoesNotContain(view.GetVisualDescendants().OfType<TextBlock>(), label =>
-                        media.Any(item => item.DisplayName == label.Text));
+                    var captions = Id("desktop-photo-name").Cast<TextBlock>().Select(label => label.Text);
+                    Assert.Equal(media.Select(item => item.DisplayName), captions);
                 }
             }
             var path=Path.Combine(Repository(),"artifacts/test-results/native-chrome-geometry-"+name+".json"); Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path,JsonSerializer.Serialize(new{name,measured,failures}));

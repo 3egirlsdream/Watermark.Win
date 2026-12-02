@@ -9,7 +9,17 @@ public enum PhotoPick { None, Accepted, Rejected }
 public sealed record PhotoNotes(bool Favorite = false, int Rating = 0, PhotoPick Pick = PhotoPick.None, string Title = "", string Description = "");
 public sealed record PhotoListOptions(PhotoSort Sort = PhotoSort.Added, bool Descending = false, PhotoGroup Group = PhotoGroup.None, int Seed = 1);
 public sealed record PhotoFileFacts(long? Bytes = null, long? Created = null, long? Modified = null, long? Added = null,
-    WMPhotoMetadata? Photo = null, long? DurationMs = null, string? Place = null, PhotoNotes? Notes = null, string? Folder = null);
+    WMPhotoMetadata? Photo = null, long? DurationMs = null, string? Place = null, PhotoNotes? Notes = null, string? Folder = null)
+{
+    public string? SizeText => Bytes switch
+    {
+        null or < 0 => null,
+        < 1024 => $"{Bytes} B",
+        < 1048576 => $"{Bytes / 1024d:0.#} KB",
+        < 1073741824 => $"{Bytes / 1048576d:0.##} MB",
+        _ => $"{Bytes / 1073741824d:0.##} GB"
+    };
+}
 
 internal static class PhotoListOrdering
 {
@@ -32,7 +42,7 @@ internal static class PhotoListOrdering
         {
             PhotoGroup.None => null,
             PhotoGroup.Folder => facts?.Folder ?? Path.GetDirectoryName(path),
-            PhotoGroup.Type => Path.GetExtension(row.DisplayName).TrimStart('.').ToUpperInvariant(),
+            PhotoGroup.Type => row.FileType,
             PhotoGroup.Day => photo?.DateTimeOriginal?.ToString("yyyy-MM-dd"),
             PhotoGroup.Month => photo?.DateTimeOriginal?.ToString("yyyy-MM"),
             PhotoGroup.Year => photo?.DateTimeOriginal?.ToString("yyyy"),
