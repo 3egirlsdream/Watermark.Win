@@ -28,6 +28,8 @@ public sealed partial class App : Application
             }
             else if (mac)
             {
+                if (!NativeDesktopUpdateHost.IsStoreBuild)
+                    workbench.Opened += async (_, _) => await workbench.CheckStartupUpdateAsync(DateTime.Today);
                 workbench.Title = "轻影 Litograph";
                 workbench.WindowStartupLocation = WindowStartupLocation.CenterScreen;
                 NativeMenu.SetMenu(this, ApplicationMenu.Create(

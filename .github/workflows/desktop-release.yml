@@ -1,0 +1,141 @@
+name: Publish desktop sideload packages
+
+on:
+  push:
+    branches: [master]
+    paths: [Watermark.Avalonia/DesktopVersion.props]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.detect.outputs.release }}
+      version: ${{ steps.detect.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: detect
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 scripts/release/version.py "$BEFORE"
+
+  windows:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check out shared code
+        shell: bash
+        env:
+          SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
+          SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+        run: bash scripts/release/checkout-shared.sh
+      - uses: actions/setup-dotnet@v5
+        id: sdk
+        with:
+          dotnet-version: 10.0.x
+      - shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          dotnet new globaljson --sdk-version "${{ steps.sdk.outputs.dotnet-version }}" --roll-forward latestPatch --force
+          ./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime win-x64 -Smoke
+          ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory artifacts/windows-aot/win-x64 -NativeAot
+          if (!(Test-Path "artifacts/windows-release/Litograph-Windows-$env:VERSION.zip")) { throw 'Windows version mismatch' }
+      - name: Build the standalone Windows web installer
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'Inno Setup hash mismatch' }
+          $tools = Join-Path $env:RUNNER_TEMP 'inno'
+          $process = Start-Process $setup -ArgumentList "/PORTABLE=1 /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$tools`"" -Wait -PassThru
+          if ($process.ExitCode) { throw "Inno Setup installation failed ($($process.ExitCode))" }
+          ./scripts/release/Build-WindowsInstaller.ps1 -Version $env:VERSION -Compiler "$tools/ISCC.exe"
+          ./scripts/release/Test-WindowsInstaller.ps1 -Version $env:VERSION -Compiler "$tools/ISCC.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-sideload
+          path: artifacts/windows-release/*
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out shared code
+        shell: bash
+        env:
+          SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
+          SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+        run: bash scripts/release/checkout-shared.sh
+      - uses: actions/setup-dotnet@v5
+        id: sdk
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet new globaljson --sdk-version "${{ steps.sdk.outputs.dotnet-version }}" --roll-forward latestPatch --force
+      - uses: actions/cache@v4
+        with:
+          path: native/downloads
+          key: native-source-archives-${{ hashFiles('native/dependencies.lock.json') }}
+      - shell: pwsh
+        run: ./native/scripts/fetch-locked-dependencies.ps1
+      - name: Build native libraries for Apple Silicon and Intel
+        run: bash native/scripts/build-native-macos.sh all
+      - name: Sign and notarize universal app and installer
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          /usr/bin/arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          bash scripts/build-macos-pkg.sh artifacts/macos-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-sideload
+          path: artifacts/macos-release/*
+          if-no-files-found: error
+
+  publish:
+    needs: [version, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: desktop-release-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-sideload'
+          merge-multiple: true
+          path: packages
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install qiniu==7.20.1
+      - run: python -m unittest discover -s scripts/release
+      - name: Publish to Qiniu and synchronize both update channels
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
+        run: python scripts/release/publish.py "$VERSION" packages

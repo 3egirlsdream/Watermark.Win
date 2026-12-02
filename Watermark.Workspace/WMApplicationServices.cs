@@ -804,6 +804,7 @@ public interface IWMAppUpdateHost
 {
     bool IsMacAppStore { get; }
     bool UsesAppStore => IsMacAppStore;
+    string? UpdateCompletionMessage => null;
     Version GetVersion();
     string UpdateVersion { get; }
     string UpdateMessage { get; }
@@ -922,9 +923,9 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
                 });
             }).ConfigureAwait(false);
 
-            var message = Global.DeviceType == DeviceType.Andorid
+            var message = client.UpdateCompletionMessage ?? (Global.DeviceType == DeviceType.Andorid
                 ? "下载完成，已打开系统安装程序。"
-                : "已打开更新页面。";
+                : "已打开更新页面。");
             SetState(State with
             {
                 IsDownloading = false,

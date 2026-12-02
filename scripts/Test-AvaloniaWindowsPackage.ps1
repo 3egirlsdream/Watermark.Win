@@ -23,7 +23,10 @@ if (Test-Path -LiteralPath (Join-Path $Package 'Watermark.Avalonia.exe')) {
 $VersionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($Executable)
 $Version = [version]::new($VersionInfo.FileMajorPart, $VersionInfo.FileMinorPart, $VersionInfo.FileBuildPart, $VersionInfo.FilePrivatePart)
 if ($Version -le [version]'1.2.27.0') { throw "Package version $Version must be newer than the legacy Windows release." }
-if ($VersionInfo.ProductName -ne 'Watermark.Win') { throw "Unexpected Windows product name '$($VersionInfo.ProductName)'." }
+foreach ($Property in 'ProductName','FileDescription','CompanyName') {
+    if ($VersionInfo.$Property -cne 'Watermark.Win') { throw "Unexpected Windows ${Property}: $($VersionInfo.$Property)" }
+}
+if ($VersionInfo.OriginalFilename -cne 'Watermark.Win.dll') { throw "Unexpected original filename: $($VersionInfo.OriginalFilename)" }
 $IncludedRuntime = $null
 if ($NativeAot) {
     foreach ($Name in 'coreclr.dll','Watermark.Win.dll','Watermark.Win.deps.json','Watermark.Win.runtimeconfig.json') {

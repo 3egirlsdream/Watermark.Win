@@ -7,6 +7,11 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (args is ["--version"])
+        {
+            Console.WriteLine(typeof(App).Assembly.GetName().Version!.ToString(3));
+            return;
+        }
         AppDomain.CurrentDomain.UnhandledException += (_, e) => LogFatal(e.ExceptionObject as Exception);
         try
         {

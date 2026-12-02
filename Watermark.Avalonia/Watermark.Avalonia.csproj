@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="DesktopVersion.props" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>1.2.26</Version>
     <RootNamespace>Watermark.Avalonia</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,9 +13,11 @@
   <!-- The existing Windows updater and desktop shortcut launch Watermark.Win.exe. -->
   <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">
     <AssemblyName>Watermark.Win</AssemblyName>
-    <Version>1.2.28</Version>
     <DefineConstants>$(DefineConstants);WATERMARK_WINDOWS_UI_FONT</DefineConstants>
     <WatermarkWindowsDesktop>true</WatermarkWindowsDesktop>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MacDistributionChannel)' == 'AppStore'">
+    <DefineConstants>$(DefineConstants);WM_MAC_APP_STORE</DefineConstants>
   </PropertyGroup>
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
     <DefineConstants>$(DefineConstants);WATERMARK_NATIVE_AOT</DefineConstants>
@@ -23,6 +25,9 @@
     <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
+  <ItemGroup Condition="'$(MacDistributionChannel)' == 'AppStore'">
+    <Compile Remove="Platforms/MacOS/MacSideloadUpdate.cs" />
+  </ItemGroup>
   <ItemGroup Condition="'$(PublishAot)' == 'true'">
     <RdXmlFile Include="rd.xml" />
     <TrimmerRootAssembly Include="Watermark.Shared" />

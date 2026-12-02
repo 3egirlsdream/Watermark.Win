@@ -76,7 +76,7 @@ dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.
 ```
 
 Windows `WatermarkV3` 更新通道使用 `Litograph-Windows-<版本>.zip`。从 x64 自包含发布目录生成更新包。`Watermark.Win.exe` 位于 ZIP 根目录，旧更新器可覆盖原安装目录并沿用现有快捷方式。
-已发布的 1.2.27 在软件内打开浏览器下载 ZIP，原目录覆盖由同目录运行的 `Watermark.Win.Update.exe` 完成。
+已发布的 1.2.27 在软件内打开浏览器下载 ZIP，同目录的旧安装器也能读取这个渠道。新版从应用内启动安装器时会传入当前安装目录。
 
 ```powershell
 ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory artifacts/windows-publish/win-x64
@@ -94,6 +94,26 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 模板和服务 JSON 使用 System.Text.Json 源生成。发布脚本保留 SkiaSharp 的已知裁剪警告，并拒绝其他 AOT 或裁剪警告。
 
 在同架构 Windows 桌面上可为校验命令追加 `-Launch`，用独立临时配置验证工作台启动、创建会话和正常关闭。出现启动更新提示时，校验会关闭该提示再关闭工作台。可用 `-ReportPath` 保存检查结果。升级旧版时，可用模板设计器的打开或导入入口读取原安装目录 `Templates` 下的配置。
+
+### 桌面侧载发布
+
+将 [DesktopVersion.props](Watermark.Avalonia/DesktopVersion.props) 的三段版本号提高，同时在 [CHANGELOG.md](CHANGELOG.md) 增加对应的 `## [版本号]` 和更新说明，合并到 `master` 即触发[桌面发布工作流](.github/workflows/desktop-release.yml)。首次引入清单以 1.2.28 建立基线。常规验证使用独立的 CI 工作流。
+
+| 平台 | 用户下载 | 应用内升级 |
+| --- | --- | --- |
+| Windows x64 | 官网沿用 `Watermark.Win.Update.exe`。全新安装默认在当前用户的 Programs 目录，也可识别旧快捷方式或手动选择目录。 | 安装器查询 `WatermarkV3`，校验最新 ZIP 的 SHA-256，覆盖安装目录中的程序和原生 DLL。应用采用 .NET 10 Native AOT。 |
+| macOS Intel / Apple Silicon | 官网沿用 `Litograph.pkg`，两种架构共用 Developer ID 签名、公证的安装包。 | `WatermarkMac` 返回对应版本的应用 ZIP。客户端校验签名团队、Bundle ID、版本和架构，试运行后等待旧应用退出，替换并重启。无目录写权限时打开同版本 PKG。 |
+
+Mac 包沿用 `Litograph.app`、主程序 `Litograph`、显示名「轻影」、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。
+
+两端构建成功后，工作流把带版本的文件上传到七牛 `oomusic` 空间，核对 CDN 内容哈希，维护两个官网固定链接。后台 `CloudSync/SaveVersion` 记录客户端标识、版本、下载地址和完整更新说明，并用 `GetVersion` 回读。若某次发布中断，从该次运行选择 **Re-run failed jobs**，复用其原始的签名产物。App Store 走独立渠道，商店宿主以 `MacDistributionChannel=AppStore` 编译，检查更新时打开轻影的商店页面。
+
+**GitHub Actions Secrets** 使用下列凭据。
+
+- `SUBMODULE_SSH_KEY`、`SUBMODULE_KNOWN_HOSTS` 检出私有共享库。
+- `MACOS_CERTIFICATE_P12` 是同时包含 Developer ID Application 和 Developer ID Installer 两个身份及私钥的 Base64 PKCS#12，团队为 `AXBYDPHN88`。`MACOS_CERTIFICATE_PASSWORD` 用于导入。
+- `MACOS_NOTARY_KEY_BASE64`、`MACOS_NOTARY_KEY_ID`、`MACOS_NOTARY_ISSUER_ID` 用于 Apple 公证。
+- `QINIU_ACCESS_KEY`、`QINIU_SECRET_KEY` 用于向上述空间上传、校验、复制对象及刷新 `cdn.thankful.top` 的固定下载地址。
 
 ### 其他平台
 

@@ -540,10 +540,10 @@ public sealed partial class NativePreferencesTests
     [Fact]
     public async Task NativeUpdates_UseTheConfiguredChannel_AndTheSharedUpdateStateMachine()
     {
-        var external = new External(); string? query = null;
-        var host = new NativeDesktopUpdateHost(external, "WatermarkV3", new Version(1, 2, 26), url => { query = url; return Task.FromResult(new API<WMClientVersion> { success = true, data = new() { VERSION = "1.2.27", MEMO = "更新说明", PATH = "https://example.test/update" } }); });
+        var external = new External(); string? query = null; string? installerVersion = null;
+        var host = new NativeDesktopUpdateHost(external, "WatermarkV3", new Version(1, 2, 26), url => { query = url; return Task.FromResult(new API<WMClientVersion> { success = true, data = new() { VERSION = "1.2.27", MEMO = "更新说明", PATH = "https://example.test/update" } }); }, v => { installerVersion = v; return Task.CompletedTask; });
         var updates = new WMAppUpdateService(host); var state = await updates.CheckAsync(); Assert.Contains("Client=WatermarkV3", query); Assert.True(state.UpdateAvailable); Assert.Equal("更新说明", state.ReleaseNotes); Assert.Empty(external.Opened);
-        Assert.True((await updates.StartUpdateAsync()).Succeeded); Assert.Equal("https://example.test/update", Assert.Single(external.Opened)); Assert.False(updates.State.IsDownloading); Assert.Equal(100, updates.State.DownloadProgress);
+        Assert.True((await updates.StartUpdateAsync()).Succeeded); Assert.Equal("1.2.27", installerVersion); Assert.Empty(external.Opened); Assert.False(updates.State.IsDownloading); Assert.Equal(100, updates.State.DownloadProgress);
     }
 
     [Fact]
