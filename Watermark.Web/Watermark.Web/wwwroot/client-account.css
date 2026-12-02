@@ -1,22 +1,833 @@
-.wm-web-account { min-height: 100vh; background: var(--wm-bg, #fcfbf8); color: var(--wm-ink, #17181b); }
-.wm-web-account-bar { padding: 16px max(22px, calc((100vw - 1320px) / 2)); border-bottom: 1px solid #e4e3df; }
-.wm-web-account-brand { display: inline-flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; }
-.wm-web-account-brand img { width: 42px; height: 42px; }
-.wm-web-account-done { box-sizing: border-box; max-width: 560px; margin: 44px auto; padding: 34px 24px; text-align: center; }
-.wm-web-account-done p { overflow-wrap: anywhere; line-height: 1.7; }
-.wm-web-account-primary { display: inline-block; margin: 12px; color: #2468df; }
-.wm-web-account-form { display: grid; gap: 12px; text-align: left; }
-.wm-web-account-form input { box-sizing: border-box; min-width: 0; padding: 12px; border: 1px solid #aaa; border-radius: 8px; font: inherit; }
-.wm-web-account button, #payment-link { padding: 12px 16px; border: 1px solid #b9c9dd; border-radius: 8px; background: #fff; color: #174c9c; font: inherit; cursor: pointer; }
-.wm-web-account button:disabled { opacity: .6; cursor: default; }
-.wm-web-membership-plans { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 24px 0; }
-.wm-web-membership-plans strong { display: block; font-size: 24px; margin-top: 8px; }
-.wm-web-account [hidden] { display: none; }
-.wm-web-account :focus-visible { outline: 3px solid #2468df; outline-offset: 3px; }
-#payment-status, #login-status { min-height: 1.7em; }
-@media (prefers-color-scheme: dark) {
- .wm-web-account { background: #181b20; color: #eee; }
- .wm-web-account-bar { border-color: #464b55; }
- .wm-web-account button, .wm-web-account-form input { background: #242a33; color: #d9e8ff; border-color: #66758a; }
- .wm-web-account a { color: #91bbff; }
+/* ==========================================================================
+   client-account.css — 轻影 Litograph 账号与会员中心 (Precision Studio Redesign)
+   ========================================================================== */
+
+:root {
+    --acc-bg: #f5f6f9;
+    --acc-surface: #ffffff;
+    --acc-dark: #111317;
+    --acc-ink: #16181d;
+    --acc-ink-secondary: #4a5160;
+    --acc-ink-muted: #6e7687;
+    --acc-accent: #2463d4;
+    --acc-accent-hover: #1b50b5;
+    --acc-accent-soft: #e9f1fe;
+    --acc-border: rgba(15, 23, 42, 0.09);
+    --acc-border-strong: rgba(15, 23, 42, 0.16);
+    --acc-success: #1f7a4c;
+    --acc-success-bg: #e7f6ee;
+    --acc-danger: #bf3b43;
+    --acc-danger-bg: #fdecef;
+    --acc-font: "SF Pro Display", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --acc-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+}
+
+.wm-acc-page {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background:
+        radial-gradient(900px 440px at 50% -100px, rgba(36, 99, 212, 0.09), transparent 70%),
+        var(--acc-bg);
+    color: var(--acc-ink);
+    font-family: var(--acc-font);
+    -webkit-font-smoothing: antialiased;
+}
+
+.wm-acc-page * {
+    box-sizing: border-box;
+}
+
+.wm-acc-page a {
+    color: inherit;
+    text-decoration: none;
+}
+
+/* Header */
+.wm-acc-header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(18px) saturate(165%);
+    -webkit-backdrop-filter: blur(18px) saturate(165%);
+    border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.wm-acc-header-inner {
+    width: min(1080px, calc(100% - 40px));
+    margin: 0 auto;
+    height: 66px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.wm-acc-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.wm-acc-brand img {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+
+.wm-acc-brand-text {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 16px;
+    letter-spacing: -0.02em;
+}
+
+.wm-acc-brand-text strong {
+    font-weight: 700;
+    color: var(--acc-ink);
+}
+
+.wm-acc-brand-text span {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--acc-ink-muted);
+}
+
+.wm-acc-nav {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--acc-ink-secondary);
+}
+
+.wm-acc-nav a:hover {
+    color: var(--acc-ink);
+}
+
+.wm-acc-nav-pill {
+    padding: 8px 14px;
+    border-radius: 9px;
+    background: var(--acc-accent-soft);
+    color: var(--acc-accent) !important;
+    font-weight: 600;
+    transition: background 150ms ease;
+}
+
+.wm-acc-nav-pill:hover {
+    background: #dbe8fd;
+}
+
+/* Main container */
+.wm-acc-main {
+    flex: 1;
+    width: min(1040px, calc(100% - 40px));
+    margin: 0 auto;
+    padding: 44px 0 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Split Auth Layout (Login & Register) */
+.wm-acc-split {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    border-radius: 24px;
+    overflow: hidden;
+    background: var(--acc-surface);
+    border: 1px solid var(--acc-border);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 30px 80px -24px rgba(15, 23, 42, 0.16);
+}
+
+.wm-acc-aside {
+    padding: 46px 42px;
+    background:
+        radial-gradient(520px 320px at 0% 0%, rgba(36, 99, 212, 0.30), transparent 72%),
+        var(--acc-dark);
+    color: #f4f6fa;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 32px;
+}
+
+.wm-acc-kicker {
+    margin: 0 0 10px;
+    font-family: var(--acc-mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    color: var(--acc-accent);
+    text-transform: uppercase;
+}
+
+.wm-acc-kicker-dark {
+    color: #82b2ff;
+}
+
+.wm-acc-aside h2 {
+    margin: 0 0 14px;
+    font-size: clamp(24px, 2.6vw, 31px);
+    line-height: 1.24;
+    font-weight: 730;
+    letter-spacing: -0.025em;
+    color: #ffffff;
+}
+
+.wm-acc-aside-lead {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: #a2acc0;
+}
+
+.wm-acc-benefits {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.wm-acc-benefits li {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+}
+
+.wm-acc-benefit-icon {
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #8ab4ff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wm-acc-benefits strong {
+    display: block;
+    font-size: 14.5px;
+    font-weight: 660;
+    color: #ffffff;
+    margin-bottom: 3px;
+}
+
+.wm-acc-benefits span {
+    display: block;
+    font-size: 13px;
+    line-height: 1.55;
+    color: #9ba5b8;
+}
+
+.wm-acc-aside-footer {
+    padding-top: 20px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 12.5px;
+    color: #8691a6;
+}
+
+/* Right Form Card */
+.wm-acc-form-card {
+    padding: 46px 42px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.wm-acc-form-head h1 {
+    margin: 0 0 8px;
+    font-size: 26px;
+    font-weight: 740;
+    letter-spacing: -0.025em;
+    color: var(--acc-ink);
+}
+
+.wm-acc-form-head p {
+    margin: 0 0 26px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--acc-ink-muted);
+}
+
+.wm-acc-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.wm-acc-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.wm-acc-field label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--acc-ink-secondary);
+}
+
+.wm-acc-field input {
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--acc-border-strong);
+    background: #fafbfd;
+    color: var(--acc-ink);
+    font-size: 14.5px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.wm-acc-field input:focus {
+    background: #ffffff;
+    border-color: var(--acc-accent);
+    box-shadow: 0 0 0 3.5px rgba(36, 99, 212, 0.14);
+}
+
+.wm-acc-code-row {
+    display: flex;
+    gap: 10px;
+}
+
+.wm-acc-code-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.wm-acc-code-btn {
+    flex-shrink: 0;
+    height: 44px;
+    padding: 0 16px !important;
+    white-space: nowrap;
+}
+
+/* Buttons */
+.wm-acc-btn-primary,
+.wm-acc-btn-secondary,
+.wm-acc-btn-outline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 20px;
+    border-radius: 11px;
+    font-size: 14.5px;
+    font-weight: 600;
+    font-family: inherit;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background 150ms ease, border-color 150ms ease, transform 140ms ease, box-shadow 150ms ease;
+}
+
+.wm-acc-btn-primary {
+    background: var(--acc-accent);
+    color: #ffffff;
+    box-shadow: 0 6px 18px -6px rgba(36, 99, 212, 0.55);
+}
+
+.wm-acc-btn-primary:hover:not(:disabled) {
+    background: var(--acc-accent-hover);
+    transform: translateY(-1px);
+}
+
+.wm-acc-btn-primary:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.wm-acc-btn-secondary {
+    background: #f2f4f8;
+    color: var(--acc-ink);
+    border-color: var(--acc-border);
+}
+
+.wm-acc-btn-secondary:hover:not(:disabled) {
+    background: #e8ecf3;
+    border-color: var(--acc-border-strong);
+}
+
+.wm-acc-btn-outline {
+    background: #ffffff;
+    color: var(--acc-ink-secondary);
+    border-color: var(--acc-border-strong);
+    height: 38px;
+    padding: 0 16px;
+    font-size: 13.5px;
+}
+
+.wm-acc-btn-outline:hover {
+    background: #f5f6f9;
+    color: var(--acc-ink);
+}
+
+.wm-acc-btn-block {
+    width: 100%;
+}
+
+.wm-acc-feedback {
+    margin: 0;
+    min-height: 20px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--acc-accent);
+}
+
+.wm-acc-alert {
+    margin: 0;
+    padding: 11px 14px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    line-height: 1.5;
+}
+
+.wm-acc-alert.is-error {
+    background: var(--acc-danger-bg);
+    color: var(--acc-danger);
+}
+
+.wm-acc-alert.is-success {
+    background: var(--acc-success-bg);
+    color: var(--acc-success);
+}
+
+.wm-acc-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 22px 0 16px;
+    color: var(--acc-ink-muted);
+    font-size: 12.5px;
+}
+
+.wm-acc-divider::before,
+.wm-acc-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--acc-border);
+}
+
+.wm-acc-alt-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+}
+
+.wm-acc-back-link {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--acc-ink-muted);
+    transition: color 150ms ease;
+}
+
+.wm-acc-back-link:hover {
+    color: var(--acc-accent);
+}
+
+/* Signed-in Membership Dashboard */
+.wm-acc-dashboard {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+}
+
+.wm-acc-profile-card,
+.wm-acc-plans-card {
+    background: var(--acc-surface);
+    border: 1px solid var(--acc-border);
+    border-radius: 20px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 22px 54px -22px rgba(15, 23, 42, 0.12);
+}
+
+.wm-acc-profile-card {
+    padding: 26px 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 20px;
+}
+
+.wm-acc-profile-left {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.wm-acc-avatar {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #2463d4 0%, #4b82eb 100%);
+    color: #fff;
+    font-size: 22px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.wm-acc-profile-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.wm-acc-profile-row h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 730;
+    letter-spacing: -0.02em;
+}
+
+.wm-acc-status-pill {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.wm-acc-status-pill.is-active {
+    background: var(--acc-success-bg);
+    color: var(--acc-success);
+}
+
+.wm-acc-status-pill.is-free {
+    background: #eef0f5;
+    color: var(--acc-ink-secondary);
+}
+
+.wm-acc-email {
+    margin: 4px 0 0;
+    font-size: 13.5px;
+    color: var(--acc-ink-muted);
+}
+
+.wm-acc-expiry {
+    margin: 6px 0 0;
+    font-size: 13.5px;
+    color: var(--acc-ink-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.wm-acc-session-note {
+    color: var(--acc-ink-muted);
+    font-size: 12.5px;
+}
+
+/* Membership Plans Section */
+.wm-acc-plans-card {
+    padding: 32px 30px;
+}
+
+.wm-acc-plans-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.wm-acc-plans-head h2 {
+    margin: 0 0 6px;
+    font-size: 24px;
+    font-weight: 730;
+    letter-spacing: -0.02em;
+}
+
+.wm-acc-plans-head p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--acc-ink-secondary);
+}
+
+.wm-acc-perks-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.wm-acc-perks-strip span {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--acc-accent);
+    background: var(--acc-accent-soft);
+    padding: 5px 11px;
+    border-radius: 999px;
+}
+
+.wm-acc-plan-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.wm-acc-plan {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    padding: 24px 22px;
+    border-radius: 16px;
+    background: #fafbfd;
+    border: 1.5px solid var(--acc-border);
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+.wm-acc-plan:hover:not(:disabled) {
+    background: #ffffff;
+    border-color: var(--acc-accent);
+    transform: translateY(-2px);
+    box-shadow: 0 14px 30px -16px rgba(36, 99, 212, 0.32);
+}
+
+.wm-acc-plan:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.wm-acc-plan-featured {
+    background: linear-gradient(165deg, #f3f7ff 0%, #ffffff 70%);
+    border-color: rgba(36, 99, 212, 0.45);
+}
+
+.wm-acc-plan-badge {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #ebeff6;
+    color: var(--acc-ink-secondary);
+    margin-bottom: 14px;
+}
+
+.wm-acc-plan-badge-hot {
+    background: var(--acc-accent);
+    color: #ffffff;
+}
+
+.wm-acc-plan-name {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--acc-ink);
+    margin-bottom: 6px;
+}
+
+.wm-acc-plan-price {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    margin-bottom: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+.wm-acc-plan-price strong {
+    font-size: 32px;
+    font-weight: 780;
+    letter-spacing: -0.03em;
+    color: var(--acc-ink);
+}
+
+.wm-acc-plan-price small {
+    font-size: 13px;
+    color: var(--acc-ink-muted);
+}
+
+.wm-acc-plan-desc {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--acc-ink-muted);
+    margin-bottom: 18px;
+}
+
+.wm-acc-plan-cta {
+    margin-top: auto;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--acc-accent);
+}
+
+/* Checkout box */
+.wm-acc-checkout-box {
+    padding: 20px 22px;
+    border-radius: 14px;
+    background: #f7f8fb;
+    border: 1px solid var(--acc-border);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.wm-acc-agree {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 14px;
+    color: var(--acc-ink-secondary);
+    cursor: pointer;
+}
+
+.wm-acc-agree input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--acc-accent);
+    cursor: pointer;
+}
+
+.wm-acc-agree a {
+    color: var(--acc-accent);
+    font-weight: 600;
+}
+
+.wm-acc-agree a:hover {
+    text-decoration: underline;
+}
+
+.wm-acc-pay-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.wm-acc-pay-actions [hidden] {
+    display: none;
+}
+
+.wm-acc-checkout-note {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--acc-ink-muted);
+}
+
+/* Registration Success Card */
+.wm-acc-success-card {
+    max-width: 520px;
+    width: 100%;
+    padding: 46px 38px;
+    text-align: center;
+    border-radius: 22px;
+    background: var(--acc-surface);
+    border: 1px solid var(--acc-border);
+    box-shadow: 0 24px 64px -22px rgba(15, 23, 42, 0.14);
+}
+
+.wm-acc-success-icon {
+    width: 58px;
+    height: 58px;
+    border-radius: 18px;
+    margin: 0 auto 18px;
+    background: var(--acc-success-bg);
+    color: var(--acc-success);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wm-acc-success-card h1 {
+    margin: 0 0 10px;
+    font-size: 26px;
+    font-weight: 740;
+}
+
+.wm-acc-success-card p {
+    margin: 0 0 26px;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: var(--acc-ink-secondary);
+}
+
+.wm-acc-success-actions {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+/* Footer */
+.wm-acc-footer {
+    border-top: 1px solid var(--acc-border);
+    background: rgba(255, 255, 255, 0.65);
+}
+
+.wm-acc-footer-inner {
+    width: min(1080px, calc(100% - 40px));
+    margin: 0 auto;
+    padding: 20px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 13px;
+    color: var(--acc-ink-muted);
+}
+
+.wm-acc-footer nav {
+    display: flex;
+    gap: 18px;
+}
+
+.wm-acc-footer nav a:hover {
+    color: var(--acc-ink);
+}
+
+/* Responsive */
+@media (max-width: 860px) {
+    .wm-acc-split {
+        grid-template-columns: 1fr;
+    }
+
+    .wm-acc-aside,
+    .wm-acc-form-card {
+        padding: 32px 26px;
+    }
+
+    .wm-acc-plan-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 560px) {
+    .wm-acc-header-inner,
+    .wm-acc-main,
+    .wm-acc-footer-inner {
+        width: calc(100% - 28px);
+    }
+
+    .wm-acc-main {
+        padding: 24px 0 44px;
+    }
+
+    .wm-acc-nav a:not(.wm-acc-nav-pill) {
+        display: none;
+    }
+
+    .wm-acc-profile-card,
+    .wm-acc-plans-card {
+        padding: 22px 18px;
+    }
 }
