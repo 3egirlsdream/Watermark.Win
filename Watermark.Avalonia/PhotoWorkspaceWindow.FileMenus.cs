@@ -65,6 +65,8 @@ public sealed partial class PhotoWorkspaceWindow
         yield return MoreCommand(OperatingSystem.IsMacOS() ? "在访达中显示" : "在文件资源管理器中显示", "folder-open",
             () => { GalleryFileActions.Reveal(path); return Task.CompletedTask; });
         yield return new Separator();
+        yield return MoreCommand("移动到文件夹…", "folder-open", () => MoveOriginalsAsync(paths));
+        yield return MoreCommand("制作副本", "plus-square", () => DuplicateOriginalsAsync(paths));
         yield return MoreCommand("复制文件路径", "copy", async () =>
         {
             if (Clipboard is { } clipboard) await clipboard.SetTextAsync(string.Join(Environment.NewLine, paths));
@@ -75,18 +77,18 @@ public sealed partial class PhotoWorkspaceWindow
 
     private MenuItem FileQuickActions(string[] paths)
     {
-        var bar = new Grid { ColumnDefinitions = new("*,*,*,*"), MinWidth = 192 };
-        Add("拷贝", "拷贝文件", "copy", () => CopyOriginalFilesAsync(paths));
-        Add("移动", "移动到文件夹…", "folder-open", () => MoveOriginalsAsync(paths));
-        Add("改名", "重命名…", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1);
-        Add("副本", "制作副本", "plus-square", () => DuplicateOriginalsAsync(paths));
+        var bar = new Grid { ColumnDefinitions = new("*,*,*"), MinWidth = 192 };
+        Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths));
+        Add("删除", OperatingSystem.IsMacOS() ? "将原始文件移到废纸篓" : "将原始文件移到回收站", "trash",
+            () => TrashOriginalsAsync(paths), OperatingSystem.IsMacOS() || OperatingSystem.IsWindows());
+        Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1);
         return new MenuItem
         {
             Focusable = false, HorizontalAlignment = HorizontalAlignment.Stretch,
             Template = new FuncControlTemplate<MenuItem>((_, _) => new Border { Padding = new Thickness(4, 8, 4, 4), Child = bar })
         };
 
-        void Add(string title, string label, string icon, Func<Task> run, bool enabled = true)
+        void Add(string title, string tip, string icon, Func<Task> run, bool enabled = true)
         {
             var button = new Button { Width = 44, Height = 44, MinHeight = 44, MinWidth = 0, Padding = default,
                 CornerRadius = new CornerRadius(6), Classes = { "ghost" }, IsEnabled = enabled,
@@ -94,8 +96,8 @@ public sealed partial class PhotoWorkspaceWindow
                 Content = new StackPanel { Spacing = 2, Children = {
                     new PhosphorIcon(icon) { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Center },
                     new TextBlock { Text = title, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center } } } };
-            AutomationProperties.SetName(button, label);
-            ToolTip.SetTip(button, label);
+            AutomationProperties.SetName(button, title);
+            ToolTip.SetTip(button, tip);
             button.Click += async (_, e) => { e.Handled = true; mediaPane.CloseMenus(); await RunAsync(run); };
             Grid.SetColumn(button, bar.Children.Count);
             bar.Children.Add(button);

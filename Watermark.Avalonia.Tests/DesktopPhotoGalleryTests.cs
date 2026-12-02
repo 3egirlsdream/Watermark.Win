@@ -121,6 +121,16 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Assert.InRange(strip.Bounds.Width, 180, 520);
             Assert.Equal(2, Tiles().Length);
             Assert.Equal(paths[0], Assert.Single(host.Controller.State.Media).OriginalReference);
+            if (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows())
+            {
+                Click(Quick(paths[0], "删除"));
+                await Until(() => window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Any());
+                window.UpdateLayout();
+                var confirmation = window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Single();
+                Click(Named<Button>(confirmation, "取消"));
+                await Until(() => !confirmation.IsOpen);
+                Assert.True(File.Exists(paths[0]));
+            }
             var decodes = host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode);
             var back = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "返回图库");
             back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -133,7 +143,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
 
             back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(() => select.IsEffectivelyVisible && Tiles().Length == 2);
-            Quick(paths[0], "重命名…").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(Quick(paths[0], "重命名"));
             await Until(() => window.GetVisualDescendants().OfType<GalleryNameDialog>().Any());
             var dialog = window.GetVisualDescendants().OfType<GalleryNameDialog>().Single();
             dialog.GetVisualDescendants().OfType<TextBox>().Single().Text = "旅行 照片.png";
@@ -143,7 +153,8 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var renamed = Path.Combine(root, "旅行 照片.png");
             Assert.False(File.Exists(paths[0]));
             Assert.Equal(renamed, Assert.Single((await catalog.ReadAsync())[0].Files));
-            Quick(renamed, "制作副本").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var duplicate = strip.CreateMediaCommands(renamed).OfType<MenuItem>().Single(m => Equals(m.Header, "制作副本"));
+            duplicate.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Until(() => Tiles().Length == 3);
             Assert.True(File.Exists(Path.Combine(root, "旅行 照片 副本.png")));
 
@@ -154,7 +165,9 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
                 var quick = tile.ContextMenu!.ItemsView.OfType<MenuItem>().First();
                 quick.ApplyTemplate();
-                return quick.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
+                var buttons = quick.GetVisualDescendants().OfType<Button>().ToArray();
+                Assert.Equal(new[] { "复制", "删除", "重命名" }, buttons.Select(AutomationProperties.GetName));
+                return buttons.Single(b => AutomationProperties.GetName(b) == name);
             }
             Button[] Tiles() => strip.GetVisualDescendants().OfType<Button>()
                 .Where(b => AutomationProperties.GetAutomationId(b) == "desktop-media-open").ToArray();
