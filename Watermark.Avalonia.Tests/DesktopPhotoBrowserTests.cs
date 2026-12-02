@@ -216,13 +216,15 @@ public sealed class DesktopPhotoBrowserTests
             sort.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "尺寸")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Until(() => strip.GetVisualDescendants().OfType<TextBlock>().Any(t => AutomationProperties.GetName(t) == "4 星"));
             Assert.Equal(2, cache.DecodeCount);
+            Named<Button>(strip, "紧凑网格").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Named<Button>(strip, "舒适").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Named<ToggleButton>(strip, "毛玻璃条").IsChecked = false;
             Named<Button>(strip, "缩略图显示设置").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
             var settings = strip.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen);
-            Assert.True(strip.Appearance.Compact);
+            Assert.False(strip.Appearance.Compact);
             Named<Slider>(settings.Child!, "缩略图大小").Value = 183.75;
             Named<CheckBox>(settings.Child!, "文件名显示在图片下方").IsChecked = true;
-            Named<CheckBox>(settings.Child!, "紧凑模式").IsChecked = false;
             settings.IsOpen = false;
             window.Close(); await Until(() => !window.IsVisible);
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName); window.Show();
@@ -230,7 +232,7 @@ public sealed class DesktopPhotoBrowserTests
             strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             panel = window.GetVisualDescendants().OfType<PhotoDetailsPanel>().Single();
             Assert.True(panel.IsEffectivelyVisible);
-            Assert.Equal(new PhotoGridAppearance(183.75, false, true), strip.Appearance);
+            Assert.Equal(new PhotoGridAppearance(183.75, false, true, PhotoGridDensity.Comfortable, false), strip.Appearance);
             Assert.Equal(PhotoSort.Dimensions, strip.Options.Sort); Assert.Equal(PhotoGroup.Rating, strip.Options.Group);
             select.SelectedIndex = 0;
             await Until(() => strip.GetVisualDescendants().OfType<Button>().Any(x => AutomationProperties.GetName(x) == "b.jpg"));

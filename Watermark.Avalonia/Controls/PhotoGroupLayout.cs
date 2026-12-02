@@ -2,10 +2,20 @@ using Avalonia;
 
 namespace Watermark.Avalonia.Controls;
 
-public sealed record PhotoGridAppearance(double Size = 144, bool Compact = true, bool NameOutside = false)
+public enum PhotoGridDensity { UltraCompact, Compact, Comfortable }
+
+// Compact is the existing on-disk flag for equal-height, variable-width rows.
+public sealed record PhotoGridAppearance(double Size = 144, bool Compact = true, bool NameOutside = false,
+    PhotoGridDensity Density = PhotoGridDensity.UltraCompact, bool GlassCaption = true)
 {
     public const double Minimum = 64, Maximum = 320;
-    public PhotoGridAppearance Normalize() => this with { Size = double.IsFinite(Size) ? Math.Clamp(Size, Minimum, Maximum) : 144 };
+    internal static readonly PhotoGridAppearance SidebarDefault = new(90, false, Density: PhotoGridDensity.Comfortable);
+
+    public PhotoGridAppearance Normalize() => this with
+    {
+        Size = double.IsFinite(Size) ? Math.Clamp(Size, Minimum, Maximum) : 144,
+        Density = Enum.IsDefined(Density) ? Density : PhotoGridDensity.UltraCompact
+    };
 }
 
 // One geometry model for visible cells, group headers, directional navigation and scroll anchors.
@@ -68,7 +78,12 @@ internal sealed class PhotoGroupLayout
         appearance = style;
         list = listView;
         var compact = !list && style.Compact;
-        gap = list ? 2 : compact ? 4 : 8;
+        gap = list ? 2 : style.Density switch
+        {
+            PhotoGridDensity.Compact => 4,
+            PhotoGridDensity.Comfortable => 8,
+            _ => 0 // Each tile also has a one-pixel inset for its selection outline.
+        };
         var edge = Math.Min(width, style.Size);
         cellHeight = list ? DesktopAssetFileList.ListRowHeight : edge + (style.NameOutside ? 22 : 0);
         var columns = list ? 1 : Math.Max(1, (int)((width + gap) / (edge + gap)));

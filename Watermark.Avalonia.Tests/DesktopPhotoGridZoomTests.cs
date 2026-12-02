@@ -6,6 +6,8 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using System.Text.Json;
+using Watermark.Avalonia.Galleries;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 using SkiaSharp;
@@ -154,6 +156,133 @@ public sealed class DesktopPhotoGridZoomTests
         Assert.Same(larger.Bitmap, smaller.Bitmap);
         Assert.Equal(2, cache.DecodeCount);
     }
+
+    [Fact]
+    public void ExistingAppearanceSettingsKeepTheirLayoutSizeAndFilenamePosition()
+    {
+        var old = JsonSerializer.Deserialize("""{"Grid":{"Size":108.5,"Compact":false,"NameOutside":true}}""",
+            PhotoBrowserJson.Default.PhotoBrowserState)!.Normalize();
+        Assert.Equal(new PhotoGridAppearance(108.5, false, true, PhotoGridDensity.UltraCompact, true), old.Grid);
+    }
+
+    [AvaloniaFact]
+    public void FooterChoicesReflowAtSidebarWidthsAndRetainTheSelectedDensityAndLayout()
+    {
+        var strip = new DesktopMediaStrip { HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, Width = 920 };
+        strip.SetAppearance(new(80));
+        var window = new Window { Width = 1100, Height = 460, Content = strip };
+        var rows = Enumerable.Range(0, 40).Select(i => new DesktopAssetRow(i.ToString(), $"Image {i}", false,
+            Facts: new(Photo: new WMPhotoMetadata { Width = i % 2 == 0 ? 160 : 80, Height = 80 }))).ToArray();
+        strip.PresentGallery(rows, null, (_, _) => Task.FromResult<NativePreviewBitmapCache.Lease?>(null), _ => false, new HashSet<string>());
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var bar = strip.GetVisualDescendants().OfType<Border>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-status");
+            var regular = ButtonNamed(bar, "紧凑网格");
+            var waterfall = ButtonNamed(bar, "等高瀑布流");
+            Assert.True(Tile(0).Bounds.Width > Tile(1).Bounds.Width * 1.8);
+            Click(regular);
+            Assert.Equal(Tile(0).Bounds.Size, Tile(1).Bounds.Size);
+            Assert.Equal(Tile(0).Bounds.Width, Tile(0).Bounds.Height);
+            var gap = Gap();
+            Click(ButtonNamed(bar, "紧凑"));
+            Assert.True(Gap() > gap);
+            gap = Gap();
+            Click(ButtonNamed(bar, "舒适"));
+            Assert.True(Gap() > gap);
+            Click(ButtonNamed(bar, "放大缩略图"));
+            Assert.Equal(96, strip.Appearance.Size);
+            Click(ButtonNamed(bar, "缩小缩略图"));
+            Assert.Equal(80, strip.Appearance.Size);
+
+            foreach (var width in new[] { 780, 520, 260, 180 })
+            {
+                strip.Width = width;
+                window.UpdateLayout();
+                var slider = bar.GetVisualDescendants().OfType<Slider>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-zoom");
+                var picker = ButtonNamed(bar, "缩略图显示设置");
+                Assert.True(slider.Bounds.Width >= 52);
+                Assert.InRange(picker.TranslatePoint(new Point(picker.Bounds.Width, 0), strip)!.Value.X, 1, width);
+            }
+            Click(ButtonNamed(bar, "缩略图显示设置"));
+            var popup = bar.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen);
+            Assert.Same(waterfall, ButtonNamed(popup.Child!, "等高瀑布流"));
+            Assert.Contains("active", ButtonNamed(popup.Child!, "舒适").Classes);
+            Click(waterfall);
+            Assert.True(strip.Appearance.Compact);
+            strip.Width = 920;
+            window.UpdateLayout();
+            Assert.False(popup.IsOpen);
+            Assert.Contains("active", ButtonNamed(bar, "等高瀑布流").Classes);
+            Assert.Contains("active", ButtonNamed(bar, "舒适").Classes);
+
+            Control Tile(int i) => strip.GetVisualDescendants().OfType<Control>()
+                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile").ElementAt(i);
+            double Gap() => Tile(1).Bounds.Left - Tile(0).Bounds.Right;
+            void Click(Button b) { b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); window.UpdateLayout(); }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void FrostedBandUsesTheVisibleThumbnailAndTogglingItDoesNotReloadOrDecode()
+    {
+        using var cache = new NativePreviewBitmapCache();
+        using var bitmap = new SKBitmap(80, 80);
+        // A high-frequency pattern makes it possible to distinguish blur from a plain translucent fill.
+        using (var canvas = new SKCanvas(bitmap))
+        using (var paint = new SKPaint { Color = SKColors.White })
+        {
+            canvas.Clear(SKColors.Black);
+            for (int x = 0; x < 80; x += 4) canvas.DrawRect(x, 0, 2, 80, paint);
+        }
+        using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        var strip = new DesktopMediaStrip();
+        strip.SetAppearance(new(80, false, GlassCaption: false));
+        var loads = 0;
+        strip.PresentGallery([new("photo", "A", false, "photo")], null, (_, _) =>
+        {
+            loads++;
+            return Task.FromResult(cache.AcquirePhotoThumbnail("photo", bytes.AsStream, strip.ThumbnailPixels));
+        }, _ => false, new HashSet<string>());
+        var window = new Window { Width = 960, Height = 400, Content = strip };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var tile = strip.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            var glass = strip.GetVisualDescendants().OfType<ToggleButton>().Single(c => AutomationProperties.GetName(c) == "毛玻璃条");
+            using var before = Capture();
+            glass.IsChecked = true;
+            window.UpdateLayout();
+            using var after = Capture();
+            Assert.Equal(Contrast(before, 36), Contrast(after, 36));
+            Assert.True(Contrast(after, 66) < Contrast(before, 66) / 2,
+                $"Filename strip contrast {Contrast(before, 66)} → {Contrast(after, 66)}");
+            Assert.Equal(1, loads);
+            Assert.Equal(1, cache.DecodeCount);
+
+            SKBitmap Capture()
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var target = window.CaptureRenderedFrame()!;
+                using var stream = new MemoryStream();
+                target.Save(stream);
+                return SKBitmap.Decode(stream.ToArray());
+            }
+            int Contrast(SKBitmap pixels, int y)
+            {
+                var origin = tile.TranslatePoint(default, window)!.Value;
+                var values = Enumerable.Range(25, 45).Select(x => (int)pixels.GetPixel((int)origin.X + x, (int)origin.Y + y).Red).ToArray();
+                return values.Max() - values.Min();
+            }
+        }
+        finally { window.Close(); strip.ClearThumbnails(); }
+    }
+
+    private static Button ButtonNamed(Control root, string name) => root.GetVisualDescendants().OfType<Button>()
+        .Single(c => AutomationProperties.GetName(c) == name);
 
     private static TextBlock Text(Control tile, string id) => tile.GetVisualDescendants().OfType<TextBlock>()
         .Single(t => AutomationProperties.GetAutomationId(t) == id);

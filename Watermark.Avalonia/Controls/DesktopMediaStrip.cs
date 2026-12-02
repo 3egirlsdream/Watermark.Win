@@ -245,7 +245,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     {
         if (listView) photoViewPopup.IsOpen = false;
         files.IsListView = listView;
-        UpdateStatusLayout();
+        UpdateStatusLayout(Bounds.Width - 12);
         UpdateThumbnailResolution();
         listColumnHeader.IsVisible = listView;
         UpdateViewModeVisuals();

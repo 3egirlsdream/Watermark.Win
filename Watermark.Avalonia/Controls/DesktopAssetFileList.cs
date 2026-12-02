@@ -50,7 +50,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     private long morphStart;
     private int morphGeneration;
     internal Func<bool>? ReduceMotion { get; set; }
-    internal PhotoGridAppearance Appearance { get; private set; } = new(90, false);
+    internal PhotoGridAppearance Appearance { get; private set; } = PhotoGridAppearance.SidebarDefault;
 
     private double offset;
     private Tile? hovered;
@@ -274,6 +274,12 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     {
         value = value.Normalize();
         if (Appearance == value) return;
+        if (value == (Appearance with { GlassCaption = value.GlassCaption }))
+        {
+            Appearance = value;
+            foreach (var tile in realized.Values) tile.StylePhoto(value);
+            return;
+        }
         var anchor = Anchor();
         var start = !isListView && animate && ReduceMotion?.Invoke() != true && DesktopExportControls.ClientAreaAnimationsEnabled &&
             TopLevel.GetTopLevel(this)?.TryGetPlatformHandle() is { Handle: not 0 }
@@ -566,6 +572,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         private readonly TextBlock? galleryCaption;
         private readonly Grid? photoArt;
         private readonly Border? captionShade;
+        private readonly PhotoCaptionGlass? glass;
         private readonly TextBlock? formatLabel;
         private readonly DesktopAssetFileList owner;
         private string ratioKey;
@@ -704,7 +711,12 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
                     Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { formatLabel, sourceLabel } }
                 };
                 layers.Children.Add(badge);
-                captionShade = new Border { Height = 34, VerticalAlignment = VerticalAlignment.Bottom, Background = NameGradient };
+                glass = new PhotoCaptionGlass(Thumbnail);
+                captionShade = new Border
+                {
+                    VerticalAlignment = VerticalAlignment.Bottom, ClipToBounds = true, IsHitTestVisible = false,
+                    Child = glass
+                };
                 layers.Children.Add(captionShade);
                 galleryCaption = new TextBlock
                 {
@@ -785,12 +797,16 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         public void StylePhoto(PhotoGridAppearance style)
         {
             if (photoArt is null || galleryCaption is null || captionShade is null) return;
-            photoArt.Margin = new Thickness(style.Compact ? 2 : 4);
+            photoArt.Margin = new Thickness(1);
+            galleryCaption.FontSize = style.Size <= 96 ? 11 : 13;
             Grid.SetRow(galleryCaption, style.NameOutside ? 1 : 0);
             galleryCaption.Height = style.NameOutside ? 22 : double.NaN;
             galleryCaption.Padding = style.NameOutside ? new Thickness(2, 3, 2, 0) : new Thickness(7, 0, 7, 4);
             galleryCaption.Foreground = style.NameOutside ? StudioTheme.InkPrimary : Brushes.White;
             captionShade.IsVisible = !style.NameOutside;
+            captionShade.Height = style.GlassCaption ? (style.Size <= 96 ? 22 : 26) : 34;
+            captionShade.Background = style.GlassCaption ? Brushes.Transparent : NameGradient;
+            glass!.IsVisible = style.GlassCaption && !style.NameOutside;
         }
 
         private void UpdateCheck()
@@ -860,6 +876,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             var previous = thumbnailLease;
             thumbnailLease = lease;
             Thumbnail.Source = image;
+            glass?.InvalidateImage();
             if (image is not null && owner.indices.TryGetValue(MediaId, out var index)
                 && owner.items[index].Facts?.Photo is not { Width: > 0, Height: > 0 })
                 owner.RememberRatio(ratioKey, image);
