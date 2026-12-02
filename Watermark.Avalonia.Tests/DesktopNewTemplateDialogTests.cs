@@ -142,7 +142,10 @@ public sealed class DesktopNewTemplateDialogTests
         scene.Window.MouseDown(outside,MouseButton.Right);scene.Window.MouseUp(outside,MouseButton.Right);Assert.True(scene.Dialog.IsOpen);
         scene.Window.MouseDown(inside,MouseButton.Left);scene.Window.MouseMove(outside);scene.Window.MouseUp(outside,MouseButton.Left);Assert.True(scene.Dialog.IsOpen);
         scene.Window.MouseDown(outside,MouseButton.Left);scene.Window.MouseMove(inside);scene.Window.MouseUp(inside,MouseButton.Left);Assert.True(scene.Dialog.IsOpen);
-        scene.Window.MouseDown(outside,MouseButton.Left);scene.Window.MouseUp(outside,MouseButton.Left);Assert.Null(await scene.Dialog.Result);Assert.Equal(0,scene.BackgroundClicks);
+        scene.Window.MouseDown(outside, MouseButton.Left);
+        scene.Window.MouseUp(outside, MouseButton.Left);
+        Assert.Null(await scene.Dialog.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(0, scene.BackgroundClicks);
     }
 
     [AvaloniaFact]
