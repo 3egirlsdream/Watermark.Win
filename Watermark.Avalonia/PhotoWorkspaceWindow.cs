@@ -1046,9 +1046,14 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private async Task<bool> PresentConfirmationAsync(string title, string text, bool warning)
     {
-        if (closing || closed || confirmationDialog is not null) return false;
-        DesktopConfirmDialog Create(Control background) =>
-            confirmationDialog = new DesktopConfirmDialog(this, background, title, text, warning);
+        if (closing || closed || confirmationDialog is { IsOpen: true }) return false;
+        DesktopConfirmDialog? shown = null;
+        DesktopConfirmDialog Create(Control background)
+        {
+            shown = new DesktopConfirmDialog(this, background, title, text, warning);
+            confirmationDialog = shown;
+            return shown;
+        }
         DesktopModalDialog<bool>? parent = templateUploadDialog is { IsOpen: true } upload ? upload
             : accountDialog is { IsOpen: true } account ? account : null;
         try
@@ -1060,7 +1065,10 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             try { return await dialog.Result; }
             finally { modalHost.Children.Remove(dialog); }
         }
-        finally { confirmationDialog = null; }
+        finally
+        {
+            if (ReferenceEquals(confirmationDialog, shown)) confirmationDialog = null;
+        }
     }
 
     private Task SetAllMediaSelectionAsync(bool selected)
