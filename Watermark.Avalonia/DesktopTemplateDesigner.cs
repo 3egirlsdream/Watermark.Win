@@ -61,11 +61,14 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private Window HostWindow => TopLevel.GetTopLevel(this) as Window
         ?? throw new InvalidOperationException("设计器尚未连接到桌面宿主。");
 
+    private readonly IWMTemplateRenderer exportRenderer;
+
     public DesktopTemplateDesigner(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null,
         Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null, NativeTemplateInstancePresenter? instancePreview = null,
         Func<WMCanvas, string, Task>? saveTemplate = null, IWMPosterAssetLibrary? posterAssets = null,
-        Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null)
+        Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null, IWMTemplateRenderer? exportRenderer = null)
     {
+        this.exportRenderer = exportRenderer ?? new WMTemplateRenderer(new WatermarkHelper());
         this.instancePreview = instancePreview;
         applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitDirectAsync(draft);
         this.applyInstance = applyInstance;
@@ -715,7 +718,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         }
         else
         {
-            var exportBytes = await new WatermarkHelper().RenderPureAsync(
+            var exportBytes = await exportRenderer.RenderAsync(
                 new WMTemplateRenderRequest(
                     requestedEditor.Draft,
                     IsPreview: false,

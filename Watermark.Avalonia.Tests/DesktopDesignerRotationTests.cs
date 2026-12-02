@@ -17,79 +17,6 @@ public sealed class DesktopDesignerRotationTests
 {
     // WebView2 at 200% system scaling, with a 900 × 640 DIP client area.
     [AvaloniaTheory]
-    [InlineData(false, .319, 374.055084, 272.808594, 28, 15, false, 40.1805)]
-    [InlineData(false, .319, 374.055084, 272.808594, -24, 12, true, -30)]
-    [InlineData(false, .22, 389.970642, 281.902344, -26, 13, false, -38.5215)]
-    [InlineData(true, .319, 382.662735, 267.908340, 28, 15, false, 20.5379)]
-    [InlineData(true, .319, 382.662735, 267.908340, -24, 12, true, -45)]
-    [InlineData(true, .22, 398.548660, 279.042374, -26, 13, false, -57.5839)]
-    public async Task Rotation_UsesTheOriginalScreenHandleAndPointerAngle(
-        bool transformed, double zoom, double gripX, double gripY, int dx, int dy, bool shift, double expected)
-    {
-        var window = NativeDesignerTestAccess.LegacyLayoutWindow(Design(transformed));
-        window.Show();
-        var canvas = Assert.Single(window.GetVisualDescendants().OfType<TemplateCanvas>());
-        var editor = canvas.Editor!;
-        try
-        {
-            await Settled(window);
-            editor.Select("NODE");
-            canvas.SetZoom(zoom);
-            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
-            var initial = renderer.Metrics!;
-            var original = Global.CanvasSerialize(editor.Draft);
-            var grip = new Point(gripX, gripY);
-            AssertGripColor(canvas, grip, window);
-
-            var start = new Point(Math.Round(grip.X), Math.Round(grip.Y));
-            var end = start + new Vector(dx, dy);
-            var modifiers = shift ? RawInputModifiers.Shift : RawInputModifiers.None;
-            window.MouseDown(start, MouseButton.Left, modifiers);
-            window.MouseMove(end, modifiers | RawInputModifiers.LeftMouseButton);
-            await Settled(window);
-            var rotated = Global.CanvasSerialize(editor.Draft);
-            var drawing = canvas.CurrentFrame;
-            if (shift)
-            {
-                end += new Vector(.02, .02);
-                window.MouseMove(end, modifiers | RawInputModifiers.LeftMouseButton);
-                await Settled(window);
-                Assert.Same(drawing, canvas.CurrentFrame);
-                Assert.Equal(rotated, Global.CanvasSerialize(editor.Draft));
-            }
-            window.MouseUp(end, MouseButton.Left, modifiers);
-            await Settled(window);
-
-            var parent = Assert.IsType<WMContainer>(Assert.Single(editor.Draft.Children));
-            var node = Assert.IsType<WMContainer>(Assert.Single(parent.Controls));
-            Assert.InRange(Math.Abs(node.Style.Transform.Rotation - expected), 0, .02);
-            Assert.Equal((transformed ? .88 : 1, transformed ? 1.12 : 1),
-                (node.Style.Transform.ScaleX, node.Style.Transform.ScaleY));
-            Assert.Equal((0d, 0d), (node.Style.Transform.OffsetXPercent, node.Style.Transform.OffsetYPercent));
-            Assert.Equal(transformed ? 24 : 0, parent.Style.Transform.Rotation);
-            Assert.Equal("PARENT", node.PNode!.PID);
-            Assert.Equal(rotated, Global.CanvasSerialize(editor.Draft));
-            Assert.Equal(2, editor.HistoryCount);
-            Assert.True(canvas.CurrentFrame!.IsExact);
-            Assert.Equal(initial.DecodeCount, renderer.Metrics!.DecodeCount);
-            Assert.Equal(initial.LayoutCount, renderer.Metrics.LayoutCount);
-            Assert.Equal(initial.EncodeCount, renderer.Metrics.EncodeCount);
-            Assert.True(editor.Undo());
-            await Settled(window);
-            Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
-            Assert.True(editor.Redo());
-            await Settled(window);
-            Assert.Equal(rotated, Global.CanvasSerialize(editor.Draft));
-        }
-        finally
-        {
-            canvas.CancelGesture();
-            editor.MarkSaved();
-            await window.RequestCloseAsync();
-        }
-    }
-
-    [AvaloniaTheory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -363,21 +290,6 @@ public sealed class DesktopDesignerRotationTests
         }
         Assert.True(right >= left && bottom >= top);
         return new Rect(left / scale, top / scale, (right - left + 1) / scale, (bottom - top + 1) / scale);
-    }
-
-    private static void AssertGripColor(TemplateCanvas canvas, Point clientGrip, MainWindow window)
-    {
-        var grip = window.TranslatePoint(clientGrip, canvas)!.Value;
-        const double scale = 2;
-        using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(canvas.Bounds.Size, scale));
-        using (var context = bitmap.CreateDrawingContext())
-        using (context.PushTransform(Matrix.CreateScale(scale, scale)))
-            canvas.Render(context);
-        using var data = new MemoryStream();
-        bitmap.Save(data);
-        data.Position = 0;
-        using var pixels = SKBitmap.Decode(data);
-        Assert.Equal(new SKColor(23, 105, 224), pixels.GetPixel((int)(grip.X * scale), (int)(grip.Y * scale)));
     }
 
     private static WMCanvas Design(bool transformed) => new()

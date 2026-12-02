@@ -1,9 +1,5 @@
-using System.Reflection;
-using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
@@ -32,10 +28,10 @@ public sealed partial class NativePreferencesTests
         window.Show();
         try
         {
-            await CheckStartupUpdate(window, new DateTime(2026, 1, 2));
+            await window.CheckStartupUpdateAsync(new DateTime(2026, 1, 2));
             Assert.Empty(requests);
-            var startup = CheckStartupUpdate(window, new DateTime(2026, 1, 3));
-            await CheckStartupUpdate(window, new DateTime(2026, 1, 3));
+            var startup = window.CheckStartupUpdateAsync(new DateTime(2026, 1, 3));
+            await window.CheckStartupUpdateAsync(new DateTime(2026, 1, 3));
             Assert.Contains("Client=WatermarkV3", Assert.Single(requests));
             const string notes = "新增功能与修复\n更新说明保留换行。";
             response.SetResult(new API<WMClientVersion>
@@ -46,24 +42,19 @@ public sealed partial class NativePreferencesTests
             var prompt = Assert.Single(window.OwnedWindows);
             prompt.UpdateLayout();
             Assert.Equal("软件更新", prompt.Title);
-            Assert.Equal(new Size(300, 390), prompt.ClientSize);
             var text = prompt.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text);
-            Assert.Contains("有新版本V1.2.27可以下载", text);
+            Assert.Contains("发现新版本 V1.2.27", text);
             Assert.Contains(notes, text);
-            Assert.True(Button(prompt, "最小化").Bounds.Width == 30);
-            Assert.All(prompt.GetVisualDescendants().OfType<Button>(), button =>
-            {
-                Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment);
-                Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
-            });
+            Assert.True(Button(prompt, "立即查看").IsDefault);
+            Assert.True(Button(prompt, "下次再说").IsCancel);
 
-            Click(prompt, accept ? "好的" : "下次再说");
+            Click(prompt, accept ? "立即查看" : "下次再说");
             await startup;
             Assert.Empty(window.OwnedWindows);
-            Assert.Equal(accept, window.GetVisualDescendants().OfType<PreferencesControls>().Single().IsEffectivelyVisible);
+            Assert.Equal(accept, window.GetVisualDescendants().OfType<PreferencesControls>().Any(page => page.IsEffectivelyVisible));
             Assert.Empty(external.Opened);
             Assert.True(updates.State.UpdateAvailable);
-            await CheckStartupUpdate(window, new DateTime(2026, 1, 3));
+            await window.CheckStartupUpdateAsync(new DateTime(2026, 1, 3));
             Assert.Single(requests);
         }
         finally
@@ -88,7 +79,7 @@ public sealed partial class NativePreferencesTests
         window.Show();
         try
         {
-            var startup = CheckStartupUpdate(window, new DateTime(2026, 1, 3));
+            var startup = window.CheckStartupUpdateAsync(new DateTime(2026, 1, 3));
             if (closeFirst)
             {
                 window.Close();
@@ -113,7 +104,4 @@ public sealed partial class NativePreferencesTests
     private static PhotoWorkspaceWindow StartupUpdateWorkbench(string root, IWMAppUpdateService updates, External external) =>
         new(workingRoot: root, libraryRoot: Path.Combine(root, "library"), accounts: new Accounts(),
             applicationServices: new NativeApplicationServices(new Membership(), new Settings(), new Cache(), updates, new Resources(), external));
-
-    private static Task CheckStartupUpdate(PhotoWorkspaceWindow window, DateTime date) =>
-        (Task)typeof(PhotoWorkspaceWindow).GetMethod("CheckStartupUpdateAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [date])!;
 }

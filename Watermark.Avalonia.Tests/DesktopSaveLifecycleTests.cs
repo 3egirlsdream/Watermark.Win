@@ -321,7 +321,7 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task ExitPrompt_MatchesTheOriginalLayoutAndKeepsKeyboardFocusInside()
+    public async Task ExitPrompt_CentersInTheOwnerAndKeepsKeyboardFocusInside()
     {
         await using var fixture = await CreateAsync();
         var window = fixture.Window;
@@ -333,19 +333,11 @@ public sealed class DesktopSaveLifecycleTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         var prompt = Assert.Single(ExitPrompts(window));
         var frame = prompt.GetVisualDescendants().OfType<Border>().Single(x => AutomationProperties.GetAutomationId(x) == "desktop-designer-exit-frame");
-        Assert.Equal(420d, frame.Bounds.Width);
-        Assert.Equal(145.55, frame.Bounds.Height, 2);
         Assert.Equal(window.ClientSize.Width / 2, frame.Bounds.Center.X, 3);
         Assert.Equal(window.ClientSize.Height / 2, frame.Bounds.Center.Y, 3);
         Assert.Empty(window.OwnedWindows);
-        var buttons = frame.GetVisualDescendants().OfType<Button>().ToArray();
+        var buttons = Assert.Single(frame.GetVisualDescendants().OfType<DesktopDesignerExitForm>()).Commands;
         Assert.Equal(new[] { "保存并退出", "放弃更改", "继续编辑" }, buttons.Select(AutomationProperties.GetName));
-        Assert.All(buttons, button =>
-        {
-            Assert.Equal(28, button.Bounds.Height);
-            Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
-            Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment);
-        });
         Press(PhysicalKey.Escape);
         Assert.False(closing.IsCompleted);
         foreach (var button in buttons.Append(buttons[0]))

@@ -267,7 +267,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var templateMenuButton = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
             button => AutomationProperties.GetAutomationId(button) == "desktop-titlebar-menu-templates");
         var headers = templateMenuButton.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header as string).ToArray();
-        Assert.Equal(new[] { "新建模板", "编辑当前模板", "导入模板…", "我的模板", "模板市场", "模板收藏", "图标库" }, headers);
+        Assert.Equal(new[] { "新建模板", "导入模板…", "我的模板", "模板市场", "模板收藏", "图标库" }, headers);
         Assert.DoesNotContain("模板设计器", headers);
         Assert.DoesNotContain("空白模板编辑器", headers);
         Assert.DoesNotContain("单独打开当前模板编辑器", headers);

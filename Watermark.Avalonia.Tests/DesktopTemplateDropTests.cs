@@ -72,20 +72,20 @@ public sealed class DesktopTemplateDropTests
         Button? action = null;
         try
         {
-            await Until(() => (action = fixture.Window.OwnedWindows.Where(child => child.Title == "替换模板")
+            await Until(() => (action = fixture.Window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Where(dialog => dialog.IsOpen)
                 .SelectMany(child => child.GetVisualDescendants().OfType<Button>())
                 .SingleOrDefault(button => AutomationProperties.GetAutomationId(button) ==
                     (replacementAccepted ? "desktop-confirm-accept" : "desktop-confirm-cancel"))) is { Bounds.Width: > 0 });
             Assert.Equal(1, State(file).Disposals);
             Assert.Equal(originalBytes, File.ReadAllBytes(installed));
-            Assert.Single(fixture.Window.OwnedWindows);
+            Assert.Single(fixture.Window.GetVisualDescendants().OfType<DesktopConfirmDialog>());
             action!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await fixture.WaitForImportAsync();
-            Assert.Empty(fixture.Window.OwnedWindows);
+            Assert.Empty(fixture.Window.GetVisualDescendants().OfType<DesktopConfirmDialog>());
             if (replacementAccepted) Assert.Equal("拖入替换", await AssertStoredAsync(installed, incoming));
             else Assert.Equal(originalBytes, File.ReadAllBytes(installed));
         }
-        finally { foreach (var modal in fixture.Window.OwnedWindows.ToArray()) modal.Close(); }
+        finally { foreach (var modal in fixture.Window.GetVisualDescendants().OfType<DesktopConfirmDialog>().ToArray()) modal.RequestClose(); }
     }
 
     [AvaloniaFact]
@@ -132,7 +132,7 @@ public sealed class DesktopTemplateDropTests
         {
             var actionId = replace ? "desktop-confirm-accept" : "desktop-confirm-cancel";
             Button? action = null;
-            await Until(() => (action = fixture.Window.OwnedWindows.Where(child => child.Title == "替换模板")
+            await Until(() => (action = fixture.Window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Where(dialog => dialog.IsOpen)
                 .SelectMany(child => child.GetVisualDescendants().OfType<Button>())
                 .SingleOrDefault(button => AutomationProperties.GetAutomationId(button) == actionId)) is { Bounds.Width: > 0 });
             Assert.Equal(originalConfig, File.ReadAllBytes(installed));
@@ -146,11 +146,12 @@ public sealed class DesktopTemplateDropTests
             Assert.Equal("随后导入", await AssertStoredAsync(fixture.Library.ConfigPath("NEXT"), next));
             Assert.Equal(new[] { "NEXT", "SAME" }, fixture.Library.Library.Templates.Select(item => item.ID).Order());
             Assert.True(toast.IsVisible);
-            Assert.Equal(Color.Parse("#B34434"), Assert.IsAssignableFrom<ISolidColorBrush>(toast.Background).Color);
-            Assert.Equal(summary + "首个失败文件为“无效模板.json”。模板配置缺少 ID。", Assert.IsAssignableFrom<TextBlock>(toast.Child).Text);
+            var icon = Assert.Single(toast.GetVisualDescendants().OfType<PhosphorIcon>());
+            Assert.Equal(Color.Parse("#E52636"), Assert.IsAssignableFrom<ISolidColorBrush>(global::Avalonia.Controls.Documents.TextElement.GetForeground(icon)).Color);
+            Assert.Equal(summary + "首个失败文件为“无效模板.json”。模板配置缺少 ID。", Assert.Single(toast.GetVisualDescendants().OfType<NativeCssTextBlock>()).Text);
             Assert.Empty(fixture.Host.Controller.State.History);
         }
-        finally { foreach (var modal in fixture.Window.OwnedWindows.ToArray()) modal.Close(); }
+        finally { foreach (var modal in fixture.Window.GetVisualDescendants().OfType<DesktopConfirmDialog>().ToArray()) modal.RequestClose(); }
     }
 
     [AvaloniaFact]

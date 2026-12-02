@@ -820,7 +820,7 @@ public sealed partial class PhotoWorkspaceWindow
         OriginalPath(media) is { } path && indexedGalleryFiles.TryGetValue(path, out var file)
         && (!editedFileVersions.TryGetValue(media.Id, out var version) || version == (file.Length, file.Modified));
 
-    private async Task EditGalleryPhotosAsync(string[] paths, Func<string[], Task>? afterOpen = null, string[]? selection = null)
+    internal async Task EditGalleryPhotosAsync(string[] paths, Func<string[], Task>? afterOpen = null, string[]? selection = null)
     {
         if (ExternalOffline || paths.Length == 0 || openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return;
         openingGalleryPhotos = true;

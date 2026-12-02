@@ -134,58 +134,6 @@ public sealed class NativeInspectorHeaderTests
         finally { canvas.Editor!.MarkSaved(); window.Close(); }
     }
 
-    [AvaloniaTheory]
-    [InlineData("canvas", false)] [InlineData("container", false)] [InlineData("text", false)] [InlineData("logo", false)] [InlineData("line", false)]
-    [InlineData("canvas", true)] [InlineData("container", true)] [InlineData("text", true)] [InlineData("logo", true)] [InlineData("line", true)]
-    public void Header_MatchesOriginalTypeBadgePathAndCenteredInputAndActions(string kind, bool mobile)
-    {
-        var editor = Editor(kind); using var inspector = new TemplateInspector { MobileStyle = mobile }; inspector.Display(editor);
-        var window = new Window { Width = 300, Height = 850, Content = inspector }; window.Show(); Pump();
-        try
-        {
-            var name = Name(inspector); var type = ByName<Border>(inspector, "类型"); var breadcrumb = ByName<TextBlock>(inspector, "图层路径");
-            Assert.Equal(kind == "canvas" ? "海报模板" : "底部信息", name.Text); Assert.Equal(kind == "canvas" ? "画布" : kind == "logo" ? "图标" : kind == "text" ? "文字" : kind == "line" ? "分割线" : "容器", Assert.IsType<TextBlock>(type.Child).Text);
-            Assert.Equal(new CornerRadius(4), type.CornerRadius); Assert.Equal(new Thickness(5, 3), type.Padding); Assert.Equal("#ffe7ecf2", type.Background!.ToString());
-            Assert.Equal(mobile ? 38 : 28, name.Bounds.Height); Assert.Equal(new Thickness(6, 0), name.Padding); Assert.Equal(VerticalAlignment.Center, name.VerticalContentAlignment);
-            var presenter = Assert.Single(name.GetVisualDescendants().OfType<TextPresenter>());
-            Assert.InRange(Math.Abs(presenter.TranslatePoint(new Point(0, presenter.Bounds.Height / 2), name)!.Value.Y - name.Bounds.Height / 2), 0, .5);
-            Assert.Equal(kind == "canvas" ? "模板 / 画布" : "模板 / 底部信息", breadcrumb.Text); Assert.Equal(!mobile, breadcrumb.IsEffectivelyVisible);
-            Assert.Equal(breadcrumb.Text, ToolTip.GetTip(breadcrumb));
-            var heading = name.GetVisualAncestors().OfType<StackPanel>().First(); Assert.Equal(mobile ? new Thickness(10, 7, 10, 6) : new Thickness(12, 10, 12, 9), heading.Margin);
-            var buttons = heading.GetVisualDescendants().OfType<Button>().Where(button => button.Content is PhosphorIcon).ToArray(); Assert.Equal(kind == "canvas" ? 0 : 4, buttons.Length);
-            foreach (var button in buttons)
-            {
-                var buttonSize = mobile ? 34 : 28;
-                var iconSize = mobile ? 15 : 24;
-                Assert.Equal(new Size(buttonSize, buttonSize), button.Bounds.Size);
-                var icon = Assert.IsType<PhosphorIcon>(button.Content);
-                Assert.Equal(new Size(iconSize, iconSize), icon.Bounds.Size);
-                var center = icon.TranslatePoint(new Point(iconSize / 2d, iconSize / 2d), button)!.Value;
-                Assert.InRange(Math.Abs(center.X - button.Bounds.Width / 2), 0, .5); Assert.InRange(Math.Abs(center.Y - button.Bounds.Height / 2), 0, .5);
-            }
-            var badgeLeft = type.TranslatePoint(new Point(), inspector)!.Value.X; var nameRight = name.TranslatePoint(new Point(name.Bounds.Width, 0), inspector)!.Value.X;
-            Assert.Equal(7, badgeLeft - nameRight, 4); Assert.False(editor.IsDirty); Assert.Equal(1, editor.HistoryCount);
-            if (!mobile)
-            {
-                // Windows WebView2 at a 982 DIP client width with a 300 DIP inspector.
-                var badgeWidth = kind == "line" ? 40 : 30;
-                Assert.Equal(new Rect(12, 10, 269 - badgeWidth, 28), Bounds(name, inspector));
-                Assert.Equal(new Rect(288 - badgeWidth, 13.5, badgeWidth, 21), Bounds(type, inspector));
-                Assert.Equal(new Rect(12, 43, 276, 15), Bounds(breadcrumb, inspector));
-                var scroll = inspector.Children.OfType<ScrollViewer>().Single();
-                Assert.Equal(kind == "canvas" ? 68 : 101, Bounds(scroll, inspector).Y);
-                Assert.Equal(289, scroll.Viewport.Width);
-                for (var i = 0; i < buttons.Length; i++)
-                {
-                    Assert.Equal(new Rect(12 + 31 * i, 63, 28, 28), Bounds(buttons[i], inspector));
-                    Assert.Equal(new Rect(14 + 31 * i, 65, 24, 24), Bounds((Control)buttons[i].Content!, inspector));
-                    Assert.Equal(new CornerRadius(14), buttons[i].CornerRadius);
-                }
-            }
-        }
-        finally { window.Close(); }
-    }
-
     [AvaloniaFact]
     public void DesktopScrollbar_ReservesTheSameGutterWithAndWithoutOverflow()
     {

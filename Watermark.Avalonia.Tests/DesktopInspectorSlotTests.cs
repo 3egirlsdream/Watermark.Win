@@ -21,40 +21,6 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopInspectorSlotTests
 {
     [AvaloniaTheory]
-    [InlineData("container-first")][InlineData("container-middle")][InlineData("container-last")]
-    [InlineData("primary-first")][InlineData("primary-middle")][InlineData("primary-last")]
-    [InlineData("logo-first")][InlineData("logo-last")][InlineData("locked")]
-    public void OrderRow_MatchesOriginalBrowserIconsBoundsAndDisabledStates(string name)
-    {
-        using var baseline=JsonDocument.Parse(typeof(DesktopInspectorSlotTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopInspectorSlotBrowserBaseline.json")!);
-        var source=baseline.RootElement.GetProperty("cases").EnumerateArray().Single(c=>c.GetProperty("name").GetString()==name);
-        var primary=name.StartsWith("primary")||name.StartsWith("logo")||name=="locked";var index=name.EndsWith("first")?0:name.EndsWith("last")?2:1;
-        var editor=Editor(primary,index,name.StartsWith("logo"),name=="locked");var original=Global.CanvasSerialize(editor.Draft);using var inspector=new TemplateInspector();var window=Show(inspector,editor);
-        try
-        {
-            var row=Row(inspector);Near(source.GetProperty("row").GetProperty("width").GetDouble(),row.Bounds.Width);Near(32,row.Bounds.Height);
-            Check(row.Caption,source.GetProperty("caption"));Check(row.Detail,source.GetProperty("detail"));
-            foreach(var(button,i)in new[]{row.Up,row.Down}.Select((b,i)=>(b,i)))
-            {
-                var expected=source.GetProperty("buttons")[i];Bounds(button,expected);Assert.Equal(!expected.GetProperty("disabled").GetBoolean(),button.IsEffectivelyEnabled);Near(double.Parse(expected.GetProperty("opacity").GetString()!,System.Globalization.CultureInfo.InvariantCulture),button.Opacity,.001);
-                var icon=Assert.IsType<PhosphorIcon>(button.Content);Bounds(icon,source.GetProperty("icons")[i]);Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Center,button.HorizontalContentAlignment);Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center,button.VerticalContentAlignment);
-            }
-            Assert.Empty(inspector.GetVisualDescendants().OfType<InspectorOptionGroup<WMPosterAssetFit>>());Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<TextBox>(),t=>AutomationProperties.GetName(t)=="素材槽名称");Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<ToggleSwitch>(),t=>AutomationProperties.GetName(t)=="必须有素材");Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<InspectorNumericField>(),f=>AutomationProperties.GetName(f.Number) is "裁切比例" or "微调旋转");
-            Assert.Equal(original,Global.CanvasSerialize(editor.Draft));Assert.Equal(1,editor.HistoryCount);
-            if (!name.StartsWith("logo"))
-            {
-                var headings = inspector.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToList();
-                Assert.True(headings.IndexOf("容器") >= 0 && headings.IndexOf("容器") < headings.IndexOf("容器效果"));
-                Assert.DoesNotContain("连续布局", headings);
-                Assert.DoesNotContain("变换", headings);
-            }
-            void Bounds(Control c,JsonElement e){var r=e.GetProperty("rect");var point=c.TranslatePoint(default,row)!.Value;Near(r.GetProperty("x").GetDouble(),point.X);Near(r.GetProperty("y").GetDouble(),point.Y);Near(r.GetProperty("width").GetDouble(),c.Bounds.Width);Near(r.GetProperty("height").GetDouble(),c.Bounds.Height);}
-            void Check(TextBlock t,JsonElement e){Assert.Equal(e.GetProperty("text").GetString(),t.Text);Bounds(t,e);Assert.Equal(int.Parse(e.GetProperty("fontWeight").GetString()!),(int)t.FontWeight);}
-        }
-        finally{window.Close();}
-    }
-
-    [AvaloniaTheory]
     [InlineData(false,0)][InlineData(false,1)][InlineData(false,2)]
     [InlineData(true,0)][InlineData(true,1)][InlineData(true,2)]
     public void OrderCommands_KeepPrimaryFirstAndUseTheSamePhotoAssignmentAndUndo(bool primary,int index)

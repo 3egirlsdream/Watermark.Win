@@ -238,6 +238,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         window.Show();
         try
         {
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
             var library = (WMNativeTemplateLibraryHost)NativeDesignerTestAccess.Field(window, "templateLibrary");
             var workspace = (WMNativeWorkspaceHost)NativeDesignerTestAccess.Field(window, "host");
             await WaitForAsync(() => NativeDesignerTestAccess.Field(window, "initialized") is true && library.Library.Templates.Count == 2
@@ -291,6 +292,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         window.Show();
         try
         {
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
             await WaitForAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑模板 单次预览"));
             var library = (WMNativeTemplateLibraryHost)typeof(PhotoWorkspaceWindow)
                 .GetField("templateLibrary", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
@@ -476,6 +478,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: data); window.Show();
         try
         {
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
             await WaitForAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "编辑模板 关闭保护"));
             var edit = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "编辑模板 关闭保护");
             edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -514,30 +517,39 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         var window = new PhotoWorkspaceWindow(workingRoot: root); window.Show();
         try
         {
-            var splitter = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>());
+            await WaitForAsync(() => NativeDesignerTestAccess.Field(window, "initialized") is true);
+            await window.EditGalleryPhotosAsync([Photo("layout.png", SKColors.Coral)]);
+            await WaitForAsync(() =>
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                return NativeDesignerTestAccess.Field(window, "mediaPaneAnimating") is false;
+            });
+            window.UpdateLayout();
+            var splitter = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>(),
+                control => AutomationProperties.GetAutomationId(control) == "workspace-media-splitter");
             var grid = Assert.IsType<Grid>(splitter.Parent);
-            var before = grid.RowDefinitions[2].ActualHeight;
-            var start = splitter.TranslatePoint(new Point(splitter.Bounds.Width / 2, splitter.Bounds.Height / 2), window)!.Value;
-            window.MouseMove(start); window.MouseDown(start, MouseButton.Left); window.MouseMove(start - new Vector(0, 60)); window.MouseUp(start - new Vector(0, 60), MouseButton.Left); window.UpdateLayout();
-            Assert.InRange(grid.RowDefinitions[2].ActualHeight - before, 55, 65);
+            var before = grid.ColumnDefinitions[0].ActualWidth;
+            var start = splitter.TranslatePoint(new Rect(splitter.Bounds.Size).Center, window)!.Value;
+            var end = start + new Vector(60, 0);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(end, MouseButton.Left);
+            window.UpdateLayout();
+            Assert.InRange(grid.ColumnDefinitions[0].ActualWidth - before, 55, 65);
         }
         finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }
     }
 
     [AvaloniaFact]
-    public async Task DesktopShell_PresentsFeatureRailAndFilmstrip_AndClosesWithoutOwningAnEditor()
+    public async Task DesktopShell_OpensTheTemplateLibraryInTheCurrentWindow()
     {
         var window = new PhotoWorkspaceWindow(workingRoot: root); window.Show();
         try
         {
             Assert.Equal("轻影 / Watermark", window.Title);
-            foreach (var mode in new[] { "裁切", "预设", "调色", "多帧" })
-            {
-                var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "工作模式 " + mode);
-                Assert.Equal(42, button.Width); Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
-            }
-            Assert.Contains(window.GetVisualDescendants(), control => control is GridSplitter);
-            Assert.Contains(window.GetVisualDescendants().OfType<TemplateLibraryControls>(), control => control.IsVisible);
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
+            await WaitForAsync(() => window.GetVisualDescendants().OfType<TemplateLibraryControls>().Any(control => control.IsEffectivelyVisible));
+            Assert.Empty(window.OwnedWindows);
         }
         finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }
     }

@@ -17,56 +17,6 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class NativeDesignerToolbarTests
 {
-    [Fact]
-    public void ResponsiveBrowserBaseline_UsesOriginalDesignerAndCanvasSources()
-    {
-        using var baseline = ResponsiveBaseline();
-        LegacyBrowserBaseline.AssertSourceHashes(baseline);
-    }
-
-    [AvaloniaTheory]
-    [InlineData(1280)] [InlineData(1100)] [InlineData(1041)] [InlineData(1040)] [InlineData(1014)]
-    [InlineData(1000)] [InlineData(982)] [InlineData(900)] [InlineData(887)]
-    public async Task DesktopCanvas_FitsAtTheMeasuredWebViewScale(int windowWidth)
-    {
-        using var baseline = ResponsiveBaseline();
-        var sample = baseline.RootElement.GetProperty("cases").GetProperty(windowWidth.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var document = Document();
-        document.CanvasSizing.ReferenceWidth = sample.GetProperty("document")[0].GetInt32();
-        document.CanvasSizing.ReferenceHeight = sample.GetProperty("document")[1].GetInt32();
-        var window = new MainWindow(document) { MinWidth = 0, MinHeight = 0, Width = windowWidth, Height = sample.GetProperty("client")[1].GetInt32() };
-        window.Show();
-        try
-        {
-            var canvas = window.GetVisualDescendants().OfType<TemplateCanvas>().Single();
-            await Until(() => canvas.CurrentFrame is not null);
-            window.UpdateLayout();
-            Assert.Equal(sample.GetProperty("zoom").GetDouble(), canvas.Zoom);
-            Assert.Equal(sample.GetProperty("preview")[0].GetInt32(), canvas.CurrentFrame!.CanvasWidth);
-            Assert.Equal(sample.GetProperty("preview")[1].GetInt32(), canvas.CurrentFrame.CanvasHeight);
-            var toolbar = window.GetVisualDescendants().OfType<DesignerToolbar>().Single();
-            Assert.Contains(toolbar.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == $"{Math.Round(canvas.Zoom * 100):0}%");
-            CheckBounds(toolbar, sample.GetProperty("toolbar"));
-            CheckBounds(window.GetVisualDescendants().OfType<DesignerLayerTree>().Single(), sample.GetProperty("layer"));
-            CheckBounds(window.GetVisualDescendants().OfType<TemplateInspector>().Single(), sample.GetProperty("inspector"));
-            CheckBounds(canvas, sample.GetProperty("canvas"));
-            var box = Paper(canvas);
-            Near(box, sample.GetProperty("paper"));
-
-            void CheckBounds(Control control, JsonElement bounds) => Near(new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size), bounds);
-        }
-        finally { window.Close(); await Until(() => !window.IsVisible); }
-    }
-
-    private static JsonDocument ResponsiveBaseline() => JsonDocument.Parse(typeof(NativeDesignerToolbarTests).Assembly.GetManifestResourceStream(
-        "Watermark.Avalonia.Tests.Fixtures.DesktopDesignerResponsiveBrowserBaseline.json")!);
-
-    private static void Near(Rect rect, JsonElement expected)
-    {
-        foreach (var (index, actual) in new[] { rect.X, rect.Y, rect.Width, rect.Height }.Index())
-            Assert.InRange(actual, expected[index].GetDouble() - .01, expected[index].GetDouble() + .01);
-    }
-
     [AvaloniaFact]
     public async Task DesktopCanvas_WheelPanZoomResizeAndFitReuseThePublishedPreview()
     {

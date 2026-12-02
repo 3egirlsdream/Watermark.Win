@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Headless;
+using SkiaSharp;
 using Avalonia.VisualTree;
 using Xunit;
 
@@ -22,7 +24,7 @@ public sealed class DesktopWorkspaceLayoutTests
     {
         await WithWindow(async window =>
         {
-            window.Width = width; window.Height = 600; window.Show(); window.UpdateLayout();
+            window.Width = width; window.Height = 600; window.UpdateLayout();
             await Task.Delay(20); window.UpdateLayout();
             Assert.Equal(width, window.ClientSize.Width);
             Assert.Equal(600, window.ClientSize.Height);
@@ -42,7 +44,7 @@ public sealed class DesktopWorkspaceLayoutTests
     {
         await WithWindow(async window =>
         {
-            window.Show(); window.UpdateLayout();
+            window.UpdateLayout();
             foreach (var width in new[] { 900, 1120, 1121, 1360, 1121, 1120, 900 })
             {
                 window.Width = width; window.UpdateLayout();
@@ -78,10 +80,9 @@ public sealed class DesktopWorkspaceLayoutTests
         Assert.InRange(Math.Abs(workspaceOrigin.X - mediaOrigin.X - media.Bounds.Width - 1), 0, 0.5);
         Assert.InRange(Math.Abs(workspaceOrigin.Y - mediaOrigin.Y), 0, 1);
         Assert.InRange(Math.Abs(workspaceOrigin.X + workspace.Bounds.Width - window.ClientSize.Width), 0, 1);
-        Assert.Equal(3, workspace.Children.Count);
-        var stage = Assert.IsType<Grid>(Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 0));
-        var inspectorSplitter = Assert.IsType<GridSplitter>(Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 1));
-        var inspector = Assert.Single(workspace.Children, child => Grid.GetColumn(child) == 2);
+        var stage = Assert.Single(workspace.Children.OfType<Grid>(), child => Grid.GetColumn(child) == 0 && Grid.GetColumnSpan(child) == 1);
+        var inspectorSplitter = Assert.IsType<GridSplitter>(Find("workspace-inspector-splitter"));
+        var inspector = Assert.Single(workspace.Children.OfType<Grid>(), child => Grid.GetColumn(child) == 2 && Grid.GetColumnSpan(child) == 1);
         Assert.True(stage.Bounds.Width > 0);
         Assert.True(inspectorSplitter.Bounds.Width > 0);
         Assert.True(inspector.Bounds.Width > 0);
@@ -93,7 +94,25 @@ public sealed class DesktopWorkspaceLayoutTests
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-desktop-layout", Guid.NewGuid().ToString("N"));
         var window = new PhotoWorkspaceWindow(workingRoot: root);
-        try { await verify(window); }
+        try
+        {
+            window.Show();
+            var timeout = DateTime.UtcNow.AddSeconds(15);
+            while (NativeDesignerTestAccess.Field(window, "initialized") is false && DateTime.UtcNow < timeout)
+                await Task.Delay(10);
+            var path = Path.Combine(root, "photo.png");
+            using var bitmap = new SKBitmap(16, 12);
+            bitmap.Erase(SKColors.White);
+            using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            await File.WriteAllBytesAsync(path, bytes.ToArray());
+            await window.EditGalleryPhotosAsync([path]);
+            while (NativeDesignerTestAccess.Field(window, "mediaPaneAnimating") is true && DateTime.UtcNow < timeout)
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await Task.Delay(10);
+            }
+            await verify(window);
+        }
         finally
         {
             window.Close(); var deadline = DateTime.UtcNow.AddSeconds(15);

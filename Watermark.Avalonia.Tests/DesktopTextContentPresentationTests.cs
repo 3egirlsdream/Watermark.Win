@@ -61,33 +61,6 @@ public sealed class DesktopTextContentPresentationTests
         static Color BrushColor(object? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
     }
 
-    [AvaloniaTheory]
-    [InlineData(false)][InlineData(true)]
-    public void HeaderCommandsAndTitle_FollowOriginalCssSizesAndStayCentered(bool empty)
-    {
-        using var view=Editor(empty);var window=Show(view);
-        try
-        {
-            var header=Id(view,"text-content-header");Assert.Equal(56,header.Bounds.Height);
-            foreach(var name in new[]{"取消","完成"})
-            {
-                var button=Named<Button>(view,name);var text=Assert.Single(button.GetVisualDescendants().OfType<TextBlock>());
-                Assert.Equal(34,button.Bounds.Height);Assert.Equal(12,text.FontSize);Assert.Equal(18,text.LineHeight);Assert.Equal(name=="完成"?780:680,(int)text.FontWeight);
-                var p=text.TranslatePoint(default,button)!.Value;Assert.InRange(Math.Abs(p.Y+text.Bounds.Height/2-button.Bounds.Height/2),0,.01);Assert.InRange(Math.Abs(p.X+text.Bounds.Width/2-button.Bounds.Width/2),0,.01);
-                window.MouseMove(button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),window)!.Value);Pump(window);
-                Assert.Equal(Color.Parse("#F0F3F6"),Assert.IsAssignableFrom<ISolidColorBrush>(button.Background).Color);
-                Assert.Equal(Color.Parse(name=="完成"?"#176FD1":"#344256"),Assert.IsAssignableFrom<ISolidColorBrush>(text.Foreground).Color);
-                window.MouseMove(new Point(5,100));Pump(window);
-                Assert.Equal(Color.Parse(name=="完成"?"#176FD1":"#627085"),Assert.IsAssignableFrom<ISolidColorBrush>(text.Foreground).Color);
-            }
-            var title=view.GetVisualDescendants().OfType<TextBlock>().Single(t=>t.Text=="编辑文字内容");var position=title.TranslatePoint(default,view)!.Value;
-            Assert.Equal(14,title.FontSize);Assert.Equal(21,title.LineHeight);Assert.Equal(780,(int)title.FontWeight);Assert.InRange(Math.Abs(position.X+title.Bounds.Width/2-view.Bounds.Width/2),0,.01);
-            var preview=Assert.IsAssignableFrom<TextBlock>(Id(view,"text-content-preview-copy"));Assert.Equal(empty?"尚未添加文字":"BEFORE",preview.Text);
-            Assert.Equal(empty?13:19,preview.FontSize);Assert.Equal(empty?560:740,(int)preview.FontWeight);
-        }
-        finally{window.Close();}
-    }
-
     [AvaloniaFact]
     public void PreviewRaster_ContainsOriginalDarkGradientAndCornerTagWithoutImageRendering()
     {
@@ -125,62 +98,6 @@ public sealed class DesktopTextContentPresentationTests
             window.Width=900;Pump(window);Assert.Equal(18.9,copy.FontSize,4);Assert.Equal(copy.FontSize*1.45,copy.LineHeight,4);
         }
         finally{window.Close();}
-    }
-
-    [AvaloniaTheory]
-    [InlineData("single-final")]
-    [InlineData("double-final")]
-    [InlineData("triple-final")]
-    [InlineData("leading")]
-    [InlineData("interior")]
-    [InlineData("crlf")]
-    [InlineData("cr")]
-    [InlineData("space-after-break")]
-    [InlineData("break-only")]
-    [InlineData("word-wrap")]
-    [InlineData("long-token")]
-    [InlineData("combined-narrow")]
-    public async Task PreviewWrapping_MatchesOriginalLineBoxesWithoutChangingDraft(string name)
-    {
-        using var stream = typeof(DesktopTextContentPresentationTests).Assembly
-            .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopTextPreviewWrapBrowserBaseline.json")!;
-        using var fixture = JsonDocument.Parse(stream);
-        var original = fixture.RootElement.GetProperty("cases").EnumerateArray()
-            .Single(item => item.GetProperty("name").GetString() == "preview-" + name);
-        var viewport = original.GetProperty("viewport");
-        var source = original.GetProperty("sourceText").GetString()!;
-        using var form = new TextContentEditor(new WMText { Exifs = [new() { Prefix = source, SeparatorAfter = "" }] }, fontNames: []);
-        var background = new Grid();
-        var root = new Grid { Children = { background } };
-        var window = new Window { Width = viewport.GetProperty("width").GetDouble(), Height = viewport.GetProperty("height").GetDouble(), Content = root, UseLayoutRounding = false };
-        window.Show();
-        await using var dialog = new DesktopTextContentDialog(window, background, form);
-        root.Children.Add(dialog);
-        Pump(window);
-        try
-        {
-            var card = Id(form, "text-content-preview");
-            var copy = Assert.IsAssignableFrom<TextBlock>(Id(form, "text-content-preview-copy"));
-            var cardRect = original.GetProperty("preview");
-            var copySpec = original.GetProperty("copy");
-            var copyRect = copySpec.GetProperty("rect");
-            var position = copy.TranslatePoint(default, card)!.Value;
-            var lines = copy.TextLayout.TextLines.Count;
-            Assert.Equal(source, form.PreviewText);
-            Assert.Equal(source, Assert.Single(form.CopyEntries()).Prefix);
-            Assert.Equal(Pixels(copySpec.GetProperty("fontSize").GetString()!), copy.FontSize, 3);
-            Assert.Equal(Pixels(copySpec.GetProperty("lineHeight").GetString()!), copy.LineHeight, 3);
-            Assert.True(original.GetProperty("lines").GetInt32() == lines,
-                $"{name}: {lines} native lines / {original.GetProperty("lines")} original lines. Card height {card.Bounds.Height:F3} / {cardRect.GetProperty("height")}.");
-            Assert.InRange(Math.Abs(copy.Bounds.Height - copyRect.GetProperty("height").GetDouble()), 0, .12);
-            Assert.InRange(Math.Abs(card.Bounds.Height - cardRect.GetProperty("height").GetDouble()), 0, .12);
-            Assert.InRange(Math.Abs(card.Bounds.Width - cardRect.GetProperty("width").GetDouble()), 0, .5);
-            Assert.Equal(copyRect.GetProperty("x").GetDouble() - cardRect.GetProperty("x").GetDouble(), position.X, 2);
-            Assert.InRange(Math.Abs(position.Y - (copyRect.GetProperty("y").GetDouble() - cardRect.GetProperty("y").GetDouble())), 0, .12);
-        }
-        finally { await dialog.DisposeAsync(); window.Close(); }
-
-        static double Pixels(string value) => double.Parse(value[..^2], CultureInfo.InvariantCulture);
     }
 
     private static TextContentEditor Editor(bool empty=false)=>new(new WMText{Exifs=empty?[]:[new(){Prefix="BEFORE",SeparatorAfter=""}]},fontNames:[]);

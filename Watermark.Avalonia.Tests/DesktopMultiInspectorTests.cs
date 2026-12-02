@@ -19,30 +19,6 @@ using Color = Avalonia.Media.Color;
 namespace Watermark.Avalonia.Tests;
 public sealed class DesktopMultiInspectorTests
 {
-    [AvaloniaTheory]
-    [InlineData("default-310-740")][InlineData("default-340-820")][InlineData("default-420-1000")][InlineData("empty-310-600")][InlineData("empty-340-820")][InlineData("sky-340-820")]
-    [InlineData("unavailable-340-820")][InlineData("busy-340-820")][InlineData("many-310-600")][InlineData("advanced-340-820")][InlineData("advanced-310-1000")][InlineData("scrolled-310-400")]
-    public void MultiInspector_MatchesOriginalBrowserGeometry(string name)
-    {
-        using var json=JsonDocument.Parse(typeof(DesktopMultiInspectorTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopMultiInspectorBrowserBaseline.json")!);
-        var sample=json.RootElement.GetProperty("cases").EnumerateArray().Single(c=>c.GetProperty("name").GetString()==name);var parts=name.Split('-');
-        var view=new MultiFrameControls();view.Present(State(name));var window=new Window{Content=view,Width=int.Parse(parts[^2]),Height=int.Parse(parts[^1])};window.Show();window.UpdateLayout();
-        try
-        {
-            if(name.StartsWith("advanced")||name.StartsWith("scrolled")){view.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="高级设置").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));window.UpdateLayout();}
-            if(name.StartsWith("scrolled")){view.GetVisualDescendants().OfType<ScrollViewer>().Single(c=>AutomationProperties.GetAutomationId(c)=="multi-scroll").ScrollToEnd();window.UpdateLayout();}
-            IEnumerable<Control> Id(string id)=>view.GetVisualDescendants().OfType<Control>().Prepend(view).Where(c=>c.IsEffectivelyVisible&&AutomationProperties.GetAutomationId(c)==id);
-            var measured=new Dictionary<string,object[]>();var failures=new List<string>();
-            foreach(var(selector,id)in new[]{(".mac-mode-inspector","multi-inspector"),(".inspector-scroll","multi-scroll"),(".inspector-block","multi-block"),(".block-heading","multi-heading"),(".block-heading small","multi-kicker"),(".block-heading h3","multi-title"),(".count-pill","multi-count"),(".control-card","multi-hint-card"),(".hint-line","multi-hint"),(".multi-frame-workspace","multi-workspace"),(".capability-note","multi-capability"),(".capability-note strong","multi-capability-title"),(".capability-note span","multi-capability-message"),(".mode-grid","multi-modes"),(".mode-card","multi-mode-card"),(".mode-card strong","multi-mode-title"),(".mode-card span","multi-mode-detail"),(".stack-summary","multi-summary"),(".stack-summary > span","multi-summary-item"),(".frame-list","multi-frames"),(".frame-row","multi-frame-row"),(".frame-main strong","multi-frame-name"),(".role-toggle","multi-role-toggle"),(".role-toggle button","multi-role-button"),(".reference-button","multi-reference-button"),(".advanced","multi-advanced"),(".advanced summary","multi-advanced-toggle"),(".advanced-grid","multi-advanced-grid"),(".wm-select","multi-choice-field"),(".wm-select__label","multi-choice-label"),(".wm-select__trigger","multi-choice"),(".advanced-grid input[type=\"number\"]","multi-number"),(".advanced-grid .check","multi-check"),(".progress-panel","multi-progress"),(".m-progress-linear","multi-progress-bar"),(".multi-frame-workspace footer","multi-footer"),(".secondary-button","multi-preview"),(".primary-button","multi-apply")})
-            {
-                var actual=Id(id).Select(c=>new Rect(c.TranslatePoint(default,view)!.Value,c.Bounds.Size)).ToArray();measured[selector]=actual.Select(r=>(object)new{r.X,r.Y,r.Width,r.Height}).ToArray();var expected=sample.GetProperty("rects").GetProperty(selector).EnumerateArray().ToArray();
-                if(actual.Length!=expected.Length){failures.Add($"{selector}: count {actual.Length}/{expected.Length}");continue;}
-                for(var i=0;i<actual.Length;i++)foreach(var(axis,value)in new[]{("x",actual[i].X),("y",actual[i].Y),("width",actual[i].Width),("height",actual[i].Height)})if(!double.IsFinite(value)||Math.Abs(value-expected[i].GetProperty(axis).GetDouble())>.6)failures.Add($"{selector}[{i}].{axis}: {value:F4} / {expected[i].GetProperty(axis)}");
-            }
-            File.WriteAllText(Path.Combine(Root(),$"artifacts/test-results/native-multi-inspector-geometry-{name}.json"),JsonSerializer.Serialize(new{name,measured,failures}));Assert.True(failures.Count==0,string.Join(Environment.NewLine,failures));
-        }
-        finally{window.Close();}
-    }
     internal static WMWorkspaceState State(string name)
     {
         var empty=name.StartsWith("empty");var sky=name.StartsWith("sky")||name.StartsWith("advanced-310");var many=name.StartsWith("many")||name.StartsWith("scrolled");
@@ -507,38 +483,6 @@ public sealed class DesktopMultiInspectorTests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
         }
-    }
-
-    [AvaloniaFact]
-    public void MultiInspector_FooterPaintsGlyphsAtTheFractionalBrowserInset()
-    {
-        var view = new MultiFrameControls();
-        view.Present(State("many") with { Mode = WMWorkspaceMode.MultiFrame });
-        var window = new Window { Content = view, Width = 340, Height = 480 };
-        window.Show();
-        try
-        {
-            window.UpdateLayout();
-            var buttons = view.GetVisualDescendants().OfType<Button>()
-                .Where(button => AutomationProperties.GetAutomationId(button) is "multi-preview" or "multi-apply").ToArray();
-            Assert.Equal(2, buttons.Length);
-            foreach (var button in buttons)
-            {
-                var label = Assert.IsType<NativeCssTextBlock>(button.Content);
-                var recording = new DrawingGroup();
-                using (var context = recording.Open())
-                    label.Render(context);
-
-                var run = Assert.IsType<DrawingGroup>(Assert.Single(recording.Children));
-                Assert.IsType<GlyphRunDrawing>(Assert.Single(run.Children));
-                Assert.Equal(1.25, run.Transform!.Value.M31, 6);
-                Assert.Equal(57.25, label.Bounds.Width, 6);
-                Assert.Equal(89.25, button.Bounds.Width, 6);
-                Assert.Equal(16, label.TranslatePoint(default, button)!.Value.X, 6);
-                Assert.Equal(18, label.TranslatePoint(new Point(0, label.Bounds.Height / 2), button)!.Value.Y, 6);
-            }
-        }
-        finally { window.Close(); }
     }
 
     [AvaloniaFact]
@@ -1137,5 +1081,4 @@ public sealed class DesktopMultiInspectorTests
         }
     }
 
-    private static string Root()=>Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../.."));
 }

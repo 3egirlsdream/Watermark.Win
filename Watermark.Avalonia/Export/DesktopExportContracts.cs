@@ -55,7 +55,7 @@ public sealed record DesktopExportSnapshot(
     public IReadOnlyList<string> RetryableFailedIds => Results
         .Where(result => result.Status == WMExportItemStatus.Failed)
         .Select(result => result.MediaId)
-        .Distinct(StringComparer.Ordinal)
+        .Intersect(Items.Select(item => item.Id), StringComparer.Ordinal)
         .ToArray();
 }
 

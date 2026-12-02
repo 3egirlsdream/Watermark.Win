@@ -3118,6 +3118,19 @@ public sealed partial class WMWorkspaceController
         });
     }
 
+    public bool TrySetExportDirectory(string directory, long expectedSessionGeneration) =>
+        TryUpdate(expectedSessionGeneration, null, value => value with
+        {
+            ExportTool = value.ExportTool with
+            {
+                Draft = value.ExportTool.Draft with
+                {
+                    Destination = WMExportDestinationKind.SystemPicker,
+                    DestinationDirectory = directory.Trim()
+                }
+            }
+        });
+
     public Task UpdateExportDraftAsync(
         WMExportDraft draft,
         CancellationToken cancellationToken = default)

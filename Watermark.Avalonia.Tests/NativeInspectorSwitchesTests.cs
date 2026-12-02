@@ -34,15 +34,28 @@ public sealed class NativeInspectorSwitchesTests
         try
         {
             await Settled(); canvas.Editor!.Select("NODE"); NativeDesignerTestAccess.OpenFullProperties(window); Pump(); var beforeJson = Global.CanvasSerialize(canvas.Editor.Draft);
-            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer"); var before = renderer.Metrics!;
+            var engine = window.Designer.DesignEngine;
+            var before = engine.GetMetrics();
             var toggle = Toggle(window, "自动换行"); toggle.BringIntoView(); Pump(); var p = toggle.TranslatePoint(Center(toggle), window)!.Value;
             window.MouseDown(p, MouseButton.Left); window.MouseUp(p, MouseButton.Left); await Settled(); Assert.True(Assert.IsType<WMText>(canvas.Editor.Draft.Children[0]).TextWrap);
-            var ready = renderer.Metrics!; Assert.Equal(before.DecodeCount, ready.DecodeCount); Assert.Equal(before.EncodeCount, ready.EncodeCount);
-            Assert.Equal(before.LayoutCount + 1, ready.LayoutCount); Assert.Equal(before.LayerRasterCount + 1, ready.LayerRasterCount); Assert.Equal(before.CompositeCount + 1, ready.CompositeCount);
-            var rendered = await renderer.FlushAsync(); var canonical = await new WatermarkHelper().GenerationDesignPreviewAsync(canvas.Editor.Draft, null);
-            using var actual = SKBitmap.Decode(rendered!.ImageBytes); using var expected = SKBitmap.Decode(canonical.ImageBytes);
-            Assert.Equal(expected.Pixels, actual.Pixels);
-            var flushed = renderer.Metrics; await renderer.FlushAsync(); Assert.Equal(flushed, renderer.Metrics); Assert.True(canvas.Editor.Undo()); await Settled(); Assert.Equal(beforeJson, Global.CanvasSerialize(canvas.Editor.Draft));
+            var ready = engine.GetMetrics();
+            Assert.Equal(before.BaseBuildCount, ready.BaseBuildCount);
+            Assert.Equal(before.LayoutPassCount + 1, ready.LayoutPassCount);
+            Assert.Equal(before.NodeRasterCount + 1, ready.NodeRasterCount);
+            var destination = Path.Combine(Path.GetTempPath(), $"wm-inspector-{Guid.NewGuid():N}.jpg");
+            try
+            {
+                await DesktopDesignerPreviewExportTests.ExportToAsync(window, destination);
+                var canonical = await new WMTemplateRenderer(new WatermarkHelper()).RenderAsync(
+                    new WMTemplateRenderRequest(canvas.Editor.Draft, Format: SKEncodedImageFormat.Jpeg, Quality: Global.Quality));
+                Assert.Equal(canonical, await File.ReadAllBytesAsync(destination));
+            }
+            finally { File.Delete(destination); }
+            await Settled();
+            Assert.Equal(ready, engine.GetMetrics());
+            Assert.True(canvas.Editor.Undo());
+            await Settled();
+            Assert.Equal(beforeJson, Global.CanvasSerialize(canvas.Editor.Draft));
         }
         finally { window.Close(); Pump(); }
     }

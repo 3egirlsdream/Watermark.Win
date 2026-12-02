@@ -1,10 +1,6 @@
 using Avalonia;
 using Avalonia.Headless.XUnit;
-using Avalonia.Controls;
 using Avalonia.Media.Imaging;
-using Avalonia.Threading;
-using Avalonia.VisualTree;
-using System.Reflection;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Rendering;
@@ -79,35 +75,28 @@ public sealed class NativeGpuPreviewTests : IDisposable
         foreach (var stage in Stages) Assert.Equal(cpu.Calls.GetValueOrDefault(stage), host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
     }
 
-    [AvaloniaFact]
-    public async Task ReopeningTheSameSession_ReappliesValidatedCapabilityEvenWhenLoadingUiUpdatesWereCoalesced()
+    [Fact]
+    public async Task ReopeningAColorSession_CanResumeGpuPreviewWithTheValidatedCapability()
     {
-        var photo = Photo(); var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "workspaces")); window.Show();
-        var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
-        try
-        {
-            await Until(() => host.Controller.State.SessionId is not null && host.Controller.State.Activity != WMWorkspaceActivity.Loading);
-            await host.Controller.ImportMediaAsync([new WMPhotoImportSource("source.png", _ => Task.FromResult<Stream>(File.OpenRead(photo)))]);
-            var viewport = Assert.Single(window.GetVisualDescendants().OfType<NativeColorPreview>());
-            // Supply the display client's validated capability; actual driver validation is a separate real-window gate.
-            typeof(NativeColorPreview).GetProperty(nameof(NativeColorPreview.Capability))!.SetValue(viewport, Supported);
-            await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            await host.Controller.UpdateColorDraftAsync(new() { Grade = new() { Exposure = .25f } });
-            await Until(() => host.Controller.State.PreviewPresentation.ColorProgram is not null);
-            await host.Controller.CommitColorDraftAsync(WMApplyScope.Current); Dispatcher.UIThread.RunJobs();
-            var generation = host.Controller.State.SessionGeneration; var id = host.Controller.State.SessionId!;
-            // Keep the UI thread occupied so its queued Loading refresh cannot run before the final state.
-            Assert.True(host.OpenAsync(id).GetAwaiter().GetResult());
-            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            Assert.Equal(id, host.Controller.State.SessionId); Assert.True(host.Controller.State.SessionGeneration > generation);
-            await host.Controller.UpdateColorDraftAsync(new() { Grade = new() { Exposure = 1.25f } });
-            await Until(() => host.Controller.State.PreviewPresentation.ColorProgram is not null);
-            Assert.Equal(WMInteractivePreviewBackend.NativeOpenGl, host.Controller.State.PreviewPresentation.Backend);
-        }
-        finally
-        {
-            window.Close(); await Until(() => !window.IsVisible);
-        }
+        var photo = Photo();
+        await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions"));
+        await host.CreateAsync();
+        await host.Controller.ImportMediaAsync([new WMPhotoImportSource("source.png", _ => Task.FromResult<Stream>(File.OpenRead(photo)))]);
+        await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade);
+        await host.Controller.SetColorPreviewCapabilityAsync(Supported);
+        await host.Controller.UpdateColorDraftAsync(new() { Grade = new() { Exposure = .25f } });
+        await Until(() => host.Controller.State.PreviewPresentation.ColorProgram is not null);
+        await host.Controller.CommitColorDraftAsync(WMApplyScope.Current);
+
+        var generation = host.Controller.State.SessionGeneration;
+        var id = host.Controller.State.SessionId!;
+        Assert.True(await host.OpenAsync(id));
+        Assert.Equal(id, host.Controller.State.SessionId);
+        Assert.True(host.Controller.State.SessionGeneration > generation);
+        await host.Controller.SetColorPreviewCapabilityAsync(Supported);
+        await host.Controller.UpdateColorDraftAsync(new() { Grade = new() { Exposure = 1.25f } });
+        await Until(() => host.Controller.State.PreviewPresentation.ColorProgram is not null);
+        Assert.Equal(WMInteractivePreviewBackend.NativeOpenGl, host.Controller.State.PreviewPresentation.Backend);
     }
 
     [AvaloniaFact]

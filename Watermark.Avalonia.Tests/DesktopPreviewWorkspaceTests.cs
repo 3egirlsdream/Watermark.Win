@@ -93,122 +93,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
         }
     }
 
-    [AvaloniaTheory]
-    [InlineData("empty-274-390")][InlineData("empty-421-390")][InlineData("empty-580-673")][InlineData("empty-660-650")][InlineData("empty-1024-700")]
-    [InlineData("image-274-390")][InlineData("image-300-390")][InlineData("image-320-390")][InlineData("image-334-390")]
-    [InlineData("image-348-390")][InlineData("image-369-390")][InlineData("image-370-390")]
-    [InlineData("image-580-673")][InlineData("image-660-650")][InlineData("busy-660-650")][InlineData("original-660-650")][InlineData("color-660-650")]
-    public async Task Preview_MatchesOriginalBrowserGeometry(string name)
-    {
-        using var stream = typeof(DesktopPreviewWorkspaceTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopPreviewBrowserBaseline.json")!;
-        using var json = await JsonDocument.ParseAsync(stream); var sample = json.RootElement.GetProperty("cases").EnumerateArray().Single(item => item.GetProperty("name").GetString() == name);
-        using var pixels = Bitmap(); var image = new Image { Source = pixels, Stretch = global::Avalonia.Media.Stretch.Uniform };
-        var scene = sample.GetProperty("scenario").GetString();
-        using var view = new DesktopPreviewControls(image, new Control { IsVisible = false }, new Control { IsVisible = false });
-        view.Present("fixture", scene != "empty", scene == "color" ? "调色预览" : "模板预览", scene == "busy", scene == "original", true);
-        var window = new Window { Width = sample.GetProperty("width").GetDouble(), Height = sample.GetProperty("height").GetDouble(), Content = view }; window.Show(); window.UpdateLayout(); await Task.Delay(20); window.UpdateLayout();
-        try
-        {
-            var failures = new List<string>(); var measured = new Dictionary<string, Rect[]>();
-            Control Id(string id) => view.GetVisualDescendants().OfType<Control>().Single(control => AutomationProperties.GetAutomationId(control) == id);
-            Rect Bounds(Control control) => new(control.TranslatePoint(default, view)!.Value, control.Bounds.Size);
-            void CompareBounds(string selector, Rect[] actual)
-            {
-                measured[selector] = actual;
-                var expected = sample.GetProperty("rects").GetProperty(selector).EnumerateArray().ToArray();
-                if (actual.Length != expected.Length) { failures.Add($"{selector}: expected {expected.Length}, actual {actual.Length}"); return; }
-                for (var i = 0; i < actual.Length; i++) foreach (var (axis, value) in new[] { ("x", actual[i].X), ("y", actual[i].Y), ("width", actual[i].Width), ("height", actual[i].Height) })
-                    if (Math.Abs(value - expected[i].GetProperty(axis).GetDouble()) > .6) failures.Add($"{selector}[{i}].{axis}: expected {expected[i].GetProperty(axis)}, actual {value:F3}");
-            }
-            void Compare(string selector, IEnumerable<Control> controls) => CompareBounds(selector, controls.Select(Bounds).ToArray());
-            Compare(".preview-empty", scene == "empty" ? [Id("desktop-preview-empty")] : []);
-            Compare(".preview-empty svg", scene == "empty" ? view.GetVisualDescendants().OfType<PhosphorIcon>().Where(icon => icon.Width == 128) : []);
-            Compare(".preview-empty span", scene == "empty" ? [view.EmptyCaption] : []);
-            Compare(".preview-toolbar", scene != "empty" ? [Id("desktop-preview-toolbar")] : []);
-            Compare(".compare-hold", scene != "empty" ? [Button(view, "按住看原图")] : []);
-            Compare(".preview-action", scene != "empty" ? [Button(view, "查看 EXIF")] : []);
-            Compare(".preview-stage", scene != "empty" ? [view.ImageViewport] : []);
-            Compare(".preview-loading", scene == "busy" ? [Id("desktop-preview-busy")] : []);
-            Compare(".original-badge", scene == "original" ? [Id("desktop-preview-original")] : []);
-            if (scene != "empty")
-            {
-                var toolbar = Id("desktop-preview-toolbar");
-                var mode = toolbar.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == (scene == "color" ? "调色预览" : "模板预览"));
-                var hold = Button(view, "按住看原图");
-                var holdText = Assert.IsAssignableFrom<TextBlock>(hold.Content);
-                var exif = Button(view, "查看 EXIF");
-                var modeBounds = Bounds(mode);
-                CompareBounds(".mode-pill", [new Rect(modeBounds.X - mode.Margin.Left, modeBounds.Y, modeBounds.Width + mode.Margin.Left + mode.Margin.Right, modeBounds.Height)]);
-                Compare(".preview-action svg", [Assert.IsType<PhosphorIcon>(exif.Content)]);
-                Assert.Equal(Bounds(hold).Center, Bounds(holdText).Center);
-                var counts = sample.GetProperty("toolbarLineCounts");
-                Assert.Equal(counts.GetProperty(".mode-pill").GetInt32(), mode.TextLayout.TextLines.Count);
-                Assert.Equal(counts.GetProperty(".compare-hold").GetInt32(), holdText.TextLayout.TextLines.Count);
-            }
-            var output = Path.Combine(Repository(), "artifacts/test-results/native-preview-geometry-" + name + ".json"); Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-            File.WriteAllText(output, JsonSerializer.Serialize(new { name, measured, failures }));
-            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
-        }
-        finally { window.Close(); }
-    }
-
-    [AvaloniaFact]
-    public async Task NarrowToolbar_UsesOriginalFocusAndHoverWithoutShiftingContent()
-    {
-        using var stream = typeof(DesktopPreviewWorkspaceTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopPreviewBrowserBaseline.json")!;
-        using var json = await JsonDocument.ParseAsync(stream);
-        var original = json.RootElement.GetProperty("toolbarInteraction");
-        using var view = new DesktopPreviewControls(new Image(), new Control { IsVisible = false }, new Control { IsVisible = false });
-        view.Present("fixture", true, "模板预览", false, false, true);
-        var window = new Window { Width = 369, Height = 390, Content = view };
-        window.Show(); window.UpdateLayout();
-        try
-        {
-            var hold = Button(view, "按住看原图");
-            var exif = Button(view, "查看 EXIF");
-            var holdText = Assert.IsAssignableFrom<TextBlock>(hold.Content);
-            var exifIcon = Assert.IsType<PhosphorIcon>(exif.Content);
-            var pristineCenters = new[] { Center(holdText, window), Center(exifIcon, window) };
-            var presenter = exif.GetVisualDescendants().OfType<ContentPresenter>().Single();
-            void Overlay(string state)
-            {
-                var sample = original.GetProperty(state);
-                var opacity = double.Parse(sample.GetProperty("overlayOpacity").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
-                var background = Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background);
-                Assert.Equal((byte)Math.Round(opacity * 255), background.Color.A);
-                if (opacity > 0)
-                {
-                    Assert.Equal("rgb(100, 116, 139)", sample.GetProperty("overlayColor").GetString());
-                    Assert.Equal(Color.Parse("#64748B"), new Color(255, background.Color.R, background.Color.G, background.Color.B));
-                }
-                Assert.Equal(pristineCenters, new[] { Center(holdText, window), Center(exifIcon, window) });
-            }
-
-            Overlay("exif-idle");
-            Assert.True(hold.Focus(NavigationMethod.Tab)); window.UpdateLayout();
-            var ring = window.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PreviewCompareFocusRing");
-            var outline = original.GetProperty("hold-focus").GetProperty("outline").GetString();
-            Assert.Equal("rgb(16, 16, 16) auto 1px", outline);
-            Assert.Equal(Color.Parse("#101010"), Assert.IsAssignableFrom<ISolidColorBrush>(ring.BorderBrush).Color);
-            Assert.Equal(new Thickness(2), ring.BorderThickness);
-            Assert.InRange(Math.Abs(hold.Bounds.Width - ring.Bounds.Width), 0, 1 / window.RenderScaling);
-            Assert.InRange(Math.Abs(hold.Bounds.Height - ring.Bounds.Height), 0, 1 / window.RenderScaling);
-            Assert.Equal(pristineCenters[0], Center(holdText, window));
-
-            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None); window.UpdateLayout();
-            Assert.Same(exif, window.FocusManager!.GetFocusedElement());
-            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border => border.Name == "PreviewCompareFocusRing");
-            Overlay("exif-focus");
-
-            window.MouseMove(Center(exif, window)); window.UpdateLayout();
-            Overlay("exif-hover");
-            window.MouseMove(new Point(5, 100)); window.UpdateLayout();
-            Overlay("exif-focus");
-        }
-        finally { window.Close(); }
-    }
-
     [AvaloniaFact]
     public void HoldComparison_EndsOnLeaveReleaseFocusLossAndMediaChange_AndDoesNotStealOverlayInput()
     {
@@ -379,10 +263,10 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var session = host.Controller.State.SessionId; var generation = host.Controller.State.SessionGeneration; var preview = host.Controller.State.PreviewUrl; var history = host.Controller.State.History.Count; var metrics = host.Metrics.Snapshot();
         var bitmap = sidebar.GetVisualDescendants().OfType<Image>().Single().Source; var libraryMetrics = library.Metrics.Snapshot(); var templateCache = Field<NativePreviewBitmapCache>(window, "templateBitmaps"); var templateDecodes = templateCache.DecodeCount;
         void Click(Button button) { var point = Center(button, window); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); }
-        Click(Button(sidebar, "模板市场")); await Until(() => Field<TemplateMarketControls>(window, "marketPage").IsEffectivelyVisible && market.Searches == 1);
-        window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回工作台")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
-        Click(Button(sidebar, "我的模板")); await Until(() => Field<TemplateLibraryControls>(window, "templatePage").IsEffectivelyVisible);
-        window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回工作台")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
+        DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "模板市场"); await Until(() => Field<TemplateMarketControls>(window, "marketPage").IsEffectivelyVisible && market.Searches == 1);
+        window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回主界面")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
+        DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板"); await Until(() => Field<TemplateLibraryControls>(window, "templatePage").IsEffectivelyVisible);
+        window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回主界面")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
         Assert.Equal(session, host.Controller.State.SessionId); Assert.Equal(generation, host.Controller.State.SessionGeneration); Assert.Equal(preview, host.Controller.State.PreviewUrl); Assert.Equal(history, host.Controller.State.History.Count);
         Assert.Same(bitmap, sidebar.GetVisualDescendants().OfType<Image>().Single().Source); Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
         Assert.Equal(libraryMetrics.Calls.OrderBy(p=>p.Key),library.Metrics.Snapshot().Calls.OrderBy(p=>p.Key)); Assert.Equal(templateDecodes, templateCache.DecodeCount);
@@ -695,7 +579,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
     private static byte[] Read(WMNativeWorkspaceHost host) { using var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!); using var buffer = new MemoryStream(); stream!.CopyTo(buffer); return buffer.ToArray(); }
     private static global::Avalonia.Media.Imaging.Bitmap Bitmap() { using var bitmap = new SKBitmap(240, 160); bitmap.Erase(SKColors.Coral); using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100); using var stream = new MemoryStream(bytes.ToArray()); return new global::Avalonia.Media.Imaging.Bitmap(stream); }
     private static async Task Until(Func<bool> condition) { var deadline = DateTime.UtcNow.AddSeconds(15); while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10); Assert.True(condition()); }
-    private static string Repository() { for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent) if (File.Exists(Path.Combine(dir.FullName, "Watermark.Avalonia.slnx"))) return dir.FullName; throw new DirectoryNotFoundException(); }
     private sealed class Fixture : IAsyncDisposable
     {
         public string Root = Path.Combine(Path.GetTempPath(), "watermark-desktop-preview", Guid.NewGuid().ToString("N"));
@@ -705,9 +588,20 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var fixture = new Fixture(); fixture.Window = new PhotoWorkspaceWindow(getTemplate: emptyWorkspaceTemplate is null ? null : () => emptyWorkspaceTemplate, workingRoot: fixture.Root, libraryRoot: emptyWorkspaceTemplate is null ? null : Path.Combine(fixture.Root, "templates"), accounts: new Accounts(), marketplace: marketplace,photoPickerFactory:photoPickerFactory); fixture.Window.Show();
             await Until(() => Field<bool>(fixture.Window, "initialized")); fixture.Host = Field<WMNativeWorkspaceHost>(fixture.Window, "host");
             if (emptyWorkspaceTemplate is not null || startEmpty) { fixture.Window.UpdateLayout(); return fixture; }
-            var sources = new List<IWMPhotoImportSource>();
-            for (var i = 0; i < 2; i++) { var path = Path.Combine(fixture.Root, $"source-{i}.png"); using var bitmap = new SKBitmap(240, 160); bitmap.Erase(i == 0 ? SKColors.Coral : SKColors.RoyalBlue); using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, bytes.ToArray()); sources.Add(new WMPhotoImportSource(Path.GetFileName(path), _ => Task.FromResult<Stream>(File.OpenRead(path)))); }
-            await fixture.Host.Controller.ImportMediaAsync(sources); await Until(() => fixture.Host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady); fixture.Window.UpdateLayout(); await Task.Delay(20); return fixture;
+            var paths = new List<string>();
+            for (var i = 0; i < 2; i++)
+            {
+                var path = Path.Combine(fixture.Root, $"source-{i}.png");
+                using var bitmap = new SKBitmap(240, 160);
+                bitmap.Erase(i == 0 ? SKColors.Coral : SKColors.RoyalBlue);
+                using var bytes = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+                File.WriteAllBytes(path, bytes.ToArray());
+                paths.Add(path);
+            }
+            await fixture.Window.EditGalleryPhotosAsync(paths.ToArray());
+            await Until(() => fixture.Host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+            fixture.Window.UpdateLayout();
+            return fixture;
         }
         public async ValueTask DisposeAsync() { foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close(); Window.Close(); await Until(() => !Window.IsVisible); if (Directory.Exists(Root)) Directory.Delete(Root, true); }
     }

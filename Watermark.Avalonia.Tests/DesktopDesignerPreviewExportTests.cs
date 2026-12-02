@@ -49,10 +49,10 @@ public sealed class DesktopDesignerPreviewExportTests
             await RenderedAsync();
             Assert.Equal("ORIGINAL", Editor().Draft.ID);
             Assert.Equal(2, Editor().Draft.LayoutSchemaVersion);
-            Execute("导出预览");
+            Execute("导出当前预览");
             Assert.Equal("旧模板.jpg", (await picker.ExportOptions.Task.WaitAsync(TimeSpan.FromSeconds(10))).SuggestedFileName);
 
-            Execute("打开模板");
+            Execute("打开模板 config.json");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             while (Editor().Draft.ID != next.ID) await Task.Delay(10, timeout.Token);
             await RenderedAsync();
@@ -65,18 +65,17 @@ public sealed class DesktopDesignerPreviewExportTests
 
             picker.ResetExport();
             var active = FileAt(destination);
-            Execute("导出预览");
+            Execute("导出当前预览");
             Assert.Equal("新模板.jpg", (await picker.ExportOptions.Task.WaitAsync(timeout.Token)).SuggestedFileName);
             picker.ExportResult.SetResult(active);
             await ((PickedFile)active).Released.Task.WaitAsync(timeout.Token);
             using var image = SKBitmap.Decode(destination);
             Assert.NotNull(image);
-            Assert.Equal((1080, 810), (image.Width, image.Height));
+            Assert.Equal((400, 300), (image.Width, image.Height));
             Assert.InRange(image.GetPixel(image.Width / 2, image.Height / 2).Blue, 250, 255);
-            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
-            var afterExport = renderer.Metrics;
-            Assert.Equal((await renderer.FlushAsync())!.ImageBytes, await File.ReadAllBytesAsync(destination));
-            Assert.Equal(afterExport, renderer.Metrics);
+            var expected = await new WMTemplateRenderer(new WatermarkHelper()).RenderAsync(
+                new WMTemplateRenderRequest(Editor().Draft, Format: SKEncodedImageFormat.Jpeg, Quality: Global.Quality));
+            Assert.Equal(expected, await File.ReadAllBytesAsync(destination));
         }
         finally
         {
@@ -110,7 +109,8 @@ public sealed class DesktopDesignerPreviewExportTests
             CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 },
             ImageProperties = new() { Show = false }, BackgroundColor = "#FF0000FF"
         };
-        var window = new MainWindow(document, defaultTemplatesRoot: root);
+        var renderer = new FailFirstExport();
+        var window = new MainWindow(document, defaultTemplatesRoot: root, exportRenderer: renderer);
         var storage = DispatchProxy.Create<IStorageProvider, Picker>();
         var picker = (Picker)storage;
         typeof(TopLevel).GetField("_storageProvider", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, storage);
@@ -119,19 +119,14 @@ public sealed class DesktopDesignerPreviewExportTests
         try
         {
             await RenderedAsync();
-            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
-            var scene = new FailOnceScene((IWMDesignSceneSession)NativeDesignerTestAccess.Field(renderer, "scene"));
-            NativeDesignerTestAccess.SetField(renderer, "scene", scene);
             var editor = (WMTemplateEditorState)NativeDesignerTestAccess.Field(window, "editor");
-            var before = renderer.Metrics!;
             SetBackground("#0000FFFF");
             await RenderedAsync();
-            Assert.True(scene.Failed);
 
             var rejected = await ExportToDestination();
             Assert.Equal(0, rejected.Writes);
             Assert.Equal(existingBytes, await File.ReadAllBytesAsync(destination, timeout.Token));
-            Assert.Equal(before.EncodeCount, renderer.Metrics!.EncodeCount);
+            Assert.Equal(1, renderer.Attempts);
 
             var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             window.TemplateSaved += _ => saved.TrySetResult();
@@ -151,8 +146,7 @@ public sealed class DesktopDesignerPreviewExportTests
             Assert.NotNull(image);
             var sample = image.GetPixel(image.Width / 2, image.Height / 2);
             Assert.True(sample.Green > 240 && sample.Red < 15 && sample.Blue < 15);
-            Assert.Equal(before.DecodeCount, renderer.Metrics!.DecodeCount);
-            Assert.Equal(before.EncodeCount + 1, renderer.Metrics.EncodeCount);
+            Assert.Equal(2, renderer.Attempts);
 
             void SetBackground(string color) => editor.Mutate("画布背景", () => editor.Draft.BackgroundColor = color,
                 WMTemplateChangeKind.Paint);
@@ -170,7 +164,7 @@ public sealed class DesktopDesignerPreviewExportTests
         async Task<PickedFile> ExportToDestination()
         {
             var toolbar = (DesignerToolbar)NativeDesignerTestAccess.Field(window, "toolbar");
-            Assert.Single(toolbar.MoreMenu.Items.OfType<MenuItem>(), command => Equals(command.Header, "导出预览"))
+            Assert.Single(toolbar.MoreMenu.Items.OfType<MenuItem>(), command => Equals(command.Header, "导出当前预览"))
                 .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await picker.ExportOptions.Task.WaitAsync(timeout.Token);
             var file = FileAt(destination);
@@ -181,28 +175,31 @@ public sealed class DesktopDesignerPreviewExportTests
         }
     }
 
-    private sealed class FailOnceScene(IWMDesignSceneSession inner)
-        : IWMDesignSceneSession, IWMDesignSceneSurfaceSession
+    private sealed class FailFirstExport : IWMTemplateRenderer
     {
-        public bool Failed { get; private set; }
-        public WMDesignSceneFrame CurrentFrame => inner.CurrentFrame;
-        public WMDesignSceneMetricsSnapshot Metrics => inner.Metrics;
+        private readonly WMTemplateRenderer inner = new(new WatermarkHelper());
+        public int Attempts { get; private set; }
 
-        public Task<WMDesignSceneUpdate> UpdateAsync(WMCanvas canvas, WMTemplateChangeSet change,
-            WMDesignSceneQuality quality, CancellationToken cancellationToken = default)
-        {
-            if (Failed) return inner.UpdateAsync(canvas, change, quality, cancellationToken);
-            Failed = true;
-            return Task.FromException<WMDesignSceneUpdate>(new IOException("测试预览失败"));
-        }
+        public Task<byte[]> RenderAsync(WMTemplateRenderRequest request, CancellationToken cancellationToken = default) =>
+            ++Attempts == 1 ? Task.FromException<byte[]>(new IOException("测试导出失败"))
+                : inner.RenderAsync(request, cancellationToken);
 
-        public Task<SKBitmap> CopySurfaceAsync(CancellationToken cancellationToken = default) =>
-            ((IWMDesignSceneSurfaceSession)inner).CopySurfaceAsync(cancellationToken);
+        public SKBitmap RenderBitmap(WMCanvas canvas, SKBitmap source, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
 
-        public Task<WMDesignRenderResult> FlushAsync(CancellationToken cancellationToken = default) =>
-            inner.FlushAsync(cancellationToken);
-
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+    internal static async Task ExportToAsync(MainWindow window, string destination)
+    {
+        var storage = DispatchProxy.Create<IStorageProvider, Picker>();
+        typeof(TopLevel).GetField("_storageProvider", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, storage);
+        var picker = (Picker)storage;
+        var toolbar = (DesignerToolbar)NativeDesignerTestAccess.Field(window, "toolbar");
+        Assert.Single(toolbar.MoreMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "导出当前预览"))
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await picker.ExportOptions.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        var file = FileAt(destination);
+        picker.ExportResult.SetResult(file);
+        await ((PickedFile)file).Released.Task.WaitAsync(TimeSpan.FromSeconds(15));
     }
 
     internal static IStorageFile FileAt(string path)

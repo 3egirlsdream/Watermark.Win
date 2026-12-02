@@ -34,23 +34,25 @@ public sealed class NativeCanvasKeyboardTests
         {
             await Settled(); var editor = canvas.Editor!; editor.Select("NODE"); Assert.True(canvas.Focus()); Assert.True(canvas.IsKeyboardFocusWithin);
             var trace = new List<WMTemplateChangeSet>(); editor.DetailedChanged += trace.Add;
-            var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
-            var before = renderer.Metrics!;
+            var engine = window.Designer.DesignEngine;
+            var before = engine.GetMetrics();
+            var originalIds = editor.Draft.Children.Select(child => child.ID).ToArray();
             window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); await Settled();
             Assert.True(editor.HistoryCount == 2, $"History={editor.HistoryCount}; Focus={window.FocusManager?.GetFocusedElement()}; Changes={string.Join(';', trace.Select(change => change.Phase.ToString() + '/' + change.Label))}"); Assert.False(editor.IsTransactionActive);
-            Assert.Equal(before.DecodeCount, renderer.Metrics!.DecodeCount); Assert.Equal(before.LayerRasterCount, renderer.Metrics.LayerRasterCount);
-            Assert.Equal(before.EncodeCount, renderer.Metrics.EncodeCount); Assert.Equal(before.CompositeCount + 1, renderer.Metrics.CompositeCount);
+            Assert.Equal(before.BaseBuildCount, engine.GetMetrics().BaseBuildCount);
+            Assert.Equal(before.NodeRasterCount, engine.GetMetrics().NodeRasterCount);
             window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control); await Settled();
-            Assert.Equal(2, editor.Draft.Children.Count); Assert.Equal("原名称", editor.Draft.Children[1].Name);
+            var copy = Assert.Single(editor.Draft.Children, node => !originalIds.Contains(node.ID));
+            Assert.Equal("原名称", copy.Name); Assert.Equal(copy.ID, editor.SelectedControlId);
             Assert.NotEqual("NODE", editor.SelectedControlId); Assert.Equal(3, editor.HistoryCount);
-            window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control); await Settled(); Assert.Single(editor.Draft.Children);
+            window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control); await Settled(); Assert.Equal(originalIds, editor.Draft.Children.Select(child => child.ID));
             editor.Select("NODE"); canvas.Focus(); window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
             window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); Dispatcher.UIThread.RunJobs();
             var input = Assert.Single(window.GetVisualDescendants().OfType<TemplateInspector>()).GetVisualDescendants().OfType<TextBox>().First();
             Assert.True(input.IsKeyboardFocusWithin); var history = editor.HistoryCount;
             window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); Assert.Equal(history, editor.HistoryCount);
             canvas.Focus(); window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None); await Settled();
-            Assert.Empty(editor.Draft.Children); Assert.False(editor.IsTransactionActive);
+            Assert.Equal(originalIds.Where(id => id != "NODE"), editor.Draft.Children.Select(child => child.ID)); Assert.False(editor.IsTransactionActive);
         }
         finally { canvas.Editor!.MarkSaved(); window.Close(); }
     }

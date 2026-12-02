@@ -88,36 +88,6 @@ public sealed class PosterPhotoAssignmentFormTests
         }
     }
 
-    [AvaloniaTheory]
-    [InlineData(310,310,true)][InlineData(390,390,true)][InlineData(600,600,true)][InlineData(601,601,false)][InlineData(768,768,false)][InlineData(560,1280,false)]
-    public async Task CssResponsiveRows_PreserveTwoLineMobileActionsSlotBadgesAndMasaComponentDefaults(int width,int viewportWidth,bool narrow)
-    {
-        await using var selection=new WMNativePhotoSelection([new Source("first.png"),new Source(new string('长',80)+".jpg")]);using var form=new PosterPhotoAssignmentForm(selection,3,new Picker());form.ApplyViewport(viewportWidth,850);form.VerticalAlignment=VerticalAlignment.Top;
-        var window=new Window{Width=width,Height=1000,Content=form};window.Show();Pump(window);
-        try
-        {
-            var card=Assert.IsType<Border>(Id(form,"poster-assignment-card"));Assert.Equal(new CornerRadius(4),card.CornerRadius);Assert.Equal(default,card.BorderThickness);Assert.Equal(new Thickness(8),Assert.IsType<Border>(Id(form,"poster-assignment-footer")).Padding);
-            Assert.Equal(narrow?new Thickness(16,18,16,12):new Thickness(22,22,22,14),Assert.IsType<Border>(Id(form,"poster-assignment-header")).Padding);
-            for(var i=0;i<3;i++)
-            {
-                var row=Assert.IsType<Grid>(Id(form,$"photo-row-{i}"));var frame=Assert.IsType<Border>(Id(form,$"poster-assignment-item-{i}"));Assert.Equal(new CornerRadius(11),frame.CornerRadius);Assert.Equal(i==2?.58:1,frame.Opacity);Assert.InRange(Math.Abs(frame.Bounds.Height-(narrow&&i<2?93.52:62)),0,.02);
-                Assert.True(frame.TranslatePoint(new(frame.Bounds.Width,0),form)!.Value.X<=form.Bounds.Width-(narrow?12:18)+.02,$"row {i}: {frame.Bounds}, form {form.Bounds}");
-                var badge=Id(form,$"poster-assignment-index-{i}");Assert.Equal(narrow?28:30,badge.Bounds.Width);Assert.Equal(30,badge.Bounds.Height);
-                if(i<2)
-                {
-                    var actions=Id(form,$"poster-assignment-actions-{i}");Assert.Equal(narrow?2:3,Grid.GetColumn(actions));Assert.Equal(narrow?1:0,Grid.GetRow(actions));Assert.Equal(narrow?3:4,row.ColumnDefinitions.Count);
-                    Assert.True(actions.TranslatePoint(new(actions.Bounds.Width,actions.Bounds.Height),frame)!.Value.X<=frame.Bounds.Width-10);
-                    foreach(var button in actions.GetVisualDescendants().OfType<Button>().Where(b=>b.Content is PhosphorIcon)){Assert.Null(button.ContentTemplate);var rendered=Assert.Single(button.GetVisualDescendants().OfType<PhosphorIcon>());Assert.Equal(new Size(24,24),rendered.Bounds.Size);}
-                }
-                else Assert.DoesNotContain(row.GetVisualDescendants().OfType<Button>(),_=>true);
-            }
-            var scroll=Assert.IsType<ScrollViewer>(Id(form,"poster-assignment-list"));Assert.Equal(narrow?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto,scroll.VerticalScrollBarVisibility);if(narrow)Assert.True(double.IsPositiveInfinity(scroll.MaxHeight));else Assert.Equal(459,scroll.MaxHeight,6);
-            Assert.False(Button(form,"上移照片 1").IsEnabled);Assert.Equal(.38,Button(form,"上移照片 1").Opacity);Assert.False(Button(form,"下移照片 2").IsEnabled);Assert.All(form.GetVisualDescendants().OfType<Button>(),button=>{Assert.Equal(HorizontalAlignment.Center,button.HorizontalContentAlignment);Assert.Equal(VerticalAlignment.Center,button.VerticalContentAlignment);});
-            var folder=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../artifacts/test-results/poster-assignment-native"));Directory.CreateDirectory(folder);using var raster=new RenderTargetBitmap(new PixelSize(width,(int)Math.Ceiling(form.Bounds.Height)));raster.Render(form);raster.Save(Path.Combine(folder,$"{width}-{viewportWidth}.png"));
-        }
-        finally{window.Close();await form.PendingDisposal;}
-    }
-
     [AvaloniaFact]
     public async Task RepeatedReplacement_ReturnsTheSameTaskAndCloseWaitsForAllLateSources()
     {

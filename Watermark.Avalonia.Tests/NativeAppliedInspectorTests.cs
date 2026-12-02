@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -176,19 +176,25 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task ResourceArrivalWithoutJsonChanges_InvalidatesOnlyTheExistingCanonicalPreview()
+    public async Task ResourceArrivalRefreshesTheAffectedComponentAndUpdatesCanonicalPixelsOnCommit()
     {
         await using var context = await OpenAsync(); var editor = context.Editor;
         var history = editor.HistoryCount; var json = Global.CanvasSerialize(editor.Draft);
         var before = context.Host.Metrics.Snapshot(); var oldPixels = Preview(context.Host);
         var path = ((WMLogo)WMControlTree.Find(editor.Draft, "LOGO")!).Path;
         using (var bitmap = new SKBitmap(64, 64)) { bitmap.Erase(SKColors.LimeGreen); using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, png.ToArray()); }
-        editor.NotifyResourceAvailable("LOGO"); await context.Session.WaitForPreviewAsync();
-        Assert.Equal(json, Global.CanvasSerialize(editor.Draft)); Assert.Equal(history, editor.HistoryCount);
-        Assert.NotEqual(oldPixels, Preview(context.Host)); AssertStages(before, context.Host.Metrics.Snapshot(), 1);
-        var ready = context.Host.Metrics.Snapshot(); var preview = context.Host.Controller.State.PreviewUrl;
-        await context.Session.CommitAsync(); Assert.Equal(preview, context.Host.Controller.State.PreviewUrl);
-        AssertStages(ready, context.Host.Metrics.Snapshot(), 0);
+        var host = Field<ComponentDesignHost>(context.Window, "appliedDesignHost");
+        var rasters = context.Window.AppliedDesignEngine.GetMetrics().NodeRasterCount;
+        editor.NotifyResourceAvailable("LOGO");
+        await host.WaitForIdleAsync();
+        Assert.Equal(json, Global.CanvasSerialize(editor.Draft));
+        Assert.Equal(history, editor.HistoryCount);
+        Assert.Equal(rasters + 1, context.Window.AppliedDesignEngine.GetMetrics().NodeRasterCount);
+        Assert.Equal(oldPixels, Preview(context.Host));
+        AssertStages(before, context.Host.Metrics.Snapshot(), 0);
+        await context.Session.CommitAsync();
+        Assert.NotEqual(oldPixels, Preview(context.Host));
+        AssertStages(before, context.Host.Metrics.Snapshot(), 1);
     }
 
     [AvaloniaFact]

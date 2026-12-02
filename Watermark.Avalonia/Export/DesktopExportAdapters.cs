@@ -181,7 +181,7 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
             if ((draft.Destination == WMExportDestinationKind.SystemPicker || draft.Format == WMExportFormat.Tiff16)
                 && string.IsNullOrWhiteSpace(draft.DestinationDirectory))
             {
-                if (!await SelectExportDirectoryAsync()) return [];
+                if (!await SelectExportDirectoryAsync(linked.Token).WaitAsync(linked.Token)) return [];
             }
 
             if (!IsSessionCurrent(CurrentState) || linked.IsCancellationRequested)
@@ -239,23 +239,22 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
 
     public string? ResolveContainingFolder(string? destinationHandle) => external.ResolveContainingFolder(destinationHandle);
 
-    private async Task<bool> SelectExportDirectoryAsync()
+    private async Task<bool> SelectExportDirectoryAsync(CancellationToken cancellationToken = default)
     {
         if (choosingDirectory || disposed) return false;
         choosingDirectory = true;
         var request = ++directoryRequestVersion;
-        var state = CurrentState;
         try
         {
-            var directory = await external.PickFolderAsync();
-            if (request != directoryRequestVersion || !IsSessionCurrent(state) || string.IsNullOrWhiteSpace(directory))
-                return false;
-            await host.Controller.UpdateExportDraftAsync(CurrentState.ExportTool.Draft with
+            string? directory;
+            try { directory = await external.PickFolderAsync(); }
+            catch (Exception) when (cancellationToken.IsCancellationRequested || request != directoryRequestVersion || !IsSessionCurrent(CurrentState))
             {
-                Destination = WMExportDestinationKind.SystemPicker,
-                DestinationDirectory = directory
-            });
-            return true;
+                return false;
+            }
+            if (cancellationToken.IsCancellationRequested || request != directoryRequestVersion || !IsSessionCurrent(CurrentState) || string.IsNullOrWhiteSpace(directory))
+                return false;
+            return host.Controller.TrySetExportDirectory(directory, expectedSessionGeneration);
         }
         finally
         {

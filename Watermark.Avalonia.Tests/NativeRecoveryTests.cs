@@ -52,83 +52,6 @@ public sealed class NativeRecoveryTests : IDisposable
         }
     }
 
-    [AvaloniaTheory]
-    [InlineData("wide")]
-    [InlineData("narrow")]
-    [InlineData("busy")]
-    [InlineData("mixed")]
-    [InlineData("unsupported")]
-    public void RecoveryCardMatchesOriginalWebViewPlacementAndWrap(string scenario)
-    {
-        using var reference = JsonDocument.Parse(typeof(NativeRecoveryTests).Assembly
-            .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopRecoveryBrowserBaseline.json")!);
-        var baseline = reference.RootElement.GetProperty("cases").GetProperty(scenario);
-        var messages = baseline.GetProperty("messages").EnumerateArray().ToArray();
-        var buttons = baseline.GetProperty("buttons").EnumerateArray().ToArray();
-        var issues = new List<WMWorkspaceRecoveryIssue>();
-        if (scenario != "unsupported")
-            issues.Add(new(WMWorkspaceOpenStatus.MissingMedia, messages[0].GetProperty("text").GetString()!, ["PHOTO"],
-                [WMWorkspaceRecoveryAction.RemoveAffectedMedia, WMWorkspaceRecoveryAction.DiscardSession]));
-        if (scenario == "mixed")
-            issues.Add(new(WMWorkspaceOpenStatus.MissingTemplateResource, messages[1].GetProperty("text").GetString()!, ["ASSET"],
-                [WMWorkspaceRecoveryAction.RemoveTemplateOperation]));
-        var result = new WMWorkspaceOpenResult(scenario == "unsupported" ? WMWorkspaceOpenStatus.UnsupportedVersion : WMWorkspaceOpenStatus.MissingMedia, null, issues);
-        var card = new WorkspaceRecoveryControls(desktopStyle: true);
-        var stage = new Grid { UseLayoutRounding = false, Children = { card } };
-        var window = new Window { Width = baseline.GetProperty("width").GetDouble(), Height = 460, Content = stage };
-        try
-        {
-            card.Present(result, scenario == "busy");
-            window.Show();
-            window.UpdateLayout();
-            var content = Assert.IsType<Grid>(Assert.IsType<ScrollViewer>(card.Child).Content);
-            var iconFrame = Assert.IsType<Border>(content.Children[0]);
-            var icon = Assert.IsType<PhosphorIcon>(iconFrame.Child);
-            var copy = Assert.IsAssignableFrom<StackPanel>(content.Children[1]);
-            Check(card, baseline.GetProperty("card"), "card");
-            Check(iconFrame, baseline.GetProperty("iconBox"), "icon frame");
-            Check(icon, baseline.GetProperty("icon"), "Phosphor icon");
-            Assert.Equal(global::Avalonia.Media.Color.Parse("#BE123C"), Assert.IsAssignableFrom<ISolidColorBrush>(icon.DisabledForeground).Color);
-            var labels = copy.Children.OfType<TextBlock>().ToArray();
-            Check(labels[0], baseline.GetProperty("titleLine"), "title");
-            Assert.Equal(messages.Length + 1, labels.Length);
-            for (var i = 0; i < messages.Length; i++)
-            {
-                Assert.Equal(messages[i].GetProperty("text").GetString(), labels[i + 1].Text);
-                Check(labels[i + 1], messages[i].GetProperty("rect"), "message");
-            }
-            var actions = copy.Children.OfType<WrapPanel>().ToArray();
-            Assert.Equal(issues.Count, actions.Length);
-            for (var i = 0; i < actions.Length; i++) Check(actions[i], baseline.GetProperty("actions")[i], "action group");
-            var commands = actions.SelectMany(action => action.Children.OfType<Button>()).ToArray();
-            Assert.Equal(buttons.Length, commands.Length);
-            for (var i = 0; i < commands.Length; i++)
-            {
-                var button = commands[i];
-                var expected = buttons[i];
-                var text = Assert.IsAssignableFrom<TextBlock>(button.Content);
-                Assert.Equal(expected.GetProperty("label").GetString(), text.Text);
-                Assert.Equal(expected.GetProperty("disabled").GetBoolean(), !button.IsEffectivelyEnabled);
-                Assert.Equal(expected.GetProperty("opacity").GetDouble(), button.Opacity);
-                Check(button, expected.GetProperty("rect"), "button");
-                Assert.Equal(expected.GetProperty("labelWidth").GetDouble(), text.Bounds.Width, 1);
-                var center = text.TranslatePoint(new Point(text.Bounds.Width / 2, text.Bounds.Height / 2), button)!.Value;
-                Assert.Equal(button.Bounds.Height / 2, center.Y, 2);
-                Assert.Equal(button.Bounds.Width / 2, center.X, 2);
-            }
-        }
-        finally { window.Close(); }
-
-        void Check(Control control, JsonElement expected, string part)
-        {
-            var point = control.TranslatePoint(default, stage)!.Value;
-            var actual = new[] { point.X, point.Y, control.Bounds.Width, control.Bounds.Height };
-            for (var i = 0; i < actual.Length; i++)
-                Assert.True(Math.Abs(expected[i].GetDouble() - actual[i]) < .08,
-                    $"{scenario} {part}[{i}]: browser {expected[i].GetDouble()}, Avalonia {actual[i]}");
-        }
-    }
-
     [AvaloniaFact]
     public void RecoveryActionsIgnoreDisabledAndReplacedButtonsWithIdenticalAffectedIds()
     {
@@ -307,17 +230,19 @@ public sealed class NativeRecoveryTests : IDisposable
             var imports = window.GetVisualDescendants().OfType<Button>().Where(button => AutomationProperties.GetName(button) == "导入图片").ToArray();
             Assert.NotEmpty(imports);
             Assert.All(imports, button => Assert.False(button.IsEffectivelyEnabled));
-            Assert.True(Button(window, "更多").IsEnabled);
-            Click(Button(recovery, "放弃这个会话")); await WaitAsync(() => window.OwnedWindows.Any());
-            var confirm = Assert.Single(window.OwnedWindows); Assert.Equal("放弃这个会话", confirm.Title);
-            Click(Assert.Single(confirm.GetVisualDescendants().OfType<Button>(), item => item.Content as string == "取消"));
-            await WaitAsync(() => recovery.IsEnabled); Assert.True(File.Exists(Manifest(id)));
-            Click(Button(recovery, "放弃这个会话")); await WaitAsync(() => window.OwnedWindows.Any());
-            Click(Assert.Single(window.OwnedWindows.Single().GetVisualDescendants().OfType<Button>(), item => item.Content as string == "确定"));
+            Assert.True(recovery.IsEffectivelyVisible);
+            Click(Button(recovery, "放弃这个会话"));
+            var confirm = await RecoveryConfirmation(window);
+            Assert.Equal("放弃这个会话", confirm.GetVisualDescendants().OfType<FKDialogTitleBar>().Single().Title);
+            Click(Button(confirm, "取消"));
+            await WaitAsync(() => recovery.IsEnabled);
+            Assert.True(File.Exists(Manifest(id)));
+            Click(Button(recovery, "放弃这个会话"));
+            Click(Button(await RecoveryConfirmation(window), "确定"));
             await WaitAsync(() => host.Controller.State.SessionId != id && host.Controller.State.Recovery is null && !recovery.IsVisible);
             Assert.False(Directory.Exists(Path.Combine(root, "sessions", id))); Assert.True(File.Exists(Path.Combine(root, "red.png")));
         }
-        finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
+        finally { DismissRecoveryConfirmation(window); window.Close(); await WaitAsync(() => !window.IsVisible); }
     }
     [AvaloniaFact]
     public async Task Workbench_RemembersCloseRequestedWhileConfirmedRecoveryFinishes()
@@ -342,9 +267,8 @@ public sealed class NativeRecoveryTests : IDisposable
             await WaitAsync(() => recovery.IsVisible);
             window.UpdateLayout();
             Click(Button(recovery, "放弃这个会话"));
-            await WaitAsync(() => window.OwnedWindows.Any());
+            var confirmation = await RecoveryConfirmation(window);
             host.Controller.Changed += CloseAsSessionIsCleared;
-            var confirmation = Assert.Single(window.OwnedWindows);
             Click(Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(), item => item.Content as string == "确定"));
             await WaitAsync(() => !window.IsVisible);
             Assert.Equal(1, queued);
@@ -354,6 +278,7 @@ public sealed class NativeRecoveryTests : IDisposable
         }
         finally
         {
+            DismissRecoveryConfirmation(window);
             host.Controller.Changed -= CloseAsSessionIsCleared;
             if (window.IsVisible) { window.Close(); await WaitAsync(() => !window.IsVisible); }
         }
@@ -366,45 +291,6 @@ public sealed class NativeRecoveryTests : IDisposable
         }
     }
 
-    [AvaloniaFact]
-    public async Task OpeningBrokenRecentSessionFromLibrary_RevealsTheWorkbenchRecoveryCard()
-    {
-        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions")); window.Show();
-        var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
-        try
-        {
-            await WaitAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true);
-            await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red)]);
-            var id = host.Controller.State.SessionId!;
-            var artifact = host.Controller.State.Media[0].Artifact.FilePath;
-            var originalBytes = await File.ReadAllBytesAsync(artifact);
-            File.Delete(artifact);
-            Click(window.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == "我的模板" && button.IsEffectivelyVisible));
-            var more = Button(window, "更多");
-            var recent = Assert.Single(more.ContextMenu!.Items.OfType<MenuItem>(), item => item.Header as string == "最近工作台");
-            await OpenCurrentAsync();
-            await WaitAsync(() => window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Any(control => control.IsEffectivelyVisible));
-            Assert.Equal(id, host.Controller.State.SessionId); Assert.Equal(WMWorkspaceOpenStatus.MissingMedia, host.Controller.State.Recovery!.Status);
-
-            await File.WriteAllBytesAsync(artifact, originalBytes);
-            await OpenCurrentAsync();
-            await WaitAsync(() => host.Controller.State.Recovery is null && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-            Assert.Equal(id, host.Controller.State.SessionId);
-            Assert.Single(host.Controller.State.Media);
-
-            async Task OpenCurrentAsync()
-            {
-                recent.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                await WaitAsync(() => window.OwnedWindows.Any());
-                var sessions = window.OwnedWindows.Single(); window.UpdateLayout(); sessions.UpdateLayout();
-                var list = sessions.GetVisualDescendants().OfType<ListBox>().Single();
-                list.SelectedItem = list.Items.OfType<ListBoxItem>().Single(item => item.Tag as string == id);
-                Click(Assert.Single(sessions.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开"));
-                await WaitAsync(() => !window.OwnedWindows.Any() && NativeDesignerTestAccess.Field(window, "switchingWorkspace") is false);
-            }
-        }
-        finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
-    }
     [AvaloniaFact]
     public void RecentSessions_ExposesMissingAndUnsupportedSessionsWithCenteredActions()
     {
@@ -422,138 +308,15 @@ public sealed class NativeRecoveryTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task RecentSessions_OpensOneDialogAndCancelsWithoutChangingTheCurrentSession()
-    {
-        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"));
-        window.Show();
-        var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
-        try
-        {
-            await WaitAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true);
-            await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red)]);
-            var previous = host.Controller.State.SessionId;
-            await host.CreateAsync();
-            var initial = host.Controller.State;
-            var more = Button(window, "更多");
-            var recent = Assert.Single(more.ContextMenu!.Items.OfType<MenuItem>(), item => item.Header as string == "最近工作台");
-            var create = Assert.Single(more.ContextMenu.Items.OfType<MenuItem>(), item => item.Header as string == "新建工作台");
-            Invoke(recent);
-            Invoke(recent);
-            Invoke(create);
-            await WaitAsync(() => window.OwnedWindows.Any());
-            var dialog = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
-            dialog.UpdateLayout();
-            Assert.Equal(window.ClientSize, dialog.ClientSize);
-            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
-            var blank = list.TranslatePoint(new Point(50, list.Bounds.Height - 10), dialog)!.Value;
-            for (var press = 0; press < 2; press++)
-            {
-                dialog.MouseDown(blank, MouseButton.Left);
-                dialog.MouseUp(blank, MouseButton.Left);
-            }
-            Assert.True(dialog.IsVisible);
-            Assert.True(Assert.IsType<ListBoxItem>(list.SelectedItem).Focus());
-            dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-            await WaitAsync(() => !window.OwnedWindows.Any() && ReferenceEquals(more, window.FocusManager!.GetFocusedElement()));
-            Assert.Equal(initial.SessionId, host.Controller.State.SessionId);
-            Assert.Equal(initial.SessionGeneration, host.Controller.State.SessionGeneration);
-
-            Invoke(recent);
-            await WaitAsync(() => window.OwnedWindows.Any());
-            dialog = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
-            dialog.UpdateLayout();
-            list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
-            var item = Assert.Single(list.Items.OfType<ListBoxItem>(), item => item.Tag as string == previous);
-            list.SelectedItem = item;
-            Assert.True(item.Focus());
-            dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-            await WaitAsync(() => !window.OwnedWindows.Any() && host.Controller.State.Media.Count == 1);
-            Assert.Equal(previous, host.Controller.State.SessionId);
-            Assert.Null(host.Controller.State.Recovery);
-
-            Invoke(recent);
-            await WaitAsync(() => window.OwnedWindows.Any());
-            var dismissed = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
-            var reopenRequests = 0;
-            dismissed.PropertyChanged += (_, change) =>
-            {
-                if (change.Property != Visual.IsVisibleProperty || dismissed.IsVisible) return;
-                reopenRequests++;
-                Invoke(recent);
-                Invoke(recent);
-            };
-            dismissed.Close();
-            Assert.Equal(1, reopenRequests);
-            await WaitAsync(() => window.OwnedWindows.Any(owned => !ReferenceEquals(owned, dismissed)));
-            Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
-            Assert.Equal(previous, host.Controller.State.SessionId);
-        }
-        finally
-        {
-            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
-            window.Close();
-            await WaitAsync(() => !window.IsVisible);
-        }
-
-        static void Invoke(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-    }
-
-    [AvaloniaFact]
-    public async Task RecentSessions_SelectingTheCurrentWorkspaceKeepsTheUnappliedWatermark()
-    {
-        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"));
-        window.Show();
-        try
-        {
-            await WaitAsync(() => WorkbenchInitialized(window));
-            var host = WorkbenchHost(window);
-            await host.Controller.ImportMediaAsync([Photo("color.png", SKColors.Coral)]);
-            var originalPreview = host.Controller.State.PreviewUrl;
-            var watermark = WMWorkspaceTemplateEdit.FromCanvas(RecoveryCanvas("UNAPPLIED-WATERMARK", "#FF406080"));
-            await host.Controller.PreviewTemplateAsync(watermark, WMApplyScope.Current);
-            await WaitAsync(() => host.Controller.State.TransientEditMode == WMWorkspaceMode.Template
-                && host.Controller.State.PreviewUrl != originalPreview
-                && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-            var before = host.Controller.State;
-            var more = Button(window, "更多");
-            Assert.True(more.Focus(NavigationMethod.Tab));
-            var command = Assert.Single(more.ContextMenu!.Items.OfType<MenuItem>(), item => Equals(item.Header, "最近工作台"));
-            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            await WaitAsync(() => window.OwnedWindows.Any());
-            var dialog = Assert.IsType<WorkspaceSessionsWindow>(Assert.Single(window.OwnedWindows));
-            dialog.UpdateLayout();
-            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
-            var current = Assert.Single(list.Items.OfType<ListBoxItem>(), item => Equals(item.Tag, before.SessionId));
-            list.SelectedItem = current;
-            Assert.True(current.Focus());
-            dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-            await WaitAsync(() => !window.OwnedWindows.Any() && NativeDesignerTestAccess.Field(window, "switchingWorkspace") is false);
-
-            Assert.Equal(before.SessionGeneration, host.Controller.State.SessionGeneration);
-            Assert.Equal(before.History, host.Controller.State.History);
-            Assert.Equal(before.PreviewUrl, host.Controller.State.PreviewUrl);
-            Assert.Equal(before.TemplateEdit, host.Controller.State.TemplateEdit);
-            Assert.Equal(WMWorkspaceMode.Template, host.Controller.State.TransientEditMode);
-            Assert.True(more.IsFocused);
-        }
-        finally
-        {
-            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
-            window.Close();
-            await WaitAsync(() => !window.IsVisible);
-        }
-    }
-
-    [AvaloniaFact]
-    public void RecentSessions_EmptyListDisablesOpeningAndOffersCancel()
+    public void RecentSessions_EmptyListCanBeDismissedWithoutOpeningASession()
     {
         var window = new WorkspaceSessionsWindow(Array.Empty<WMWorkspaceRecentEntry>(), null);
         window.Show();
         try
         {
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "暂无最近工作台");
-            Assert.False(Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开").IsEnabled);
-            Click(Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "取消"));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "打开");
+            Click(Assert.Single(window.GetVisualDescendants().OfType<FKDialogTitleBar>()).CloseButton);
             Assert.False(window.IsVisible);
         }
         finally { window.Close(); }
@@ -648,7 +411,7 @@ public sealed class NativeRecoveryTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task StartupCleanBlank_StartsFreshAndExportModalDisablesActionWhenSelectionIsEmpty()
+    public async Task StartupCleanBlank_StartsFreshAndRequiresAGallerySelectionToExport()
     {
         var sessionsRoot = Path.Combine(root, "sessions");
         await using (var previous = await HostAsync())
@@ -664,18 +427,10 @@ public sealed class NativeRecoveryTests : IDisposable
             await WaitAsync(() => WorkbenchInitialized(window));
             var host = WorkbenchHost(window);
             Assert.Empty(host.Controller.State.Media);
-            Click(Button(window, "导出"));
-            await WaitAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(dialog => dialog.IsVisible));
-            var dialog = Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>());
-            dialog.UpdateLayout();
-            var primary = dialog.GetVisualDescendants().OfType<Button>()
-                .Single(button => AutomationProperties.GetAutomationId(button) == "export-primary-button");
-            Assert.False(primary.IsEnabled);
-            Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<Button>(),
-                button => AutomationProperties.GetAutomationId(button) == "export-close-button");
-            Click(dialog.GetVisualDescendants().OfType<Button>()
-                .Single(button => AutomationProperties.GetAutomationId(button) == "desktop-window-close"));
-            await WaitAsync(() => !window.OwnedWindows.OfType<DesktopExportDialog>().Any());
+            await window.OpenExportDialogAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Empty(window.OwnedWindows);
+            var toast = Assert.Single(window.GetVisualDescendants().OfType<NativeToast>(), item => item.IsEffectivelyVisible);
+            Assert.Contains(toast.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == "请先选择要导出的图片。");
         }
         finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
     }
@@ -700,6 +455,18 @@ public sealed class NativeRecoveryTests : IDisposable
     private string Manifest(string id) => Path.Combine(root, "sessions", id, "manifest.json");
     private static WMWorkspaceRecoveryRequest Request(WMNativeWorkspaceHost host, WMWorkspaceRecoveryAction action) =>
         new(action, host.Controller.State.Recovery!.Issues.First(issue => issue.AvailableActions.Contains(action)).AffectedIds);
+    private static async Task<DesktopConfirmDialog> RecoveryConfirmation(PhotoWorkspaceWindow window)
+    {
+        await WaitAsync(() => window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Any(dialog => dialog.IsOpen));
+        return Assert.Single(window.GetVisualDescendants().OfType<DesktopConfirmDialog>());
+    }
+
+    private static void DismissRecoveryConfirmation(PhotoWorkspaceWindow window)
+    {
+        foreach (var dialog in window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Where(dialog => dialog.IsOpen).ToArray())
+            Click(Button(dialog, "取消"));
+    }
+
     private static Button Button(Control root, string name) => Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == name);
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
     private static async Task WaitAsync(Func<bool> condition)

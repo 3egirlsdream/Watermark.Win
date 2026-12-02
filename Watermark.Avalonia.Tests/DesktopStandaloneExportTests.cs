@@ -49,6 +49,10 @@ public sealed class DesktopStandaloneExportTests
             Assert.Contains("我的模板", templateHeaders);
             Assert.Contains("模板市场", templateHeaders);
 
+            CreateSampleSource(root, "sidebar.png", SKColors.Gray);
+            await window.EditGalleryPhotosAsync([Path.Combine(root, "sidebar.png")]);
+            window.UpdateLayout();
+
             // Right template sidebar keeps search & list clean without duplicating menu action buttons
             var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
             Assert.False(ById<Control>(sidebar, "template-sidebar-create").IsVisible);
@@ -120,9 +124,9 @@ public sealed class DesktopStandaloneExportTests
             window.Show();
             await UntilAsync(() => IsInitialized(window));
             var host = Host(window);
-            var img1 = CreateSampleSource(root, "photo-1.png", SKColors.CornflowerBlue);
-            var img2 = CreateSampleSource(root, "photo-2.png", SKColors.ForestGreen);
-            await host.Controller.ImportMediaAsync([img1, img2]);
+            CreateSampleSource(root, "photo-1.png", SKColors.CornflowerBlue);
+            CreateSampleSource(root, "photo-2.png", SKColors.ForestGreen);
+            await window.EditGalleryPhotosAsync([Path.Combine(root, "photo-1.png"), Path.Combine(root, "photo-2.png")]);
             await UntilAsync(() => host.Controller.State.Media.Count == 2 && host.Controller.State.PreviewUrl is not null);
 
             Click(ByName<Button>(window, "导出"));
@@ -147,6 +151,10 @@ public sealed class DesktopStandaloneExportTests
             Assert.False(repeatedOpen.IsCompleted);
             Assert.Equal("导出水印图片", dialog.View.CurrentTitle);
             Assert.NotNull(ById<ScrollViewer>(dialog, "export-queue-list"));
+
+            var labels = dialog.View.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).ToArray();
+            foreach (var choice in new[] { "JPEG", "PNG 16", "TIFF 16", "原尺寸", "1920", "3840", "自定义", "默认目录", "选择位置" })
+                Assert.Contains(choice, labels);
 
             var beforeMetrics = host.Metrics.Snapshot().Calls;
             var exportBtn = ById<Button>(dialog, "export-primary-button");
@@ -317,9 +325,9 @@ public sealed class DesktopStandaloneExportTests
             window.Show();
             await UntilAsync(() => IsInitialized(window));
             var host = Host(window);
-            var img1 = CreateSampleSource(root, "photo-a.png", SKColors.CadetBlue);
-            var img2 = CreateSampleSource(root, "photo-b.png", SKColors.DarkOrange);
-            await host.Controller.ImportMediaAsync([img1, img2]);
+            CreateSampleSource(root, "photo-a.png", SKColors.CadetBlue);
+            CreateSampleSource(root, "photo-b.png", SKColors.DarkOrange);
+            await window.EditGalleryPhotosAsync([Path.Combine(root, "photo-a.png"), Path.Combine(root, "photo-b.png")]);
             await UntilAsync(() => host.Controller.State.Media.Count == 2 && host.Controller.State.PreviewUrl is not null);
 
             Click(ByName<Button>(window, "导出"));

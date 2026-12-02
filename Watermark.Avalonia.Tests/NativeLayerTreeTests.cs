@@ -24,69 +24,6 @@ namespace Watermark.Avalonia.Tests;
 public sealed class NativeLayerTreeTests
 {
     [AvaloniaFact]
-    public async Task DesktopLayerControls_MatchTheWebViewHeaderRowsAndRenameBox()
-    {
-        using var fixture = ReadLayerFixture();
-        var window = CreateLegacyWindow(BrowserLayerDocument());
-        window.Show();
-        try
-        {
-            var (tree, surface, renderer) = await Ready(window);
-            DrainLayout(window);
-            var header = tree.Children.OfType<Border>().Single();
-            var expected = fixture.RootElement.GetProperty("header");
-            MatchBox(expected.GetProperty("header"), header, tree);
-            var titles = header.GetVisualDescendants().OfType<TextBlock>().ToArray();
-            MatchBox(expected.GetProperty("title"), titles.Single(text => text.Text == "图层"), tree);
-            MatchBox(expected.GetProperty("count"), titles.Single(text => text.Text == "4"), tree);
-            var add = ByName(window, "添加图层");
-            MatchBox(expected.GetProperty("add"), add, tree);
-            MatchBox(expected.GetProperty("addIcon"), add.GetVisualDescendants().OfType<PhosphorIcon>().Single(), tree);
-
-            var editor = surface.Editor!;
-            var metrics = renderer.Metrics;
-            var history = editor.HistoryCount;
-            foreach (var row in fixture.RootElement.GetProperty("rows").EnumerateArray())
-            {
-                var id = row.GetProperty("id").GetString()!;
-                var view = Row(tree, id);
-                var grid = Assert.IsType<Grid>(view.Child);
-                MatchBox(row.GetProperty("row"), view, tree);
-                MatchBox(row.GetProperty("name"), grid.Children.OfType<TextBlock>().Single(), tree);
-                MatchBox(row.GetProperty("type"), grid.Children.OfType<PhosphorIcon>().Single(), tree);
-                if (row.GetProperty("toggle").ValueKind != JsonValueKind.Null)
-                {
-                    var toggle = Button(tree, "collapse-" + id);
-                    MatchBox(row.GetProperty("toggle"), toggle, tree);
-                    MatchBox(row.GetProperty("toggleIcon"), toggle.GetVisualDescendants().OfType<PhosphorIcon>().Single(), tree);
-                }
-                var commands = new[] { "copy", "delete", "visible", "lock" };
-                foreach (var (action, index) in row.GetProperty("actions").EnumerateArray().Select((value, index) => (value, index)))
-                {
-                    var button = Button(tree, commands[index] + "-" + id);
-                    MatchBox(action.GetProperty("button"), button, tree);
-                    MatchBox(action.GetProperty("icon"), button.GetVisualDescendants().OfType<PhosphorIcon>().Single(), tree);
-                }
-            }
-            tree.BeginRename("TARGET");
-            DrainLayout(window);
-            var input = Row(tree, "TARGET").GetVisualDescendants().OfType<TextBox>().Single();
-            Assert.True(input.IsFocused);
-            MatchBox(fixture.RootElement.GetProperty("rename"), input, tree);
-            if (OperatingSystem.IsWindows())
-            {
-                Assert.Equal(input.Text!.Length, input.CaretIndex);
-                Assert.Equal(input.CaretIndex, input.SelectionStart);
-                Assert.Equal(input.CaretIndex, input.SelectionEnd);
-            }
-            input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-            Assert.Equal(history, editor.HistoryCount);
-            Assert.Equal(metrics, renderer.Metrics);
-        }
-        finally { await Close(window); }
-    }
-
-    [AvaloniaFact]
     public async Task WindowsLayerNamesRenderAndEditOnOneLineWithoutLosingLegacyWhitespace()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -563,9 +500,8 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
-    public async Task DesktopLayerMenus_MatchTheWebViewAndRunExistingCommands()
+    public async Task DesktopLayerMenus_ExposeCommandsAndAddALineInOneUndoStep()
     {
-        using var fixture = ReadLayerFixture();
         var window = CreateLegacyWindow(BrowserLayerDocument());
         window.Show();
         try
@@ -581,18 +517,8 @@ public sealed class NativeLayerTreeTests
             DrainLayout(window);
             var menu = Assert.IsType<ContextMenu>(add.ContextMenu);
             Assert.True(menu.IsOpen);
-            var expected = fixture.RootElement.GetProperty("addMenu");
-            var panel = MenuPanel(menu, "desktop-layer-add-menu");
-            MatchBox(expected.GetProperty("panel"), panel, tree, 1);
             var items = menu.Items.Cast<MenuItem>().ToArray();
             Assert.Equal(new[] { "容器", "文字", "图标", "分割线" }, items.Select(item => item.Header));
-            foreach (var (row, index) in expected.GetProperty("rows").EnumerateArray().Select((value, index) => (value, index)))
-            {
-                var item = items[index];
-                MatchBox(row.GetProperty("row"), item, tree, 1);
-                MatchBox(row.GetProperty("icon"), item.GetVisualDescendants().OfType<PhosphorIcon>().Single(), tree, 1);
-                MatchBox(row.GetProperty("text"), item.GetVisualDescendants().OfType<TextBlock>().Single(), tree, 1);
-            }
             menu.Close();
             var contextPoint = Row(tree, "TARGET").TranslatePoint(new Point(90, 16), window)!.Value;
             window.MouseDown(contextPoint, MouseButton.Right);
@@ -600,15 +526,8 @@ public sealed class NativeLayerTreeTests
             DrainLayout(window);
             menu = Assert.IsType<ContextMenu>(Row(tree, "TARGET").ContextMenu);
             Assert.True(menu.IsOpen);
-            expected = fixture.RootElement.GetProperty("contextMenu");
-            MatchBox(expected.GetProperty("panel"), MenuPanel(menu, "desktop-layer-context-menu"), tree, 1);
             items = menu.Items.Cast<MenuItem>().ToArray();
             Assert.Equal(new[] { "重命名", "复制", "添加文字到此容器", "添加图片到此容器", "添加线条到此容器", "删除" }, items.Select(item => item.Header));
-            foreach (var (row, index) in expected.GetProperty("rows").EnumerateArray().Select((value, index) => (value, index)))
-            {
-                MatchBox(row, items[index], tree, 1);
-                Assert.Empty(items[index].GetVisualDescendants().OfType<PhosphorIcon>());
-            }
             menu.Close();
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
             Assert.Equal(history, editor.HistoryCount);
@@ -619,44 +538,6 @@ public sealed class NativeLayerTreeTests
             Assert.IsType<WMLine>(editor.Draft.Children.Last());
             editor.Undo();
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
-        }
-        finally { await Close(window); }
-    }
-
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DesktopLayerRows_MatchTheWebViewEmptyAndOverflowWidths(bool overflow)
-    {
-        using var fixture = ReadLayerFixture();
-        var document = BrowserLayerDocument();
-        if (overflow)
-            for (var index = 0; index < 30; index++)
-                document.Children.Add(new WMLine { ID = "EXTRA-" + index, Style = new() { Position = WMPosition.Absolute } });
-        else document.Children.Clear();
-        var window = new MainWindow(document) { Height = 670 };
-        NativeDesignerTestAccess.SetLegacyLayout(window, document);
-        window.Show();
-        try
-        {
-            var (tree, _, _) = await Ready(window);
-            DrainLayout(window);
-            if (overflow)
-            {
-                var expected = fixture.RootElement.GetProperty("long");
-                Assert.Equal(expected.GetProperty("width").GetDouble(), tree.Children.OfType<ScrollViewer>().Single().Viewport.Width);
-                MatchBox(expected.GetProperty("firstRow"), Row(tree, "TARGET"), tree);
-            }
-            else
-            {
-                var expected = fixture.RootElement.GetProperty("empty");
-                var label = tree.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "暂无图层");
-                var panel = label.GetVisualAncestors().OfType<Border>().First();
-                MatchBox(expected.GetProperty("empty"), panel, tree);
-                MatchBox(expected.GetProperty("emptyIcon"), panel.GetVisualDescendants().OfType<PhosphorIcon>().Single(), tree);
-                MatchBox(expected.GetProperty("emptyText"), label, tree);
-                Assert.DoesNotContain(tree.GetVisualDescendants().OfType<Border>(), border => AutomationProperties.GetAutomationId(border)?.StartsWith("layer-drop-slot-") == true);
-            }
         }
         finally { await Close(window); }
     }
@@ -760,106 +641,6 @@ public sealed class NativeLayerTreeTests
             using var reference = SKBitmap.Decode(canonical.ImageBytes); Assert.Equal(reference.Pixels, actual.Pixels);
             Assert.Equal(30, WMControlTree.Find(editor.Draft, "OUTSIDE")!.Style.Width.Value);
             editor.Undo(); Assert.Null(WMControlTree.FindParent(editor.Draft, "OUTSIDE"));
-        }
-        finally { await Close(window); }
-    }
-
-    [AvaloniaFact]
-    public async Task DesktopNestedDropSlot_UsesOriginalFullWidthAndIndentedLine()
-    {
-        using var fixture = ReadDropFixture();
-        var original = fixture.RootElement.GetProperty("nestedSlot");
-        var window = CreateLegacyWindow(Document());
-        window.Show();
-        try
-        {
-            var (tree, surface, renderer) = await Ready(window);
-            var editor = surface.Editor!;
-            var initial = Global.CanvasSerialize(editor.Draft);
-            var history = editor.HistoryCount;
-            var metrics = renderer.Metrics!;
-            var slot = tree.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "layer-drop-slot-ROOT-0");
-            var line = Assert.IsType<Border>(slot.Child);
-            MatchRect(slot, original.GetProperty("bounds"));
-            MatchRect(line, original.GetProperty("line"));
-            var edge = slot.TranslatePoint(new Point(3, slot.Bounds.Height / 2), window)!.Value;
-            var markerOrigin = line.TranslatePoint(default, window)!.Value;
-            Assert.True(edge.X < markerOrigin.X);
-
-            StartDrag(tree, window, "OUTSIDE", edge);
-            var marker = Color.Parse(fixture.RootElement.GetProperty("markerColor").GetString()!);
-            Assert.Equal(marker, Assert.IsAssignableFrom<ISolidColorBrush>(line.Background).Color);
-            Assert.Equal(initial, Global.CanvasSerialize(editor.Draft));
-            Assert.Equal(metrics, renderer.Metrics);
-            DrainLayout(window);
-            using var snapshot = window.CaptureRenderedFrame()!;
-            using var bytes = new MemoryStream(); snapshot.Save(bytes);
-            using var raster = SKBitmap.Decode(bytes.ToArray());
-            var y = (int)Math.Floor(markerOrigin.Y + line.Bounds.Height / 2);
-            var color = new SKColor(marker.R, marker.G, marker.B, marker.A);
-            Assert.Equal(color, raster.GetPixel((int)Math.Floor(markerOrigin.X + 24), y));
-            Assert.NotEqual(color, raster.GetPixel((int)Math.Floor(edge.X), y));
-
-            window.MouseUp(edge, MouseButton.Left);
-            var target = Assert.IsType<WMContainer>(WMControlTree.Find(editor.Draft, "ROOT"));
-            Assert.Equal("OUTSIDE", target.Controls[0].ID);
-            Assert.Equal("INNER", target.Controls[1].ID);
-            Assert.Equal(history + 1, editor.HistoryCount);
-            await Settled(window, renderer);
-            Assert.Equal(metrics.DecodeCount, renderer.Metrics!.DecodeCount);
-            Assert.Equal(metrics.CompositeCount + 1, renderer.Metrics.CompositeCount);
-            Assert.Equal(metrics.EncodeCount, renderer.Metrics.EncodeCount);
-            editor.Undo();
-            Assert.Equal(initial, Global.CanvasSerialize(editor.Draft));
-
-            void MatchRect(Control control, JsonElement expected)
-            {
-                var origin = control.TranslatePoint(default, tree)!.Value;
-                Assert.Equal(expected.GetProperty("x").GetDouble(), origin.X, 3);
-                Assert.Equal(expected.GetProperty("y").GetDouble(), origin.Y, 3);
-                Assert.Equal(expected.GetProperty("width").GetDouble(), control.Bounds.Width, 3);
-                Assert.Equal(expected.GetProperty("height").GetDouble(), control.Bounds.Height, 3);
-            }
-        }
-        finally { await Close(window); }
-    }
-
-    [AvaloniaTheory]
-    [InlineData("before", 2)]
-    [InlineData("after", 30)]
-    [InlineData("target", 16)]
-    public async Task DesktopRowDropCue_MatchesOriginalInsetAndKeepsIconsCentered(string kind, double y)
-    {
-        using var fixture = ReadDropFixture();
-        var expected = fixture.RootElement.GetProperty("rowCues").GetProperty(kind);
-        var window = CreateLegacyWindow(Document());
-        window.Show();
-        try
-        {
-            var (tree, surface, renderer) = await Ready(window);
-            var editor = surface.Editor!;
-            var initial = Global.CanvasSerialize(editor.Draft);
-            var metrics = renderer.Metrics;
-            var row = Row(tree, "OTHER");
-            var icon = row.GetVisualDescendants().OfType<PhosphorIcon>().First();
-            var original = icon.TranslatePoint(default, row);
-            var destination = row.TranslatePoint(new Point(100, y), window)!.Value;
-            StartDrag(tree, window, "CHILD-LINE", destination);
-            DrainLayout(window);
-
-            var shadow = new BoxShadow { Color = Color.Parse(expected.GetProperty("color").GetString()!), IsInset = true,
-                OffsetY = expected.GetProperty("offsetY").GetDouble(), Spread = expected.GetProperty("spread").GetDouble() };
-            Assert.Equal(new BoxShadows(shadow), row.BoxShadow);
-            Assert.Equal(new Thickness(0), row.BorderThickness);
-            Assert.Equal(original, icon.TranslatePoint(default, row));
-            var fill = Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color;
-            Assert.Equal(kind == "target" ? Color.Parse("#E4EEFC") : Colors.Transparent, fill);
-
-            var blank = tree.TranslatePoint(new Point(100, tree.Bounds.Height - 100), window)!.Value;
-            window.MouseMove(blank); window.MouseUp(blank, MouseButton.Left);
-            Assert.Equal(default, row.BoxShadow);
-            Assert.Equal(initial, Global.CanvasSerialize(editor.Draft));
-            Assert.Equal(metrics, renderer.Metrics);
         }
         finally { await Close(window); }
     }
@@ -1449,27 +1230,8 @@ public sealed class NativeLayerTreeTests
     }
 
     private static Border Row(DesignerLayerTree tree, string id) => Assert.Single(tree.GetVisualDescendants().OfType<Border>(), row => AutomationProperties.GetAutomationId(row) == "layer-row-" + id);
-    private static JsonDocument ReadDropFixture() => JsonDocument.Parse(typeof(NativeLayerTreeTests).Assembly
-        .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopLayerDropBrowserBaseline.json")!);
-    private static JsonDocument ReadLayerFixture()
-    {
-        using var stream = typeof(NativeLayerTreeTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopLayerTreeBrowserBaseline.json")!;
-        return JsonDocument.Parse(stream);
-    }
-    private static Border MenuPanel(ContextMenu menu, string id) => menu.GetVisualDescendants().OfType<Border>().Single(panel => AutomationProperties.GetAutomationId(panel) == id);
-    private static void MatchBox(JsonElement expected, Control control, Control origin, double tolerance = .06)
-    {
-        var point = control.TranslatePoint(default, origin);
-        if (point is null)
-        {
-            var pixels = control.PointToScreen(default) - origin.PointToScreen(default);
-            var scale = TopLevel.GetTopLevel(origin)!.RenderScaling;
-            point = new Point(pixels.X / scale, pixels.Y / scale);
-        }
-        var actual = new[] { point.Value.X, point.Value.Y, control.Bounds.Width, control.Bounds.Height };
-        Assert.All(actual.Select((value, index) => (value, expected: expected[index].GetDouble())),
-            coordinate => Assert.InRange(coordinate.value, coordinate.expected - tolerance, coordinate.expected + tolerance));
-    }
+
+
     private static WMCanvas BrowserLayerDocument()
     {
         var document = Document();

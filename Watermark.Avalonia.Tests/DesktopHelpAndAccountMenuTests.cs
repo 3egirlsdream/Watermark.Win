@@ -14,60 +14,13 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class DesktopMoreMenuTests
+public sealed class DesktopHelpAndAccountMenuTests
 {
-    [AvaloniaTheory]
-    [InlineData(640, 0)]
-    [InlineData(250, 11)]
-    public async Task MoreMenu_RestoresOriginalCommandsIconsAndAlignment_WithoutRemovingRecentSessions(int height, int scrollbar)
-    {
-        var root = Path.Combine(Path.GetTempPath(), "watermark-more", Guid.NewGuid().ToString("N"));
-        var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 1000, MinHeight = 200, Height = height }; window.Show();
-        try
-        {
-            var more = window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "更多");
-            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); window.UpdateLayout();
-            var menu = more.ContextMenu!; var items = menu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
-            Assert.Equal(new[] { "新建模板", "我的模板", "模板市场", "图标库" }, items.Take(4).Select(item => item.Header as string));
-            foreach (var name in new[] { "注册账号", "注销账号", "设置", "官网", "提交反馈", "安卓版", "交流群：836325187", "最近工作台", "新建工作台" })
-                Assert.Contains(items, item => item.Header as string == name);
-            Assert.Equal(window.FontFamily, menu.FontFamily);
-            var panel = Assert.Single(menu.GetVisualDescendants().OfType<Border>(), control => AutomationProperties.GetAutomationId(control) == "desktop-more-menu-panel");
-            Assert.True(panel.Bounds.Height <= window.Height - 36);
-            Assert.Equal(192.6328125 + scrollbar, panel.Bounds.Width);
-            var firstRows = new Dictionary<string, int>
-            {
-                ["新建模板"] = 8, ["我的模板"] = 48, ["模板市场"] = 88, ["图标库"] = 128,
-                ["注册账号"] = 169, ["注销账号"] = 209, ["设置"] = 250, ["官网"] = 290,
-                ["提交反馈"] = 330, ["安卓版"] = 370, ["交流群：836325187"] = 411
-            };
-            foreach (var item in items.Where(item => item.Header is string caption && firstRows.ContainsKey(caption)))
-            {
-                var icon = Assert.IsType<PhosphorIcon>(item.Icon);
-                Assert.Equal(40, item.Bounds.Height); Assert.Equal(24, icon.Bounds.Height);
-                Assert.InRange(Math.Abs(icon.TransformToVisual(item)!.Value.M11), .999, 1.001);
-                Assert.InRange(Math.Abs(icon.TranslatePoint(new(12, 12), item)!.Value.Y - item.Bounds.Height / 2), 0, 1);
-                var caption = item.GetVisualDescendants().OfType<ContentPresenter>().Single(control => control.Name == "PART_HeaderPresenter");
-                Assert.InRange(Math.Abs(caption.TranslatePoint(new(0, caption.Bounds.Height / 2), item)!.Value.Y - 20), 0, 1);
-                Assert.Equal(firstRows[(string)item.Header!], item.TranslatePoint(default, panel)!.Value.Y);
-                Assert.Equal(16, caption.TranslatePoint(default, panel)!.Value.X);
-                Assert.Equal(152.6328125, icon.TranslatePoint(default, panel)!.Value.X);
-            }
-            menu.Close();
-        }
-        finally
-        {
-            window.Close(); var end = DateTime.UtcNow.AddSeconds(10);
-            while (window.IsVisible && DateTime.UtcNow < end) await Task.Delay(10);
-            Assert.False(window.IsVisible); if (Directory.Exists(root)) Directory.Delete(root, true);
-        }
-    }
-
     [AvaloniaFact]
     public async Task OriginalLinksAndAccountEntries_UseExistingServicesWithoutSubmittingAccountChanges()
     {
         await using var fixture = await Fixture.OpenAsync();
-        fixture.Click("官网"); fixture.Click("提交反馈");
+        fixture.Click("官方网站"); fixture.Click("提交反馈");
         Assert.Equal(new[] { "https://thankful.top/", "https://github.com/3egirlsdream/Watermark.Win/issues" }, fixture.External.Opened);
         fixture.Click("注册账号"); await UntilAsync(() => AccountDialogs().Any());
         var register = Assert.Single(AccountDialogs()); Assert.Equal(NativeAccountMode.Register, register.Form.Mode);
@@ -95,7 +48,7 @@ public sealed class DesktopMoreMenuTests
         fixture.Window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         Assert.False(dialog.IsOpen);
         await dialog.DisposeAsync(); await UntilAsync(() => !fixture.ImageDialogs().Any());
-        Assert.True(fixture.MoreButton.IsFocused);
+        Assert.True(fixture.DefaultMenuButton.IsFocused);
         Assert.Equal(1, bitmap.DisposeCalls); Assert.Empty(fixture.External.Opened);
     }
 
@@ -136,7 +89,7 @@ public sealed class DesktopMoreMenuTests
         public PhotoWorkspaceWindow Window { get; private set; } = null!;
         public External External { get; } = new();
         public Accounts Accounts { get; } = new();
-        public Button MoreButton => Window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "更多");
+        public Button DefaultMenuButton => Window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "desktop-titlebar-menu-file");
         public IEnumerable<DesktopCommonImageDialog> ImageDialogs() => Window.GetVisualDescendants().OfType<DesktopCommonImageDialog>().Where(dialog => dialog.IsOpen);
         public static async Task<Fixture> OpenAsync(Func<string, CancellationToken, Task<global::Avalonia.Media.Imaging.Bitmap?>>? loader = null)
         {
@@ -153,8 +106,8 @@ public sealed class DesktopMoreMenuTests
         }
         public void Click(string name)
         {
-            var item = MoreButton.ContextMenu!.Items.OfType<MenuItem>().Single(item => item.Header as string == name);
-            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var menu = name is "注册账号" or "注销账号" ? "desktop-titlebar-menu-manage" : "desktop-titlebar-menu-help";
+            DesktopMenuTestAccess.Invoke(Window, menu, name);
             Window.UpdateLayout();
         }
         public async ValueTask DisposeAsync()

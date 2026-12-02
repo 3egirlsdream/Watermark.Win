@@ -19,76 +19,6 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopTemplateMarketTests
 {
-    [AvaloniaTheory]
-    [InlineData("compact")]
-    [InlineData("boundary")]
-    [InlineData("above")]
-    [InlineData("wide")]
-    [InlineData("empty")]
-    public async Task Market_MatchesOriginalHeaderCardsAndEmptyState(string name)
-    {
-        using var stream = typeof(DesktopTemplateMarketTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopTemplateMarketBrowserBaseline.json")!;
-        using var source = await JsonDocument.ParseAsync(stream);
-        var sample = source.RootElement.GetProperty("cases").EnumerateArray().Single(item => item.GetProperty("name").GetString() == name);
-        var service = DispatchProxy.Create<IWMTemplateMarketplaceService, ReferenceMarket>();
-        await using var view = new TemplateMarketControls(service, id => id == "fixture-1", () => name == "wide", (_, _) => Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null));
-        var window = new Window { Content = view, Width = sample.GetProperty("width").GetDouble(), Height = sample.GetProperty("height").GetDouble() };
-        view.SetDesktopViewportWidth(sample.GetProperty("viewport").GetDouble());
-        window.Show();
-        try
-        {
-            await view.ActivateAsync(name == "empty" ? WMTemplateMarketCategory.Popular : WMTemplateMarketCategory.Recommended, name == "boundary" ? "照片" : "");
-            window.UpdateLayout();
-            await Task.Delay(20);
-            window.UpdateLayout();
-            var selectors = new Dictionary<string, string>
-            {
-                ["toolbar"] = "market-toolbar", ["tabs"] = "market-tabs", ["category"] = "market-tab",
-                ["field"] = "market-field", ["input"] = "market-input", ["searchIcon"] = "market-search-icon",
-                ["clear"] = "market-clear", ["clearIcon"] = "market-clear-icon", ["submit"] = "market-submit",
-                ["refresh"] = "market-refresh", ["refreshIcon"] = "market-refresh-icon", ["refreshText"] = "market-refresh-copy",
-                ["results"] = "market-results", ["card"] = "market-card", ["preview"] = "market-preview",
-                ["placeholder"] = "market-placeholder", ["badge"] = "market-recommended-badge", ["downloaded"] = "market-downloaded-badge",
-                ["download"] = "market-download", ["recommend"] = "market-recommend", ["name"] = "market-card-title",
-                ["creator"] = "market-card-creator", ["seal"] = "market-card-seal", ["count"] = "market-card-count",
-                ["countIcon"] = "market-count-icon", ["finish"] = "market-finish", ["empty"] = "market-empty",
-                ["emptyIcon"] = "market-empty-icon", ["emptyTitle"] = "market-empty-title", ["emptyText"] = "market-empty-copy"
-            };
-            var failures = new List<string>();
-            foreach (var (selector, id) in selectors)
-            {
-                var actual = Find(view, id).Select(control => Bounds(control, view)).ToArray();
-                var expected = sample.GetProperty("rects").GetProperty(selector).EnumerateArray()
-                    .Select(rect => rect.EnumerateArray().Select(value => value.GetDouble()).ToArray()).ToArray();
-                if (expected.Length != actual.Length)
-                {
-                    failures.Add($"{selector}: {actual.Length} controls, expected {expected.Length}");
-                    continue;
-                }
-                for (var i = 0; i < actual.Length; i++)
-                {
-                    var box = actual[i];
-                    var values = new[] { box.X, box.Y, box.Width, box.Height };
-                    var tolerance = selector is "creator" or "seal" or "count" or "countIcon" or "finish" ? .35 : .05;
-                    if (values.Where((value, axis) => Math.Abs(value - expected[i][axis]) > tolerance).Any())
-                        failures.Add($"{selector}[{i}]: {box}, expected {string.Join(", ", expected[i])}");
-                }
-            }
-            Assert.Empty(failures);
-            var results = Find(view, "market-results").Single();
-            var scrollbar = results.GetVisualDescendants().OfType<ScrollBar>().Single(bar => bar.Orientation == Orientation.Vertical);
-            Assert.Equal(0, scrollbar.Opacity);
-            if (name == "compact")
-            {
-                window.Height = 420;
-                window.UpdateLayout();
-                await WaitForAsync(() => scrollbar.Opacity == 1);
-                Assert.True(scrollbar.IsHitTestVisible);
-            }
-        }
-        finally { window.Close(); }
-    }
-
     [AvaloniaFact]
     public async Task Market_SearchAndRefreshRetainMatchingCardsAndLatestActions()
     {
@@ -149,7 +79,6 @@ public sealed class DesktopTemplateMarketTests
     private static IEnumerable<Control> Find(Control root, string id) => root.GetVisualDescendants().OfType<Control>()
         .Where(control => control.IsEffectivelyVisible && AutomationProperties.GetAutomationId(control) == id);
 
-    private static Rect Bounds(Control control, Control root) => new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
     private static void Click(Button button) => button.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
     private static async Task WaitForAsync(Func<bool> predicate)

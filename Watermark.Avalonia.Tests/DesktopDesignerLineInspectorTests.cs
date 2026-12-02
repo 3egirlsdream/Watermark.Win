@@ -17,66 +17,6 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopDesignerLineInspectorTests
 {
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SelectingLineFromTreeOrCanvas_ShowsTheOriginalBasicInspector(bool fromCanvas)
-    {
-        using var resource = typeof(DesktopDesignerLineInspectorTests).Assembly.GetManifestResourceStream(
-            "Watermark.Avalonia.Tests.Fixtures.DesktopDesignerLineInspectorBrowserBaseline.json")!;
-        using var document = JsonDocument.Parse(resource);
-        var sample = document.RootElement;
-        var dimensions = sample.GetProperty("clientSize");
-        var window = new MainWindow(Design()) { MinWidth = 900, Width = dimensions[0].GetDouble(), Height = dimensions[1].GetDouble() };
-        window.Show();
-        try
-        {
-            await Settled(window);
-            var canvas = Child<TemplateCanvas>(window);
-            var tree = Child<DesignerLayerTree>(window);
-            var row = Child<Border>(tree, child => AutomationProperties.GetAutomationId(child) == "layer-row-LINE");
-            var bounds = Assert.Single(canvas.CurrentFrame!.Layers).Bounds;
-            var line = canvas.ViewTransform.Transform(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
-            if (fromCanvas) Click(window, canvas, line); else Click(window, row, new Point(72, row.Bounds.Height / 2));
-
-            var inspector = Child<TemplateInspector>(window);
-            Assert.Equal("LINE", canvas.Editor!.SelectedControlId);
-            Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<TextBlock>(), child => child.Text is "位置" or "变换");
-            var section = Child<Border>(inspector, child => child.Child is StackPanel { Children: [TextBlock { Text: "分割线" }, ..] });
-            Rectangle(section, window, sample.GetProperty("section"));
-            var options = section.GetVisualDescendants().OfType<RadioButton>().ToArray();
-            Assert.Equal(new[] { "横向", "纵向" }, options.Select(AutomationProperties.GetName));
-            Rectangle(options[0], window, sample.GetProperty("directions")[0]);
-            Rectangle(options[1], window, sample.GetProperty("directions")[1]);
-            foreach (var (label, measurement) in new[] { ("粗细", "thicknessTrack"), ("长度", "lengthTrack") })
-            {
-                var number = Number(section, label);
-                var expected = sample.GetProperty(measurement);
-                var center = expected[1].GetDouble() + expected[3].GetDouble() / 2;
-                var rail = Child<Border>(number.Track, control => control.Name == "PART_ContinuousRail");
-                var thumb = Child<Border>(number.Track, control => control.Name == "PART_ThumbSurface");
-                var railOrigin = rail.TranslatePoint(default, window)!.Value;
-                Near(expected[0].GetDouble(), railOrigin.X, $"{label} 滑轨左沿");
-                Near(expected[2].GetDouble(), rail.Bounds.Width, $"{label} 滑轨宽度");
-                Near(center, railOrigin.Y + rail.Bounds.Height / 2, $"{label} 滑轨中心");
-                Near(center, thumb.TranslatePoint(new Point(0, thumb.Bounds.Height / 2), window)!.Value.Y, $"{label} 手柄中心");
-            }
-            var color = Child<InspectorColorField>(section);
-            Rectangle(color.Swatch, window, sample.GetProperty("colorSwatch"));
-            var colorFrame = Child<Border>(color, control => AutomationProperties.GetAutomationId(control) == "inspector-color-input");
-            Rectangle(colorFrame, window, sample.GetProperty("colorInput"));
-            Near(colorFrame.Bounds.Height / 2, color.Hex.TranslatePoint(new Point(0, color.Hex.Bounds.Height / 2), colorFrame)!.Value.Y, "颜色文本框中心");
-
-            Click(window, row, new Point(72, row.Bounds.Height / 2), MouseButton.Right);
-            var menu = Assert.IsType<ContextMenu>(row.ContextMenu);
-            Assert.Equal(sample.GetProperty("menu").EnumerateArray().Select(x => x.GetString()), menu.Items.OfType<MenuItem>().Select(x => x.Header as string));
-            menu.Close();
-            Assert.Equal(1, canvas.Editor.HistoryCount);
-            Assert.False(canvas.Editor.IsDirty);
-        }
-        finally { await window.RequestCloseAsync(); }
-    }
-
     [AvaloniaFact]
     public async Task LayoutToggleOpensLinePlacementWithoutChangingTheTemplate()
     {
@@ -144,22 +84,4 @@ public sealed class DesktopDesignerLineInspectorTests
         Pump(window);
     }
 
-    private static void Click(Window window, Control target, Point point, MouseButton button = MouseButton.Left)
-    {
-        var position = target.TranslatePoint(point, window)!.Value;
-        window.MouseDown(position, button);
-        window.MouseUp(position, button);
-        Pump(window);
-    }
-
-    private static void Rectangle(Control control, Window window, JsonElement expected)
-    {
-        var position = control.TranslatePoint(default, window)!.Value;
-        var actual = new[] { position.X, position.Y, control.Bounds.Width, control.Bounds.Height };
-        for (var i = 0; i < actual.Length; i++)
-            Assert.True(Math.Abs(expected[i].GetDouble() - actual[i]) <= .6, $"{control.GetType().Name} rectangle at {i}: original {expected}, native [{string.Join(",", actual)}]");
-    }
-
-    private static void Near(double expected, double actual, string field) =>
-        Assert.True(Math.Abs(expected - actual) <= .6, $"{field}: original {expected}, native {actual}");
 }

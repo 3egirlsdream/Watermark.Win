@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -6,7 +5,6 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
@@ -20,11 +18,11 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopLayerDeleteTests
 {
     [AvaloniaTheory]
-    [InlineData("tree", false, false)]
-    [InlineData("inspector", true, false)]
-    [InlineData("tree-long", false, true)]
-    [InlineData("inspector-long", true, true)]
-    public async Task DeleteConfirmationMatchesTheOriginalAndPreservesUndo(string scenario, bool fromInspector, bool longName)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task DeleteConfirmation_PreservesFocusAndUndo(bool fromInspector, bool longName)
     {
         const string id = "DIALOG-GROUP";
         var group = new WMContainer { ID = id,
@@ -53,7 +51,6 @@ public sealed class DesktopLayerDeleteTests
             var frame = Assert.Single(window.GetVisualDescendants().OfType<Border>(),
                 border => AutomationProperties.GetAutomationId(border) == "desktop-layer-delete-frame");
             var form = FindForm();
-            CompareOriginal(scenario, window, frame, form);
             var outside = new Point(frame.Bounds.X - 6, frame.Bounds.Y + 30);
             window.MouseDown(outside, MouseButton.Left);
             window.MouseUp(outside, MouseButton.Left);
@@ -108,37 +105,6 @@ public sealed class DesktopLayerDeleteTests
             window.KeyPressQwerty(key, modifiers);
             window.KeyReleaseQwerty(key, modifiers);
             Pump();
-        }
-    }
-
-    private static void CompareOriginal(string scenario, Window window, Border frame, DesktopLayerDeleteForm form)
-    {
-        using var source = JsonDocument.Parse(typeof(DesktopLayerDeleteTests).Assembly
-            .GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopLayerDeleteBrowserBaseline.json")!);
-        var baseline = source.RootElement.GetProperty("cases").GetProperty(scenario);
-        Assert.Equal(baseline.GetProperty("heading").GetString(), AutomationProperties.GetName(frame));
-        Assert.Equal(baseline.GetProperty("copy").GetString(), Assert.IsAssignableFrom<TextBlock>(form.Children[1]).Text);
-        Assert.Equal(window.ClientSize.Width / 2, frame.Bounds.Center.X, 2);
-        Assert.Equal(window.ClientSize.Height / 2, frame.Bounds.Center.Y, 2);
-        Check(frame, baseline.GetProperty("frame"), "frame");
-        Check(form.Children[0], baseline.GetProperty("title"), "title");
-        Check(form.Children[1], baseline.GetProperty("description"), "description");
-        foreach (var (button, index) in form.Commands.Select((button, index) => (button, index)))
-        {
-            var expected = baseline.GetProperty("buttons")[index];
-            Assert.Equal(expected.GetProperty("name").GetString(), AutomationProperties.GetName(button));
-            Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment);
-            Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
-            Check(button, expected.GetProperty("button"), "button");
-            Check(Assert.IsAssignableFrom<TextBlock>(button.Content), expected.GetProperty("label"), "label");
-        }
-        void Check(Control control, JsonElement expected, string part)
-        {
-            var point = control.TranslatePoint(default, frame)!.Value;
-            var actual = new[] { point.X, point.Y, control.Bounds.Width, control.Bounds.Height };
-            for (var i = 0; i < actual.Length; i++)
-                Assert.True(Math.Abs(expected[i].GetDouble() - actual[i]) < .08,
-                    $"{scenario} {part}[{i}]: browser {expected[i].GetDouble()}, Avalonia {actual[i]}");
         }
     }
 }

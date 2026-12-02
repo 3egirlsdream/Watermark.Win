@@ -73,9 +73,9 @@ public sealed partial class NativeAccountMarketTests
         var window = new PhotoWorkspaceWindow(workingRoot: root, accounts: new Accounts(), marketplace: new Market()); window.Show();
         try
         {
-            Click(window, "我的模板"); Click(window, "模板市场");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板"); DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "模板市场");
             await WaitAsync(() => window.GetVisualDescendants().OfType<TemplateMarketControls>().Single().IsVisible);
-            Click(window, "返回工作台");
+            Click(window, "返回主界面");
             var accountMenu = window.GetVisualDescendants().OfType<DesktopAccountMenu>().Single();
             window.UpdateLayout();
             var trigger = accountMenu.Trigger;
@@ -133,8 +133,8 @@ public sealed partial class NativeAccountMarketTests
         window.Show();
         try
         {
-            Click(window, "我的模板");
-            Click(window, "模板市场");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "模板市场");
             var view = window.GetVisualDescendants().OfType<TemplateMarketControls>().Single();
             var notices = new List<string>();
             view.Notice += (message, _) => notices.Add(message);
@@ -149,7 +149,7 @@ public sealed partial class NativeAccountMarketTests
             Assert.False(view.IsEffectivelyVisible);
             Assert.True(readToken.IsCancellationRequested);
             if (favorites) await ReturnStaleResult();
-            Click(window, "模板市场");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "模板市场");
             await WaitAsync(() => DownloadButtons(view).Any(button => button.IsEffectivelyVisible));
             Assert.Contains("selected", FindButton(view, "最新").Classes);
             Assert.Equal("相机", search.Text);
@@ -172,7 +172,7 @@ public sealed partial class NativeAccountMarketTests
             Click(window, "图标与字体");
             window.UpdateLayout();
             await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, global::Avalonia.Threading.DispatcherPriority.Background);
-            Click(window, "模板市场");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "模板市场");
             window.UpdateLayout();
             Assert.Equal(255, results.Offset.Y);
             Assert.Equal(favorites ? 3 : 4, service.Queries.Count);
@@ -440,7 +440,7 @@ public sealed partial class NativeAccountMarketTests
             var view = window.GetVisualDescendants().OfType<TemplateMarketControls>().Single();
             var initialized = typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!;
             await WaitAsync(() => (bool)initialized.GetValue(window)!);
-            Click(window, "模板市场");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "模板市场");
             await WaitAsync(() => DownloadButtons(view).Length == 1);
             var original = Assert.Single(DownloadButtons(view));
             Click(view, "下载模板 " + document.Name);
@@ -486,8 +486,8 @@ public sealed partial class NativeAccountMarketTests
 
         async Task DeleteFromLocalLibrary()
         {
-            Click(window, "返回工作台");
-            Click(window, "我的模板");
+            Click(window, "返回主界面");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
             await WaitAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyEnabled && button.IsEffectivelyVisible
                 && AutomationProperties.GetName(button) == "删除模板 " + document.Name));
             Click(window, "删除模板 " + document.Name);
@@ -500,7 +500,7 @@ public sealed partial class NativeAccountMarketTests
 
         void OpenFavoritesFromWorkbench()
         {
-            Click(window, "返回工作台");
+            Click(window, "返回主界面");
             var more = (ContextMenu)typeof(PhotoWorkspaceWindow).GetField("moreMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
             var workbench = Assert.Single(more.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "工作台");
             var favorites = Assert.Single(workbench.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "模板收藏");

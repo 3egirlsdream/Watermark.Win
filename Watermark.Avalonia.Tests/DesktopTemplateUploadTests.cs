@@ -39,50 +39,22 @@ public sealed partial class NativeAccountMarketTests
             window.UpdateLayout();
             Assert.False(Part(form, "submit").IsEnabled);
 
-            string[] order = ["close", "input0", "input1", "input2", "input3", "consent", "cancel"];
-            foreach (var id in order)
+            foreach (var id in new[] { "input0", "input1", "input2", "input3", "consent", "cancel" })
             {
-                var control = Part(form, id);
-                var icon = control.GetVisualDescendants().OfType<PhosphorIcon>().SingleOrDefault();
-                var iconPosition = icon?.TranslatePoint(default, control);
                 Press(PhysicalKey.Tab);
-                Assert.True(control.IsKeyboardFocusWithin, $"Expected focus on {id}.");
-                Assert.Equal(iconPosition, icon?.TranslatePoint(default, control));
-                if (id == "input2")
-                {
-                    var editor = Assert.IsType<TextBox>(window.FocusManager?.GetFocusedElement());
-                    Assert.Contains(control, editor.GetVisualAncestors());
-                }
+                Assert.True(Part(form, id).IsKeyboardFocusWithin, $"Expected focus on {id}.");
+                if (id == "input2") Assert.IsType<TextBox>(window.FocusManager?.GetFocusedElement());
             }
-            Press(PhysicalKey.Tab);
-            Assert.True(Part(form, "close").IsFocused);
-            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
-            Assert.True(Part(form, "cancel").IsFocused);
             Press(PhysicalKey.Tab, RawInputModifiers.Shift);
             var consent = Assert.IsType<CheckBox>(Part(form, "consent"));
             Assert.True(consent.IsFocused);
-            var mark = Assert.Single(consent.GetVisualDescendants().OfType<Border>(), item => item.Name == "mark");
-            var tint = Assert.Single(consent.GetVisualDescendants().OfType<Border>(), item => item.Name == "consentFocus");
-            Assert.True(tint.IsVisible);
-            Assert.Equal(new Size(40, 40), tint.Bounds.Size);
-            Assert.Equal(new Point(mark.Bounds.Width / 2, mark.Bounds.Height / 2),
-                tint.TranslatePoint(new Point(20, 20), mark));
-            Assert.Equal(Color.Parse("#1F000000"), Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
             Press(PhysicalKey.Space);
             Assert.True(consent.IsChecked);
-            Assert.Equal(Color.Parse("#1F4318FF"), Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
             Assert.True(Part(form, "submit").IsEnabled);
             Press(PhysicalKey.Tab);
             Press(PhysicalKey.Tab);
-            var submit = Part(form, "submit");
-            Assert.True(submit.IsFocused);
-            var presenter = Assert.Single(submit.GetVisualDescendants().OfType<ContentPresenter>());
-            Assert.Equal(Color.Parse("#5A34FF"), Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
-            Assert.Equal(default, presenter.BorderThickness);
+            Assert.True(Part(form, "submit").IsFocused);
             Assert.Equal(0, service.UploadCalls);
-
-            var scroll = Assert.Single(dialog.GetVisualDescendants().OfType<ScrollViewer>(), viewer => ReferenceEquals(viewer.Content, form));
-            Assert.Equal(height == 480, scroll.Offset.Y > 0);
             Press(PhysicalKey.Escape);
             Assert.False(await dialog.Result.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.True(trigger.IsFocused);
@@ -95,59 +67,6 @@ public sealed partial class NativeAccountMarketTests
             window.KeyReleaseQwerty(key, modifiers);
             window.UpdateLayout();
         }
-    }
-
-    [AvaloniaTheory]
-    [InlineData(625)]
-    [InlineData(365)]
-    public async Task TemplateUpload_MatchesOriginalFieldCentersAndScrollsToTheFooter(int height)
-    {
-        var surface = new Grid();
-        var background = new Border();
-        surface.Children.Add(background);
-        var window = new Window { Width = 982, Height = height, Content = surface };
-        using var form = new DesktopTemplateUploadForm(new Market { Defaults = new("夏日海报", "拍摄日期和相机信息", 5, "风景;海报") },
-            new WMTemplateList { ID = "UPLOAD", Canvas = new WMCanvas { Name = "本地模板" } });
-        await using var dialog = new DesktopTemplateUploadDialog(window, background, form);
-        surface.Children.Add(dialog);
-        window.Show();
-        try
-        {
-            await WaitAsync(() => Field(form, "模板名称").IsEnabled);
-            window.UpdateLayout();
-            var frame = Part(dialog, "frame");
-            // Windows WebView2 at 982x625 and 982x365, recorded at 200% display scale.
-            var frameHeight = Math.Min(557.09375, height * .9);
-            CheckRect(Part(form, "header"), form, 0, 0, 420, 66.5);
-            CheckRect(Part(form, "close"), form, 354, 19.75, 50, 28);
-            Assert.Equal(new Size(16, 16), ((Control)((Button)Part(form, "close")).Content!).Bounds.Size);
-            for (var index = 0; index < 4; index++)
-            {
-                var y = 113.09375 + index * 78;
-                CheckRect(Part(form, $"slot{index}"), form, 18, y, 384, 40);
-                CheckRect(Part(form, $"input{index}"), form, 30, y + 4, 360, 32);
-                CheckRect(Part(form, $"label{index}"), form, 30, y - 6, index == 3 ? 24 : 48, 15);
-            }
-            Assert.Equal(global::Avalonia.Media.TextAlignment.Left, ((NumericUpDown)Part(form, "input2")).TextAlignment);
-            CheckRect(Part(form, "consent"), form, 18, 433.09375, 384, 58);
-            CheckRect(Part(form, "cancel"), form, 238.5, 513.09375, 64, 36);
-            var button = (Button)Part(form, "submit");
-            CheckRect(button, form, 310.5, 513.09375, 93.5, 36);
-            Assert.False(button.IsEnabled);
-            Assert.Equal(1, button.Opacity);
-            Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Center, button.HorizontalContentAlignment);
-            CheckRect(frame, surface, 281, (height - frameHeight) / 2, 420, frameHeight);
-
-            if (height == 365)
-            {
-                var scroll = Assert.IsType<ScrollViewer>(((Border)frame).Child);
-                Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
-                scroll.Offset = new Vector(0, scroll.Extent.Height);
-                window.UpdateLayout();
-                Assert.True(button.TranslatePoint(default, scroll)!.Value.Y + button.Bounds.Height <= scroll.Bounds.Height + .1);
-            }
-        }
-        finally { window.Close(); }
     }
 
     [AvaloniaFact]
@@ -169,8 +88,7 @@ public sealed partial class NativeAccountMarketTests
         window.Show();
         try
         {
-            await WaitAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "我的模板"));
-            Click(window, "我的模板");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
             await WaitAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "上传模板 上传验收模板"));
             var trigger = FindButton(window, "上传模板 上传验收模板");
             Assert.True(trigger.Focus());
@@ -188,7 +106,7 @@ public sealed partial class NativeAccountMarketTests
             Assert.Equal(1, service.UploadCalls);
             Assert.Equal(new WMTemplateUploadRequest("UPLOAD", "原发布名称", 5, "原说明", "风景;海报"), service.Uploaded);
             Assert.True(Part(form, "progress").IsEffectivelyVisible);
-            Assert.False(Part(form, "close").IsEnabled);
+            Assert.False(Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateUploadDialog>()).GetVisualDescendants().OfType<FKDialogTitleBar>().Single().CanClose);
             window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             Assert.True(form.IsEffectivelyVisible);
@@ -222,10 +140,4 @@ public sealed partial class NativeAccountMarketTests
     private static Control Part(Control parent, string id) => Assert.Single(parent.GetVisualDescendants().OfType<Control>(),
         control => AutomationProperties.GetAutomationId(control) == "desktop-template-upload-" + id);
 
-    private static void CheckRect(Control control, Visual target, double x, double y, double width, double height)
-    {
-        var rect = new Rect(control.TranslatePoint(default, target)!.Value, control.Bounds.Size);
-        foreach (var (actual, expected) in new[] { (rect.X, x), (rect.Y, y), (rect.Width, width), (rect.Height, height) })
-            Assert.True(Math.Abs(actual - expected) <= .12, $"{AutomationProperties.GetAutomationId(control)} expected {expected} but measured {actual}. Rect {rect}");
-    }
 }

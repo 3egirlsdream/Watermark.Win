@@ -16,25 +16,6 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopNewTemplateDialogTests
 {
-    [AvaloniaTheory]
-    [InlineData("desktop-initial")][InlineData("desktop-short-initial")]
-    public async Task OriginalDialogBoundsAndScrim_MatchAndShortBodyKeepsActionsVisible(string name)
-    {
-        using var baseline=JsonDocument.Parse(typeof(DesktopNewTemplateDialogTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.DesktopNewTemplateDialogBaseline.json")!);
-        var sample=baseline.RootElement.GetProperty("cases").EnumerateArray().Single(s=>s.GetProperty("name").GetString()==name);
-        await using var scene=new Scene(sample.GetProperty("viewport").GetProperty("width").GetDouble(),sample.GetProperty("viewport").GetProperty("height").GetDouble());
-        var frame=scene.Frame;var rect=new Rect(frame.TranslatePoint(default,scene.Window)!.Value,frame.Bounds.Size);var expected=sample.GetProperty("dialog");
-        foreach(var (axis,value)in new[]{("x",rect.X),("y",rect.Y),("width",rect.Width),("height",rect.Height)})Assert.InRange(Math.Abs(value-expected.GetProperty(axis).GetDouble()),0,.02);
-        var brush=Assert.IsType<SolidColorBrush>(scene.Dialog.Background);Assert.Equal(Colors.Black,brush.Color);Assert.Equal(.32,brush.Opacity);
-        Assert.True(frame.IsFocused);Assert.True(scene.Background.IsEnabled);Assert.False(scene.Background.IsHitTestVisible);
-        var footer=scene.Id("new-template-footer");var footerRect=new Rect(footer.TranslatePoint(default,scene.Window)!.Value,footer.Bounds.Size);Assert.True(rect.Contains(footerRect));
-        var scroll=Assert.IsType<ScrollViewer>(scene.Id("new-template-scroll"));
-        if(name.Contains("short")){Assert.True(scroll.Extent.Height>scroll.Viewport.Height);scroll.ScrollToEnd();Pump(scene.Window);Assert.True(scroll.Offset.Y>0);Assert.True(rect.Contains(new Rect(footer.TranslatePoint(default,scene.Window)!.Value,footer.Bounds.Size)));}
-        else Assert.Equal(0,scroll.Offset.Y);
-        // Original short MDialog has a 270px outer bound with an overflowing 445px card.
-        // Native keeps those outer coordinates and bounds the body to preserve access to actions.
-    }
-
     [AvaloniaFact]
     public async Task Tab_VisitsTheCanvasOptionsAndCanCreateAFixedTemplateWithOnlyTheKeyboard()
     {

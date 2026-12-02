@@ -18,11 +18,6 @@ var family = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetic
 var firstWeight = args.Length == 0 ? 400 : int.Parse(args[0]);
 var warm = new TextBlock { Text = "字体缓存 Abc123", FontFamily = family, FontWeight = (FontWeight)firstWeight };
 warm.Measure(Size.Infinity);
-if (args.Skip(1).Contains("text-content"))
-{
-    Console.WriteLine(JsonSerializer.Serialize(TextContentTypography.Measure(firstWeight)));
-    return;
-}
 if (args.Skip(1).Contains("toolbar-raster"))
 {
     var heading = new StackPanel { Spacing = 1 };
