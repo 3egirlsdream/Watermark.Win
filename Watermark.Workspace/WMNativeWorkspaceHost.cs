@@ -16,6 +16,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     public WMWorkspacePerformanceCounters Metrics { get; } = new();
     public WMWorkspaceSessionStore Sessions { get; }
     public WMWorkspaceController Controller { get; }
+    public WMGalleryPhotoPreview GalleryPhotos { get; }
     public IWMImagingCapabilityProvider Capabilities { get; }
     public IWMColorEngine ColorEngine { get; }
     public IWMImagingDiagnosticsService Diagnostics { get; }
@@ -58,6 +59,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         photoDecoder ??= new WMCompositePhotoDecoder(new WMNativePhotoDecoder(), new WMSkiaPhotoDecoder());
         var importer = new WMImageImportService(new WMLocalSourceStager(copyLocalSources: true),
             new WMMetadataExtractorReader(), Metrics, photoDecoder);
+        GalleryPhotos = new(this, importer, execution, lifetime.Token);
         var stacks = watermarkOnly ? null : imageStackEngine ?? new WMMultiFrameStackEngine(
             new WMLocalSourceStager(copyLocalSources: true), new WMMetadataExtractorReader(),
             photoDecoder,
@@ -131,6 +133,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         await lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
+            await GalleryPhotos.ReleaseAsync().ConfigureAwait(false);
             await Controller.CloseAsync().ConfigureAwait(false);
             await coordinator.DisposeAsync().ConfigureAwait(false);
             colorCompiler?.Dispose();

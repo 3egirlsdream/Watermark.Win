@@ -99,7 +99,8 @@ public sealed partial class PhotoWorkspaceWindow
         // 3. 图片 (Image / Media)
         var mediaMenu = CreateDropdownMenu("desktop-menu-media");
         mediaMenu.Items.Add(compare);
-        mediaMenu.Items.Add(MoreCommand("查看 EXIF 信息", "info", ShowPhotoMetadataAsync));
+        mediaMenu.Items.Add(MoreCommand("查看 EXIF 信息", "info", () => galleryMode ?
+            currentPath is { } path ? ShowFileMetadataAsync(path) : Task.CompletedTask : ShowPhotoMetadataAsync()));
         mediaMenu.Items.Add(new Separator());
         mediaMenu.Items.Add(MoreCommand("全选素材", "check-square", () => SetAllMediaSelectionAsync(true)));
         mediaMenu.Items.Add(MoreCommand("取消勾选", "x", () => SetAllMediaSelectionAsync(false)));
@@ -129,7 +130,7 @@ public sealed partial class PhotoWorkspaceWindow
         viewMenu.Opening += (_, _) =>
         {
             if (toggleMediaPaneMenuItem is not null)
-                toggleMediaPaneMenuItem.Header = mediaPaneVisible ? "收起素材库" : "展开素材库";
+                toggleMediaPaneMenuItem.Header = galleryMode ? "进入水印工作台" : mediaPaneVisible ? "收起素材库" : "展开素材库";
             if (returnToMainMenuItem is not null)
                 returnToMainMenuItem.IsEnabled = libraryPage.IsVisible;
         };
@@ -248,7 +249,8 @@ public sealed partial class PhotoWorkspaceWindow
             AutomationProperties.SetName(titleBarBackButton, label);
             ToolTip.SetTip(titleBarBackButton, label);
         }
-        exportFrame.IsVisible = !fullScreenMode;
+        galleryReturn.IsVisible = !galleryMode && !fullScreenMode;
+        exportFrame.IsVisible = !galleryMode && !fullScreenMode;
         accountButton.IsVisible = true;
         if (fullScreenMode)
             cancel.IsVisible = false;
@@ -313,7 +315,7 @@ public sealed partial class PhotoWorkspaceWindow
             sidebarTogglePaneDivider.IsVisible = !mediaPaneVisible;
         if (sidebarToggleButton is not null)
         {
-            var label = mediaPaneVisible ? "收起素材库" : "展开素材库";
+            var label = galleryMode ? "进入水印工作台" : mediaPaneVisible ? "收起素材库" : "展开素材库";
             AutomationProperties.SetName(sidebarToggleButton, label);
             ToolTip.SetTip(sidebarToggleButton, label);
         }

@@ -44,6 +44,7 @@ public sealed class WMNativePhotoSelection : IAsyncDisposable
     private sealed class Lease(IWMPhotoImportSource source) : IWMPhotoImportSource
     {
         private int disposed;
+        public string? LocalPath => source.LocalPath;
         public string DisplayName => source.DisplayName;
         public string? MimeType => source.MimeType;
         public ValueTask<Stream> OpenReadAsync(CancellationToken token)

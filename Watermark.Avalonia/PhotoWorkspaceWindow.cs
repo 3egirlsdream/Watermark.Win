@@ -151,6 +151,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         IWMExportSink? exportSink = null,
         Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null)
     {
+        galleryCatalog = new(Path.Combine(workingRoot ?? NativeApplicationPaths.DataRoot, "Galleries"));
         ephemeralSession = workingRoot is null;
         photoPickers=photoPickerFactory??((title,multiple)=>NativePhotoPicker.ForWindow(this,title,multiple));
         this.commonImageLoader = commonImageLoader;
@@ -252,6 +253,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         removeMedia = MoreCommand("移除选中图片", "trash", RemoveSelectedMediaAsync);
         cancel = ToolbarCommand("stop-circle", "取消任务", CancelWorkspaceJobAsync);
         cancel.IsVisible = false;
+        galleryReturn = ToolbarCommand("images", "返回图库", ReturnToGalleryAsync);
+        galleryReturn.IsVisible = false;
+        actions.Children.Add(galleryReturn);
         actions.Children.Add(cancel);
 
         var exportButton = ToolbarCommand("export", "导出", () => OpenExportDialogAsync(), primary: true);
@@ -282,7 +286,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         workspacePage.ColumnDefinitions[2].MaxWidth = 520;
         AutomationProperties.SetAutomationId(workspacePage, "desktop-workspace");
 
-        mediaPaneHost = new Border { ClipToBounds = true, Child = mediaPane };
+        mediaPaneHost = new Border { ClipToBounds = true, Child = CreateGalleryPane() };
         root.Children.Add(mediaPaneHost);
         mediaSplitter = CreateLayoutSplitter("workspace-media-splitter", () =>
         {
@@ -293,12 +297,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         root.Children.Add(At(mediaSplitter, 1));
 
         mediaPane.ImportRequested += async () => await RunAsync(ImportAsync);
-        mediaPane.Selected += async id => await RunAsync(() => SelectWorkspacePhotoAsync(id));
-        mediaPane.Toggled += async id => await RunAsync(() => host.Controller.ToggleMediaSelectionAsync(id));
+        mediaPane.Selected += async id => await RunAsync(() => SelectAssetAsync(id));
+        mediaPane.Toggled += async id => await RunAsync(() => ToggleAssetAsync(id));
         mediaPane.SelectAllRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(true));
         mediaPane.ClearSelectionRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(false));
         mediaPane.RemoveSelectedRequested += async () => await RunAsync(RemoveSelectedMediaAsync);
-        mediaPane.CreateMediaCommands = CreateAssetCommands;
+        mediaPane.Activated += async id => { if (galleryMode) await RunAsync(() => EditGalleryPhotosAsync([id])); };
+        mediaPane.CreateMediaCommands = id => ShowingGalleryFiles ? CreateGalleryCommands(id) : CreateAssetCommands(id);
         mediaPane.MenuClosed += HideAssetHover;
         var stage = workspaceStage = new Grid { Background = StudioTheme.WorkspaceStage, ClipToBounds = true };
         appliedLayout = new TemplateLayoutPanel(workbench: true)
@@ -494,6 +499,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         KeyDown += HandleWorkspaceShortcut;
         templateLibrary.Library.Changed += OnLibraryChanged;
         SizeChanged += (_, _) => UpdateWorkspaceColumns(Bounds.Width);
+        ApplyGalleryLayout();
         Opened += async (_, _) => await RunAsync(() => InitializeWorkbenchAsync(workingRoot is null));
         Closing += async (_, e) =>
         {
@@ -505,7 +511,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             if (closed) return;
             e.Cancel = true;
             if (closing || editingApplied) return;
-            if (confirmationDialog is { IsOpen: true }) return;
+            if (galleryNameOpen || confirmationDialog is { IsOpen: true }) return;
             if (metadataWindow is not null)
             {
                 if (metadataWindow.IsVisible) metadataWindow.Activate();
@@ -577,7 +583,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 await appliedAssetDisposal;
                 templateSidebar.ClearCards();
                 templatePage.ClearCards();
+                galleryLoad?.Cancel();
                 mediaPane.ClearThumbnails();
+                galleryThumbnails.Dispose();
                 Content = null;
                 importProgressOverlay.Dispose();
                 previewPane.Dispose();
@@ -873,6 +881,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     public async Task OpenExportDialogAsync(IDesktopExportAdapter? adapterOverride = null)
     {
         if (closed || closing || !initialized || recovering || host.Controller.State.Recovery is not null) return;
+        if (galleryMode && adapterOverride is null)
+        {
+            var photos = SelectedGalleryPaths();
+            if (photos.Length == 0) { ShowToast("请先选择要导出的图片。"); return; }
+            await EditGalleryPhotosAsync(photos);
+            if (galleryMode) return;
+        }
         if (exportDialog is { } existing)
         {
             if (existing.IsVisible) existing.Activate();
@@ -1036,6 +1051,15 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private Task SetAllMediaSelectionAsync(bool selected)
     {
+        if (!galleryMode && activeGallery is not null && galleryFiles.Length > 0)
+            return EditGalleryPhotosAsync([currentPath ?? galleryFiles[0].Path], selection: selected ? galleryFiles.Select(f => f.Path).ToArray() : []);
+        if (galleryMode)
+        {
+            checkedPaths.Clear();
+            if (selected) checkedPaths.UnionWith(galleryFiles.Select(f => f.Path));
+            PresentGalleryFiles();
+            return Task.CompletedTask;
+        }
         var state = host.Controller.State;
         return CanUseMediaCommands(state)
             ? host.Controller.SetAllMediaSelectionAsync(selected, state.SessionGeneration)
@@ -1052,6 +1076,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     {
         applicationContent.IsEnabled = !editingApplied;
         var state = host.Controller.State;
+        if (galleryMode && !enteredEditor && !openingGalleryPhotos && (state.CurrentMediaId is not null || state.Recovery is not null))
+            EnterWatermarkWorkspace(refresh: false);
         if (state.Recovery is null && state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
         lastError = state.ErrorMessage;
         var selectedPackage = FindTemplatePackage(state);
@@ -1060,8 +1086,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
         syncingWorkspaceScope = false;
         compare.IsChecked = state.IsComparingOriginal;
-        compare.IsEnabled = CanUseMediaCommands(state);
-        removeMedia.IsEnabled = compare.IsEnabled && state.Media.Any(media => media.IsSelected);
+        compare.IsEnabled = !galleryMode && CanUseMediaCommands(state);
+        removeMedia.IsEnabled = ShowingGalleryFiles ? checkedPaths.Count > 0 : compare.IsEnabled && state.Media.Any(media => media.IsSelected);
         cancel.IsEnabled = state.CanCancel;
         cancel.IsVisible = cancel.IsEnabled && !libraryPage.IsVisible;
         exportFrame.IsEnabled = !appliedSession.IsBusy;
@@ -1115,7 +1141,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 hasAppliedTemplate: state.TemplateId is not null,
                 isLibraryTemplateMode: false);
         }
-        mediaPane.IsEnabled = CanUseAssetCommands(state);
+        mediaPane.IsEnabled = !openingGalleryPhotos && CanUseAssetCommands(state);
         if (assetHoverSnapshot is { } hover && (!mediaPane.IsEnabled || !IsAssetHoverCurrent(hover))) HideAssetHover();
         var watermarked = new HashSet<string>(StringComparer.Ordinal);
         var previewUrls = new Dictionary<string, string?>(state.Media.Count, StringComparer.Ordinal);
@@ -1127,7 +1153,12 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             previewUrls[media.Id] = url;
             return $"{media.Id}:{media.IsSelected}:{url}:{hasWatermark}";
         }));
-        if (signature != mediaSignature)
+        if (ShowingGalleryFiles && signature != mediaSignature)
+        {
+            mediaSignature = signature;
+            PresentGalleryFiles();
+        }
+        else if (!ShowingGalleryFiles && signature != mediaSignature)
         {
             var active = previewUrls.Values.OfType<string>().ToHashSet(StringComparer.Ordinal);
             mediaPane.Present(state.Media, state.CurrentMediaId, _ => null, watermarked.Contains,
@@ -1268,7 +1299,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private async void HandleWorkspaceShortcut(object? sender, KeyEventArgs e)
     {
         if (e.Handled) return;
-        if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
+        if (galleryNameOpen || closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
             || exportDialog is { IsVisible: true }
             || directTemplateExitDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
             || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
@@ -1291,7 +1322,14 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
-        if (command && e.Key == Key.OemBackslash && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        if (galleryMode && command && e.Key == Key.V)
+        { e.Handled = true; await RunAsync(PasteGalleryFilesAsync); }
+        else if (galleryMode && command && e.Key == Key.C && SelectedGalleryPaths() is { Length: > 0 } paths)
+        { e.Handled = true; await RunAsync(() => CopyOriginalFilesAsync(paths)); }
+        else if (galleryMode && e.Key == Key.Enter && currentPath is not null && e.Source is Control target &&
+            target.GetVisualAncestors().Contains(mediaPane))
+        { e.Handled = true; await RunAsync(() => EditGalleryPhotosAsync(SelectedGalleryPaths())); }
+        else if (command && e.Key == Key.OemBackslash && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         { e.Handled = true; ToggleMediaPane(); }
         else if (command && e.Key == Key.O && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         { e.Handled = true; await RunAsync(ImportAsync); }
@@ -1490,6 +1528,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         mediaPaneAnimationGeneration++;
         if (!mediaPaneAnimating) return;
         mediaPaneAnimating = false;
+        if (!mediaSplitter.IsEnabled) ApplyGalleryLayout();
         mediaPane.Width = double.NaN;
         mediaPane.HorizontalAlignment = HorizontalAlignment.Stretch;
         mediaPane.Opacity = 1;
@@ -1497,6 +1536,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private void ToggleMediaPane()
     {
+        if (galleryMode)
+        {
+            var paths = SelectedGalleryPaths();
+            if (paths.Length > 0) _ = RunAsync(() => EditGalleryPhotosAsync(paths));
+            else EnterWatermarkWorkspace();
+            return;
+        }
         var startWidth = applicationContent.ColumnDefinitions[0].Width.Value;
         var wasAnimating = mediaPaneAnimating;
         StopMediaPaneAnimation();
@@ -1581,6 +1627,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private void ResetWorkspaceLayout()
     {
+        if (galleryMode) return;
         StopMediaPaneAnimation();
         mediaPaneVisible = true;
         lastExpandedMediaWidth = DefaultMediaPaneWidth;
@@ -1598,7 +1645,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private void UpdateWorkspaceColumns(double width)
     {
-        if (mediaPaneAnimating) return;
+        if (galleryMode || mediaPaneAnimating) return;
         var compact = width <= 1120;
         if (mediaPaneVisible)
         {
@@ -1632,9 +1679,16 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     {
         if (!initialized || recovering || host.Controller.State.Recovery is not null) return;
         var expected=host.Controller.State;
+        var browse = galleryMode;
+        var destination = ImportDestination();
+        if (browse && destination is null) { await CreateGalleryAsync(); destination = activeGallery; if (destination is null) return; }
         await using var selection=await PickWorkspacePhotosAsync("导入图片",true);
         if(selection is null||selection.Sources.Count==0||!IsWorkspaceContextCurrent(expected))return;
-        await host.Controller.ImportMediaAsync(selection.Sources);
+        if (browse)
+        {
+            if (galleryMode && destination is not null) await ImportIntoGalleryAsync(destination, selection.Sources);
+        }
+        else await ImportIntoEditorAsync(selection.Sources);
     }
 
     private bool CanAcceptPhotoDrop()
@@ -1674,7 +1728,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         importingDroppedPhotos = true;
         try
         {
-            await host.Controller.ImportMediaAsync(selection.Sources);
+            if (galleryMode)
+            {
+                var gallery = ImportDestination();
+                if (gallery is null) { await CreateGalleryAsync(); gallery = activeGallery; }
+                if (gallery is not null) await ImportIntoGalleryAsync(gallery, selection.Sources);
+            }
+            else await ImportIntoEditorAsync(selection.Sources);
         }
         finally { importingDroppedPhotos = false; }
     }
@@ -1700,6 +1760,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private async Task ApplyTemplateCoreAsync(bool fromTemplateCard, WMTemplateList? requested = null)
     {
         if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
+        EnterWatermarkWorkspace();
         var initial = host.Controller.State;
         if (!initialized || recovering || initial.Recovery is not null || appliedLayers.IsBusy || appliedAssetEditor is not null || posterRun is { IsCompleted: false }) return;
         var version = ++templateApplicationVersion;

@@ -30,6 +30,7 @@ public sealed partial class PhotoWorkspaceWindow
         previewPane.EndComparison();
         if (libraryPage.IsVisible) ShowLibrary(false);
 
+        EnterWatermarkWorkspace();
         var state = host.Controller.State;
         if (state.CurrentMediaId is not null)
         {

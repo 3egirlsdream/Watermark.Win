@@ -572,7 +572,13 @@ public sealed partial class WMWorkspaceController
             await PersistAsync(updated, context.Epoch, context.Token).ConfigureAwait(false);
         }, cancellationToken);
 
-    public Task SetAllMediaSelectionAsync(bool selected, long requiredGeneration, CancellationToken cancellationToken = default)
+    public Task SetAllMediaSelectionAsync(bool selected, long requiredGeneration, CancellationToken cancellationToken = default) =>
+        SetMediaSelectionCoreAsync(null, selected, requiredGeneration, cancellationToken);
+
+    public Task SetMediaSelectionAsync(IReadOnlyCollection<string> ids, long requiredGeneration, CancellationToken cancellationToken = default) =>
+        SetMediaSelectionCoreAsync(ids.ToHashSet(StringComparer.Ordinal), false, requiredGeneration, cancellationToken);
+
+    private Task SetMediaSelectionCoreAsync(HashSet<string>? ids, bool selectAll, long requiredGeneration, CancellationToken cancellationToken)
     {
         lock (gate)
             if (!IsCurrentLocked(requiredGeneration) || session is null) return Task.CompletedTask;
@@ -582,13 +588,13 @@ public sealed partial class WMWorkspaceController
             lock (gate)
                 if (!IsCurrentLocked(context.Epoch) || state.TransientEditMode == WMWorkspaceMode.Crop) return;
 
-            string[] selectedIds = selected ? context.Session.Media.Select(item => item.Id).ToArray() : [];
+            string[] selectedIds = context.Session.Media.Where(item => selectAll || ids?.Contains(item.Id) == true).Select(item => item.Id).ToArray();
             if (context.Session.SelectedMediaIds.SequenceEqual(selectedIds, StringComparer.Ordinal)) return;
 
             var updated = NextRevision(context.Session with
             {
                 SelectedMediaIds = selectedIds,
-                Media = context.Session.Media.Select(item => item with { IsSelected = selected }).ToArray()
+                Media = context.Session.Media.Select(item => item with { IsSelected = selectAll || ids?.Contains(item.Id) == true }).ToArray()
             });
             context.Token.ThrowIfCancellationRequested();
             await sessionStore.SaveAsync(updated, context.Token).ConfigureAwait(false);
@@ -598,7 +604,7 @@ public sealed partial class WMWorkspaceController
 
     public Task ImportMediaAsync(
         IReadOnlyList<IWMPhotoImportSource> sources,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, long? requiredGeneration = null)
     {
         ArgumentNullException.ThrowIfNull(sources);
         if (sources.Count == 0) return Task.CompletedTask;
@@ -703,7 +709,7 @@ public sealed partial class WMWorkspaceController
                 if (!importCompleted)
                     PublishMediaImportState(context.Epoch, WMMediaImportState.Idle, requireOperationId: operationId);
             }
-        }, cancellationToken);
+        }, cancellationToken, requiredGeneration: requiredGeneration);
     }
 
     private void PublishMediaImportState(long requiredEpoch, WMMediaImportState nextImport, long? requireOperationId = null)

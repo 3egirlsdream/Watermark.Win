@@ -9,6 +9,9 @@ using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia.Controls;
 
+public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelected, string? ThumbnailKey = null,
+    WMWorkspaceMedia? WorkspaceMedia = null);
+
 /// <summary>FKFinder-styled persistent file browser with Grid/List view toggle, header sort bar and status bar.</summary>
 public sealed class DesktopMediaStrip : UserControl
 {
@@ -30,9 +33,11 @@ public sealed class DesktopMediaStrip : UserControl
 
     public ScrollViewer Scroller { get; }
     public Button ImportButton => importButton;
+    public void AddBrowserOverview(Control overview) => viewport.Children.Add(overview);
     public Control MediaViewport => viewport;
     public event Action? ImportRequested;
     public event Action<string>? Selected;
+    public event Action<string>? Activated;
     public event Action<string>? Toggled;
     public event Action? SelectAllRequested;
     public event Action? ClearSelectionRequested;
@@ -41,7 +46,7 @@ public sealed class DesktopMediaStrip : UserControl
     public event Action? HoverEnded;
     public event Action? MenuClosed;
 
-    public Func<string, IReadOnlyList<MenuItem>>? CreateMediaCommands
+    public Func<string, IReadOnlyList<Control>>? CreateMediaCommands
     {
         get => files.CreateMediaCommands;
         set => files.CreateMediaCommands = value;
@@ -51,6 +56,7 @@ public sealed class DesktopMediaStrip : UserControl
     {
         FontFamily = StudioTheme.UiFont;
         files.Selected += id => Selected?.Invoke(id);
+        files.Activated += id => Activated?.Invoke(id);
         files.Toggled += id => Toggled?.Invoke(id);
         files.Hovered += (id, anchor) => Hovered?.Invoke(id, anchor);
         files.HoverEnded += () => HoverEnded?.Invoke();
@@ -252,13 +258,33 @@ public sealed class DesktopMediaStrip : UserControl
         Func<string, bool>? hasWatermark = null,
         Func<WMWorkspaceMedia, NativePreviewBitmapCache.Lease?>? acquireThumbnail = null)
     {
-        var selection = media.Count(item => item.IsSelected);
-        count.Text = selection == 0 ? $"共 {media.Count} 张" : $"{media.Count} 张 · 已选 {selection}";
-        selectAll.IsEnabled = selection < media.Count;
+        var rows = media.Select(m => new DesktopAssetRow(m.Id, m.DisplayName, m.IsSelected, WorkspaceMedia: m)).ToArray();
+        UpdateCounts(rows.Count(r => r.IsSelected), rows.Length);
+        files.Present(rows, currentId, row => thumbnail(row.WorkspaceMedia!), hasWatermark,
+            acquireThumbnail is null ? null : row => acquireThumbnail(row.WorkspaceMedia!));
+    }
+
+    public void PresentGallery(IReadOnlyList<DesktopAssetRow> rows, string? currentId,
+        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load, Func<string, bool> hasWatermark, IReadOnlySet<string> selection)
+    {
+        UpdateCounts(selection.Count, rows.Count);
+        files.Present(rows, currentId, _ => null, hasWatermark, load: load, selection: selection.Contains);
+    }
+
+    public void SetEmptyMessage(string title, string hint)
+    {
+        emptyTitle.Text = title;
+        emptyHint.Text = hint;
+    }
+
+    private void UpdateCounts(int selection, int total)
+    {
+        count.Text = selection == 0 ? $"共 {total} 张" : $"{total} 张 · 已选 {selection}";
+        selectAll.IsEnabled = selection < total;
         clearSelection.IsEnabled = removeSelected.IsEnabled = selection > 0;
-        sortName.IsEnabled = media.Count > 1;
-        emptyState.IsVisible = media.Count == 0;
-        files.Present(media, currentId, thumbnail, hasWatermark, acquireThumbnail);
+        sortName.IsEnabled = total > 1;
+        emptyState.IsVisible = total == 0;
+
     }
 
     public void CloseMenus() => files.CloseMenus();

@@ -123,6 +123,7 @@ public sealed partial class PhotoWorkspaceWindow
             if (libraryPage.IsVisible) ShowLibrary(false);
 
             var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: true);
+            EnterWatermarkWorkspace();
             SetDirectTemplateEditor(editor, resolvedPath);
             Refresh();
             appliedCanvas.Focus();

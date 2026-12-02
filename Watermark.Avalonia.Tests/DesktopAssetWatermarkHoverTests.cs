@@ -169,6 +169,41 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task UnopenedGalleryPhotoPreviewsWatermarkInFullWidthBrowser()
+    {
+        var path = Photo("gallery.png", SKColors.Green);
+        var catalog = new Galleries.PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        await catalog.UpdateAsync(_ => [Galleries.PhotoGallery.Create("图库") with { Files = [path] }]);
+        var libraryRoot = Path.Combine(root, "resources");
+        await new WMTemplateStore().SaveAsync(WatermarkTemplate("红色", "#D93025FF"), Path.Combine(libraryRoot, "Templates"));
+        var window = new PhotoWorkspaceWindow(workingRoot: root, libraryRoot: libraryRoot);
+        window.Show();
+        try
+        {
+            var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
+            var host = Field<WMNativeWorkspaceHost>(window, "host");
+            var select = window.GetVisualDescendants().OfType<NativeSelect>().Single(c => AutomationProperties.GetName(c) == "图库");
+            await WaitForAsync(() => select.Items.Count == 1 && library.Library.Templates.Count == 1);
+            select.SelectedIndex = 0;
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            await WaitForAsync(() => strip.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "gallery.png"));
+            var tile = strip.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            var set = tile.ContextMenu!.ItemsView.OfType<MenuItem>().Single(m => Equals(m.Header, "设置水印"));
+            set.IsSubMenuOpen = true;
+            var option = set.Items.OfType<MenuItem>().Single();
+            await WaitForAsync(() => option.IsEffectivelyVisible && option.Bounds.Width > 0);
+            RaiseMouseEnter(option);
+            await WaitForAsync(() => Field<Border>(window, "assetHoverPanel").IsVisible);
+            Assert.Empty(host.Controller.State.Media);
+            Assert.True(select.IsEffectivelyVisible);
+            tile.ContextMenu.Close();
+            Assert.False(Field<Border>(window, "assetHoverPanel").IsVisible);
+        }
+        finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }
+    }
+
     private static void RaiseMouseEnter(Control target)
     {
         var pointer = new global::Avalonia.Input.Pointer(1, PointerType.Mouse, isPrimary: true);

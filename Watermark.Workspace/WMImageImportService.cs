@@ -136,19 +136,27 @@ public sealed class WMImageImportService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var name = displayName(source) ?? $"图片 {index + 1}";
-                ReportItem(index, 50, WMOperationStage.Staging, $"正在导入 {name}");
-                Action<double>? stageProgress = trackProgress
-                    ? fraction => ReportItem(index, 50 + (int)Math.Round(Math.Clamp(fraction, 0, 1) * 170),
-                        WMOperationStage.Staging, $"正在读取 {name}")
-                    : null;
-                var staged = await stage(source, sourceDirectory, stageProgress, cancellationToken).ConfigureAwait(false);
-                stagedSources[index] = staged;
-                ReportItem(index, 220, WMOperationStage.Decoding, $"正在解码 {name}");
-                Action<int, WMOperationStage, string>? itemReporter = trackProgress
-                    ? (units, stageKind, message) => ReportItem(index, units, stageKind, message)
-                    : null;
-                output[index] = await ImportOneAsync(
-                    staged, previewDirectory, execution.PreviewMaxEdge, name, itemReporter, cancellationToken).ConfigureAwait(false);
+                if (source is WMGalleryPhotoPreview.PreparedSource cached && cached.Take(sessionDirectory) is { } ready)
+                {
+                    stagedSources[index] = new WMStagedSource(ready.OriginalReference, ready.Artifact.FilePath, true);
+                    output[index] = ready;
+                }
+                else
+                {
+                    ReportItem(index, 50, WMOperationStage.Staging, $"正在导入 {name}");
+                    Action<double>? stageProgress = trackProgress
+                        ? fraction => ReportItem(index, 50 + (int)Math.Round(Math.Clamp(fraction, 0, 1) * 170),
+                            WMOperationStage.Staging, $"正在读取 {name}")
+                        : null;
+                    var staged = await stage(source, sourceDirectory, stageProgress, cancellationToken).ConfigureAwait(false);
+                    stagedSources[index] = staged;
+                    ReportItem(index, 220, WMOperationStage.Decoding, $"正在解码 {name}");
+                    Action<int, WMOperationStage, string>? itemReporter = trackProgress
+                        ? (units, stageKind, message) => ReportItem(index, units, stageKind, message)
+                        : null;
+                    output[index] = await ImportOneAsync(
+                        staged, previewDirectory, execution.PreviewMaxEdge, name, itemReporter, cancellationToken).ConfigureAwait(false);
+                }
                 var done = Interlocked.Increment(ref completed);
                 ReportItem(index, ItemProgressUnits,
                     done == sources.Count ? WMOperationStage.Completed : WMOperationStage.Processing,
@@ -234,7 +242,7 @@ public sealed class WMImageImportService
                 reportProgress?.Invoke(1);
             }
             await staged.FlushAsync(cancellationToken).ConfigureAwait(false);
-            return new WMStagedSource(source.DisplayName, stagedPath, true);
+            return new WMStagedSource(source.LocalPath ?? source.DisplayName, stagedPath, true);
         }
         catch
         {

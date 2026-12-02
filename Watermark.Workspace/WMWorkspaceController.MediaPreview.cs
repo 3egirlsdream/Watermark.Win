@@ -31,19 +31,33 @@ public sealed partial class WMWorkspaceController
     public Task<T?> ReadMediaPreviewAsync<T>(string mediaId, long generation, WMWorkspaceTemplateEdit? templateOverride,
         Func<WMWorkspacePreview, T?> read, CancellationToken token = default) where T : class
     {
+        return ReadCandidateAsync(mediaId, null, generation, templateOverride, read, token);
+    }
+
+    internal Task<T?> ReadGalleryCandidateAsync<T>(WMWorkspaceMedia media, long generation, WMWorkspaceTemplateEdit edit,
+        Func<WMWorkspacePreview, T?> read, CancellationToken token) where T : class =>
+        ReadCandidateAsync(media.Id, media, generation, edit, read, token);
+
+    private Task<T?> ReadCandidateAsync<T>(string mediaId, WMWorkspaceMedia? detached, long generation,
+        WMWorkspaceTemplateEdit? templateOverride, Func<WMWorkspacePreview, T?> read, CancellationToken token) where T : class
+    {
         lock (gate)
         {
             if (!IsCurrentLocked(generation) || session is not { } snapshot || epochCancellation is null
-                || !snapshot.Media.Any(item => item.Id == mediaId)) return Task.FromResult<T?>(null);
+                || detached is null && !snapshot.Media.Any(item => item.Id == mediaId)) return Task.FromResult<T?>(null);
+            if (detached is not null)
+                snapshot = new WMWorkspaceSession { Id = snapshot.Id, CurrentMediaId = mediaId, Media = [detached],
+                    MediaCatalog = [detached], ActiveMediaIds = [mediaId], Artifacts = [detached.Artifact],
+                    WatermarksByMediaId = new Dictionary<string, WMWorkspaceTemplateSelection>() };
             var linked = CancellationTokenSource.CreateLinkedTokenSource(token, epochCancellation.Token);
-            var task = ReadMediaPreviewCoreAsync(snapshot, mediaId, generation, templateOverride, read, linked);
+            var task = ReadMediaPreviewCoreAsync(snapshot, mediaId, generation, templateOverride, read, linked, detached is not null);
             TrackOwned(task);
             return task;
         }
     }
 
     private async Task<T?> ReadMediaPreviewCoreAsync<T>(WMWorkspaceSession snapshot, string mediaId, long generation,
-        WMWorkspaceTemplateEdit? templateOverride, Func<WMWorkspacePreview, T?> read, CancellationTokenSource cancellation) where T : class
+        WMWorkspaceTemplateEdit? templateOverride, Func<WMWorkspacePreview, T?> read, CancellationTokenSource cancellation, bool detached) where T : class
     {
         using (cancellation)
         {
@@ -71,7 +85,7 @@ public sealed partial class WMWorkspaceController
             {
                 token.ThrowIfCancellationRequested();
                 if (!IsCurrentLocked(generation) || session is not { } current
-                    || !IsSameMediaPreview(snapshot, current, mediaId)) return null;
+                    || !detached && !IsSameMediaPreview(snapshot, current, mediaId)) return null;
             }
             return read(artifact);
         }

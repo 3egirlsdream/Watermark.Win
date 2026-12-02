@@ -31,7 +31,8 @@ public sealed partial class PhotoWorkspaceWindow
     private CancellationTokenSource? assetHoverCancellation;
     private AssetHoverSnapshot? assetHoverSnapshot;
 
-    private sealed record AssetHoverSnapshot(long Generation, WMWorkspaceMedia Media, WMTemplateList Template, Control Anchor);
+    private sealed record AssetHoverSnapshot(long Generation, string Id, WMWorkspaceMedia? Media,
+        Galleries.GalleryFile? File, WMTemplateList Template, Control Anchor);
 
     private bool CanUseAssetCommands(WMWorkspaceState state) => initialized && !closed && !closing && !editingApplied
         && !recovering && !appliedSession.IsBusy
@@ -43,13 +44,38 @@ public sealed partial class PhotoWorkspaceWindow
     private bool CanChangeAssetWatermark(WMWorkspaceState state, string id) => CanUseAssetCommands(state)
         && (state.CurrentMediaId != id || !HasUnappliedWatermark(state));
 
-    private IReadOnlyList<MenuItem> CreateAssetCommands(string id)
+    private IReadOnlyList<Control> CreateAssetCommands(string id)
     {
         var expected = host.Controller.State;
         if (!CanUseAssetCommands(expected) || !expected.Media.Any(item => item.Id == id)) return [];
         var key = (expected.SessionGeneration, id);
         var canChange = CanChangeAssetWatermark(expected, id) && !assetWatermarkChanges.Contains(key);
         var assigned = host.Controller.GetMediaWatermark(id);
+        var setWatermark = BuildWatermarkMenu(expected, id, template => SetAssetWatermarkAsync(expected, id, template));
+        setWatermark.IsEnabled = canChange;
+
+        var removeWatermark = MoreCommand("移除水印", "x", () => SetAssetWatermarkAsync(expected, id, null));
+        removeWatermark.IsEnabled = canChange && assigned is not null;
+
+        var removeAsset = MoreCommand("移除素材", "trash", () => CanRemove() ? host.Controller.RemoveMediaAsync([id]) : Task.CompletedTask);
+        removeAsset.IsEnabled = CanRemove();
+        var open = MoreCommand("打开图片", "image-square", () => IsWorkspaceContextCurrent(expected) ? SelectWorkspacePhotoAsync(id) : Task.CompletedTask);
+        var media = expected.Media.First(m => m.Id == id);
+        return OriginalPath(media) is { } path && File.Exists(path)
+            ? [FileQuickActions([path]), new Separator(), open, setWatermark, removeWatermark, new Separator(), .. CreateFileCommands([path]), new Separator(), removeAsset]
+            : [open, setWatermark, removeWatermark, removeAsset];
+
+        bool CanRemove()
+        {
+            var state = host.Controller.State;
+            return IsWorkspaceContextCurrent(expected) && CanUseAssetCommands(state) && !HasUnappliedWatermark(state)
+                && !assetWatermarkChanges.Contains(key) && state.Media.Any(item => item.Id == id);
+        }
+    }
+
+    private MenuItem BuildWatermarkMenu(WMWorkspaceState expected, string? id, Func<WMTemplateList, Task> apply, string? galleryPath = null)
+    {
+        var assigned = id is null ? null : host.Controller.GetMediaWatermark(id);
         var assignedPackage = templateLibrary.Library.FindPackage(assigned?.TemplateId, assigned?.LibraryFolder);
         var setWatermark = MoreCommand("设置水印", "frame-corners");
         setWatermark.PropertyChanged += (_, args) =>
@@ -66,37 +92,28 @@ public sealed partial class PhotoWorkspaceWindow
                 IsChecked = assignedPackage?.Path == template.Path
             };
             AutomationProperties.SetAutomationId(item, "desktop-media-watermark-option");
-            item.PointerEntered += (_, args) => OnWatermarkItemHover(expected.SessionGeneration, id, template, item, args);
-            item.PointerMoved += (_, args) => OnWatermarkItemHover(expected.SessionGeneration, id, template, item, args);
-            item.PointerExited += (_, _) => HideAssetHover(item);
-            item.DetachedFromVisualTree += (_, _) => HideAssetHover(item);
-            item.AddHandler(InputElement.PointerPressedEvent, (_, _) => HideAssetHover(item), RoutingStrategies.Tunnel);
+            if ((id ?? galleryPath) is { } target) AttachAssetHover(item, expected.SessionGeneration, target, template);
             item.Click += async (_, _) =>
             {
                 HideAssetHover();
-                await RunAsync(() => SetAssetWatermarkAsync(expected, id, template));
+                await RunAsync(() => apply(template));
             };
             setWatermark.Items.Add(item);
         }
         if (templates.Length == 0)
             setWatermark.Items.Add(new MenuItem { Header = "还没有水印模板", IsEnabled = false });
-        setWatermark.IsEnabled = canChange;
         AutomationProperties.SetAutomationId(setWatermark, "desktop-media-set-watermark");
 
-        var removeWatermark = MoreCommand("移除水印", "x", () => SetAssetWatermarkAsync(expected, id, null));
-        removeWatermark.IsEnabled = canChange && assigned is not null;
+        return setWatermark;
+    }
 
-        var removeAsset = MoreCommand("移除素材", "trash", () => CanRemove() ? host.Controller.RemoveMediaAsync([id]) : Task.CompletedTask);
-        removeAsset.IsEnabled = CanRemove();
-        var open = MoreCommand("打开图片", "image-square", () => IsWorkspaceContextCurrent(expected) ? SelectWorkspacePhotoAsync(id) : Task.CompletedTask);
-        return [open, setWatermark, removeWatermark, removeAsset];
-
-        bool CanRemove()
-        {
-            var state = host.Controller.State;
-            return IsWorkspaceContextCurrent(expected) && CanUseAssetCommands(state) && !HasUnappliedWatermark(state)
-                && !assetWatermarkChanges.Contains(key) && state.Media.Any(item => item.Id == id);
-        }
+    private void AttachAssetHover(MenuItem item, long generation, string id, WMTemplateList template)
+    {
+        item.PointerEntered += (_, args) => OnWatermarkItemHover(generation, id, template, item, args);
+        item.PointerMoved += (_, args) => OnWatermarkItemHover(generation, id, template, item, args);
+        item.PointerExited += (_, _) => HideAssetHover(item);
+        item.DetachedFromVisualTree += (_, _) => HideAssetHover(item);
+        item.AddHandler(InputElement.PointerPressedEvent, (_, _) => HideAssetHover(item), RoutingStrategies.Tunnel);
     }
 
     private async Task SetAssetWatermarkAsync(WMWorkspaceState expected, string id, WMTemplateList? template)
@@ -235,10 +252,12 @@ public sealed partial class PhotoWorkspaceWindow
         var state = host.Controller.State;
         if (state.SessionGeneration != generation
             || !CanChangeAssetWatermark(state, mediaId)
-            || assetWatermarkChanges.Contains((generation, mediaId))
-            || state.Media.FirstOrDefault(item => item.Id == mediaId) is not { } media)
+            || assetWatermarkChanges.Contains((generation, mediaId)))
             return;
-        var expected = new AssetHoverSnapshot(generation, media, template, anchor);
+        var media = state.Media.FirstOrDefault(item => item.Id == mediaId);
+        var file = media is null && ShowingGalleryFiles ? indexedGalleryFiles.GetValueOrDefault(mediaId) : null;
+        if (media is null && file is null) return;
+        var expected = new AssetHoverSnapshot(generation, mediaId, media, file, template, anchor);
         using var cancellation = new CancellationTokenSource();
         assetHoverCancellation = cancellation;
         assetHoverSnapshot = expected;
@@ -254,13 +273,15 @@ public sealed partial class PhotoWorkspaceWindow
             var folder = Path.GetFileName(Path.GetDirectoryName(refreshed.Path));
             var edit = CreateWorkspaceTemplateEdit(refreshed.Canvas, folder, includePhoto: true);
             pixels = await Task.Run(
-                () => host.Controller.ReadMediaPreviewAsync(mediaId, expected.Generation, edit, previewPixels.Acquire, token),
+                () => media is null
+                    ? host.GalleryPhotos.ReadAsync(mediaId, expected.Generation, edit, previewPixels.Acquire, token)
+                    : host.Controller.ReadMediaPreviewAsync(mediaId, expected.Generation, edit, previewPixels.Acquire, token),
                 token);
             if (pixels is null || token.IsCancellationRequested || !IsAssetHoverCurrent(expected) || !PositionAssetHover(expected)) return;
             assetHoverPixels = pixels;
             pixels = null;
             assetHoverImage.Source = assetHoverPixels.Bitmap;
-            assetHoverTitle.Text = media.DisplayName;
+            assetHoverTitle.Text = media?.DisplayName ?? Path.GetFileName(mediaId);
             assetHoverWatermark.Text = string.IsNullOrWhiteSpace(refreshed.Canvas.Name) ? refreshed.ID : refreshed.Canvas.Name;
             assetHoverPanel.IsVisible = true;
         }
@@ -280,10 +301,11 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var state = host.Controller.State;
         return ReferenceEquals(assetHoverSnapshot, expected)
-            && CanChangeAssetWatermark(state, expected.Media.Id)
-            && !assetWatermarkChanges.Contains((expected.Generation, expected.Media.Id))
+            && CanChangeAssetWatermark(state, expected.Id)
+            && !assetWatermarkChanges.Contains((expected.Generation, expected.Id))
             && state.SessionGeneration == expected.Generation
-            && state.Media.Any(item => item.Id == expected.Media.Id && ReferenceEquals(item.Artifact, expected.Media.Artifact))
+            && (expected.Media is { } media ? state.Media.Any(item => item.Id == media.Id && ReferenceEquals(item.Artifact, media.Artifact))
+                : ShowingGalleryFiles && indexedGalleryFiles.GetValueOrDefault(expected.Id) == expected.File)
             && expected.Anchor.IsEffectivelyVisible
             && expected.Anchor.GetVisualRoot() is not null;
     }

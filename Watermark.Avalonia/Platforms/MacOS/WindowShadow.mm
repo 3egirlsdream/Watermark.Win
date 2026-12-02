@@ -684,3 +684,22 @@ int me_current_left_mouse_click_count(void) {
         return (int)event.clickCount;
     }
 }
+
+extern "C" int WMTrashFile(const char *path) {
+    @autoreleasepool {
+        NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+        return [[NSFileManager defaultManager] trashItemAtURL:url resultingItemURL:nullptr error:nullptr] ? 0 : -1;
+    }
+}
+
+extern "C" int WMChooseApplication(const char *path) {
+    NSOpenPanel *picker = [NSOpenPanel openPanel];
+    picker.directoryURL = [NSURL fileURLWithPath:@"/Applications"];
+    picker.allowedFileTypes = @[@"app"];
+    picker.prompt = @"打开";
+    if ([picker runModal] != NSModalResponseOK) return 0;
+    NSURL *file = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+    return [[NSWorkspace sharedWorkspace] openURLs:@[file]
+        withAppBundleIdentifier:[NSBundle bundleWithURL:picker.URL].bundleIdentifier
+        options:NSWorkspaceLaunchDefault additionalEventParamDescriptor:nil launchIdentifiers:nullptr] ? 0 : -1;
+}

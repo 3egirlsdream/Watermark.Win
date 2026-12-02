@@ -63,6 +63,11 @@ public sealed class FKFinderMacMigrationTests
                 b => AutomationProperties.GetAutomationId(b) == "desktop-media-sidebar-toggle");
             var mediaStrip = Assert.Single(window.GetVisualDescendants().OfType<DesktopMediaStrip>());
             Assert.True(mediaStrip.IsVisible);
+            // The initial full-width browser enters the split workspace before sidebar toggling.
+            Assert.Equal("进入水印工作台", AutomationProperties.GetName(sidebarToggle));
+            Assert.InRange(mediaStrip.Bounds.Width, window.ClientSize.Width - 3, window.ClientSize.Width);
+            sidebarToggle.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
             Assert.Equal("收起素材库", AutomationProperties.GetName(sidebarToggle));
             sidebarToggle.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();

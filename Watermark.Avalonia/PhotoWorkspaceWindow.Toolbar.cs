@@ -57,6 +57,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private Task RemoveSelectedMediaAsync()
     {
+        if (ShowingGalleryFiles) return RemoveGalleryFilesAsync(checkedPaths.ToArray());
         var state = host.Controller.State;
         return CanUseMediaCommands(state)
             ? host.Controller.RemoveMediaAsync(state.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())

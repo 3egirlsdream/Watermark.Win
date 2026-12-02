@@ -66,6 +66,39 @@ public sealed class WMWorkspaceMediaPreviewTests : IDisposable
             host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
     }
 
+    [Fact]
+    public async Task GalleryHoverReusesCandidateWithoutPublishingAndEditorAdoptsTheSameSource()
+    {
+        await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "sessions"), watermarkOnly: true);
+        var session = await host.CreateAsync();
+        var generation = host.Controller.SessionGeneration;
+        var path = WritePhoto("图库照片.png", SKColors.ForestGreen);
+        var edit = WMWorkspaceTemplateEdit.FromCanvas(new WMCanvas
+        {
+            Name = "图库水印", LayoutSchemaVersion = 2,
+            CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.FollowPrimary }
+        });
+        var first = await host.GalleryPhotos.ReadAsync(path, generation, edit, p => p, default);
+        Assert.NotNull(first);
+        var before = host.Metrics.Snapshot();
+        var second = await host.GalleryPhotos.ReadAsync(path, generation, edit, p => p, default);
+        Assert.Equal(first!.Fingerprint, second!.Fingerprint);
+        Assert.True(second.CacheHit);
+        Assert.Empty(host.Controller.State.Media);
+        Assert.Null(host.Controller.State.CurrentMediaId);
+        Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode),
+            host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
+        Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode),
+            host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+        var staged = Assert.Single(Directory.GetFiles(Path.Combine(host.Sessions.GetSessionDirectory(session), "sources")));
+        await host.GalleryPhotos.ImportAsync([path], generation);
+        var media = Assert.Single(host.Controller.State.Media);
+        Assert.Equal(staged, media.Artifact.FilePath);
+        var committed = await host.Controller.ReadMediaPreviewAsync(media.Id, generation, edit, p => p);
+        Assert.Equal(first.Fingerprint, committed!.Fingerprint);
+        Assert.True(committed.CacheHit);
+    }
+
     private string WritePhoto(string name, SKColor color)
     {
         Directory.CreateDirectory(root);

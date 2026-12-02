@@ -11,6 +11,14 @@ internal sealed class NativeStoragePhotoSource:IWMPhotoImportSource
     private bool disposed,released;
     private int readers;
     private TaskCompletionSource? disposal;
+    public string? LocalPath
+    {
+        get
+        {
+            try { return file.TryGetLocalPath(); }
+            catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return null; }
+        }
+    }
     public string DisplayName{get;}
     public string? MimeType=>null;
     public NativeStoragePhotoSource(IStorageFile file)

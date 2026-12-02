@@ -36,12 +36,15 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
     private readonly Dictionary<string, Tile> realized = new(StringComparer.Ordinal);
     private readonly RowBackdropLayer backdropLayer;
-    private IReadOnlyList<WMWorkspaceMedia> original = [];
-    private IReadOnlyList<WMWorkspaceMedia> items = [];
+    private IReadOnlyList<DesktopAssetRow> original = [];
+    private IReadOnlyList<DesktopAssetRow> items = [];
     private Dictionary<string, int> indices = new(StringComparer.Ordinal);
-    private Func<WMWorkspaceMedia, IImage?> thumbnail = _ => null;
-    private Func<WMWorkspaceMedia, NativePreviewBitmapCache.Lease?>? acquireThumbnail;
+    private Func<DesktopAssetRow, IImage?> thumbnail = _ => null;
+    private Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? acquireThumbnail;
     private Func<string, bool>? hasWatermark;
+    private Func<string, bool>? isSelected;
+    private Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadThumbnail;
+    public event Action<string>? Activated;
     private string? currentId;
     private Size viewport;
     private int lastColumns = 2;
@@ -55,7 +58,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
     public event Action<string, Control>? Hovered;
     public event Action? HoverEnded;
     public event Action? MenuClosed;
-    public Func<string, IReadOnlyList<MenuItem>>? CreateMediaCommands { get; set; }
+    public Func<string, IReadOnlyList<Control>>? CreateMediaCommands { get; set; }
 
     public DesktopAssetFileList()
     {
@@ -91,16 +94,25 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         UpdateItems(keepAnchor: false);
     }
 
-    public void Present(IReadOnlyList<WMWorkspaceMedia> media, string? currentMediaId,
-        Func<WMWorkspaceMedia, IImage?> getThumbnail, Func<string, bool>? getHasWatermark,
-        Func<WMWorkspaceMedia, NativePreviewBitmapCache.Lease?>? getThumbnailLease = null)
+    public void Present(IReadOnlyList<DesktopAssetRow> media, string? currentMediaId,
+        Func<DesktopAssetRow, IImage?> getThumbnail, Func<string, bool>? getHasWatermark,
+        Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? getThumbnailLease = null,
+        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? load = null, Func<string, bool>? selection = null)
     {
+        var sameRows = ReferenceEquals(original, media);
+        isSelected = selection;
+        loadThumbnail = load;
         original = media;
         currentId = currentMediaId;
         thumbnail = getThumbnail;
         acquireThumbnail = getThumbnailLease;
         hasWatermark = getHasWatermark;
-        UpdateItems();
+        if (sameRows)
+        {
+            RealizeTiles(refresh: true);
+            backdropLayer.InvalidateVisual();
+        }
+        else UpdateItems();
     }
 
     private void ClearRealizedTiles()
@@ -344,11 +356,16 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         }
     }
 
-    private void PresentTile(Tile tile, WMWorkspaceMedia item)
+    private void PresentTile(Tile tile, DesktopAssetRow item)
     {
-        var pixels = acquireThumbnail?.Invoke(item);
-        tile.SetThumbnail(pixels?.Bitmap ?? thumbnail(item), pixels);
-        tile.Present(item, item.Id == currentId, hasWatermark?.Invoke(item.Id) == true);
+        if (loadThumbnail is { } load)
+            tile.LoadThumbnail(item, load);
+        else
+        {
+            var pixels = acquireThumbnail?.Invoke(item);
+            tile.SetThumbnail(pixels?.Bitmap ?? thumbnail(item), pixels);
+        }
+        tile.Present(item, isSelected?.Invoke(item.Id) ?? item.IsSelected, item.Id == currentId, hasWatermark?.Invoke(item.Id) == true);
     }
 
     private void DrawBackdrop(DrawingContext context)
@@ -464,6 +481,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
         private readonly Control watermark;
         private readonly Control placeholder;
         private readonly TextBlock? listNameLabel;
+        private readonly TextBlock? galleryCaption;
         private bool updating;
 
         public Tile(DesktopAssetFileList list, string mediaId, int index, bool listMode)
@@ -564,7 +582,11 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
                     ClipToBounds = true,
                     Child = Thumbnail
                 };
-                var art = new Grid { Margin = new Thickness(4), Children = { frame, icon } };
+                galleryCaption = new TextBlock { FontSize = 10, Foreground = StudioTheme.InkSecondary,
+                    TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false };
+                Grid.SetRow(galleryCaption, 1);
+                var art = new Grid { Margin = new Thickness(4), RowDefinitions = new("*,Auto"),
+                    Children = { frame, icon, galleryCaption } };
                 AutomationProperties.SetAutomationId(frame, "desktop-media-thumb");
 
                 var watermarkIcon = new PhosphorIcon("frame-corners") { Width = 13, Height = 13 };
@@ -597,6 +619,7 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
             AutomationProperties.SetAutomationId(Open, "desktop-media-open");
             Open.Click += (_, _) => { if (list.Owns(this)) list.Selected?.Invoke(MediaId); };
+            Open.DoubleTapped += (_, _) => { if (list.Owns(this)) list.Activated?.Invoke(MediaId); };
             Open.GotFocus += (_, _) => list.backdropLayer.InvalidateVisual();
             Open.LostFocus += (_, _) => list.backdropLayer.InvalidateVisual();
 
@@ -654,7 +677,34 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
 
         private NativePreviewBitmapCache.Lease? thumbnailLease;
 
+        private string? requestedKey;
+        private CancellationTokenSource? pending;
+
+        public async void LoadThumbnail(DesktopAssetRow row, Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load)
+        {
+            if (requestedKey == row.ThumbnailKey) return;
+            SetThumbnail(null, null);
+            requestedKey = row.ThumbnailKey;
+            using var request = new CancellationTokenSource();
+            pending = request;
+            try
+            {
+                var lease = await load(row, request.Token);
+                if (request.IsCancellationRequested) lease?.Dispose();
+                else ShowThumbnail(lease?.Bitmap, lease);
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            finally { if (ReferenceEquals(pending, request)) pending = null; }
+        }
+
         public void SetThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease)
+        {
+            pending?.Cancel();
+            requestedKey = null;
+            ShowThumbnail(image, lease);
+        }
+
+        private void ShowThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease)
         {
             var previous = thumbnailLease;
             thumbnailLease = lease;
@@ -663,17 +713,23 @@ internal sealed class DesktopAssetFileList : Panel, ILogicalScrollable
             previous?.Dispose();
         }
 
-        public void Present(WMWorkspaceMedia item, bool current, bool hasWatermark)
+        public void Present(DesktopAssetRow item, bool selected, bool current, bool hasWatermark)
         {
             AutomationProperties.SetName(Open, item.DisplayName);
+            ToolTip.SetTip(Open, item.DisplayName);
             AutomationProperties.SetHelpText(Open, hasWatermark ? "已设置水印" : "");
             AutomationProperties.SetName(Check, "选择 " + item.DisplayName);
             updating = true;
-            Check.IsChecked = item.IsSelected;
+            Check.IsChecked = selected;
             updating = false;
             Open.Classes.Set("current", current);
             watermark.IsVisible = hasWatermark;
             if (listNameLabel is not null) listNameLabel.Text = item.DisplayName;
+            if (galleryCaption is not null)
+            {
+                galleryCaption.IsVisible = item.ThumbnailKey is not null;
+                galleryCaption.Text = item.DisplayName;
+            }
         }
     }
 

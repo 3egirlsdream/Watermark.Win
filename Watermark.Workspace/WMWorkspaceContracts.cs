@@ -160,6 +160,7 @@ public sealed record WMWorkspaceCreateRequest(
 public interface IWMPhotoImportSource : IAsyncDisposable
 {
     string DisplayName { get; }
+    string? LocalPath => null;
     string? MimeType { get; }
     ValueTask<Stream> OpenReadAsync(CancellationToken token);
 }
@@ -173,17 +174,20 @@ public sealed class WMPhotoImportSource : IWMPhotoImportSource
         string displayName,
         Func<CancellationToken, Task<Stream>> openReadAsync,
         string? mimeType = null,
-        Func<ValueTask>? disposeAsync = null)
+        Func<ValueTask>? disposeAsync = null,
+        string? localPath = null)
     {
         if (string.IsNullOrWhiteSpace(displayName))
             throw new ArgumentException("导入素材必须具有显示名称。", nameof(displayName));
         DisplayName = displayName;
         this.openReadAsync = openReadAsync ?? throw new ArgumentNullException(nameof(openReadAsync));
         MimeType = mimeType;
+        LocalPath = localPath;
         this.disposeAsync = disposeAsync;
     }
 
     public string DisplayName { get; }
+    public string? LocalPath { get; }
     public string? MimeType { get; }
 
     public ValueTask<Stream> OpenReadAsync(CancellationToken token) =>

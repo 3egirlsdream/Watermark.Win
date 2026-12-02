@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia;
 
@@ -29,6 +30,25 @@ public sealed partial class PhotoWorkspaceWindow
         if (closed || closing) return;
         if (metadataWindow is { IsVisible: true } existing) { existing.Activate(); return; }
         if (host.Controller.State.CurrentMedia is not { } media) return;
+        await PresentPhotoMetadataAsync(media);
+    }
+
+    private async Task ShowFileMetadataAsync(string path)
+    {
+        var result = await new WMMetadataExtractorReader().ReadAsync(path);
+        if (closing || closed) return;
+        await PresentPhotoMetadataAsync(new WMWorkspaceMedia
+        {
+            Id = path, OriginalReference = path, DisplayName = Path.GetFileName(path),
+            Artifact = new WMImageArtifact { Id = path, FilePath = path, Metadata = result.Metadata,
+                Width = result.Metadata.Width ?? 0, Height = result.Metadata.Height ?? 0,
+                Exif = result.ToCompatibilityExifDictionary() }
+        });
+    }
+
+    private async Task PresentPhotoMetadataAsync(WMWorkspaceMedia media)
+    {
+        if (metadataWindow is not null) return;
         var origin = FocusManager?.GetFocusedElement() as Control;
         previewPane.EndComparison();
         var dialog = new PhotoMetadataWindow(media);

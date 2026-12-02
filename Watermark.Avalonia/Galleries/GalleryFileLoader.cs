@@ -1,0 +1,99 @@
+using System.Diagnostics;
+using System.IO.Enumeration;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using Watermark.Avalonia.Controls;
+
+namespace Watermark.Avalonia.Galleries;
+
+internal sealed record GalleryFile(string Path, long Length, long Modified)
+{
+    public DesktopAssetRow Row { get; } = new(Path, System.IO.Path.GetFileName(Path), false, $"{Path}|{Length}|{Modified}");
+}
+internal sealed record GallerySnapshot(GalleryFile[] Files, string[] Unavailable);
+
+internal static class GalleryFileLoader
+{
+    private static readonly HashSet<string> Extensions = NativePhotoPicker.Photos.Patterns!
+        .Select(pattern => pattern.TrimStart('*')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    internal static bool IsPhoto(string path) => Extensions.Contains(Path.GetExtension(path));
+
+    // FKFinder's producer/consumer contract: one queued snapshot, cancellable worker,
+    // 256-entry batches and no more than one intermediate publication per 100 ms.
+    public static async IAsyncEnumerable<GallerySnapshot> LoadAsync(PhotoGallery gallery,
+        [EnumeratorCancellation] CancellationToken cancellation = default)
+    {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        var token = lifetime.Token;
+        var channel = Channel.CreateBounded<GallerySnapshot>(new BoundedChannelOptions(1)
+            { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait });
+        var worker = Task.Run(async () =>
+        {
+            try
+            {
+                var seen = new HashSet<string>(gallery.Excluded, PhotoGalleryCatalog.Paths);
+                var files = new List<GalleryFile>();
+                var unavailable = new List<string>();
+                long published = 0;
+                async ValueTask AddAsync(GalleryFile file)
+                {
+                    if (!seen.Add(file.Path)) return;
+                    files.Add(file);
+                    if (files.Count % 256 != 0 || Stopwatch.GetElapsedTime(published).TotalMilliseconds < 100) return;
+                    await channel.Writer.WriteAsync(new(files.ToArray(), unavailable.ToArray()), token);
+                    published = Stopwatch.GetTimestamp();
+                }
+
+                foreach (var path in gallery.Files)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!IsPhoto(path)) continue;
+                    try
+                    {
+                        var info = new FileInfo(path);
+                        await AddAsync(new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks));
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unavailable.Add(path); }
+                }
+
+                foreach (var folder in gallery.Folders)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var entries = new FileSystemEnumerable<GalleryFile>(folder,
+                            (ref FileSystemEntry e) => new(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks),
+                            new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System })
+                        {
+                            ShouldIncludePredicate = (ref FileSystemEntry e) =>
+                            {
+                                token.ThrowIfCancellationRequested();
+                                return !e.IsDirectory && IsPhoto(e.FileName.ToString());
+                            }
+                        };
+                        foreach (var file in entries)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            await AddAsync(file);
+                        }
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unavailable.Add(folder); }
+                }
+
+                await channel.Writer.WriteAsync(new(files.ToArray(), unavailable.ToArray()), token);
+                channel.Writer.TryComplete();
+            }
+            catch (Exception error) { channel.Writer.TryComplete(error); }
+        });
+        try
+        {
+            await foreach (var snapshot in channel.Reader.ReadAllAsync(token))
+            {
+                token.ThrowIfCancellationRequested();
+                yield return snapshot;
+            }
+        }
+        finally { lifetime.Cancel(); await worker.ConfigureAwait(false); }
+    }
+}

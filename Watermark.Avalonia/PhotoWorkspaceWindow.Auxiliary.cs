@@ -84,8 +84,9 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPaneHost.IsVisible = showMedia;
         mediaPane.IsVisible = showMedia;
         mediaSplitter.IsVisible = showMedia;
-        workspacePage.IsVisible = !showFullScreenSystem;
+        workspacePage.IsVisible = !showFullScreenSystem && !galleryMode;
         libraryPage.IsVisible = showFullScreenSystem;
+        if (!showFullScreenSystem) ApplyGalleryLayout();
         templateSidebar.SetPresentationActive(!showFullScreenSystem);
         templatePage.SetPresentationActive(section == DesktopAuxiliarySection.Templates);
 

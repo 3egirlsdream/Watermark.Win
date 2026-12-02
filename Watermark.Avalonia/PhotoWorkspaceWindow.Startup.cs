@@ -27,7 +27,13 @@ public sealed partial class PhotoWorkspaceWindow
             // Always launch into a clean blank window without resuming prior workspace sessions.
             await host.CreateAsync(token);
             token.ThrowIfCancellationRequested();
+            try { SetGalleryOptions(await galleryCatalog.ReadAsync(), null); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            { ShowToast($"读取图库配置失败：{ex.Message}", true); }
+            token.ThrowIfCancellationRequested();
             initialized = true;
+            if (getTemplate is not null) EnterWatermarkWorkspace(refresh: false);
+            PresentGalleryFiles();
             Refresh();
             await templateLibrary.Library.RefreshChangedAsync(token);
             token.ThrowIfCancellationRequested();
