@@ -933,7 +933,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 if (string.IsNullOrEmpty(url)) return null;
                 if (leases.TryGetValue(media.Id, out var cached) && string.Equals(cached.Url, url, StringComparison.Ordinal))
                     return cached.Lease.Bitmap;
-                var lease = thumbnails.AcquireThumbnail(url, () => host.Surfaces.OpenRead(url), 160);
+                var lease = thumbnails.AcquirePhotoThumbnail(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels);
                 if (lease is null) return null;
                 if (leases.TryGetValue(media.Id, out var previous)) previous.Lease.Dispose();
                 leases[media.Id] = (url, lease);
@@ -1164,7 +1164,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             var active = previewUrls.Values.OfType<string>().ToHashSet(StringComparer.Ordinal);
             mediaPane.Present(state.Media, state.CurrentMediaId, _ => null, watermarked.Contains,
                 media => previewUrls.GetValueOrDefault(media.Id) is { } url && !closing && !closed
-                    ? thumbnails.AcquireThumbnail(url, () => host.Surfaces.OpenRead(url), 160)
+                    ? thumbnails.AcquirePhotoThumbnail(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels)
                     : null);
             thumbnails.ClearUnused(active.Contains);
             mediaSignature = signature;

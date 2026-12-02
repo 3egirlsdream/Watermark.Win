@@ -224,13 +224,14 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task<NativePreviewBitmapCache.Lease?> LoadGalleryThumbnailAsync(DesktopAssetRow row, CancellationToken token)
     {
+        var edge = mediaPane.ThumbnailPixels;
         await thumbnailSlots.WaitAsync(token).ConfigureAwait(false);
         try
         {
             return await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
-                return galleryThumbnails.AcquireThumbnail(row.ThumbnailKey!, () => File.OpenRead(row.Id), 160);
+                return galleryThumbnails.AcquirePhotoThumbnail(row.ThumbnailKey!, () => File.OpenRead(row.Id), edge);
             }, token).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException)

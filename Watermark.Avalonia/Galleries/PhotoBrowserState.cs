@@ -3,7 +3,7 @@ using Watermark.Avalonia.Controls;
 
 namespace Watermark.Avalonia.Galleries;
 
-internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpen, bool Histogram, Dictionary<string, PhotoNotes> Notes, string[]? CollapsedSections = null)
+internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpen, bool Histogram, Dictionary<string, PhotoNotes> Notes, string[]? CollapsedSections = null, PhotoGridAppearance? Grid = null)
 {
     public static PhotoBrowserState Empty() => new(new(), false, false, new(PhotoGalleryCatalog.Paths));
 
@@ -31,6 +31,7 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
                 Sort = Enum.IsDefined(options.Sort) ? options.Sort : PhotoSort.Added,
                 Group = Enum.IsDefined(options.Group) ? options.Group : PhotoGroup.None
             },
+            Grid = (Grid ?? new PhotoGridAppearance()).Normalize(),
             Notes = new(Notes ?? [], PhotoGalleryCatalog.Paths)
         };
     }

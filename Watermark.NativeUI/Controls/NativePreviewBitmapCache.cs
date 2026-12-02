@@ -14,7 +14,7 @@ public sealed class NativePreviewBitmapCache : IDisposable
     private readonly int maxEntries;
     private long bytes, sequence;
     private bool disposed;
-    private sealed class Entry(Bitmap bitmap, long size) { public Bitmap Bitmap=bitmap; public long Size=size, Stamp; public int Users; }
+    private sealed class Entry(Bitmap bitmap, long size, string sourceKey) { public string SourceKey = sourceKey; public Bitmap Bitmap=bitmap; public long Size=size, Stamp; public int Users; }
     public int DecodeCount { get; private set; }
     public int Count { get { lock(gate)return entries.Count; } }
     public long ResidentBytes { get { lock(gate)return bytes; } }
@@ -33,7 +33,27 @@ public sealed class NativePreviewBitmapCache : IDisposable
         catch (ArgumentException) { return null; }
     }
 
-    private Lease? Acquire(string key, Func<Stream?> open, int? decodeEdge)
+    // A larger cached photo also serves smaller thumbnails and the details panel.
+    private static readonly int[] PhotoEdges = [160, 320, 640, 960];
+    public Lease? AcquirePhotoThumbnail(string key, Func<Stream?> open, int edge)
+    {
+        lock (gate)
+        {
+            foreach (var size in PhotoEdges)
+            {
+                var candidate = $"photo:{size}:{key}";
+                if (!entries.TryGetValue(candidate, out var entry)) continue;
+                var decoded = entry.Bitmap.PixelSize;
+                if (size >= edge || Math.Max(decoded.Width, decoded.Height) < size)
+                    return Acquire(candidate, open, size, key);
+            }
+            try { return Acquire($"photo:{edge}:{key}", open, edge, key); }
+            catch (IOException) { return null; }
+            catch (ArgumentException) { return null; }
+        }
+    }
+
+    private Lease? Acquire(string key, Func<Stream?> open, int? decodeEdge, string? sourceKey = null)
     {
         lock (gate)
         {
@@ -45,7 +65,7 @@ public sealed class NativePreviewBitmapCache : IDisposable
                 if (stream is null) return null;
                 var bitmap = decodeEdge is { } edge ? DecodeThumbnail(stream, edge) : new Bitmap(stream);
                 if (bitmap is null) return null;
-                entry = new(bitmap, (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4);
+                entry = new(bitmap, (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4, sourceKey ?? key);
                 entries.Add(key, entry);
                 bytes += entry.Size;
                 DecodeCount++;
@@ -77,7 +97,7 @@ public sealed class NativePreviewBitmapCache : IDisposable
     {
         lock (gate)
         {
-            foreach (var pair in entries.Where(pair => pair.Value.Users == 0 && keep?.Invoke(pair.Key) != true).ToArray())
+            foreach (var pair in entries.Where(pair => pair.Value.Users == 0 && keep?.Invoke(pair.Value.SourceKey) != true).ToArray())
                 Remove(pair.Key, pair.Value);
         }
     }

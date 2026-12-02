@@ -26,6 +26,8 @@ public sealed partial class PhotoWorkspaceWindow
 
     private void ConfigurePhotoBrowser()
     {
+        mediaPane.AppearanceChanged += grid => UpdateBrowser(state => state with { Grid = grid });
+        mediaPane.ReducePhotoMotion = () => OperatingSystem.IsMacOS() && Platforms.MacOS.MacWindowChrome.PrefersReducedMotion;
         mediaPane.OptionsChanged += options =>
         {
             UpdateBrowser(state => state with { Ordering = options });
@@ -270,7 +272,7 @@ public sealed partial class PhotoWorkspaceWindow
             if (load.IsCancellationRequested || closing || closed) return;
             details.Show(file, data, browser.Notes.GetValueOrDefault(file.Path) ?? data.EmbeddedNotes, media?.DisplayName);
             if (media is not null && host.Controller.GetMediaPreviewUrl(media.Id) is { } url)
-                lease = thumbnails.AcquireThumbnail(url, () => host.Surfaces.OpenRead(url), 160);
+                lease = thumbnails.AcquirePhotoThumbnail(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels);
             else lease = await LoadGalleryThumbnailAsync(file.Row, load.Token);
             if (load.IsCancellationRequested || closing || closed) return;
             details.SetPreview(lease?.Bitmap);

@@ -31,7 +31,7 @@ public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelec
 }
 
 /// <summary>FKFinder-styled persistent file browser with Grid/List view toggle, header sort bar and status bar.</summary>
-public sealed class DesktopMediaStrip : UserControl
+public sealed partial class DesktopMediaStrip : UserControl
 {
     private readonly DesktopAssetFileList files = new();
     private readonly TextBlock count = Label("0 张", 11, StudioTheme.InkMuted);
@@ -219,7 +219,7 @@ public sealed class DesktopMediaStrip : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { selectAll, clearSelection, removeSelected }
+            Children = { CreatePhotoViewPicker(), selectAll, clearSelection, removeSelected }
         };
         Grid.SetColumn(footerActions, 1);
 
@@ -291,7 +291,10 @@ public sealed class DesktopMediaStrip : UserControl
 
     private void SetListView(bool listView)
     {
+        if (listView) photoViewPopup.IsOpen = false;
         files.IsListView = listView;
+        photoViewButton.IsVisible = !listView;
+        UpdateThumbnailResolution();
         listColumnHeader.IsVisible = listView;
         UpdateViewModeVisuals();
     }
@@ -335,7 +338,12 @@ public sealed class DesktopMediaStrip : UserControl
 
     }
 
-    public void CloseMenus() => files.CloseMenus();
+    public void CloseMenus()
+    {
+        photoViewPopup.IsOpen = false;
+        CommitAppearance();
+        files.CloseMenus();
+    }
     public void ClearThumbnails() => files.ClearThumbnails();
 
     private void ConfigureSortMenu()

@@ -16,6 +16,94 @@
                 </ControlTemplate>
             </Setter>
         </ControlTheme>
+        <ControlTheme x:Key="CompactSliderTrackButtonTheme" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="Transparent"/>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <ControlTheme x:Key="CompactSliderThumbTheme" TargetType="Thumb">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="ClipToBounds" Value="False"/>
+            <Setter Property="Background" Value="{DynamicResource SliderThumbBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SliderThumbBorderBrush}"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border x:Name="SliderKnob" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="0.75" CornerRadius="{DynamicResource RadiusFull}"
+                            BoxShadow="{DynamicResource SliderThumbShadow}"/>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover, ^:pressed">
+                <Setter Property="BorderBrush" Value="{DynamicResource SliderThumbFocusBrush}"/>
+            </Style>
+            <Style Selector="^:disabled">
+                <Setter Property="Background" Value="{DynamicResource SliderDisabledThumbBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource SliderThumbBorderBrush}"/>
+            </Style>
+            <Style Selector="^:disabled /template/ Border#SliderKnob">
+                <Setter Property="BoxShadow" Value="none"/>
+            </Style>
+        </ControlTheme>
+
+        <ControlTheme x:Key="CompactSliderTheme" TargetType="Slider">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="ClipToBounds" Value="False"/>
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Grid Background="Transparent">
+                        <Border x:Name="SliderRail" Height="24" VerticalAlignment="Center"
+                                CornerRadius="{DynamicResource RadiusFull}" Background="{DynamicResource SliderRailBrush}"
+                                ClipToBounds="True" IsHitTestVisible="False">
+                            <Grid>
+                                <Border x:Name="SliderFill" HorizontalAlignment="Left" Padding="0,0,14,0"
+                                        Background="{DynamicResource SliderFillBrush}">
+                                    <Border Width="{Binding #PART_DecreaseButton.Bounds.Width}"/>
+                                </Border>
+                                <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*,Auto" Margin="12,0" VerticalAlignment="Center">
+                                    <Ellipse Classes="slider-stop"/>
+                                    <Ellipse Classes="slider-stop" Grid.Column="2"/>
+                                    <Ellipse Classes="slider-stop" Grid.Column="4"/>
+                                    <Ellipse Classes="slider-stop" Grid.Column="6"/>
+                                    <Ellipse Classes="slider-stop" Grid.Column="8"/>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                        <Track x:Name="PART_Track" Orientation="Horizontal"
+                               Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                               Value="{TemplateBinding Value, Mode=TwoWay}">
+                            <Track.DecreaseButton>
+                                <RepeatButton x:Name="PART_DecreaseButton" Theme="{StaticResource CompactSliderTrackButtonTheme}"/>
+                            </Track.DecreaseButton>
+                            <Track.IncreaseButton>
+                                <RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource CompactSliderTrackButtonTheme}"/>
+                            </Track.IncreaseButton>
+                            <Track.Thumb>
+                                <Thumb x:Name="SliderThumb" Theme="{StaticResource CompactSliderThumbTheme}"/>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:focus-visible /template/ Thumb#SliderThumb">
+                <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}"/>
+            </Style>
+            <Style Selector="^:disabled /template/ Border#SliderFill">
+                <Setter Property="Background" Value="{DynamicResource SliderDisabledFillBrush}"/>
+            </Style>
+            <Style Selector="^[Value=64] /template/ Border#SliderFill">
+                <Setter Property="Opacity" Value="0"/>
+            </Style>
+            <Style Selector="^[Value=320] /template/ Border#SliderFill">
+                <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            </Style>
+        </ControlTheme>
+
     </Styles.Resources>
 
     <Style Selector="Window">
@@ -275,5 +363,13 @@
         <Setter Property="Width" Value="2"/>
         <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
         <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="Slider.compact-slider:horizontal">
+        <Setter Property="Theme" Value="{StaticResource CompactSliderTheme}"/>
+    </Style>
+    <Style Selector="Ellipse.slider-stop">
+        <Setter Property="Width" Value="4"/>
+        <Setter Property="Height" Value="4"/>
+        <Setter Property="Fill" Value="{DynamicResource SliderTickBrush}"/>
     </Style>
 </Styles>

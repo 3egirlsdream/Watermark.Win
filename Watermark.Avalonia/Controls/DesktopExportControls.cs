@@ -367,8 +367,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         desktopWindow = window;
         window.ScalingChanged += UpdateElevations;
         UpdateElevations(window, EventArgs.Empty);
-        const uint getClientAreaAnimation = 0x1042;
-        if (SystemParametersInfo(getClientAreaAnimation, 0, out var enabled, 0) == 0 || enabled == 0)
+        if (!ClientAreaAnimationsEnabled)
             return;
 
         var duration = TimeSpan.FromMilliseconds(140);
@@ -425,6 +424,9 @@ public sealed class DesktopExportControls : UserControl, IDisposable
         UpdateElevations(null, EventArgs.Empty);
         base.OnDetachedFromVisualTree(e);
     }
+
+    internal static bool ClientAreaAnimationsEnabled => !OperatingSystem.IsWindows()
+        || (SystemParametersInfo(0x1042, 0, out var enabled, 0) != 0 && enabled != 0);
 
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
     private static extern int SystemParametersInfo(uint action, uint param, out int value, uint flags);
@@ -1099,7 +1101,7 @@ public sealed class DesktopExportControls : UserControl, IDisposable
             TimeSpan? previousFrame = null;
             var trackFrameIntervals = !repeatTrackPages && press is { Track: not null } ? new List<TimeSpan>() : null;
             if (TopLevel.GetTopLevel(scroll) is { } host && host.TryGetPlatformHandle()?.HandleDescriptor == "HWND" &&
-                SystemParametersInfo(0x1042, 0, out var animations, 0) != 0 && animations != 0)
+                ClientAreaAnimationsEnabled)
             {
                 scrollbarScrollTarget = target;
                 host.RequestAnimationFrame(frame => Advance(host, frame));
