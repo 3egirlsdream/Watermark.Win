@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -19,6 +20,115 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopAssetWatermarkHoverTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-asset-wm-hover", Guid.NewGuid().ToString("N"));
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RightClickAppliesOneTemplateToTheCountedPhotos(bool gallery)
+    {
+        var paths = new[] { "lake-1.png", "lake-2.png", "lake-3.png", "forest.png" }.Select(n => Photo(n, SKColors.Green)).ToArray();
+        var data = Path.Combine(root, "resources");
+        var template = WatermarkTemplate("批量测试", "#D93025FF");
+        await new WMTemplateStore().SaveAsync(template, Path.Combine(data, "Templates"));
+        if (gallery)
+            await new Galleries.PhotoGalleryCatalog(Path.Combine(root, "Galleries"))
+                .UpdateAsync(_ => [Galleries.PhotoGallery.Create("图库") with { Files = paths }]);
+        var window = new PhotoWorkspaceWindow(workingRoot: root, libraryRoot: data) { Width = 1280, Height = 820 };
+        window.Show();
+        try
+        {
+            var host = Field<WMNativeWorkspaceHost>(window, "host");
+            var controller = host.Controller;
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            await WaitForAsync(() => Field<bool>(window, "initialized")
+                && Field<WMNativeTemplateLibraryHost>(window, "templateLibrary").Library.Templates.Count == 1);
+            if (gallery)
+            {
+                var tabs = window.GetVisualDescendants().OfType<TabStrip>().Single(t => AutomationProperties.GetName(t) == "图库");
+                await WaitForAsync(() => tabs.Items.Count == 2);
+                tabs.SelectedIndex = 0;
+            }
+            else
+            {
+                await controller.ImportMediaAsync(paths.Select(Source).ToArray());
+                await controller.SelectMediaAsync(controller.State.Media.Single(m => m.DisplayName == "lake-3.png").Id);
+                await controller.SetAllMediaSelectionAsync(false, controller.SessionGeneration);
+            }
+            await WaitForAsync(() => strip.VisibleRows.Count == paths.Length && !strip.SelectedVisibleRows.Any());
+            Assert.Equal("设置水印", OpenMenu().Header);
+            strip.CloseMenus();
+            Check("forest.png");
+            await WaitForAsync(() => strip.SelectedVisibleRows.Count() == 1);
+            FilterByName("lake");
+            await WaitForAsync(() => strip.VisibleRows.Count == 3 && !strip.SelectedVisibleRows.Any());
+            for (var i = 0; i < 2; i++)
+            {
+                Check(Path.GetFileName(paths[i]));
+                await WaitForAsync(() => strip.SelectedVisibleRows.Count() == i + 1);
+                if (i == 0)
+                {
+                    Assert.Equal("设置水印（已选 1 张）", OpenMenu().Header);
+                    strip.CloseMenus();
+                }
+            }
+            var menu = OpenMenu();
+            Assert.Equal("设置水印（已选 2 张）", menu.Header);
+            var version = controller.State.PreviewVersion;
+            menu.Items.OfType<MenuItem>().Single().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            strip.CloseMenus();
+            await WaitForAsync(() => controller.State.Media.Count(m => controller.GetMediaTemplateId(m.Id) == template.ID) == 2
+                && Field<HashSet<(long, string)>>(window, "assetWatermarkChanges").Count == 0);
+            Assert.Equal(new[] { "lake-1.png", "lake-2.png" }, controller.State.Media
+                .Where(m => controller.GetMediaTemplateId(m.Id) == template.ID).Select(m => m.DisplayName).Order().ToArray());
+            if (gallery) Assert.Equal(2, controller.State.Media.Count);
+            else Assert.Equal(version, controller.State.PreviewVersion);
+            Assert.True(OpenMenu().Items.OfType<MenuItem>().Single().IsChecked);
+            strip.CloseMenus();
+            FilterByName("");
+            await WaitForAsync(() => strip.SelectedVisibleRows.Count() == 3);
+            var mixed = OpenMenu();
+            Assert.Equal("设置水印（已选 3 张）", mixed.Header);
+            Assert.False(mixed.Items.OfType<MenuItem>().Single().IsChecked);
+            strip.CloseMenus();
+
+            if (!gallery)
+            {
+                await controller.SetAllMediaSelectionAsync(false, controller.SessionGeneration);
+                await WaitForAsync(() => !strip.SelectedVisibleRows.Any());
+                var single = OpenMenu();
+                Assert.Equal("设置水印", single.Header);
+                single.Items.OfType<MenuItem>().Single().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                strip.CloseMenus();
+                await WaitForAsync(() => controller.State.TemplateId == template.ID
+                    && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+                Assert.Null(controller.GetMediaTemplateId(controller.State.Media.Single(m => m.DisplayName == "forest.png").Id));
+            }
+
+            void Check(string name) => strip.GetVisualDescendants().OfType<CheckBox>()
+                .Single(c => AutomationProperties.GetName(c) == "选择 " + name).IsChecked = true;
+
+            void FilterByName(string query)
+            {
+                strip.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "筛选")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+                var panel = strip.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen).Child!;
+                panel.GetVisualDescendants().OfType<TextBox>().Single(c => AutomationProperties.GetName(c) == "关键词").Text = query;
+                panel.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "应用筛选"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+
+            MenuItem OpenMenu()
+            {
+                window.UpdateLayout();
+                var button = strip.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "lake-3.png");
+                var tile = button.GetVisualAncestors().OfType<Control>().First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+                tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+                return tile.ContextMenu!.ItemsView.OfType<MenuItem>().Single(m => AutomationProperties.GetAutomationId(m) == "desktop-media-set-watermark");
+            }
+        }
+        finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }
+    }
 
     [AvaloniaFact]
     public async Task AssetListHoverDoesNotTriggerPreview_OnlyWatermarkSubmenuItemHoverPreviewsAndReusesCache()

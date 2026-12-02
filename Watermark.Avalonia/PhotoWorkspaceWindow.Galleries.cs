@@ -705,7 +705,7 @@ public sealed partial class PhotoWorkspaceWindow
         OriginalPath(media) is { } path && indexedGalleryFiles.TryGetValue(path, out var file)
         && (!editedFileVersions.TryGetValue(media.Id, out var version) || version == (file.Length, file.Modified));
 
-    private async Task EditGalleryPhotosAsync(string[] paths, Func<string, Task>? afterOpen = null, string[]? selection = null)
+    private async Task EditGalleryPhotosAsync(string[] paths, Func<string[], Task>? afterOpen = null, string[]? selection = null)
     {
         if (paths.Length == 0 || openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return;
         openingGalleryPhotos = true;
@@ -716,7 +716,9 @@ public sealed partial class PhotoWorkspaceWindow
             var byPath = expected.Media.Where(MatchesGalleryVersion)
                 .ToLookup(m => OriginalPath(m)!, PhotoGalleryCatalog.Paths);
             selection ??= paths;
-            var missing = paths.Concat(selection).Distinct(PhotoGalleryCatalog.Paths).Where(p => !byPath.Contains(p)).ToArray();
+            // A menu action only needs its explicit targets. Keep filtered-out checks without importing those photos.
+            var toOpen = afterOpen is null ? paths.Concat(selection) : paths;
+            var missing = toOpen.Distinct(PhotoGalleryCatalog.Paths).Where(p => !byPath.Contains(p)).ToArray();
             if (HasUnappliedWatermark(expected) && (missing.Length > 0 || byPath[paths[0]].FirstOrDefault()?.Id != expected.CurrentMediaId))
             {
                 if (!await ConfirmAsync("切换素材", "放弃当前图片尚未应用的水印调整？", warning: true)) return;
@@ -732,12 +734,17 @@ public sealed partial class PhotoWorkspaceWindow
                         editedFileVersions[imported.Id] = (file.Length, file.Modified);
             }
             if (!IsWorkspaceContextCurrent(expected)) return;
-            var wanted = selection.ToHashSet(PhotoGalleryCatalog.Paths);
-            var matches = host.Controller.State.Media.Where(MatchesGalleryVersion).ToArray();
-            var targets = matches.Where(m => wanted.Contains(OriginalPath(m)!)).ToArray();
-            var first = matches.FirstOrDefault(m => PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), paths[0]));
+            byPath = host.Controller.State.Media.Where(MatchesGalleryVersion).ToLookup(m => OriginalPath(m)!, PhotoGalleryCatalog.Paths);
+            var openedIds = paths.Select(p => byPath[p].FirstOrDefault()?.Id).OfType<string>().ToArray();
+            if (afterOpen is not null && openedIds.Length != paths.Length)
+            {
+                ShowToast("部分照片无法打开，请刷新图库后重试。", true);
+                return;
+            }
+            var first = byPath[paths[0]].FirstOrDefault();
             if (first is null) return;
-            await host.Controller.SetMediaSelectionAsync(targets.Select(m => m.Id).ToArray(), expected.SessionGeneration);
+            var selectedIds = selection.SelectMany(path => byPath[path]).Select(m => m.Id).ToArray();
+            await host.Controller.SetMediaSelectionAsync(selectedIds, expected.SessionGeneration);
             await SelectWorkspacePhotoAsync(first.Id);
             if (host.Controller.State.CurrentMediaId != first.Id || !IsWorkspaceContextCurrent(expected)) return;
             currentPath = paths[0];
@@ -745,7 +752,7 @@ public sealed partial class PhotoWorkspaceWindow
             checkedPaths.UnionWith(selection);
             EnterWatermarkWorkspace();
             PresentGalleryFiles();
-            if (afterOpen is not null) await afterOpen(first.Id);
+            if (afterOpen is not null) await afterOpen(openedIds);
         }
         finally { openingGalleryPhotos = false; galleryToolbar.IsEnabled = true; if (!closed && !closing) Refresh(); }
     }

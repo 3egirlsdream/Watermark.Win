@@ -43,17 +43,20 @@ public sealed partial class PhotoWorkspaceWindow
             menu.Add(new Separator());
         }
         menu.Add(MoreCommand("水印编辑", "frame-corners", () => Current() ? EditGalleryPhotosAsync(paths) : Task.CompletedTask));
-        var media = host.Controller.State.Media.FirstOrDefault(m => MatchesGalleryVersion(m) && PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), path));
-        var templateMenu = BuildWatermarkMenu(host.Controller.State, media?.Id, template => Current()
-            ? EditGalleryPhotosAsync([path], id => SetAssetWatermarkAsync(host.Controller.State, id, template))
-            : Task.CompletedTask, galleryPath: path);
-        var canChange = media is null || (CanChangeAssetWatermark(host.Controller.State, media.Id)
-            && !assetWatermarkChanges.Contains((host.Controller.SessionGeneration, media.Id)));
-        templateMenu.IsEnabled = canChange;
-        menu.Add(templateMenu);
-        var removeWatermark = MoreCommand("移除水印", "x", () => Current() ? EditGalleryPhotosAsync([path],
-            id => SetAssetWatermarkAsync(host.Controller.State, id, null)) : Task.CompletedTask);
-        removeWatermark.IsEnabled = canChange && media is not null && host.Controller.GetMediaTemplateId(media.Id) is not null;
+        var expected = host.Controller.State;
+        var (watermarkPaths, checkedCount) = WatermarkTargets(path);
+        var imported = expected.Media.Where(MatchesGalleryVersion).ToLookup(m => OriginalPath(m)!, PhotoGalleryCatalog.Paths);
+        var mediaIds = watermarkPaths.Select(p => imported[p].FirstOrDefault()?.Id).ToArray();
+        var selection = checkedCount > 0 ? checkedPaths.ToArray() : checkedPaths.Append(path).ToArray();
+        menu.Add(BuildWatermarkMenu(expected, mediaIds[0] ?? watermarkPaths[0], mediaIds, checkedCount,
+            template => Current() && IsWorkspaceContextCurrent(expected)
+                ? EditGalleryPhotosAsync(watermarkPaths, ids => SetAssetWatermarkAsync(expected, ids, template), selection)
+                : Task.CompletedTask));
+        var media = imported[path].FirstOrDefault();
+        var removeWatermark = MoreCommand("移除水印", "x", () => Current() && IsWorkspaceContextCurrent(expected)
+            ? EditGalleryPhotosAsync([path], ids => SetAssetWatermarkAsync(expected, ids, null)) : Task.CompletedTask);
+        removeWatermark.IsEnabled = media is not null && CanStartAssetWatermarkChange(expected, media.Id)
+            && host.Controller.GetMediaTemplateId(media.Id) is not null;
         menu.Add(removeWatermark);
         menu.Add(new Separator());
         if (activeGallery is not null && galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file))

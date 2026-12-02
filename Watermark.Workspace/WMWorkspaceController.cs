@@ -1287,7 +1287,12 @@ public sealed partial class WMWorkspaceController
 
     public Task CommitTemplateForMediaAsync(
         WMWorkspaceTemplateEdit edit, string mediaId, long requiredGeneration, CancellationToken cancellationToken = default) =>
-        CommitTemplateCoreAsync(edit, WMApplyScope.Current, cancellationToken, requiredGeneration, null, null, null, null, mediaId);
+        CommitTemplateForMediaAsync(edit, [mediaId], requiredGeneration, cancellationToken);
+
+    public Task CommitTemplateForMediaAsync(
+        WMWorkspaceTemplateEdit edit, IReadOnlyList<string> mediaIds, long requiredGeneration, CancellationToken cancellationToken = default) =>
+        CommitTemplateCoreAsync(edit, WMApplyScope.Current, cancellationToken, requiredGeneration, null, null, null, null,
+            mediaIds.Distinct(StringComparer.Ordinal).ToArray());
 
     internal Task CommitAppliedTemplateAsync(WMWorkspaceTemplateEdit edit, WMApplyScope scope, WMWorkspaceTemplateEdit preview,
         long generation, string? mediaId, CancellationToken token) =>
@@ -1304,7 +1309,7 @@ public sealed partial class WMWorkspaceController
     private Task CommitTemplateCoreAsync(
         WMWorkspaceTemplateEdit edit, WMApplyScope scope, CancellationToken cancellationToken,
         long? requiredGeneration, string? requiredMediaId, long? requiredRevision,
-        Func<bool>? ownsInstance, Action? onInstanceAccepted, string? targetMediaId = null) =>
+        Func<bool>? ownsInstance, Action? onInstanceAccepted, IReadOnlyList<string>? explicitTargets = null) =>
         RunDurableCommandAsync(async context =>
         {
             if (requiredGeneration.HasValue && requiredGeneration != context.Epoch
@@ -1314,11 +1319,11 @@ public sealed partial class WMWorkspaceController
                 throw new OperationCanceledException("模板编辑会话已切换。", context.Token);
             ArgumentNullException.ThrowIfNull(edit);
             var templateId = edit.TemplateId;
-            IReadOnlyList<string> targetIds = targetMediaId is null
-                ? ResolveTargetMediaIds(context.Session, scope)
-                : context.Session.Media.Any(media => media.Id == targetMediaId) ? [targetMediaId] : [];
-            if (targetIds.Count == 0) return;
-            if (targetMediaId is not null && targetMediaId == context.Session.CurrentMediaId && State.HasTransientEdits)
+            var targetIds = explicitTargets ?? ResolveTargetMediaIds(context.Session, scope);
+            if (targetIds.Count == 0 || explicitTargets is not null
+                && explicitTargets.Except(context.Session.Media.Select(media => media.Id)).Any()) return;
+            var targetsCurrent = context.Session.CurrentMediaId is { } current && targetIds.Contains(current);
+            if (explicitTargets is not null && targetsCurrent && State.HasTransientEdits)
                 throw new OperationCanceledException("请先应用或取消当前水印调整。", context.Token);
             if (string.IsNullOrWhiteSpace(edit.CanvasJson)
                 && targetIds.All(mediaId => GetEffectiveTemplateId(context.Session, mediaId) == templateId)) return;
@@ -1343,7 +1348,7 @@ public sealed partial class WMWorkspaceController
                     targetIds,
                     selection);
                 updated = NextRevision(updated);
-                if (targetMediaId is not null && targetMediaId != updated.CurrentMediaId)
+                if (explicitTargets is not null && !targetsCurrent)
                 {
                     // A background assignment has no foreground preview to publish before saving.
                     context.Token.ThrowIfCancellationRequested();
@@ -1364,7 +1369,7 @@ public sealed partial class WMWorkspaceController
                 {
                     if (ownsInstance?.Invoke() == false)
                         throw new OperationCanceledException("模板编辑会话已切换。", context.Token);
-                    if (targetMediaId is not null && state.HasTransientEdits)
+                    if (explicitTargets is not null && state.HasTransientEdits)
                         throw new OperationCanceledException("请先应用或取消当前水印调整。", context.Token);
                     published = true;
                     onInstanceAccepted?.Invoke();
