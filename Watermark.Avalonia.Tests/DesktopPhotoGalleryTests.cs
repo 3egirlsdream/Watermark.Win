@@ -309,6 +309,54 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task CompactTagsKeepAddNextToLastGalleryAndRefreshTheCurrentView()
+    {
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        var folder = Directory.CreateDirectory(Path.Combine(root, "photos")).FullName;
+        var gallery = PhotoGallery.Create("旅行") with { Folders = [folder] };
+        await catalog.UpdateAsync(_ => [gallery]);
+        var window = new PhotoWorkspaceWindow(workingRoot: root);
+        window.Show();
+        try
+        {
+            var tabs = Named<TabStrip>(window, "图库");
+            var refresh = Named<Button>(window, "刷新");
+            var add = Named<Button>(window, "新建图库");
+            await Until(() => refresh.IsEffectivelyEnabled && tabs.Items.Count == 1);
+            AssertTagLayout();
+
+            await catalog.UpdateAsync(all => [.. all, PhotoGallery.Create("工作")]);
+            Click(refresh);
+            await Until(() => tabs.Items.Count == 2);
+            Assert.Null(tabs.SelectedItem);
+            AssertTagLayout();
+
+            tabs.SelectedIndex = 0;
+            await Until(() => !Named<Button>(window, "打开图库 旅行").IsEffectivelyVisible);
+            using var bitmap = new SKBitmap(8, 8);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 90);
+            File.WriteAllBytes(Path.Combine(folder, "new.png"), png.ToArray());
+            Click(refresh);
+            await Until(() => window.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "new.png"));
+            Assert.Equal(gallery.Id, Assert.IsType<GalleryTab>(tabs.SelectedItem).Id);
+            Assert.True(tabs.IsEffectivelyVisible);
+
+            void AssertTagLayout()
+            {
+                window.UpdateLayout();
+                var last = Assert.IsType<TabStripItem>(tabs.ContainerFromIndex(tabs.Items.Count - 1));
+                var lastRight = last.TranslatePoint(new Point(last.Bounds.Width, 0), window)!.Value.X;
+                var addLeft = add.TranslatePoint(default, window)!.Value.X;
+                Assert.InRange(addLeft - lastRight, 0, 6);
+                Assert.Equal(24, last.Bounds.Height);
+                var row = tabs.GetVisualAncestors().OfType<Border>().First();
+                Assert.InRange(row.Bounds.Height, 24, 32);
+            }
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [AvaloniaFact]
     public async Task OverflowTabsScrollAndSwitchFilesWhileTheAddButtonStaysPinned()
     {
         var path = Path.Combine(root, "last.png");
@@ -327,14 +375,16 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var scroll = tabs.GetVisualDescendants().OfType<ScrollViewer>().Single();
             await Until(() => tabs.Items.Count == galleries.Length && scroll.Extent.Width > scroll.Viewport.Width);
             var addX = add.TranslatePoint(default, window)!.Value.X;
-            Assert.InRange(addX + add.Bounds.Width, window.ClientSize.Width - 32, window.ClientSize.Width);
+            var import = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "gallery-import");
+            Assert.True(addX + add.Bounds.Width <= import.TranslatePoint(default, window)!.Value.X);
             Assert.Null(tabs.SelectedItem);
             scroll.Offset = new Vector(scroll.Extent.Width, 0);
             window.UpdateLayout();
             var last = Assert.IsType<TabStripItem>(tabs.ContainerFromIndex(galleries.Length - 1));
             Assert.True(scroll.Offset.X > 0);
             var center = last.TranslatePoint(new Point(last.Bounds.Width / 2, last.Bounds.Height / 2), window)!.Value;
-            Assert.True(center.X < addX);
+            var lastRight = last.TranslatePoint(new Point(last.Bounds.Width, 0), window)!.Value.X;
+            Assert.InRange(addX - lastRight, 0, 6);
             window.MouseDown(center, MouseButton.Left);
             window.MouseUp(center, MouseButton.Left);
             await Until(() => tabs.SelectedIndex == galleries.Length - 1 && window.GetVisualDescendants().OfType<Button>()
@@ -534,6 +584,117 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         Assert.All(snapshots[0].Files, f => Assert.Null(f.SourceFolder));
         Assert.Equal(paths.Length, snapshots[^1].Files.Length);
         Assert.All(snapshots[^1].Files, f => { Assert.True(f.Imported); Assert.Equal(root, f.SourceFolder); });
+    }
+
+    [AvaloniaFact]
+    public async Task GalleryTabContextMenuOpensManagerForTargetAndOneClickDetachReleasesAllResources()
+    {
+        var galleriesRoot = Path.Combine(root, "Galleries");
+        var catalog = new PhotoGalleryCatalog(galleriesRoot);
+        var folderA = Directory.CreateDirectory(Path.Combine(root, "album-a")).FullName;
+        var folderB = Directory.CreateDirectory(Path.Combine(root, "album-b")).FullName;
+        var fileA = Path.Combine(folderA, "a.png");
+        var fileB = Path.Combine(folderB, "b.png");
+        var cloudSource = Path.Combine(root, "cloud-import.png");
+        using (var bitmap = new SKBitmap(32, 24))
+        {
+            bitmap.Erase(SKColors.SteelBlue);
+            using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 90);
+            var bytes = encoded.ToArray();
+            File.WriteAllBytes(fileA, bytes);
+            File.WriteAllBytes(fileB, bytes);
+            File.WriteAllBytes(cloudSource, bytes);
+        }
+
+        var galleryA = PhotoGallery.Create("旅行相册") with { Folders = [folderA] };
+        var galleryB = PhotoGallery.Create("工作相册") with { Folders = [folderB] };
+        await catalog.UpdateAsync(_ => [galleryA, galleryB]);
+        await using var virtualSource = new WMPhotoImportSource("cloud.png", _ => Task.FromResult<Stream>(File.OpenRead(cloudSource)));
+        var (_, importedPaths) = await catalog.ImportAsync(galleryA.Id, [virtualSource]);
+        var managedImport = Assert.Single(importedPaths);
+        Assert.True(File.Exists(managedImport));
+
+        var window = new PhotoWorkspaceWindow(workingRoot: root);
+        window.Show();
+        try
+        {
+            var tabs = Named<TabStrip>(window, "图库");
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            var thumbCache = (NativePreviewBitmapCache)typeof(PhotoWorkspaceWindow).GetField("galleryThumbnails", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            var metadataCache = (GalleryMetadataIndex)typeof(PhotoWorkspaceWindow).GetField("photoMetadata", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+
+            await Until(() => tabs.Items.Count == 2);
+            tabs.SelectedIndex = 0;
+            await Until(() => thumbCache.Count >= 2);
+
+            // Right-clicking an inactive tab opens its context menu without switching the active tab,
+            // and clicking "编辑" opens the gallery maintenance dialog pre-selected to that gallery.
+            var tabB = Assert.IsType<TabStripItem>(tabs.ContainerFromIndex(1));
+            var menuB = OpenTabMenu(tabB);
+            Assert.Equal(new[] { "编辑", "一键解除图库" }, menuB.ItemsView.OfType<MenuItem>().Select(m => m.Header as string));
+            Assert.Equal(0, tabs.SelectedIndex);
+            Click(menuB.ItemsView.OfType<MenuItem>().Single(m => Equals(m.Header, "编辑")));
+            await Until(() => window.GetVisualDescendants().OfType<Control>().Any(c => AutomationProperties.GetAutomationId(c) == "gallery-manager-overlay"));
+            var manager = Overlay(window);
+            var list = Named<ListBox>(manager, "图库列表");
+            Assert.Equal(galleryB.Id, Assert.IsType<PhotoGallery>(list.SelectedItem).Id);
+            Click(Named<Button>(manager, "完成"));
+            await Until(() => !window.GetVisualDescendants().OfType<Control>().Any(c => AutomationProperties.GetAutomationId(c) == "gallery-manager-overlay"));
+
+            // Load metadata and import a photo from gallery A into the watermark workspace, then return to gallery.
+            strip.CreateMediaCommands!(fileA).OfType<MenuItem>().Single(m => Equals(m.Header, "详细信息")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(() => metadataCache.Count > 0);
+            strip.CreateMediaCommands!(fileA).OfType<MenuItem>().Single(m => Equals(m.Header, "水印编辑")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(() => host.Controller.State.Media.Count == 1 && !tabs.IsEffectivelyVisible);
+            Click(Named<Button>(window, "返回图库"));
+            await Until(() => tabs.IsEffectivelyVisible && thumbCache.Count > 0);
+
+            // One-click detach on active gallery A immediately removes it and frees every resource.
+            var tabA = Assert.IsType<TabStripItem>(tabs.ContainerFromIndex(0));
+            var menuA = OpenTabMenu(tabA);
+            Click(menuA.ItemsView.OfType<MenuItem>().Single(m => Equals(m.Header, "一键解除图库")));
+            await Until(() => tabs.Items.Count == 1 && host.Controller.State.Media.Count == 0);
+            window.UpdateLayout();
+
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<DesktopConfirmDialog>(), d => d.IsOpen);
+            Assert.Null(tabs.SelectedItem);
+            Assert.Equal(galleryB.Id, Assert.IsType<GalleryTab>(Assert.Single(tabs.Items)).Id);
+            Assert.Equal(0, thumbCache.Count);
+            Assert.Equal(0, thumbCache.ResidentBytes);
+            Assert.Equal(0, metadataCache.Count);
+            Assert.Empty(host.Controller.State.Media);
+            Assert.False(File.Exists(managedImport));
+            Assert.True(File.Exists(fileA));
+            Assert.Equal(galleryB.Id, Assert.Single(await catalog.ReadAsync()).Id);
+
+            // Re-add a second gallery, open gallery B, then one-click detach the inactive gallery without disturbing B.
+            var extra = PhotoGallery.Create("临时相册") with { Folders = [folderA] };
+            await catalog.UpdateAsync(all => [.. all, extra]);
+            Click(Named<Button>(window, "刷新"));
+            await Until(() => tabs.Items.Count == 2);
+            tabs.SelectedIndex = 1;
+            await Until(() => thumbCache.Count >= 1);
+            tabs.SelectedIndex = 0;
+            await Until(() => strip.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "b.png") && thumbCache.Count >= 2);
+            var inactiveTab = Assert.IsType<TabStripItem>(tabs.ContainerFromIndex(1));
+            var inactiveMenu = OpenTabMenu(inactiveTab);
+            Click(inactiveMenu.ItemsView.OfType<MenuItem>().Single(m => Equals(m.Header, "一键解除图库")));
+            await Until(() => tabs.Items.Count == 1);
+            Assert.Equal(galleryB.Id, Assert.IsType<GalleryTab>(tabs.SelectedItem).Id);
+            Assert.Equal(1, thumbCache.Count);
+            Assert.Contains(strip.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "b.png");
+            Assert.True(File.Exists(fileA));
+
+            static ContextMenu OpenTabMenu(TabStripItem item)
+            {
+                item.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+                Assert.NotNull(item.ContextMenu);
+                Assert.True(item.ContextMenu!.IsOpen);
+                return item.ContextMenu;
+            }
+        }
+        finally { await CloseGalleryWindowAsync(window); }
     }
 
     private static Control Overlay(Window window) => window.GetVisualDescendants().OfType<Control>()

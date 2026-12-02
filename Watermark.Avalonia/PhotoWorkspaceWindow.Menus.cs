@@ -14,6 +14,8 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
+    private static readonly FontFamily WindowsTitleBarMenuFont = new("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
+
     private readonly List<(Button Trigger, ContextMenu Menu)> titleBarMenus = [];
     private readonly List<Control> titleBarMenuButtons = [];
     private Grid? titleBarMenuRoot;
@@ -62,8 +64,11 @@ public sealed partial class PhotoWorkspaceWindow
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        // macOS sidebar collapse/expand button directly to the right of the traffic lights
         sidebarToggleButton = CreateSidebarToggleButton();
+        var refresh = GalleryIconButton("arrows-clockwise", "刷新", "desktop-gallery-refresh", RefreshGalleryBrowserAsync, 28);
+        refresh[!IsVisibleProperty] = galleryToolbar[!IsVisibleProperty];
+        refresh[!IsEnabledProperty] = galleryToolbar[!IsEnabledProperty];
+        menusPanel.Children.Add(refresh);
         menusPanel.Children.Add(sidebarToggleButton);
         menusPanel.Children.Add(new Border
         {
@@ -74,7 +79,6 @@ public sealed partial class PhotoWorkspaceWindow
             Background = StudioTheme.Border,
             IsHitTestVisible = false
         });
-        UpdateSidebarToggleVisual();
 
         // 1. 文件 (File)
         var fileMenu = CreateDropdownMenu("desktop-menu-file");
@@ -125,6 +129,7 @@ public sealed partial class PhotoWorkspaceWindow
             ToggleMediaPane();
             return Task.CompletedTask;
         }, new KeyGesture(Key.OemBackslash, KeyModifiers.Meta));
+        UpdateSidebarToggleVisual();
         viewMenu.Items.Add(toggleMediaPaneMenuItem);
         viewMenu.Items.Add(MoreCommand("重置面板宽度", "columns", () =>
         {
@@ -140,8 +145,6 @@ public sealed partial class PhotoWorkspaceWindow
         viewMenu.Items.Add(returnToMainMenuItem);
         viewMenu.Opening += (_, _) =>
         {
-            if (toggleMediaPaneMenuItem is not null)
-                toggleMediaPaneMenuItem.Header = galleryMode ? "进入水印工作台" : mediaPaneVisible ? "收起素材库" : "展开素材库";
             if (returnToMainMenuItem is not null)
                 returnToMainMenuItem.IsEnabled = libraryPage.IsVisible;
         };
@@ -324,9 +327,16 @@ public sealed partial class PhotoWorkspaceWindow
             sidebarTogglePaneFill.IsVisible = mediaPaneVisible;
         if (sidebarTogglePaneDivider is not null)
             sidebarTogglePaneDivider.IsVisible = !mediaPaneVisible;
+        var label = mediaPaneVisible ? "收起素材库" : "展开素材库";
+        if (toggleMediaPaneMenuItem is not null)
+        {
+            var menuLabel = galleryMode ? "进入水印工作台" : label;
+            toggleMediaPaneMenuItem.Header = menuLabel;
+            AutomationProperties.SetName(toggleMediaPaneMenuItem, menuLabel);
+        }
         if (sidebarToggleButton is not null)
         {
-            var label = galleryMode ? "进入水印工作台" : mediaPaneVisible ? "收起素材库" : "展开素材库";
+            sidebarToggleButton.IsVisible = !galleryMode;
             AutomationProperties.SetName(sidebarToggleButton, label);
             ToolTip.SetTip(sidebarToggleButton, label);
         }
@@ -352,6 +362,12 @@ public sealed partial class PhotoWorkspaceWindow
             Classes = { "title-menu-button" },
             ContextMenu = menu
         };
+        if (OperatingSystem.IsWindows())
+        {
+            // Use a Windows CJK face consistently when a menu highlight reshapes its label.
+            button.FontFamily = WindowsTitleBarMenuFont;
+            button.FontWeight = FontWeight.Normal;
+        }
         AutomationProperties.SetName(button, label);
         AutomationProperties.SetAutomationId(button, automationId);
 

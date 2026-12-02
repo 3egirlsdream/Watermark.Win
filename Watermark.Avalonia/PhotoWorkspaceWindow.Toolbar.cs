@@ -57,10 +57,10 @@ public sealed partial class PhotoWorkspaceWindow
 
     private Task RemoveSelectedMediaAsync()
     {
-        if (ShowingGalleryFiles) return RemoveGalleryFilesAsync(checkedPaths.ToArray());
+        if (ShowingGalleryFiles) return RemoveGalleryFilesAsync(checkedPaths.Where(mediaPane.InFilter).ToArray());
         var state = host.Controller.State;
         return CanUseMediaCommands(state)
-            ? host.Controller.RemoveMediaAsync(state.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray())
+            ? host.Controller.RemoveMediaAsync(state.Media.Where(media => media.IsSelected && mediaPane.InFilter(media.Id)).Select(media => media.Id).ToArray())
             : Task.CompletedTask;
     }
 }

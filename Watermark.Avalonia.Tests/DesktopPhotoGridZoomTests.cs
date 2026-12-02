@@ -117,7 +117,7 @@ public sealed class DesktopPhotoGridZoomTests
     [AvaloniaTheory]
     [InlineData(180)]
     [InlineData(960)]
-    public void StatusBarSliderCanBeDraggedDirectlyAtEitherWidth(int width)
+    public void StatusBarSliderCanBeDraggedInExpandedBarAndCollapsedFeaturePanel(int width)
     {
         var strip = new DesktopMediaStrip();
         strip.SetAppearance(new(120));
@@ -128,7 +128,19 @@ public sealed class DesktopPhotoGridZoomTests
         try
         {
             window.UpdateLayout();
-            var slider = strip.GetVisualDescendants().OfType<Slider>().Single(s => AutomationProperties.GetAutomationId(s) == "desktop-media-zoom");
+            Slider slider;
+            if (width < 540)
+            {
+                var more = strip.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-media-more");
+                more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+                var popup = strip.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen);
+                slider = popup.Child!.GetVisualDescendants().OfType<Slider>().Single(s => AutomationProperties.GetName(s) == "缩略图大小");
+            }
+            else
+            {
+                slider = strip.GetVisualDescendants().OfType<Slider>().Single(s => AutomationProperties.GetAutomationId(s) == "desktop-media-zoom");
+            }
             var thumb = slider.GetVisualDescendants().OfType<Thumb>().Single();
             var start = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
             window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
@@ -196,19 +208,29 @@ public sealed class DesktopPhotoGridZoomTests
             Click(ButtonNamed(bar, "缩小缩略图"));
             Assert.Equal(80, strip.Appearance.Size);
 
-            foreach (var width in new[] { 780, 520, 260, 180 })
+            strip.Width = 780;
+            window.UpdateLayout();
+            var expandedSlider = bar.GetVisualDescendants().OfType<Slider>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-zoom");
+            var expandedPicker = ButtonNamed(bar, "缩略图显示设置");
+            Assert.True(expandedSlider.IsEffectivelyVisible && expandedSlider.Bounds.Width >= 52);
+            Assert.InRange(expandedPicker.TranslatePoint(new Point(expandedPicker.Bounds.Width, 0), strip)!.Value.X, 1, 780);
+
+            foreach (var width in new[] { 520, 260, 180 })
             {
                 strip.Width = width;
                 window.UpdateLayout();
-                var slider = bar.GetVisualDescendants().OfType<Slider>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-zoom");
-                var picker = ButtonNamed(bar, "缩略图显示设置");
-                Assert.True(slider.Bounds.Width >= 52);
-                Assert.InRange(picker.TranslatePoint(new Point(picker.Bounds.Width, 0), strip)!.Value.X, 1, width);
+                var more = bar.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-media-more");
+                var visibleButtons = bar.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToArray();
+                Assert.Equal(new[] { "筛选", "网格视图", "列表视图", "更多功能" }, visibleButtons.Select(AutomationProperties.GetName));
+                Assert.InRange(more.TranslatePoint(new Point(more.Bounds.Width, 0), strip)!.Value.X, 1, width);
             }
-            Click(ButtonNamed(bar, "缩略图显示设置"));
+            Click(bar.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-media-more"));
             var popup = bar.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen);
+            Assert.Equal("desktop-media-more-panel", AutomationProperties.GetAutomationId(popup.Child!));
             Assert.Same(waterfall, ButtonNamed(popup.Child!, "等高瀑布流"));
             Assert.Contains("active", ButtonNamed(popup.Child!, "舒适").Classes);
+            Assert.Contains(popup.Child!.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "导入图片" && b.IsEffectivelyVisible);
+            Assert.Contains(popup.Child!.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "展开详情面板" && b.IsEffectivelyVisible);
             Click(waterfall);
             Assert.True(strip.Appearance.Compact);
             strip.Width = 920;
@@ -279,6 +301,82 @@ public sealed class DesktopPhotoGridZoomTests
             }
         }
         finally { window.Close(); strip.ClearThumbnails(); }
+    }
+
+    [AvaloniaFact]
+    public void CollapsedStatusBarKeepsFilterAndViewModesAccessibleAlongsideTheFeaturePanel()
+    {
+        var strip = new DesktopMediaStrip();
+        strip.SetAppearance(new(110));
+        var rows = new[]
+        {
+            new DesktopAssetRow("a", "a.jpg", false),
+            new DesktopAssetRow("b", "b.jpg", false)
+        };
+        strip.PresentGallery(rows, null, (_, _) => Task.FromResult<NativePreviewBitmapCache.Lease?>(null), _ => false, new HashSet<string>());
+        var imports = 0;
+        var infos = 0;
+        var selectAlls = 0;
+        PhotoListOptions? changedOptions = null;
+        strip.ImportRequested += () => imports++;
+        strip.InfoRequested += () => infos++;
+        strip.SelectAllRequested += () => selectAlls++;
+        strip.OptionsChanged += o => changedOptions = o;
+
+        var window = new Window { Width = 260, Height = 460, Content = strip };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var bar = strip.GetVisualDescendants().OfType<Border>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-status");
+            var more = bar.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-media-more");
+            Assert.Null(more.ContextMenu);
+
+            foreach (var listView in new[] { false, true })
+            {
+                strip.IsListView = listView;
+                window.UpdateLayout();
+                var visibleButtons = bar.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToArray();
+                Assert.Equal(new[] { "筛选", "网格视图", "列表视图", "更多功能" }, visibleButtons.Select(AutomationProperties.GetName));
+                Assert.True(bar.GetVisualDescendants().OfType<TextBlock>().Single(t => AutomationProperties.GetAutomationId(t) == "desktop-media-count").IsEffectivelyVisible);
+
+                more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+                var popup = bar.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen);
+                Assert.Equal("desktop-media-more-panel", AutomationProperties.GetAutomationId(popup.Child!));
+                var previewSlider = popup.Child!.GetVisualDescendants().OfType<Slider>().Single(s => AutomationProperties.GetName(s) == "缩略图大小");
+                Assert.Equal(!listView, previewSlider.IsEffectivelyVisible);
+                var groupSelect = popup.Child!.GetVisualDescendants().OfType<NativeSelect>().Single(s => AutomationProperties.GetName(s) == "分组依据");
+                Assert.True(groupSelect.IsEffectivelyVisible);
+                if (!listView)
+                {
+                    groupSelect.SelectedIndex = (int)PhotoGroup.Type;
+                    Assert.Equal(PhotoGroup.Type, changedOptions?.Group);
+                    ButtonNamed(popup.Child!, "展开详情面板").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    ButtonNamed(popup.Child!, "全选素材").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(1, infos);
+                    Assert.Equal(1, selectAlls);
+                    ButtonNamed(popup.Child!, "筛选").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    window.UpdateLayout();
+                    Assert.False(popup.IsOpen);
+                    var filterPopup = bar.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen);
+                    Assert.Equal("筛选面板", AutomationProperties.GetName(filterPopup.Child!));
+                    filterPopup.IsOpen = false;
+                    window.UpdateLayout();
+
+                    more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    window.UpdateLayout();
+                    ButtonNamed(popup.Child!, "导入图片").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(1, imports);
+                    Assert.False(popup.IsOpen);
+                }
+                else
+                {
+                    popup.IsOpen = false;
+                }
+            }
+        }
+        finally { window.Close(); }
     }
 
     private static Button ButtonNamed(Control root, string name) => root.GetVisualDescendants().OfType<Button>()

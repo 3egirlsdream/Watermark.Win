@@ -76,8 +76,10 @@ public abstract class DesktopChromeWindow : Window
 
         SystemDecorations = SystemDecorations.BorderOnly;
         ExtendClientAreaChromeHints = ExtendClientAreaChromeHints.NoChrome;
-        ExtendClientAreaToDecorationsHint = OperatingSystem.IsMacOS();
-        ExtendClientAreaTitleBarHeightHint = OperatingSystem.IsMacOS() ? 44 : 0;
+        // Draw the custom caption through the native frame while retaining its resize hit targets.
+        ExtendClientAreaToDecorationsHint = true;
+        if (OperatingSystem.IsMacOS())
+            ExtendClientAreaTitleBarHeightHint = 44;
         Focusable = true;
         Background = Brushes.Transparent;
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
@@ -196,6 +198,12 @@ public abstract class DesktopChromeWindow : Window
         base.OnPropertyChanged(change);
         if (change.Property == WindowStateProperty)
         {
+            if (OperatingSystem.IsWindows() && WindowState is (WindowState.Normal or WindowState.Maximized))
+            {
+                var hasResizeFrame = WindowState == WindowState.Normal;
+                ExtendClientAreaToDecorationsHint = hasResizeFrame;
+                SystemDecorations = hasResizeFrame ? SystemDecorations.BorderOnly : SystemDecorations.None;
+            }
             if (WindowState is WindowState.Normal or WindowState.Maximized)
                 stateBeforeFullScreen = WindowState;
             UpdateWindowPseudoClasses();

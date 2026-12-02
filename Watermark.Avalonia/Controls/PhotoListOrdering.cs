@@ -6,7 +6,20 @@ public enum PhotoSort { Added, Taken, Created, Modified, Name, Size, Dimensions,
 public enum PhotoGroup { None, Folder, Type, Day, Month, Year, Rating, Pick, Place, Camera, Lens }
 public enum PhotoPick { None, Accepted, Rejected }
 
-public sealed record PhotoNotes(bool Favorite = false, int Rating = 0, PhotoPick Pick = PhotoPick.None, string Title = "", string Description = "");
+public sealed record PhotoNotes(bool Favorite = false, int Rating = 0, PhotoPick Pick = PhotoPick.None, string Title = "", string Description = "")
+{
+    private readonly string[] tags = [];
+    public string[] Tags { get => tags; init => tags = value ?? []; }
+
+    public bool HasTag(string tag) => Tags.Contains(tag, StringComparer.OrdinalIgnoreCase);
+
+    public PhotoNotes SetTag(string tag, bool present)
+    {
+        tag = tag.Trim();
+        if (tag.Length == 0 || HasTag(tag) == present) return this;
+        return this with { Tags = present ? [.. Tags, tag] : Tags.Where(t => !StringComparer.OrdinalIgnoreCase.Equals(t, tag)).ToArray() };
+    }
+}
 public sealed record PhotoListOptions(PhotoSort Sort = PhotoSort.Added, bool Descending = false, PhotoGroup Group = PhotoGroup.None, int Seed = 1);
 public sealed record PhotoFileFacts(long? Bytes = null, long? Created = null, long? Modified = null, long? Added = null,
     WMPhotoMetadata? Photo = null, long? DurationMs = null, string? Place = null, PhotoNotes? Notes = null, string? Folder = null)
@@ -47,7 +60,7 @@ internal static class PhotoListOrdering
             PhotoGroup.Month => photo?.DateTimeOriginal?.ToString("yyyy-MM"),
             PhotoGroup.Year => photo?.DateTimeOriginal?.ToString("yyyy"),
             PhotoGroup.Rating => facts?.Notes?.Rating is > 0 and var rating ? $"{rating} 星" : "未评分",
-            PhotoGroup.Pick => facts?.Notes?.Pick switch { PhotoPick.Accepted => "已选用", PhotoPick.Rejected => "已拒绝", _ => "未标记" },
+            PhotoGroup.Pick => PhotoPickOptions.Label(facts?.Notes?.Pick ?? PhotoPick.None),
             PhotoGroup.Place => facts?.Place,
             PhotoGroup.Camera => photo?.Model ?? photo?.Make,
             PhotoGroup.Lens => photo?.LensModel ?? photo?.LensMake,

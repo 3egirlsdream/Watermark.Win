@@ -26,20 +26,24 @@
         </ControlTheme>
 
         <ControlTheme x:Key="CompactSliderThumbTheme" TargetType="Thumb">
-            <Setter Property="Width" Value="28"/>
-            <Setter Property="Height" Value="28"/>
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
             <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="Background" Value="{DynamicResource SliderThumbBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource SliderThumbBorderBrush}"/>
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border x:Name="SliderKnob" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="0.75" CornerRadius="{DynamicResource RadiusFull}"
-                            BoxShadow="{DynamicResource SliderThumbShadow}"/>
+                    <Grid Background="Transparent">
+                        <Border x:Name="SliderKnob" Width="14" Height="14"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="{DynamicResource RadiusFull}"
+                                BoxShadow="{DynamicResource SliderThumbShadow}"/>
+                    </Grid>
                 </ControlTemplate>
             </Setter>
             <Style Selector="^:pointerover, ^:pressed">
-                <Setter Property="BorderBrush" Value="{DynamicResource SliderThumbFocusBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
             </Style>
             <Style Selector="^:disabled">
                 <Setter Property="Background" Value="{DynamicResource SliderDisabledThumbBrush}"/>
@@ -51,27 +55,21 @@
         </ControlTheme>
 
         <ControlTheme x:Key="CompactSliderTheme" TargetType="Slider">
-            <Setter Property="Height" Value="30"/>
+            <Setter Property="Height" Value="24"/>
             <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="FocusAdorner" Value="{x:Null}"/>
             <Setter Property="Template">
                 <ControlTemplate>
                     <Grid Background="Transparent">
-                        <Border x:Name="SliderRail" Height="24" VerticalAlignment="Center"
+                        <Border x:Name="SliderRail" Height="5" VerticalAlignment="Center"
                                 CornerRadius="{DynamicResource RadiusFull}" Background="{DynamicResource SliderRailBrush}"
                                 ClipToBounds="True" IsHitTestVisible="False">
                             <Grid>
-                                <Border x:Name="SliderFill" HorizontalAlignment="Left" Padding="0,0,14,0"
+                                <Border x:Name="SliderFill" HorizontalAlignment="Left" Padding="0,0,9,0"
+                                        CornerRadius="{DynamicResource RadiusFull}"
                                         Background="{DynamicResource SliderFillBrush}">
                                     <Border Width="{Binding #PART_DecreaseButton.Bounds.Width}"/>
                                 </Border>
-                                <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*,Auto" Margin="12,0" VerticalAlignment="Center">
-                                    <Ellipse Classes="slider-stop"/>
-                                    <Ellipse Classes="slider-stop" Grid.Column="2"/>
-                                    <Ellipse Classes="slider-stop" Grid.Column="4"/>
-                                    <Ellipse Classes="slider-stop" Grid.Column="6"/>
-                                    <Ellipse Classes="slider-stop" Grid.Column="8"/>
-                                </Grid>
                             </Grid>
                         </Border>
                         <Track x:Name="PART_Track" Orientation="Horizontal"

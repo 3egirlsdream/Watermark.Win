@@ -55,7 +55,7 @@ public sealed class DesktopPhotoBrowserTests
                 strip.IsListView = list;
                 foreach (var (group, label) in new (PhotoGroup, string)[] { (PhotoGroup.Folder, Path.Combine(Path.GetTempPath(),"a")),
                     (PhotoGroup.Type,"JPG"), (PhotoGroup.Day,"2021-01-01"), (PhotoGroup.Month,"2021-01"), (PhotoGroup.Year,"2021"),
-                    (PhotoGroup.Rating,"1 星"), (PhotoGroup.Pick,"已拒绝"), (PhotoGroup.Place,"杭州"), (PhotoGroup.Camera,"Camera1"), (PhotoGroup.Lens,"Lens1") })
+                    (PhotoGroup.Rating,"1 星"), (PhotoGroup.Pick,"已排除"), (PhotoGroup.Place,"杭州"), (PhotoGroup.Camera,"Camera1"), (PhotoGroup.Lens,"Lens1") })
                 {
                     strip.SetOptions(new(PhotoSort.Name, Group: group));
                     window.UpdateLayout();
@@ -205,15 +205,20 @@ public sealed class DesktopPhotoBrowserTests
             Assert.Contains(labels, text => text != null && text.Contains("1/500 s") && text.Contains("ISO 100"));
             Assert.True(Named<Button>(panel, "在地图中打开").IsEnabled);
             Named<NativeSelect>(panel, "预览方式").SelectedIndex = 1;
-            Named<NativeSelect>(panel, "评分").SelectedIndex = 4;
-            Named<NativeSelect>(panel, "选片").SelectedIndex = 1;
+            Named<ToggleButton>(panel, "4 星").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Named<ToggleButton>(panel, "已选").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Named<TextBox>(panel, "标题").Text = "海边";
             Named<Button>(strip, "a.png").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(() => InfoShows("a.png"));
-            Assert.Equal(0, Named<NativeSelect>(panel, "评分").SelectedIndex);
-            Named<NativeSelect>(strip, "分组依据").SelectedIndex = (int)PhotoGroup.Rating;
-            var sort = Named<Button>(strip, "排序依据");
+            Assert.False(Named<ToggleButton>(panel, "1 星").IsChecked);
+            Named<Button>(strip, "更多功能").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            var morePanel = strip.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen);
+            Named<NativeSelect>(morePanel.Child!, "分组依据").SelectedIndex = (int)PhotoGroup.Rating;
+            var sort = Named<Button>(morePanel.Child!, "排序依据");
             sort.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "尺寸")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            morePanel.IsOpen = false;
+            window.UpdateLayout();
             await Until(() => strip.GetVisualDescendants().OfType<TextBlock>().Any(t => AutomationProperties.GetName(t) == "4 星"));
             Assert.Equal(2, cache.DecodeCount);
             Named<Button>(strip, "紧凑网格").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -240,8 +245,9 @@ public sealed class DesktopPhotoBrowserTests
             await Until(() => InfoShows("b.jpg"));
             Assert.Equal(1, Named<NativeSelect>(panel, "预览方式").SelectedIndex);
             Assert.Equal("海边", Named<TextBox>(panel, "标题").Text);
-            Assert.Equal(4, Named<NativeSelect>(panel, "评分").SelectedIndex);
-            Assert.Equal(1, Named<NativeSelect>(panel, "选片").SelectedIndex);
+            Assert.True(Named<ToggleButton>(panel, "4 星").IsChecked);
+            Assert.False(Named<ToggleButton>(panel, "5 星").IsChecked);
+            Assert.True(Named<ToggleButton>(panel, "已选").IsChecked);
             bool InfoShows(string name) => panel.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == name && t.IsEffectivelyVisible);
         }
         finally

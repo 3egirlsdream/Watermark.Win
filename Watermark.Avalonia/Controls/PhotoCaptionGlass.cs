@@ -7,18 +7,40 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>Frosts just the filename band using the tile's already leased thumbnail.</summary>
 internal sealed class PhotoCaptionGlass : Panel
 {
-    private static readonly IBrush Tint = new SolidColorBrush(Color.FromArgb(120, 15, 18, 23));
+    private static readonly IBrush Tint = new SolidColorBrush(Color.FromArgb(128, 14, 17, 23));
+    private static readonly IBrush TopEdge = new SolidColorBrush(Color.FromArgb(48, 255, 255, 255));
     private readonly BottomCrop crop;
+    private readonly Image thumbnail;
+    private bool resizing;
 
     public PhotoCaptionGlass(Image thumbnail)
     {
-        crop = new BottomCrop(thumbnail) { Effect = new BlurEffect { Radius = 6 } };
+        this.thumbnail = thumbnail;
+        crop = new BottomCrop(thumbnail) { Effect = new BlurEffect { Radius = 6 }, IsVisible = thumbnail.Source is not null };
         Children.Add(crop);
-        Children.Add(new Border { Background = Tint });
+        Children.Add(new Border
+        {
+            Background = Tint,
+            BorderBrush = TopEdge,
+            BorderThickness = new Thickness(0, 0.5, 0, 0)
+        });
         thumbnail.SizeChanged += (_, _) => InvalidateImage();
     }
 
-    public void InvalidateImage() => crop.InvalidateVisual();
+    public void SetResizing(bool value)
+    {
+        if (resizing == value) return;
+        resizing = value;
+        InvalidateImage();
+    }
+
+    public void InvalidateImage()
+    {
+        // The tint and caption stay in place during a drag. Reapply the frost to the
+        // final crop once, without running a blur pass for every intermediate size.
+        crop.IsVisible = !resizing && thumbnail.Source is not null;
+        if (crop.IsVisible) crop.InvalidateVisual();
+    }
 
     private sealed class BottomCrop(Image thumbnail) : Control
     {

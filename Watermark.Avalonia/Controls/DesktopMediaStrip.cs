@@ -46,11 +46,12 @@ public sealed partial class DesktopMediaStrip : UserControl
     private readonly Button selectAll;
     private readonly Button clearSelection;
     private readonly Button removeSelected;
-    private readonly Button sortBy = new() { Classes = { "secondary", "compact" }, Height = 32, MinWidth = 0, Padding = new Thickness(7,0) };
+    private readonly Button sortBy = new() { Classes = { "secondary", "compact" }, Height = 28, MinHeight = 28, MinWidth = 0, Padding = new Thickness(8, 0) };
     private readonly TextBlock sortCaption = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly ContentControl sortIcon = new() { Width = 14, Height = 14 };
-    private readonly NativeSelect groupBy = new() { MinWidth = 0 };
+    private readonly NativeSelect groupBy = new() { MinWidth = 0, Height = 28, MinHeight = 28 };
     private readonly Button info;
+    private bool infoVisible;
     private bool syncingOptions;
     public event Action<PhotoListOptions>? OptionsChanged;
     public event Action? InfoRequested;
@@ -65,6 +66,12 @@ public sealed partial class DesktopMediaStrip : UserControl
         get => files.ShowFileColumns;
         set { files.SetFileColumns(value); columnHeadings.IsVisible = value; }
     }
+
+    public PhotoFilter Filter => files.Filter;
+    public IReadOnlyList<DesktopAssetRow> VisibleRows => files.VisibleRows;
+    public bool InFilter(string id) => Filter == PhotoFilter.All || files.ContainsVisibleId(id);
+    public Func<IEnumerable<string>>? AvailableTags { get; set; }
+    public event Action? FilterChanged;
 
     public ScrollViewer Scroller { get; }
     public Button ImportButton => importButton;
@@ -116,7 +123,11 @@ public sealed partial class DesktopMediaStrip : UserControl
         info = IconActionButton("展开详情面板", "info", () => InfoRequested?.Invoke());
         AutomationProperties.SetAutomationId(info, "desktop-media-details-toggle");
 
-        importButton = IconActionButton("导入图片", "plus", () => ImportRequested?.Invoke());
+        importButton = IconActionButton("导入图片", "plus", () =>
+        {
+            morePopup.IsOpen = false;
+            ImportRequested?.Invoke();
+        });
         AutomationProperties.SetAutomationId(importButton, "desktop-media-import");
 
         // FKFinder list-mode column header (visible when List view is active)
@@ -151,7 +162,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         listColumnHeader = new Border
         {
             Height = 30,
-            Background = StudioTheme.CardSurface,
+            Background = StudioTheme.PanelSurface,
             BorderBrush = StudioTheme.Border,
             BorderThickness = new Thickness(0, 0, 0, 1),
             IsVisible = false,
@@ -159,24 +170,41 @@ public sealed partial class DesktopMediaStrip : UserControl
         };
 
         // FKFinder empty state
-        var emptyIcon = new PhosphorIcon("images")
+        var emptyIcon = new PhosphorIcon("images", "light")
         {
-            Width = 36, Height = 36,
-            HorizontalAlignment = HorizontalAlignment.Center
+            Width = 26, Height = 26,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
         };
-        TextElement.SetForeground(emptyIcon, StudioTheme.InkSubtle);
+        TextElement.SetForeground(emptyIcon, StudioTheme.InkMuted);
+        var emptyMedallion = new Border
+        {
+            Width = 56, Height = 56,
+            CornerRadius = new CornerRadius(14),
+            Background = StudioTheme.SubtleSurface,
+            BorderBrush = StudioTheme.Border,
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 4),
+            Child = emptyIcon
+        };
+        emptyTitle.FontSize = 14;
+        emptyTitle.Foreground = StudioTheme.InkPrimary;
         emptyTitle.HorizontalAlignment = HorizontalAlignment.Center;
+        emptyHint.FontSize = 12;
+        emptyHint.LineHeight = 18;
+        emptyHint.MaxWidth = 280;
         emptyHint.HorizontalAlignment = HorizontalAlignment.Center;
         emptyHint.TextAlignment = TextAlignment.Center;
         emptyHint.TextWrapping = TextWrapping.Wrap;
         emptyState = new StackPanel
         {
             Spacing = 6,
-            Margin = new Thickness(16),
+            Margin = new Thickness(20),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
-            Children = { emptyIcon, emptyTitle, emptyHint }
+            Children = { emptyMedallion, emptyTitle, emptyHint }
         };
 
         Scroller = new ScrollViewer
@@ -243,9 +271,11 @@ public sealed partial class DesktopMediaStrip : UserControl
 
     private void SetListView(bool listView)
     {
+        if (listView != files.IsListView) CommitAppearance();
         if (listView) photoViewPopup.IsOpen = false;
         files.IsListView = listView;
-        UpdateStatusLayout(Bounds.Width - 12);
+        var pad = Bounds.Width < 390 ? 12 : 16;
+        UpdateStatusLayout(Bounds.Width - pad);
         UpdateThumbnailResolution();
         listColumnHeader.IsVisible = listView;
         UpdateViewModeVisuals();
@@ -261,39 +291,73 @@ public sealed partial class DesktopMediaStrip : UserControl
         Func<string, bool>? hasWatermark = null,
         Func<WMWorkspaceMedia, NativePreviewBitmapCache.Lease?>? acquireThumbnail = null)
     {
-        var rows = media.Select(m => new DesktopAssetRow(m.Id, m.DisplayName, m.IsSelected, WorkspaceMedia: m, Facts: WorkspaceFacts?.Invoke(m) ?? new PhotoFileFacts(Photo: m.Artifact.Metadata))).ToArray();
-        UpdateCounts(rows.Count(r => r.IsSelected), rows.Length);
+        var rows = WorkspaceRows(media);
         files.Present(rows, currentId, row => thumbnail(row.WorkspaceMedia!), hasWatermark,
             acquireThumbnail is null ? null : row => acquireThumbnail(row.WorkspaceMedia!));
+        UpdateCounts(media.Count(m => m.IsSelected), media.Count);
+    }
+
+    public void PresentWorkspace(IReadOnlyList<WMWorkspaceMedia> media, string? currentId,
+        IReadOnlyDictionary<string, string?> previewUrls, Func<string, bool> hasWatermark,
+        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load,
+        Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?> cached)
+    {
+        files.Present(WorkspaceRows(media, previewUrls), currentId, _ => null, hasWatermark, cached, load);
+        UpdateCounts(media.Count(m => m.IsSelected), media.Count);
+    }
+
+    private DesktopAssetRow[] WorkspaceRows(IReadOnlyList<WMWorkspaceMedia> media,
+        IReadOnlyDictionary<string, string?>? previewUrls = null)
+    {
+        var rows = media.Select(m => new DesktopAssetRow(m.Id, m.DisplayName, m.IsSelected,
+            previewUrls?.GetValueOrDefault(m.Id), WorkspaceMedia: m,
+            Facts: WorkspaceFacts?.Invoke(m) ?? new PhotoFileFacts(Photo: m.Artifact.Metadata))).ToArray();
+        return rows;
     }
 
     public void PresentGallery(IReadOnlyList<DesktopAssetRow> rows, string? currentId,
-        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load, Func<string, bool> hasWatermark, IReadOnlySet<string> selection)
+        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load, Func<string, bool> hasWatermark, IReadOnlySet<string> selection) =>
+        PresentGallery(rows, currentId, load, hasWatermark, selection, cached: null);
+
+    public void PresentGallery(IReadOnlyList<DesktopAssetRow> rows, string? currentId,
+        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load, Func<string, bool> hasWatermark,
+        IReadOnlySet<string> selection, Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? cached)
     {
+        files.Present(rows, currentId, _ => null, hasWatermark, cached, load, selection.Contains);
         UpdateCounts(selection.Count, rows.Count);
-        files.Present(rows, currentId, _ => null, hasWatermark, load: load, selection: selection.Contains);
     }
+
+    private string sourceEmptyTitle = "暂无素材";
+    private string sourceEmptyHint = "将图片拖到这里，或点击底部导入按钮。";
 
     public void SetEmptyMessage(string title, string hint)
     {
-        emptyTitle.Text = title;
-        emptyHint.Text = hint;
+        sourceEmptyTitle = title;
+        sourceEmptyHint = hint;
     }
 
     private void UpdateCounts(int selection, int total)
     {
-        count.Text = selection == 0 ? $"共 {total} 张" : $"{total} 张 · 已选 {selection}";
-        selectAll.IsEnabled = selection < total;
+        var filtered = Filter != PhotoFilter.All;
+        var visible = files.VisibleRows.Count;
+        if (filtered) selection = files.VisibleRows.Count(files.RowSelected);
+        var summary = filtered ? $"{visible} / {total} 张" : selection == 0 ? $"共 {total} 张" : $"{total} 张";
+        count.Text = selection == 0 ? summary : $"{summary} · 已选 {selection}";
+        ToolTip.SetTip(count, count.Text);
+        selectAll.IsEnabled = selection < visible;
         clearSelection.IsEnabled = removeSelected.IsEnabled = selection > 0;
-
-        emptyState.IsVisible = total == 0;
-
+        var noMatches = filtered && total > 0 && visible == 0;
+        emptyTitle.Text = noMatches ? "没有符合条件的图片" : sourceEmptyTitle;
+        emptyHint.Text = noMatches ? "打开底部筛选面板，调整或清除条件。" : sourceEmptyHint;
+        emptyState.IsVisible = visible == 0;
     }
 
     public void CloseMenus()
     {
-        more.ContextMenu?.Close();
+        filterPopup.IsOpen = false;
+        morePopup.IsOpen = false;
         sortBy.ContextMenu?.Close();
+        groupBy.IsDropDownOpen = false;
         photoViewPopup.IsOpen = false;
         CommitAppearance();
         files.CloseMenus();
@@ -367,11 +431,8 @@ public sealed partial class DesktopMediaStrip : UserControl
 
     public void SetInfoVisible(bool visible)
     {
-        var label = visible ? "收起详情面板" : "展开详情面板";
-        AutomationProperties.SetName(info, label);
-        ToolTip.SetTip(info, label);
-        info.Foreground = visible ? StudioTheme.Accent : StudioTheme.InkSecondary;
-        info.Background = visible ? StudioTheme.AccentSoft : Brushes.Transparent;
+        infoVisible = visible;
+        UpdateInfoButtonVisual();
     }
 
     private static Button CreateViewModeButton(string name, string iconName, Action action)

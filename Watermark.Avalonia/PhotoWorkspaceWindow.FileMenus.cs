@@ -20,14 +20,20 @@ public sealed partial class PhotoWorkspaceWindow
             currentPath = path;
             PresentGalleryFiles();
         }
-        var paths = checkedPaths.Contains(path) ? new[] { path }.Concat(checkedPaths.Where(p => !PhotoGalleryCatalog.Paths.Equals(p, path))).ToArray() : [path];
+        var paths = checkedPaths.Contains(path) ? new[] { path }.Concat(checkedPaths.Where(p => mediaPane.InFilter(p) && !PhotoGalleryCatalog.Paths.Equals(p, path))).ToArray() : [path];
         bool Current() => ShowingGalleryFiles && activeGallery?.Id == gallery.Id && !closing && !closed;
         Task RemoveFromGallery() => Current() ? RemoveGalleryFilesAsync(paths) : Task.CompletedTask;
         var menu = new List<Control>
         {
-            FileQuickActions(paths, "从当前图库移除，保留原始文件", RemoveFromGallery), new Separator(),
-            MoreCommand("水印编辑", "frame-corners", () => Current() ? EditGalleryPhotosAsync(paths) : Task.CompletedTask)
+            FileQuickActions(paths, "从当前图库移除，保留原始文件", RemoveFromGallery), new Separator()
         };
+        var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (Watermark.Razor.Workspace.WMWorkspaceMedia?)null)).ToArray();
+        if (targets.Length > 0)
+        {
+            menu.AddRange(OrganizationCommands(targets, Current, path));
+            menu.Add(new Separator());
+        }
+        menu.Add(MoreCommand("水印编辑", "frame-corners", () => Current() ? EditGalleryPhotosAsync(paths) : Task.CompletedTask));
         var media = host.Controller.State.Media.FirstOrDefault(m => MatchesGalleryVersion(m) && PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), path));
         var templateMenu = BuildWatermarkMenu(host.Controller.State, media?.Id, template => Current()
             ? EditGalleryPhotosAsync([path], id => SetAssetWatermarkAsync(host.Controller.State, id, template))
@@ -75,24 +81,32 @@ public sealed partial class PhotoWorkspaceWindow
 
     private MenuItem FileQuickActions(string[] paths, string removeTip, Func<Task> remove, bool canRemove = true)
     {
-        var bar = new Grid { ColumnDefinitions = new("*,*,*"), MinWidth = 192 };
+        var bar = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 4, MinWidth = 204 };
         Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths));
-        Add("删除", removeTip, "trash", remove, canRemove);
+        Add("删除", removeTip, "trash", remove, canRemove, danger: true);
         Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1);
         return new MenuItem
         {
             Focusable = false, HorizontalAlignment = HorizontalAlignment.Stretch,
-            Template = new FuncControlTemplate<MenuItem>((_, _) => new Border { Padding = new Thickness(4, 8, 4, 4), Child = bar })
+            Template = new FuncControlTemplate<MenuItem>((_, _) => new Border { Padding = new Thickness(4, 4, 4, 4), Child = bar })
         };
 
-        void Add(string title, string tip, string icon, Func<Task> run, bool enabled = true)
+        void Add(string title, string tip, string icon, Func<Task> run, bool enabled = true, bool danger = false)
         {
-            var button = new Button { Width = 44, Height = 44, MinHeight = 44, MinWidth = 0, Padding = default,
-                CornerRadius = new CornerRadius(6), Classes = { "ghost" }, IsEnabled = enabled,
-                HorizontalAlignment = HorizontalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
-                Content = new StackPanel { Spacing = 2, Children = {
-                    new PhosphorIcon(icon) { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Center },
-                    new TextBlock { Text = title, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center } } } };
+            var glyph = new PhosphorIcon(icon) { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Center };
+            var caption = new TextBlock { Text = title, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
+            if (danger)
+            {
+                global::Avalonia.Controls.Documents.TextElement.SetForeground(glyph, StudioTheme.Danger);
+                caption.Foreground = StudioTheme.Danger;
+            }
+            var button = new Button
+            {
+                Height = 46, MinHeight = 46, MinWidth = 0, Padding = new Thickness(4, 0),
+                CornerRadius = new CornerRadius(7), Classes = { "ghost" }, IsEnabled = enabled,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+                Content = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { glyph, caption } }
+            };
             AutomationProperties.SetName(button, title);
             ToolTip.SetTip(button, tip);
             button.Click += async (_, e) => { e.Handled = true; mediaPane.CloseMenus(); await RunAsync(run); };

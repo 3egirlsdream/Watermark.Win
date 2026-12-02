@@ -62,9 +62,12 @@ public sealed partial class PhotoWorkspaceWindow
         removeAsset.IsEnabled = CanRemove();
         var open = MoreCommand("打开图片", "image-square", () => IsWorkspaceContextCurrent(expected) ? SelectWorkspacePhotoAsync(id) : Task.CompletedTask);
         var media = expected.Media.First(m => m.Id == id);
+        var targets = expected.Media.Where(m => m.Id == id || media.IsSelected && m.IsSelected && mediaPane.InFilter(m.Id))
+            .Select(m => (WorkspaceFile(m), (WMWorkspaceMedia?)m)).ToArray();
+        var organize = OrganizationCommands(targets, () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles, id);
         return OriginalPath(media) is { } path && File.Exists(path)
-            ? [FileQuickActions([path], "从当前工作台移除素材，保留原始文件", RemoveFromWorkspace, removeAsset.IsEnabled), new Separator(), open, setWatermark, removeWatermark, new Separator(), .. CreateFileCommands([path]), new Separator(), removeAsset]
-            : [open, setWatermark, removeWatermark, MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(id)), removeAsset];
+            ? [FileQuickActions([path], "从当前工作台移除素材，保留原始文件", RemoveFromWorkspace, removeAsset.IsEnabled), new Separator(), .. organize, new Separator(), open, setWatermark, removeWatermark, new Separator(), .. CreateFileCommands([path]), new Separator(), removeAsset]
+            : [.. organize, new Separator(), open, setWatermark, removeWatermark, MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(id)), removeAsset];
 
         bool CanRemove()
         {

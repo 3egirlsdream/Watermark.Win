@@ -33,6 +33,22 @@ public sealed partial class PhotoWorkspaceWindow
             UpdateBrowser(state => state with { Ordering = options });
             _ = RunAsync(EnrichGalleryAsync);
         };
+        mediaPane.AvailableTags = () => browser.TagLibrary;
+        mediaPane.FilterChanged += () =>
+        {
+            if (ShowingGalleryFiles)
+            {
+                PresentGalleryFiles();
+                _ = RunAsync(EnrichGalleryAsync);
+            }
+            else
+            {
+                enrichment?.Cancel();
+                enrichment = null;
+                mediaSignature = null;
+                Refresh();
+            }
+        };
         mediaPane.InfoRequested += () => SetDetailsOpen(!browser.InfoOpen);
         mediaPane.WorkspaceFacts = media =>
         {
@@ -56,9 +72,7 @@ public sealed partial class PhotoWorkspaceWindow
         details.NotesChanged += (path, note) =>
         {
             UpdateBrowser(state => state.WithNote(path, note));
-            presentedFiles = null;
-            if (ShowingGalleryFiles) PresentGalleryFiles();
-            else { mediaSignature = null; if (!closing && !closed) Refresh(); }
+            RefreshPhotoOrganization();
         };
     }
 
@@ -83,7 +97,8 @@ public sealed partial class PhotoWorkspaceWindow
             data?.Photo, data?.DurationMs, data?.Place, notes, Path.GetDirectoryName(file.Path));
     }
 
-    private static bool NeedsMetadata(PhotoListOptions options) =>
+    private bool NeedsMetadata(PhotoListOptions options) =>
+        mediaPane.Filter.NeedsMetadata ||
         options.Sort is PhotoSort.Taken or PhotoSort.Dimensions or PhotoSort.Duration ||
         options.Group is PhotoGroup.Day or PhotoGroup.Month or PhotoGroup.Year or PhotoGroup.Place or PhotoGroup.Camera or PhotoGroup.Lens or PhotoGroup.Rating;
 
@@ -188,7 +203,7 @@ public sealed partial class PhotoWorkspaceWindow
     {
         if (inspectedFile is { } requested && requested.Selection != BrowserSelection) inspectedFile = null;
         var requestedPath = inspectedFile?.Path;
-        if ((requestedPath ?? currentPath) is { } original && ShowingGalleryFiles && indexedGalleryFiles.TryGetValue(original, out var file))
+        if ((requestedPath ?? currentPath) is { } original && ShowingGalleryFiles && mediaPane.InFilter(original) && indexedGalleryFiles.TryGetValue(original, out var file))
             return (file, null);
         if (galleryMode) return null;
         var media = requestedPath is null ? host.Controller.State.CurrentMedia : host.Controller.State.Media.FirstOrDefault(m =>
@@ -245,6 +260,23 @@ public sealed partial class PhotoWorkspaceWindow
         if (target is { } selected) _ = RunAsync(() => LoadPhotoDetailsAsync(selected.File, selected.Media));
     }
 
+    private GalleryPhotoMetadata ReadPhotoMetadata(GalleryFile file, WMWorkspaceMedia? media, CancellationToken token, bool includeTags)
+    {
+        if (media is null) return photoMetadata.Read(file, token, includeTags);
+        var data = WorkspaceMetadata(media);
+        if (file.Length < 0 || media.Artifact.Metadata is not null && (!includeTags || !IsAnimationFormat(media.DisplayName)))
+            return data;
+        var original = photoMetadata.Read(file, token, includeTags: true);
+        if (media.Artifact.Metadata is not null) return data with { DurationMs = original.DurationMs };
+        var tags = new Dictionary<string, string>(original.Exif, StringComparer.Ordinal);
+        foreach (var (key, value) in data.Exif) tags[key] = value;
+        return GalleryPhotoMetadata.From(original.Photo with
+        {
+            Width = original.Photo.Width ?? data.Photo.Width,
+            Height = original.Photo.Height ?? data.Photo.Height
+        }, tags, original.DurationMs);
+    }
+
     private async Task LoadPhotoDetailsAsync(GalleryFile file, WMWorkspaceMedia? media)
     {
         using var load = new CancellationTokenSource();
@@ -252,27 +284,11 @@ public sealed partial class PhotoWorkspaceWindow
         NativePreviewBitmapCache.Lease? lease = null;
         try
         {
-            var data = media is null ? null : WorkspaceMetadata(media);
-            if (data is null || (file.Length >= 0 && (media!.Artifact.Metadata is null || IsAnimationFormat(media.DisplayName))))
-            {
-                var original = await Task.Run(() => photoMetadata.Read(file, load.Token, includeTags: true), load.Token);
-                if (data is null) data = original;
-                else if (media!.Artifact.Metadata is not null) data = data with { DurationMs = original.DurationMs };
-                else
-                {
-                    var tags = new Dictionary<string, string>(original.Exif, StringComparer.Ordinal);
-                    foreach (var (key, value) in data.Exif) tags[key] = value;
-                    data = GalleryPhotoMetadata.From(original.Photo with
-                    {
-                        Width = original.Photo.Width ?? data.Photo.Width,
-                        Height = original.Photo.Height ?? data.Photo.Height
-                    }, tags, original.DurationMs);
-                }
-            }
+            var data = await Task.Run(() => ReadPhotoMetadata(file, media, load.Token, includeTags: true), load.Token);
             if (load.IsCancellationRequested || closing || closed) return;
             details.Show(file, data, browser.Notes.GetValueOrDefault(file.Path) ?? data.EmbeddedNotes, media?.DisplayName);
             if (media is not null && host.Controller.GetMediaPreviewUrl(media.Id) is { } url)
-                lease = thumbnails.AcquirePhotoThumbnail(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels);
+                lease = await LoadWorkspaceThumbnailAsync(url, load.Token);
             else lease = await LoadGalleryThumbnailAsync(file.Row, load.Token);
             if (load.IsCancellationRequested || closing || closed) return;
             details.SetPreview(lease?.Bitmap);

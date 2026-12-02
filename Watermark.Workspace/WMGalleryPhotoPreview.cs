@@ -57,7 +57,7 @@ public sealed class WMGalleryPhotoPreview
         }
     }
 
-    internal async Task ReleaseAsync()
+    public async Task ReleaseAsync()
     {
         await gate.WaitAsync().ConfigureAwait(false);
         try { Clear(); }

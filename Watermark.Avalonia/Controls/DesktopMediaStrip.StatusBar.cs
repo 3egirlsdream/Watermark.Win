@@ -1,27 +1,54 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace Watermark.Avalonia.Controls;
 
 public sealed partial class DesktopMediaStrip
 {
-    private readonly Grid status = new() { ColumnSpacing = 4, RowDefinitions = new("Auto,Auto") };
-    private readonly Grid ordering = new() { ColumnDefinitions = new("Auto,Auto"), ColumnSpacing = 3 };
+    private const double CollapsedStatusWidth = 540;
+
+    private readonly Grid status = new() { ColumnSpacing = 4 };
+    private readonly Grid ordering = new() { ColumnDefinitions = new("Auto,Auto"), ColumnSpacing = 4 };
     private readonly Grid previewTools = new() { ColumnDefinitions = new("Auto,Auto,*,Auto"), VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid zoom = new() { ColumnDefinitions = new("Auto,*,Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
-    private readonly StackPanel selectionActions = new() { Orientation = Orientation.Horizontal };
+    private readonly StackPanel selectionActions = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
+    private readonly Popup morePopup = new();
+    private readonly Border morePreviewSlot = new();
+    private readonly Border moreFilterSlot = new();
+    private readonly Border moreSortSlot = new();
+    private readonly Border moreGroupSlot = new();
+    private readonly Border moreImportSlot = new();
+    private readonly Border moreInfoSlot = new();
+    private readonly Border moreSelectAllSlot = new();
+    private readonly Border moreClearSelectionSlot = new();
+    private readonly Border moreRemoveSelectedSlot = new();
+
+    private Border statusBar = null!;
     private Button zoomOut = null!;
     private Button zoomIn = null!;
     private Border viewModes = null!;
     private StackPanel fileActions = null!;
     private Button more = null!;
-    private (bool Layout, bool FullPreview, bool Overflow, bool TwoRows, bool Steps, bool List)? statusLayout;
+    private Panel moreHost = null!;
+    private Border? orderingDivider;
+    private Border? actionsDivider;
+    private Border morePreviewDivider = null!;
+    private StackPanel moreOrderingSection = null!;
+    private Border moreActionsDivider = null!;
+    private StackPanel moreActionsSection = null!;
+    private TextBlock moreActionsHeading = null!;
+    private Grid moreFileActionsGrid = null!;
+    private (bool Collapsed, bool InlineLayout, bool FullPreview, bool Overflow, bool NarrowPad, bool Steps, bool List)? statusLayout;
 
     private Border CreateStatusBar(Border modes)
     {
         viewModes = modes;
+        CreateFilterButton();
         ordering.Children.Add(sortBy);
         Grid.SetColumn(groupBy, 1);
         ordering.Children.Add(groupBy);
@@ -38,114 +65,360 @@ public sealed partial class DesktopMediaStrip
         Grid.SetColumn(zoom, 2);
         previewTools.Children.Add(zoom);
         SetAppearance(savedAppearance);
-        fileActions = new StackPanel { Orientation = Orientation.Horizontal, Children = { info, importButton } };
+        fileActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { info, importButton } };
         selectionActions.Children.Add(selectAll);
         selectionActions.Children.Add(clearSelection);
         selectionActions.Children.Add(removeSelected);
 
-        var menu = new ContextMenu { Placement = PlacementMode.TopEdgeAlignedRight };
-        more = IconActionButton("更多素材操作", "dots-three");
-        ConfigureMenu(more, menu, OverflowCommands);
+        orderingDivider = StatusDivider();
+        actionsDivider = StatusDivider();
 
-        Control[] OverflowCommands()
+        more = IconActionButton("更多功能", "sliders-horizontal");
+        AutomationProperties.SetAutomationId(more, "desktop-media-more");
+        ToolTip.SetTip(more, "展开更多功能");
+        more.Click += (_, _) =>
         {
-            var groups = PhotoListOrdering.Groups.Select(g => Choice("group", g.Label, g.Key == Options.Group,
-                () => ChooseOptions(Options with { Group = g.Key }))).ToArray();
-            return
-            [
-                new MenuItem { Header = "排序依据", ItemsSource = SortCommands() },
-                new MenuItem { Header = "分组依据", ItemsSource = groups },
-                new Separator(),
-                Command("全选素材", selectAll, () => SelectAllRequested?.Invoke()),
-                Command("取消勾选", clearSelection, () => ClearSelectionRequested?.Invoke()),
-                Command("移除选中素材", removeSelected, () => RemoveSelectedRequested?.Invoke())
-            ];
-        }
+            filterPopup.IsOpen = false;
+            if (photoViewPopup.IsOpen) photoViewPopup.IsOpen = false;
+            morePopup.IsOpen = !morePopup.IsOpen;
+        };
 
-        foreach (var control in new Control[] { count, ordering, viewModes, previewTools, fileActions, selectionActions, more })
+        var orderingRow = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 6 };
+        orderingRow.Children.Add(moreSortSlot);
+        Grid.SetColumn(moreGroupSlot, 1);
+        orderingRow.Children.Add(moreGroupSlot);
+        moreOrderingSection = new StackPanel
+        {
+            Spacing = 6,
+            Children = { PopupSectionLabel("排序与分组"), orderingRow }
+        };
+
+        moreFileActionsGrid = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 6 };
+        moreFileActionsGrid.Children.Add(moreFilterSlot);
+        Grid.SetColumn(moreImportSlot, 1);
+        moreFileActionsGrid.Children.Add(moreImportSlot);
+        Grid.SetColumn(moreInfoSlot, 2);
+        moreFileActionsGrid.Children.Add(moreInfoSlot);
+
+        var selectionGrid = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 6 };
+        selectionGrid.Children.Add(moreSelectAllSlot);
+        Grid.SetColumn(moreClearSelectionSlot, 1);
+        selectionGrid.Children.Add(moreClearSelectionSlot);
+        Grid.SetColumn(moreRemoveSelectedSlot, 2);
+        selectionGrid.Children.Add(moreRemoveSelectedSlot);
+
+        moreActionsHeading = PopupSectionLabel("素材操作");
+        moreActionsSection = new StackPanel
+        {
+            Spacing = 6,
+            Children = { moreActionsHeading, moreFileActionsGrid, selectionGrid }
+        };
+
+        morePreviewDivider = new Border { Height = 1, Background = StudioTheme.DialogDivider };
+        moreActionsDivider = new Border { Height = 1, Background = StudioTheme.DialogDivider };
+
+        var morePanelSurface = new Border
+        {
+            Classes = { "context-submenu-surface" },
+            Child = new StackPanel
+            {
+                Width = 272,
+                Spacing = 10,
+                Margin = new Thickness(8),
+                Children =
+                {
+                    morePreviewSlot,
+                    morePreviewDivider,
+                    moreOrderingSection,
+                    moreActionsDivider,
+                    moreActionsSection
+                }
+            }
+        };
+        AutomationProperties.SetAutomationId(morePanelSurface, "desktop-media-more-panel");
+        AutomationProperties.SetName(morePanelSurface, "更多功能面板");
+
+        morePopup.PlacementTarget = more;
+        morePopup.Placement = PlacementMode.TopEdgeAlignedRight;
+        morePopup.OverlayInputPassThroughElement = more;
+        morePopup.IsLightDismissEnabled = true;
+        morePopup.ShouldUseOverlayLayer = true;
+        morePopup.OverlayDismissEventPassThrough = true;
+        morePopup.WindowManagerAddShadowHint = false;
+        morePopup.Child = morePanelSurface;
+        morePopup.Opened += (_, _) => UpdateMoreButtonVisual();
+        morePopup.Closed += (_, _) =>
+        {
+            sortBy.ContextMenu?.Close();
+            groupBy.IsDropDownOpen = false;
+            CommitAppearance();
+            UpdateMoreButtonVisual();
+        };
+        morePanelSurface.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || groupBy.IsDropDownOpen) return;
+            morePopup.IsOpen = false;
+            more.Focus();
+            e.Handled = true;
+        };
+
+        moreHost = new Panel { Children = { more, morePopup } };
+
+        foreach (var control in new Control[] { count, filterHost, ordering, orderingDivider, viewModes, previewTools, actionsDivider, fileActions, selectionActions, moreHost })
         {
             control.VerticalAlignment = VerticalAlignment.Center;
             status.Children.Add(control);
         }
-        var bar = new Border { Classes = { "status-bar" }, Height = double.NaN, Padding = new Thickness(6, 3), Child = status };
+        status.Children.Add(filterPopup);
+        statusBar = new Border { Classes = { "status-bar" }, Height = double.NaN, Padding = new Thickness(8, 4), Child = status };
         UpdateStatusLayout(0);
-        return bar;
+        return statusBar;
 
-        static MenuItem Command(string label, Button button, Action action)
+        static Border StatusDivider() => new()
         {
-            var item = new MenuItem { Header = label, IsEnabled = button.IsEnabled };
-            item.Click += (_, _) => action();
-            return item;
-        }
+            Width = 1,
+            Height = 16,
+            Margin = new Thickness(2, 0),
+            Background = StudioTheme.Border,
+            IsHitTestVisible = false
+        };
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        UpdateStatusLayout(availableSize.Width - 12); // Exclude the status bar's horizontal padding.
+        var pad = availableSize.Width < 390 ? 12 : 16;
+        UpdateStatusLayout(availableSize.Width - pad); // Exclude the status bar's horizontal padding.
         return base.MeasureOverride(availableSize);
     }
 
     private void UpdateStatusLayout(double width)
     {
-        var inlineLayout = !IsListView && width >= 590;
-        var fullPreview = !IsListView && width >= 805;
-        var overflow = width < (IsListView ? 600 : 1100);
-        var twoRows = width < 390;
-        var steps = width >= 280;
-        if (statusLayout == (inlineLayout, fullPreview, overflow, twoRows, steps, IsListView)) return;
-        statusLayout = (inlineLayout, fullPreview, overflow, twoRows, steps, IsListView);
+        var narrowPad = width < 390;
+        var compactFilter = width < 230;
+        filterLabel.IsVisible = !compactFilter;
+        filterButton.Padding = new Thickness(compactFilter ? 5 : 8, 0);
+        var collapsed = width < CollapsedStatusWidth;
+        var expandedWidth = collapsed ? width : width - 57;
+        var inlineLayout = !collapsed && !IsListView && expandedWidth >= 590;
+        var fullPreview = !collapsed && !IsListView && expandedWidth >= 805;
+        var overflow = collapsed || expandedWidth < (IsListView ? 600 : 1120);
+        var steps = !collapsed && expandedWidth >= 280;
+        if (statusLayout == (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, IsListView)) return;
+        statusLayout = (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, IsListView);
+
         if (photoViewPopup.IsOpen) photoViewPopup.IsOpen = false;
-        // Move the same choices into the settings popup when the gallery becomes a sidebar.
-        MoveChoice(layoutChoices, inlineLayout, 0);
-        MoveChoice(densityChoices, fullPreview, 1);
-        MoveChoice(glassOption, fullPreview, 3);
+        if (morePopup.IsOpen) morePopup.IsOpen = false;
+        if (filterPopup.IsOpen) filterPopup.IsOpen = false;
+        statusBar.Padding = narrowPad ? new Thickness(6, 4) : new Thickness(8, 4);
+
+        // Move the same preview choices between the status bar and the popup surface.
+        MoveChoice(layoutChoices, inlineLayout, 0, popupLayoutSlot);
+        MoveChoice(densityChoices, fullPreview, 1, popupDensitySlot);
+        MoveChoice(glassOption, fullPreview, 3, popupGlassSlot);
+        popupLayoutGroup.IsVisible = !inlineLayout;
+        popupDensityGroup.IsVisible = !fullPreview;
+        popupGlassSlot.IsVisible = !fullPreview;
         popupChoices.IsVisible = !fullPreview;
-        previewTools.ColumnSpacing = inlineLayout ? 5 : 0;
+
+        // In collapsed mode, host the photo view controls directly inside the unified feature panel.
+        MovePreviewContent(collapsed);
+        var showMorePreview = collapsed && !IsListView;
+        morePreviewSlot.IsVisible = showMorePreview;
+        moreOrderingSection.IsVisible = overflow;
+        moreActionsSection.IsVisible = overflow;
+        moreFileActionsGrid.IsVisible = collapsed;
+        moreActionsHeading.Text = collapsed ? "素材操作" : "选择操作";
+        morePreviewDivider.IsVisible = showMorePreview && (moreOrderingSection.IsVisible || moreActionsSection.IsVisible);
+        moreActionsDivider.IsVisible = moreOrderingSection.IsVisible && moreActionsSection.IsVisible;
+
+        // Move ordering controls between the inline bar and the feature panel.
+        MoveControl(sortBy, !overflow, ordering, moreSortSlot, gridColumn: 0);
+        MoveControl(groupBy, !overflow, ordering, moreGroupSlot, gridColumn: 1);
+        sortBy.HorizontalAlignment = overflow ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        groupBy.HorizontalAlignment = overflow ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+
+        // Move file & selection actions between the inline bar and the feature panel.
+        MoveControl(info, !collapsed, fileActions, moreInfoSlot);
+        MoveControl(importButton, !collapsed, fileActions, moreImportSlot);
+        StyleActionButton(importButton, "plus", "导入", inPanel: collapsed);
+        UpdateInfoButtonVisual();
+
+        MoveControl(selectAll, !overflow, selectionActions, moreSelectAllSlot);
+        MoveControl(clearSelection, !overflow, selectionActions, moreClearSelectionSlot);
+        MoveControl(removeSelected, !overflow, selectionActions, moreRemoveSelectedSlot);
+        StyleActionButton(selectAll, "check-square", "全选", inPanel: overflow);
+        StyleActionButton(clearSelection, "x", "取消", inPanel: overflow);
+        StyleActionButton(removeSelected, "trash", "移除", inPanel: overflow);
+
+        previewTools.ColumnSpacing = inlineLayout ? 6 : 0;
         photoViewButton.Width = steps ? 68 : 46;
         UpdateSizeLabel(steps);
         zoomIn.IsVisible = zoomOut.IsVisible = steps;
-        ordering.IsVisible = !overflow;
-        more.IsVisible = overflow;
-        previewTools.IsVisible = !IsListView;
-        selectionActions.IsVisible = !overflow || (twoRows && IsListView);
-        if (!overflow) more.ContextMenu?.Close();
-        status.ColumnDefinitions = twoRows ? new("Auto,*,Auto,Auto") : new("*,Auto,Auto,Auto,Auto,Auto,Auto");
-        if (twoRows)
+
+        ordering.IsVisible = !collapsed && !overflow;
+        if (orderingDivider is not null) orderingDivider.IsVisible = !collapsed && !overflow;
+        if (actionsDivider is not null) actionsDivider.IsVisible = !collapsed;
+        previewTools.IsVisible = !collapsed && !IsListView;
+        fileActions.IsVisible = !collapsed;
+        selectionActions.IsVisible = !collapsed && !overflow;
+        moreHost.IsVisible = overflow;
+
+        if (collapsed)
         {
-            Place(count, 0, 0, 2);
-            Place(fileActions, 2);
-            Place(more, 3);
-            Place(viewModes, 0, 1);
-            Place(previewTools, 1, 1, 3);
-            Place(selectionActions, 1, 1, 3);
+            status.ColumnDefinitions = new("*,Auto,Auto,Auto");
+            Place(count, 0);
+            Place(filterHost, 1);
+            Place(viewModes, 2);
+            Place(moreHost, 3);
         }
         else
         {
+            status.ColumnDefinitions = new("*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto");
             Place(count, 0);
-            Place(ordering, 1);
-            Place(viewModes, 2);
-            Place(previewTools, 3);
-            Place(fileActions, 4);
-            Place(selectionActions, 5);
-            Place(more, 6);
+            Place(filterHost, 1);
+            Place(ordering, 2);
+            Place(orderingDivider!, 3);
+            Place(viewModes, 4);
+            Place(previewTools, 5);
+            Place(actionsDivider!, 6);
+            Place(fileActions, 7);
+            Place(selectionActions, 8);
+            Place(moreHost, 9);
         }
-        zoom.Width = twoRows ? double.NaN : fullPreview ? 202 : 174;
+        zoom.Width = fullPreview ? 202 : 174;
+        UpdateMoreButtonVisual();
 
-        void MoveChoice(Control control, bool inline, int column)
+        void MoveChoice(Control control, bool inline, int column, Border popupSlot)
         {
-            Panel target = inline ? previewTools : popupChoices;
-            if (ReferenceEquals(control.Parent, target)) return;
-            (control.Parent as Panel)?.Children.Remove(control);
-            Grid.SetColumn(control, column);
-            if (!inline && control == layoutChoices) target.Children.Insert(0, control);
-            else target.Children.Add(control);
+            if (inline)
+            {
+                if (ReferenceEquals(control.Parent, previewTools)) return;
+                Detach(control);
+                Grid.SetColumn(control, column);
+                previewTools.Children.Add(control);
+            }
+            else
+            {
+                if (ReferenceEquals(popupSlot.Child, control)) return;
+                Detach(control);
+                popupSlot.Child = control;
+            }
         }
 
-        static void Place(Control control, int column, int row = 0, int span = 1)
+        void MovePreviewContent(bool inMorePanel)
+        {
+            var target = inMorePanel ? morePreviewSlot : photoViewPopupSurface;
+            if (ReferenceEquals(target.Child, photoViewContent)) return;
+            Detach(photoViewContent);
+            photoViewContent.Width = inMorePanel ? double.NaN : 264;
+            photoViewContent.Margin = inMorePanel ? default : new Thickness(8, 8);
+            target.Child = photoViewContent;
+        }
+
+        static void MoveControl(Control control, bool inline, Panel inlineParent, Border panelSlot, int? gridColumn = null)
+        {
+            if (inline)
+            {
+                if (ReferenceEquals(control.Parent, inlineParent)) return;
+                Detach(control);
+                if (gridColumn is { } col) Grid.SetColumn(control, col);
+                inlineParent.Children.Add(control);
+            }
+            else
+            {
+                if (ReferenceEquals(panelSlot.Child, control)) return;
+                Detach(control);
+                panelSlot.Child = control;
+            }
+        }
+
+        static void Detach(Control control)
+        {
+            if (control.Parent is Border border && ReferenceEquals(border.Child, control)) border.Child = null;
+            else if (control.Parent is Panel panel) panel.Children.Remove(control);
+        }
+
+        static void Place(Control control, int column)
         {
             Grid.SetColumn(control, column);
-            Grid.SetRow(control, row);
-            Grid.SetColumnSpan(control, span);
+            Grid.SetRow(control, 0);
+            Grid.SetColumnSpan(control, 1);
+        }
+    }
+
+    private void UpdateMoreButtonVisual()
+    {
+        if (more is null) return;
+        var open = morePopup.IsOpen;
+        var filterActive = (statusLayout?.Collapsed ?? false) && Filter != PhotoFilter.All;
+        ToolTip.SetTip(more, open ? "收起更多功能" : filterActive ? "展开更多功能（已启用筛选）" : "展开更多功能");
+        if (open || filterActive)
+        {
+            more.Foreground = StudioTheme.Accent;
+            more.Background = StudioTheme.AccentSoft;
+        }
+        else
+        {
+            more.ClearValue(Button.ForegroundProperty);
+            more.ClearValue(Button.BackgroundProperty);
+        }
+    }
+
+    private void UpdateInfoButtonVisual()
+    {
+        var label = infoVisible ? "收起详情面板" : "展开详情面板";
+        AutomationProperties.SetName(info, label);
+        ToolTip.SetTip(info, label);
+        var inPanel = statusLayout?.Collapsed ?? false;
+        StyleActionButton(info, "info", infoVisible ? "收起" : "详情", inPanel);
+        if (infoVisible)
+        {
+            info.Foreground = StudioTheme.Accent;
+            info.Background = StudioTheme.AccentSoft;
+        }
+        else if (inPanel)
+        {
+            info.ClearValue(Button.ForegroundProperty);
+            info.ClearValue(Button.BackgroundProperty);
+        }
+        else
+        {
+            info.Foreground = StudioTheme.InkSecondary;
+            info.Background = Brushes.Transparent;
+        }
+    }
+
+    private static void StyleActionButton(Button button, string iconName, string label, bool inPanel)
+    {
+        button.Classes.Set("icon-action", !inPanel);
+        button.Classes.Set("secondary", inPanel);
+        if (inPanel)
+        {
+            button.Width = double.NaN;
+            button.MinWidth = 0;
+            button.Height = button.MinHeight = 30;
+            button.Padding = new Thickness(8, 0);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Center;
+            button.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new PhosphorIcon(iconName) { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = label, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center }
+                }
+            };
+        }
+        else
+        {
+            button.Width = button.MinWidth = 28;
+            button.Height = button.MinHeight = 28;
+            button.Padding = new Thickness(5);
+            button.HorizontalAlignment = HorizontalAlignment.Center;
+            button.Content = new PhosphorIcon(iconName) { Width = 15, Height = 15 };
         }
     }
 }

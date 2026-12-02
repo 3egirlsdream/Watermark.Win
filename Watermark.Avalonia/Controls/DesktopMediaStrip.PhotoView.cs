@@ -18,9 +18,14 @@ public sealed partial class DesktopMediaStrip
     private static Slider SizeSlider() => new()
     {
         Minimum = PhotoGridAppearance.Minimum, Maximum = PhotoGridAppearance.Maximum, SmallChange = 1, LargeChange = 16,
-        IsSnapToTickEnabled = false, Classes = { "compact-slider" }, Margin = new Thickness(8, 0)
+        IsSnapToTickEnabled = false, Classes = { "compact-slider" }, Margin = new Thickness(6, 0), VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly StackPanel popupChoices = new() { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly StackPanel popupChoices = new() { Spacing = 10 };
+    private readonly Border popupLayoutSlot = new();
+    private readonly Border popupDensitySlot = new();
+    private readonly Border popupGlassSlot = new();
+    private StackPanel popupLayoutGroup = null!;
+    private StackPanel popupDensityGroup = null!;
     private readonly List<(Button Button, Func<PhotoGridAppearance, bool> Selected)> segments = [];
     private readonly List<(Button Button, int Direction)> zoomSteps = [];
     private Border layoutChoices = null!;
@@ -30,17 +35,20 @@ public sealed partial class DesktopMediaStrip
         Content = IconLabel("text-align-left", "毛玻璃条"), Classes = { "icon-action" },
         Width = double.NaN, Padding = new Thickness(8, 0), HorizontalAlignment = HorizontalAlignment.Left
     };
-    private readonly TextBlock pixels = new() { FontSize = 11, Foreground = StudioTheme.Accent, VerticalAlignment = VerticalAlignment.Center };
-    private readonly CheckBox externalNames = new() { Content = "文件名显示在图片下方" };
-    private readonly TextBlock sizeLabel = new() { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 12 };
+    private readonly TextBlock pixels = new() { FontSize = 11, FontWeight = FontWeight.Medium, Foreground = StudioTheme.Accent, VerticalAlignment = VerticalAlignment.Center };
+    private readonly CheckBox externalNames = new() { Content = "文件名显示在图片下方", FontSize = 12 };
+    private readonly TextBlock sizeLabel = new() { FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.Accent, VerticalAlignment = VerticalAlignment.Center };
     private readonly Popup photoViewPopup = new();
+    private Border photoViewPopupSurface = null!;
+    private StackPanel photoViewContent = null!;
     private readonly DispatcherTimer wheelCommit = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private Button photoViewButton = null!;
     private bool syncingAppearance;
     private PhotoGridAppearance savedAppearance = PhotoGridAppearance.SidebarDefault;
     public event Action<PhotoGridAppearance>? AppearanceChanged;
-    public PhotoGridAppearance Appearance => files.Appearance;
+    public PhotoGridAppearance Appearance => files.PreviewAppearance;
     public int ThumbnailPixels => files.ThumbnailPixels;
+    public bool IsThumbnailViewportMoving => files.IsViewportMoving;
     public Func<bool>? ReducePhotoMotion { get => files.ReduceMotion; set => files.ReduceMotion = value; }
 
     private Control CreatePhotoViewPicker()
@@ -54,13 +62,18 @@ public sealed partial class DesktopMediaStrip
         ToolTip.SetTip(glassOption, "在图片内的文件名下显示毛玻璃条");
         photoViewButton = new Button
         {
-            Classes = { "ghost", "small" }, Padding = new Thickness(3, 0), MinWidth = 0,
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children =
-                { pixels, new PhosphorIcon("caret-down") { Width = 9, Height = 9 } } }
+            Classes = { "ghost", "small" }, Padding = new Thickness(5, 0), MinWidth = 0, CornerRadius = StudioTheme.RadiusSm,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children =
+                { pixels, new PhosphorIcon("caret-down") { Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center } } }
         };
         AutomationProperties.SetName(photoViewButton, "缩略图显示设置");
         ToolTip.SetTip(photoViewButton, "缩略图显示设置");
-        photoViewButton.Click += (_, _) => photoViewPopup.IsOpen = !photoViewPopup.IsOpen;
+        photoViewButton.Click += (_, _) =>
+        {
+            filterPopup.IsOpen = false;
+            if (morePopup.IsOpen) morePopup.IsOpen = false;
+            photoViewPopup.IsOpen = !photoViewPopup.IsOpen;
+        };
         inlineSize.Margin = new Thickness(2, 0);
         AutomationProperties.SetAutomationId(photoViewButton, "desktop-photo-view-settings");
         AutomationProperties.SetName(photoSize, "缩略图大小");
@@ -68,6 +81,19 @@ public sealed partial class DesktopMediaStrip
         AutomationProperties.SetAutomationId(inlineSize, "desktop-media-zoom");
         ToolTip.SetTip(inlineSize, "缩略图大小");
         AutomationProperties.SetName(externalNames, "文件名显示在图片下方");
+
+        var sizeHeader = new Grid { ColumnDefinitions = new("*,Auto") };
+        sizeHeader.Children.Add(PopupSectionLabel("缩略图尺寸"));
+        var sizeBadge = new Border
+        {
+            Background = StudioTheme.AccentSoft,
+            CornerRadius = new CornerRadius(999),
+            Padding = new Thickness(8, 2),
+            Child = sizeLabel
+        };
+        Grid.SetColumn(sizeBadge, 1);
+        sizeHeader.Children.Add(sizeBadge);
+
         var popupScale = new Grid { ColumnDefinitions = new("Auto,*,Auto") };
         var increase = ZoomStep(1);
         Grid.SetColumn(photoSize, 1);
@@ -75,6 +101,37 @@ public sealed partial class DesktopMediaStrip
         popupScale.Children.Add(ZoomStep(-1));
         popupScale.Children.Add(photoSize);
         popupScale.Children.Add(increase);
+
+        popupLayoutGroup = new StackPanel { Spacing = 5, Children = { PopupSectionLabel("布局方式"), popupLayoutSlot } };
+        popupDensityGroup = new StackPanel { Spacing = 5, Children = { PopupSectionLabel("网格间距"), popupDensitySlot } };
+        popupChoices.Children.Add(popupLayoutGroup);
+        popupChoices.Children.Add(popupDensityGroup);
+        popupChoices.Children.Add(popupGlassSlot);
+
+        var captionGroup = new StackPanel
+        {
+            Spacing = 6,
+            Children = { PopupSectionLabel("文件名显示"), externalNames }
+        };
+
+        photoViewContent = new StackPanel
+        {
+            Width = 264,
+            Spacing = 10,
+            Margin = new Thickness(8, 8),
+            Children =
+            {
+                new StackPanel { Spacing = 6, Children = { sizeHeader, popupScale } },
+                new Border { Height = 1, Background = StudioTheme.DialogDivider },
+                popupChoices,
+                captionGroup
+            }
+        };
+        photoViewPopupSurface = new Border
+        {
+            Classes = { "context-submenu-surface" },
+            Child = photoViewContent
+        };
         photoViewPopup.PlacementTarget = photoViewButton;
         photoViewPopup.Placement = PlacementMode.TopEdgeAlignedRight;
         photoViewPopup.OverlayInputPassThroughElement = photoViewButton;
@@ -82,12 +139,7 @@ public sealed partial class DesktopMediaStrip
         photoViewPopup.ShouldUseOverlayLayer = true;
         photoViewPopup.OverlayDismissEventPassThrough = true;
         photoViewPopup.WindowManagerAddShadowHint = false;
-        photoViewPopup.Child = new Border
-        {
-            Classes = { "context-submenu-surface" },
-            Child = new StackPanel { Width = 260, Spacing = 6, Margin = new Thickness(2, 6),
-                Children = { sizeLabel, popupScale, new Separator(), popupChoices, externalNames } }
-        };
+        photoViewPopup.Child = photoViewPopupSurface;
         // Use the FKFinder status-bar gesture as well as its popup. Trackpad deltas can be fractional.
         Scroller.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
@@ -114,6 +166,7 @@ public sealed partial class DesktopMediaStrip
             slider.AddHandler(PointerReleasedEvent, (_, _) => CommitAppearance(), RoutingStrategies.Bubble, handledEventsToo: true);
             slider.AddHandler(Thumb.DragCompletedEvent, (_, _) => CommitAppearance(), RoutingStrategies.Bubble, handledEventsToo: true);
             slider.AddHandler(KeyUpEvent, (_, _) => CommitAppearance(), RoutingStrategies.Bubble, handledEventsToo: true);
+            slider.LostFocus += (_, _) => CommitAppearance();
         }
         glassOption.IsCheckedChanged += (_, _) => ChangeAppearance(Appearance with { GlassCaption = glassOption.IsChecked == true });
         externalNames.IsCheckedChanged += (_, _) => ChangeAppearance(Appearance with { NameOutside = externalNames.IsChecked == true });
@@ -122,6 +175,15 @@ public sealed partial class DesktopMediaStrip
         Button Density(string label, PhotoGridDensity density) => Segment(label, null, s => s.Density == density,
             () => ChangeAppearance(Appearance with { Density = density }));
     }
+
+    private static TextBlock PopupSectionLabel(string text) => new()
+    {
+        Text = text,
+        FontSize = 11,
+        FontWeight = FontWeight.SemiBold,
+        Foreground = StudioTheme.InkMuted,
+        VerticalAlignment = VerticalAlignment.Center
+    };
 
     private static StackPanel IconLabel(string icon, string label) => new()
     {
@@ -167,7 +229,7 @@ public sealed partial class DesktopMediaStrip
     private void PreviewSize(double size)
     {
         if (syncingAppearance || size == Appearance.Size) return;
-        files.SetAppearance(Appearance with { Size = size }, animate: true);
+        files.PreviewSize(size);
         SyncAppearanceControls(sizeOnly: true);
     }
 
@@ -212,7 +274,9 @@ public sealed partial class DesktopMediaStrip
     private void CommitAppearance()
     {
         wheelCommit.Stop();
-        if (syncingAppearance || files.Appearance == savedAppearance) return;
+        if (syncingAppearance) return;
+        files.CommitSizePreview();
+        if (files.Appearance == savedAppearance) return;
         savedAppearance = files.Appearance;
         UpdateThumbnailResolution();
         AppearanceChanged?.Invoke(savedAppearance);
@@ -236,6 +300,7 @@ public sealed partial class DesktopMediaStrip
     {
         if (e.Root is TopLevel top) top.ScalingChanged -= ScreenScaleChanged;
         photoViewPopup.IsOpen = false;
+        morePopup.IsOpen = false;
         CommitAppearance();
         base.OnDetachedFromVisualTree(e);
     }

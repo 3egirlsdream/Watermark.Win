@@ -54,6 +54,7 @@ public sealed partial class PhotoWorkspaceWindow
         enteredEditor = true;
         mediaPaneVisible = true;
         mediaSignature = null;
+        galleryTabs.CloseMenus();
         mediaPane.CloseMenus();
         mediaPane.SetEmptyMessage("暂无素材", "将图片拖到这里，或点击底部导入按钮。");
         ApplyGalleryLayout();

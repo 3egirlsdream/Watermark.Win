@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Input.Platform;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
@@ -14,13 +16,11 @@ public sealed partial class PhotoWorkspaceWindow
 {
     private readonly PhotoGalleryCatalog galleryCatalog;
     private readonly GalleryTabStrip galleryTabs = new();
-    private Button galleryRefresh = null!;
     private readonly TextBlock galleryStatus = new() { FontSize = 12, Foreground = StudioTheme.InkMuted,
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly TextBlock galleryMetadataStatus = new() { Text = "正在读取图片信息…", FontSize = 12, Foreground = StudioTheme.InkMuted,
         VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
     private readonly NativePreviewBitmapCache galleryThumbnails = new(24L * 1024 * 1024, 300);
-    private readonly SemaphoreSlim thumbnailSlots = new(3);
     private readonly HashSet<string> checkedPaths = new(PhotoGalleryCatalog.Paths);
     private PhotoGallery[] galleries = [];
     private PhotoGallery? activeGallery;
@@ -31,16 +31,18 @@ public sealed partial class PhotoWorkspaceWindow
     private readonly Dictionary<string, (long Length, long Modified)> editedFileVersions = [];
     private string? currentPath;
     private CancellationTokenSource? galleryLoad;
-    private readonly WrapPanel galleryCards = new() { Margin = new Thickness(16) };
-    private readonly ScrollViewer galleryOverview = new() { Background = StudioTheme.CardSurface, IsVisible = false };
-    private readonly Grid galleryToolbar = new() { ColumnDefinitions = new("*,Auto,Auto,Auto,Auto"), ColumnSpacing = 6,
-        Margin = new Thickness(8, 4), IsEnabled = false };
+    private readonly WrapPanel galleryCards = new();
+    private readonly TextBlock galleryOverviewCount = new() { FontSize = 11, FontWeight = global::Avalonia.Media.FontWeight.Medium, Foreground = StudioTheme.Accent };
+    private readonly ScrollViewer galleryOverview = new() { Background = StudioTheme.WindowBackground, IsVisible = false };
+    private readonly Grid galleryToolbar = new() { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 6,
+        Margin = new Thickness(10, 3), IsEnabled = false };
     private Button galleryImport = null!;
     private Button galleryReturn = null!;
     private bool galleryMode = true;
     private bool ShowingGalleryFiles => galleryMode || activeGallery is not null;
     private bool updatingGalleryTabs;
     private bool openingGalleryPhotos;
+    private bool detachingGallery;
     private bool galleryNameOpen;
     private bool enteredEditor;
     private readonly Dictionary<string, string> originalPathsByMediaId = new(StringComparer.Ordinal);
@@ -49,7 +51,50 @@ public sealed partial class PhotoWorkspaceWindow
 
     private Control CreateGalleryPane()
     {
-        galleryOverview.Content = galleryCards;
+        var overviewBadge = new Border
+        {
+            Background = StudioTheme.AccentSoft,
+            CornerRadius = new CornerRadius(999),
+            Padding = new Thickness(9, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = galleryOverviewCount
+        };
+        var overviewHeader = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = "照片图库",
+                            FontSize = 20,
+                            FontWeight = FontWeight.SemiBold,
+                            Foreground = StudioTheme.InkPrimary,
+                            VerticalAlignment = VerticalAlignment.Center
+                        },
+                        overviewBadge
+                    }
+                },
+                new TextBlock
+                {
+                    Text = "选择一个图库开始浏览与筛选照片，也可点击页签旁的「＋」新建图库。",
+                    FontSize = 12,
+                    Foreground = StudioTheme.InkMuted
+                }
+            }
+        };
+        galleryOverview.Content = new StackPanel
+        {
+            Spacing = 18,
+            Margin = new Thickness(28, 24),
+            Children = { overviewHeader, galleryCards }
+        };
         mediaPane.AddBrowserOverview(galleryOverview);
         galleryTabs.SelectionChanged += async (_, _) =>
         {
@@ -57,22 +102,32 @@ public sealed partial class PhotoWorkspaceWindow
                 galleries.FirstOrDefault(g => g.Id == tab.Id) is { } gallery)
                 await RunAsync(() => OpenGalleryAsync(gallery));
         };
-        galleryRefresh = ToolbarCommand("arrows-clockwise", "刷新", ReloadGalleryAsync);
+        galleryTabs.CreateTabCommands = CreateGalleryTabCommands;
         galleryImport = ToolbarCommand("file-arrow-down", "导入图片", ImportAsync, primary: true);
         AutomationProperties.SetAutomationId(galleryImport, "gallery-import");
-        var add = ToolbarCommand("plus", "新建图库", CreateGalleryAsync);
-        add.Content = new PhosphorIcon("plus") { Width = 16, Height = 16 };
-        add.MinWidth = add.Width = 30;
-        add.Padding = default;
-        AutomationProperties.SetAutomationId(add, "gallery-add-tab");
-        ToolTip.SetTip(add, "新建图库");
-        galleryRefresh.IsEnabled = galleryImport.IsEnabled = false;
-        galleryToolbar.Children.Add(galleryTabs);
-        galleryToolbar.Children.Add(At(new StackPanel { VerticalAlignment = VerticalAlignment.Center,
-            Children = { galleryStatus, galleryMetadataStatus } }, 1));
-        galleryToolbar.Children.Add(At(galleryRefresh, 2));
-        galleryToolbar.Children.Add(At(galleryImport, 3));
-        galleryToolbar.Children.Add(At(add, 4));
+        galleryImport.MinHeight = galleryImport.Height = 24;
+        galleryImport.IsEnabled = false;
+        var add = GalleryIconButton("plus", "新建图库", "gallery-add-tab", CreateGalleryAsync, 24);
+        var tabGroup = new Grid
+        {
+            ColumnDefinitions = new("*,Auto"),
+            ColumnSpacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { galleryTabs, At(add, 1) }
+        };
+        galleryToolbar.Children.Add(tabGroup);
+        galleryToolbar.Children.Add(At(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 4, Children = { galleryStatus, galleryMetadataStatus } }, 1));
+        galleryToolbar.Children.Add(At(galleryImport, 2));
+        var galleryToolbarBar = new Border
+        {
+            Background = StudioTheme.TitleBarSurface,
+            BorderBrush = StudioTheme.Border,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = galleryToolbar
+        };
+        galleryToolbarBar[!IsVisibleProperty] = galleryToolbar[!IsVisibleProperty];
         var backgroundMenu = new ContextMenu();
         backgroundMenu.Opening += (_, e) =>
         {
@@ -90,12 +145,42 @@ public sealed partial class PhotoWorkspaceWindow
         var pane = new Grid { RowDefinitions = new("Auto,*"), ColumnDefinitions = new("*,Auto") };
         Grid.SetColumn(galleryDetailsHost, 1);
         Grid.SetRow(galleryDetailsHost, 1);
-        Grid.SetColumnSpan(galleryToolbar, 2);
+        Grid.SetColumnSpan(galleryToolbarBar, 2);
         pane.Children.Add(galleryDetailsHost);
-        pane.Children.Add(galleryToolbar);
+        pane.Children.Add(galleryToolbarBar);
         Grid.SetRow(mediaPane, 1);
         pane.Children.Add(mediaPane);
         return pane;
+    }
+
+    private Button GalleryIconButton(string icon, string label, string id, Func<Task> action, int size)
+    {
+        var button = new Button
+        {
+            Content = new PhosphorIcon(icon) { Width = 16, Height = 16 },
+            Classes = { "icon-action" },
+            Width = size, MinWidth = size, Height = size, MinHeight = size,
+            Padding = default
+        };
+        AutomationProperties.SetName(button, label);
+        AutomationProperties.SetAutomationId(button, id);
+        ToolTip.SetTip(button, label);
+        button.Click += async (_, _) => await RunAsync(action);
+        return button;
+    }
+
+    private async Task RefreshGalleryBrowserAsync()
+    {
+        if (activeGallery is not null)
+        {
+            await ReloadGalleryAsync();
+            return;
+        }
+
+        var previous = galleries;
+        var options = await galleryCatalog.ReadAsync();
+        if (galleryMode && !closed && !closing && activeGallery is null && ReferenceEquals(previous, galleries))
+            SetGalleryOptions(options, null);
     }
 
     private void SetGalleryOptions(PhotoGallery[] options, string? selected)
@@ -120,7 +205,6 @@ public sealed partial class PhotoWorkspaceWindow
                 .Select((path,index) => (path,index)).ToDictionary(p => p.path, p => (long)p.index, PhotoGalleryCatalog.Paths);
             galleryTabs.UpdateTabs(galleries, activeGallery?.Id);
             galleryImport.IsEnabled = activeGallery is not null;
-            galleryRefresh.IsEnabled = activeGallery is not null;
             galleryManager?.SetGalleries(options, galleryManager.SelectedGallery?.Id);
             galleryOverview.IsVisible = galleryMode && activeGallery is null && options.Length > 0;
             if (galleryOverview.IsVisible) BuildGalleryCards();
@@ -130,21 +214,73 @@ public sealed partial class PhotoWorkspaceWindow
 
     private void BuildGalleryCards()
     {
+        galleryOverviewCount.Text = $"{galleries.Length} 个图库";
         galleryCards.Children.Clear();
         foreach (var gallery in galleries)
         {
-            var name = new TextBlock { Text = gallery.Name, FontSize = 14, FontWeight = global::Avalonia.Media.FontWeight.SemiBold,
-                TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis };
-            var caption = new TextBlock { Text = $"{gallery.Folders.Length} 个文件夹 · {gallery.Files.Length} 张导入图片",
-                FontSize = 11, Foreground = StudioTheme.InkMuted };
-            var text = new StackPanel { Spacing = 5, Children = { name, caption } };
-            var icon = new PhosphorIcon("images", "light") { Width = 29, Height = 29, VerticalAlignment = VerticalAlignment.Center };
-            var content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Children = { icon, At(text, 1) } };
-            var card = new Button { Content = content, Width = 220, Margin = new Thickness(4), Padding = new Thickness(14, 11),
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Classes = { "secondary" } };
+            var icon = new PhosphorIcon("images") { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            TextElement.SetForeground(icon, StudioTheme.Accent);
+            var medallion = new Border
+            {
+                Width = 40, Height = 40,
+                CornerRadius = StudioTheme.RadiusLg,
+                Background = StudioTheme.AccentSoft,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = icon
+            };
+            var name = new TextBlock
+            {
+                Text = gallery.Name,
+                FontSize = 14,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = StudioTheme.InkPrimary,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var chevron = new PhosphorIcon("caret-right") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+            TextElement.SetForeground(chevron, StudioTheme.InkSubtle);
+            var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, Children = { name, At(chevron, 1) } };
+
+            var stats = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 10,
+                Children =
+                {
+                    Stat("folder", $"{gallery.Folders.Length} 个文件夹"),
+                    Stat("image-square", $"{gallery.Files.Length} 张导入")
+                }
+            };
+            var text = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { titleRow, stats } };
+            var content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Children = { medallion, At(text, 1) } };
+            var card = new Button
+            {
+                Content = content,
+                Width = 252,
+                Margin = new Thickness(0, 0, 12, 12),
+                Padding = new Thickness(14, 13),
+                Classes = { "gallery-overview-card" }
+            };
             AutomationProperties.SetName(card, $"打开图库 {gallery.Name}");
             card.Click += async (_, _) => await RunAsync(() => OpenGalleryAsync(gallery));
             galleryCards.Children.Add(card);
+        }
+
+        static StackPanel Stat(string iconName, string label)
+        {
+            var glyph = new PhosphorIcon(iconName) { Width = 12, Height = 12, VerticalAlignment = VerticalAlignment.Center };
+            TextElement.SetForeground(glyph, StudioTheme.InkSubtle);
+            return new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    glyph,
+                    new TextBlock { Text = label, FontSize = 11.5, Foreground = StudioTheme.InkMuted, VerticalAlignment = VerticalAlignment.Center }
+                }
+            };
         }
     }
 
@@ -218,28 +354,18 @@ public sealed partial class PhotoWorkspaceWindow
         var marked = host.Controller.State.Media.Where(m => MatchesGalleryVersion(m) && host.Controller.GetMediaTemplateId(m.Id) is not null)
             .Select(OriginalPath).OfType<string>().ToHashSet(PhotoGalleryCatalog.Paths);
         mediaPane.SetEmptyMessage(activeGallery is null ? "选择图库" : "图库中还没有图片",
-            activeGallery is null ? "点击图库页签，或用右上角的「＋」新建图库。" : "导入图片，或在「文件 → 管理图库」中添加文件夹。");
-        mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths);
-        removeMedia.IsEnabled = checkedPaths.Count > 0;
+            activeGallery is null ? "点击图库页签，或用页签旁的「＋」新建图库。" : "导入图片，或在「文件 → 管理图库」中添加文件夹。");
+        mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths,
+            row => galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels));
+        removeMedia.IsEnabled = checkedPaths.Any(mediaPane.InFilter);
         SyncPhotoDetails();
     }
 
-    private async Task<NativePreviewBitmapCache.Lease?> LoadGalleryThumbnailAsync(DesktopAssetRow row, CancellationToken token)
-    {
-        var edge = mediaPane.ThumbnailPixels;
-        await thumbnailSlots.WaitAsync(token).ConfigureAwait(false);
-        try
-        {
-            return await Task.Run(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                return galleryThumbnails.AcquirePhotoThumbnail(row.ThumbnailKey!, () => File.OpenRead(row.Id), edge);
-            }, token).ConfigureAwait(false);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException)
-        { return null; }
-        finally { thumbnailSlots.Release(); }
-    }
+    private Task<NativePreviewBitmapCache.Lease?> LoadGalleryThumbnailAsync(DesktopAssetRow row, CancellationToken token) =>
+        galleryThumbnails.AcquirePhotoThumbnailAsync(row.ThumbnailKey!, () => File.OpenRead(row.Id), mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
+
+    private Task<NativePreviewBitmapCache.Lease?> LoadWorkspaceThumbnailAsync(string url, CancellationToken token) =>
+        thumbnails.AcquirePhotoThumbnailAsync(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
 
     private async Task<string?> AskGalleryNameAsync(string title, string initial, Control? folders = null)
     {
@@ -281,13 +407,174 @@ public sealed partial class PhotoWorkspaceWindow
             await ChangeGalleryAsync(gallery.Id, g => g with { Name = name });
     }
 
+    private IReadOnlyList<Control> CreateGalleryTabCommands(GalleryTab tab)
+    {
+        if (!galleryMode || openingGalleryPhotos || detachingGallery || galleryManager is not null || !CanUseAssetCommands(host.Controller.State))
+            return [];
+        var gallery = galleries.FirstOrDefault(g => g.Id == tab.Id);
+        if (gallery is null) return [];
+
+        var edit = MoreCommand("编辑", "pencil", () => ManageGalleriesAsync(selectedGalleryId: gallery.Id));
+        var detachIcon = new PhosphorIcon("trash") { Width = 15, Height = 15 };
+        TextElement.SetForeground(detachIcon, StudioTheme.Danger);
+        var detach = new MenuItem
+        {
+            Header = "一键解除图库",
+            Icon = detachIcon,
+            Foreground = StudioTheme.Danger
+        };
+        AutomationProperties.SetName(detach, "一键解除图库");
+        ToolTip.SetTip(detach, "解除图库配置并释放本图库所有缓存与资源（保留磁盘原图）");
+        detach.Click += async (_, _) => await RunAsync(() => DetachGalleryAsync(gallery));
+        return [edit, new Separator(), detach];
+    }
+
+    private async Task DetachGalleryAsync(PhotoGallery gallery)
+    {
+        if (!galleryMode || openingGalleryPhotos || detachingGallery || galleryManager is not null || !CanUseAssetCommands(host.Controller.State))
+            return;
+        await RemoveGalleryAndReleaseResourcesAsync(gallery, showToast: true);
+    }
+
     private async Task DeleteGalleryAsync(PhotoGallery gallery)
     {
         var message = $"删除「{gallery.Name}」的图库配置？原始图片会保留。";
         if (galleryManager is not { IsOpen: true } manager ||
             !await manager.ShowNestedAsync(bg => new DesktopConfirmDialog(this, bg, "删除图库", message, true))) return;
-        var options = await galleryCatalog.UpdateAsync(all => all.Where(g => g.Id != gallery.Id).ToArray());
-        SetGalleryOptions(options, activeGallery?.Id);
+        await RemoveGalleryAndReleaseResourcesAsync(gallery, showToast: false);
+    }
+
+    private async Task RemoveGalleryAndReleaseResourcesAsync(PhotoGallery gallery, bool showToast)
+    {
+        if (detachingGallery || closing || closed) return;
+        detachingGallery = true;
+        try
+        {
+            gallery = galleries.FirstOrDefault(g => g.Id == gallery.Id) ?? gallery;
+            var isActive = activeGallery?.Id == gallery.Id;
+            var activePaths = isActive ? indexedGalleryFiles.Keys.ToHashSet(PhotoGalleryCatalog.Paths) : null;
+
+            HideAssetHover();
+            galleryTabs.CloseMenus();
+            mediaPane.CloseMenus();
+
+            var options = await galleryCatalog.UpdateAsync(all => all.Where(g => g.Id != gallery.Id).ToArray());
+            if (closing || closed) return;
+
+            bool BelongsToGallery(PhotoGallery target, string path) =>
+                target.Files.Contains(path, PhotoGalleryCatalog.Paths)
+                || (target.AddedOrder?.Contains(path, PhotoGalleryCatalog.Paths) == true)
+                || PhotoGalleryCatalog.ContainsFolder(target, Path.GetDirectoryName(path));
+
+            bool ExclusivelyInDetached(string path) =>
+                (BelongsToGallery(gallery, path) || activePaths?.Contains(path) == true)
+                && !options.Any(other => BelongsToGallery(other, path));
+
+            if (isActive)
+            {
+                galleryLoad?.Cancel();
+                enrichment?.Cancel();
+                detailsLoad?.Cancel();
+                details.Clear();
+                detailsPixels?.Dispose();
+                detailsPixels = null;
+                detailsKey = null;
+                mediaPane.ClearThumbnails();
+                inspectedFile = null;
+                galleryFiles = [];
+                presentedFiles = null;
+                galleryRows = [];
+                indexedGalleryFiles.Clear();
+                addedIndices.Clear();
+                currentPath = null;
+                checkedPaths.Clear();
+                galleryStatus.Text = "";
+                ToolTip.SetTip(galleryStatus, null);
+                galleryMetadataStatus.IsVisible = false;
+                mediaPane.Scroller.Offset = default;
+            }
+            else if (DetailsTarget() is { } detailsTarget && ExclusivelyInDetached(detailsTarget.File.Path))
+            {
+                detailsLoad?.Cancel();
+                details.Clear();
+                detailsPixels?.Dispose();
+                detailsPixels = null;
+                detailsKey = null;
+                inspectedFile = null;
+            }
+
+            await host.GalleryPhotos.ReleaseAsync();
+            if (closing || closed) return;
+
+            var state = host.Controller.State;
+            var workspaceIds = state.Media
+                .Where(m => OriginalPath(m) is { } p && ExclusivelyInDetached(p))
+                .Select(m => m.Id)
+                .ToArray();
+            if (workspaceIds.Length > 0)
+            {
+                if (HasUnappliedWatermark(state) && state.CurrentMediaId is { } cur && workspaceIds.Contains(cur, StringComparer.Ordinal))
+                    await appliedSession.DiscardAsync();
+                if (displayedPixels is not null && state.CurrentMediaId is { } shown && workspaceIds.Contains(shown, StringComparer.Ordinal))
+                {
+                    preview.Source = null;
+                    displayed = null;
+                    displayedUrl = null;
+                    displayedPixels.Dispose();
+                    displayedPixels = null;
+                }
+                await host.Controller.RemoveMediaAsync(workspaceIds);
+                if (closing || closed) return;
+                foreach (var id in workspaceIds)
+                {
+                    originalPathsByMediaId.Remove(id);
+                    editedFileVersions.Remove(id);
+                    workspaceFiles.Remove(id);
+                }
+            }
+
+            if (isActive)
+                galleryThumbnails.ClearUnused();
+            else
+                galleryThumbnails.ClearUnused(key => ThumbnailKeyPath(key) is not { } p || !ExclusivelyInDetached(p));
+
+            var remainingState = host.Controller.State;
+            var workspaceKeepKeys = remainingState.Media
+                .Select(m => WorkspaceFile(m).Row.ThumbnailKey!)
+                .ToHashSet(StringComparer.Ordinal);
+            if (isActive)
+                photoMetadata.Retain(workspaceKeepKeys);
+            else
+                photoMetadata.RemoveWhere(key => !workspaceKeepKeys.Contains(key)
+                    && ThumbnailKeyPath(key) is { } p && ExclusivelyInDetached(p));
+
+            var keepUrls = remainingState.Media
+                .Select(m => host.Controller.GetMediaPreviewUrl(m.Id))
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
+            if (remainingState.PreviewUrl is { } currentPreviewUrl) keepUrls.Add(currentPreviewUrl);
+            var activeFingerprint = remainingState.PreviewUrl is { } url
+                ? host.Controller.GetPublishedPreviewArtifact(url, remainingState.PreviewVersion)?.Fingerprint
+                : null;
+            thumbnails.ClearUnused(keepUrls.Contains);
+            previewPixels.ClearUnused(key => keepUrls.Contains(key) || (activeFingerprint is not null && key == activeFingerprint));
+
+            galleryCatalog.DeleteManagedImports(gallery.Files.Where(p => !options.Any(other => BelongsToGallery(other, p))));
+
+            SetGalleryOptions(options, isActive ? null : activeGallery?.Id);
+            mediaSignature = null;
+            Refresh();
+            if (showToast) ShowToast($"已解除图库「{gallery.Name}」并释放资源");
+        }
+        finally { detachingGallery = false; }
+    }
+
+    private static string? ThumbnailKeyPath(string key)
+    {
+        var last = key.LastIndexOf('|');
+        if (last <= 0) return null;
+        var previous = key.LastIndexOf('|', last - 1);
+        return previous > 0 ? key[..previous] : null;
     }
 
     private async Task ChangeGalleryAsync(string id, Func<PhotoGallery, PhotoGallery> change)
@@ -388,8 +675,11 @@ public sealed partial class PhotoWorkspaceWindow
             await ImportIntoGalleryAsync(gallery, selection.Sources);
     }
 
-    private string[] SelectedGalleryPaths() => checkedPaths.Count > 0 ? checkedPaths.ToArray() :
-        currentPath is null ? [] : [currentPath];
+    private string[] SelectedGalleryPaths()
+    {
+        var selected = checkedPaths.Where(mediaPane.InFilter).ToArray();
+        return selected.Length == 0 && currentPath is not null && mediaPane.InFilter(currentPath) ? [currentPath] : selected;
+    }
 
     private bool MatchesGalleryVersion(WMWorkspaceMedia media) =>
         OriginalPath(media) is { } path && indexedGalleryFiles.TryGetValue(path, out var file)

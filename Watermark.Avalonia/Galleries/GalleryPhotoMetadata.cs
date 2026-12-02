@@ -33,12 +33,37 @@ internal sealed class GalleryMetadataIndex
     private static readonly Dictionary<string, string> NoTags = [];
     private readonly Queue<Entry> recent = new();
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
-    public void Retain(IReadOnlySet<string> keys)
+    public int Count => entries.Count;
+    public void Clear()
     {
-        foreach (var key in entries.Keys)
-            if (!keys.Contains(key)) entries.TryRemove(key, out _);
+        foreach (var entry in entries.Values) Volatile.Write(ref entry.Details, null);
+        entries.Clear();
+        lock (recent) recent.Clear();
     }
-    public void Invalidate(string key) => entries.TryRemove(key, out _);
+    public void RemoveWhere(Func<string, bool> predicate)
+    {
+        HashSet<Entry>? removed = null;
+        foreach (var key in entries.Keys)
+        {
+            if (predicate(key) && entries.TryRemove(key, out var entry))
+            {
+                Volatile.Write(ref entry.Details, null);
+                (removed ??= []).Add(entry);
+            }
+        }
+        if (removed is null) return;
+        lock (recent)
+        {
+            var remaining = recent.Count;
+            while (remaining-- > 0)
+            {
+                var item = recent.Dequeue();
+                if (!removed.Contains(item)) recent.Enqueue(item);
+            }
+        }
+    }
+    public void Retain(IReadOnlySet<string> keys) => RemoveWhere(key => !keys.Contains(key));
+    public void Invalidate(string key) => RemoveWhere(k => StringComparer.Ordinal.Equals(k, key));
     public GalleryPhotoMetadata? Cached(GalleryFile file) => entries.TryGetValue(file.Row.ThumbnailKey!, out var e) ? Volatile.Read(ref e.Summary) : null;
     public GalleryPhotoMetadata Read(GalleryFile file, CancellationToken token, bool includeTags = false)
     {

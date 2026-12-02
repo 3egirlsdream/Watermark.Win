@@ -79,6 +79,8 @@ file-image
 file-magnifying-glass
 film-strip
 fire-truck
+flag
+flag-checkered
 flask
 flip-horizontal
 flip-vertical
@@ -161,6 +163,7 @@ sun
 sun-dim
 swap
 swatches
+tag
 target
 text-aa
 text-align-center

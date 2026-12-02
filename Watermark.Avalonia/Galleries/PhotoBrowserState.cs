@@ -5,14 +5,27 @@ namespace Watermark.Avalonia.Galleries;
 
 internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpen, bool Histogram, Dictionary<string, PhotoNotes> Notes, string[]? CollapsedSections = null, PhotoGridAppearance? Grid = null)
 {
+    public string[] TagLibrary { get; init; } = [];
     public static PhotoBrowserState Empty() => new(new(), false, false, new(PhotoGalleryCatalog.Paths));
 
     public PhotoBrowserState WithNote(string path, PhotoNotes? value)
     {
         var notes = new Dictionary<string, PhotoNotes>(Notes, PhotoGalleryCatalog.Paths);
         if (value is null) notes.Remove(path); else notes[path] = value;
-        return this with { Notes = notes };
+        return this with { Notes = notes, TagLibrary = MergeTags(TagLibrary, value?.Tags ?? []) };
     }
+
+    public PhotoBrowserState EditNotes(IReadOnlyDictionary<string, PhotoNotes> originals, Func<PhotoNotes, PhotoNotes> edit)
+    {
+        var notes = new Dictionary<string, PhotoNotes>(Notes, PhotoGalleryCatalog.Paths);
+        foreach (var (path, original) in originals)
+            notes[path] = edit(notes.GetValueOrDefault(path) ?? original);
+        return this with { Notes = notes, TagLibrary = MergeTags(TagLibrary, originals.Keys.SelectMany(path => notes[path].Tags)) };
+    }
+
+    private static string[] MergeTags(IEnumerable<string> existing, IEnumerable<string> added) =>
+        existing.Concat(added).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
 
     public PhotoBrowserState Normalize()
     {
@@ -25,7 +38,8 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
                 Group = Enum.IsDefined(options.Group) ? options.Group : PhotoGroup.None
             },
             Grid = (Grid ?? new PhotoGridAppearance()).Normalize(),
-            Notes = new(Notes ?? [], PhotoGalleryCatalog.Paths)
+            Notes = new(Notes ?? [], PhotoGalleryCatalog.Paths),
+            TagLibrary = TagLibrary ?? []
         };
     }
 }

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
@@ -14,15 +15,16 @@ public sealed partial class PhotoWorkspaceWindow
 {
     private GalleryManagerDialog? galleryManager;
 
-    private async Task ManageGalleriesAsync(GalleryFile? source = null)
+    private async Task ManageGalleriesAsync(GalleryFile? source = null, string? selectedGalleryId = null)
     {
         if (!initialized || !galleryMode || galleryManager is not null || openingGalleryPhotos) return;
         HideAssetHover();
+        galleryTabs.CloseMenus();
         string? open;
         try
         {
             open = await NativeDialogs.ShowInHostAsync<string>(this, ModalOverlayHost, applicationContent,
-                (_, background) => galleryManager = new GalleryManagerDialog(this, background, source));
+                (_, background) => galleryManager = new GalleryManagerDialog(this, background, source, selectedGalleryId));
         }
         finally { galleryManager = null; }
         if (open is not null && galleries.FirstOrDefault(g => g.Id == open) is { } gallery)
@@ -41,32 +43,71 @@ public sealed partial class PhotoWorkspaceWindow
         private readonly SourceSection imports;
         internal PhotoGallery? SelectedGallery => galleryList.SelectedItem as PhotoGallery;
 
-        public GalleryManagerDialog(PhotoWorkspaceWindow owner, Control background, GalleryFile? source)
-            : this(owner, background, source, new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 12, Margin = new Thickness(16) }) { }
+        public GalleryManagerDialog(PhotoWorkspaceWindow owner, Control background, GalleryFile? source, string? selectedGalleryId = null)
+            : this(owner, background, source, selectedGalleryId, new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 12, Margin = new Thickness(16) }) { }
 
-        private GalleryManagerDialog(PhotoWorkspaceWindow owner, Control background, GalleryFile? source, Grid form)
-            : base(owner, background, form, 800, "gallery-manager", "管理图库", false, () => { }, () => Task.CompletedTask)
+        private GalleryManagerDialog(PhotoWorkspaceWindow owner, Control background, GalleryFile? source, string? selectedGalleryId, Grid form)
+            : base(owner, background, form, 820, "gallery-manager", "管理图库", false, () => { }, () => Task.CompletedTask)
         {
             var add = owner.ToolbarCommand("plus", "新建图库", owner.CreateGalleryAsync);
-            var sidebar = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 6 };
+            var sidebar = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 8 };
             var galleryHeading = new Grid { ColumnDefinitions = new("*,Auto"), Children = { Heading("图库"), At(add, 1) } };
             sidebar.Children.Add(galleryHeading);
             ConfigureList(galleryList, "图库列表");
-            galleryList.ItemTemplate = new FuncDataTemplate<PhotoGallery>((g, _) => g is null ? null : ItemText(g.Name));
-            Grid.SetRow(galleryList, 1);
-            sidebar.Children.Add(galleryList);
+            galleryList.ItemTemplate = new FuncDataTemplate<PhotoGallery>((g, _) =>
+            {
+                if (g is null) return null;
+                var icon = new PhosphorIcon("images") { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center };
+                TextElement.SetForeground(icon, StudioTheme.Accent);
+                var name = ItemText(g.Name);
+                name.FontWeight = FontWeight.Medium;
+                var stats = new TextBlock
+                {
+                    Text = $"{g.Folders.Length} 文件夹 · {g.Files.Length} 导入",
+                    FontSize = 11,
+                    Foreground = StudioTheme.InkMuted,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                var info = new StackPanel { Spacing = 2, Children = { name, stats } };
+                return new Grid
+                {
+                    ColumnDefinitions = new("Auto,*"),
+                    ColumnSpacing = 9,
+                    Margin = new Thickness(2, 2),
+                    Children = { icon, At(info, 1) }
+                };
+            });
+            var galleryListGroup = new Border
+            {
+                Classes = { "settings-group" },
+                Padding = new Thickness(4),
+                Child = galleryList
+            };
+            Grid.SetRow(galleryListGroup, 1);
+            sidebar.Children.Add(galleryListGroup);
 
             Task ForSelected(Func<PhotoGallery, Task> action) =>
                 SelectedGallery is { } gallery ? action(gallery) : Task.CompletedTask;
             var rename = owner.ToolbarCommand("pencil", "重命名", () => ForSelected(owner.RenameGalleryAsync));
             var delete = owner.ToolbarCommand("trash", "删除图库", () => ForSelected(owner.DeleteGalleryAsync));
-            details.Children.Add(new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 4,
-                Children = { title, At(rename, 1), At(delete, 2) } });
+            var detailsHeader = new Border
+            {
+                Padding = new Thickness(0, 0, 0, 10),
+                BorderBrush = StudioTheme.DialogDivider,
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = new Grid
+                {
+                    ColumnDefinitions = new("*,Auto,Auto"),
+                    ColumnSpacing = 4,
+                    Children = { title, At(rename, 1), At(delete, 2) }
+                }
+            };
+            details.Children.Add(detailsHeader);
 
             folders = owner.CreateFolderSection(_ => ForSelected(owner.AddGalleryFoldersAsync),
                 (_, paths) => ForSelected(g => owner.ChangeGalleryAsync(g.Id, current => current with
                 { Folders = current.Folders.Except(paths, PhotoGalleryCatalog.Paths).ToArray() })));
-            imports = new SourceSection(owner, "单独导入的图片", "还没有单独导入的图片",
+            imports = new SourceSection(owner, "单独导入的图片", "还没有单独导入的图片", "image-square",
                 "导入图片", "file-arrow-down", _ => ForSelected(async gallery =>
                 {
                     await using var selection = await owner.PickWorkspacePhotosAsync($"导入图片到「{gallery.Name}」", true);
@@ -79,27 +120,38 @@ public sealed partial class PhotoWorkspaceWindow
             details.Children.Add(folders);
             details.Children.Add(imports);
 
-            var content = new Grid { ColumnDefinitions = new("192,1,*"), ColumnSpacing = 14 };
+            var content = new Grid { ColumnDefinitions = new("212,1,*"), ColumnSpacing = 14 };
             content.Children.Add(sidebar);
-            content.Children.Add(At(new Border { Background = StudioTheme.Border }, 1));
+            content.Children.Add(At(new Border { Background = StudioTheme.DialogDivider }, 1));
             content.Children.Add(At(details, 2));
             content.Children.Add(At(empty, 2));
             form.Children.Add(content);
             var close = FKDialogChrome.CreateActionButton("完成", "secondary", RequestClose);
             open = FKDialogChrome.CreateActionButton("打开图库", "primary", () => Complete(SelectedGallery?.Id));
-            var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-                Spacing = 8, Children = { close, open } };
+            var footer = new Border
+            {
+                BorderBrush = StudioTheme.DialogDivider,
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Padding = new Thickness(0, 12, 0, 0),
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { close, open }
+                }
+            };
             Grid.SetRow(footer, 1);
             form.Children.Add(footer);
 
             galleryList.SelectionChanged += (_, _) => ShowSources();
-            SetGalleries(owner.galleries, owner.activeGallery?.Id);
+            SetGalleries(owner.galleries, selectedGalleryId ?? owner.activeGallery?.Id);
             if (source?.SourceFolder is { } folder) folders.SelectPath(folder);
             if (source is { Imported: true }) imports.SelectPath(source.Path);
         }
 
         protected override Size? FrameSizeForViewport(Size viewport) => new Size(
-            Math.Min(800, Math.Max(0, viewport.Width - 48)), Math.Min(560, Math.Max(0, viewport.Height - 64)));
+            Math.Min(820, Math.Max(0, viewport.Width - 48)), Math.Min(580, Math.Max(0, viewport.Height - 64)));
 
         internal void SetGalleries(PhotoGallery[] options, string? selectedId)
         {
@@ -123,7 +175,7 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private SourceSection CreateFolderSection(Func<SourceSection, Task> add, Func<SourceSection, string[], Task> remove) =>
-        new(this, "来源文件夹", "还没有来源文件夹", "添加文件夹", "folder-open", add, "移除文件夹", remove);
+        new(this, "来源文件夹", "还没有来源文件夹", "folder", "添加文件夹", "folder-open", add, "移除文件夹", remove);
 
     private sealed class SourceSection : Grid
     {
@@ -133,12 +185,12 @@ public sealed partial class PhotoWorkspaceWindow
         private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
         private readonly Button remove;
 
-        public SourceSection(PhotoWorkspaceWindow owner, string label, string emptyText, string addLabel, string addIcon,
+        public SourceSection(PhotoWorkspaceWindow owner, string label, string emptyText, string itemIcon, string addLabel, string addIcon,
             Func<SourceSection, Task> addPaths, string removeLabel, Func<SourceSection, string[], Task> removePaths)
         {
             this.label = label;
             RowDefinitions = new("Auto,*");
-            RowSpacing = 4;
+            RowSpacing = 6;
             heading = Heading(label);
             var add = owner.ToolbarCommand(addIcon, addLabel, () => addPaths(this));
             remove = owner.ToolbarCommand("minus-square", removeLabel, () =>
@@ -151,16 +203,27 @@ public sealed partial class PhotoWorkspaceWindow
             {
                 if (path is null) return null;
                 var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+                var glyph = new PhosphorIcon(itemIcon) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center };
+                TextElement.SetForeground(glyph, StudioTheme.InkMuted);
                 var fullPath = ItemText(path);
                 fullPath.FontSize = 11;
                 fullPath.Foreground = StudioTheme.InkMuted;
-                var row = new StackPanel { Children = { ItemText(name.Length == 0 ? path : name), fullPath } };
+                var titleText = ItemText(name.Length == 0 ? path : name);
+                titleText.FontWeight = FontWeight.Medium;
+                var textStack = new StackPanel { Spacing = 1, Children = { titleText, fullPath } };
+                var row = new Grid
+                {
+                    ColumnDefinitions = new("Auto,*"),
+                    ColumnSpacing = 9,
+                    Margin = new Thickness(2, 2),
+                    Children = { glyph, At(textStack, 1) }
+                };
                 ToolTip.SetTip(row, path);
                 return row;
             });
             list.SelectionChanged += (_, _) => remove.IsEnabled = list.SelectedItems?.Count > 0;
             hint = EmptyMessage(emptyText);
-            var group = new Border { Classes = { "settings-group" }, Child = new Grid { Children = { list, hint } } };
+            var group = new Border { Classes = { "settings-group" }, Padding = new Thickness(4), Child = new Grid { Children = { list, hint } } };
             Grid.SetRow(group, 1);
             Children.Add(group);
         }

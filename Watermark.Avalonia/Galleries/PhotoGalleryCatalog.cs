@@ -64,6 +64,28 @@ internal sealed class PhotoGalleryCatalog(string directory)
         }
     }
 
+    public void DeleteManagedImports(IEnumerable<string> paths)
+    {
+        var importsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(directory, "Imports")))
+            + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (var path in paths.Distinct(Paths))
+        {
+            try
+            {
+                var full = Path.GetFullPath(path);
+                if (!full.StartsWith(importsRoot, comparison)) continue;
+                if (File.Exists(full)) File.Delete(full);
+                var parent = Path.GetDirectoryName(full);
+                if (parent is not null && Directory.Exists(parent)
+                    && parent.StartsWith(importsRoot, comparison)
+                    && !Directory.EnumerateFileSystemEntries(parent).Any())
+                    Directory.Delete(parent);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        }
+    }
+
     internal static string[] Include(IEnumerable<string> existing, IEnumerable<string> additions) =>
         existing.Concat(additions.Select(Path.GetFullPath)).Distinct(Paths).ToArray();
 

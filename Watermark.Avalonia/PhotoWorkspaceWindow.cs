@@ -1054,19 +1054,26 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private Task SetAllMediaSelectionAsync(bool selected)
     {
-        if (!galleryMode && activeGallery is not null && galleryFiles.Length > 0)
-            return EditGalleryPhotosAsync([currentPath ?? galleryFiles[0].Path], selection: selected ? galleryFiles.Select(f => f.Path).ToArray() : []);
-        if (galleryMode)
+        if (ShowingGalleryFiles)
         {
+            var visible = mediaPane.VisibleRows;
+            var selection = checkedPaths.Where(path => !mediaPane.InFilter(path)).ToHashSet(PhotoGalleryCatalog.Paths);
+            if (selected) selection.UnionWith(visible.Select(row => row.Id));
+            if (!galleryMode && visible.Count > 0)
+            {
+                var first = currentPath is not null && mediaPane.InFilter(currentPath) ? currentPath : visible[0].Id;
+                return EditGalleryPhotosAsync([first], selection: selection.ToArray());
+            }
             checkedPaths.Clear();
-            if (selected) checkedPaths.UnionWith(galleryFiles.Select(f => f.Path));
+            checkedPaths.UnionWith(selection);
             PresentGalleryFiles();
             return Task.CompletedTask;
         }
         var state = host.Controller.State;
-        return CanUseMediaCommands(state)
-            ? host.Controller.SetAllMediaSelectionAsync(selected, state.SessionGeneration)
-            : Task.CompletedTask;
+        if (!CanUseMediaCommands(state)) return Task.CompletedTask;
+        if (mediaPane.Filter == PhotoFilter.All) return host.Controller.SetAllMediaSelectionAsync(selected, state.SessionGeneration);
+        var ids = state.Media.Where(m => mediaPane.InFilter(m.Id) ? selected : m.IsSelected).Select(m => m.Id).ToArray();
+        return host.Controller.SetMediaSelectionAsync(ids, state.SessionGeneration);
     }
 
     private void OnStateChanged(WMWorkspaceState state)
@@ -1090,7 +1097,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         syncingWorkspaceScope = false;
         compare.IsChecked = state.IsComparingOriginal;
         compare.IsEnabled = !galleryMode && CanUseMediaCommands(state);
-        removeMedia.IsEnabled = ShowingGalleryFiles ? checkedPaths.Count > 0 : compare.IsEnabled && state.Media.Any(media => media.IsSelected);
+        removeMedia.IsEnabled = ShowingGalleryFiles ? checkedPaths.Any(mediaPane.InFilter) : compare.IsEnabled && state.Media.Any(media => media.IsSelected && mediaPane.InFilter(media.Id));
         cancel.IsEnabled = state.CanCancel;
         cancel.IsVisible = cancel.IsEnabled && !libraryPage.IsVisible;
         exportFrame.IsEnabled = !appliedSession.IsBusy;
@@ -1164,10 +1171,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         else if (!ShowingGalleryFiles && signature != mediaSignature)
         {
             var active = previewUrls.Values.OfType<string>().ToHashSet(StringComparer.Ordinal);
-            mediaPane.Present(state.Media, state.CurrentMediaId, _ => null, watermarked.Contains,
-                media => previewUrls.GetValueOrDefault(media.Id) is { } url && !closing && !closed
-                    ? thumbnails.AcquirePhotoThumbnail(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels)
-                    : null);
+            mediaPane.PresentWorkspace(state.Media, state.CurrentMediaId, previewUrls, watermarked.Contains,
+                (row, token) => row.ThumbnailKey is { } url && !closing && !closed
+                    ? LoadWorkspaceThumbnailAsync(url, token)
+                    : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
+                row => row.ThumbnailKey is { } url ? thumbnails.TryAcquireCachedPhoto(url, mediaPane.ThumbnailPixels) : null);
             thumbnails.ClearUnused(active.Contains);
             mediaSignature = signature;
             if (enrichment is null && NeedsMetadata(browser.Ordering) && state.Media.Any(media =>
@@ -1333,8 +1341,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         { e.Handled = true; await RunAsync(PasteGalleryFilesAsync); }
         else if (galleryMode && command && e.Key == Key.C && SelectedGalleryPaths() is { Length: > 0 } paths)
         { e.Handled = true; await RunAsync(() => CopyOriginalFilesAsync(paths)); }
-        else if (galleryMode && e.Key == Key.Enter && currentPath is not null && e.Source is Control target &&
-            target.GetVisualAncestors().Contains(mediaPane))
+        else if (galleryMode && e.Key == Key.Enter && currentPath is not null && mediaPane.InFilter(currentPath) && e.Source is Control target &&
+            target.GetVisualAncestors().Contains(mediaPane.MediaViewport))
         { e.Handled = true; await RunAsync(() => EditGalleryPhotosAsync(SelectedGalleryPaths())); }
         else if (command && e.Key == Key.OemBackslash && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         { e.Handled = true; ToggleMediaPane(); }

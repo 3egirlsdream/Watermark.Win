@@ -2,48 +2,63 @@
           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
           xmlns:g="using:Watermark.Avalonia.Galleries"
           x:Class="Watermark.Avalonia.Galleries.GalleryTabStrip"
-          AutomationProperties.Name="图库" AutoScrollToSelectedItem="True">
+          AutomationProperties.Name="图库" AutoScrollToSelectedItem="True"
+          VerticalAlignment="Center">
   <TabStrip.Template>
     <ControlTemplate>
       <ScrollViewer Name="PART_ScrollViewer" HorizontalScrollBarVisibility="Auto"
-                    VerticalScrollBarVisibility="Disabled" AllowAutoHide="False">
+                    VerticalScrollBarVisibility="Disabled" AllowAutoHide="True">
         <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
       </ScrollViewer>
     </ControlTemplate>
   </TabStrip.Template>
   <TabStrip.ItemsPanel>
-    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="3"/></ItemsPanelTemplate>
+    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4"/></ItemsPanelTemplate>
   </TabStrip.ItemsPanel>
   <TabStrip.ItemTemplate>
     <DataTemplate x:DataType="g:GalleryTab">
       <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" TextTrimming="CharacterEllipsis"
-                 FontSize="13" MaxWidth="170" VerticalAlignment="Center"/>
+                 FontSize="12" MaxWidth="168" VerticalAlignment="Center"/>
     </DataTemplate>
   </TabStrip.ItemTemplate>
   <TabStrip.Styles>
     <Style Selector="TabStripItem">
       <Setter Property="AutomationProperties.Name" Value="{Binding Name, DataType=g:GalleryTab}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+      <Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="MinHeight" Value="24"/>
+      <Setter Property="MinWidth" Value="0"/>
+      <Setter Property="Padding" Value="9,0"/>
+      <Setter Property="Margin" Value="0"/>
       <Setter Property="Template">
         <ControlTemplate>
-          <Border Name="TabSurface" CornerRadius="5,5,0,0" Background="Transparent">
-            <Grid RowDefinitions="*,2" MinHeight="32" MinWidth="60">
-              <ContentPresenter Name="PART_ContentPresenter" Margin="12,0" HorizontalAlignment="Center"
-                                VerticalAlignment="Center" Content="{TemplateBinding Content}"
-                                ContentTemplate="{TemplateBinding ContentTemplate}"/>
-              <Border Name="Indicator" Grid.Row="1" Margin="8,0" CornerRadius="1"/>
-            </Grid>
+          <Border Name="TabSurface" CornerRadius="12" Padding="{TemplateBinding Padding}"
+                  Background="{DynamicResource WorkspaceContentBrush}" BorderBrush="{DynamicResource WorkspaceDividerBrush}"
+                  BorderThickness="1">
+            <ContentPresenter Name="PART_ContentPresenter" HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
           </Border>
         </ControlTemplate>
       </Setter>
     </Style>
+    <Style Selector="TabStripItem:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
     <Style Selector="TabStripItem:pointerover /template/ Border#TabSurface">
       <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
     </Style>
-    <Style Selector="TabStripItem:selected /template/ Border#TabSurface">
-      <Setter Property="Background" Value="{DynamicResource WorkspaceContentBrush}"/>
+    <Style Selector="TabStripItem:selected">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
-    <Style Selector="TabStripItem:selected /template/ Border#Indicator">
-      <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+    <Style Selector="TabStripItem:selected /template/ Border#TabSurface">
+      <Setter Property="Background" Value="{DynamicResource InteractionSelectedBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource InteractionSelectedBrush}"/>
+    </Style>
+    <Style Selector="TabStripItem:focus-visible /template/ Border#TabSurface">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}"/>
     </Style>
   </TabStrip.Styles>
 </TabStrip>

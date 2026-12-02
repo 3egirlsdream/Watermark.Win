@@ -38,6 +38,11 @@ public sealed class FKFinderMacMigrationTests
             var menuRoot = Assert.Single(titleBar.GetVisualDescendants().OfType<Control>(),
                 c => AutomationProperties.GetAutomationId(c) == "desktop-workspace-toolbar");
             Assert.NotNull(window.TitleBarContent);
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.True(window.ExtendClientAreaToDecorationsHint);
+                Assert.Equal(SystemDecorations.BorderOnly, window.SystemDecorations);
+            }
 
             var expectedMenus = new[]
             {
@@ -56,18 +61,27 @@ public sealed class FKFinderMacMigrationTests
                 Assert.Equal(label, AutomationProperties.GetName(btn));
                 Assert.NotNull(btn.ContextMenu);
                 Assert.NotEmpty(btn.ContextMenu!.Items);
+                if (OperatingSystem.IsWindows())
+                    Assert.Equal(FontWeight.Normal, btn.FontWeight);
             }
 
-            // 1b. Sidebar collapse/expand toggle sits right of traffic lights and toggles media pane
+            // The leading title-bar action follows the current workspace.
             var sidebarToggle = Assert.Single(menuRoot.GetVisualDescendants().OfType<Button>(),
                 b => AutomationProperties.GetAutomationId(b) == "desktop-media-sidebar-toggle");
             var mediaStrip = Assert.Single(window.GetVisualDescendants().OfType<DesktopMediaStrip>());
             Assert.True(mediaStrip.IsVisible);
-            // The initial full-width browser enters the split workspace before sidebar toggling.
-            Assert.Equal("进入水印工作台", AutomationProperties.GetName(sidebarToggle));
+            var refresh = Assert.Single(menuRoot.GetVisualDescendants().OfType<Button>(),
+                b => AutomationProperties.GetAutomationId(b) == "desktop-gallery-refresh");
+            Assert.True(refresh.IsEffectivelyVisible);
+            Assert.False(sidebarToggle.IsEffectivelyVisible);
             Assert.InRange(mediaStrip.Bounds.Width, window.ClientSize.Width - 3, window.ClientSize.Width);
-            sidebarToggle.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var view = menuRoot.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "视图");
+            view.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var enterWorkspace = view.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "进入水印工作台"));
+            enterWorkspace.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
             window.UpdateLayout();
+            Assert.False(refresh.IsEffectivelyVisible);
+            Assert.True(sidebarToggle.IsEffectivelyVisible);
             Assert.Equal("收起素材库", AutomationProperties.GetName(sidebarToggle));
             sidebarToggle.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
