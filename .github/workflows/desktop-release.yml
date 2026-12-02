@@ -140,9 +140,38 @@ jobs:
           path: artifacts/macos-release/*
           if-no-files-found: error
 
-  publish:
+  windows-regression:
     if: github.event_name == 'push' && needs.version.outputs.release == 'true'
     needs: [version, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+    steps:
+      - name: Require Windows CI to pass on this release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow avalonia-windows.yml \
+            --event push --commit "$GITHUB_SHA" --branch master --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -z "$run_id" ]]; then
+            echo "::error::No Windows CI run found for $GITHUB_SHA"
+            exit 1
+          fi
+          echo "Windows CI: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id"
+          while true; do
+            result=$(gh run view "$run_id" --repo "$GITHUB_REPOSITORY" --json status,conclusion \
+              --jq 'if .status == "completed" then .conclusion else .status end')
+            case "$result" in
+              success) break ;;
+              queued|requested|pending|waiting|in_progress) sleep 30 ;;
+              *) echo "::error::Windows CI for $GITHUB_SHA ended with $result"; exit 1 ;;
+            esac
+          done
+
+  publish:
+    if: github.event_name == 'push' && needs.version.outputs.release == 'true'
+    needs: [version, windows, macos, windows-regression]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

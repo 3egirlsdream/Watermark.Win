@@ -106,7 +106,7 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 
 Mac 包沿用 `Litograph.app`、主程序 `Litograph`、显示名「轻影」、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。
 
-两端构建成功后，发布 job 用 GitHub OIDC 身份向原有后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 直传七牛并校验 CDN 内容哈希。凭证限定对象键和文件大小。带版本的文件只允许新增，官网的两个固定下载地址允许更新。后台 `CloudSync/SaveVersion` 按平台记录客户端标识、版本、后台返回的 `downloadUrl` 和完整更新说明，写入后用 `GetVersion` 回读。修改发布工作流或上传脚本时，CI 用 1 字节的大小验证七种凭证，全程只检查授权。若发布中断，从该次运行选择 **Re-run failed jobs**，复用原始签名产物。
+两端构建成功且同一提交的 Windows 回归工作流全部通过后，发布 job 用 GitHub OIDC 身份向原有后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 直传七牛并校验 CDN 内容哈希。凭证限定对象键和文件大小。带版本的文件只允许新增，官网的两个固定下载地址允许更新。后台 `CloudSync/SaveVersion` 按平台记录客户端标识、版本、后台返回的 `downloadUrl` 和完整更新说明，写入后用 `GetVersion` 回读。修改发布工作流或上传脚本时，CI 用 1 字节的大小验证七种凭证，全程只检查授权。若发布中断，从该次运行选择 **Re-run failed jobs**，复用原始签名产物。
 
 **GitHub Actions 凭据**
 
