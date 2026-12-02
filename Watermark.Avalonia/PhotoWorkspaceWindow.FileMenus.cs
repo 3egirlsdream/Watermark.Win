@@ -50,8 +50,6 @@ public sealed partial class PhotoWorkspaceWindow
         if (galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file))
             menu.Add(MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask));
         menu.AddRange(CreateFileCommands(paths));
-        menu.Add(new Separator());
-        menu.Add(MoreCommand("从图库移除", "minus-square", RemoveFromGallery));
         return menu;
     }
 
@@ -83,7 +81,7 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var bar = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 4, MinWidth = 204 };
         Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths));
-        Add("删除", removeTip, "trash", remove, canRemove, danger: true);
+        Add("移除", removeTip, "minus-square", remove, canRemove);
         Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1);
         return new MenuItem
         {
@@ -91,15 +89,10 @@ public sealed partial class PhotoWorkspaceWindow
             Template = new FuncControlTemplate<MenuItem>((_, _) => new Border { Padding = new Thickness(4, 4, 4, 4), Child = bar })
         };
 
-        void Add(string title, string tip, string icon, Func<Task> run, bool enabled = true, bool danger = false)
+        void Add(string title, string tip, string icon, Func<Task> run, bool enabled = true)
         {
             var glyph = new PhosphorIcon(icon) { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Center };
             var caption = new TextBlock { Text = title, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
-            if (danger)
-            {
-                global::Avalonia.Controls.Documents.TextElement.SetForeground(glyph, StudioTheme.Danger);
-                caption.Foreground = StudioTheme.Danger;
-            }
             var button = new Button
             {
                 Height = 46, MinHeight = 46, MinWidth = 0, Padding = new Thickness(4, 0),

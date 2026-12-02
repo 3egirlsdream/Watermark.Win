@@ -158,8 +158,10 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var contextMenu = OpenContextMenu(paths[1]);
             var commands = contextMenu.ItemsView.OfType<MenuItem>().ToArray();
             Assert.DoesNotContain(commands, m => m.Header is "移到废纸篓…" or "移到回收站…");
-            Assert.Contains(commands, m => Equals(m.Header, "从图库移除"));
-            Click(Quick(contextMenu, "删除"));
+            Assert.DoesNotContain(commands, m => Equals(m.Header, "从图库移除"));
+            var remove = Quick(contextMenu, "移除");
+            Assert.Equal("从当前图库移除，保留原始文件", ToolTip.GetTip(remove));
+            Click(remove);
             await Until(() => Tiles().Length == 2 && Tiles().All(b => AutomationProperties.GetName(b) != "second.png"));
             Assert.Equal(original, File.ReadAllBytes(paths[1]));
             var restored = await catalog.ReadAsync();
@@ -178,7 +180,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 var quick = context.ItemsView.OfType<MenuItem>().First();
                 quick.ApplyTemplate();
                 var buttons = quick.GetVisualDescendants().OfType<Button>().ToArray();
-                Assert.Equal(new[] { "复制", "删除", "重命名" }, buttons.Select(AutomationProperties.GetName));
+                Assert.Equal(new[] { "复制", "移除", "重命名" }, buttons.Select(AutomationProperties.GetName));
                 return buttons.Single(b => AutomationProperties.GetName(b) == name);
             }
             Button[] Tiles() => strip.GetVisualDescendants().OfType<Button>()
