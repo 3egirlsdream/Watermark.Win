@@ -112,7 +112,7 @@ Mac 包沿用 `Litograph.app`、主程序 `Litograph`、显示名「轻影」、
 
 - `SUBMODULE_SSH_KEY`、`SUBMODULE_KNOWN_HOSTS` 用于检出私有共享库。七牛 AK/SK 保存在后台，发布 job 只需要 `id-token: write`。
 - Apple 沿用 FKFinder 的五个 Secret 名称。`WEBSITE_DEVELOPER_ID_P12_BASE64` 和 `WEBSITE_DEVELOPER_ID_P12_PASSWORD` 用于导入签名身份。轻影同时分发应用和 PKG，因此轻影仓库的 PKCS#12 要包含团队 `AXBYDPHN88` 的 Developer ID Application 和 Developer ID Installer 证书及对应私钥。
-- `WEBSITE_NOTARY_KEY_BASE64`、`WEBSITE_NOTARY_KEY_ID`、`WEBSITE_NOTARY_ISSUER_ID` 用于 Apple 公证。使用本机钥匙串打包时可设置 `WEBSITE_NOTARY_PROFILE` 和 `WEBSITE_SIGNING_IDENTITY`。打包脚本要求应用及安装器公证均为 Accepted，并校验装订票据。
+- `WEBSITE_NOTARY_KEY_BASE64`、`WEBSITE_NOTARY_KEY_ID`、`WEBSITE_NOTARY_ISSUER_ID` 用于 Apple 公证。使用本机钥匙串打包时可设置 `WEBSITE_NOTARY_PROFILE` 和 `WEBSITE_SIGNING_IDENTITY`。打包脚本要求应用及安装器公证均为 Accepted，并校验装订票据。在 Actions 中手动运行桌面发布工作流，可在当前 `master` 版本验证 Mac 签名和公证，验包后丢弃测试产物。
 
 App Store 走独立渠道，商店宿主以 `MacDistributionChannel=AppStore` 编译，检查更新时打开轻影的商店页面。
 

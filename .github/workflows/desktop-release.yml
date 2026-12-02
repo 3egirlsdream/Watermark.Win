@@ -1,6 +1,7 @@
 name: Publish desktop sideload packages
 
 on:
+  workflow_dispatch:
   push:
     branches: [master]
     paths:
@@ -23,12 +24,12 @@ jobs:
           fetch-depth: 0
       - id: detect
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.before || github.sha }}
         run: python3 scripts/release/version.py "$BEFORE"
 
   check-upload-contract:
     needs: version
-    if: needs.version.outputs.release == 'false'
+    if: github.event_name == 'push' && needs.version.outputs.release == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -95,7 +96,7 @@ jobs:
 
   macos:
     needs: version
-    if: needs.version.outputs.release == 'true'
+    if: github.ref == 'refs/heads/master' && (needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: macos-15
     timeout-minutes: 180
     steps:
@@ -133,12 +134,14 @@ jobs:
           /usr/bin/arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           bash scripts/build-macos-pkg.sh artifacts/macos-release
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
         with:
           name: macos-sideload
           path: artifacts/macos-release/*
           if-no-files-found: error
 
   publish:
+    if: github.event_name == 'push' && needs.version.outputs.release == 'true'
     needs: [version, windows, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 60
