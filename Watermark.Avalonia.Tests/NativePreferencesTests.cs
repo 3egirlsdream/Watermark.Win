@@ -47,6 +47,83 @@ public sealed partial class NativePreferencesTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LogoLibrary_StartupAndFirstVisitShareThePackAndPreserveExistingImages(bool existingLibrary)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-logo-bootstrap", Guid.NewGuid().ToString("N"));
+        var paths = Paths(root);
+        var preset = Convert.FromBase64String(PngData(SKColors.Blue).Split(',')[1]);
+        var personal = Convert.FromBase64String(PngData(SKColors.Red).Split(',')[1]);
+        var archive = LogoArchive(preset, preset);
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new DownloadHandler(archive) { Respond = token => response.Task.WaitAsync(token) };
+        using var http = new HttpClient(handler);
+        var api = new APIHelper();
+        typeof(APIHelper).GetField("client", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(api, http);
+        try
+        {
+            Directory.CreateDirectory(paths.LogoesFolder);
+            if (existingLibrary)
+            {
+                await File.WriteAllBytesAsync(Path.Combine(paths.LogoesFolder, "personal.png"), personal);
+                await File.WriteAllBytesAsync(Path.Combine(paths.LogoesFolder, "brand.png"), personal);
+            }
+            var workbench = new WMResourceLibraryService(api, paths, installDefaultLogos: true);
+            var picker = new WMResourceLibraryService(api, paths, installDefaultLogos: true);
+            var startup = workbench.EnsureDefaultLogosAsync();
+            var opening = picker.ListAsync(WMResourceKind.Logo);
+            Assert.False(opening.IsCompleted);
+            response.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) });
+            await startup;
+            var items = await opening;
+            Assert.Equal(existingLibrary ? 3 : 2, items.Count);
+            Assert.All(items, item => Assert.StartsWith("data:image/", item.PreviewUrl));
+            Assert.Equal(existingLibrary ? personal : preset, await File.ReadAllBytesAsync(Path.Combine(paths.LogoesFolder, "brand.png")));
+
+            foreach (var item in items) Assert.True((await picker.DeleteAsync(WMResourceKind.Logo, item.Id)).Succeeded);
+            var reopened = new WMResourceLibraryService(api, paths, installDefaultLogos: true);
+            Assert.Empty(await reopened.ListAsync(WMResourceKind.Logo));
+            Assert.Equal(1, handler.Calls);
+        }
+        finally
+        {
+            response.TrySetCanceled();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task LogoLibrary_RetriesOnOpenAndKeepsLocalImagesAvailableOffline()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-logo-retry", Guid.NewGuid().ToString("N"));
+        var paths = Paths(root);
+        var png = Convert.FromBase64String(PngData(SKColors.Blue).Split(',')[1]);
+        var handler = new DownloadHandler(LogoArchive(png))
+        {
+            Respond = _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))
+        };
+        using var http = new HttpClient(handler);
+        var api = new APIHelper();
+        typeof(APIHelper).GetField("client", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(api, http);
+        var library = new WMResourceLibraryService(api, paths, installDefaultLogos: true);
+        try
+        {
+            await Assert.ThrowsAsync<HttpRequestException>(() => library.ListAsync(WMResourceKind.Logo));
+            using var image = new MemoryStream(png);
+            Assert.True((await library.ImportAsync(WMResourceKind.Logo, "custom.png", image)).Succeeded);
+            var local = Assert.Single(await library.ListAsync(WMResourceKind.Logo));
+            handler.Respond = null;
+            var items = await library.ListAsync(WMResourceKind.Logo);
+            Assert.Equal(2, items.Count);
+            Assert.Contains(local, items);
+            Assert.Contains(items, item => item.Id == "brand.png");
+            Assert.Equal(3, handler.Calls);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Theory]
     [InlineData("offline")]
     [InlineData("invalid-archive")]
     [InlineData("no-icons")]

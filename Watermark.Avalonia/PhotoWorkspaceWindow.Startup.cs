@@ -50,7 +50,16 @@ public sealed partial class PhotoWorkspaceWindow
             await templateLibrary.Library.RefreshChangedAsync(token);
             token.ThrowIfCancellationRequested();
             RefreshLibrary();
-            if (loadInstalledSettings) _ = RefreshStoredAccountAsync();
+            if (loadInstalledSettings)
+            {
+                _ = RefreshStoredAccountAsync();
+                try { await application.Resources.EnsureDefaultLogosAsync(token); }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    // Opening the library retries a failed startup download.
+                    System.Diagnostics.Trace.TraceWarning($"预置图标下载失败：{ex.Message}");
+                }
+            }
         }
         catch (OperationCanceledException) when (startup.IsCancellationRequested)
         {

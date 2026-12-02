@@ -461,7 +461,7 @@ public sealed class WMCacheMaintenanceService(
                     DeleteDirectory(paths.MarketFolder);
                     break;
                 case WMCacheArea.LogoLibrary:
-                    await ResetLogoLibraryAsync(token).ConfigureAwait(false);
+                    await WMDefaultLogoLibrary.InstallAsync(api, paths.LogoesFolder, reset: true, token).ConfigureAwait(false);
                     break;
             }
             var summary = await MeasureAsync().ConfigureAwait(false);
@@ -473,36 +473,6 @@ public sealed class WMCacheMaintenanceService(
             var summary = await MeasureAsync(CancellationToken.None).ConfigureAwait(false);
             await RecordAsync("cache-clear-failed", ex.GetType().Name).ConfigureAwait(false);
             return new WMCacheResult(false, ex.Message, summary);
-        }
-    }
-
-    private async Task ResetLogoLibraryAsync(CancellationToken token)
-    {
-        var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths.LogoesFolder));
-        var staging = Path.Combine(Path.GetDirectoryName(target)!, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
-        var gate = WMResourceLibraryService.GetLogoGate(target);
-        await gate.WaitAsync(token).ConfigureAwait(false);
-        try
-        {
-            await api.DownloadLogoes(staging, token).ConfigureAwait(false);
-            var logos = Directory.GetFiles(staging, "*.png");
-            if (logos.Length == 0)
-                throw new InvalidDataException("下载的图标库没有内置图标，请重试。");
-            foreach (var logo in logos)
-            {
-                token.ThrowIfCancellationRequested();
-                using var codec = WMImageBitmap.OpenCodec(logo);
-                // Some built-in logos have JPEG bytes under their historical .png names.
-                if (codec?.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg))
-                    throw new InvalidDataException($"内置图标“{Path.GetFileName(logo)}”无法读取，请重试。");
-            }
-            token.ThrowIfCancellationRequested();
-            WMTemplateStore.PublishStagedDirectory(staging, target);
-        }
-        finally
-        {
-            WMTemplateStore.TryDeleteDirectory(staging);
-            gate.Release();
         }
     }
 
@@ -537,6 +507,63 @@ public sealed class WMCacheMaintenanceService(
         ?? Task.CompletedTask;
 }
 
+internal static class WMDefaultLogoLibrary
+{
+    private const string InstalledMarker = ".default-logos-v1";
+
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> LogoGates =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    internal static SemaphoreSlim GetGate(string directory) =>
+        LogoGates.GetOrAdd(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), _ => new SemaphoreSlim(1, 1));
+
+    internal static async Task InstallAsync(APIHelper api, string directory, bool reset, CancellationToken token)
+    {
+        var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        var staging = Path.Combine(Path.GetDirectoryName(target)!, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
+        var gate = GetGate(target);
+        await gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!reset && File.Exists(Path.Combine(target, InstalledMarker))) return;
+
+            await api.DownloadLogoes(staging, token).ConfigureAwait(false);
+            var logos = Directory.GetFiles(staging, "*.png");
+            if (logos.Length == 0)
+                throw new InvalidDataException("下载的图标库没有内置图标，请重试。");
+            foreach (var logo in logos)
+            {
+                token.ThrowIfCancellationRequested();
+                using var codec = WMImageBitmap.OpenCodec(logo);
+                // Some built-in logos have JPEG bytes under their historical .png names.
+                if (codec?.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg))
+                    throw new InvalidDataException($"内置图标“{Path.GetFileName(logo)}”无法读取，请重试。");
+            }
+            token.ThrowIfCancellationRequested();
+            if (reset)
+            {
+                File.WriteAllBytes(Path.Combine(staging, InstalledMarker), []);
+                WMTemplateStore.PublishStagedDirectory(staging, target);
+            }
+            else
+            {
+                Directory.CreateDirectory(target);
+                foreach (var logo in logos)
+                {
+                    var destination = Path.Combine(target, Path.GetFileName(logo));
+                    if (!File.Exists(destination)) File.Move(logo, destination);
+                }
+                File.WriteAllBytes(Path.Combine(target, InstalledMarker), []);
+            }
+        }
+        finally
+        {
+            WMTemplateStore.TryDeleteDirectory(staging);
+            gate.Release();
+        }
+    }
+}
+
 public enum WMResourceKind { Logo, Font }
 public sealed record WMResourceItem(
     string Id,
@@ -548,28 +575,33 @@ public sealed record WMResourceResult(bool Succeeded, string Message);
 
 public interface IWMResourceLibraryService
 {
+    Task EnsureDefaultLogosAsync(CancellationToken token = default) => Task.CompletedTask;
     Task<IReadOnlyList<WMResourceItem>> ListAsync(WMResourceKind kind, CancellationToken token = default);
     Task<WMResourceResult> ImportAsync(WMResourceKind kind, string fileName, Stream content, CancellationToken token = default);
     Task<WMResourceResult> DownloadFontAsync(string fontName, CancellationToken token = default);
     Task<WMResourceResult> DeleteAsync(WMResourceKind kind, string id, CancellationToken token = default);
 }
 
-public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfiguration = null) : IWMResourceLibraryService
+public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfiguration = null, bool installDefaultLogos = false) : IWMResourceLibraryService
 {
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> LogoGates =
-        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-
-    internal static SemaphoreSlim GetLogoGate(string directory) =>
-        LogoGates.GetOrAdd(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), _ => new SemaphoreSlim(1, 1));
-
     private WMAppPath paths => pathConfiguration ?? Global.AppPath;
+    public Task EnsureDefaultLogosAsync(CancellationToken token = default) => installDefaultLogos
+        ? WMDefaultLogoLibrary.InstallAsync(api, paths.LogoesFolder, reset: false, token)
+        : Task.CompletedTask;
+
     public async Task<IReadOnlyList<WMResourceItem>> ListAsync(WMResourceKind kind, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         if (kind == WMResourceKind.Logo)
         {
             var directory = paths.LogoesFolder;
-            var gate = GetLogoGate(directory);
+            try { await EnsureDefaultLogosAsync(token).ConfigureAwait(false); }
+            catch (Exception) when (!token.IsCancellationRequested && Directory.Exists(directory) &&
+                                    Directory.EnumerateFiles(directory).Any(IsImage))
+            {
+                // User images remain available offline. The next visit retries the preset pack.
+            }
+            var gate = WMDefaultLogoLibrary.GetGate(directory);
             await gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
@@ -631,7 +663,7 @@ public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfi
             : Path.GetFileName(fileName);
         var target = Path.Combine(directory, safeName);
         var temporary = target + $".{Guid.NewGuid():N}.tmp";
-        var gate = kind == WMResourceKind.Logo ? GetLogoGate(directory) : null;
+        var gate = kind == WMResourceKind.Logo ? WMDefaultLogoLibrary.GetGate(directory) : null;
         if (gate is not null) await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
@@ -671,7 +703,7 @@ public sealed class WMResourceLibraryService(APIHelper api, WMAppPath? pathConfi
     {
         token.ThrowIfCancellationRequested();
         var directory = kind == WMResourceKind.Logo ? paths.LogoesFolder : paths.FontFolder;
-        var gate = kind == WMResourceKind.Logo ? GetLogoGate(directory) : null;
+        var gate = kind == WMResourceKind.Logo ? WMDefaultLogoLibrary.GetGate(directory) : null;
         if (gate is not null) await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {

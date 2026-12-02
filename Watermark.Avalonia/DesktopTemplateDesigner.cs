@@ -86,7 +86,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         this.posterAssets = posterAssets;
         this.openAssetPreview = openAssetPreview;
         if (instancePreview is not null) inspector.PrimarySourceSize = () => instancePreview.SourceSize;
-        resourceLibrary = resources ?? new WMResourceLibraryService(new APIHelper());
+        resourceLibrary = resources ?? new WMResourceLibraryService(new APIHelper(), installDefaultLogos: true);
         this.defaultTemplatesRoot = defaultTemplatesRoot;
         templateDirectory = configPath is null ? null : Path.GetDirectoryName(configPath);
         Focusable = true; ClipToBounds = true;

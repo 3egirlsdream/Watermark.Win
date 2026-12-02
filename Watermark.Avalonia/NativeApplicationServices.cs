@@ -21,7 +21,7 @@ public sealed record NativeApplicationServices(
             new WMMembershipService(new WMMembershipPaymentGateway(api), new DesktopAlipayLauncher(),
                 new WMPendingMembershipStore(), new WMSystemMembershipPaymentClock(), accounts, external),
             new WMAppSettingsService(accounts), new WMCacheMaintenanceService(sessions, api),
-            new WMAppUpdateService(new NativeDesktopUpdateHost(external)), new WMResourceLibraryService(api), external);
+            new WMAppUpdateService(new NativeDesktopUpdateHost(external)), new WMResourceLibraryService(api, installDefaultLogos: true), external);
     }
     private sealed class DesktopAlipayLauncher : IWMAlipayAppLauncher
     {
