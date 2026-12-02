@@ -5,6 +5,7 @@
 /.vs
 **/bin/
 **/obj/
+TestResults/
 /artifacts/test-results/
 /bin/Debug/net8.0-windows
 /bin/Debug/net8.0-windows/runtimes/win-arm64/native/WebView2Loader.dll
@@ -74,6 +75,8 @@ global.json
 Watermark.Razor.Tests/bin
 Watermark.Razor.Tests/obj
 /Watermark.Andorid/ReleasePackages/
+/outputs/
+/Litograph-*.dmg
 /tmp/
 artifacts
 design

@@ -1,0 +1,670 @@
+{
+  "files": [
+    {
+      "file": "app-output\\qa-grid (1).jpg",
+      "bytes": 7672,
+      "sha256": "93ab199b6b3e868bf4acd7232829cf33c85f3827ec97ddefd549ff39fb22acc5",
+      "size": [
+        600,
+        400
+      ],
+      "format": "JPEG",
+      "bits": 8,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": null,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-grid (1).png",
+      "bytes": 20010,
+      "sha256": "02b05d55812f66ce486d46bc72b237a45b78b2fb5b0593292a315793415c1bba",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-grid.jpg",
+      "bytes": 7956,
+      "sha256": "712a3a4e48e38f013bdca6d499deff19d48003ae9f1a41229e4cb20099e09765",
+      "size": [
+        400,
+        600
+      ],
+      "format": "JPEG",
+      "bits": 8,
+      "iccBytes": 336,
+      "make": "Audit Camera",
+      "model": "Parity 600x400",
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-grid.png",
+      "bytes": 26113,
+      "sha256": "404a3234ffb1622fd98526bbf8a65dbae6f1f3d7bf3e9851cda34265d3bcceb0",
+      "size": [
+        400,
+        600
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": "Audit Camera",
+      "model": "Parity 600x400",
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-stars-1 (1).png",
+      "bytes": 60154,
+      "sha256": "5b5345420a7d6cd6441a291030cb91ec14d2dff29259834a9e4f26aacc549bf4",
+      "size": [
+        597,
+        398
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-stars-1 (2).png",
+      "bytes": 60154,
+      "sha256": "5b5345420a7d6cd6441a291030cb91ec14d2dff29259834a9e4f26aacc549bf4",
+      "size": [
+        597,
+        398
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-stars-1.png",
+      "bytes": 41681,
+      "sha256": "cb8bccd55997f1357615def63b08a9b1a449d28c23e6eebb631a094d7985e7c5",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-stars-2 (1).png",
+      "bytes": 34551,
+      "sha256": "4f9e2b1e5177c933d0a95cc458af682a4f82455506965e2b32c95ba917b4b51d",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-stars-2 (2).png",
+      "bytes": 34551,
+      "sha256": "4f9e2b1e5177c933d0a95cc458af682a4f82455506965e2b32c95ba917b4b51d",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-stars-2.png",
+      "bytes": 34551,
+      "sha256": "4f9e2b1e5177c933d0a95cc458af682a4f82455506965e2b32c95ba917b4b51d",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-stars-3 (1).png",
+      "bytes": 35170,
+      "sha256": "ed01d024b6b40416c3443cb8efeb578df97cf5156ad68332a52ca129d159480e",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-stars-3 (2).png",
+      "bytes": 35170,
+      "sha256": "ed01d024b6b40416c3443cb8efeb578df97cf5156ad68332a52ca129d159480e",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\qa-stars-3.png",
+      "bytes": 35170,
+      "sha256": "ed01d024b6b40416c3443cb8efeb578df97cf5156ad68332a52ca129d159480e",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "app-output\\Windows 当前验收-01.png",
+      "bytes": 12462,
+      "sha256": "859345e816dbd9ca8ec92a2698dc1195080bcda5a97d00f5d4efce31437817d9",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-bayer-srgb.png",
+      "bytes": 26230,
+      "sha256": "1379ccbbbd7302e183d8e4857fa3abcc1419b79a6f45645ca7cbc7276de95152",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": "Watermark QA",
+      "model": "Synthetic DNG",
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid (1).png",
+      "bytes": 20010,
+      "sha256": "02b05d55812f66ce486d46bc72b237a45b78b2fb5b0593292a315793415c1bba",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid (1).tiff",
+      "bytes": 9882,
+      "sha256": "76ae772bc1ba770026f3a6dc1ea998f1e9a0e49f79012a513afb2a85e5a54473",
+      "size": [
+        600,
+        400
+      ],
+      "format": "TIFF",
+      "bits": [
+        16,
+        16,
+        16,
+        16
+      ],
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid (2).png",
+      "bytes": 25251,
+      "sha256": "0426699df2349b6a5562251f0de5f3b9825525a02c291f0add5a1b56aa7170ac",
+      "size": [
+        400,
+        600
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": "Audit Camera",
+      "model": "Parity 600x400",
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid (3).png",
+      "bytes": 20010,
+      "sha256": "02b05d55812f66ce486d46bc72b237a45b78b2fb5b0593292a315793415c1bba",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid (4).png",
+      "bytes": 20009,
+      "sha256": "c53a227806a5bf5f68d587c1e148f503591c109488a739b6693363a1e44b743e",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid (5).png",
+      "bytes": 40038,
+      "sha256": "dbd8fa7a23bf93a1e9d8fc3a66fa74893e3fa460fe5aa1c05e1b05128328611c",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid (6).png",
+      "bytes": 20009,
+      "sha256": "c53a227806a5bf5f68d587c1e148f503591c109488a739b6693363a1e44b743e",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid (7).png",
+      "bytes": 19986,
+      "sha256": "745789e968ed1e8665ee5cc7c81939e327cefb3bc70585c3240c1498d17a9f30",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid.png",
+      "bytes": 25251,
+      "sha256": "0426699df2349b6a5562251f0de5f3b9825525a02c291f0add5a1b56aa7170ac",
+      "size": [
+        400,
+        600
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": "Audit Camera",
+      "model": "Parity 600x400",
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-grid.tiff",
+      "bytes": 15370,
+      "sha256": "b7dbb2398d4636fd3e7ad95cbd028734019f1cc37d8e719d2b39321c09387762",
+      "size": [
+        400,
+        600
+      ],
+      "format": "TIFF",
+      "bits": [
+        16,
+        16,
+        16,
+        16
+      ],
+      "iccBytes": 336,
+      "make": "Audit Camera",
+      "model": "Parity 600x400",
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-orientation6.png",
+      "bytes": 26113,
+      "sha256": "404a3234ffb1622fd98526bbf8a65dbae6f1f3d7bf3e9851cda34265d3bcceb0",
+      "size": [
+        400,
+        600
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": "Audit Camera",
+      "model": "Parity 600x400",
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-stars-1.png",
+      "bytes": 35019,
+      "sha256": "78b8474745a98f87e5eb0fc3b867965f93b2d173a812e3256fd251d82ea966f6",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-stars-2.png",
+      "bytes": 34551,
+      "sha256": "4f9e2b1e5177c933d0a95cc458af682a4f82455506965e2b32c95ba917b4b51d",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "chinese-output\\qa-stars-3.png",
+      "bytes": 35170,
+      "sha256": "ed01d024b6b40416c3443cb8efeb578df97cf5156ad68332a52ca129d159480e",
+      "size": [
+        600,
+        400
+      ],
+      "format": "PNG",
+      "bits": 16,
+      "iccBytes": 336,
+      "make": null,
+      "model": null,
+      "orientation": 1,
+      "alpha8": [
+        255,
+        255
+      ]
+    }
+  ],
+  "pngTiffMaximumDifference16": 0,
+  "rotationDifference8": [
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      0
+    ]
+  ],
+  "exposurePlusOneMaximumDifference16": 44,
+  "posterLine": {
+    "row": 80,
+    "first": 60,
+    "lastExclusive": 300,
+    "pixels": 240
+  },
+  "galaxyTransforms": [
+    {
+      "M11": 1.0001105519232183,
+      "M12": 1.43534284450723e-05,
+      "M21": -1.43534284450723e-05,
+      "M22": 1.0001105519232183,
+      "Tx": 1.9570423349199455,
+      "Ty": 0.9897799408629737
+    },
+    {
+      "M11": 1,
+      "M12": 0,
+      "M21": 0,
+      "M22": 1,
+      "Tx": 0,
+      "Ty": 0
+    },
+    {
+      "M11": 1.0002233253426633,
+      "M12": 0.00024332920299906656,
+      "M21": -0.00024332920299906656,
+      "M22": 1.0002233253426633,
+      "Tx": 2.8500464395646152,
+      "Ty": -0.927036664589707
+    }
+  ],
+  "tests": {
+    "razor.trx": {
+      "total": "464",
+      "executed": "464",
+      "passed": "464",
+      "failed": "0",
+      "error": "0",
+      "timeout": "0",
+      "aborted": "0",
+      "inconclusive": "0",
+      "passedButRunAborted": "0",
+      "notRunnable": "0",
+      "notExecuted": "0",
+      "disconnected": "0",
+      "warning": "0",
+      "completed": "0",
+      "inProgress": "0",
+      "pending": "0"
+    },
+    "shared.trx": {
+      "total": "131",
+      "executed": "131",
+      "passed": "131",
+      "failed": "0",
+      "error": "0",
+      "timeout": "0",
+      "aborted": "0",
+      "inconclusive": "0",
+      "passedButRunAborted": "0",
+      "notRunnable": "0",
+      "notExecuted": "0",
+      "disconnected": "0",
+      "warning": "0",
+      "completed": "0",
+      "inProgress": "0",
+      "pending": "0"
+    },
+    "x64-final.trx": {
+      "total": "595",
+      "executed": "595",
+      "passed": "595",
+      "failed": "0",
+      "error": "0",
+      "timeout": "0",
+      "aborted": "0",
+      "inconclusive": "0",
+      "passedButRunAborted": "0",
+      "notRunnable": "0",
+      "notExecuted": "0",
+      "disconnected": "0",
+      "warning": "0",
+      "completed": "0",
+      "inProgress": "0",
+      "pending": "0"
+    }
+  },
+  "note": "Poster Chinese text was visually inspected; Model sample X-T5 is absent in runtime output. Editor missing-glyph screenshot is a failed preview case, not an accepted rendering."
+}

@@ -1,0 +1,275 @@
+{
+  "ID": "BCA52BA4475F43848D144B396057F34F",
+  "Name": "Windows 当前验收",
+  "BorderThickness": {
+    "Bottom": 0.0,
+    "Left": 0.0,
+    "Right": 0.0,
+    "Top": 0.0
+  },
+  "BackgroundColor": "#FFFFFFFF",
+  "ImageProperties": {
+    "EnableShadow": false,
+    "ShadowRange": 30,
+    "ShadowColor": "#707070ff",
+    "EnableRadius": false,
+    "CornerRadius": 15,
+    "EnableGaussianBlur": false,
+    "GaussianDeep": 50,
+    "Show": false
+  },
+  "EnableMarginXS": false,
+  "BorderSameWidth": {
+    "Bottom": false,
+    "Left": false,
+    "Right": false,
+    "Top": false,
+    "AllTrue": false,
+    "AnyTrue": false,
+    "TrueCount": 0
+  },
+  "Lines": [
+    {
+      "Orientation": 0,
+      "Thickness": 1,
+      "Color": "#000000ff",
+      "Enabled": true,
+      "PNode": {
+        "SEQ": 1,
+        "PID": "0"
+      },
+      "Name": "新分割线",
+      "ID": "4DE84C5B64064B72912CB9E026CD6B2C",
+      "Percent": 40.0,
+      "Style": {
+        "Position": 1,
+        "Width": {
+          "Unit": 1,
+          "Value": 40.0
+        },
+        "Height": {
+          "Unit": 0,
+          "Value": 0.0
+        },
+        "Margin": {
+          "Bottom": 0.0,
+          "Left": 0.0,
+          "Right": 0.0,
+          "Top": 0.0
+        },
+        "Padding": {
+          "Bottom": 0.0,
+          "Left": 0.0,
+          "Right": 0.0,
+          "Top": 0.0
+        },
+        "Overflow": 1,
+        "Top": {
+          "Unit": 1,
+          "Value": 20.0
+        },
+        "Right": null,
+        "Bottom": null,
+        "Left": {
+          "Unit": 1,
+          "Value": 10.0
+        },
+        "ZIndex": 0,
+        "Flex": 0,
+        "FlexDirection": 0,
+        "FlexReverse": false,
+        "JustifyContent": 0,
+        "AlignItems": 1,
+        "Gap": 0.0,
+        "Transform": {
+          "OffsetXPercent": 0.0,
+          "OffsetYPercent": 0.0,
+          "ScaleX": 1.0,
+          "ScaleY": 1.0,
+          "Rotation": 0.0
+        }
+      },
+      "IsLocked": false
+    }
+  ],
+  "Logos": [],
+  "Texts": [
+    {
+      "FontSize": 4.0,
+      "LetterSpacing": 0.0,
+      "IsBold": false,
+      "IsItalic": false,
+      "FontColor": "#000000ff",
+      "FontFamily": "MiSans.ttf",
+      "Exifs": [
+        {
+          "Prefix": "Windows 当前验收",
+          "PrefixStyle": {
+            "Enabled": false,
+            "FontSize": 0.0,
+            "IsBold": false,
+            "IsItalic": false,
+            "FontColor": null,
+            "FontFamily": null
+          },
+          "Suffix": "",
+          "SuffixStyle": {
+            "Enabled": false,
+            "FontSize": 0.0,
+            "IsBold": false,
+            "IsItalic": false,
+            "FontColor": null,
+            "FontFamily": null
+          },
+          "Value": "",
+          "ValueStyle": {
+            "Enabled": false,
+            "FontSize": 0.0,
+            "IsBold": false,
+            "IsItalic": false,
+            "FontColor": null,
+            "FontFamily": null
+          },
+          "Key": "",
+          "ToLower": false,
+          "ToUpper": false,
+          "GanZhi": false,
+          "LocationType": -1,
+          "DateTimeFormat": "yyyy-MM-dd HH:mm:ss",
+          "RemoveString": "",
+          "SeparatorAfter": null,
+          "EmptyValueFallback": ""
+        },
+        {
+          "Prefix": "",
+          "PrefixStyle": {
+            "Enabled": false,
+            "FontSize": 0.0,
+            "IsBold": false,
+            "IsItalic": false,
+            "FontColor": null,
+            "FontFamily": null
+          },
+          "Suffix": "",
+          "SuffixStyle": {
+            "Enabled": false,
+            "FontSize": 0.0,
+            "IsBold": false,
+            "IsItalic": false,
+            "FontColor": null,
+            "FontFamily": null
+          },
+          "Value": "X-T5",
+          "ValueStyle": {
+            "Enabled": false,
+            "FontSize": 0.0,
+            "IsBold": false,
+            "IsItalic": false,
+            "FontColor": null,
+            "FontFamily": null
+          },
+          "Key": "Model",
+          "ToLower": false,
+          "ToUpper": false,
+          "GanZhi": false,
+          "LocationType": -1,
+          "DateTimeFormat": "yyyy-MM-dd HH:mm:ss",
+          "RemoveString": "",
+          "SeparatorAfter": " ",
+          "EmptyValueFallback": ""
+        }
+      ],
+      "EnableBorder": false,
+      "BorderRadius": 5,
+      "BorderColor": "#e3e3e3ff",
+      "BorderWidth": 1,
+      "BorderPadding": 0,
+      "BindedContainerId": "",
+      "TextWrap": false,
+      "Enabled": true,
+      "PNode": {
+        "SEQ": 0,
+        "PID": "0"
+      },
+      "Name": "新文字",
+      "ID": "09217310A7BE4F98BEC04D13E12AB0A8",
+      "Style": {
+        "Position": 1,
+        "Width": {
+          "Unit": 0,
+          "Value": 0.0
+        },
+        "Height": {
+          "Unit": 0,
+          "Value": 0.0
+        },
+        "Margin": {
+          "Bottom": 0.0,
+          "Left": 0.0,
+          "Right": 0.0,
+          "Top": 0.0
+        },
+        "Padding": {
+          "Bottom": 0.0,
+          "Left": 0.0,
+          "Right": 0.0,
+          "Top": 0.0
+        },
+        "Overflow": 1,
+        "Top": {
+          "Unit": 1,
+          "Value": 10.0
+        },
+        "Right": null,
+        "Bottom": null,
+        "Left": {
+          "Unit": 1,
+          "Value": 10.0
+        },
+        "ZIndex": 0,
+        "Flex": 1,
+        "FlexDirection": 0,
+        "FlexReverse": false,
+        "JustifyContent": 0,
+        "AlignItems": 1,
+        "Gap": 0.0,
+        "Transform": {
+          "OffsetXPercent": 0.0,
+          "OffsetYPercent": 0.0,
+          "ScaleX": 1.0,
+          "ScaleY": 1.0,
+          "Rotation": 0.0
+        }
+      },
+      "IsLocked": false
+    }
+  ],
+  "Containers": [],
+  "Version": 0,
+  "LayoutSchemaVersion": 2,
+  "PosterManifest": {
+    "PrimaryAssetSlotId": null,
+    "AssetSlots": [],
+    "ThemeTags": [],
+    "SuggestedAssetCategories": []
+  },
+  "FrameProperties": {
+    "EnableShadow": false,
+    "ShadowRange": 30,
+    "ShadowColor": "#707070ff",
+    "EnableRadius": false,
+    "CornerRadius": 15,
+    "EnableGaussianBlur": false,
+    "GaussianDeep": 50,
+    "Enabled": false,
+    "BorderPadding": 0,
+    "BeforeBkTransparent": false,
+    "AspectRatio": null
+  },
+  "CanvasSizing": {
+    "Mode": 1,
+    "ReferenceWidth": 600,
+    "ReferenceHeight": 400,
+    "AspectRatio": 1.5
+  }
+}
