@@ -92,7 +92,7 @@ public sealed partial class PhotoWorkspaceWindow
         Grid.SetColumnSpan(assetHoverLayer, galleryMode ? 3 : 1);
         galleryToolbar.IsVisible = galleryMode;
         mediaPane.ShowGalleryColumns = galleryMode;
-        galleryOverview.IsVisible = galleryMode && activeGallery is null && galleries.Length > 0;
+        galleryOverview.IsVisible = ShowingGalleryOverview;
         mediaPane.IsVisible = mediaPaneHost.IsVisible = visible && (galleryMode || mediaPaneVisible);
         mediaSplitter.IsEnabled = true;
         mediaSplitter.IsVisible = visible && !galleryMode && mediaPaneVisible;

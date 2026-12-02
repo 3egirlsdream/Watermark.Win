@@ -193,7 +193,7 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
             var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
             var host = Field<WMNativeWorkspaceHost>(window, "host");
             var select = window.GetVisualDescendants().OfType<TabStrip>().Single(c => AutomationProperties.GetName(c) == "图库");
-            await WaitForAsync(() => select.Items.Count == 1 && library.Library.Templates.Count == 1);
+            await WaitForAsync(() => select.Items.Count == 2 && library.Library.Templates.Count == 1);
             select.SelectedIndex = 0;
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             await WaitForAsync(() => strip.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "gallery.png"));

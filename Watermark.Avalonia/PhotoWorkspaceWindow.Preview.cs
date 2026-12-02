@@ -9,12 +9,12 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var pair = contextSelected ? mediaPane.SelectedVisibleRows.Take(2).ToArray() : [];
         var state = host.Controller.State;
-        var galleryId = activeGallery?.Id;
+        var tab = activeTab;
         var inGallery = galleryMode;
         var command = MoreCommand("对比照片", "columns", async () =>
         {
             if (pair.Length != 2 || !IsWorkspaceContextCurrent(state) ||
-                activeGallery?.Id != galleryId || galleryMode != inGallery) return;
+                activeTab != tab || galleryMode != inGallery) return;
             var window = new PhotoComparisonWindow(pair[0].DisplayName, pair[1].DisplayName);
             await window.ShowForAsync(this, (index, token) => LoadPhotoAsync(pair[index], token));
         });

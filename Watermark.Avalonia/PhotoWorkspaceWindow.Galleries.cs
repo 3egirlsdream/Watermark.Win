@@ -24,6 +24,8 @@ public sealed partial class PhotoWorkspaceWindow
     private readonly HashSet<string> checkedPaths = new(PhotoGalleryCatalog.Paths);
     private PhotoGallery[] galleries = [];
     private PhotoGallery? activeGallery;
+    private GalleryTab? activeTab;
+    private string[] markedPaths = [];
     private GalleryFile[] galleryFiles = [];
     private GalleryFile[]? presentedFiles;
     private DesktopAssetRow[] galleryRows = [];
@@ -39,7 +41,8 @@ public sealed partial class PhotoWorkspaceWindow
     private Button galleryImport = null!;
     private Button galleryReturn = null!;
     private bool galleryMode = true;
-    private bool ShowingGalleryFiles => galleryMode || activeGallery is not null;
+    private bool ShowingGalleryFiles => galleryMode || activeTab is not null;
+    private bool ShowingGalleryOverview => galleryMode && activeTab is null && galleries.Length > 0;
     private bool updatingGalleryTabs;
     private bool openingGalleryPhotos;
     private bool detachingGallery;
@@ -98,9 +101,8 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPane.AddBrowserOverview(galleryOverview);
         galleryTabs.SelectionChanged += async (_, _) =>
         {
-            if (!updatingGalleryTabs && galleryTabs.SelectedItem is GalleryTab tab &&
-                galleries.FirstOrDefault(g => g.Id == tab.Id) is { } gallery)
-                await RunAsync(() => OpenGalleryAsync(gallery));
+            if (!updatingGalleryTabs && galleryTabs.SelectedItem is GalleryTab tab)
+                await RunAsync(() => OpenGalleryTabAsync(tab));
         };
         galleryTabs.CreateTabCommands = CreateGalleryTabCommands;
         galleryImport = ToolbarCommand("file-arrow-down", "导入图片", ImportAsync, primary: true);
@@ -174,7 +176,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task RefreshGalleryBrowserAsync()
     {
-        if (activeGallery is not null)
+        if (activeTab is not null)
         {
             await ReloadGalleryAsync();
             return;
@@ -182,36 +184,47 @@ public sealed partial class PhotoWorkspaceWindow
 
         var previous = galleries;
         var options = await galleryCatalog.ReadAsync();
-        if (galleryMode && !closed && !closing && activeGallery is null && ReferenceEquals(previous, galleries))
+        if (galleryMode && !closed && !closing && activeTab is null && ReferenceEquals(previous, galleries))
             SetGalleryOptions(options, null);
     }
 
-    private void SetGalleryOptions(PhotoGallery[] options, string? selected)
+    private void SetGalleryOptions(PhotoGallery[] options, GalleryTab? selected)
+    {
+        var previous = activeTab;
+        galleries = options;
+        activeGallery = null;
+        activeTab = selected;
+        if (selected is { Kind: GalleryTabKind.Gallery })
+        {
+            activeGallery = galleries.FirstOrDefault(g => g.Id == selected.Id);
+            activeTab = activeGallery is null ? null : GalleryTab.FromGallery(activeGallery);
+        }
+        if (previous?.Kind != activeTab?.Kind || previous?.Id != activeTab?.Id)
+        {
+            galleryLoad?.Cancel();
+            enrichment?.Cancel();
+            inspectedFile = null;
+            galleryFiles = [];
+            currentPath = null;
+            checkedPaths.Clear();
+            mediaPane.Scroller.Offset = default;
+            galleryStatus.Text = "";
+            ToolTip.SetTip(galleryStatus, null);
+            PresentGalleryFiles();
+        }
+        addedIndices = (activeGallery?.AddedOrder ?? activeGallery?.Files ?? []).Distinct(PhotoGalleryCatalog.Paths)
+            .Select((path,index) => (path,index)).ToDictionary(p => p.path, p => (long)p.index, PhotoGalleryCatalog.Paths);
+        SyncGalleryTabs();
+        galleryImport.IsEnabled = activeGallery is not null;
+        galleryManager?.SetGalleries(options, galleryManager.SelectedGallery?.Id);
+        galleryOverview.IsVisible = ShowingGalleryOverview;
+        if (galleryOverview.IsVisible) BuildGalleryCards();
+    }
+
+    private void SyncGalleryTabs()
     {
         updatingGalleryTabs = true;
-        try
-        {
-            var previous = activeGallery;
-            galleries = options;
-            activeGallery = galleries.FirstOrDefault(g => g.Id == selected);
-            if (previous is not null && activeGallery is null)
-            {
-                galleryLoad?.Cancel();
-                galleryFiles = [];
-                currentPath = null;
-                checkedPaths.Clear();
-                galleryStatus.Text = "";
-                ToolTip.SetTip(galleryStatus, null);
-                PresentGalleryFiles();
-            }
-            addedIndices = (activeGallery?.AddedOrder ?? activeGallery?.Files ?? []).Distinct(PhotoGalleryCatalog.Paths)
-                .Select((path,index) => (path,index)).ToDictionary(p => p.path, p => (long)p.index, PhotoGalleryCatalog.Paths);
-            galleryTabs.UpdateTabs(galleries, activeGallery?.Id);
-            galleryImport.IsEnabled = activeGallery is not null;
-            galleryManager?.SetGalleries(options, galleryManager.SelectedGallery?.Id);
-            galleryOverview.IsVisible = galleryMode && activeGallery is null && options.Length > 0;
-            if (galleryOverview.IsVisible) BuildGalleryCards();
-        }
+        try { galleryTabs.UpdateTabs(galleries, browser.TagLibrary, activeTab); }
         finally { updatingGalleryTabs = false; }
     }
 
@@ -287,36 +300,33 @@ public sealed partial class PhotoWorkspaceWindow
         }
     }
 
-    private async Task OpenGalleryAsync(PhotoGallery gallery)
+    private Task OpenGalleryAsync(PhotoGallery gallery) => OpenGalleryTabAsync(GalleryTab.FromGallery(gallery));
+
+    private async Task OpenGalleryTabAsync(GalleryTab tab)
     {
         if (openingGalleryPhotos || !galleryMode) return;
-        galleryLoad?.Cancel();
-        if (activeGallery?.Id != gallery.Id)
-        {
-            inspectedFile = null;
-            enrichment?.Cancel();
-            galleryFiles = [];
-            checkedPaths.Clear();
-            currentPath = null;
-            mediaPane.Scroller.Offset = default;
-            PresentGalleryFiles();
-        }
-        SetGalleryOptions(galleries, gallery.Id);
+        SetGalleryOptions(galleries, tab);
         await ReloadGalleryAsync();
     }
 
-    private async Task ReloadGalleryAsync()
+    private Task ReloadGalleryAsync() => ReloadGalleryAsync(null);
+
+    private async Task ReloadGalleryAsync(string[]? updatedMarks)
     {
         galleryLoad?.Cancel();
         enrichment?.Cancel();
-        if (activeGallery is not { } gallery) return;
+        if (activeTab is not { } tab) return;
+        var gallery = activeGallery;
         using var load = new CancellationTokenSource();
         galleryLoad = load;
         galleryStatus.Text = "正在读取图片…";
         try
         {
             GallerySnapshot? last = null;
-            await foreach (var snapshot in GalleryFileLoader.LoadAsync(gallery, load.Token))
+            if (gallery is null) markedPaths = updatedMarks ?? MarkedPaths(tab);
+            var snapshots = gallery is not null ? GalleryFileLoader.LoadAsync(gallery, load.Token)
+                : GalleryFileLoader.LoadMarkedFilesAsync(markedPaths, load.Token);
+            await foreach (var snapshot in snapshots)
             {
                 if (load.IsCancellationRequested || closed || closing) return;
                 if (!ReferenceEquals(snapshot.Files, last?.Files))
@@ -326,7 +336,7 @@ public sealed partial class PhotoWorkspaceWindow
                 }
                 last = snapshot;
             }
-            await RememberGalleryOrderAsync(gallery, load.Token);
+            if (gallery is not null) await RememberGalleryOrderAsync(gallery, load.Token);
             load.Token.ThrowIfCancellationRequested();
             photoMetadata.Retain(galleryFiles.Select(f => f.Row.ThumbnailKey!).ToHashSet(StringComparer.Ordinal));
             await EnrichGalleryAsync();
@@ -347,7 +357,7 @@ public sealed partial class PhotoWorkspaceWindow
     private void PresentGalleryFiles()
     {
         if (!ShowingGalleryFiles) return;
-        galleryOverview.IsVisible = galleryMode && activeGallery is null && galleries.Length > 0;
+        galleryOverview.IsVisible = ShowingGalleryOverview;
         if (!ReferenceEquals(presentedFiles, galleryFiles))
         {
             galleryRows = galleryFiles.Select(file => file.Row with { Facts = FactsFor(file, photoMetadata.Cached(file)) }).ToArray();
@@ -356,8 +366,14 @@ public sealed partial class PhotoWorkspaceWindow
         }
         var marked = host.Controller.State.Media.Where(m => MatchesGalleryVersion(m) && host.Controller.GetMediaTemplateId(m.Id) is not null)
             .Select(OriginalPath).OfType<string>().ToHashSet(PhotoGalleryCatalog.Paths);
-        mediaPane.SetEmptyMessage(activeGallery is null ? "选择图库" : "图库中还没有图片",
-            activeGallery is null ? "点击图库页签，或用页签旁的「＋」新建图库。" : "导入图片，或在「文件 → 管理图库」中添加文件夹。");
+        var (title, hint) = activeTab?.Kind switch
+        {
+            GalleryTabKind.Favorites => ("还没有收藏的照片", "在照片上点击「收藏」后，即可在这里查看。"),
+            GalleryTabKind.Tag => ("还没有使用此标签的照片", $"给照片添加「{activeTab.Name}」标签后，即可在这里查看。"),
+            GalleryTabKind.Gallery => ("图库中还没有图片", "导入图片，或在「文件 → 管理图库」中添加文件夹。"),
+            _ => ("选择图库", "点击图库页签，或用页签旁的「＋」新建图库。")
+        };
+        mediaPane.SetEmptyMessage(title, hint);
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths,
             row => galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels));
         removeMedia.IsEnabled = checkedPaths.Any(mediaPane.InFilter);
@@ -399,7 +415,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (await AskGalleryNameAsync("新建图库", "", folders) is not { } name) return;
         var gallery = PhotoGallery.Create(name) with { Folders = folders.Paths };
         var options = await galleryCatalog.UpdateAsync(all => [.. all, gallery]);
-        SetGalleryOptions(options, activeGallery?.Id);
+        SetGalleryOptions(options, activeTab);
         if (galleryManager is { IsOpen: true } manager) manager.SelectGallery(gallery.Id);
         else await OpenGalleryAsync(gallery);
     }
@@ -412,7 +428,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private IReadOnlyList<Control> CreateGalleryTabCommands(GalleryTab tab)
     {
-        if (!galleryMode || openingGalleryPhotos || detachingGallery || galleryManager is not null || !CanUseAssetCommands(host.Controller.State))
+        if (tab.Kind != GalleryTabKind.Gallery || !galleryMode || openingGalleryPhotos || detachingGallery || galleryManager is not null || !CanUseAssetCommands(host.Controller.State))
             return [];
         var gallery = galleries.FirstOrDefault(g => g.Id == tab.Id);
         if (gallery is null) return [];
@@ -564,7 +580,8 @@ public sealed partial class PhotoWorkspaceWindow
 
             galleryCatalog.DeleteManagedImports(gallery.Files.Where(p => !options.Any(other => BelongsToGallery(other, p))));
 
-            SetGalleryOptions(options, isActive ? null : activeGallery?.Id);
+            SetGalleryOptions(options, isActive ? null : activeTab);
+            if (activeTab is { Kind: not GalleryTabKind.Gallery }) await ReloadGalleryAsync();
             mediaSignature = null;
             Refresh();
             if (showToast) ShowToast($"已解除图库「{gallery.Name}」并释放资源");
@@ -588,7 +605,7 @@ public sealed partial class PhotoWorkspaceWindow
             return all.Select(g => g.Id == id ? change(g) : g).ToArray();
         });
         if (closing || closed) return;
-        SetGalleryOptions(options, activeGallery?.Id);
+        SetGalleryOptions(options, activeTab);
         if (activeGallery?.Id == id) await ReloadGalleryAsync();
     }
 
@@ -633,7 +650,7 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var (options, _) = await galleryCatalog.ImportAsync(gallery.Id, sources);
         if (closed || closing) return;
-        SetGalleryOptions(options, activeGallery?.Id ?? (openFromOverview ? gallery.Id : null));
+        SetGalleryOptions(options, activeTab ?? (openFromOverview ? GalleryTab.FromGallery(gallery) : null));
         if (activeGallery?.Id == gallery.Id) await ReloadGalleryAsync();
     }
 
@@ -656,7 +673,7 @@ public sealed partial class PhotoWorkspaceWindow
         var (options, paths) = await galleryCatalog.ImportAsync(gallery.Id, originals);
         if (!IsWorkspaceContextCurrent(expected)) return;
         for (var i = 0; i < supported.Length; i++) originalPathsByMediaId[supported[i].Media.Id] = paths[i];
-        SetGalleryOptions(options, activeGallery?.Id);
+        SetGalleryOptions(options, activeTab);
         if (activeGallery?.Id == gallery.Id)
         {
             checkedPaths.UnionWith(paths);

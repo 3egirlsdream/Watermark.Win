@@ -39,7 +39,7 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
             },
             Grid = (Grid ?? new PhotoGridAppearance()).Normalize(),
             Notes = new(Notes ?? [], PhotoGalleryCatalog.Paths),
-            TagLibrary = TagLibrary ?? []
+            TagLibrary = MergeTags(TagLibrary ?? [], (Notes ?? []).Values.SelectMany(n => n.Tags))
         };
     }
 }

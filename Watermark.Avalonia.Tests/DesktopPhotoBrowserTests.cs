@@ -190,7 +190,7 @@ public sealed class DesktopPhotoBrowserTests
             await catalog.UpdateAsync(_ => [PhotoGallery.Create("旅行") with { Folders = [folder] }]);
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName); window.Show();
             var select = Named<TabStrip>(window, "图库");
-            await Until(() => select.Items.Count == 1); select.SelectedIndex = 0;
+            await Until(() => select.Items.Count == 2); select.SelectedIndex = 0;
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             var cache = (NativePreviewBitmapCache)typeof(PhotoWorkspaceWindow).GetField("galleryThumbnails", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
             await Until(() => cache.DecodeCount == 2);
@@ -233,7 +233,7 @@ public sealed class DesktopPhotoBrowserTests
             settings.IsOpen = false;
             window.Close(); await Until(() => !window.IsVisible);
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName); window.Show();
-            select = Named<TabStrip>(window, "图库"); await Until(() => select.Items.Count == 1);
+            select = Named<TabStrip>(window, "图库"); await Until(() => select.Items.Count == 2);
             strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             panel = window.GetVisualDescendants().OfType<PhotoDetailsPanel>().Single();
             Assert.True(panel.IsEffectivelyVisible);

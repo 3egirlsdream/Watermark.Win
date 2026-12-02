@@ -164,7 +164,7 @@ public sealed partial class PhotoWorkspaceWindow
             ? g with { AddedOrder = (g.AddedOrder ?? g.Files).Concat(discovered).Distinct(PhotoGalleryCatalog.Paths).ToArray() } : g).ToArray());
         token.ThrowIfCancellationRequested();
         if (activeGallery?.Id != gallery.Id || closed || closing) return;
-        SetGalleryOptions(options, gallery.Id);
+        SetGalleryOptions(options, activeTab);
         presentedFiles = null;
         PresentGalleryFiles();
     }

@@ -45,18 +45,20 @@ public sealed class DesktopPhotoOrganizationTests
         {
             var folder = root.CreateSubdirectory("photos").FullName;
             var paths = new[] { "a.png", "b.png", "c.png" }.Select(n => Path.Combine(folder, n)).ToArray();
+            var otherPhoto = Path.Combine(root.FullName, "other.png");
             using (var bmp = new SKBitmap(20, 10))
             {
                 bmp.Erase(SKColors.Teal);
                 using var data = bmp.Encode(SKEncodedImageFormat.Png, 100);
-                foreach (var path in paths) File.WriteAllBytes(path, data.ToArray());
+                foreach (var path in paths.Append(otherPhoto)) File.WriteAllBytes(path, data.ToArray());
             }
             var catalog = new PhotoGalleryCatalog(Path.Combine(root.FullName, "Galleries"));
-            await catalog.UpdateAsync(_ => [PhotoGallery.Create("整理") with { Folders = [folder] }]);
+            await catalog.UpdateAsync(_ => [PhotoGallery.Create("整理") with { Folders = [folder] },
+                PhotoGallery.Create("旅行") with { Files = [otherPhoto, paths[0]] }]);
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName) { Width = 1680, Height = 850 };
             window.Show();
             var tabs = Named<TabStrip>(window, "图库");
-            await Until(() => tabs.Items.Count == 1);
+            await Until(() => tabs.Items.Count == 3);
             tabs.SelectedIndex = 0;
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             await Until(() => strip.VisibleRows.Count == 3);
@@ -70,6 +72,19 @@ public sealed class DesktopPhotoOrganizationTests
             input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             Assert.Equal("", input.Text);
             Assert.True(Item(paths[0], "标签", "旅行").IsChecked);
+            Assert.Equal("整理", tabs.SelectedItem?.ToString());
+            var tag = Assert.Single(tabs.Items.OfType<GalleryTab>(), t => t.Kind == GalleryTabKind.Tag);
+            Assert.Equal("旅行", tag.Name);
+            window.UpdateLayout();
+            var tagItem = Assert.IsType<TabStripItem>(tabs.ContainerFromItem(tag));
+            var favoriteItem = Assert.IsType<TabStripItem>(tabs.ContainerFromItem(GalleryTab.Favorites));
+            Assert.Equal("我的收藏", AutomationProperties.GetName(favoriteItem));
+            Assert.Single(favoriteItem.GetVisualDescendants().OfType<PhosphorIcon>());
+            Assert.Single(tagItem.GetVisualDescendants().OfType<PhosphorIcon>());
+            Assert.True(tagItem.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Path>().Single(p => p.Name == "TagPoint").IsVisible);
+            Assert.False(favoriteItem.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Path>().Single(p => p.Name == "TagPoint").IsVisible);
+            Assert.Null(tagItem.ContextMenu);
+            Assert.Null(favoriteItem.ContextMenu);
             Menu(paths[0], "收藏");
             Menu(paths[0], "评分", "5 星");
             Menu(paths[0], "选片", "已选");
@@ -110,18 +125,49 @@ public sealed class DesktopPhotoOrganizationTests
             Assert.True(rows[paths[1]]?.HasTag("旅行"));
             Assert.Equal(PhotoPick.None, rows[paths[1]]?.Pick);
             Assert.Null(rows[paths[2]]?.Tags.FirstOrDefault());
+
+            tabs.SelectedIndex = 1;
+            await Until(() => strip.VisibleRows.Any(r => r.Id == otherPhoto));
+            Menu(otherPhoto, "收藏");
+            await Until(() => strip.VisibleRows.Any(r => r.Id == otherPhoto && r.Facts?.Notes?.Favorite == true));
+            Menu(otherPhoto, "标签", "旅行");
+            await Until(() => strip.VisibleRows.Any(r => r.Id == otherPhoto && r.Facts?.Notes?.HasTag("旅行") == true));
+            tabs.SelectedItem = GalleryTab.Favorites;
+            await Until(() => strip.VisibleRows.Count == 2 && strip.VisibleRows.All(r => r.Facts?.Notes?.Favorite == true));
+            Assert.Equal(new[] { paths[0], otherPhoto }.Order(), strip.VisibleRows.Select(r => r.Id).Order());
+            Menu(otherPhoto, "取消收藏");
+            await Until(() => strip.VisibleRows.Count == 1);
+            Assert.Equal(paths[0], strip.VisibleRows[0].Id);
+            tabs.SelectedItem = tag;
+            await Until(() => strip.VisibleRows.Count == 3 && strip.VisibleRows.All(r => r.Facts?.Notes?.HasTag("旅行") == true));
+            Menu(otherPhoto, "标签", "旅行");
+            await Until(() => strip.VisibleRows.Count == 2);
+            Assert.Equal(tag, tabs.SelectedItem);
+            Assert.True(File.Exists(otherPhoto));
             window.Close();
             await Until(() => !window.IsVisible);
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName) { Width = 1680, Height = 850 };
             window.Show();
             tabs = Named<TabStrip>(window, "图库");
-            await Until(() => tabs.Items.Count == 1);
+            await Until(() => tabs.Items.Count == 4);
+            Assert.Contains(tag, tabs.Items.OfType<GalleryTab>());
             tabs.SelectedIndex = 0;
             strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             await Until(() => strip.VisibleRows.Count == 3);
             Assert.True(Item(paths[0], "评分", "5 星").IsChecked);
             Assert.True(Item(paths[0], "选片", "已排除").IsChecked);
             Assert.True(Item(paths[1], "标签", "旅行").IsChecked);
+
+            tabs.SelectedItem = tag;
+            await Until(() => strip.VisibleRows.Count == 2);
+            Click(Named<Button>(strip, "全选素材"));
+            Click(Named<Button>(strip, "移除选中素材"));
+            await Until(() => strip.VisibleRows.Count == 0);
+            Assert.Equal(tag, tabs.SelectedItem);
+            Assert.True(paths.All(File.Exists));
+            tabs.SelectedItem = GalleryTab.Favorites;
+            await Until(() => strip.VisibleRows.Count == 1);
+            Assert.Equal(paths[0], strip.VisibleRows[0].Id);
 
             MenuItem Item(string path, string heading, string? child = null)
             {

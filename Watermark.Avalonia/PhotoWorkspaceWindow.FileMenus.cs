@@ -14,18 +14,23 @@ public sealed partial class PhotoWorkspaceWindow
 {
     private IReadOnlyList<Control> CreateGalleryCommands(string path)
     {
-        if (activeGallery is not { } gallery || !CanUseAssetCommands(host.Controller.State) || openingGalleryPhotos) return [];
+        if (activeTab is not { } tab || !CanUseAssetCommands(host.Controller.State) || openingGalleryPhotos) return [];
         if (galleryMode && !PhotoGalleryCatalog.Paths.Equals(currentPath, path))
         {
             currentPath = path;
             PresentGalleryFiles();
         }
         var paths = checkedPaths.Contains(path) ? new[] { path }.Concat(checkedPaths.Where(p => mediaPane.InFilter(p) && !PhotoGalleryCatalog.Paths.Equals(p, path))).ToArray() : [path];
-        bool Current() => ShowingGalleryFiles && activeGallery?.Id == gallery.Id && !closing && !closed;
+        bool Current() => ShowingGalleryFiles && activeTab == tab && !closing && !closed;
         Task RemoveFromGallery() => Current() ? RemoveGalleryFilesAsync(paths) : Task.CompletedTask;
         var menu = new List<Control>
         {
-            FileQuickActions(paths, "从当前图库移除，保留原始文件", RemoveFromGallery), new Separator(),
+            FileQuickActions(paths, tab.Kind switch
+            {
+                GalleryTabKind.Favorites => "取消收藏",
+                GalleryTabKind.Tag => $"移除「{tab.Name}」标签",
+                _ => "从当前图库移除，保留原始文件"
+            }, RemoveFromGallery), new Separator(),
             CreatePhotoComparisonCommand(checkedPaths.Contains(path))
         };
         var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (Watermark.Razor.Workspace.WMWorkspaceMedia?)null)).ToArray();
@@ -48,7 +53,7 @@ public sealed partial class PhotoWorkspaceWindow
         removeWatermark.IsEnabled = canChange && media is not null && host.Controller.GetMediaTemplateId(media.Id) is not null;
         menu.Add(removeWatermark);
         menu.Add(new Separator());
-        if (galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file))
+        if (activeGallery is not null && galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file))
             menu.Add(MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask));
         menu.AddRange(CreateFileCommands(paths));
         return menu;
@@ -166,8 +171,14 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task RemoveGalleryFilesAsync(string[] paths)
     {
-        if (paths.Length == 0 || activeGallery is not { } gallery) return;
-        await ChangeGalleryAsync(gallery.Id, g => PhotoGalleryCatalog.RemoveFiles(g, paths));
+        if (paths.Length == 0) return;
+        if (activeGallery is { } gallery)
+            await ChangeGalleryAsync(gallery.Id, g => PhotoGalleryCatalog.RemoveFiles(g, paths));
+        else if (activeTab is { } tab)
+        {
+            var marked = paths.Where(browser.Notes.ContainsKey).ToDictionary(p => p, p => browser.Notes[p], PhotoGalleryCatalog.Paths);
+            EditPhotoNotes(marked, n => tab.Kind == GalleryTabKind.Favorites ? n with { Favorite = false } : n.SetTag(tab.Id, false));
+        }
     }
 
     private async Task RenameOriginalAsync(string path)
@@ -189,7 +200,7 @@ public sealed partial class PhotoWorkspaceWindow
         foreach (var item in affected) originalPathsByMediaId[item.Id] = target;
         if (PhotoGalleryCatalog.Paths.Equals(currentPath, path)) currentPath = target;
         if (checkedPaths.Remove(path)) checkedPaths.Add(target);
-        SetGalleryOptions(options, activeGallery?.Id);
+        SetGalleryOptions(options, activeTab);
     }
 
     private async Task DuplicateOriginalsAsync(string[] paths)

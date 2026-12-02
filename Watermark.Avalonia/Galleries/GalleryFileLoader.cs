@@ -23,7 +23,13 @@ internal static class GalleryFileLoader
 
     // FKFinder's producer/consumer contract: one queued snapshot, cancellable worker,
     // 256-entry batches and no more than one intermediate publication per 100 ms.
-    public static async IAsyncEnumerable<GallerySnapshot> LoadAsync(PhotoGallery gallery,
+    public static IAsyncEnumerable<GallerySnapshot> LoadAsync(PhotoGallery gallery, CancellationToken cancellation = default) =>
+        LoadAsync(gallery.Files, gallery.Folders, gallery.Excluded, true, cancellation);
+
+    public static IAsyncEnumerable<GallerySnapshot> LoadMarkedFilesAsync(string[] paths, CancellationToken cancellation) =>
+        LoadAsync(paths, [], [], false, cancellation);
+
+    private static async IAsyncEnumerable<GallerySnapshot> LoadAsync(string[] paths, string[] folders, string[] exclusions, bool imported,
         [EnumeratorCancellation] CancellationToken cancellation = default)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -34,7 +40,7 @@ internal static class GalleryFileLoader
         {
             try
             {
-                var excluded = gallery.Excluded.ToHashSet(PhotoGalleryCatalog.Paths);
+                var excluded = exclusions.ToHashSet(PhotoGalleryCatalog.Paths);
                 var indices = new Dictionary<string, int>(PhotoGalleryCatalog.Paths);
                 var files = new List<GalleryFile>();
                 var unavailable = new List<string>();
@@ -61,19 +67,19 @@ internal static class GalleryFileLoader
                     published = Stopwatch.GetTimestamp();
                 }
 
-                foreach (var path in gallery.Files)
+                foreach (var path in paths)
                 {
                     token.ThrowIfCancellationRequested();
                     if (!IsPhoto(path)) continue;
                     try
                     {
                         var info = new FileInfo(path);
-                        await AddAsync(new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks, null, true, info.CreationTimeUtc.Ticks));
+                        await AddAsync(new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks, null, imported, info.CreationTimeUtc.Ticks));
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unavailable.Add(path); }
                 }
 
-                foreach (var folder in gallery.Folders)
+                foreach (var folder in folders)
                 {
                     token.ThrowIfCancellationRequested();
                     try

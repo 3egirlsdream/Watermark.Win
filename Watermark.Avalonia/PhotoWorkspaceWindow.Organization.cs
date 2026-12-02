@@ -35,10 +35,7 @@ public sealed partial class PhotoWorkspaceWindow
             if (!current()) return;
             var originals = await Originals();
             if (!current()) return;
-            details.CommitNotes();
-            UpdateBrowser(state => state.EditNotes(originals, change));
-            foreach (var path in originals.Keys) details.SyncMarks(path, browser.Notes[path]);
-            RefreshPhotoOrganization();
+            EditPhotoNotes(originals, change);
         }
 
         var allFavorite = known.Values.All(n => n.Favorite);
@@ -92,10 +89,31 @@ public sealed partial class PhotoWorkspaceWindow
         return [favorite, rating, pick, tags];
     }
 
+    private void EditPhotoNotes(IReadOnlyDictionary<string, PhotoNotes> originals, Func<PhotoNotes, PhotoNotes> change)
+    {
+        details.CommitNotes();
+        UpdateBrowser(state => state.EditNotes(originals, change));
+        foreach (var path in originals.Keys) details.SyncMarks(path, browser.Notes[path]);
+        RefreshPhotoOrganization();
+    }
+
+    private string[] MarkedPaths(GalleryTab tab) =>
+        browser.Notes.Where(pair => tab.Matches(pair.Value)).Select(pair => pair.Key).ToArray();
+
     private void RefreshPhotoOrganization()
     {
         details.SetKnownTags(browser.TagLibrary);
+        SyncGalleryTabs();
         presentedFiles = null;
+        if (activeTab is { Kind: not GalleryTabKind.Gallery } tab)
+        {
+            var paths = MarkedPaths(tab);
+            if (!markedPaths.SequenceEqual(paths, PhotoGalleryCatalog.Paths))
+            {
+                _ = RunAsync(() => ReloadGalleryAsync(paths));
+                return;
+            }
+        }
         if (ShowingGalleryFiles) PresentGalleryFiles();
         else { mediaSignature = null; if (!closing && !closed) Refresh(); }
     }
