@@ -106,14 +106,15 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 
 Mac 包沿用 `Litograph.app`、主程序 `Litograph`、显示名「轻影」、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。
 
-两端构建成功后，工作流把带版本的文件上传到七牛 `oomusic` 空间，核对 CDN 内容哈希，维护两个官网固定链接。后台 `CloudSync/SaveVersion` 记录客户端标识、版本、下载地址和完整更新说明，并用 `GetVersion` 回读。若某次发布中断，从该次运行选择 **Re-run failed jobs**，复用其原始的签名产物。App Store 走独立渠道，商店宿主以 `MacDistributionChannel=AppStore` 编译，检查更新时打开轻影的商店页面。
+两端构建成功后，发布 job 用 GitHub OIDC 身份向原有后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 直传七牛并校验 CDN 内容哈希。凭证限定对象键和文件大小。带版本的文件只允许新增，官网的两个固定下载地址允许更新。后台 `CloudSync/SaveVersion` 按平台记录客户端标识、版本、后台返回的 `downloadUrl` 和完整更新说明，写入后用 `GetVersion` 回读。修改发布工作流或上传脚本时，CI 用 1 字节的大小验证七种凭证，全程只检查授权。若发布中断，从该次运行选择 **Re-run failed jobs**，复用原始签名产物。
 
-**GitHub Actions Secrets** 使用下列凭据。
+**GitHub Actions 凭据**
 
-- `SUBMODULE_SSH_KEY`、`SUBMODULE_KNOWN_HOSTS` 检出私有共享库。
-- `MACOS_CERTIFICATE_P12` 是同时包含 Developer ID Application 和 Developer ID Installer 两个身份及私钥的 Base64 PKCS#12，团队为 `AXBYDPHN88`。`MACOS_CERTIFICATE_PASSWORD` 用于导入。
-- `MACOS_NOTARY_KEY_BASE64`、`MACOS_NOTARY_KEY_ID`、`MACOS_NOTARY_ISSUER_ID` 用于 Apple 公证。
-- `QINIU_ACCESS_KEY`、`QINIU_SECRET_KEY` 用于向上述空间上传、校验、复制对象及刷新 `cdn.thankful.top` 的固定下载地址。
+- `SUBMODULE_SSH_KEY`、`SUBMODULE_KNOWN_HOSTS` 用于检出私有共享库。七牛 AK/SK 保存在后台，发布 job 只需要 `id-token: write`。
+- Apple 沿用 FKFinder 的五个 Secret 名称。`WEBSITE_DEVELOPER_ID_P12_BASE64` 和 `WEBSITE_DEVELOPER_ID_P12_PASSWORD` 用于导入签名身份。轻影同时分发应用和 PKG，因此轻影仓库的 PKCS#12 要包含团队 `AXBYDPHN88` 的 Developer ID Application 和 Developer ID Installer 证书及对应私钥。
+- `WEBSITE_NOTARY_KEY_BASE64`、`WEBSITE_NOTARY_KEY_ID`、`WEBSITE_NOTARY_ISSUER_ID` 用于 Apple 公证。使用本机钥匙串打包时可设置 `WEBSITE_NOTARY_PROFILE` 和 `WEBSITE_SIGNING_IDENTITY`。打包脚本要求应用及安装器公证均为 Accepted，并校验装订票据。
+
+App Store 走独立渠道，商店宿主以 `MacDistributionChannel=AppStore` 编译，检查更新时打开轻影的商店页面。
 
 ### 其他平台
 

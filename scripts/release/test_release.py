@@ -1,10 +1,13 @@
+import base64
+import json
 import os
+import time
 import subprocess
 import tempfile
 import unittest
 from contextlib import ExitStack, chdir
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import publish
 import version
@@ -55,11 +58,9 @@ class PublicationTests(unittest.TestCase):
             Path(name).write_bytes(name.encode())
         self.records = {}
         self.writes = []
-        scope.enter_context(patch.dict(os.environ, QINIU_ACCESS_KEY="test", QINIU_SECRET_KEY="test",
-                                      GITHUB_STEP_SUMMARY=str(self.root / "summary")))
-        self.upload = scope.enter_context(patch.object(publish, "upload", return_value="hash"))
-        scope.enter_context(patch.object(publish, "check_download"))
-        scope.enter_context(patch.object(publish, "object_hash", return_value="hash"))
+        scope.enter_context(patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(self.root / "summary")))
+        self.upload = scope.enter_context(patch.object(
+            publish, "upload", side_effect=lambda platform, artifact, version, key, path, digest: publish.CDN + key))
         self.api = scope.enter_context(patch.object(publish, "backend", side_effect=self.backend))
 
     def backend(self, action, payload=None):
@@ -114,13 +115,64 @@ class PublicationTests(unittest.TestCase):
             version.release_notes("2.0.0")
 
 
-class ImmutableUploadTests(unittest.TestCase):
-    def test_different_bytes_at_same_key_are_rejected(self):
-        with tempfile.NamedTemporaryFile() as source, patch.object(publish, "object_hash", return_value="other"), \
-                patch.object(publish.qiniu, "put_file_v2") as put:
-            with self.assertRaises(ValueError):
-                publish.upload(None, None, "releases/windows/sample.zip", Path(source.name))
-            put.assert_not_called()
+class BackendUploadTests(unittest.TestCase):
+    def setUp(self):
+        self.version = "1.2.29"
+        self.key = publish.object_keys(self.version)["windows", "archive"]
+        self.policy = {"scope": "oomusic:" + self.key, "insertOnly": 1, "fsizeLimit": 8, "deadline": time.time() + 300}
+        self.grant = {"key": self.key, "uploadUrl": "https://upload-z2.qiniup.com", "downloadUrl": publish.CDN + self.key}
+
+    def grant_response(self):
+        encoded = base64.urlsafe_b64encode(json.dumps(self.policy).encode()).decode()
+        self.grant["token"] = "temporary:signature:" + encoded
+        return Mock(json=lambda: {"success": True, "data": self.grant})
+
+    def test_runner_identity_exchanged_for_an_exact_scoped_grant(self):
+        with patch.dict(os.environ, ACTIONS_ID_TOKEN_REQUEST_URL="https://runner/id", ACTIONS_ID_TOKEN_REQUEST_TOKEN="runner"), \
+                patch.object(publish.requests, "get", return_value=Mock(json=lambda: {"value": "oidc"})) as oidc, \
+                patch.object(publish.requests, "post", return_value=self.grant_response()) as post:
+            def issue():
+                return publish.upload_grant("windows", "archive", self.version, 8, self.key)
+
+            self.assertEqual(issue(), self.grant)
+            self.assertEqual(oidc.call_args.kwargs["params"]["audience"], publish.GRANTS)
+            self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer oidc")
+            self.assertEqual(post.call_args.kwargs["params"]["fileSize"], 8)
+            self.policy["insertOnly"] = 0
+            post.return_value = self.grant_response()
+            with self.assertRaisesRegex(ValueError, "policy"):
+                issue()
+            self.grant["key"] = "Litograph.pkg"
+            with self.assertRaisesRegex(ValueError, "destination"):
+                issue()
+
+    def test_streams_the_granted_object_and_verifies_retry_against_cdn(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(publish, "upload_grant", return_value=self.grant), \
+                patch.object(publish.requests, "head") as head, patch.object(publish.time, "sleep"):
+            path = Path(directory) / "package.zip"
+            path.write_bytes(b"zipbytes")
+            self.grant_response()
+            digest = publish.qiniu.etag(str(path))
+
+            def receive(url, data, **kwargs):
+                self.assertEqual(url, self.grant["uploadUrl"])
+                body = data.to_string()
+                for part in [b'name="token"', self.grant["token"].encode(), self.key.encode(), path.read_bytes()]:
+                    self.assertIn(part, body)
+                return Mock(status_code=200, json=lambda: {"key": self.key, "hash": digest})
+
+            def upload():
+                return publish.upload("windows", "archive", self.version, self.key, path, digest)
+
+            head.return_value = Mock(ok=True, headers={"ETag": f'"{digest}"'})
+            with patch.object(publish.requests, "post", side_effect=receive):
+                self.assertEqual(upload(), self.grant["downloadUrl"])
+            with patch.object(publish.requests, "post", return_value=Mock(status_code=614)):
+                self.assertEqual(upload(), self.grant["downloadUrl"])
+                head.return_value.headers = {"ETag": '"different"'}
+                with self.assertRaisesRegex(ValueError, "CDN content"):
+                    upload()
 
 
 if __name__ == "__main__":

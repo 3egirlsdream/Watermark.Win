@@ -3,7 +3,10 @@ name: Publish desktop sideload packages
 on:
   push:
     branches: [master]
-    paths: [Watermark.Avalonia/DesktopVersion.props]
+    paths:
+      - Watermark.Avalonia/DesktopVersion.props
+      - .github/workflows/desktop-release.yml
+      - scripts/release/publish.py
 
 permissions:
   contents: read
@@ -22,6 +25,27 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: python3 scripts/release/version.py "$BEFORE"
+
+  check-upload-contract:
+    needs: version
+    if: needs.version.outputs.release == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install qiniu==7.20.1 requests-toolbelt==1.0.0
+      - run: python -m unittest discover -s scripts/release
+      - name: Verify backend grants without uploading or publishing
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: python scripts/release/publish.py --check-grants "$VERSION"
 
   windows:
     needs: version
@@ -100,11 +124,11 @@ jobs:
         run: bash native/scripts/build-native-macos.sh all
       - name: Sign and notarize universal app and installer
         env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
-          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          WEBSITE_DEVELOPER_ID_P12_BASE64: ${{ secrets.WEBSITE_DEVELOPER_ID_P12_BASE64 }}
+          WEBSITE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.WEBSITE_DEVELOPER_ID_P12_PASSWORD }}
+          WEBSITE_NOTARY_KEY_BASE64: ${{ secrets.WEBSITE_NOTARY_KEY_BASE64 }}
+          WEBSITE_NOTARY_KEY_ID: ${{ secrets.WEBSITE_NOTARY_KEY_ID }}
+          WEBSITE_NOTARY_ISSUER_ID: ${{ secrets.WEBSITE_NOTARY_ISSUER_ID }}
         run: |
           /usr/bin/arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           bash scripts/build-macos-pkg.sh artifacts/macos-release
@@ -117,7 +141,10 @@ jobs:
   publish:
     needs: [version, windows, macos]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
       group: desktop-release-production
       cancel-in-progress: false
@@ -131,11 +158,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install qiniu==7.20.1
+      - run: python -m pip install qiniu==7.20.1 requests-toolbelt==1.0.0
       - run: python -m unittest discover -s scripts/release
       - name: Publish to Qiniu and synchronize both update channels
         env:
           VERSION: ${{ needs.version.outputs.version }}
-          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
-          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
         run: python scripts/release/publish.py "$VERSION" packages

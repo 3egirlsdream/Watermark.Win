@@ -1,25 +1,28 @@
-"""Publish verified sideload assets, then upsert the two legacy client channels."""
+"""Upload sideload assets with file-scoped backend grants and upsert both update channels."""
+import base64
 import json
 import os
 import sys
 import time
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
 
 import qiniu
+import requests
+from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from version import numbers, release_notes
 
-BUCKET = "oomusic"
 CDN = "https://cdn.thankful.top/"
-BACKEND = "https://thankful.top/api/CloudSync/"
+API = "https://thankful.top/api/"
+GRANTS = API + "Deploy/UploadToken"
 
 
 def backend(action, payload=None):
-    data = json.dumps(payload, ensure_ascii=False).encode() if payload is not None else None
-    request = Request(BACKEND + action, data=data, headers={"Content-Type": "application/json"})
-    with urlopen(request, timeout=60) as response:
-        result = json.load(response)
+    url = API + "CloudSync/" + action
+    response = requests.get(url, timeout=60) if payload is None else requests.post(url, json=payload, timeout=60)
+    response.raise_for_status()
+    result = response.json()
     if result.get("success") is not True:
         raise RuntimeError(f"Backend rejected {action}")
     return result["data"]
@@ -42,91 +45,101 @@ def matches(record, payload):
     return all(record.get(key.upper()) == value for key, value in payload.items())
 
 
-def check_response(response, operation):
-    data, info = response
-    if info.status_code != 200:
-        raise RuntimeError(f"{operation} failed (Qiniu HTTP {info.status_code})")
-    return data
+def object_keys(version):
+    numbers(version)
+    win_zip = f"releases/windows/Litograph-Windows-{version}.zip"
+    return {
+        ("windows", "archive"): win_zip,
+        ("windows", "checksum"): win_zip + ".sha256",
+        ("windows", "installer"): f"releases/windows/{version}/Watermark.Win.Update.exe",
+        ("macos", "archive"): f"releases/macos/Litograph-{version}.zip",
+        ("macos", "installer"): f"releases/macos/Litograph-{version}.pkg",
+        ("macos", "website"): "Litograph.pkg",
+        ("windows", "website"): "Watermark.Win.Update.exe",
+    }
 
 
-def object_hash(manager, key):
-    data, info = manager.stat(BUCKET, key)
-    if info.status_code == 612:  # no such object
-        return None
-    return check_response((data, info), f"Stat {key}")["hash"]
+def upload_grant(platform, artifact, version, size, key):
+    # Request a fresh short-lived runner identity even after a long upload.
+    identity = requests.get(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"], params={"audience": GRANTS},
+                            headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]},
+                            timeout=30, allow_redirects=False)
+    identity.raise_for_status()
+    response = requests.post(GRANTS, params=dict(platform=platform, artifact=artifact, version=version, fileSize=size),
+                             headers={"Authorization": "Bearer " + identity.json()["value"]},
+                             timeout=60, allow_redirects=False)
+    response.raise_for_status()
+    result = response.json()
+    grant = result.get("data") or {}
+    if result.get("success") is not True or grant.get("key") != key or grant.get("downloadUrl") != CDN + key:
+        raise ValueError(f"Backend returned a different release destination for {platform}/{artifact}")
+    node = urlsplit(grant["uploadUrl"])
+    if node.scheme != "https" or not (node.hostname or "").endswith(".qiniup.com") or node.username or node.password:
+        raise ValueError("Backend returned an unexpected Qiniu upload node")
+    # The legacy endpoint ignores unknown query parameters. Check the actual policy,
+    # including for the two objects where its legacy key happens to match.
+    encoded = grant["token"].rsplit(":", 1)[-1]
+    policy = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    if (policy.get("scope") != "oomusic:" + key or policy.get("isPrefixalScope", 0) != 0
+            or policy.get("fsizeLimit") != size or policy.get("insertOnly") != int(artifact != "website")
+            or policy.get("deadline", 0) <= time.time()):
+        raise ValueError(f"Backend returned an unexpected upload policy for {key}")
+    return grant
 
 
-def upload(auth, manager, key, path):
-    expected = qiniu.etag(str(path))
-    current = object_hash(manager, key)
-    if current is None:
-        token = auth.upload_token(BUCKET, key, policy={"insertOnly": 1, "fsizeLimit": path.stat().st_size})
-        result = check_response(qiniu.put_file_v2(token, key, str(path), bucket_name=BUCKET,
-                                                  part_size=4 * 1024 * 1024), f"Upload {key}")
-        if result.get("key") != key or result.get("hash") != expected:
-            raise RuntimeError(f"Upload verification failed for {key}")
-    elif current != expected:
-        raise ValueError(f"{key} already holds a different build. Reuse the original Actions artifacts.")
-    return expected
-
-
-def check_download(url, expected):
-    # Qiniu's CDN exposes the Kodo content hash in the HTTP ETag.
-    with urlopen(Request(url, method="HEAD"), timeout=30) as response:
-        if response.headers.get("ETag", "").removeprefix("W/").strip('"') != expected:
-            raise ValueError(f"CDN still serves different bytes at {url}")
-
-
-def promote_alias(auth, manager, key, alias, expected):
-    if object_hash(manager, alias) != expected:
-        check_response(manager.copy(BUCKET, key, BUCKET, alias, force="true"), "Promote legacy installer")
-    try:
-        check_download(CDN + alias, expected)
-    except (ValueError, OSError):
-        cdn = qiniu.CdnManager(auth)
-        cdn.server = "https://fusion.qiniuapi.com"
-        result = check_response(cdn.refresh_urls([CDN + alias]), "Refresh installer CDN")
-        if result["code"] != 200:
-            raise RuntimeError("Qiniu rejected the installer cache refresh")
-        for attempt in range(30):
+def verify_download(url, expected):
+    # Fixed installer URLs can still serve the last release until the CDN cache expires.
+    for attempt in range(31):
+        response = requests.head(url, timeout=30)
+        if response.ok and response.headers.get("ETag", "").removeprefix("W/").strip('"') == expected:
+            return
+        if attempt < 30:
             time.sleep(10)
-            try:
-                check_download(CDN + alias, expected)
-                break
-            except (ValueError, OSError):
-                if attempt == 29:
-                    raise
+    raise ValueError(f"CDN content hash differs at {url}. Retry with the original build artifacts.")
+
+
+def upload(platform, artifact, version, key, path, expected):
+    grant = upload_grant(platform, artifact, version, path.stat().st_size, key)
+    with path.open("rb") as stream:
+        form = MultipartEncoder(fields={"token": grant["token"], "key": key,
+                                        "file": (path.name, stream, "application/octet-stream")})
+        response = requests.post(grant["uploadUrl"], data=form, headers={"Content-Type": form.content_type},
+                                 timeout=(30, 600), allow_redirects=False)
+    # A retried create-only PUT can return 614. Only accept it after verifying the actual file.
+    if response.status_code != 614 or artifact == "website":
+        response.raise_for_status()
+        result = response.json()
+        if result.get("key") != key or result.get("hash") != expected:
+            raise ValueError(f"Qiniu upload confirmation differs for {key}")
+    verify_download(grant["downloadUrl"], expected)
+    return grant["downloadUrl"]
 
 
 def publish(version, directory):
-    numbers(version)
+    keys = object_keys(version)
     memo = release_notes(version)
-    win = f"releases/windows/Litograph-Windows-{version}.zip"
-    mac = f"releases/macos/Litograph-{version}.zip"
-    pkg = f"releases/macos/Litograph-{version}.pkg"
-    installer = f"releases/windows/{version}/Watermark.Win.Update.exe"
-    records = [
-        dict(Client=client, Version=version, Path=CDN + key, Memo=memo)
-        for client, key in (("WatermarkV3", win), ("WatermarkMac", mac))
-    ]
-    for record in records:
-        latest(record["Client"], version)
-    paths = {key: directory / Path(key).name for key in (win, win + ".sha256", installer, mac, pkg)}
+    channels = {"windows": "WatermarkV3", "macos": "WatermarkMac"}
+    for client in channels.values():
+        latest(client, version)
+
+    paths = {asset: directory / Path(key).name for asset, key in keys.items() if asset[1] != "website"}
     if not all(path.is_file() and path.stat().st_size > 0 for path in paths.values()):
         raise FileNotFoundError(f"Expected all sideload artifacts for {version}")
-    auth = qiniu.Auth(os.environ["QINIU_ACCESS_KEY"], os.environ["QINIU_SECRET_KEY"])
-    qiniu.config.set_default(default_zone=qiniu.Zone(scheme="https"))
-    manager = qiniu.BucketManager(auth, preferred_scheme="https")
-    hashes = {}
-    for key, path in paths.items():
-        hashes[key] = upload(auth, manager, key, path)
-        check_download(CDN + key, hashes[key])
+    hashes = {asset: qiniu.etag(str(path)) for asset, path in paths.items()}
+    urls = {}
 
+    def publish_file(platform, artifact):
+        asset = (platform, artifact)
+        source = (platform, "installer") if artifact == "website" else asset
+        urls[asset] = upload(platform, artifact, version, keys[asset], paths[source], hashes[source])
+
+    for platform, artifact in paths:
+        publish_file(platform, artifact)
     # Old Catalyst clients open the website's fixed PKG link.
-    promote_alias(auth, manager, pkg, "Litograph.pkg", hashes[pkg])
+    publish_file("macos", "website")
 
-    for record in records:
-        client = record["Client"]
+    for platform, client in channels.items():
+        record = dict(Client=client, Version=version, Path=urls[platform, "archive"], Memo=memo)
         if not matches(latest(client, version), record):
             saved = backend("SaveVersion", record)
             if not matches(saved, record):
@@ -134,14 +147,18 @@ def publish(version, directory):
         if not matches(latest(client, version), record):
             raise RuntimeError(f"GetVersion readback failed for {client}")
     # Promote the website bootstrapper after its initial ZIP is discoverable.
-    promote_alias(auth, manager, installer, "Watermark.Win.Update.exe", hashes[installer])
+    publish_file("windows", "website")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         print(f"## Litograph {version}\n", file=summary)
-        for record in records:
-            print(f"- {record['Client']} — {record['Path']}", file=summary)
-        print(f"- Windows installer — {CDN + installer}", file=summary)
-        print(f"- macOS PKG — {CDN + pkg}\n\n{memo}", file=summary)
+        for (platform, artifact), url in urls.items():
+            print(f"- {platform} {artifact} — {url}", file=summary)
+        print(f"\n{memo}", file=summary)
 
 
 if __name__ == "__main__":
-    publish(sys.argv[1], Path(sys.argv[2]))
+    if sys.argv[1] == "--check-grants":
+        for (platform, artifact), key in object_keys(sys.argv[2]).items():
+            upload_grant(platform, artifact, sys.argv[2], 1, key)
+            print(f"Verified backend grant for {key}")
+    else:
+        publish(sys.argv[1], Path(sys.argv[2]))

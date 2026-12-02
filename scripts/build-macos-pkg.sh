@@ -9,27 +9,61 @@ out=${1:-"$root/deliverables/litograph-$version"}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 work=$(mktemp -d)
-keychain="$work/signing.keychain-db"
+umask 077
+keychain=
+keychain_args=()
+previous_keychains=()
+search_changed=false
 cleanup() {
-    security delete-keychain "$keychain" 2>/dev/null || true
+    if $search_changed; then
+        security list-keychains -d user -s ${previous_keychains[@]+"${previous_keychains[@]}"} || true
+    fi
+    if [[ -n "$keychain" ]]; then security delete-keychain "$keychain" 2>/dev/null || true; fi
     rm -rf "$work"
 }
 trap cleanup EXIT
-umask 077
-printf '%s' "${MACOS_CERTIFICATE_P12:?}" | base64 -D > "$work/certs.p12"
-printf '%s' "${MACOS_NOTARY_KEY_BASE64:?}" | base64 -D > "$work/notary.p8"
-password=$(openssl rand -hex 24)
-security create-keychain -p "$password" "$keychain"
-security set-keychain-settings -lut 14400 "$keychain"
-security unlock-keychain -p "$password" "$keychain"
-security import "$work/certs.p12" -k "$keychain" -P "${MACOS_CERTIFICATE_PASSWORD:?}" -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/pkgbuild
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-rm "$work/certs.p12"
-unset MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD MACOS_NOTARY_KEY_BASE64
-# Keep the keychain explicit, including when pkgbuild signs the installer.
-app_identity='Developer ID Application: XinJi Jiang (AXBYDPHN88)'
+app_identity=${WEBSITE_SIGNING_IDENTITY:-'Developer ID Application: XinJi Jiang (AXBYDPHN88)'}
 pkg_identity='Developer ID Installer: XinJi Jiang (AXBYDPHN88)'
-notary=(--key "$work/notary.p8" --key-id "${MACOS_NOTARY_KEY_ID:?}" --issuer "${MACOS_NOTARY_ISSUER_ID:?}")
+if [[ -n "${WEBSITE_NOTARY_PROFILE:-}" ]]; then
+    notary=(--keychain-profile "$WEBSITE_NOTARY_PROFILE")
+else
+    keychain="$work/signing.keychain-db"
+    printf '%s' "${WEBSITE_DEVELOPER_ID_P12_BASE64:?}" | base64 -D > "$work/certs.p12"
+    printf '%s' "${WEBSITE_NOTARY_KEY_BASE64:?}" | base64 -D > "$work/notary.p8"
+    password=$(openssl rand -hex 24)
+    security create-keychain -p "$password" "$keychain"
+    security set-keychain-settings -lut 14400 "$keychain"
+    security unlock-keychain -p "$password" "$keychain"
+    security import "$work/certs.p12" -f pkcs12 -k "$keychain" -P "${WEBSITE_DEVELOPER_ID_P12_PASSWORD:?}" \
+        -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/pkgbuild
+    security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+    while IFS= read -r entry; do
+        [[ "$entry" == *'"'*'"' ]] || continue
+        entry=${entry#*\"}
+        previous_keychains+=("${entry%\"}")
+    done < <(security list-keychains -d user)
+    security list-keychains -d user -s "$keychain" ${previous_keychains[@]+"${previous_keychains[@]}"}
+    search_changed=true
+    keychain_args=(--keychain "$keychain")
+    rm "$work/certs.p12"
+    unset WEBSITE_DEVELOPER_ID_P12_BASE64 WEBSITE_DEVELOPER_ID_P12_PASSWORD WEBSITE_NOTARY_KEY_BASE64
+    notary=(--key "$work/notary.p8" --key-id "${WEBSITE_NOTARY_KEY_ID:?}" --issuer "${WEBSITE_NOTARY_ISSUER_ID:?}")
+fi
+# Fail before publishing two architectures if the PKG signing identity is missing.
+identities=$(security find-identity -v ${keychain:+"$keychain"})
+if [[ "$identities" != *"\"$pkg_identity\""* ]]; then
+    echo "Missing signing identity: $pkg_identity (with its private key)." >&2
+    exit 1
+fi
+
+notarize() {
+    local receipt="$work/notarization.json"
+    xcrun notarytool submit "$1" "${notary[@]}" --wait --output-format json > "$receipt"
+    if [[ "$(plutil -extract status raw -o - "$receipt")" != Accepted ]]; then
+        xcrun notarytool log "$(plutil -extract id raw -o - "$receipt")" "${notary[@]}" >&2
+        return 1
+    fi
+}
 umask 022
 
 app="$work/root/Litograph.app"
@@ -42,7 +76,7 @@ plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Inf
 plutil -replace CFBundleVersion -string "$(git rev-list --count HEAD)" "$app/Contents/Info.plist"
 cp Watermark.Avalonia/Assets/app-macos.icns "$resources/appicon.icns"
 cp scripts/release/apply-update.sh "$resources/"
-sign=(--force --timestamp --options runtime --sign "$app_identity" --keychain "$keychain")
+sign=(--force --timestamp --options runtime --sign "$app_identity" ${keychain_args[@]+"${keychain_args[@]}"})
 
 for rid in osx-arm64 osx-x64; do
     payload="$resources/$rid"
@@ -70,7 +104,7 @@ zip="$out/Litograph-$version.zip"
 pkg="$out/Litograph-$version.pkg"
 archive() { /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$app" "$1"; }
 archive "$work/notarize.zip"
-xcrun notarytool submit "$work/notarize.zip" "${notary[@]}" --wait
+notarize "$work/notarize.zip"
 xcrun stapler staple "$app"
 xcrun stapler validate "$app"
 archive "$zip"
@@ -80,8 +114,8 @@ pkgbuild --analyze --root "$work/root" "$work/components.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/components.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleOverwriteAction upgrade' "$work/components.plist"
 pkgbuild --root "$work/root" --component-plist "$work/components.plist" --install-location /Applications \
-    --identifier "$pkg_id" --version "$version" --sign "$pkg_identity" --keychain "$keychain" --timestamp "$pkg"
-xcrun notarytool submit "$pkg" "${notary[@]}" --wait
+    --identifier "$pkg_id" --version "$version" --sign "$pkg_identity" ${keychain_args[@]+"${keychain_args[@]}"} --timestamp "$pkg"
+notarize "$pkg"
 xcrun stapler staple "$pkg"
 xcrun stapler validate "$pkg"
 spctl --assess --type install "$pkg"
