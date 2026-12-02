@@ -1,0 +1,5 @@
+# Preserve official blob bytes for the source provenance gate on every checkout.
+upstream/** -text -whitespace
+build/avalonia.snk -text
+licence.md -text
+NOTICE.md -text -whitespace

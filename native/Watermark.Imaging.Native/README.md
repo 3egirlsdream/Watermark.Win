@@ -47,6 +47,13 @@ cmake -DWMI_ROOT="$PWD" -DWMI_EXTRACT=ON \
 Missing archives and checksum mismatches fail immediately. Generated build and
 stage files remain in ignored `native/build` and `native/stage` directories.
 
+An explicit, optional download command is available for maintainers and CI:
+`pwsh -File native/scripts/fetch-locked-dependencies.ps1`. It uses only the
+locked source URLs, verifies every SHA-256 before publication, reuses valid
+archives and refuses to replace a mismatched existing file. Partial downloads
+use unique temporary files and are cleaned on failure. This command is never
+called by application builds or by the offline preparation step.
+
 Host smoke build
 ----------------
 
@@ -67,9 +74,56 @@ the pinned LibRaw/LibTIFF source trees. Run:
 native/scripts/build-native-apple.sh
 ```
 
-This produces Mac Catalyst arm64/x86_64 and iOS device/simulator static
+This produces iOS device/simulator static
 XCFrameworks. `build-libraw-apple.sh` remains a compatibility entry and calls
 the same builder.
+
+macOS desktop builds (Avalonia)
+-------------------------------
+
+Desktop .NET applications cannot load the Catalyst static XCFramework. On a
+Mac with Xcode command-line tools, CMake and `make`, prepare the same locked
+offline archives, then run:
+
+```sh
+bash native/scripts/build-native-macos.sh          # arm64 and x64
+bash native/scripts/build-native-macos.sh arm64    # one slice
+```
+
+This builds ordinary macOS 11+ dylibs in
+`native/artifacts/osx-arm64/libWatermark.Imaging.Native.dylib` and
+`native/artifacts/osx-x64/libWatermark.Imaging.Native.dylib`. The wrapper links
+the pinned LibRaw, LibTIFF, OCIO and their dependencies statically; only Apple
+system libraries/frameworks may remain dynamic dependencies. Each slice is
+checked with `lipo`, `otool` and all public `wmi_*` header exports. CTest runs
+the backend smoke, star alignment, preview, OCIO and TIFF tests for the current
+process architecture. A cross-compiled slice still needs execution tests on
+the matching process architecture; compilation alone is not runtime validation.
+
+The Avalonia host copies the dylib under `runtimes/<rid>/native` and the shared
+loader chooses the process architecture, including x64 under Rosetta. The
+existing Catalyst/iOS main-program lookup and Android runtime loader are
+unchanged. Explicit RID publishing includes only that slice, and publishing
+fails when the selected imaging library is missing. Plain managed builds do
+not compile native dependencies. The test target prefers a packaged desktop
+dylib over the older OCIO-only host smoke library.
+
+```sh
+dotnet test Watermark.Avalonia.slnx -m:1
+dotnet run --project Watermark.Avalonia.GpuChecks
+dotnet publish Watermark.Avalonia -c Release -r osx-arm64 --self-contained true
+```
+
+These are build/validation entry points, not evidence of macOS acceptance.
+The desktop dylibs and Avalonia behavior must be built and verified on macOS
+before release. The current Windows environment cannot execute that gate.
+
+The independent `.github/workflows/avalonia-macos.yml` uses matching macOS 15
+ARM64 and Intel runners. Each builds and executes its own native slice, runs
+the complete unfiltered .NET 8/10 test parity gate and the four real RAW camera
+checks, then publishes the selected RID and checks its dylib hash. Test logs,
+reports and binaries are retained as workflow artifacts. The workflow has not
+yet been pushed or run remotely; its presence is not a successful macOS gate.
 
 Android builds
 --------------
@@ -108,9 +162,34 @@ bootstrap vcpkg or access the network.
 `build-libraw-windows-all.ps1` remains available as a compatibility entry point
 for the same build.
 
+Offline preparation also handles a fresh checkout containing only the tracked
+LibRaw licence files: the presence of that directory alone does not imply that
+the source archive has been extracted. Source validation follows extraction.
+Each child checks the actual ARM64 compiler path, so an unavailable target
+toolchain cannot silently use the x64 compiler or replace the ARM64 artifact.
+
+Windows file arguments use strict UTF-8 to UTF-16 conversion and extended paths
+before LibRaw and LibTIFF calls; cancelled TIFF publication uses the same wide
+path. The x64 binary has been rebuilt and passed five native tests, including
+Unicode/long-path TIFF readback and cancellation, and real four-camera RAW
+acceptance. The ARM64 binary has now been cross-built from the same current
+sources using MSVC 19.51.36256, including the Unicode/long-path changes. Its 27
+ABI exports match x64, and only KERNEL32/WS2_32 are imported. All five ARM64
+native test executables compiled and linked; they were not executed on this
+x64 host. The ARM64 Avalonia publication also passed native PE architecture
+and imaging-library hash checks. See
+[Windows ARM64 verification](../../docs/avalonia-windows-arm64.md).
+
 Subsequent runs reuse the generated dependency build and stage directories. Use
 `-Clean` after changing toolchains, compiler flags or locked dependency sources;
 use `-SkipTests` for a faster local iteration.
+
+For a configured MSVC cross environment, `-CMakeToolchainFile <file>` selects
+Ninja and isolated `windows-<arch>-cross` build/stage directories. The explicit
+`-SkipTestExecution` flag still builds the test executables; the compatibility
+orchestrator uses it for ARM64 on x64. `-SkipTests` retains its older meaning of
+not building tests. Both paths verify the produced PE machine before replacing
+a packaged DLL. Application builds do not download compilers or dependencies.
 
 The verified outputs are written to:
 
@@ -136,6 +215,23 @@ artifact ABI, dependency lock hash, architectures, minimum API and binary
 SHA-256 values. `artifactSetReady` is true only when Apple, Android and Windows
 artifacts are all ABI V4.
 
+Desktop slices use independent `macosArm64` / `macosX64` entries and minimum
+macOS version 11.0. `desktopArtifactSetReady` requires both macOS and both
+Windows binaries at ABI V4; rebuilding one slice does not promote another.
+The shell updater parses JSON with CMake, including PowerShell-formatted
+manifests. Both updaters retain untouched platform ABI markers.
+
+The packaging contract can be tested without Xcode using PowerShell 7,
+.NET 10, CMake and Bash (Git Bash on Windows):
+
+```powershell
+pwsh -File native/tests/verify-desktop-packaging.ps1
+```
+
+This uses isolated fixture bytes to check hashes, partial rebuild markers,
+PowerShell/shell round trips, runtime selection and missing-library publishing
+errors. It does not replace Mach-O checks or native execution tests.
+
 CMake integration
 -----------------
 
@@ -155,6 +251,5 @@ Native verification
 The CMake suite covers ABI/capabilities, processor lifecycle, pixel formats,
 alpha passthrough, cancellation and the existing alignment/WM16 functionality.
 The managed suite additionally checks OCIO parameter semantics, session
-migration and the shared preview/export pipeline. Application UI validation for
-mobile must be performed in the Android emulator rather than using Mac Catalyst
-as a substitute.
+migration and the shared preview/export pipeline. Validate the mobile UI on the
+target platform's emulator, simulator or device.

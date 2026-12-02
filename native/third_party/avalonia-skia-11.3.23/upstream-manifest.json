@@ -1,0 +1,362 @@
+{
+  "repository": "https://github.com/AvaloniaUI/Avalonia",
+  "tag": "11.3.23",
+  "commit": "03bd7e694d8ae1247663b8a9a36f536f785c2bd3",
+  "archiveSha256": "1A33C8B52F9ACD45EB9C8F00939A67E70A22ECBE3AA311F74DD42DED06DE94B3",
+  "files": [
+    {
+      "upstreamPath": "NOTICE.md",
+      "path": "NOTICE.md",
+      "sha1": "7083706c3ead793f34a29908e921233ecb5e2fef",
+      "size": 18076
+    },
+    {
+      "upstreamPath": "build/avalonia.snk",
+      "path": "build/avalonia.snk",
+      "sha1": "10b49deb317f66acbf94ac91c3fb4e1066b11943",
+      "size": 596
+    },
+    {
+      "upstreamPath": "licence.md",
+      "path": "licence.md",
+      "sha1": "41951805ac6a5cdb91373db7725fbaa9c004d912",
+      "size": 1096
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Assets/NoiseAsset_256X256_PNG.png",
+      "path": "upstream/Assets/NoiseAsset_256X256_PNG.png",
+      "sha1": "41de173d9014b38f8290acf270c490b37fc79a60",
+      "size": 3241
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Avalonia.Skia.csproj",
+      "path": "upstream/Avalonia.Skia.csproj",
+      "sha1": "f30056c8d96d7a08e0dcd44b4ed20024cd442f62",
+      "size": 1262
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/CombinedGeometryImpl.cs",
+      "path": "upstream/CombinedGeometryImpl.cs",
+      "sha1": "3ba4738ce651903fa70820f3d2dce5e68411620e",
+      "size": 2287
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/DrawingContextImpl.Effects.cs",
+      "path": "upstream/DrawingContextImpl.Effects.cs",
+      "sha1": "b661ad467d228ca7b8ca3f043cf46263c7ffc513",
+      "size": 1498
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/DrawingContextImpl.cs",
+      "path": "upstream/DrawingContextImpl.cs",
+      "sha1": "6a2ec35a85530263da4d386bcd7a3f890b1cbd29",
+      "size": 61071
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/EllipseGeometryImpl.cs",
+      "path": "upstream/EllipseGeometryImpl.cs",
+      "sha1": "64976d4eeabf7abb2a3a0b27516cdad3c006fa29",
+      "size": 587
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/FontManagerImpl.cs",
+      "path": "upstream/FontManagerImpl.cs",
+      "sha1": "42ff452fdf3d979e5c0b12ba10e77d7baab88f24",
+      "size": 6635
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/FramebufferRenderTarget.cs",
+      "path": "upstream/FramebufferRenderTarget.cs",
+      "sha1": "f23e0588014fc95c926b9284319e1e920d7700de",
+      "size": 9559
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/GeometryGroupImpl.cs",
+      "path": "upstream/GeometryGroupImpl.cs",
+      "sha1": "200247095f14fe588e66dfefc65778cf728cc0cc",
+      "size": 1861
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/GeometryImpl.cs",
+      "path": "upstream/GeometryImpl.cs",
+      "sha1": "7412ed72a74e8ea8ba13141491cd524140b30c8f",
+      "size": 6741
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/GlyphRunImpl.cs",
+      "path": "upstream/GlyphRunImpl.cs",
+      "sha1": "0cc069308ff3030bb31123cb44beb00a00a8bdb3",
+      "size": 5783
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/GlyphTypefaceImpl.cs",
+      "path": "upstream/GlyphTypefaceImpl.cs",
+      "sha1": "703496a834340769bfaf54128045880e4d94c7ad",
+      "size": 12315
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/ISkiaGpu.cs",
+      "path": "upstream/Gpu/ISkiaGpu.cs",
+      "sha1": "85a2cbdd22bf8b3ddac842cb40ef243b0ad3a0f1",
+      "size": 1369
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/ISkiaGpuRenderSession.cs",
+      "path": "upstream/Gpu/ISkiaGpuRenderSession.cs",
+      "sha1": "5faa6a41ec4911c6865e0828d50a9665355d12d1",
+      "size": 643
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/ISkiaGpuRenderTarget.cs",
+      "path": "upstream/Gpu/ISkiaGpuRenderTarget.cs",
+      "sha1": "f8be7dc66f07d262117e5fec54619da8a2c8f73e",
+      "size": 667
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/Metal/SkiaMetalApi.cs",
+      "path": "upstream/Gpu/Metal/SkiaMetalApi.cs",
+      "sha1": "befbdbe617e2ebd1ada0e894815dbe5faa25bb7d",
+      "size": 5719
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/Metal/SkiaMetalExternalObjectsFeature.cs",
+      "path": "upstream/Gpu/Metal/SkiaMetalExternalObjectsFeature.cs",
+      "sha1": "2fd8e68459a45d2aba84a7315816846239138d0d",
+      "size": 3631
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/Metal/SkiaMetalGpu.cs",
+      "path": "upstream/Gpu/Metal/SkiaMetalGpu.cs",
+      "sha1": "1681b14fc5c2bd0719ebdd4dfa854c7cb1d2ba12",
+      "size": 4805
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/OpenGl/FboSkiaSurface.cs",
+      "path": "upstream/Gpu/OpenGl/FboSkiaSurface.cs",
+      "sha1": "d9027e24d7459f4695974f4df8feb615895821b7",
+      "size": 6119
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/OpenGl/GlRenderTarget.cs",
+      "path": "upstream/Gpu/OpenGl/GlRenderTarget.cs",
+      "sha1": "56ce4a71945860506fa2f669e4185a1b1e157e04",
+      "size": 4594
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/OpenGl/GlSkiaExternalObjectsFeature.cs",
+      "path": "upstream/Gpu/OpenGl/GlSkiaExternalObjectsFeature.cs",
+      "sha1": "1f42617ce4681a9d355527d9e204476a507e19df",
+      "size": 10160
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/OpenGl/GlSkiaGpu.cs",
+      "path": "upstream/Gpu/OpenGl/GlSkiaGpu.cs",
+      "sha1": "7336e7672b9d5b060b4d469a869b5dcae081cc9c",
+      "size": 7529
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/OpenGl/GlSkiaSharedTextureForComposition.cs",
+      "path": "upstream/Gpu/OpenGl/GlSkiaSharedTextureForComposition.cs",
+      "sha1": "2d532545004c7a0aa88719c3bef274930e71809e",
+      "size": 1085
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/OpenGl/IGlSkiaSpecificOptionsFeature.cs",
+      "path": "upstream/Gpu/OpenGl/IGlSkiaSpecificOptionsFeature.cs",
+      "sha1": "8737c8f34e2659b92db8ccda8f59095155926e50",
+      "size": 166
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/SkiaGpuRenderTarget.cs",
+      "path": "upstream/Gpu/SkiaGpuRenderTarget.cs",
+      "sha1": "8d231a57849fda73d0b6c2df26bc778267380153",
+      "size": 2081
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/Vulkan/VulkanSkiaExternalObjectsFeature.cs",
+      "path": "upstream/Gpu/Vulkan/VulkanSkiaExternalObjectsFeature.cs",
+      "sha1": "d0b3c28d8e81133786e41d5dc3d5b8726ee471cf",
+      "size": 5119
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/Vulkan/VulkanSkiaGpu.cs",
+      "path": "upstream/Gpu/Vulkan/VulkanSkiaGpu.cs",
+      "sha1": "a862424e51576603f60ba5a149ce90bc17f8dc5c",
+      "size": 3171
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Gpu/Vulkan/VulkanSkiaRenderTarget.cs",
+      "path": "upstream/Gpu/Vulkan/VulkanSkiaRenderTarget.cs",
+      "sha1": "b761d21b4e0093de505b6a78d828eaf7da13efe9",
+      "size": 3640
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Helpers/DrawingContextHelper.cs",
+      "path": "upstream/Helpers/DrawingContextHelper.cs",
+      "sha1": "fb9ccf78e63b077274dc24ecfb2cc9bb17b7117e",
+      "size": 3291
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Helpers/ImageSavingHelper.cs",
+      "path": "upstream/Helpers/ImageSavingHelper.cs",
+      "sha1": "6adfc01951727a933789aaf0979bc92700bc3711",
+      "size": 2703
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Helpers/PenHelper.cs",
+      "path": "upstream/Helpers/PenHelper.cs",
+      "sha1": "2f7b6d771d3b9ccffaa66a27bde4c58f1607a25c",
+      "size": 989
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Helpers/PixelFormatHelper.cs",
+      "path": "upstream/Helpers/PixelFormatHelper.cs",
+      "sha1": "84a1972e0137d7e450811126b77f3b5871776a1b",
+      "size": 866
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/Helpers/SKPathHelper.cs",
+      "path": "upstream/Helpers/SKPathHelper.cs",
+      "sha1": "e4584cc858d097873c862988ed14981a4b114d16",
+      "size": 2329
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/IDrawableBitmapImpl.cs",
+      "path": "upstream/IDrawableBitmapImpl.cs",
+      "sha1": "be751021d5fedbbe18d4e48f555cf23df4d27dcf",
+      "size": 676
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/ISkiaSharpApiLeaseFeature.cs",
+      "path": "upstream/ISkiaSharpApiLeaseFeature.cs",
+      "sha1": "1e56ee520b050bd8b36fc884459a4cb6ad3ab364",
+      "size": 604
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/ImmutableBitmap.cs",
+      "path": "upstream/ImmutableBitmap.cs",
+      "sha1": "1879fa6f14bb2541f0eb5a27c82d524f035a390a",
+      "size": 7299
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/LineGeometryImpl.cs",
+      "path": "upstream/LineGeometryImpl.cs",
+      "sha1": "2ac0a2e18c66a6475cc5bc1756f5992c277ee4ef",
+      "size": 783
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/PictureRenderTarget.cs",
+      "path": "upstream/PictureRenderTarget.cs",
+      "sha1": "bc8c145dfa7db2277d85d97a702e15eb77a13716",
+      "size": 1588
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/PlatformRenderInterface.cs",
+      "path": "upstream/PlatformRenderInterface.cs",
+      "sha1": "05dbd684ef1b13e0fff449d20c09175f7584c38b",
+      "size": 7842
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/RectangleGeometryImpl.cs",
+      "path": "upstream/RectangleGeometryImpl.cs",
+      "sha1": "2d127e07c9dbae20639c02ce667f26ad7913e4b8",
+      "size": 594
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/RenderTargetBitmapImpl.cs",
+      "path": "upstream/RenderTargetBitmapImpl.cs",
+      "sha1": "32b7340993297a88bb34d366b6ec5be7186cf8de",
+      "size": 1055
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SKCacheBase.cs",
+      "path": "upstream/SKCacheBase.cs",
+      "sha1": "e1e78cd08137dcbe88b56c17088df0a3016401d3",
+      "size": 1868
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SKPaintCache.cs",
+      "path": "upstream/SKPaintCache.cs",
+      "sha1": "82c4dd23c7ffac32d182dd52fe5882d7a24bf2a8",
+      "size": 741
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SKRoundRectCache.cs",
+      "path": "upstream/SKRoundRectCache.cs",
+      "sha1": "b84c61303d70d54f279be5bb9acc9571dad7d4eb",
+      "size": 3492
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SKTextBlobBuilderCache.cs",
+      "path": "upstream/SKTextBlobBuilderCache.cs",
+      "sha1": "8c010ecb0590e16ccf58ee25d94ed8bfb98fb186",
+      "size": 272
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SkiaApplicationExtensions.cs",
+      "path": "upstream/SkiaApplicationExtensions.cs",
+      "sha1": "3e4fd7b385af669026966d09d54e5e569d51d79c",
+      "size": 707
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SkiaBackendContext.cs",
+      "path": "upstream/SkiaBackendContext.cs",
+      "sha1": "db50c1e424efd620c9aea7f93742c6a0ac454490",
+      "size": 2677
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SkiaOptions.cs",
+      "path": "upstream/SkiaOptions.cs",
+      "sha1": "84ad547d6c5503406c495261b9f2f9d6a0527300",
+      "size": 900
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SkiaPlatform.cs",
+      "path": "upstream/SkiaPlatform.cs",
+      "sha1": "27f2631db80da78d5f406b62e2a49126612e9b99",
+      "size": 950
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SkiaRegionImpl.cs",
+      "path": "upstream/SkiaRegionImpl.cs",
+      "sha1": "24bd3c7569a55ae4f128c4f9bf60abe16839a031",
+      "size": 1547
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SkiaSharpExtensions.cs",
+      "path": "upstream/SkiaSharpExtensions.cs",
+      "sha1": "d94cc4aaf738da4231d5b62dd231fba79ef01fa9",
+      "size": 11341
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/StreamGeometryImpl.cs",
+      "path": "upstream/StreamGeometryImpl.cs",
+      "sha1": "940a1c72479cb4fb08f7c4375adcb01953158b8c",
+      "size": 10677
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/SurfaceRenderTarget.cs",
+      "path": "upstream/SurfaceRenderTarget.cs",
+      "sha1": "27e36d99b33bd2307760908fe2a8e59c778f26a5",
+      "size": 7972
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/TextShaperImpl.cs",
+      "path": "upstream/TextShaperImpl.cs",
+      "sha1": "8b78877b82d0520c1bda320536ab79b5a5fa044a",
+      "size": 7231
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/TransformedGeometryImpl.cs",
+      "path": "upstream/TransformedGeometryImpl.cs",
+      "sha1": "5720174c4defef4f4439dc47ad1fa7fe8981b3c1",
+      "size": 1726
+    },
+    {
+      "upstreamPath": "src/Skia/Avalonia.Skia/WriteableBitmapImpl.cs",
+      "path": "upstream/WriteableBitmapImpl.cs",
+      "sha1": "313c7e06de051e3a8252e128c4ed424dab097d8c",
+      "size": 8292
+    }
+  ]
+}

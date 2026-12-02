@@ -1,0 +1,80 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Watermark.Avalonia.Controls">
+  <Styles.Resources>
+    <ControlTheme x:Key="DesktopCompactCommandTheme" TargetType="Button">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid>
+            <Border Name="CommandSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+            <Border Name="KeyboardOutline" IsVisible="False" IsHitTestVisible="False" Margin="-1"
+                    BorderThickness="1" BorderBrush="#101010" CornerRadius="{TemplateBinding CornerRadius}" />
+            <controls:DesktopAccountFocusOutline Name="ResourceFocusOutline" Margin="-2" IsVisible="False"
+                                                 TargetCornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False"
+                                                 SnapToDevicePixels="True" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="Button.resource-command">
+    <Setter Property="Theme" Value="{StaticResource DesktopCompactCommandTheme}" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.resource-import">
+    <Setter Property="Background" Value="#1769D2" />
+    <Setter Property="BorderBrush" Value="#1769D2" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.resource-import:disabled">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+  <Style Selector="Button.resource-tab">
+    <Setter Property="FontWeight" Value="650" />
+    <Setter Property="Foreground" Value="#6F7B8D" />
+  </Style>
+  <Style Selector="Button.resource-tab.selected">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Foreground" Value="#1769D2" />
+  </Style>
+  <Style Selector="Button.resource-tab.selected /template/ Border#CommandSurface">
+    <Setter Property="BoxShadow" Value="0 1 4 #211F2937" />
+  </Style>
+  <Style Selector="Button.resource-refresh">
+    <Setter Property="Foreground" Value="#6B7789" />
+  </Style>
+  <Style Selector="Button.resource-refresh:pointerover">
+    <Setter Property="Background" Value="#EEF2F6" />
+  </Style>
+  <Style Selector="Button.resource-delete">
+    <Setter Property="Foreground" Value="#A84B3D" />
+  </Style>
+  <Style Selector="Button.resource-delete:pointerover">
+    <Setter Property="Background" Value="#FFF0EE" />
+  </Style>
+  <Style Selector="Button.resource-download">
+    <Setter Property="Foreground" Value="#1769D2" />
+    <Setter Property="Background" Value="#EDF4FD" />
+  </Style>
+  <Style Selector="Button.resource-download:pointerover">
+    <Setter Property="Background" Value="#DCEAFB" />
+  </Style>
+  <Style Selector="Button.resource-command:focus-visible">
+    <Setter Property="ZIndex" Value="1" />
+  </Style>
+  <Style Selector="Button.resource-import:focus-visible /template/ Border#KeyboardOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Button.resource-command:not(.resource-import):focus-visible /template/ controls|DesktopAccountFocusOutline#ResourceFocusOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="ScrollViewer.resource-library-scroll /template/ ScrollBar:vertical">
+    <Setter Property="Width" Value="11" />
+    <Setter Property="MinWidth" Value="0" />
+  </Style>
+</Styles>

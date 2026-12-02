@@ -1,0 +1,85 @@
+using Avalonia.Threading;
+using Watermark.Razor.Workspace;
+
+namespace Watermark.MobileUI;
+
+/// <summary>Application-owned maintenance state shared by the retained profile and settings pages.</summary>
+public sealed class MobileMaintenanceActions:IDisposable
+{
+    private readonly IWMCacheMaintenanceService cache;
+    private readonly MobileShell shell;
+    private readonly CancellationTokenSource lifetime=new();
+    private readonly HashSet<Task> operations=[];
+    private readonly List<MobileConfirmation> confirmations=[];
+    private bool disposed,checking,cacheBusy;
+    private long measureVersion;
+    public IWMAppUpdateService Updates{get;}
+    public IWMExternalActionService External{get;}
+    public bool IsAndroid{get;}
+    public bool CacheBusy=>cacheBusy;
+    public bool UpdateBusy=>checking||Updates.State.IsChecking||Updates.State.IsDownloading;
+    public WMCacheSummary? Summary{get;private set;}
+    public string CacheDescription{get;private set;}="计算中…";
+    public Task PendingAction{get;private set;}=Task.CompletedTask;
+    public Task PendingDisposal{get;private set;}=Task.CompletedTask;
+    public event Action? Changed;
+    public event Action<WMCacheArea>? CacheCleared;
+    public event Action<string,bool>? Notice;
+    public MobileMaintenanceActions(IWMCacheMaintenanceService cache,IWMAppUpdateService updates,IWMExternalActionService external,MobileShell shell,bool isAndroid=false)
+    {this.cache=cache;Updates=updates;External=external;this.shell=shell;IsAndroid=isAndroid;updates.Changed+=UpdatesChanged;}
+    private void UpdatesChanged()=>Dispatcher.UIThread.Post(()=>{if(!disposed)Changed?.Invoke();});
+    private Task Run(Func<Task> action){var task=action();operations.Add(task);_=Observe(task);PendingAction=task;return task;}
+    private async Task Observe(Task task){try{await task;}catch{}finally{operations.Remove(task);}}
+    public Task MeasureAsync()=>Run(async()=>
+    {
+        if(disposed||cacheBusy)return;var version=++measureVersion;
+        try{var summary=await cache.MeasureAsync(lifetime.Token);if(disposed||version!=measureVersion)return;Summary=summary;CacheDescription=FormatBytes(summary.TotalBytes)+"，可安全清理";Changed?.Invoke();}
+        catch(OperationCanceledException){}catch(Exception ex){if(!disposed&&version==measureVersion){CacheDescription="暂时无法计算缓存";Changed?.Invoke();Report(ex.Message,true);}}
+    });
+    public Task ClearCacheAsync(WMCacheArea area)=>Run(async()=>
+    {
+        if(disposed||cacheBusy||!Enum.IsDefined(area))return;cacheBusy=true;measureVersion++;Changed?.Invoke();
+        try
+        {
+            if(area!=WMCacheArea.Temporary)
+            {
+                if(!await ConfirmAsync("确认重置",area==WMCacheArea.LogoLibrary?"将删除个人导入图标并重新下载内置图标，是否继续？":"将删除市场预览缓存，是否继续？","重置")||disposed)return;
+            }
+            var result=await cache.ClearAsync(area,lifetime.Token);if(disposed||lifetime.IsCancellationRequested)return;Summary=result.Summary;
+            CacheDescription=result.Succeeded&&area==WMCacheArea.Temporary?"临时缓存已清理":FormatBytes(result.Summary.TotalBytes)+"，可安全清理";
+            Report(result.Message,!result.Succeeded);if(result.Succeeded)CacheCleared?.Invoke(area);
+        }
+        catch(OperationCanceledException){}catch(Exception ex){Report(ex.Message,true);}finally{cacheBusy=false;if(!disposed)Changed?.Invoke();}
+    });
+    public Task CheckUpdateAsync(bool silent=false,bool useAvailable=true)=>Run(async()=>
+    {
+        if(disposed||UpdateBusy)return;checking=true;Changed?.Invoke();
+        try
+        {
+            if(useAvailable&&IsAndroid&&Updates.State.UpdateAvailable&&!Updates.State.HasError){await StartUpdateCoreAsync();return;}
+            var state=await Updates.CheckAsync(lifetime.Token);if(disposed||lifetime.IsCancellationRequested)return;
+            if(state.HasError){Report(state.Message??"检查更新失败。",true);return;}
+            if(state.UpdateAvailable&&IsAndroid){await StartUpdateCoreAsync();return;}
+            if(!silent||state.UpdateAvailable)Report(state.Message??"检查完成。");
+        }
+        catch(OperationCanceledException){}catch(Exception ex){Report(ex.Message,true);}finally{checking=false;if(!disposed)Changed?.Invoke();}
+    });
+    public Task StartUpdateAsync()=>Run(async()=>
+    {if(disposed||UpdateBusy||!Updates.State.UpdateAvailable)return;checking=true;Changed?.Invoke();try{await StartUpdateCoreAsync();}catch(OperationCanceledException){}catch(Exception ex){Report(ex.Message,true);}finally{checking=false;if(!disposed)Changed?.Invoke();}});
+    private async Task StartUpdateCoreAsync()
+    {
+        if(IsAndroid)
+        {
+            var notes=string.IsNullOrWhiteSpace(Updates.State.ReleaseNotes)?"是否立即下载并安装？":Updates.State.ReleaseNotes.Trim()+"\n\n是否立即下载并安装？";
+            if(!await ConfirmAsync("发现新版本 "+Updates.State.AvailableVersion,notes,"下载并安装")||disposed)return;
+        }
+        var result=await Updates.StartUpdateAsync(lifetime.Token);if(!disposed&&!lifetime.IsCancellationRequested)Report(result.Message,!result.Succeeded);
+    }
+    public Task OpenUrlAsync(string url)=>Run(async()=>{if(disposed)return;try{await External.OpenUrlAsync(url);}catch(Exception ex){Report(ex.Message,true);}});
+    private async Task<bool> ConfirmAsync(string title,string message,string yes)
+    {using var prompt=MobileApplicationForms.Confirm(shell,title,message,yes);confirmations.Add(prompt);try{return await prompt.Result;}finally{confirmations.Remove(prompt);}}
+    public Task CopyGroupAsync()=>Run(async()=>{if(disposed)return;try{await External.CopyTextAsync("836325187");Report("群号已复制。");}catch(Exception ex){Report(ex.Message,true);}});
+    private void Report(string message,bool error=false){if(disposed)return;shell.ShowToast(message,error);Notice?.Invoke(message,error);}
+    public static string FormatBytes(long value)=>value<1024*1024?$"{value/1024d:0.#} KB":$"{value/1024d/1024d:0.#} MB";
+    public void Dispose(){if(disposed)return;disposed=true;Updates.Changed-=UpdatesChanged;lifetime.Cancel();foreach(var prompt in confirmations.AsEnumerable().Reverse().ToArray())prompt.Dispose();PendingDisposal=DrainAsync();async Task DrainAsync(){while(operations.Count>0){try{await Task.WhenAll(operations.ToArray());}catch{}await Task.Yield();}lifetime.Dispose();}}
+}

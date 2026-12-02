@@ -1,0 +1,97 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Watermark.Avalonia.Controls">
+  <Styles.Resources>
+    <ControlTheme x:Key="AuxiliaryCommandTheme" TargetType="Button">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid>
+            <Border Name="PART_Surface"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+              <Border.Transitions>
+                <Transitions>
+                  <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                  <BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                </Transitions>
+              </Border.Transitions>
+              <Grid>
+                <Border Name="PART_ActiveIndicator"
+                        Width="3" Height="16" CornerRadius="1.5"
+                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Margin="3,0,0,0" Background="{DynamicResource AccentBrush}"
+                        IsVisible="False" IsHitTestVisible="False" />
+                <ContentPresenter Name="PART_ContentPresenter"
+                                  Background="Transparent" Foreground="{TemplateBinding Foreground}"
+                                  Padding="{TemplateBinding Padding}"
+                                  Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+              </Grid>
+            </Border>
+            <Border Name="KeyboardOutline" IsVisible="False" IsHitTestVisible="False" Margin="-2"
+                    BorderThickness="2" BorderBrush="#592463D4" CornerRadius="{TemplateBinding CornerRadius}" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="Button.auxiliary-command">
+    <Setter Property="Theme" Value="{StaticResource AuxiliaryCommandTheme}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.auxiliary-back">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}" />
+  </Style>
+  <Style Selector="Button.auxiliary-back:pointerover">
+    <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="Button.auxiliary-route">
+    <Setter Property="Foreground" Value="#374151" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="Button.auxiliary-route controls|PhosphorIcon.auxiliary-route-icon">
+    <Setter Property="TextElement.Foreground" Value="#6B7280" />
+  </Style>
+  <Style Selector="Button.auxiliary-route:pointerover">
+    <Setter Property="Background" Value="#EFF1F5" />
+    <Setter Property="Foreground" Value="#1D1D1F" />
+  </Style>
+  <Style Selector="Button.auxiliary-route:pointerover controls|PhosphorIcon.auxiliary-route-icon">
+    <Setter Property="TextElement.Foreground" Value="#374151" />
+  </Style>
+  <Style Selector="Button.auxiliary-route:pressed">
+    <Setter Property="Background" Value="#E6E9F0" />
+  </Style>
+  <Style Selector="Button.auxiliary-route.active">
+    <Setter Property="Background" Value="#EBF2FE" />
+    <Setter Property="BorderBrush" Value="#D6E4FD" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.auxiliary-route.active /template/ Border#PART_ActiveIndicator">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Button.auxiliary-route.active controls|PhosphorIcon.auxiliary-route-icon">
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="Button.auxiliary-route.active:pointerover">
+    <Setter Property="Background" Value="#E1ECFD" />
+    <Setter Property="BorderBrush" Value="#C8DCFC" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="Button.auxiliary-command:focus-visible">
+    <Setter Property="ZIndex" Value="1" />
+  </Style>
+  <Style Selector="Button.auxiliary-command:focus-visible /template/ Border#KeyboardOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+</Styles>

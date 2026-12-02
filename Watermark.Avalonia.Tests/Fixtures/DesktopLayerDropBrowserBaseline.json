@@ -1,0 +1,51 @@
+{
+  "provenance": "Pointer drags in the original Windows WebView2 layer tree at 248 CSS px. Original CSS, component and pointer module. A pointer at x=8 within the side of the nested slot inserted SOURCE first.",
+  "devicePixelRatio": 2,
+  "sourceSha256": {
+    "Watermark.Razor/Components/Mac/MacLayerTree.razor": "f6b57b12298e6db55668a7195416c5939d7490e322675d1525df18d4231c230f",
+    "Watermark.Razor/Components/Mac/MacLayerTree.razor.css": "8da05d29374d17b839498ea07dbfd8554fdb21bdc2bec924be99907eb4454ad5",
+    "Watermark.Razor/wwwroot/js/mac-layer-tree.js": "77a8fbc2d746a0e852b3d79c0d1f407f750618ad8aa895b94c6478b8caf01755"
+  },
+  "captureSha256": "5c2a42a398d62b26d9924b83b93fda9963eba691d0e71a8b12a4e47cc4f86db7",
+  "nestedSlot": {
+    "parent": "TARGET",
+    "index": 0,
+    "bounds": {
+      "x": 5,
+      "y": 92,
+      "width": 238,
+      "height": 5
+    },
+    "line": {
+      "x": 31,
+      "y": 93.5,
+      "width": 206,
+      "height": 2
+    },
+    "color": "rgba(0, 0, 0, 0)"
+  },
+  "markerColor": "#2F73CF",
+  "rowCues": {
+    "before": {
+      "color": "#2F73CF",
+      "offsetY": 2,
+      "spread": 0,
+      "source": "rgb(47, 115, 207) 0px 2px 0px 0px inset",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "after": {
+      "color": "#2F73CF",
+      "offsetY": -2,
+      "spread": 0,
+      "source": "rgb(47, 115, 207) 0px -2px 0px 0px inset",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "target": {
+      "color": "#6D9DE0",
+      "offsetY": 0,
+      "spread": 1,
+      "source": "rgb(109, 157, 224) 0px 0px 0px 1px inset",
+      "background": "rgb(228, 238, 252)"
+    }
+  }
+}

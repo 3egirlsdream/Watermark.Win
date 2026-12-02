@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "skiaSharpVersion": "2.88.9",
+  "upstreamBuild": "https://github.com/mono/SkiaSharp/blob/v2.88.9/native/android/build.cake",
+  "source": {
+    "revision": "4bed689c9c9eb77a120c6a9d54af6a572c85d1c2",
+    "url": "https://codeload.github.com/mono/skia/zip/4bed689c9c9eb77a120c6a9d54af6a572c85d1c2",
+    "sha256": "c58c28893f02f02f12af0cce3189f3db2b2e2b1c3dcff027f9e0ca6de8090129"
+  },
+  "gn": {
+    "revision": "9e993e3da82a9f4bc5c50c190afbcffd61e3d9e0",
+    "url": "https://chrome-infra-packages.appspot.com/dl/gn/gn/windows-amd64/+/git_revision:9e993e3da82a9f4bc5c50c190afbcffd61e3d9e0",
+    "sha256": "f3bc13dc1527681a4d5c96169bbed217c868316df1ae9f8eea000b3bb73fbda3"
+  },
+  "dependencies": [
+    {
+      "path": "third_party/externals/brotli",
+      "revision": "e61745a6b7add50d380cfd7d3883dd6c62fc2c71",
+      "url": "https://skia.googlesource.com/external/github.com/google/brotli/+archive/e61745a6b7add50d380cfd7d3883dd6c62fc2c71.tar.gz",
+      "sha256": "da50a05534d3e6a4ee32422fa234f7d07aa1ddfb65dae4082f45f1bda4eeb215",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/dng_sdk",
+      "revision": "c8d0c9b1d16bfda56f15165d39e0ffa360a11123",
+      "url": "https://android.googlesource.com/platform/external/dng_sdk/+archive/c8d0c9b1d16bfda56f15165d39e0ffa360a11123.tar.gz",
+      "sha256": "cd650daafb284eda805d836e845aa08ba30e64a836ef1db8132d5257b861def8",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/egl-registry",
+      "revision": "a0bca08de07c7d7651047bedc0b653cfaaa4f2ae",
+      "url": "https://skia.googlesource.com/external/github.com/KhronosGroup/EGL-Registry/+archive/a0bca08de07c7d7651047bedc0b653cfaaa4f2ae.tar.gz",
+      "sha256": "c5bdf71dab2af00ce05c2a86a6df590fefc1c49fc14e3a52bf65cf02335ea1f8",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/expat",
+      "revision": "624da0f593bb8d7e146b9f42b06d8e6c80d032a3",
+      "url": "https://chromium.googlesource.com/external/github.com/libexpat/libexpat/+archive/624da0f593bb8d7e146b9f42b06d8e6c80d032a3.tar.gz",
+      "sha256": "ea0c58e72b4ba7fa78f47988a8a7ab6c8b0501953e05365f996ef29cdd0986b0",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/freetype",
+      "revision": "40c5681ab92e7db1298273ccf3c816e6a1498260",
+      "url": "https://skia.googlesource.com/third_party/freetype2/+archive/40c5681ab92e7db1298273ccf3c816e6a1498260.tar.gz",
+      "sha256": "4c3163d86b95d361f07bbd17aaae2756ca0aa35218a608c6964aa73250204885",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/harfbuzz",
+      "revision": "4584bcdc326564829d3cee3572386c90e4fd1974",
+      "url": "https://codeload.github.com/harfbuzz/harfbuzz/tar.gz/4584bcdc326564829d3cee3572386c90e4fd1974",
+      "sha256": "8c2244a92c89547b2a46edda17a90b1b89a92574071fd89c3d2c5cb836b50822",
+      "stripRoot": true
+    },
+    {
+      "path": "third_party/externals/libgifcodec",
+      "revision": "d06d2a6d42baf6c0c91cacc28df2542a911d05fe",
+      "url": "https://skia.googlesource.com/libgifcodec/+archive/d06d2a6d42baf6c0c91cacc28df2542a911d05fe.tar.gz",
+      "sha256": "c46db5b4c5b9fa22e0d914a418c41ace35c1329e8dd6a3823a3510b498e1a994",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/libjpeg-turbo",
+      "revision": "9b894306ec3b28cea46e84c32b56773a98c483da",
+      "url": "https://chromium.googlesource.com/chromium/deps/libjpeg_turbo/+archive/9b894306ec3b28cea46e84c32b56773a98c483da.tar.gz",
+      "sha256": "7ae6e11ffa26e1077ed6111f87ebc9281b96237d1dde4001935e6fcf83de021b",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/libpng",
+      "revision": "f135775ad4e5d4408d2e12ffcc71bb36e6b48551",
+      "url": "https://skia.googlesource.com/third_party/libpng/+archive/f135775ad4e5d4408d2e12ffcc71bb36e6b48551.tar.gz",
+      "sha256": "4b80ac61b54721c7e11bc2d5542245bfd83f96382091db9962916675db578ff7",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/libwebp",
+      "revision": "ca332209cb5567c9b249c86788cb2dbf8847e760",
+      "url": "https://codeload.github.com/webmproject/libwebp/tar.gz/ca332209cb5567c9b249c86788cb2dbf8847e760",
+      "sha256": "1676107dc385f9bf6cb4c2b94d4a9359d1fd95ab6309cb587191a742df292fe2",
+      "stripRoot": true
+    },
+    {
+      "path": "third_party/externals/opengl-registry",
+      "revision": "14b80ebeab022b2c78f84a573f01028c96075553",
+      "url": "https://skia.googlesource.com/external/github.com/KhronosGroup/OpenGL-Registry/+archive/14b80ebeab022b2c78f84a573f01028c96075553.tar.gz",
+      "sha256": "62ac312b9892d3315ea0e92ed88e40cdcc9ca504fbabb90e6648c3428a941e68",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/piex",
+      "revision": "bb217acdca1cc0c16b704669dd6f91a1b509c406",
+      "url": "https://android.googlesource.com/platform/external/piex/+archive/bb217acdca1cc0c16b704669dd6f91a1b509c406.tar.gz",
+      "sha256": "ef5de1af1ed5e0591c0bddea4babbab1bced04d819ce7eb75bae1508202bb74b",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/spirv-cross",
+      "revision": "bdbef7b1f3982fe99a62d076043036abe6dd6d80",
+      "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Cross/+archive/bdbef7b1f3982fe99a62d076043036abe6dd6d80.tar.gz",
+      "sha256": "e343e58f6246eb67bf814ce3bd549ee94e9edd9d995bbc27e1d781af95a1f878",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/spirv-headers",
+      "revision": "c0df742ec0b8178ad58c68cff3437ad4b6a06e26",
+      "url": "https://skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers/+archive/c0df742ec0b8178ad58c68cff3437ad4b6a06e26.tar.gz",
+      "sha256": "5e93dc28c1b3d4de223b0f682fefb1f7cd2ed53bfe76c39024e87bfaa8e1212b",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/spirv-tools",
+      "revision": "e95fbfb1f509ad7a7fdfb72ac35fe412d72fc4a4",
+      "url": "https://skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools/+archive/e95fbfb1f509ad7a7fdfb72ac35fe412d72fc4a4.tar.gz",
+      "sha256": "29c5f99abf379574ce9c7d2701dd3620679f8143f46e2c74a7f06b6e7ecb19fd",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/wuffs",
+      "revision": "00cc8a50aa0c86b6bcb37e9ece8fb100047cc17b",
+      "url": "https://skia.googlesource.com/external/github.com/google/wuffs/+archive/00cc8a50aa0c86b6bcb37e9ece8fb100047cc17b.tar.gz",
+      "sha256": "9a34e8607d184d69dde69d04519c5bb4b75b92907a73eb06c47d618346af1169",
+      "stripRoot": false
+    },
+    {
+      "path": "third_party/externals/zlib",
+      "revision": "3ca9f16f02950edffa391ec19cea856090158e9e",
+      "url": "https://chromium.googlesource.com/chromium/src/third_party/zlib/+archive/3ca9f16f02950edffa391ec19cea856090158e9e.tar.gz",
+      "sha256": "3c93bf58b650645bea6c95e9510866c9cf859de360e89dad03c30e3c5b8c7536",
+      "stripRoot": false
+    }
+  ]
+}

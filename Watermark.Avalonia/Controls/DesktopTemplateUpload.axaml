@@ -1,0 +1,67 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ControlTheme x:Key="TemplateUploadConsentTheme" TargetType="CheckBox">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent" ColumnDefinitions="40,*" Margin="0,14,0,24">
+            <Border Name="mark" Width="18" Height="18" BorderThickness="1.5" BorderBrush="#99000000"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Path Name="tick" Width="10" Height="8" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Data="M 0,4 L 4,8 L 10,0" Stroke="#4318FF" StrokeThickness="1.5" IsVisible="False" />
+            </Border>
+            <Border Name="consentFocus" Width="40" Height="40" CornerRadius="20" Margin="0,-10"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Background="#1F000000"
+                    IsHitTestVisible="False" IsVisible="False" />
+            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:checked /template/ Border#mark">
+        <Setter Property="BorderBrush" Value="#4318FF" />
+      </Style>
+      <Style Selector="^:checked /template/ Path#tick">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#consentFocus">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:checked:focus-visible /template/ Border#consentFocus">
+        <Setter Property="Background" Value="#1F4318FF" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="CheckBox.template-upload-consent">
+    <Setter Property="Theme" Value="{StaticResource TemplateUploadConsentTheme}" />
+  </Style>
+  <Style Selector="TextBox.template-upload-input /template/ Border#PART_BorderElement, TextBox.template-upload-input:focus /template/ Border#PART_BorderElement, TextBox.template-upload-input:pointerover /template/ Border#PART_BorderElement, NumericUpDown.template-upload-input /template/ TextBox /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="NumericUpDown.template-upload-input /template/ TextBox">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="TextAlignment" Value="Left" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="Black" />
+  </Style>
+  <Style Selector="Button.template-upload-button">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector="Button.template-upload-button:focus-visible:not(.template-upload-primary) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1B000000" />
+  </Style>
+  <Style Selector="Button.template-upload-primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#5A34FF" />
+  </Style>
+  <Style Selector="Button.template-upload-button:not(.template-upload-primary):pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#0A000000" />
+  </Style>
+  <Style Selector="Button.color-action.template-upload-primary:disabled">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.template-upload-primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#B4A3FF" />
+  </Style>
+</Styles>

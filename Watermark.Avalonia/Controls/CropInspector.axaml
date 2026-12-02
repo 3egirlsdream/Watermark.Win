@@ -1,0 +1,8 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Only the enclosing original number field draws the focus border. -->
+  <Style Selector="TextBox.crop-angle-text /template/ Border#PART_BorderElement, TextBox.crop-angle-text:pointerover /template/ Border#PART_BorderElement, TextBox.crop-angle-text:focus /template/ Border#PART_BorderElement, TextBox.crop-angle-text:disabled /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+</Styles>

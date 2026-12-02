@@ -1,0 +1,177 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Watermark.Shared.Models;
+using Color = Avalonia.Media.Color;
+
+namespace Watermark.Avalonia.Controls;
+
+/// <summary>Edits the same monotonic control points consumed by the shared OCIO pipeline.</summary>
+public sealed class ColorCurveEditor : Control, IDisposable
+{
+    private List<WMCurvePoint> points = WMCurvePoint.Identity();
+    private List<WMCurvePoint>? gesture;
+    private int selected = -1;
+    private string channel = "RGB";
+    private IPointer? pointer;
+    private bool disposed;
+    public bool MobileStyle { get; init; }
+    public bool DesktopInspectorStyle { get; init; }
+    public event Action<IReadOnlyList<WMCurvePoint>>? PointsChanged;
+    public IReadOnlyList<WMCurvePoint> Points => points.Select(p => new WMCurvePoint { X = p.X, Y = p.Y }).ToArray();
+    public Rect PlotBounds => DesktopInspectorStyle ? new Rect((Bounds.Width-320*SvgScale)/2+18*SvgScale,(Bounds.Height-240*SvgScale)/2+18*SvgScale,284*SvgScale,204*SvgScale) : new(18, 18, Math.Max(1, Bounds.Width - 36), Math.Max(1, Bounds.Height - 36));
+    private double SvgScale=>Math.Max(.001,Math.Min(Bounds.Width/320,Bounds.Height/240));
+    protected override Size MeasureOverride(Size availableSize)=>DesktopInspectorStyle?new Size(double.IsFinite(availableSize.Width)?availableSize.Width:320,Math.Max(214,(double.IsFinite(availableSize.Width)?availableSize.Width:320)*.75)):base.MeasureOverride(availableSize);
+
+    public ColorCurveEditor()
+    {
+        Focusable = true; Height = 210; MinWidth = 140; ClipToBounds = true;
+        AutomationProperties.SetName(this, "RGB 曲线编辑器");
+        SetPoints(WMCurvePoint.Identity(), "RGB");
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new ControlAutomationPeer(this);
+
+    protected override void OnGotFocus(GotFocusEventArgs e)
+    { base.OnGotFocus(e); if (e.NavigationMethod != NavigationMethod.Tab) e.Handled = true; }
+
+    public void SetPoints(IReadOnlyList<WMCurvePoint> value, string nextChannel)
+    {
+        var normalized = WMCurvePoint.Normalize(value);
+        if (normalized.Count == 2 && normalized[0].X == 0 && normalized[0].Y == 0 && normalized[1].X == 1 && normalized[1].Y == 1)
+            normalized = Enumerable.Range(0, 5).Select(i => new WMCurvePoint { X = i / 4f, Y = i / 4f }).ToList();
+        if (channel != nextChannel || !points.Select(p => (p.X, p.Y)).SequenceEqual(normalized.Select(p => (p.X, p.Y))))
+        { EndGesture(); selected = -1; }
+        channel = nextChannel;
+        points = normalized;
+        AutomationProperties.SetName(this, channel + " 曲线编辑器");
+        InvalidateVisual();
+    }
+
+    private Point Map(WMCurvePoint point) => new(PlotBounds.X + PlotBounds.Width * point.X, PlotBounds.Bottom - PlotBounds.Height * point.Y);
+
+    public override void Render(DrawingContext context)
+    {
+        if(DesktopInspectorStyle){RenderDesktopInspector(context);return;}
+        var plot = PlotBounds;
+        var grid = new Pen(new SolidColorBrush(Color.Parse(MobileStyle ? "#21FFFFFF" : "#E1E5EC")), MobileStyle ? .8 : 1,
+            MobileStyle ? new DashStyle([3d, 3d], 0) : null);
+        context.DrawRectangle(MobileStyle ? new SolidColorBrush(Color.Parse("#20252D")) : Brushes.White,
+            MobileStyle ? null : grid, new RoundedRect(MobileStyle ? Bounds.WithX(0).WithY(0) : plot, MobileStyle ? 12 : 8));
+        for (var i = 1; i < 4; i++)
+        {
+            context.DrawLine(grid, new Point(plot.X + plot.Width * i / 4, plot.Y), new Point(plot.X + plot.Width * i / 4, plot.Bottom));
+            context.DrawLine(grid, new Point(plot.X, plot.Y + plot.Height * i / 4), new Point(plot.Right, plot.Y + plot.Height * i / 4));
+        }
+        if (MobileStyle)
+        {
+            context.DrawLine(grid, plot.TopLeft, plot.BottomLeft); context.DrawLine(grid, plot.TopRight, plot.BottomRight);
+            context.DrawLine(grid, plot.TopLeft, plot.TopRight); context.DrawLine(grid, plot.BottomLeft, plot.BottomRight);
+            var labels = new SolidColorBrush(Color.Parse("#8CFFFFFF"));
+            FormattedText Text(string value) => new(value, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Inter"), 9, labels);
+            context.DrawText(Text("0"), new Point(18, Bounds.Height - 13)); context.DrawText(Text("255"), new Point(Bounds.Width - 35, Bounds.Height - 13));
+        }
+        var brush = new SolidColorBrush(Color.Parse(MobileStyle ? "#F7F7F7" : channel switch { "R" => "#EF5350", "G" => "#45A86A", "B" => "#4285E8", _ => "#344054" }));
+        var path = new StreamGeometry();
+        using (var geometry = path.Open())
+        {
+            geometry.BeginFigure(Map(points[0]), false);
+            for (var i = 0; i < points.Count - 1; i++)
+            {
+                var prior = Map(points[Math.Max(0, i - 1)]); var start = Map(points[i]);
+                var end = Map(points[i + 1]); var next = Map(points[Math.Min(points.Count - 1, i + 2)]);
+                var minY = Math.Min(start.Y, end.Y); var maxY = Math.Max(start.Y, end.Y);
+                var first = new Point(Math.Clamp(start.X + (end.X - prior.X) / 6, start.X, end.X), Math.Clamp(start.Y + (end.Y - prior.Y) / 6, minY, maxY));
+                var second = new Point(Math.Clamp(end.X - (next.X - start.X) / 6, start.X, end.X), Math.Clamp(end.Y - (next.Y - start.Y) / 6, minY, maxY));
+                geometry.CubicBezierTo(first, second, end);
+            }
+            geometry.EndFigure(false);
+        }
+        context.DrawGeometry(null, new Pen(brush, MobileStyle ? 2.2 : 2), path);
+        for (var i = 0; i < points.Count; i++)
+            context.DrawEllipse(MobileStyle ? new SolidColorBrush(Color.Parse("#FFC200")) : i == selected ? brush : Brushes.White,
+                new Pen(MobileStyle ? Brushes.White : brush, MobileStyle ? 2.4 : 2), Map(points[i]), MobileStyle ? 7 : 6, MobileStyle ? 7 : 6);
+    }
+
+    private void RenderDesktopInspector(DrawingContext context)
+    {
+        var scale=SvgScale;var plot=PlotBounds;var ox=(Bounds.Width-320*scale)/2;var oy=(Bounds.Height-240*scale)/2;
+        context.DrawRectangle(new SolidColorBrush(Color.Parse("#20252D")),null,new RoundedRect(new Rect(Bounds.Size),12));
+        var grid=new Pen(new SolidColorBrush(Color.Parse("#21FFFFFF")),.8*scale,new DashStyle([3d,3d],0));
+        for(var i=0;i<=4;i++){context.DrawLine(grid,new Point(plot.X+plot.Width*i/4,plot.Y),new Point(plot.X+plot.Width*i/4,plot.Bottom));context.DrawLine(grid,new Point(plot.X,plot.Y+plot.Height*i/4),new Point(plot.Right,plot.Y+plot.Height*i/4));}
+        var line=new SolidColorBrush(Color.Parse(channel switch{"R"=>"#FF8A80","G"=>"#73D99E","B"=>"#82ADFF",_=>"#F7F7F7"}));
+        var node=Color.Parse(channel switch{"R"=>"#EF5350","G"=>"#2CA56C","B"=>"#3478F6",_=>"#FFC200"});
+        var path=new StreamGeometry();using(var g=path.Open()){g.BeginFigure(Map(points[0]),false);for(var i=0;i<points.Count-1;i++){var prior=Map(points[Math.Max(0,i-1)]);var start=Map(points[i]);var end=Map(points[i+1]);var next=Map(points[Math.Min(points.Count-1,i+2)]);var min=Math.Min(start.Y,end.Y);var max=Math.Max(start.Y,end.Y);g.CubicBezierTo(new Point(Math.Clamp(start.X+(end.X-prior.X)/6,start.X,end.X),Math.Clamp(start.Y+(end.Y-prior.Y)/6,min,max)),new Point(Math.Clamp(end.X-(next.X-start.X)/6,start.X,end.X),Math.Clamp(end.Y-(next.Y-start.Y)/6,min,max)),end);}g.EndFigure(false);}
+        context.DrawGeometry(null,new Pen(line,2.2*scale, lineCap:PenLineCap.Round),path);
+        for(var i=0;i<points.Count;i++){var color=i==0||i==points.Count-1?Color.FromRgb((byte)(node.R*.9),(byte)(node.G*.9),(byte)(node.B*.9)):node;context.DrawEllipse(new SolidColorBrush(color),new Pen(i==selected&&IsKeyboardFocusWithin?new SolidColorBrush(Color.Parse("#5BA0FF")):Brushes.White,(i==selected&&IsKeyboardFocusWithin?3.5:2.4)*scale),Map(points[i]),7*scale,7*scale);}
+        var labels=new SolidColorBrush(Color.Parse("#8CFFFFFF"));
+        foreach(var(text,x,y)in new[]{("0",30d,237d),("255",292d,237d),("0",3d,207d),("255",1d,24d)}){var t=new FormattedText(text,System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface(DesktopColorTypography.Family),9*scale,labels);context.DrawText(t,new Point(ox+x*scale,oy+(y-9)*scale));}
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e); if (disposed || !IsEffectivelyEnabled || pointer is not null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var position = e.GetPosition(this);
+        var hit = points.Select((point, index) => (index, Distance: ((Vector)(Map(point) - position)).Length)).OrderBy(item => item.Distance).First();
+        var hitRadius = 16d;
+        if (MobileStyle)
+        {
+            var top = TopLevel.GetTopLevel(this); var origin = top is null ? null : this.TranslatePoint(new Point(), top);
+            var unit = top is null ? null : this.TranslatePoint(new Point(1, 0), top);
+            var scale = origin.HasValue && unit.HasValue ? ((Vector)(unit.Value - origin.Value)).Length : 1;
+            hitRadius = 22 / Math.Max(.01, scale);
+        }
+        if (hit.Distance > hitRadius) return;
+        selected = hit.index; gesture = Points.ToList(); pointer = e.Pointer; Focus(); e.Pointer.Capture(this); e.Handled = true; InvalidateVisual();
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    { base.OnPointerMoved(e); if (gesture is not null && ReferenceEquals(pointer, e.Pointer)) { Move(e.GetPosition(this)); e.Handled = true; } }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    { base.OnPointerReleased(e); if (gesture is null || !ReferenceEquals(pointer, e.Pointer)) return; Move(e.GetPosition(this)); EndGesture(); e.Handled = true; }
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    { base.OnPointerCaptureLost(e); if (ReferenceEquals(pointer, e.Pointer)) { pointer = null; gesture = null; } }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (disposed || !IsEffectivelyEnabled) return;
+        if (e.Key == Key.Escape && gesture is not null)
+        { points = gesture; EndGesture(); Publish(); e.Handled = true; return; }
+        if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
+        if (selected < 0 || selected >= points.Count) selected = points.Count / 2;
+        var amount = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1;
+        Move(Map(points[selected]) + new Vector(e.Key == Key.Left ? -amount : e.Key == Key.Right ? amount : 0,
+            e.Key == Key.Up ? -amount : e.Key == Key.Down ? amount : 0)); e.Handled = true;
+    }
+
+    private void Move(Point position)
+    {
+        if (selected < 0 || selected >= points.Count) return;
+        var point = points[selected];
+        var prior = (point.X, point.Y);
+        var minimumX = selected == 0 ? 0 : points[selected - 1].X + .02;
+        var maximumX = selected == points.Count - 1 ? 1 : points[selected + 1].X - .02;
+        point.X = selected == 0 ? 0 : selected == points.Count - 1 ? 1
+            : (float)Math.Clamp((position.X - PlotBounds.X) / PlotBounds.Width, Math.Min(minimumX, maximumX), maximumX);
+        point.Y = (float)Math.Clamp(1 - (position.Y - PlotBounds.Y) / PlotBounds.Height,
+            selected == 0 ? 0 : points[selected - 1].Y, selected == points.Count - 1 ? 1 : points[selected + 1].Y);
+        if (prior != (point.X, point.Y)) Publish();
+    }
+
+    private void Publish()
+    {
+        InvalidateVisual();
+        if (selected >= 0 && selected < points.Count) AutomationProperties.SetHelpText(this, $"节点 {selected + 1}：输入 {points[selected].X * 255:0}，输出 {points[selected].Y * 255:0}");
+        PointsChanged?.Invoke(Points);
+    }
+
+    private void EndGesture() { var owner = pointer; pointer = null; gesture = null; if (owner?.Captured == this) owner.Capture(null); }
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    { base.OnPropertyChanged(change); if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled) EndGesture(); }
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { EndGesture(); base.OnDetachedFromVisualTree(e); }
+    public void Dispose() { if (disposed) return; disposed = true; EndGesture(); PointsChanged = null; }
+}

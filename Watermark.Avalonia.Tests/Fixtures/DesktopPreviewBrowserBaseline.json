@@ -1,0 +1,1059 @@
+{
+  "provenance": "Original desktop Razor component and Windows host CSS in WebView2. Synthetic 240x160 image; no image pipeline invocation. Native icons use Phosphor Regular as required by AGENTS.md; geometry retains the legacy icon sizes.",
+  "sourceHashes": {
+    "Watermark.Razor/Components/Desktop/WMDesktopPreviewWorkspace.razor": "579CA1F6508ECAB810AE6CAC4D875301AA96D404F0826EA7E0324E054AC13F16",
+    "Watermark.Razor/Components/Desktop/WMDesktopPreviewWorkspace.razor.css": "844919E2A2ADF9F96BB078FEECEDDDFB4311FD1383D4CD2B66884AEFF9CDDD7B",
+    "Watermark.Razor/Workspace/Components/WMWorkspacePreviewSurface.razor": "0A4EC25F28FF34E8A5C670C5ADBCD5850B47D0DEFC9E30545C87DA500D8E98B5",
+    "Watermark.Razor/Workspace/Components/WMWorkspacePreviewSurface.razor.css": "D16C43B571AF9AC51DAC2BD29634A29C8DF3A4DEEF76B4E8A00EACCAC24255DE"
+  },
+  "cases": [
+    {
+      "name": "empty-274-390",
+      "width": 274,
+      "height": 390,
+      "scenario": "empty",
+      "rects": {
+        ".preview-empty": [
+          {
+            "x": 36,
+            "y": 86.25,
+            "width": 202,
+            "height": 217.5
+          }
+        ],
+        ".preview-empty svg": [
+          {
+            "x": 73,
+            "y": 115.25,
+            "width": 128,
+            "height": 128
+          }
+        ],
+        ".preview-empty span": [
+          {
+            "x": 85,
+            "y": 255.25,
+            "width": 104,
+            "height": 19.5
+          }
+        ],
+        ".preview-toolbar": [],
+        ".mode-pill": [],
+        ".compare-hold": [],
+        ".preview-action": [],
+        ".preview-stage": [],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": []
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 0,
+        ".compare-hold": 0
+      }
+    },
+    {
+      "name": "empty-421-390",
+      "width": 421,
+      "height": 390,
+      "scenario": "empty",
+      "rects": {
+        ".preview-empty": [
+          {
+            "x": 78.546875,
+            "y": 86.25,
+            "width": 263.8984375,
+            "height": 217.5
+          }
+        ],
+        ".preview-empty svg": [
+          {
+            "x": 146.4921875,
+            "y": 115.25,
+            "width": 128,
+            "height": 128
+          }
+        ],
+        ".preview-empty span": [
+          {
+            "x": 158.4921875,
+            "y": 255.25,
+            "width": 104,
+            "height": 19.5
+          }
+        ],
+        ".preview-toolbar": [],
+        ".mode-pill": [],
+        ".compare-hold": [],
+        ".preview-action": [],
+        ".preview-stage": [],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": []
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 0,
+        ".compare-hold": 0
+      }
+    },
+    {
+      "name": "empty-580-673",
+      "width": 580,
+      "height": 673,
+      "scenario": "empty",
+      "rects": {
+        ".preview-empty": [
+          {
+            "x": 102.3984375,
+            "y": 227.75,
+            "width": 375.1953125,
+            "height": 217.5
+          }
+        ],
+        ".preview-empty svg": [
+          {
+            "x": 225.9921875,
+            "y": 256.75,
+            "width": 128,
+            "height": 128
+          }
+        ],
+        ".preview-empty span": [
+          {
+            "x": 237.9921875,
+            "y": 396.75,
+            "width": 104,
+            "height": 19.5
+          }
+        ],
+        ".preview-toolbar": [],
+        ".mode-pill": [],
+        ".compare-hold": [],
+        ".preview-action": [],
+        ".preview-stage": [],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": []
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 0,
+        ".compare-hold": 0
+      }
+    },
+    {
+      "name": "empty-660-650",
+      "width": 660,
+      "height": 650,
+      "scenario": "empty",
+      "rects": {
+        ".preview-empty": [
+          {
+            "x": 120,
+            "y": 216.25,
+            "width": 420,
+            "height": 217.5
+          }
+        ],
+        ".preview-empty svg": [
+          {
+            "x": 266,
+            "y": 245.25,
+            "width": 128,
+            "height": 128
+          }
+        ],
+        ".preview-empty span": [
+          {
+            "x": 278,
+            "y": 385.25,
+            "width": 104,
+            "height": 19.5
+          }
+        ],
+        ".preview-toolbar": [],
+        ".mode-pill": [],
+        ".compare-hold": [],
+        ".preview-action": [],
+        ".preview-stage": [],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": []
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 0,
+        ".compare-hold": 0
+      }
+    },
+    {
+      "name": "empty-1024-700",
+      "width": 1024,
+      "height": 700,
+      "scenario": "empty",
+      "rects": {
+        ".preview-empty": [
+          {
+            "x": 302,
+            "y": 241.25,
+            "width": 420,
+            "height": 217.5
+          }
+        ],
+        ".preview-empty svg": [
+          {
+            "x": 448,
+            "y": 270.25,
+            "width": 128,
+            "height": 128
+          }
+        ],
+        ".preview-empty span": [
+          {
+            "x": 460,
+            "y": 410.25,
+            "width": 104,
+            "height": 19.5
+          }
+        ],
+        ".preview-toolbar": [],
+        ".mode-pill": [],
+        ".compare-hold": [],
+        ".preview-action": [],
+        ".preview-stage": [],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": []
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 0,
+        ".compare-hold": 0
+      }
+    },
+    {
+      "name": "image-274-390",
+      "width": 274,
+      "height": 390,
+      "scenario": "image",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 68.5,
+            "y": 12,
+            "width": 137,
+            "height": 71.5
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 77.5,
+            "y": 29.75,
+            "width": 33.6328125,
+            "height": 36
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 115.1328125,
+            "y": 17,
+            "width": 49.3671875,
+            "height": 61.5
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 168.5,
+            "y": 33.75,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 230,
+            "height": 346
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 172.5,
+            "y": 37.75,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 2,
+        ".compare-hold": 3
+      }
+    },
+    {
+      "name": "image-300-390",
+      "width": 300,
+      "height": 390,
+      "scenario": "image",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 75,
+            "y": 12,
+            "width": 150,
+            "height": 55
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 84,
+            "y": 21.5,
+            "width": 39.6875,
+            "height": 36
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 127.6875,
+            "y": 17,
+            "width": 56.3125,
+            "height": 45
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 188,
+            "y": 25.5,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 256,
+            "height": 346
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 192,
+            "y": 29.5,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 2,
+        ".compare-hold": 2
+      }
+    },
+    {
+      "name": "image-320-390",
+      "width": 320,
+      "height": 390,
+      "scenario": "image",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 80,
+            "y": 12,
+            "width": 160,
+            "height": 55
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 89,
+            "y": 21.5,
+            "width": 44.3515625,
+            "height": 36
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 137.3515625,
+            "y": 17,
+            "width": 61.6484375,
+            "height": 45
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 203,
+            "y": 25.5,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 276,
+            "height": 346
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 207,
+            "y": 29.5,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 2,
+        ".compare-hold": 2
+      }
+    },
+    {
+      "name": "image-334-390",
+      "width": 334,
+      "height": 390,
+      "scenario": "image",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 83.5,
+            "y": 12,
+            "width": 167,
+            "height": 55
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 92.5,
+            "y": 21.5,
+            "width": 47.609375,
+            "height": 36
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 144.109375,
+            "y": 17,
+            "width": 65.390625,
+            "height": 45
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 213.5,
+            "y": 25.5,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 290,
+            "height": 346
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 217.5,
+            "y": 29.5,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 2,
+        ".compare-hold": 2
+      }
+    },
+    {
+      "name": "image-348-390",
+      "width": 348,
+      "height": 390,
+      "scenario": "image",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 87,
+            "y": 12,
+            "width": 174,
+            "height": 55
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 96,
+            "y": 21.5,
+            "width": 50.875,
+            "height": 36
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 150.875,
+            "y": 17,
+            "width": 69.125,
+            "height": 45
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 224,
+            "y": 25.5,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 304,
+            "height": 346
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 228,
+            "y": 29.5,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 2,
+        ".compare-hold": 2
+      }
+    },
+    {
+      "name": "image-369-390",
+      "width": 369,
+      "height": 390,
+      "scenario": "image",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 92.25,
+            "y": 12,
+            "width": 184.5,
+            "height": 55
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 101.25,
+            "y": 21.5,
+            "width": 55.765625,
+            "height": 36
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 161.015625,
+            "y": 17,
+            "width": 74.734375,
+            "height": 45
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 239.75,
+            "y": 25.5,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 325,
+            "height": 346
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 243.75,
+            "y": 29.5,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 2,
+        ".compare-hold": 2
+      }
+    },
+    {
+      "name": "image-370-390",
+      "width": 370,
+      "height": 390,
+      "scenario": "image",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 92.5,
+            "y": 12,
+            "width": 185,
+            "height": 38.5
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 101.5,
+            "y": 22.25,
+            "width": 56,
+            "height": 18
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 161.5,
+            "y": 17,
+            "width": 75,
+            "height": 28.5
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 240.5,
+            "y": 17.25,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 326,
+            "height": 346
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 244.5,
+            "y": 21.25,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 1,
+        ".compare-hold": 1
+      }
+    },
+    {
+      "name": "image-580-673",
+      "width": 580,
+      "height": 673,
+      "scenario": "image",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 197.5,
+            "y": 12,
+            "width": 185,
+            "height": 38.5
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 206.5,
+            "y": 22.25,
+            "width": 56,
+            "height": 18
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 266.5,
+            "y": 17,
+            "width": 75,
+            "height": 28.5
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 345.5,
+            "y": 17.25,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 536,
+            "height": 629
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 349.5,
+            "y": 21.25,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 1,
+        ".compare-hold": 1
+      }
+    },
+    {
+      "name": "image-660-650",
+      "width": 660,
+      "height": 650,
+      "scenario": "image",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 237.5,
+            "y": 12,
+            "width": 185,
+            "height": 38.5
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 246.5,
+            "y": 22.25,
+            "width": 56,
+            "height": 18
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 306.5,
+            "y": 17,
+            "width": 75,
+            "height": 28.5
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 385.5,
+            "y": 17.25,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 616,
+            "height": 606
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 389.5,
+            "y": 21.25,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 1,
+        ".compare-hold": 1
+      }
+    },
+    {
+      "name": "busy-660-650",
+      "width": 660,
+      "height": 650,
+      "scenario": "busy",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 237.5,
+            "y": 12,
+            "width": 185,
+            "height": 38.5
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 246.5,
+            "y": 22.25,
+            "width": 56,
+            "height": 18
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 306.5,
+            "y": 17,
+            "width": 75,
+            "height": 28.5
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 385.5,
+            "y": 17.25,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 616,
+            "height": 606
+          }
+        ],
+        ".preview-loading": [
+          {
+            "x": 294,
+            "y": 290.75,
+            "width": 72,
+            "height": 68.5
+          }
+        ],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 389.5,
+            "y": 21.25,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 1,
+        ".compare-hold": 1
+      }
+    },
+    {
+      "name": "original-660-650",
+      "width": 660,
+      "height": 650,
+      "scenario": "original",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 237.5,
+            "y": 12,
+            "width": 185,
+            "height": 38.5
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 246.5,
+            "y": 22.25,
+            "width": 56,
+            "height": 18
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 306.5,
+            "y": 17,
+            "width": 75,
+            "height": 28.5
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 385.5,
+            "y": 17.25,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 616,
+            "height": 606
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [
+          {
+            "x": 608,
+            "y": 611.5,
+            "width": 38,
+            "height": 24.5
+          }
+        ],
+        ".preview-action svg": [
+          {
+            "x": 389.5,
+            "y": 21.25,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 1,
+        ".compare-hold": 1
+      }
+    },
+    {
+      "name": "color-660-650",
+      "width": 660,
+      "height": 650,
+      "scenario": "color",
+      "rects": {
+        ".preview-empty": [],
+        ".preview-empty svg": [],
+        ".preview-empty span": [],
+        ".preview-toolbar": [
+          {
+            "x": 237.5,
+            "y": 12,
+            "width": 185,
+            "height": 38.5
+          }
+        ],
+        ".mode-pill": [
+          {
+            "x": 246.5,
+            "y": 22.25,
+            "width": 56,
+            "height": 18
+          }
+        ],
+        ".compare-hold": [
+          {
+            "x": 306.5,
+            "y": 17,
+            "width": 75,
+            "height": 28.5
+          }
+        ],
+        ".preview-action": [
+          {
+            "x": 385.5,
+            "y": 17.25,
+            "width": 28,
+            "height": 28
+          }
+        ],
+        ".preview-stage": [
+          {
+            "x": 22,
+            "y": 22,
+            "width": 616,
+            "height": 606
+          }
+        ],
+        ".preview-loading": [],
+        ".original-badge": [],
+        ".preview-action svg": [
+          {
+            "x": 389.5,
+            "y": 21.25,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "toolbarLineCounts": {
+        ".mode-pill": 1,
+        ".compare-hold": 1
+      }
+    }
+  ],
+  "toolbarInteraction": {
+    "hold-focus": {
+      "focusVisible": true,
+      "hovered": false,
+      "outline": "rgb(16, 16, 16) auto 1px",
+      "overlayOpacity": "1",
+      "overlayColor": "rgba(0, 0, 0, 0)",
+      "traceSha256": "8CE92E1CBC5083C6077A83C27A0210098395583066FE908734DFA3161FA9284E"
+    },
+    "exif-idle": {
+      "focusVisible": false,
+      "hovered": false,
+      "outline": "rgb(100, 116, 139) none 0px",
+      "overlayOpacity": "0",
+      "overlayColor": "rgb(100, 116, 139)",
+      "traceSha256": "71339F0BED76A4F85266596F516CB4F7A53D90B200231C737884BC511A17C253"
+    },
+    "exif-focus": {
+      "focusVisible": true,
+      "hovered": false,
+      "outline": "rgb(100, 116, 139) none 0px",
+      "overlayOpacity": "0.12",
+      "overlayColor": "rgb(100, 116, 139)",
+      "traceSha256": "056ACD9B6EEECEBFBACDECF29C7B836EA7025BE15CB1DFD2E516290AF6B5A72F"
+    },
+    "exif-hover": {
+      "focusVisible": true,
+      "hovered": true,
+      "outline": "rgb(100, 116, 139) none 0px",
+      "overlayOpacity": "0.04",
+      "overlayColor": "rgb(100, 116, 139)",
+      "traceSha256": "AC69E08D5462D8CFF949178F3048B52AF52E6A344ADB1BEB7BB957250A737FBE"
+    }
+  }
+}

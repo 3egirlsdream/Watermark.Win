@@ -1,0 +1,60 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Grid.inspector-number:disabled">
+    <Setter Property="Opacity" Value="0.56" />
+  </Style>
+  <Style Selector="NumericUpDown.inspector-value /template/ TextBox#PART_TextBox">
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="TextAlignment" Value="Right" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="#253247" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="NumericUpDown.inspector-value /template/ ButtonSpinner#PART_Spinner">
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="NumericUpDown.template-inspector-value /template/ TextBox#PART_TextBox">
+    <Setter Property="Height" Value="28" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="LineHeight" Value="18" />
+  </Style>
+  <Style Selector="NumericUpDown.export-quality-value /template/ TextBox#PART_TextBox">
+    <Setter Property="Height" Value="{Binding Height, RelativeSource={RelativeSource TemplatedParent}}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="LineHeight" Value="18" />
+  </Style>
+  <Style Selector="NumericUpDown.export-size-value /template/ TextBox#PART_TextBox">
+    <Setter Property="Height" Value="16.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="LineHeight" Value="16.5" />
+  </Style>
+  <Style Selector="NumericUpDown.inspector-value /template/ TextBox#PART_TextBox /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Border.export-quality-frame">
+    <Setter Property="BorderBrush" Value="#CFD6DF" />
+    <Setter Property="BoxShadow" Value="0 0 0 #002878E5" />
+  </Style>
+  <Style Selector="Grid.inspector-readout:focus-within > Border">
+    <Setter Property="BorderBrush" Value="#2878E5" />
+    <Setter Property="BoxShadow" Value="0 0 0 2 #1F2878E5" />
+  </Style>
+  <Style Selector="ToggleButton.inspector-text-style">
+    <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+    <Setter Property="Background" Value="#F5F7FA" />
+    <Setter Property="BorderBrush" Value="#D8E0E9" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="#48576A" />
+  </Style>
+  <Style Selector="ToggleButton.inspector-text-style:checked">
+    <Setter Property="Background" Value="#EAF3FF" />
+    <Setter Property="BorderBrush" Value="#83B3ED" />
+    <Setter Property="Foreground" Value="#1769D2" />
+  </Style>
+</Styles>

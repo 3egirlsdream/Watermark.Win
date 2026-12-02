@@ -1,0 +1,53 @@
+{
+  "source": "Original WMDesktopModeSidebar with Windows host and Masa 1.11.9 in Windows WebView2 at 200%. DevTools CSS forced pseudo-states, with live Tab corroboration for original color actions, reference and a preset.",
+  "scale": 2,
+  "sourceHashes": {
+    "Watermark.Razor/Components/Desktop/WMDesktopModeSidebar.razor": "b144418d1ae4965989f3507ac2e5b0f6e1ca6aff5b14fde60db4a0d9a4fb0cbe",
+    "Watermark.Razor/Components/Desktop/WMDesktopModeSidebar.razor.css": "f324edf34b8be8935656b699259e42db09272594834961198fdb31ce473adae2",
+    "Watermark.Win/wwwroot/css/app.css": "b124af77a308a275b1e9f12348b91fc4158fe923ef23768188a2dc43606dfe46"
+  },
+  "buttons": [
+    {"mode": "ColorGrade", "index": 0, "radius": "7px", "selected": false, "states": {
+      "rest": {"background": "rgb(238, 241, 245)", "border": ["rgb(0, 0, 0)", "0px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0"]},
+      "focus": {"background": "rgb(238, 241, 245)", "border": ["rgb(0, 0, 0)", "0px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.12"]},
+      "hover": {"background": "rgb(240, 245, 255)", "border": ["rgb(0, 0, 0)", "0px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.04"]},
+      "press": {"background": "rgb(240, 245, 255)", "border": ["rgb(0, 0, 0)", "0px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.04"]},
+      "focus-hover": {"background": "rgb(240, 245, 255)", "border": ["rgb(0, 0, 0)", "0px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.04"]}
+    }},
+    {"mode": "ColorGrade", "index": 2, "radius": "9px", "selected": false, "states": {
+      "rest": {"background": "rgb(255, 255, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(31, 41, 55)", "3px", "none", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "focus": {"background": "rgb(255, 255, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(16, 16, 16)", "1px", "auto", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "hover": {"background": "rgb(241, 243, 246)", "border": ["rgba(71, 85, 105, 0.24)", "1px"], "opacity": "1", "outline": ["rgb(31, 41, 55)", "3px", "none", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "press": {"background": "rgb(241, 243, 246)", "border": ["rgba(71, 85, 105, 0.24)", "1px"], "opacity": "1", "outline": ["rgb(31, 41, 55)", "3px", "none", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "focus-hover": {"background": "rgb(241, 243, 246)", "border": ["rgba(71, 85, 105, 0.24)", "1px"], "opacity": "1", "outline": ["rgb(16, 16, 16)", "1px", "auto", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]}
+    }},
+    {"mode": "ColorGrade", "index": 3, "radius": "8px", "selected": false, "states": {
+      "rest": {"background": "rgb(255, 255, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0"]},
+      "focus": {"background": "rgb(255, 255, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.12"]},
+      "hover": {"background": "rgb(240, 245, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.04"]},
+      "press": {"background": "rgb(240, 245, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.04"]},
+      "focus-hover": {"background": "rgb(240, 245, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.04"]}
+    }},
+    {"mode": "ColorGrade", "index": 4, "radius": "8px", "selected": true, "states": {
+      "rest": {"background": "rgb(255, 255, 255)", "border": ["rgba(80, 144, 255, 0.75)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0"]},
+      "focus": {"background": "rgb(255, 255, 255)", "border": ["rgba(80, 144, 255, 0.75)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.12"]},
+      "hover": {"background": "rgb(240, 245, 255)", "border": ["rgba(80, 144, 255, 0.75)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.04"]},
+      "press": {"background": "rgb(240, 245, 255)", "border": ["rgba(80, 144, 255, 0.75)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.04"]},
+      "focus-hover": {"background": "rgb(240, 245, 255)", "border": ["rgba(80, 144, 255, 0.75)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "0px", "none", "0px"], "tint": ["rgb(38, 50, 71)", "0.04"]}
+    }},
+    {"mode": "MultiFrame", "index": 0, "radius": "8px", "selected": true, "states": {
+      "rest": {"background": "rgb(238, 245, 255)", "border": ["rgba(47, 129, 255, 0.55)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "3px", "none", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "focus": {"background": "rgb(238, 245, 255)", "border": ["rgba(47, 129, 255, 0.55)", "1px"], "opacity": "1", "outline": ["rgba(71, 85, 105, 0.32)", "2px", "solid", "1px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "hover": {"background": "rgb(238, 245, 255)", "border": ["rgba(47, 129, 255, 0.55)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "3px", "none", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "press": {"background": "rgb(238, 245, 255)", "border": ["rgba(47, 129, 255, 0.55)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "3px", "none", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "focus-hover": {"background": "rgb(238, 245, 255)", "border": ["rgba(47, 129, 255, 0.55)", "1px"], "opacity": "1", "outline": ["rgba(71, 85, 105, 0.32)", "2px", "solid", "1px"], "tint": ["rgba(0, 0, 0, 0)", "1"]}
+    }},
+    {"mode": "MultiFrame", "index": 2, "radius": "8px", "selected": false, "states": {
+      "rest": {"background": "rgb(255, 255, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "3px", "none", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "focus": {"background": "rgb(255, 255, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgba(71, 85, 105, 0.32)", "2px", "solid", "1px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "hover": {"background": "rgb(240, 245, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "3px", "none", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "press": {"background": "rgb(240, 245, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgb(38, 50, 71)", "3px", "none", "0px"], "tint": ["rgba(0, 0, 0, 0)", "1"]},
+      "focus-hover": {"background": "rgb(240, 245, 255)", "border": ["rgba(100, 116, 139, 0.16)", "1px"], "opacity": "1", "outline": ["rgba(71, 85, 105, 0.32)", "2px", "solid", "1px"], "tint": ["rgba(0, 0, 0, 0)", "1"]}
+    }}
+  ]
+}

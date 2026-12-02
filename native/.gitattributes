@@ -1,0 +1,6 @@
+# Platform builders must also run from a Windows Git Bash checkout.
+*.sh text eol=lf
+*.dylib binary
+*.dll binary
+*.a binary
+*.so binary

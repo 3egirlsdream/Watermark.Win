@@ -34,7 +34,7 @@ build_slice() {
     -DCMAKE_C_COMPILER_TARGET="$target" -DCMAKE_CXX_COMPILER_TARGET="$target"
     -DCMAKE_OSX_SYSROOT="$sdkroot" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
     # OCIO's macOS monitor-profile discovery uses ColorSync display APIs that
-    # are unavailable to Mac Catalyst and iOS. Watermark uses a deterministic
+    # are unavailable to iOS. Watermark uses a deterministic
     # in-memory config, so Apple embedded targets intentionally build the
     # SystemMonitor headless branch instead of probing the host display.
     -DCMAKE_CXX_FLAGS=-DOCIO_HEADLESS_ENABLED
@@ -95,19 +95,13 @@ build_slice() {
   "$ranlib" "$stage/wrapper/libWatermark.Imaging.Native.a"
 }
 
-build_slice maccatalyst-arm64 macosx arm64-apple-ios14.0-macabi aarch64-apple-darwin
-build_slice maccatalyst-x86_64 macosx x86_64-apple-ios14.0-macabi x86_64-apple-darwin
 build_slice ios-arm64 iphoneos arm64-apple-ios14.2 aarch64-apple-darwin
 build_slice iossimulator-arm64 iphonesimulator arm64-apple-ios14.2-simulator aarch64-apple-darwin
 build_slice iossimulator-x86_64 iphonesimulator x86_64-apple-ios14.2-simulator x86_64-apple-darwin
 
 PACKAGE="$ROOT/native/build/package"
 rm -rf "$PACKAGE"
-mkdir -p "$PACKAGE/maccatalyst" "$PACKAGE/ios"
-xcrun lipo -create \
-  "$ROOT/native/stage/libraw/maccatalyst-arm64/wrapper/libWatermark.Imaging.Native.a" \
-  "$ROOT/native/stage/libraw/maccatalyst-x86_64/wrapper/libWatermark.Imaging.Native.a" \
-  -output "$PACKAGE/maccatalyst/libWatermark.Imaging.Native.a"
+mkdir -p "$PACKAGE/ios"
 xcrun lipo -create \
   "$ROOT/native/stage/libraw/iossimulator-arm64/wrapper/libWatermark.Imaging.Native.a" \
   "$ROOT/native/stage/libraw/iossimulator-x86_64/wrapper/libWatermark.Imaging.Native.a" \
@@ -115,11 +109,6 @@ xcrun lipo -create \
 cp "$ROOT/native/stage/libraw/ios-arm64/wrapper/libWatermark.Imaging.Native.a" \
   "$PACKAGE/ios/libWatermark.Imaging.Native-device.a"
 
-rm -rf "$ROOT/native/artifacts/maccatalyst/Watermark.Imaging.Native.xcframework"
-mkdir -p "$ROOT/native/artifacts/maccatalyst"
-xcodebuild -create-xcframework \
-  -library "$PACKAGE/maccatalyst/libWatermark.Imaging.Native.a" -headers "$WRAPPER/include" \
-  -output "$ROOT/native/artifacts/maccatalyst/Watermark.Imaging.Native.xcframework"
 rm -rf "$ROOT/native/artifacts/ios/Watermark.Imaging.Native.xcframework"
 mkdir -p "$ROOT/native/artifacts/ios"
 xcodebuild -create-xcframework \

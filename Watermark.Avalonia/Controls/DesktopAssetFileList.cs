@@ -1,0 +1,1279 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Threading;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using Watermark.Razor.Workspace;
+
+namespace Watermark.Avalonia.Controls;
+
+/// <summary>Virtualized photo grid and file list sharing selection, keyboard navigation and group headers.</summary>
+internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
+{
+    internal const double ListRowHeight = 36;
+    private const int OverscanRows = 2;
+
+    private static readonly IBrush HoverFill = StudioTheme.HoverSurface;
+    private static readonly IBrush SelectedFill = StudioTheme.AccentSoft;
+    private static readonly IBrush SelectedHoverFill = StudioTheme.AccentSoftHover;
+    private static readonly IBrush AlternateRowFill = StudioTheme.AlternateRowSurface;
+    private static readonly Pen DefaultOutline = new(StudioTheme.Border, 1);
+    private static readonly Pen HoverOutline = new(StudioTheme.BorderStrong, 1);
+    private static readonly Pen CurrentOutline = new(StudioTheme.Accent, 2);
+    private static readonly Pen FocusOutline = new(StudioTheme.AccentPressed, 2);
+
+    private readonly Dictionary<string, Tile> realized = new(StringComparer.Ordinal);
+    private readonly Stack<Tile> spareTiles = new();
+    private readonly RowBackdropLayer backdropLayer;
+    private (int First, int End, int HeaderStart, int HeaderEnd) realizedRange;
+    private bool refreshThumbnails;
+    private IReadOnlyList<DesktopAssetRow> original = [];
+    private IReadOnlyList<DesktopAssetRow> items = [];
+    private Dictionary<string, int> indices = new(StringComparer.Ordinal);
+    private Func<DesktopAssetRow, IImage?> thumbnail = _ => null;
+    private Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? acquireThumbnail;
+    private Func<string, bool>? hasWatermark;
+    private Func<string, bool>? isSelected;
+    private Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadThumbnail;
+    public event Action<string>? Activated;
+    private string? currentId;
+    private double? pendingSize;
+    private bool sizing;
+    private long lastViewportInput;
+    internal bool IsViewportMoving => Stopwatch.GetElapsedTime(lastViewportInput).TotalMilliseconds < 90;
+    internal PhotoGridAppearance PreviewAppearance => pendingSize is { } size ? Appearance with { Size = size } : Appearance;
+    private Size viewport;
+    private readonly Dictionary<string, double> thumbnailRatios = new(StringComparer.Ordinal);
+    private readonly DispatcherTimer ratioRefresh = new() { Interval = TimeSpan.FromMilliseconds(75) };
+    private Dictionary<string, Rect>? morphStarts;
+    private long morphStart;
+    private int morphGeneration;
+    internal Func<bool>? ReduceMotion { get; set; }
+    internal PhotoGridAppearance Appearance { get; private set; } = PhotoGridAppearance.SidebarDefault;
+
+    private double offset;
+    private Tile? hovered;
+    private ContextMenu? openMenu;
+    private bool isListView;
+
+    public event Action<string>? Selected;
+    public event Action<string>? Toggled;
+    public event Action<string, Control>? Hovered;
+    public event Action? HoverEnded;
+    public event Action? MenuClosed;
+    public Func<string, IReadOnlyList<Control>>? CreateMediaCommands { get; set; }
+
+    public DesktopAssetFileList()
+    {
+        Background = StudioTheme.CardSurface;
+        ClipToBounds = true;
+        backdropLayer = new RowBackdropLayer(this) { IsHitTestVisible = false };
+        Children.Add(backdropLayer);
+        ConfigureBoxSelection();
+        ratioRefresh.Tick += (_, _) =>
+        {
+            if (IsViewportMoving && Appearance.Compact && !isListView) return;
+            ratioRefresh.Stop();
+            if (!Appearance.Compact || isListView) return;
+            var anchor = Anchor();
+            groups.SetRatios(items, thumbnailRatios);
+            Reflow(anchor);
+            InvalidateMeasure();
+            backdropLayer.InvalidateVisual();
+            RaiseScrollInvalidated(EventArgs.Empty);
+        };
+    }
+
+    private readonly PhotoGroupLayout groups = new();
+    private readonly Dictionary<int, Control> headers = [];
+    private bool Grouped => groups.HasHeaders;
+    internal IReadOnlyList<DesktopAssetRow> SourceRows => original;
+    internal IReadOnlyList<DesktopAssetRow> VisibleRows => items;
+    internal bool RowSelected(DesktopAssetRow row) => isSelected?.Invoke(row.Id) ?? row.IsSelected;
+    internal bool ContainsVisibleId(string id) => indices.ContainsKey(id);
+    internal PhotoFilter Filter { get; private set; } = PhotoFilter.All;
+
+    internal void SetFilter(PhotoFilter filter)
+    {
+        if (Filter == filter) return;
+        Filter = filter;
+        CloseMenus();
+        UpdateItems(keepAnchor: false);
+    }
+
+    internal PhotoListOptions Options { get; private set; } = new();
+
+    public bool ShowFileColumns { get; private set; }
+
+    public void SetFileColumns(bool visible)
+    {
+        if (ShowFileColumns == visible) return;
+        ShowFileColumns = visible;
+        foreach (var tile in realized.Values) tile.SetFileColumns(visible);
+    }
+
+    internal void SetOptions(PhotoListOptions options)
+    {
+        if (Options == options) return;
+        Options = options;
+        CloseMenus();
+        UpdateItems(keepAnchor: false);
+    }
+
+    public bool IsListView
+    {
+        get => isListView;
+        set
+        {
+            if (isListView == value) return;
+            EndBoxSelection();
+            isListView = value;
+            if (!value && Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
+            CloseMenus();
+            ClearRealizedTiles();
+            offset = 0;
+            StopMorph();
+            ArrangeRows();
+            refreshThumbnails = true;
+            InvalidateMeasure();
+            backdropLayer.InvalidateVisual();
+            RaiseScrollInvalidated(EventArgs.Empty);
+        }
+    }
+
+    public void Present(IReadOnlyList<DesktopAssetRow> media, string? currentMediaId,
+        Func<DesktopAssetRow, IImage?> getThumbnail, Func<string, bool>? getHasWatermark,
+        Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? getThumbnailLease = null,
+        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? load = null, Func<string, bool>? selection = null)
+    {
+        var sameRows = ReferenceEquals(original, media);
+        isSelected = selection;
+        loadThumbnail = load;
+        original = media;
+        currentId = currentMediaId;
+        thumbnail = getThumbnail;
+        acquireThumbnail = getThumbnailLease;
+        hasWatermark = getHasWatermark;
+        if (sameRows)
+        {
+            RealizeTiles(refresh: true);
+            backdropLayer.InvalidateVisual();
+        }
+        else UpdateItems();
+    }
+
+    private void ClearRealizedTiles()
+    {
+        foreach (var tile in realized.Values.ToArray())
+        {
+            EndHover(tile);
+            tile.ContextMenu?.Close();
+            tile.SetThumbnail(null, null);
+            Children.Remove(tile);
+        }
+        realized.Clear();
+        spareTiles.Clear();
+    }
+
+    private void UpdateItems(bool keepAnchor = true)
+    {
+        EndBoxSelection();
+        StopMorph();
+        var oldIndex = VisibleRange().First;
+        var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
+        var remainder = anchor is null ? 0 : -TileBounds(oldIndex).Y;
+        var matches = Filter == PhotoFilter.All ? original : original.Where(Filter.Matches).ToArray();
+        items = PhotoListOrdering.Order(matches, Options);
+        indices = new Dictionary<string, int>(items.Count, StringComparer.Ordinal);
+        for (var index = 0; index < items.Count; index++) indices.Add(items[index].Id, index);
+        foreach (var header in headers.Values) Children.Remove(header);
+        headers.Clear();
+        groups.Reset(items, Options.Group);
+        if (thumbnailRatios.Count > 0)
+        {
+            var keys = items.Select(item => item.ThumbnailKey ?? item.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var key in thumbnailRatios.Keys.Where(key => !keys.Contains(key)).ToArray()) thumbnailRatios.Remove(key);
+        }
+        if (!isListView && Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
+        ArrangeRows();
+        var anchored = offset > 0 && anchor is not null && indices.TryGetValue(anchor, out var newIndex)
+            ? TileBounds(newIndex).Y + offset + remainder : keepAnchor ? offset : 0;
+        SetOffset(anchored);
+        RealizeTiles(refresh: true);
+        InvalidateMeasure();
+        backdropLayer.InvalidateVisual();
+        RaiseScrollInvalidated(EventArgs.Empty);
+    }
+
+    public void ClearThumbnails()
+    {
+        foreach (var tile in realized.Values) tile.SetThumbnail(null, null);
+    }
+
+    public void CloseMenus()
+    {
+        openMenu?.Close();
+        EndHover();
+    }
+
+    public bool CanHorizontallyScroll { get; set; }
+    public bool CanVerticallyScroll { get; set; }
+    public bool IsLogicalScrollEnabled => true;
+    public Size Viewport => viewport;
+    public Size Extent => new(viewport.Width, groups.Height);
+    public Size ScrollSize => new(0, Math.Max(1, groups.Stride));
+    public Size PageScrollSize => new(0, Math.Max(groups.Stride, viewport.Height - groups.Stride));
+    public event EventHandler? ScrollInvalidated;
+    public void RaiseScrollInvalidated(EventArgs e) => ScrollInvalidated?.Invoke(this, e);
+
+    public Vector Offset
+    {
+        get => new(0, offset);
+        set
+        {
+            if (!SetOffset(value.Y)) return;
+            StopMorph();
+            if (RealizationRange() == realizedRange) InvalidateArrange();
+            else InvalidateMeasure();
+            backdropLayer.InvalidateVisual();
+            RaiseScrollInvalidated(EventArgs.Empty);
+        }
+    }
+
+    private bool SetOffset(double value)
+    {
+        var next = double.IsFinite(value) ? Math.Clamp(value, 0, Math.Max(0, Extent.Height - viewport.Height)) : 0;
+        if (Math.Abs(offset - next) < 0.001) return false;
+        offset = next;
+        lastViewportInput = Stopwatch.GetTimestamp();
+        CloseMenus();
+        return true;
+    }
+
+    public bool BringIntoView(Control target, Rect targetRect)
+    {
+        var tile = target as Tile ?? target.GetVisualAncestors().OfType<Tile>().FirstOrDefault();
+        return tile is not null && Owns(tile) && ScrollToTile(tile.Index);
+    }
+
+    public Control? GetControlInDirection(NavigationDirection direction, Control? from) => null;
+
+    private bool ScrollToTile(int index)
+    {
+        var previous = offset;
+        var top = TileBounds(index).Y + offset;
+        var itemHeight = groups.Bounds(index).Height;
+        if (top < offset) Offset = new Vector(0, top);
+        else if (top + itemHeight > offset + viewport.Height) Offset = new Vector(0, top + itemHeight - viewport.Height);
+        return previous != offset;
+    }
+
+    internal int ThumbnailPixels { get; private set; } = 160;
+    internal void SetThumbnailPixels(int value)
+    {
+        if (ThumbnailPixels == value) return;
+        ThumbnailPixels = value;
+        refreshThumbnails = true;
+        InvalidateMeasure();
+    }
+
+    private void ArrangeRows() => groups.Arrange(viewport.Width, Appearance, isListView);
+    private Rect TileBounds(int index) => groups.Bounds(index).Translate(new Vector(0, -offset));
+    private (int First, int End) VisibleRange() => groups.Range(offset, offset + viewport.Height);
+
+    private (int First, double Y) Anchor()
+    {
+        if (offset <= 0 || items.Count == 0) return (-1, 0);
+        var index = VisibleRange().First;
+        return (index, TileBounds(index).Y);
+    }
+
+    private void Reflow((int First, double Y) anchor)
+    {
+        ArrangeRows();
+        SetOffset(anchor.First >= 0 ? groups.Bounds(anchor.First).Y - anchor.Y : offset);
+    }
+
+    internal void PreviewSize(double size)
+    {
+        SetSizing(true);
+        pendingSize = size;
+        lastViewportInput = Stopwatch.GetTimestamp();
+        InvalidateMeasure();
+    }
+
+    private void SetSizing(bool value)
+    {
+        if (sizing == value) return;
+        sizing = value;
+        foreach (var tile in realized.Values) tile.SetResizing(value);
+    }
+
+    private void ApplyPendingSize()
+    {
+        if (pendingSize is not { } size) return;
+        pendingSize = null;
+        ApplyAppearance(Appearance with { Size = size }, animate: false);
+    }
+
+    internal void CommitSizePreview()
+    {
+        if (!sizing) return;
+        ApplyPendingSize();
+        refreshThumbnails = true;
+        SetSizing(false);
+        InvalidateMeasure();
+    }
+
+    internal void SetAppearance(PhotoGridAppearance value, bool animate)
+    {
+        pendingSize = null;
+        if (sizing)
+        {
+            SetSizing(false);
+            refreshThumbnails = true;
+            InvalidateMeasure();
+        }
+        ApplyAppearance(value, animate);
+    }
+
+    private void ApplyAppearance(PhotoGridAppearance value, bool animate)
+    {
+        value = value.Normalize();
+        if (Appearance == value) return;
+        if (value == (Appearance with { GlassCaption = value.GlassCaption }))
+        {
+            Appearance = value;
+            foreach (var tile in realized.Values) tile.StylePhoto(value);
+            return;
+        }
+        var anchor = Anchor();
+        var start = !isListView && animate && ReduceMotion?.Invoke() != true && DesktopExportControls.ClientAreaAnimationsEnabled &&
+            TopLevel.GetTopLevel(this)?.TryGetPlatformHandle() is { Handle: not 0 }
+            ? realized.Values.ToDictionary(tile => tile.MediaId, tile => MovingBounds(tile.MediaId, TileBounds(tile.Index))) : null;
+        var oldStyle = Appearance;
+        if (value.Compact && !Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
+        Appearance = value;
+        Reflow(anchor);
+        if (!isListView)
+        {
+            // Tile chrome only changes at caption size thresholds or when a layout option changes.
+            if (oldStyle with { Size = value.Size } != value || CaptionSizeBand(oldStyle.Size) != CaptionSizeBand(value.Size))
+                foreach (var tile in realized.Values) tile.StylePhoto(value);
+            StartMorph(start);
+        }
+        InvalidateMeasure();
+        backdropLayer.InvalidateVisual();
+        RaiseScrollInvalidated(EventArgs.Empty);
+    }
+
+    private static int CaptionSizeBand(double size) => size <= 96 ? 0 : size <= 140 ? 1 : 2;
+
+    private void RememberRatio(string key, IImage image)
+    {
+        if (image.Size.Height <= 0 || image.Size.Width <= 0) return;
+        var ratio = image.Size.Width / image.Size.Height;
+        ratio = Math.Clamp(ratio, .6, 2.4);
+        if (Math.Abs(thumbnailRatios.GetValueOrDefault(key, 1.35) - ratio) < .015) return;
+        thumbnailRatios[key] = ratio;
+        if (Appearance.Compact && !isListView && !ratioRefresh.IsEnabled) ratioRefresh.Start();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        EndBoxSelection();
+        ratioRefresh.Stop();
+        StopMorph();
+        ClearThumbnails();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        refreshThumbnails = true;
+        InvalidateMeasure();
+    }
+
+    private void StartMorph(Dictionary<string, Rect>? start)
+    {
+        StopMorph();
+        if (start is not { Count: > 0 } || TopLevel.GetTopLevel(this) is not { } top) return;
+        morphStarts = start;
+        morphStart = Stopwatch.GetTimestamp();
+        var generation = morphGeneration;
+        top.RequestAnimationFrame(Frame);
+        void Frame(TimeSpan timestamp)
+        {
+            if (generation != morphGeneration) return;
+            if (Stopwatch.GetElapsedTime(morphStart).TotalMilliseconds >= 240 || !IsEffectivelyVisible) StopMorph();
+            else top.RequestAnimationFrame(Frame);
+            InvalidateArrange();
+            backdropLayer.InvalidateVisual();
+        }
+    }
+
+    private void StopMorph()
+    {
+        if (morphStarts is null) return;
+        morphStarts = null;
+        morphGeneration++;
+        foreach (var tile in realized.Values) tile.RenderTransform = null;
+    }
+
+    private Rect MovingBounds(string id, Rect target)
+    {
+        if (morphStarts is null || !morphStarts.TryGetValue(id, out var start)) return target;
+        var t = Math.Clamp(Stopwatch.GetElapsedTime(morphStart).TotalMilliseconds / 240, 0, 1);
+        var remaining = Math.Pow(1 - t, 3);
+        return new(target.X + (start.X - target.X) * remaining, target.Y + (start.Y - target.Y) * remaining,
+            target.Width + (start.Width - target.Width) * remaining, target.Height + (start.Height - target.Height) * remaining);
+    }
+
+    private void SetViewport(Size size)
+    {
+        if (viewport == size) return;
+        var anchor = Anchor();
+        viewport = size;
+        StopMorph();
+        Reflow(anchor);
+        RaiseScrollInvalidated(EventArgs.Empty);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        ApplyPendingSize();
+        var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 204;
+        var height = double.IsFinite(availableSize.Height) ? availableSize.Height : Math.Min(groups.Height, 600);
+        SetViewport(new(width, height));
+        RealizeTiles();
+        backdropLayer.Measure(viewport);
+        if (selectionLayer.IsVisible) selectionLayer.Measure(viewport);
+        foreach (var header in headers.Values) header.Measure(new Size(width, PhotoGroupLayout.HeaderHeight));
+        foreach (var tile in realized.Values) tile.Measure(TileLayoutSize(tile, groups.Bounds(tile.Index).Size));
+        return viewport;
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (viewport != finalSize)
+        {
+            SetViewport(finalSize);
+            RealizeTiles();
+        }
+        backdropLayer.Arrange(new Rect(finalSize));
+        if (selectionLayer.IsVisible) selectionLayer.Arrange(new Rect(finalSize));
+        foreach (var (index, header) in headers)
+            header.Arrange(new Rect(0, groups.Sections[index].Top - offset, finalSize.Width, PhotoGroupLayout.HeaderHeight));
+        foreach (var tile in realized.Values)
+        {
+            var target = TileBounds(tile.Index);
+            var layout = TileLayoutSize(tile, target.Size);
+            tile.Arrange(new Rect(target.Position, layout));
+            var actual = MovingBounds(tile.MediaId, target);
+            if (actual.Size == layout && actual.Position == target.Position)
+            {
+                if (tile.RenderTransform is not null) tile.RenderTransform = null;
+                continue;
+            }
+            var transform = tile.RenderTransform as MatrixTransform ?? new MatrixTransform();
+            transform.Matrix = new Matrix(actual.Width / layout.Width, 0, 0, actual.Height / layout.Height,
+                actual.X - target.X, actual.Y - target.Y);
+            tile.RenderTransform = transform;
+        }
+        return finalSize;
+    }
+
+    // During a live drag, scale small changes from the last layout. Larger changes and
+    // release remeasure the text and controls at their actual destination size.
+    private Size TileLayoutSize(Tile tile, Size target)
+    {
+        var previous = tile.Bounds.Size;
+        if (!sizing || isListView || previous.Width <= 0 || previous.Height <= 0) return target;
+        return Math.Abs(target.Width / previous.Width - 1) <= .12 && Math.Abs(target.Height / previous.Height - 1) <= .12
+            ? previous : target;
+    }
+
+    private void RealizeTiles(bool refresh = false)
+    {
+        var range = RealizationRange();
+        refresh |= refreshThumbnails;
+        refreshThumbnails = false;
+        if (!refresh && realizedRange == range) return;
+        realizedRange = range;
+        var (first, end, start, last) = range;
+        if (Grouped)
+        {
+            foreach (var i in headers.Keys.Where(i => i < start || i > last).ToArray())
+            {
+                Children.Remove(headers[i]);
+                headers.Remove(i);
+            }
+            for (var i = start; i <= last; i++)
+            {
+                if (headers.ContainsKey(i)) continue;
+                var section = groups.Sections[i];
+                var title = new TextBlock
+                {
+                    Text = section.Label,
+                    FontSize = 12,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = StudioTheme.InkPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    IsHitTestVisible = false
+                };
+                AutomationProperties.SetName(title, section.Label);
+                AutomationProperties.SetAutomationId(title, "desktop-media-group");
+                var countBadge = new Border
+                {
+                    Background = StudioTheme.SubtleSurface,
+                    CornerRadius = new CornerRadius(999),
+                    Padding = new Thickness(7, 1),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false,
+                    Child = new TextBlock
+                    {
+                        Text = section.Count.ToString(),
+                        FontSize = 11,
+                        FontWeight = FontWeight.Medium,
+                        Foreground = StudioTheme.InkMuted,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                var rule = new Border
+                {
+                    Height = 1,
+                    Background = StudioTheme.Border,
+                    Opacity = 0.65,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false
+                };
+                Grid.SetColumn(countBadge, 1);
+                Grid.SetColumn(rule, 2);
+                var header = new Grid
+                {
+                    ColumnDefinitions = new("Auto,Auto,*"),
+                    ColumnSpacing = 8,
+                    Margin = new Thickness(2, 0),
+                    IsHitTestVisible = false,
+                    Children = { title, countBadge, rule }
+                };
+                headers.Add(i, header);
+                Children.Add(header);
+            }
+        }
+
+        // Keep live control trees attached while recycling. Retire interactive tiles so a
+        // pointer release, focus indication or open command cannot migrate to a different file.
+        var reusable = new Queue<Tile>();
+        foreach (var tile in Children.OfType<Tile>().ToArray())
+        {
+            if (indices.TryGetValue(tile.MediaId, out var index) && index >= first && index < end)
+            {
+                tile.Index = index;
+                continue;
+            }
+            var canRecycle = !tile.IsKeyboardFocusWithin && !tile.IsPointerOver && !tile.Open.IsPressed
+                && !tile.Check.IsPressed && tile.ContextMenu?.IsOpen != true;
+            EndHover(tile);
+            tile.ContextMenu?.Close();
+            tile.SetThumbnail(null, null);
+            realized.Remove(tile.MediaId);
+            if (canRecycle) reusable.Enqueue(tile);
+            else Children.Remove(tile);
+        }
+
+        for (var index = first; index < end; index++)
+        {
+            var item = items[index];
+            if (realized.TryGetValue(item.Id, out var tile))
+            {
+                if (refresh) PresentTile(tile, item);
+                continue;
+            }
+            if (!reusable.TryDequeue(out tile))
+            {
+                if (spareTiles.TryPop(out tile))
+                {
+                    tile.StylePhoto(Appearance);
+                    tile.SetResizing(sizing);
+                    tile.SetFileColumns(ShowFileColumns);
+                }
+                else tile = new Tile(this, item.Id, index, isListView);
+                Children.Insert(index - first + 1, tile);
+            }
+            tile.MediaId = item.Id;
+            tile.Index = index;
+            realized.Add(item.Id, tile);
+            PresentTile(tile, item);
+        }
+        // A zoom can shrink and then grow the viewport within one gesture.
+        // Keep a bounded number of detached controls without their rows or bitmap leases.
+        var spareLimit = end == first ? 0 : 96;
+        foreach (var unused in reusable)
+        {
+            Children.Remove(unused);
+            if (spareTiles.Count < spareLimit)
+            {
+                unused.ForgetRow();
+                spareTiles.Push(unused);
+            }
+        }
+        while (spareTiles.Count > spareLimit) spareTiles.Pop();
+
+        // Preserve tab/automation order with one collection move for each contiguous run.
+        // Scrolling one row normally just rotates the retained block past the recycled edge.
+        for (var i = first; i < end;)
+        {
+            var position = i - first + 1;
+            var expected = realized[items[i].Id];
+            if (Children[position] == expected) { i++; continue; }
+            var from = Children.IndexOf(expected);
+            var count = 1;
+            while (i + count < end && from + count < Children.Count &&
+                Children[from + count] == realized[items[i + count].Id]) count++;
+            Children.MoveRange(from, count, position);
+            i += count;
+        }
+
+        if (loadThumbnail is { } load)
+        {
+            var (visibleFirst, visibleEnd) = VisibleRange();
+            LoadRange(visibleFirst, visibleEnd);
+            LoadRange(first, visibleFirst);
+            LoadRange(visibleEnd, end);
+
+            void LoadRange(int from, int to)
+            {
+                for (var i = from; i < to; i++)
+                    realized[items[i].Id].LoadThumbnail(items[i], load);
+            }
+        }
+    }
+
+    private (int First, int End, int HeaderStart, int HeaderEnd) RealizationRange()
+    {
+        var (first, end) = groups.Range(offset, offset + viewport.Height, isListView ? OverscanRows : 1);
+        return (first, end, Grouped ? groups.SectionAt(offset) : -1, Grouped ? groups.SectionAt(offset + viewport.Height) : -1);
+    }
+
+    private void PresentTile(Tile tile, DesktopAssetRow item)
+    {
+        if (loadThumbnail is null)
+        {
+            var pixels = acquireThumbnail?.Invoke(item);
+            tile.SetThumbnail(pixels?.Bitmap ?? thumbnail(item), pixels);
+        }
+        tile.Present(item, isSelected?.Invoke(item.Id) ?? item.IsSelected, item.Id == currentId, hasWatermark?.Invoke(item.Id) == true);
+    }
+
+    private void DrawBackdrop(DrawingContext context)
+    {
+        var (first, end) = VisibleRange();
+        for (var index = first; index < end; index++)
+        {
+            var item = items[index];
+            var id = item.Id;
+            var bounds = MovingBounds(id, TileBounds(index));
+            var isCurrent = id == currentId;
+            var isHovered = hovered?.MediaId == id;
+            var isFocused = realized.TryGetValue(id, out var tile) && tile.Open.IsFocused
+                && tile.Open.Classes.Contains(":focus-visible");
+
+            if (isListView)
+            {
+                var fill = isCurrent
+                    ? (isHovered ? SelectedHoverFill : SelectedFill)
+                    : isHovered ? HoverFill
+                    : index % 2 == 1 ? AlternateRowFill : null;
+                var pen = isFocused ? FocusOutline : null;
+                if (fill is not null || pen is not null)
+                    context.DrawRectangle(fill, pen, new RoundedRect(bounds.Deflate(0.5), 8));
+            }
+            else
+            {
+                var radius = Appearance.Density == PhotoGridDensity.UltraCompact ? 5 : 7;
+                var selected = isSelected?.Invoke(id) ?? item.IsSelected;
+                var fill = isCurrent
+                    ? (isHovered ? SelectedHoverFill : SelectedFill)
+                    : isHovered ? HoverFill : null;
+                var pen = isFocused ? FocusOutline
+                    : isCurrent || selected ? CurrentOutline
+                    : isHovered ? HoverOutline
+                    : Appearance.Density == PhotoGridDensity.UltraCompact ? null : DefaultOutline;
+                if (fill is not null || pen is not null)
+                    context.DrawRectangle(fill, pen, new RoundedRect(bounds.Deflate(1), radius));
+            }
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None || items.Count == 0 || e.Source is not Control source
+            || source.GetVisualAncestors().OfType<Tile>().FirstOrDefault() is not { } tile || !Owns(tile)) return;
+        var page = Math.Max(1, (int)(viewport.Height / Math.Max(1, groups.Stride)) - 1);
+        var next = e.Key switch
+        {
+            Key.Left => groups.Horizontal(tile.Index, -1),
+            Key.Right => groups.Horizontal(tile.Index, 1),
+            Key.Up => groups.Vertical(tile.Index, -1),
+            Key.Down => groups.Vertical(tile.Index, 1),
+            Key.Home => 0,
+            Key.End => items.Count - 1,
+            Key.PageUp => groups.Vertical(tile.Index, -page),
+            Key.PageDown => groups.Vertical(tile.Index, page),
+            _ => (int?)null
+        };
+        if (next is null) return;
+        var index = next.Value;
+        ScrollToTile(index);
+        RealizeTiles();
+        if (realized.TryGetValue(items[index].Id, out var target))
+        {
+            (ReferenceEquals(source, tile.Check) ? (Control)target.Check : target.Open).Focus(NavigationMethod.Directional);
+            e.Handled = true;
+        }
+    }
+
+    private bool Owns(Tile tile) => realized.TryGetValue(tile.MediaId, out var active) && ReferenceEquals(active, tile);
+
+    private void BeginHover(Tile tile, PointerEventArgs args)
+    {
+        if (args.Pointer.Type != PointerType.Mouse || args.GetCurrentPoint(tile).Properties.IsLeftButtonPressed
+            || openMenu is not null || !IsEffectivelyEnabled || ReferenceEquals(hovered, tile) || !Owns(tile)) return;
+        EndHover();
+        hovered = tile;
+        backdropLayer.InvalidateVisual();
+        Hovered?.Invoke(tile.MediaId, tile);
+    }
+
+    private void EndHover(Tile? tile = null)
+    {
+        if (hovered is null || tile is not null && !ReferenceEquals(hovered, tile)) return;
+        hovered = null;
+        backdropLayer.InvalidateVisual();
+        HoverEnded?.Invoke();
+    }
+
+    // Geometry comes from the viewport layout. Loading a portrait or landscape bitmap
+    // into the same slot must not change the desired size of the surrounding controls.
+    private sealed class ThumbnailImage : Image
+    {
+        protected override Size MeasureOverride(Size availableSize) => default;
+        protected override Size ArrangeOverride(Size finalSize) => finalSize;
+    }
+
+    private sealed class RowBackdropLayer(DesktopAssetFileList list) : Control
+    {
+        public override void Render(DrawingContext context) => list.DrawBackdrop(context);
+    }
+
+    private sealed class Tile : Grid
+    {
+        private static readonly FuncControlTemplate<Button> OpenTemplate = new((parent, names) =>
+        {
+            var presenter = new ContentPresenter
+            {
+                Name = "PART_ContentPresenter", Background = Brushes.Transparent,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
+                [!ContentPresenter.ContentProperty] = parent[!ContentControl.ContentProperty]
+            };
+            names.Register(presenter.Name, presenter);
+            return presenter;
+        });
+
+        private readonly Control watermark;
+        private readonly Control placeholder;
+        private Control? offlinePlaceholder;
+        private readonly TextBlock? listNameLabel;
+        private readonly PhotoListFileColumns? fileColumns;
+        private readonly Border? sourceTag;
+        private readonly Grid? tags;
+        private readonly TextBlock? galleryCaption;
+        private readonly Grid? photoArt;
+        private readonly Border? photoFrame;
+        private readonly Border? formatBadge;
+        private readonly Border? selectionRing;
+        private readonly Border? selectionInnerRing;
+        private readonly Border? captionShade;
+        private readonly PhotoCaptionGlass? glass;
+        private readonly TextBlock? formatLabel;
+        private readonly DesktopAssetFileList owner;
+        private static readonly IBrush NameGradient = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Colors.Transparent, 0), new GradientStop(Color.FromArgb(180, 0, 0, 0), 1) }
+        };
+        private readonly TextBlock sourceLabel = new() { FontFamily = StudioTheme.UiFont, FontSize = 10,
+            Foreground = StudioTheme.InkMuted, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false };
+        private bool updating;
+        private DesktopAssetRow? presentedRow;
+        private bool presentedWatermark;
+
+        public Tile(DesktopAssetFileList list, string mediaId, int index, bool listMode)
+        {
+            owner = list;
+            MediaId = mediaId;
+            RenderTransformOrigin = RelativePoint.TopLeft;
+            Index = index;
+
+            if (listMode)
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*");
+                var icon = new PhosphorIcon("file-image", "light")
+                {
+                    Width = 15, Height = 15,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                };
+                TextElement.SetForeground(icon, StudioTheme.InkMuted);
+                placeholder = icon;
+
+                var thumbFrame = new Border
+                {
+                    Width = 24, Height = 24,
+                    Background = StudioTheme.SubtleSurface,
+                    CornerRadius = StudioTheme.RadiusSm,
+                    BoxShadow = StudioTheme.ThumbnailShadow,
+                    ClipToBounds = true,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new Grid { Children = { Thumbnail, icon } }
+                };
+                AutomationProperties.SetAutomationId(thumbFrame, "desktop-media-thumb");
+
+                listNameLabel = new TextBlock
+                {
+                    FontFamily = StudioTheme.UiFont,
+                    FontSize = 13,
+                    Foreground = StudioTheme.InkPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+
+                var wmBadge = new Border
+                {
+                    Background = StudioTheme.AccentSoft,
+                    CornerRadius = StudioTheme.RadiusSm,
+                    Padding = new Thickness(5, 1),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsVisible = false,
+                    Child = new TextBlock
+                    {
+                        Text = "水印",
+                        FontFamily = StudioTheme.UiFont,
+                        FontSize = 10,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = StudioTheme.Accent
+                    }
+                };
+                watermark = wmBadge;
+
+                sourceTag = new Border
+                {
+                    Background = StudioTheme.InputSurface, CornerRadius = StudioTheme.RadiusSm,
+                    Padding = new Thickness(5, 1), Child = sourceLabel
+                };
+                Grid.SetColumn(wmBadge, 1);
+                tags = new Grid
+                {
+                    ColumnDefinitions = new("*,Auto"), HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center, Children = { sourceTag, wmBadge }
+                };
+                var nameCell = new DockPanel
+                {
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                    ClipToBounds = true, Children = { tags, listNameLabel }
+                };
+                fileColumns = new PhotoListFileColumns();
+                SetFileColumns(list.ShowFileColumns);
+                var rowContent = new Grid
+                {
+                    ColumnDefinitions = new("Auto,*,Auto"), Margin = new Thickness(4, 0, 8, 0)
+                };
+                thumbFrame.Margin = new Thickness(0, 0, 8, 0);
+                Grid.SetColumn(nameCell, 1);
+                Grid.SetColumn(fileColumns, 2);
+                rowContent.Children.Add(thumbFrame);
+                rowContent.Children.Add(nameCell);
+                rowContent.Children.Add(fileColumns);
+
+                Open = new Button
+                {
+                    Content = rowContent, Template = OpenTemplate, MinWidth = 0, MinHeight = 0, Padding = default,
+                    FocusAdorner = null, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    Cursor = new Cursor(StandardCursorType.Hand)
+                };
+                Grid.SetColumn(Open, 1);
+
+                Check = CreateSelectionCheckBox(list, listMode: true);
+                Grid.SetColumn(Check, 0);
+                Children.Add(Check);
+                Children.Add(Open);
+            }
+            else
+            {
+                var icon = new PhosphorIcon("file-image", "light")
+                {
+                    Width = 22, Height = 22,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                };
+                TextElement.SetForeground(icon, StudioTheme.InkMuted);
+                placeholder = icon;
+
+                var layers = new Grid { Children = { Thumbnail, icon } };
+                var frame = photoFrame = new Border
+                {
+                    Background = StudioTheme.SubtleSurface, CornerRadius = new CornerRadius(5),
+                    ClipToBounds = true, Child = layers
+                };
+                formatLabel = new TextBlock { FontSize = 9.5, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+                AutomationProperties.SetAutomationId(formatLabel, "desktop-photo-type");
+                sourceLabel.Foreground = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255));
+                sourceLabel.VerticalAlignment = VerticalAlignment.Center;
+                var badge = formatBadge = new Border
+                {
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(6), Padding = new Thickness(5, 1.5), CornerRadius = new CornerRadius(4),
+                    Background = new SolidColorBrush(Color.FromArgb(156, 15, 18, 24)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255)),
+                    BorderThickness = new Thickness(0.5),
+                    IsHitTestVisible = false,
+                    Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { formatLabel, sourceLabel } }
+                };
+                layers.Children.Add(badge);
+                glass = new PhotoCaptionGlass(Thumbnail);
+                glass.SetResizing(list.sizing);
+                captionShade = new Border
+                {
+                    VerticalAlignment = VerticalAlignment.Bottom, ClipToBounds = true, IsHitTestVisible = false,
+                    Child = glass
+                };
+                layers.Children.Add(captionShade);
+                selectionInnerRing = new Border
+                {
+                    BorderThickness = new Thickness(1),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(145, 255, 255, 255)),
+                    CornerRadius = new CornerRadius(4),
+                    IsHitTestVisible = false
+                };
+                selectionRing = new Border
+                {
+                    BorderThickness = new Thickness(2),
+                    BorderBrush = StudioTheme.Accent,
+                    CornerRadius = new CornerRadius(5),
+                    IsHitTestVisible = false,
+                    IsVisible = false,
+                    Child = selectionInnerRing
+                };
+                layers.Children.Add(selectionRing);
+                galleryCaption = new TextBlock
+                {
+                    FontSize = 12, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Bottom,
+                    TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, IsHitTestVisible = false
+                };
+                AutomationProperties.SetAutomationId(galleryCaption, "desktop-photo-name");
+                photoArt = new Grid { RowDefinitions = new("*,Auto"), Children = { frame, galleryCaption } };
+                StylePhoto(list.Appearance);
+                AutomationProperties.SetAutomationId(frame, "desktop-media-thumb");
+
+                var watermarkIcon = new PhosphorIcon("frame-corners") { Width = 12, Height = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                TextElement.SetForeground(watermarkIcon, Brushes.White);
+                watermark = new Border
+                {
+                    Background = StudioTheme.Accent,
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(110, 255, 255, 255)),
+                    BorderThickness = new Thickness(0.75),
+                    CornerRadius = new CornerRadius(5),
+                    BoxShadow = StudioTheme.ThumbnailShadow,
+                    Width = 20, Height = 20, Margin = new Thickness(0, 6, 30, 0),
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                    IsHitTestVisible = false, IsVisible = false,
+                    Child = watermarkIcon
+                };
+
+                Open = new Button
+                {
+                    Content = photoArt, Template = OpenTemplate, MinWidth = 0, MinHeight = 0, Padding = default,
+                    FocusAdorner = null, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    Cursor = new Cursor(StandardCursorType.Hand)
+                };
+
+                Check = CreateSelectionCheckBox(list, listMode: false);
+                Children.Add(Open);
+                Children.Add(watermark);
+                Children.Add(Check);
+                PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == IsPointerOverProperty || e.Property == IsKeyboardFocusWithinProperty) UpdateCheck();
+                };
+            }
+
+            AutomationProperties.SetAutomationId(Open, "desktop-media-open");
+            Open.Click += (_, _) => { if (list.Owns(this)) list.Selected?.Invoke(MediaId); };
+            Open.DoubleTapped += (_, _) => { if (list.Owns(this)) list.Activated?.Invoke(MediaId); };
+            Open.GotFocus += (_, _) => list.backdropLayer.InvalidateVisual();
+            Open.LostFocus += (_, _) => list.backdropLayer.InvalidateVisual();
+
+            var menu = new ContextMenu();
+            menu.Opening += (_, args) =>
+            {
+                list.EndHover();
+                var commands = list.Owns(this) ? list.CreateMediaCommands?.Invoke(MediaId) : null;
+                args.Cancel = commands is null || commands.Count == 0;
+                if (!args.Cancel)
+                {
+                    list.openMenu = menu;
+                    menu.ItemsSource = commands;
+                }
+            };
+            menu.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(list.openMenu, menu)) list.openMenu = null;
+                menu.ItemsSource = null;
+                list.MenuClosed?.Invoke();
+            };
+            AutomationProperties.SetAutomationId(menu, "desktop-media-context-menu");
+            ContextMenu = menu;
+
+            PointerEntered += (_, args) => list.BeginHover(this, args);
+            PointerMoved += (_, args) => list.BeginHover(this, args);
+            PointerExited += (_, _) => list.EndHover(this);
+            AddHandler(PointerPressedEvent, (_, _) => list.EndHover(this), RoutingStrategies.Tunnel);
+            AutomationProperties.SetAutomationId(this, "desktop-media-tile");
+        }
+
+        public void StylePhoto(PhotoGridAppearance style)
+        {
+            if (photoArt is null || galleryCaption is null || captionShade is null) return;
+            var radius = style.Density == PhotoGridDensity.UltraCompact ? 4 : 6;
+            if (photoFrame is not null) photoFrame.CornerRadius = new CornerRadius(radius);
+            if (selectionRing is not null) selectionRing.CornerRadius = new CornerRadius(radius);
+            if (selectionInnerRing is not null) selectionInnerRing.CornerRadius = new CornerRadius(Math.Max(0, radius - 1.5));
+            photoArt.Margin = new Thickness(1);
+            galleryCaption.FontSize = style.NameOutside
+                ? (style.Size <= 96 ? 11 : 12)
+                : (style.Size <= 96 ? 10.5 : style.Size <= 140 ? 11.5 : 12.5);
+            Grid.SetRow(galleryCaption, style.NameOutside ? 1 : 0);
+            galleryCaption.Height = style.NameOutside ? 22 : double.NaN;
+            galleryCaption.Padding = style.NameOutside ? new Thickness(3, 4, 3, 0) : new Thickness(7, 0, 7, style.Size <= 96 ? 3.5 : 4.5);
+            galleryCaption.Foreground = style.NameOutside ? StudioTheme.InkPrimary : Brushes.White;
+            captionShade.IsVisible = !style.NameOutside;
+            captionShade.Height = style.GlassCaption ? (style.Size <= 96 ? 22 : 26) : 34;
+            captionShade.Background = style.GlassCaption ? Brushes.Transparent : NameGradient;
+            glass!.IsVisible = style.GlassCaption && !style.NameOutside;
+        }
+
+        private void UpdateCheck()
+        {
+            if (photoArt is not null) Check.Opacity = IsPointerOver || IsKeyboardFocusWithin || Check.IsChecked == true ? 1 : 0;
+        }
+
+        private CheckBox CreateSelectionCheckBox(DesktopAssetFileList list, bool listMode)
+        {
+            var check = new CheckBox
+            {
+                Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = default, FocusAdorner = null,
+                Template = SelectionTemplate(), Classes = { "desktop-media-selection" },
+                HorizontalAlignment = listMode ? HorizontalAlignment.Center : HorizontalAlignment.Right,
+                VerticalAlignment = listMode ? VerticalAlignment.Center : VerticalAlignment.Top,
+                Margin = listMode ? new Thickness(6, 0, 2, 0) : new Thickness(5)
+            };
+            AutomationProperties.SetAutomationId(check, "desktop-media-check");
+            check.IsCheckedChanged += (_, _) =>
+            {
+                if (!updating && list.Owns(this)) list.Toggled?.Invoke(MediaId);
+            };
+            return check;
+        }
+
+        public void SetResizing(bool value) => glass?.SetResizing(value);
+        public void ForgetRow() => presentedRow = null;
+        public string MediaId { get; set; }
+        public int Index { get; set; }
+        public Button Open { get; }
+        public CheckBox Check { get; }
+        public Image Thumbnail { get; } = new ThumbnailImage() { Stretch = Stretch.UniformToFill };
+
+        private NativePreviewBitmapCache.Lease? thumbnailLease;
+
+        private string? requestedKey;
+        private int requestedPixels;
+        private CancellationTokenSource? pending;
+
+        public async void LoadThumbnail(DesktopAssetRow row, Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load)
+        {
+            if (row.Offline)
+            {
+                if (requestedKey is not null || thumbnailLease is not null) SetThumbnail(null, null);
+                return;
+            }
+            var key = row.ThumbnailKey ?? row.Id;
+            if (requestedKey == key && requestedPixels >= owner.ThumbnailPixels) return;
+            if (requestedKey != key) SetThumbnail(null, null);
+            else pending?.Cancel();
+            // While dragging the zoom slider the final decode bucket is still unknown.
+            // Fill newly revealed tiles from the cache and fetch any misses on release.
+            if (owner.sizing && owner.acquireThumbnail is { } cached)
+            {
+                if (cached(row) is not { } warm) return;
+                requestedPixels = owner.ThumbnailPixels;
+                requestedKey = key;
+                ShowThumbnail(warm.Bitmap, warm);
+                return;
+            }
+            requestedPixels = owner.ThumbnailPixels;
+            requestedKey = key;
+            using var request = new CancellationTokenSource();
+            pending = request;
+            try
+            {
+                var lease = await load(row, request.Token);
+                if (request.IsCancellationRequested) lease?.Dispose();
+                else if (lease is not null || thumbnailLease is null) ShowThumbnail(lease?.Bitmap, lease);
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            finally { if (ReferenceEquals(pending, request)) pending = null; }
+        }
+
+        public void SetThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease)
+        {
+            pending?.Cancel();
+            requestedKey = null;
+            ShowThumbnail(image, lease);
+        }
+
+        private void ShowThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease)
+        {
+            if (ReferenceEquals(Thumbnail.Source, image))
+            {
+                if (ReferenceEquals(thumbnailLease, lease)) return;
+                if (thumbnailLease is not null && lease is not null) { lease.Dispose(); return; }
+            }
+            var previous = thumbnailLease;
+            thumbnailLease = lease;
+            Thumbnail.Source = image;
+            glass?.InvalidateImage();
+            if (image is not null && owner.indices.TryGetValue(MediaId, out var index)
+                && owner.items[index].Facts?.Photo is not { Width: > 0, Height: > 0 })
+                owner.RememberRatio(owner.items[index].ThumbnailKey ?? MediaId, image);
+            placeholder.Opacity = image is null ? 1 : 0;
+            previous?.Dispose();
+        }
+
+        public void SetFileColumns(bool visible)
+        {
+            if (fileColumns is null || tags is null) return;
+            fileColumns.IsVisible = visible;
+            DockPanel.SetDock(tags, visible ? Dock.Right : Dock.Bottom);
+            tags.Margin = visible ? new Thickness(6, 0, 0, 0) : default;
+            sourceTag!.Padding = new Thickness(visible ? 5 : 3, 1);
+        }
+
+        public void Present(DesktopAssetRow item, bool selected, bool current, bool hasWatermark)
+        {
+            updating = true;
+            Check.IsChecked = selected;
+            updating = false;
+            UpdateCheck();
+            Open.Classes.Set("current", current);
+            if (selectionRing is not null) selectionRing.IsVisible = current || selected;
+            if (ReferenceEquals(presentedRow, item) && presentedWatermark == hasWatermark) return;
+            presentedRow = item;
+            presentedWatermark = hasWatermark;
+            if (item.Offline && offlinePlaceholder is null && placeholder.Parent is Panel frame)
+            {
+                var glyph = new PhosphorIcon("hard-drive", "light")
+                {
+                    Width = 18,
+                    Height = 18,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                TextElement.SetForeground(glyph, StudioTheme.Warning);
+                var badge = new Border
+                {
+                    Width = 34,
+                    Height = 34,
+                    CornerRadius = new CornerRadius(17),
+                    Background = StudioTheme.WarningSoft,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Child = glyph
+                };
+                var caption = new TextBlock
+                {
+                    Text = "未连接",
+                    FontSize = 10.5,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = StudioTheme.InkMuted,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                offlinePlaceholder = new StackPanel
+                {
+                    Spacing = 5,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false,
+                    Children = { badge, caption }
+                };
+                frame.Children.Insert(frame.Children.IndexOf(placeholder) + 1, offlinePlaceholder);
+            }
+            if (offlinePlaceholder is not null) offlinePlaceholder.IsVisible = item.Offline;
+            placeholder.IsVisible = !item.Offline;
+            AutomationProperties.SetName(Open, item.DisplayName);
+            sourceLabel.Text = item.External ? string.Join(" · ", new[] {
+                item.Facts?.Notes is { Pick: not PhotoPick.None } n ? PhotoPickOptions.Label(n.Pick) : null,
+                item.Facts?.Notes is { Favorite: true } ? "收藏" : null,
+                item.Facts?.Notes is { Rating: > 0 } stars ? $"★{stars.Rating}" : null
+            }.OfType<string>()) : item.SourceLabel;
+            sourceLabel.IsVisible = item.External ? !string.IsNullOrEmpty(sourceLabel.Text) : item.SourceLabel is not null && (photoArt is null || item.Imported && item.SourceFolder is not null);
+            if (sourceTag is not null) sourceTag.IsVisible = sourceLabel.IsVisible;
+            if (tags is not null)
+            {
+                tags.IsVisible = sourceLabel.IsVisible || hasWatermark;
+                watermark.Margin = sourceLabel.IsVisible ? new Thickness(3, 0, 0, 0) : default;
+            }
+            fileColumns?.Present(item);
+            if (formatLabel is not null) formatLabel.Text = item.FileType;
+            if (formatBadge is not null) formatBadge.IsVisible = !string.IsNullOrEmpty(item.FileType) || sourceLabel.IsVisible;
+            var details = item.SourceDetails;
+            ToolTip.SetTip(Open, details ?? item.DisplayName);
+            AutomationProperties.SetHelpText(Open, hasWatermark ? (details is null ? "已设置水印" : $"已设置水印\n{details}") : details ?? "");
+            AutomationProperties.SetName(Check, "选择 " + item.DisplayName);
+            watermark.IsVisible = hasWatermark;
+            if (listNameLabel is not null) listNameLabel.Text = item.DisplayName;
+            if (galleryCaption is not null) galleryCaption.Text = item.DisplayName;
+        }
+    }
+
+    private static FuncControlTemplate<CheckBox> SelectionTemplate() => new((parent, _) =>
+    {
+        var square = new Border
+        {
+            Width = 16, Height = 16, CornerRadius = StudioTheme.RadiusSm, BorderThickness = new Thickness(1),
+            BoxShadow = StudioTheme.CardShadow,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        var mark = new PhosphorIcon("check") { Width = 11, Height = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(mark, Brushes.White);
+        var icon = new Grid { Width = 16, Height = 16, Children = { square, mark } };
+        AutomationProperties.SetAutomationId(icon, "desktop-media-checkbox-square");
+        square.Bind(Border.BackgroundProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected =>
+            selected == true ? StudioTheme.Accent : StudioTheme.Brush("#F2FFFFFF")));
+        square.Bind(Border.BorderBrushProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected =>
+            selected == true ? StudioTheme.Accent : StudioTheme.Brush("#C5CBD6")));
+        mark.Bind(IsVisibleProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected == true));
+        var frame = new Border { Child = icon, Background = Brushes.Transparent };
+        var outline = new DesktopAccountFocusOutline { TargetCornerRadius = StudioTheme.RadiusSm, SnapToDevicePixels = true, IsHitTestVisible = false };
+        return new Grid { Children = { frame, outline } };
+    });
+}

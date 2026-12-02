@@ -1,0 +1,1182 @@
+{
+  "provenance": "Original ExifConfig and persistent MDialog in the Windows WebView2 reference host.",
+  "sourceSha256": {
+    "Watermark.Razor/Components/ExifConfig.razor": "c69869df6faf32372771bd06a65d0f43ea370fa7038f88fd068f8918c7925f61",
+    "Watermark.Razor/Components/ExifConfig.razor.css": "e6770122bb4b163a8b0dde8bdd0979123b43b9b9352c30656df3d6e21b787637",
+    "Watermark.Razor/Components/Compatibility/WmIcon.razor": "6173b7ad624c63ad49129bb1e575eb83f9a8b05aa87d1b735d32834d45e72d8d",
+    "Watermark.Win/wwwroot/css/app.css": "b124af77a308a275b1e9f12348b91fc4158fe923ef23768188a2dc43606dfe46",
+    "Watermark.Win/wwwroot/css/google.css": "ec942ac149d258fcea6a06831f70e69cb8748df0b5bd3d99ce02f06454e0c658",
+    "Watermark.Win/wwwroot/css/windows.css": "1be5679ca391cd371bf4120977704eb1d075bff05d225c2471fd92ad8fa2e760"
+  },
+  "cases": {
+    "literal": {
+      "captureSha256": "2bc1f8bd9b2b883704b23b58e9b525661797c21c91de06299e5be00d08b17199",
+      "viewport": {
+        "width": 1280,
+        "height": 850
+      },
+      "elements": {
+        ".composer-surface": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 296,
+              "width": 498.796875,
+              "height": 112
+            },
+            "text": "型号\n                                    X-T5",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".literal-input": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 310,
+              "width": 66,
+              "height": 30
+            },
+            "text": "",
+            "value": "文字参照",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".content-token": [
+          {
+            "rect": {
+              "x": 256,
+              "y": 310,
+              "width": 82.3671875,
+              "height": 30
+            },
+            "text": "型号\n                                    X-T5",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".content-token .wm-icon": [
+          {
+            "rect": {
+              "x": 264,
+              "y": 318,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".content-token strong": [
+          {
+            "rect": {
+              "x": 308,
+              "y": 317.5,
+              "width": 21.3671875,
+              "height": 15
+            },
+            "text": "X-T5",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".composer-toolbar": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 417,
+              "width": 498.796875,
+              "height": 32
+            },
+            "text": "自定义文字\n                    \n                    \n                        插入照片信息\n                    \n                    \n                        换行",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".secondary-command": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 417,
+              "width": 93,
+              "height": 32
+            },
+            "text": "自定义文字",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 270,
+              "y": 417,
+              "width": 103,
+              "height": 32
+            },
+            "text": "插入照片信息",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 380,
+              "y": 417,
+              "width": 63,
+              "height": 32
+            },
+            "text": "换行",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".secondary-command .wm-icon": [
+          {
+            "rect": {
+              "x": 181,
+              "y": 425.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 281,
+              "y": 425.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 391,
+              "y": 425.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-settings": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 465,
+              "width": 498.796875,
+              "height": 121
+            },
+            "text": "文字参照\n                                自定义文字\n                        \n                            \n                            文字\n                                \n                            片段后\n        自动空格",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-heading": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 479,
+              "width": 470.796875,
+              "height": 30.5
+            },
+            "text": "文字参照\n                                自定义文字",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-icon": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 479.25,
+              "width": 30,
+              "height": 30
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-icon .wm-icon": [
+          {
+            "rect": {
+              "x": 191.5,
+              "y": 486.75,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-heading strong": [
+          {
+            "rect": {
+              "x": 222,
+              "y": 479,
+              "width": 44,
+              "height": 16.5
+            },
+            "text": "文字参照",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-grid": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 521.5,
+              "width": 470.796875,
+              "height": 50.5
+            },
+            "text": "文字\n                                \n                            片段后\n        自动空格",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".field-control input": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 540,
+              "width": 307.859375,
+              "height": 32
+            },
+            "text": "",
+            "value": "文字参照",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-actions button": [
+          {
+            "rect": {
+              "x": 562.796875,
+              "y": 480.25,
+              "width": 28,
+              "height": 28
+            },
+            "text": "",
+            "value": "",
+            "opacity": "0.35",
+            "disabled": true
+          },
+          {
+            "rect": {
+              "x": 594.796875,
+              "y": 480.25,
+              "width": 28,
+              "height": 28
+            },
+            "text": "",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 626.796875,
+              "y": 480.25,
+              "width": 28,
+              "height": 28
+            },
+            "text": "",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-actions .wm-icon": [
+          {
+            "rect": {
+              "x": 569.796875,
+              "y": 487.25,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 601.796875,
+              "y": 487.25,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 633.796875,
+              "y": 487.25,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-note": [],
+        ".empty-composer": []
+      }
+    },
+    "model": {
+      "captureSha256": "0425620477dd613dbf7e35139fbd301a0a8726f524423067bf49f1f1dec0d2c7",
+      "viewport": {
+        "width": 1280,
+        "height": 850
+      },
+      "elements": {
+        ".composer-surface": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 296,
+              "width": 498.796875,
+              "height": 112
+            },
+            "text": "型号\n                                    X-T5",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".literal-input": [
+          {
+            "rect": {
+              "x": 272.3671875,
+              "y": 310,
+              "width": 66,
+              "height": 30
+            },
+            "text": "",
+            "value": "文字参照",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".content-token": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 310,
+              "width": 82.3671875,
+              "height": 30
+            },
+            "text": "型号\n                                    X-T5",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".content-token .wm-icon": [
+          {
+            "rect": {
+              "x": 192,
+              "y": 318,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".content-token strong": [
+          {
+            "rect": {
+              "x": 236,
+              "y": 317.5,
+              "width": 21.3671875,
+              "height": 15
+            },
+            "text": "X-T5",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".composer-toolbar": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 417,
+              "width": 498.796875,
+              "height": 32
+            },
+            "text": "自定义文字\n                    \n                    \n                        插入照片信息\n                    \n                    \n                        换行",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".secondary-command": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 417,
+              "width": 93,
+              "height": 32
+            },
+            "text": "自定义文字",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 270,
+              "y": 417,
+              "width": 103,
+              "height": 32
+            },
+            "text": "插入照片信息",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 380,
+              "y": 417,
+              "width": 63,
+              "height": 32
+            },
+            "text": "换行",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".secondary-command .wm-icon": [
+          {
+            "rect": {
+              "x": 181,
+              "y": 425.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 281,
+              "y": 425.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 391,
+              "y": 425.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-settings": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 465,
+              "width": 498.796875,
+              "height": 291
+            },
+            "text": "型号 · X-T5\n                                照片信息\n                        \n                            \n                            示例值\n                                \n                            前缀\n                                \n                            后缀\n                                \n                            片段后\n        紧密连接\n        \n                            无数据时\n                                隐藏整个片段\n        大小写\n                                保持原样\n        \n                            清理字符\n                                片段样式覆盖",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-heading": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 479,
+              "width": 470.796875,
+              "height": 30.5
+            },
+            "text": "型号 · X-T5\n                                照片信息",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-icon": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 479.25,
+              "width": 30,
+              "height": 30
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-icon .wm-icon": [
+          {
+            "rect": {
+              "x": 191.5,
+              "y": 486.75,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-heading strong": [
+          {
+            "rect": {
+              "x": 222,
+              "y": 479,
+              "width": 57.3828125,
+              "height": 16.5
+            },
+            "text": "型号 · X-T5",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-grid": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 521.5,
+              "width": 470.796875,
+              "height": 169.5
+            },
+            "text": "示例值\n                                \n                            前缀\n                                \n                            后缀\n                                \n                            片段后\n        紧密连接\n        \n                            无数据时\n                                隐藏整个片段\n        大小写\n                                保持原样\n        \n                            清理字符",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".field-control input": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 540,
+              "width": 150.9296875,
+              "height": 32
+            },
+            "text": "",
+            "value": "X-T5",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 343.9296875,
+              "y": 540,
+              "width": 150.9296875,
+              "height": 32
+            },
+            "text": "",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 503.859375,
+              "y": 540,
+              "width": 150.9375,
+              "height": 32
+            },
+            "text": "",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 184,
+              "y": 659,
+              "width": 150.9296875,
+              "height": 32
+            },
+            "text": "",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-actions button": [
+          {
+            "rect": {
+              "x": 562.796875,
+              "y": 480.25,
+              "width": 28,
+              "height": 28
+            },
+            "text": "",
+            "value": "",
+            "opacity": "0.35",
+            "disabled": true
+          },
+          {
+            "rect": {
+              "x": 594.796875,
+              "y": 480.25,
+              "width": 28,
+              "height": 28
+            },
+            "text": "",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 626.796875,
+              "y": 480.25,
+              "width": 28,
+              "height": 28
+            },
+            "text": "",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-actions .wm-icon": [
+          {
+            "rect": {
+              "x": 569.796875,
+              "y": 487.25,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 601.796875,
+              "y": 487.25,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 633.796875,
+              "y": 487.25,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-note": [],
+        ".empty-composer": []
+      }
+    },
+    "break": {
+      "captureSha256": "ec640a302982f5b5b862c808c6803300ff4dc70690496cc1329bb0dcf3421668",
+      "viewport": {
+        "width": 1280,
+        "height": 850
+      },
+      "elements": {
+        ".composer-surface": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 303.09375,
+              "width": 498.796875,
+              "height": 112
+            },
+            "text": "换行\n                                \n                                \n                                    型号\n                                    X-T5",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".literal-input": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 361.09375,
+              "width": 66,
+              "height": 30
+            },
+            "text": "",
+            "value": "文字参照",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".content-token": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 317.09375,
+              "width": 56,
+              "height": 30
+            },
+            "text": "换行",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 256,
+              "y": 361.09375,
+              "width": 82.3671875,
+              "height": 30
+            },
+            "text": "型号\n                                    X-T5",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".content-token .wm-icon": [
+          {
+            "rect": {
+              "x": 192,
+              "y": 325.09375,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 264,
+              "y": 369.09375,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".content-token strong": [
+          {
+            "rect": {
+              "x": 308,
+              "y": 368.59375,
+              "width": 21.3671875,
+              "height": 15
+            },
+            "text": "X-T5",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".composer-toolbar": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 424.09375,
+              "width": 498.796875,
+              "height": 32
+            },
+            "text": "自定义文字\n                    \n                    \n                        插入照片信息\n                    \n                    \n                        换行",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".secondary-command": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 424.09375,
+              "width": 93,
+              "height": 32
+            },
+            "text": "自定义文字",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 270,
+              "y": 424.09375,
+              "width": 103,
+              "height": 32
+            },
+            "text": "插入照片信息",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 380,
+              "y": 424.09375,
+              "width": 63,
+              "height": 32
+            },
+            "text": "换行",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".secondary-command .wm-icon": [
+          {
+            "rect": {
+              "x": 181,
+              "y": 432.59375,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 281,
+              "y": 432.59375,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 391,
+              "y": 432.59375,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-settings": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 472.09375,
+              "width": 498.796875,
+              "height": 121
+            },
+            "text": "换行\n                                布局控制\n                        \n                            \n                            \n                            强制换行后面的内容会从新的一行开始。",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-heading": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 486.09375,
+              "width": 470.796875,
+              "height": 30.5
+            },
+            "text": "换行\n                                布局控制",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-icon": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 486.34375,
+              "width": 30,
+              "height": 30
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-icon .wm-icon": [
+          {
+            "rect": {
+              "x": 191.5,
+              "y": 493.84375,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-heading strong": [
+          {
+            "rect": {
+              "x": 222,
+              "y": 486.09375,
+              "width": 32,
+              "height": 16.5
+            },
+            "text": "换行",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-grid": [],
+        ".field-control input": [],
+        ".segment-actions button": [
+          {
+            "rect": {
+              "x": 562.796875,
+              "y": 487.34375,
+              "width": 28,
+              "height": 28
+            },
+            "text": "",
+            "value": "",
+            "opacity": "0.35",
+            "disabled": true
+          },
+          {
+            "rect": {
+              "x": 594.796875,
+              "y": 487.34375,
+              "width": 28,
+              "height": 28
+            },
+            "text": "",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 626.796875,
+              "y": 487.34375,
+              "width": 28,
+              "height": 28
+            },
+            "text": "",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-actions .wm-icon": [
+          {
+            "rect": {
+              "x": 569.796875,
+              "y": 494.34375,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 601.796875,
+              "y": 494.34375,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 633.796875,
+              "y": 494.34375,
+              "width": 14,
+              "height": 14
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".settings-note": [
+          {
+            "rect": {
+              "x": 184,
+              "y": 528.59375,
+              "width": 470.796875,
+              "height": 50.5
+            },
+            "text": "强制换行后面的内容会从新的一行开始。",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".empty-composer": []
+      }
+    },
+    "empty": {
+      "captureSha256": "ec10b579a08f1183088d9b2ba2e089bc1462c596eb0bbaccd08333c539117b9e",
+      "viewport": {
+        "width": 1280,
+        "height": 850
+      },
+      "elements": {
+        ".composer-surface": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 296,
+              "width": 498.796875,
+              "height": 112
+            },
+            "text": "输入自定义文字或从右侧插入照片信息",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".literal-input": [],
+        ".content-token": [],
+        ".content-token .wm-icon": [],
+        ".content-token strong": [],
+        ".composer-toolbar": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 417,
+              "width": 498.796875,
+              "height": 32
+            },
+            "text": "自定义文字\n                    \n                    \n                        插入照片信息\n                    \n                    \n                        换行",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".secondary-command": [
+          {
+            "rect": {
+              "x": 170,
+              "y": 417,
+              "width": 93,
+              "height": 32
+            },
+            "text": "自定义文字",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 270,
+              "y": 417,
+              "width": 103,
+              "height": 32
+            },
+            "text": "插入照片信息",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 380,
+              "y": 417,
+              "width": 63,
+              "height": 32
+            },
+            "text": "换行",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".secondary-command .wm-icon": [
+          {
+            "rect": {
+              "x": 181,
+              "y": 425.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 281,
+              "y": 425.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": {
+              "x": 391,
+              "y": 425.5,
+              "width": 15,
+              "height": 15
+            },
+            "text": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".segment-settings": [],
+        ".settings-heading": [],
+        ".settings-icon": [],
+        ".settings-icon .wm-icon": [],
+        ".settings-heading strong": [],
+        ".settings-grid": [],
+        ".field-control input": [],
+        ".segment-actions button": [],
+        ".segment-actions .wm-icon": [],
+        ".settings-note": [],
+        ".empty-composer": [
+          {
+            "rect": {
+              "x": 179,
+              "y": 305,
+              "width": 480.796875,
+              "height": 94
+            },
+            "text": "输入自定义文字或从右侧插入照片信息",
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ]
+      }
+    }
+  }
+}

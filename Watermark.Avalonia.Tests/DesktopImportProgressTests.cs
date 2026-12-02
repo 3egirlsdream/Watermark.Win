@@ -1,0 +1,273 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+using Xunit;
+
+namespace Watermark.Avalonia.Tests;
+
+public sealed class DesktopImportProgressTests
+{
+    [Fact]
+    public void SmoothProgressAnimator_IsFrameRateIndependentAcross60Hz120HzAnd144Hz()
+    {
+        static double[] RunSchedule(int hz)
+        {
+            var animator = new SmoothProgressAnimator();
+            var dt = 1.0 / hz;
+            var samples = new List<double>();
+            animator.Update(new WMMediaImportState(true, 0, 4, 0, WMOperationStage.Staging, "准备导入", 1), 1);
+
+            // Simulate 4 backend milestones spaced 150ms apart (total 0.6s)
+            var totalFrames = (int)Math.Round(0.6 * hz);
+            var previous = 0.0;
+            for (var frame = 1; frame <= totalFrames; frame++)
+            {
+                var elapsed = frame * dt;
+                if (elapsed >= 0.45)
+                    animator.Update(new WMMediaImportState(true, 3, 4, 88, WMOperationStage.Encoding, "编码中", 1), 1);
+                else if (elapsed >= 0.30)
+                    animator.Update(new WMMediaImportState(true, 2, 4, 62, WMOperationStage.Processing, "处理中", 1), 1);
+                else if (elapsed >= 0.15)
+                    animator.Update(new WMMediaImportState(true, 1, 4, 34, WMOperationStage.Decoding, "解码中", 1), 1);
+
+                Assert.True(animator.Step(dt));
+                Assert.True(animator.DisplayedProgress >= previous - 1e-9,
+                    $"DisplayedProgress regressed at {hz}Hz frame {frame}: {previous} -> {animator.DisplayedProgress}");
+                // Bound single-frame jump so transitions stay visually smooth instead of teleporting.
+                Assert.True(animator.DisplayedProgress - previous < 0.12,
+                    $"Single-frame jump too large at {hz}Hz: {animator.DisplayedProgress - previous}");
+                previous = animator.DisplayedProgress;
+
+                if (Math.Abs(elapsed - 0.15) < dt * 0.6
+                    || Math.Abs(elapsed - 0.30) < dt * 0.6
+                    || Math.Abs(elapsed - 0.45) < dt * 0.6
+                    || frame == totalFrames)
+                {
+                    samples.Add(animator.DisplayedProgress);
+                }
+            }
+
+            return [.. samples];
+        }
+
+        var hz60 = RunSchedule(60);
+        var hz120 = RunSchedule(120);
+        var hz144 = RunSchedule(144);
+
+        Assert.True(hz60[^1] > 0.70 && hz60[^1] <= 0.94);
+        Assert.InRange(Math.Abs(hz60[^1] - hz120[^1]), 0, 0.015);
+        Assert.InRange(Math.Abs(hz60[^1] - hz144[^1]), 0, 0.015);
+        Assert.InRange(Math.Abs(hz120[^1] - hz144[^1]), 0, 0.01);
+    }
+
+    [Fact]
+    public void SmoothProgressAnimator_GentleCreepStaysBelow100ThenCompletesAndFadesOutCleanly()
+    {
+        var animator = new SmoothProgressAnimator();
+        animator.Update(new WMMediaImportState(true, 0, 1, 25, WMOperationStage.Decoding, "正在解码大尺寸图片", 7), 2);
+
+        // Stall for 2 seconds at 60Hz while backend stays at 25%
+        var previous = 0.0;
+        for (var i = 0; i < 120; i++)
+        {
+            Assert.True(animator.Step(1.0 / 60.0));
+            Assert.True(animator.DisplayedProgress >= previous);
+            previous = animator.DisplayedProgress;
+        }
+
+        Assert.True(animator.DisplayedProgress > 0.25);
+        Assert.True(animator.DisplayedProgress < 0.95);
+        Assert.Equal(SmoothProgressPhase.Active, animator.Phase);
+
+        // Backend finishes -> smooth sweep to 100%, brief hold, smooth fade-out, then Hidden
+        animator.Update(new WMMediaImportState(false, 1, 1, 100, WMOperationStage.Completed, "已导入 1 张素材", 7), 2);
+        Assert.Equal(SmoothProgressPhase.Completing, animator.Phase);
+
+        var reachedFull = false;
+        var sawFadeOut = false;
+        for (var i = 0; i < 180 && animator.NeedsAnimationFrame; i++)
+        {
+            animator.Step(1.0 / 60.0);
+            if (animator.DisplayedProgress >= 0.9995) reachedFull = true;
+            if (animator.Phase == SmoothProgressPhase.FadingOut) sawFadeOut = true;
+        }
+
+        Assert.True(reachedFull);
+        Assert.True(sawFadeOut);
+        Assert.Equal(SmoothProgressPhase.Hidden, animator.Phase);
+        Assert.False(animator.IsVisible);
+        Assert.False(animator.NeedsAnimationFrame);
+
+        // Re-receiving the same completed state must not re-show the overlay
+        animator.Update(new WMMediaImportState(false, 1, 1, 100, WMOperationStage.Completed, "已导入 1 张素材", 7), 2);
+        Assert.Equal(SmoothProgressPhase.Hidden, animator.Phase);
+    }
+
+    [Fact]
+    public void SmoothProgressAnimator_ResetsImmediatelyOnFailureOrSessionChange()
+    {
+        var animator = new SmoothProgressAnimator();
+        animator.Update(new WMMediaImportState(true, 0, 2, 30, WMOperationStage.Decoding, "正在解码", 3), 1);
+        animator.Step(1.0 / 60.0);
+        Assert.True(animator.IsVisible);
+
+        // Failure / cancellation resets to Idle
+        animator.Update(WMMediaImportState.Idle, 1);
+        Assert.False(animator.IsVisible);
+        Assert.False(animator.NeedsAnimationFrame);
+
+        // Session change resets an active completion fade-out
+        animator.Update(new WMMediaImportState(false, 1, 1, 100, WMOperationStage.Completed, "完成", 4), 1);
+        Assert.True(animator.IsVisible);
+        animator.Update(WMMediaImportState.Idle, 2);
+        Assert.False(animator.IsVisible);
+        Assert.False(animator.NeedsAnimationFrame);
+    }
+
+    [AvaloniaFact]
+    public void SmoothProgressBar_RendersCleanlyAcrossActiveAndCompletedStates()
+    {
+        var bar = new SmoothProgressBar { Width = 280, Height = 6 };
+        bar.Measure(new Size(280, 6));
+        bar.Arrange(new Rect(0, 0, 280, 6));
+
+        foreach (var (progress, shimmer) in new[] { (0.0, true), (0.35, true), (0.82, true), (1.0, false) })
+        {
+            bar.Progress = progress;
+            bar.ShimmerPhase = 0.4;
+            bar.ShowShimmer = shimmer;
+
+            using var target = new RenderTargetBitmap(new PixelSize(280, 6), new Vector(96, 96));
+            target.Render(bar);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PhotoWorkspaceWindow_ShowsImportProgressOverlayDuringImportAndClearsOnFailure()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-import-progress-ui", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var photoBytes = CreatePhotoBytes(SKColors.CornflowerBlue);
+        var window = new PhotoWorkspaceWindow(workingRoot: root);
+        try
+        {
+            window.Show();
+            await UntilAsync(() => Field<bool>(window, "initialized"));
+            var host = Field<WMNativeWorkspaceHost>(window, "host");
+            var overlay = Field<DesktopImportProgressOverlay>(window, "importProgressOverlay");
+
+            Assert.False(overlay.IsVisible);
+
+            var gateFirst = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var observedProgress = new List<WMMediaImportState>();
+            void Capture(WMWorkspaceState state)
+            {
+                if (state.MediaImport.OperationId != 0)
+                    lock (observedProgress) observedProgress.Add(state.MediaImport);
+            }
+            host.Controller.Changed += Capture;
+
+            var beforeMetrics = host.Metrics.Snapshot();
+            var importing = host.Controller.ImportMediaAsync(
+            [
+                new WMPhotoImportSource("one.png", _ =>
+                {
+                    firstOpened.TrySetResult();
+                    return gateFirst.Task;
+                }),
+                new WMPhotoImportSource("two.png", _ => Task.FromResult<Stream>(new MemoryStream(photoBytes, writable: false)))
+            ]);
+
+            try
+            {
+                await firstOpened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await UntilAsync(() => overlay.IsVisible && overlay.Animator.Phase == SmoothProgressPhase.Active);
+
+                var progressNode = window.GetVisualDescendants()
+                    .OfType<Control>()
+                    .Single(control => AutomationProperties.GetAutomationId(control) == "desktop-import-progress");
+                Assert.True(progressNode.IsVisible);
+
+                gateFirst.SetResult(new MemoryStream(photoBytes, writable: false));
+                await importing;
+            }
+            finally
+            {
+                gateFirst.TrySetCanceled();
+                host.Controller.Changed -= Capture;
+            }
+
+            Assert.Equal(2, host.Controller.State.Media.Count);
+            Assert.Equal(WMOperationStage.Completed, host.Controller.State.MediaImport.Stage);
+            Assert.Equal(100, host.Controller.State.MediaImport.Progress);
+            Assert.False(host.Controller.State.MediaImport.IsBusy);
+
+            lock (observedProgress)
+            {
+                Assert.Contains(observedProgress, item => item.IsBusy && item.Progress > 0 && item.Progress < 100);
+                for (var i = 1; i < observedProgress.Count; i++)
+                    Assert.True(observedProgress[i].Progress >= observedProgress[i - 1].Progress - 0.0001);
+            }
+
+            // Verify zero extra decodes/encodes were introduced by progress tracking
+            var afterMetrics = host.Metrics.Snapshot();
+            Assert.Equal(2, afterMetrics.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode)
+                - beforeMetrics.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
+            Assert.Equal(2, afterMetrics.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode)
+                - beforeMetrics.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+
+            // A failed import must immediately clear busy state and hide the overlay
+            var failGate = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var failOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var failing = host.Controller.ImportMediaAsync(
+            [
+                new WMPhotoImportSource("broken.png", _ =>
+                {
+                    failOpened.TrySetResult();
+                    return failGate.Task;
+                })
+            ]);
+
+            await failOpened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await UntilAsync(() => overlay.IsVisible && overlay.Animator.Phase == SmoothProgressPhase.Active);
+            failGate.SetResult(new MemoryStream([1, 2, 3]));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => failing);
+
+            Assert.Equal(WMMediaImportState.Idle, host.Controller.State.MediaImport);
+            await UntilAsync(() => !overlay.IsVisible && !overlay.Animator.NeedsAnimationFrame);
+        }
+        finally
+        {
+            window.Close();
+            await UntilAsync(() => !window.IsVisible);
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    private static byte[] CreatePhotoBytes(SKColor color)
+    {
+        using var bitmap = new SKBitmap(64, 48);
+        bitmap.Erase(color);
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    private static T Field<T>(object owner, string name) =>
+        (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10);
+        Assert.True(condition());
+    }
+}

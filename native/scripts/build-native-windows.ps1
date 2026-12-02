@@ -2,7 +2,9 @@ param(
     [ValidateSet("x64", "arm64")]
     [string]$Arch = "x64",
     [switch]$SkipTests,
-    [switch]$Clean
+    [switch]$Clean,
+    [string]$CMakeToolchainFile,
+    [switch]$SkipTestExecution
 )
 
 $ErrorActionPreference = "Stop"
@@ -10,16 +12,24 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 $Source = Join-Path $Root "native/third_party/LibRaw-0.22.1"
 $TiffSource = Join-Path $Root "native/third_party/tiff-4.7.2"
 $OcioSourceRoot = Join-Path $Root "native/third_party"
-$OcioStage = Join-Path $Root "native/stage/ocio/windows-$Arch"
-$OcioBuildRoot = Join-Path $Root "native/build/ocio/windows-$Arch"
-$LibRawBuild = Join-Path $Root "native/build/libraw/windows-$Arch"
-$LibRawStage = Join-Path $Root "native/stage/libraw/windows-$Arch"
-$TiffBuild = Join-Path $Root "native/build/libtiff/windows-$Arch"
-$TiffStage = Join-Path $Root "native/stage/libtiff/windows-$Arch"
-$WrapperBuild = Join-Path $Root "native/build/wrapper/windows-$Arch"
+$BuildKey = "windows-$Arch"
+if ($CMakeToolchainFile) { $BuildKey += '-cross' }
+$OcioStage = Join-Path $Root "native/stage/ocio/$BuildKey"
+$OcioBuildRoot = Join-Path $Root "native/build/ocio/$BuildKey"
+$LibRawBuild = Join-Path $Root "native/build/libraw/$BuildKey"
+$LibRawStage = Join-Path $Root "native/stage/libraw/$BuildKey"
+$TiffBuild = Join-Path $Root "native/build/libtiff/$BuildKey"
+$TiffStage = Join-Path $Root "native/stage/libtiff/$BuildKey"
+$WrapperBuild = Join-Path $Root "native/build/wrapper/$BuildKey"
 $Artifact = Join-Path $Root "native/artifacts/win-$Arch"
 $GeneratorArch = if ($Arch -eq "arm64") { "ARM64" } else { "x64" }
 $MsvcReleaseFlags = "/MT /O2 /Ob2 /DNDEBUG"
+$GeneratorOptions = @('-A', $GeneratorArch)
+if ($CMakeToolchainFile) {
+    $CMakeToolchainFile = (Resolve-Path -LiteralPath $CMakeToolchainFile).Path
+    $GeneratorOptions = @('-G', 'Ninja', "-DCMAKE_TOOLCHAIN_FILE=$CMakeToolchainFile")
+    if (-not (Get-Command ninja.exe -ErrorAction SilentlyContinue)) { throw 'The explicit cross-toolchain build requires Ninja.' }
+}
 
 function Assert-Succeeded([string]$Operation) {
     if ($LASTEXITCODE -ne 0) { throw "$Operation failed with exit code $LASTEXITCODE." }
@@ -39,8 +49,13 @@ cmake "-DWMI_ROOT=$Root" -DWMI_EXTRACT=ON -P (Join-Path $Root "native/cmake/Prep
 Assert-Succeeded "Locked dependency verification"
 
 if ($Clean) {
-    Remove-Item $OcioStage, $OcioBuildRoot, $LibRawBuild, $LibRawStage, $TiffBuild, $TiffStage, $WrapperBuild `
-        -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($Directory in @($OcioStage, $OcioBuildRoot, $LibRawBuild, $LibRawStage, $TiffBuild, $TiffStage, $WrapperBuild)) {
+        $Resolved = [IO.Path]::GetFullPath($Directory)
+        $AllowedBuild = [IO.Path]::GetFullPath((Join-Path $Root 'native/build')).TrimEnd('\') + '\'
+        $AllowedStage = [IO.Path]::GetFullPath((Join-Path $Root 'native/stage')).TrimEnd('\') + '\'
+        if (-not ($Resolved.StartsWith($AllowedBuild, [StringComparison]::OrdinalIgnoreCase) -or $Resolved.StartsWith($AllowedStage, [StringComparison]::OrdinalIgnoreCase))) { throw "Refusing to clean outside native build/stage: $Resolved" }
+        Remove-Item -LiteralPath $Resolved -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 New-Item $OcioStage, $OcioBuildRoot, $LibRawBuild, (Join-Path $LibRawStage "include"), `
     (Join-Path $LibRawStage "lib"), (Join-Path $OcioStage "include/sse2neon"), `
@@ -50,7 +65,7 @@ Copy-Item (Join-Path $OcioSourceRoot "sse2neon-227cc413fb2d50b2a10073087be96b59d
     (Join-Path $OcioStage "include/sse2neon/sse2neon.h") -Force
 
 $Common = @(
-    "-A", $GeneratorArch,
+    $GeneratorOptions
     "-DCMAKE_BUILD_TYPE=Release",
     "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
     "-DCMAKE_INSTALL_PREFIX=$OcioStage",
@@ -116,7 +131,8 @@ finally { Pop-Location }
 Copy-Item (Join-Path $Source "libraw") (Join-Path $LibRawStage "include/libraw") -Recurse -Force
 Copy-Item (Join-Path $LibRawBuild "lib/libraw_static.lib") (Join-Path $LibRawStage "lib/libraw_static.lib") -Force
 
-cmake -S $TiffSource -B $TiffBuild -A $GeneratorArch `
+cmake -S $TiffSource -B $TiffBuild @GeneratorOptions `
+    -DCMAKE_BUILD_TYPE=Release `
     "-DCMAKE_INSTALL_PREFIX=$TiffStage" "-DCMAKE_PREFIX_PATH=$OcioStage" `
     "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" "-DZLIB_ROOT=$OcioStage" `
     "-DCMAKE_C_FLAGS_RELEASE=$MsvcReleaseFlags" "-DCMAKE_CXX_FLAGS_RELEASE=$MsvcReleaseFlags" `
@@ -131,7 +147,8 @@ cmake --install $TiffBuild --config Release
 Assert-Succeeded "LibTIFF $Arch install"
 
 $BuildTesting = if ($SkipTests) { "OFF" } else { "ON" }
-cmake -S (Join-Path $Root "native/Watermark.Imaging.Native") -B $WrapperBuild -A $GeneratorArch `
+cmake -S (Join-Path $Root "native/Watermark.Imaging.Native") -B $WrapperBuild @GeneratorOptions `
+    -DCMAKE_BUILD_TYPE=Release `
     "-DWMI_LIBRAW_ROOT=$LibRawStage" -DWMI_ENABLE_LIBRAW=ON -DWMI_ENABLE_TIFF=ON `
     -DWMI_ENABLE_OCIO=ON -DWMI_LIBRARY_TYPE=SHARED "-DWMI_OCIO_ROOT=$OcioStage" `
     "-DCMAKE_PREFIX_PATH=$TiffStage;$OcioStage" "-DZLIB_ROOT=$OcioStage" `
@@ -142,10 +159,24 @@ cmake -S (Join-Path $Root "native/Watermark.Imaging.Native") -B $WrapperBuild -A
 Assert-Succeeded "Watermark.Imaging.Native $Arch configure"
 cmake --build $WrapperBuild --config Release --parallel
 Assert-Succeeded "Watermark.Imaging.Native $Arch build"
-if (-not $SkipTests) {
+if (-not $SkipTests -and -not $SkipTestExecution) {
     ctest --test-dir $WrapperBuild -C Release --output-on-failure
     Assert-Succeeded "Watermark.Imaging.Native $Arch tests"
 }
-Copy-Item (Join-Path $WrapperBuild "Release/Watermark.Imaging.Native.dll") $Artifact -Force
+$Candidate = Join-Path $WrapperBuild $(if ($CMakeToolchainFile) { 'Watermark.Imaging.Native.dll' } else { 'Release/Watermark.Imaging.Native.dll' })
+# Reject a mistaken compiler environment before replacing a different architecture.
+$Stream = [IO.File]::OpenRead($Candidate)
+try {
+    $Reader = [IO.BinaryReader]::new($Stream)
+    if ($Reader.ReadUInt16() -ne 0x5A4D) { throw 'Native output is not a PE image.' }
+    $Stream.Position = 0x3c; $Offset = $Reader.ReadInt32()
+    if ($Offset -lt 64 -or $Offset + 6 -gt $Stream.Length) { throw 'Native output has an invalid PE header.' }
+    $Stream.Position = $Offset
+    if ($Reader.ReadUInt32() -ne 0x00004550) { throw 'Native output has an invalid PE signature.' }
+    $ExpectedMachine = if ($Arch -eq 'arm64') { 0xAA64 } else { 0x8664 }
+    if ($Reader.ReadUInt16() -ne $ExpectedMachine) { throw "Native output architecture differs from requested $Arch." }
+}
+finally { $Stream.Dispose() }
+Copy-Item -LiteralPath $Candidate -Destination $Artifact -Force
 & (Join-Path $Root "native/scripts/update-native-manifest.ps1") -Arch $Arch
-Write-Host "Windows $Arch ABI 4 artifact is ready under native/artifacts/win-$Arch."
+Write-Host "Windows $Arch ABI 4 artifact built under native/artifacts/win-$Arch. Native tests executed: $(-not $SkipTests -and -not $SkipTestExecution)."

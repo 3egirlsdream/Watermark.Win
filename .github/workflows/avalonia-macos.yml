@@ -1,0 +1,115 @@
+name: Avalonia macOS native parity
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avalonia-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-desktop:
+    name: Avalonia ${{ matrix.rid }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            architecture: arm64
+            machine: arm64
+            rid: osx-arm64
+          - runner: macos-15-intel
+            architecture: x64
+            machine: x86_64
+            rid: osx-x64
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Configure SSH for private submodule
+        env:
+          SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
+          SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SUBMODULE_SSH_KEY" || -z "$SUBMODULE_KNOWN_HOSTS" ]]; then
+            echo "::error::SUBMODULE_SSH_KEY and SUBMODULE_KNOWN_HOSTS must be configured."
+            exit 1
+          fi
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$SUBMODULE_SSH_KEY" > "$HOME/.ssh/watermark_submodule_key"
+          printf '%s\n' "$SUBMODULE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/watermark_submodule_key" "$HOME/.ssh/known_hosts"
+      - name: Check out Watermark.Shared submodule
+        run: |
+          set -euo pipefail
+          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/watermark_submodule_key -o BatchMode=yes -o IdentitiesOnly=yes" \
+            git -c url."git@github.com:".insteadOf="https://github.com/" submodule update --init --recursive
+      - name: Remove private submodule credential
+        if: always()
+        run: rm -f "$HOME/.ssh/watermark_submodule_key"
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        id: dotnet
+        with:
+          dotnet-version: 10.0.x
+      - name: Pin .NET 10 SDK and verify runner architecture
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.machine }}"
+          dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch --force
+      - name: Cache locked source archives
+        uses: actions/cache@v4
+        with:
+          path: native/downloads
+          key: native-source-archives-${{ hashFiles('native/dependencies.lock.json') }}
+      - name: Fetch and verify locked source archives explicitly
+        shell: pwsh
+        run: ./native/scripts/fetch-locked-dependencies.ps1
+      - name: Build matching native desktop dylib and execute CTest
+        run: bash native/scripts/build-native-macos.sh ${{ matrix.architecture }}
+      - name: Test Avalonia and shared code on .NET 10
+        shell: pwsh
+        run: ./scripts/test-avalonia.ps1 -Configuration Release
+      - name: Fetch and verify CC0 camera samples explicitly
+        shell: pwsh
+        run: ./native/tests/fetch-raw-fixtures.ps1
+      - name: Validate four real RAW camera workflows
+        run: dotnet run --project Watermark.Avalonia.RawChecks -c Release --no-build -- --output artifacts/test-results/native-raw-checks.json
+      - name: Publish matching native desktop host
+        run: dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o artifacts/test-results/avalonia-publish -m:1
+      - name: Verify published native artifact hash
+        shell: pwsh
+        run: |
+          $Native = 'runtimes/${{ matrix.rid }}/native/libWatermark.Imaging.Native.dylib'
+          $Source = Join-Path 'native/artifacts/${{ matrix.rid }}' 'libWatermark.Imaging.Native.dylib'
+          $Published = Join-Path 'artifacts/test-results/avalonia-publish' $Native
+          if ((Get-FileHash -LiteralPath $Source).Hash -ne (Get-FileHash -LiteralPath $Published).Hash) {
+            throw 'Published native dylib differs from the tested artifact.'
+          }
+      - name: Upload tests, native artifacts and publish output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-${{ matrix.rid }}-validation
+          path: |
+            artifacts/test-results/avalonia-ci/**
+            artifacts/test-results/native-raw-checks.json
+            artifacts/test-results/avalonia-publish/**
+            native/build/wrapper/${{ matrix.rid }}/Testing/Temporary/**
+            native/artifacts/${{ matrix.rid }}/libWatermark.Imaging.Native.dylib
+            native/artifacts/manifest.json
+          if-no-files-found: error
+          retention-days: 14

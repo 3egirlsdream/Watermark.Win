@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Avalonia.Skia</AssemblyName>
+    <RootNamespace>Avalonia.Skia</RootNamespace>
+    <Version>11.3.23</Version>
+    <AssemblyVersion>11.3.23.0</AssemblyVersion>
+    <FileVersion>11.3.23.2</FileVersion>
+    <InformationalVersion>11.3.23-watermark-font-lifetime.2</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>build/avalonia.snk</AssemblyOriginatorKeyFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" GeneratePathProperty="true" ExcludeAssets="compile" />
+    <!-- Published ref assemblies deliberately prevent external platform implementations.
+         Build the signed upstream friend assembly against the matching runtime API. -->
+    <Reference Include="$(PkgAvalonia)/lib/net8.0/*.dll" />
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" />
+    <PackageReference Include="HarfBuzzSharp" Version="8.3.1.1" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="8.3.1.1" />
+    <EmbeddedResource Include="upstream/Assets/NoiseAsset_256X256_PNG.png" LogicalName="Avalonia.Skia.Assets.NoiseAsset_256X256_PNG.png" />
+  </ItemGroup>
+</Project>

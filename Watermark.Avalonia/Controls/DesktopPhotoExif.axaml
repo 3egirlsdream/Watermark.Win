@@ -1,0 +1,37 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Border.desktop-exif-row">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.desktop-exif-row:pointerover">
+    <Setter Property="Background" Value="#EEEEEE" />
+  </Style>
+  <Style Selector="TextBox.desktop-exif-value">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="Transparent">
+          <TextPresenter Name="PART_TextPresenter" LineHeight="{TemplateBinding LineHeight}"
+                         TextWrapping="{TemplateBinding TextWrapping}"
+                         CaretIndex="{TemplateBinding CaretIndex}"
+                         SelectionStart="{TemplateBinding SelectionStart}" SelectionEnd="{TemplateBinding SelectionEnd}"
+                         SelectionBrush="{TemplateBinding SelectionBrush}"
+                         SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                         CaretBrush="{TemplateBinding CaretBrush}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ScrollViewer.desktop-exif-scroll /template/ ScrollBar:vertical">
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Width" Value="10" />
+    <Style Selector="^ /template/ Grid#Root">
+      <Setter Property="Background" Value="White" />
+    </Style>
+    <Style Selector="^ /template/ Thumb">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="RenderTransform" Value="none" />
+      <Setter Property="Background" Value="#8B8B8B" />
+    </Style>
+  </Style>
+</Styles>

@@ -1,0 +1,1557 @@
+{
+  "provenance": "Actual original Razor components, Masa theme and Windows CSS in Microsoft Edge; synthetic image, no photo pipeline.",
+  "sourceHashes": {
+    "Watermark.Razor/Components/Desktop/WMDesktopFeatureRail.razor": "2C3F289ECE6FF2A518B3EDF35E907104DF0B3BF859C5CBD929C1C40C58349166",
+    "Watermark.Razor/Components/Desktop/WMDesktopFeatureRail.razor.css": "6AF64C4629E5B321B2C62C0F57F5B4954812C09CE9BCE10A926AA29BB871A4A5",
+    "Watermark.Razor/Components/Desktop/WMDesktopMediaStrip.razor": "62BBE0A84E36777E47D618189CCD4C3FF9C2131B694D4541320B04AC6587580A",
+    "Watermark.Razor/Components/Desktop/WMDesktopMediaStrip.razor.css": "501AFFC0673F3AB8C2EAD42A5D9AB63675F18B09AAB799F50D3ECF73D2640786"
+  },
+  "cases": [
+    {
+      "name": "rail-900",
+      "viewport": {
+        "width": 900,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 56,
+            "height": 430
+          }
+        ],
+        ".feature-button": [
+          {
+            "x": 7.5,
+            "y": 8,
+            "width": 40,
+            "height": 40
+          },
+          {
+            "x": 7.5,
+            "y": 53,
+            "width": 40,
+            "height": 40
+          },
+          {
+            "x": 7.5,
+            "y": 98,
+            "width": 40,
+            "height": 40
+          },
+          {
+            "x": 7.5,
+            "y": 143,
+            "width": 40,
+            "height": 40
+          }
+        ],
+        ".feature-button .m-btn__content": [
+          {
+            "x": 7.5,
+            "y": 11.5,
+            "width": 40,
+            "height": 33
+          },
+          {
+            "x": 7.5,
+            "y": 56.5,
+            "width": 40,
+            "height": 33
+          },
+          {
+            "x": 7.5,
+            "y": 101.5,
+            "width": 40,
+            "height": 33
+          },
+          {
+            "x": 7.5,
+            "y": 146.5,
+            "width": 40,
+            "height": 33
+          }
+        ],
+        ".feature-button svg": [
+          {
+            "x": 18.5,
+            "y": 11.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 18.5,
+            "y": 56.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 18.5,
+            "y": 101.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 18.5,
+            "y": 146.5,
+            "width": 18,
+            "height": 18
+          }
+        ],
+        ".feature-button .m-btn__content > span": [
+          {
+            "x": 7.5,
+            "y": 30.5,
+            "width": 40,
+            "height": 14
+          },
+          {
+            "x": 7.5,
+            "y": 75.5,
+            "width": 40,
+            "height": 14
+          },
+          {
+            "x": 7.5,
+            "y": 120.5,
+            "width": 40,
+            "height": 14
+          },
+          {
+            "x": 7.5,
+            "y": 165.5,
+            "width": 40,
+            "height": 14
+          }
+        ],
+        ".mac-media-strip": [],
+        ".media-strip-header": [],
+        ".media-strip-header strong": [],
+        ".media-strip-header > span": [],
+        ".media-scroll": [],
+        ".media-empty": [],
+        ".media-tile": [],
+        ".media-thumb": [],
+        ".media-check": [],
+        ".media-check input": [],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "rail-1120",
+      "viewport": {
+        "width": 1120,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 56,
+            "height": 430
+          }
+        ],
+        ".feature-button": [
+          {
+            "x": 7.5,
+            "y": 8,
+            "width": 40,
+            "height": 40
+          },
+          {
+            "x": 7.5,
+            "y": 53,
+            "width": 40,
+            "height": 40
+          },
+          {
+            "x": 7.5,
+            "y": 98,
+            "width": 40,
+            "height": 40
+          },
+          {
+            "x": 7.5,
+            "y": 143,
+            "width": 40,
+            "height": 40
+          }
+        ],
+        ".feature-button .m-btn__content": [
+          {
+            "x": 7.5,
+            "y": 11.5,
+            "width": 40,
+            "height": 33
+          },
+          {
+            "x": 7.5,
+            "y": 56.5,
+            "width": 40,
+            "height": 33
+          },
+          {
+            "x": 7.5,
+            "y": 101.5,
+            "width": 40,
+            "height": 33
+          },
+          {
+            "x": 7.5,
+            "y": 146.5,
+            "width": 40,
+            "height": 33
+          }
+        ],
+        ".feature-button svg": [
+          {
+            "x": 18.5,
+            "y": 11.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 18.5,
+            "y": 56.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 18.5,
+            "y": 101.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 18.5,
+            "y": 146.5,
+            "width": 18,
+            "height": 18
+          }
+        ],
+        ".feature-button .m-btn__content > span": [
+          {
+            "x": 7.5,
+            "y": 30.5,
+            "width": 40,
+            "height": 14
+          },
+          {
+            "x": 7.5,
+            "y": 75.5,
+            "width": 40,
+            "height": 14
+          },
+          {
+            "x": 7.5,
+            "y": 120.5,
+            "width": 40,
+            "height": 14
+          },
+          {
+            "x": 7.5,
+            "y": 165.5,
+            "width": 40,
+            "height": 14
+          }
+        ],
+        ".mac-media-strip": [],
+        ".media-strip-header": [],
+        ".media-strip-header strong": [],
+        ".media-strip-header > span": [],
+        ".media-scroll": [],
+        ".media-empty": [],
+        ".media-tile": [],
+        ".media-thumb": [],
+        ".media-check": [],
+        ".media-check input": [],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "rail-1121",
+      "viewport": {
+        "width": 1121,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 60,
+            "height": 430
+          }
+        ],
+        ".feature-button": [
+          {
+            "x": 8.5,
+            "y": 9,
+            "width": 42,
+            "height": 42
+          },
+          {
+            "x": 8.5,
+            "y": 57,
+            "width": 42,
+            "height": 42
+          },
+          {
+            "x": 8.5,
+            "y": 105,
+            "width": 42,
+            "height": 42
+          },
+          {
+            "x": 8.5,
+            "y": 153,
+            "width": 42,
+            "height": 42
+          }
+        ],
+        ".feature-button .m-btn__content": [
+          {
+            "x": 8.5,
+            "y": 13.5,
+            "width": 42,
+            "height": 33
+          },
+          {
+            "x": 8.5,
+            "y": 61.5,
+            "width": 42,
+            "height": 33
+          },
+          {
+            "x": 8.5,
+            "y": 109.5,
+            "width": 42,
+            "height": 33
+          },
+          {
+            "x": 8.5,
+            "y": 157.5,
+            "width": 42,
+            "height": 33
+          }
+        ],
+        ".feature-button svg": [
+          {
+            "x": 20.5,
+            "y": 13.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 20.5,
+            "y": 61.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 20.5,
+            "y": 109.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 20.5,
+            "y": 157.5,
+            "width": 18,
+            "height": 18
+          }
+        ],
+        ".feature-button .m-btn__content > span": [
+          {
+            "x": 8.5,
+            "y": 32.5,
+            "width": 42,
+            "height": 14
+          },
+          {
+            "x": 8.5,
+            "y": 80.5,
+            "width": 42,
+            "height": 14
+          },
+          {
+            "x": 8.5,
+            "y": 128.5,
+            "width": 42,
+            "height": 14
+          },
+          {
+            "x": 8.5,
+            "y": 176.5,
+            "width": 42,
+            "height": 14
+          }
+        ],
+        ".mac-media-strip": [],
+        ".media-strip-header": [],
+        ".media-strip-header strong": [],
+        ".media-strip-header > span": [],
+        ".media-scroll": [],
+        ".media-empty": [],
+        ".media-tile": [],
+        ".media-thumb": [],
+        ".media-check": [],
+        ".media-check input": [],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "rail-1360",
+      "viewport": {
+        "width": 1360,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 60,
+            "height": 430
+          }
+        ],
+        ".feature-button": [
+          {
+            "x": 8.5,
+            "y": 9,
+            "width": 42,
+            "height": 42
+          },
+          {
+            "x": 8.5,
+            "y": 57,
+            "width": 42,
+            "height": 42
+          },
+          {
+            "x": 8.5,
+            "y": 105,
+            "width": 42,
+            "height": 42
+          },
+          {
+            "x": 8.5,
+            "y": 153,
+            "width": 42,
+            "height": 42
+          }
+        ],
+        ".feature-button .m-btn__content": [
+          {
+            "x": 8.5,
+            "y": 13.5,
+            "width": 42,
+            "height": 33
+          },
+          {
+            "x": 8.5,
+            "y": 61.5,
+            "width": 42,
+            "height": 33
+          },
+          {
+            "x": 8.5,
+            "y": 109.5,
+            "width": 42,
+            "height": 33
+          },
+          {
+            "x": 8.5,
+            "y": 157.5,
+            "width": 42,
+            "height": 33
+          }
+        ],
+        ".feature-button svg": [
+          {
+            "x": 20.5,
+            "y": 13.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 20.5,
+            "y": 61.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 20.5,
+            "y": 109.5,
+            "width": 18,
+            "height": 18
+          },
+          {
+            "x": 20.5,
+            "y": 157.5,
+            "width": 18,
+            "height": 18
+          }
+        ],
+        ".feature-button .m-btn__content > span": [
+          {
+            "x": 8.5,
+            "y": 32.5,
+            "width": 42,
+            "height": 14
+          },
+          {
+            "x": 8.5,
+            "y": 80.5,
+            "width": 42,
+            "height": 14
+          },
+          {
+            "x": 8.5,
+            "y": 128.5,
+            "width": 42,
+            "height": 14
+          },
+          {
+            "x": 8.5,
+            "y": 176.5,
+            "width": 42,
+            "height": 14
+          }
+        ],
+        ".mac-media-strip": [],
+        ".media-strip-header": [],
+        ".media-strip-header strong": [],
+        ".media-strip-header > span": [],
+        ".media-scroll": [],
+        ".media-empty": [],
+        ".media-tile": [],
+        ".media-thumb": [],
+        ".media-check": [],
+        ".media-check input": [],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "media-empty-274-126",
+      "viewport": {
+        "width": 1360,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [],
+        ".feature-button": [],
+        ".feature-button .m-btn__content": [],
+        ".feature-button svg": [],
+        ".feature-button .m-btn__content > span": [],
+        ".mac-media-strip": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 274,
+            "height": 126
+          }
+        ],
+        ".media-strip-header": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 254,
+            "height": 16
+          }
+        ],
+        ".media-strip-header strong": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 24,
+            "height": 16
+          }
+        ],
+        ".media-strip-header > span": [
+          {
+            "x": 41,
+            "y": 7,
+            "width": 21.1640625,
+            "height": 16
+          }
+        ],
+        ".media-scroll": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 254,
+            "height": 89
+          }
+        ],
+        ".media-empty": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 210,
+            "height": 54
+          }
+        ],
+        ".media-tile": [],
+        ".media-thumb": [],
+        ".media-check": [],
+        ".media-check input": [],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "media-empty-660-126",
+      "viewport": {
+        "width": 1360,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [],
+        ".feature-button": [],
+        ".feature-button .m-btn__content": [],
+        ".feature-button svg": [],
+        ".feature-button .m-btn__content > span": [],
+        ".mac-media-strip": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 660,
+            "height": 126
+          }
+        ],
+        ".media-strip-header": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 640,
+            "height": 16
+          }
+        ],
+        ".media-strip-header strong": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 24,
+            "height": 16
+          }
+        ],
+        ".media-strip-header > span": [
+          {
+            "x": 41,
+            "y": 7,
+            "width": 21.1640625,
+            "height": 16
+          }
+        ],
+        ".media-scroll": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 640,
+            "height": 89
+          }
+        ],
+        ".media-empty": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 210,
+            "height": 54
+          }
+        ],
+        ".media-tile": [],
+        ".media-thumb": [],
+        ".media-check": [],
+        ".media-check input": [],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "media-image-274-126",
+      "viewport": {
+        "width": 1360,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [],
+        ".feature-button": [],
+        ".feature-button .m-btn__content": [],
+        ".feature-button svg": [],
+        ".feature-button .m-btn__content > span": [],
+        ".mac-media-strip": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 274,
+            "height": 126
+          }
+        ],
+        ".media-strip-header": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 254,
+            "height": 16
+          }
+        ],
+        ".media-strip-header strong": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 24,
+            "height": 16
+          }
+        ],
+        ".media-strip-header > span": [
+          {
+            "x": 41,
+            "y": 7,
+            "width": 20.6953125,
+            "height": 16
+          },
+          {
+            "x": 70.6953125,
+            "y": 7,
+            "width": 65.609375,
+            "height": 16
+          }
+        ],
+        ".media-scroll": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 254,
+            "height": 89
+          }
+        ],
+        ".media-empty": [],
+        ".media-tile": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 126,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 10,
+            "y": 113,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 126,
+            "y": 113,
+            "width": 108,
+            "height": 76
+          }
+        ],
+        ".media-thumb": [
+          {
+            "x": 11,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 127,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 11,
+            "y": 114,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 127,
+            "y": 114,
+            "width": 106,
+            "height": 74
+          }
+        ],
+        ".media-check": [
+          {
+            "x": 17,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 133,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 17,
+            "y": 120,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 133,
+            "y": 120,
+            "width": 22,
+            "height": 22
+          }
+        ],
+        ".media-check input": [
+          {
+            "x": 21,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 137,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 21,
+            "y": 124,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 137,
+            "y": 124,
+            "width": 14,
+            "height": 14
+          }
+        ],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "media-image-421-220",
+      "viewport": {
+        "width": 1360,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [],
+        ".feature-button": [],
+        ".feature-button .m-btn__content": [],
+        ".feature-button svg": [],
+        ".feature-button .m-btn__content > span": [],
+        ".mac-media-strip": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 421,
+            "height": 220
+          }
+        ],
+        ".media-strip-header": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 401,
+            "height": 16
+          }
+        ],
+        ".media-strip-header strong": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 24,
+            "height": 16
+          }
+        ],
+        ".media-strip-header > span": [
+          {
+            "x": 41,
+            "y": 7,
+            "width": 20.6953125,
+            "height": 16
+          },
+          {
+            "x": 70.6953125,
+            "y": 7,
+            "width": 65.609375,
+            "height": 16
+          }
+        ],
+        ".media-scroll": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 401,
+            "height": 183
+          }
+        ],
+        ".media-empty": [],
+        ".media-tile": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 126,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 242,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 10,
+            "y": 113,
+            "width": 108,
+            "height": 76
+          }
+        ],
+        ".media-thumb": [
+          {
+            "x": 11,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 127,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 243,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 11,
+            "y": 114,
+            "width": 106,
+            "height": 74
+          }
+        ],
+        ".media-check": [
+          {
+            "x": 17,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 133,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 249,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 17,
+            "y": 120,
+            "width": 22,
+            "height": 22
+          }
+        ],
+        ".media-check input": [
+          {
+            "x": 21,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 137,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 253,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 21,
+            "y": 124,
+            "width": 14,
+            "height": 14
+          }
+        ],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "media-image-660-126",
+      "viewport": {
+        "width": 1360,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [],
+        ".feature-button": [],
+        ".feature-button .m-btn__content": [],
+        ".feature-button svg": [],
+        ".feature-button .m-btn__content > span": [],
+        ".mac-media-strip": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 660,
+            "height": 126
+          }
+        ],
+        ".media-strip-header": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 640,
+            "height": 16
+          }
+        ],
+        ".media-strip-header strong": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 24,
+            "height": 16
+          }
+        ],
+        ".media-strip-header > span": [
+          {
+            "x": 41,
+            "y": 7,
+            "width": 20.6953125,
+            "height": 16
+          },
+          {
+            "x": 70.6953125,
+            "y": 7,
+            "width": 65.609375,
+            "height": 16
+          }
+        ],
+        ".media-scroll": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 640,
+            "height": 89
+          }
+        ],
+        ".media-empty": [],
+        ".media-tile": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 126,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 242,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 358,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          }
+        ],
+        ".media-thumb": [
+          {
+            "x": 11,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 127,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 243,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 359,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          }
+        ],
+        ".media-check": [
+          {
+            "x": 17,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 133,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 249,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 365,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          }
+        ],
+        ".media-check input": [
+          {
+            "x": 21,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 137,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 253,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 369,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          }
+        ],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "media-stars-274-220",
+      "viewport": {
+        "width": 1360,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [],
+        ".feature-button": [],
+        ".feature-button .m-btn__content": [],
+        ".feature-button svg": [],
+        ".feature-button .m-btn__content > span": [],
+        ".mac-media-strip": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 274,
+            "height": 220
+          }
+        ],
+        ".media-strip-header": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 254,
+            "height": 16
+          }
+        ],
+        ".media-strip-header strong": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 24,
+            "height": 16
+          }
+        ],
+        ".media-strip-header > span": [
+          {
+            "x": 41,
+            "y": 7,
+            "width": 20.6953125,
+            "height": 16
+          },
+          {
+            "x": 70.6953125,
+            "y": 7,
+            "width": 65.609375,
+            "height": 16
+          }
+        ],
+        ".media-scroll": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 254,
+            "height": 183
+          }
+        ],
+        ".media-empty": [],
+        ".media-tile": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 126,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 10,
+            "y": 113,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 126,
+            "y": 113,
+            "width": 108,
+            "height": 76
+          }
+        ],
+        ".media-thumb": [
+          {
+            "x": 11,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 127,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 11,
+            "y": 114,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 127,
+            "y": 114,
+            "width": 106,
+            "height": 74
+          }
+        ],
+        ".media-check": [
+          {
+            "x": 17,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 133,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 17,
+            "y": 120,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 133,
+            "y": 120,
+            "width": 22,
+            "height": 22
+          }
+        ],
+        ".media-check input": [
+          {
+            "x": 21,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 137,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 21,
+            "y": 124,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 137,
+            "y": 124,
+            "width": 14,
+            "height": 14
+          }
+        ],
+        ".stack-badge": [
+          {
+            "x": 191,
+            "y": 75.5,
+            "width": 36,
+            "height": 22.5
+          }
+        ],
+        ".media-thumb-placeholder svg": []
+      }
+    },
+    {
+      "name": "media-missing-421-96",
+      "viewport": {
+        "width": 1360,
+        "height": 430,
+        "devicePixelRatio": 2
+      },
+      "rects": {
+        ".mac-feature-rail": [],
+        ".feature-button": [],
+        ".feature-button .m-btn__content": [],
+        ".feature-button svg": [],
+        ".feature-button .m-btn__content > span": [],
+        ".mac-media-strip": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 421,
+            "height": 96
+          }
+        ],
+        ".media-strip-header": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 401,
+            "height": 16
+          }
+        ],
+        ".media-strip-header strong": [
+          {
+            "x": 10,
+            "y": 7,
+            "width": 24,
+            "height": 16
+          }
+        ],
+        ".media-strip-header > span": [
+          {
+            "x": 41,
+            "y": 7,
+            "width": 20.6953125,
+            "height": 16
+          },
+          {
+            "x": 70.6953125,
+            "y": 7,
+            "width": 65.609375,
+            "height": 16
+          }
+        ],
+        ".media-scroll": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 401,
+            "height": 59
+          }
+        ],
+        ".media-empty": [],
+        ".media-tile": [
+          {
+            "x": 10,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 126,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 242,
+            "y": 29,
+            "width": 108,
+            "height": 76
+          },
+          {
+            "x": 10,
+            "y": 113,
+            "width": 108,
+            "height": 76
+          }
+        ],
+        ".media-thumb": [
+          {
+            "x": 11,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 127,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 243,
+            "y": 30,
+            "width": 106,
+            "height": 74
+          },
+          {
+            "x": 11,
+            "y": 114,
+            "width": 106,
+            "height": 74
+          }
+        ],
+        ".media-check": [
+          {
+            "x": 17,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 133,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 249,
+            "y": 36,
+            "width": 22,
+            "height": 22
+          },
+          {
+            "x": 17,
+            "y": 120,
+            "width": 22,
+            "height": 22
+          }
+        ],
+        ".media-check input": [
+          {
+            "x": 21,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 137,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 253,
+            "y": 40,
+            "width": 14,
+            "height": 14
+          },
+          {
+            "x": 21,
+            "y": 124,
+            "width": 14,
+            "height": 14
+          }
+        ],
+        ".stack-badge": [],
+        ".media-thumb-placeholder svg": [
+          {
+            "x": 52,
+            "y": 55,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 168,
+            "y": 55,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 284,
+            "y": 55,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "x": 52,
+            "y": 139,
+            "width": 24,
+            "height": 24
+          }
+        ]
+      }
+    }
+  ]
+}

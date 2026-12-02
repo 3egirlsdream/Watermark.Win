@@ -9,9 +9,8 @@ const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const manifestPath = path.join(repositoryRoot, "scripts", "phosphor-icons.txt");
 const outputPath = path.join(
     repositoryRoot,
-    "Watermark.Razor",
-    "Components",
-    "Compatibility",
+    "Watermark.NativeUI",
+    "Icons",
     "WmPhosphorIconPaths.g.cs");
 const packageVersion = "2.1.1";
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "wm-phosphor-"));
@@ -26,9 +25,13 @@ try {
         throw new Error("Phosphor icon manifest contains duplicate names.");
     }
 
+    // execFile cannot directly execute npm.cmd on Windows. Invoke the npm CLI
+    // through Node so package names and temporary paths never pass through a shell.
+    const npmArgs = ["pack", `@phosphor-icons/core@${packageVersion}`, "--pack-destination", temporaryDirectory];
+    const npmCli = process.env.npm_execpath ?? path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
     const { stdout } = await execFile(
-        "npm",
-        ["pack", `@phosphor-icons/core@${packageVersion}`, "--pack-destination", temporaryDirectory],
+        process.platform === "win32" ? process.execPath : "npm",
+        process.platform === "win32" ? [npmCli, ...npmArgs] : npmArgs,
         { cwd: repositoryRoot });
     const archiveName = stdout.trim().split(/\r?\n/).at(-1);
     const archivePath = path.join(temporaryDirectory, archiveName);

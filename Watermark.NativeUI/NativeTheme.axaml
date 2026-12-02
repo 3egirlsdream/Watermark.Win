@@ -1,0 +1,267 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Watermark.Avalonia.Controls">
+  <Styles.Resources>
+    <SplineEasing x:Key="DesktopActionEase" X1="0.4" Y1="0" X2="0.2" Y2="1" />
+    <ControlTheme x:Key="CropButtonTheme" TargetType="Button">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}" Foreground="{TemplateBinding Foreground}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+    <ControlTheme x:Key="WorkspaceToolbarButtonTheme" TargetType="Button">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <controls:DesktopActionFrame Name="PART_WorkspaceButtonFrame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                       BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+            <Grid Name="PART_InteractionLayers">
+              <Border Name="PART_InteractionTint" Background="{TemplateBinding Foreground}"
+                      CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False">
+                <Border.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.2">
+                      <DoubleTransition.Easing><SplineEasing X1="0.4" Y1="0" X2="0.6" Y2="1" /></DoubleTransition.Easing>
+                    </DoubleTransition>
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
+              <ContentPresenter Name="PART_ContentPresenter" Foreground="{TemplateBinding Foreground}"
+                                Padding="{TemplateBinding Padding}"
+                                Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+                <ContentPresenter.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.28">
+                      <DoubleTransition.Easing><SplineEasing X1="0.4" Y1="0" X2="0.2" Y2="1" /></DoubleTransition.Easing>
+                    </DoubleTransition>
+                  </Transitions>
+                </ContentPresenter.Transitions>
+              </ContentPresenter>
+            </Grid>
+          </controls:DesktopActionFrame>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^ /template/ Border#PART_InteractionTint">
+        <Setter Property="Opacity" Value="0" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#PART_InteractionTint">
+        <Setter Property="Opacity" Value="0.12" />
+      </Style>
+      <Style Selector="^:pointerover /template/ Border#PART_InteractionTint">
+        <Setter Property="Opacity" Value="0.04" />
+      </Style>
+      <Style Selector="^:disabled /template/ Border#PART_InteractionTint">
+        <Setter Property="Opacity" Value="0" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+  
+    <Style Selector="Path.diagnostic-spinner">
+      <Style.Animations>
+        <Animation Duration="0:0:1" IterationCount="Infinite">
+          <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#2463D4" />
+        <ColorPaletteResources x:Key="Dark" Accent="#8AB4FF" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
+    <!-- FKFinder Design System (Tokens, ScrollBars, Buttons, Components, ContextMenu) -->
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKThemeTokens.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKScrollBarStyles.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKButtonStyles.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKComponentStyles.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKDialogStyles.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSlider.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/PreferencesStyles.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopAccount.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopMembership.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/AdminDashboard.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopTemplateUpload.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopWebViewScroll.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopPhotoExif.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopLayerTree.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopPosterAssetEditor.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSwitch.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorOptionGroup.axaml" />
+    <Style Selector="Button.tool">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.workspace-toolbar-button, Button.desktop-confirm-action, Button.designer-command, Button.desktop-sidebar-masa">
+      <Setter Property="Theme" Value="{StaticResource WorkspaceToolbarButtonTheme}" />
+    </Style>
+    <Style Selector="Button.desktop-confirm-action.desktop-action">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.28" Easing="{StaticResource DesktopActionEase}" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.desktop-action:disabled">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
+    <Style Selector="Button.desktop-elevated-action /template/ controls|DesktopActionFrame#PART_WorkspaceButtonFrame">
+      <Setter Property="CssBoxShadow" Value="0 3 1 -2 #33000000, 0 2 2 0 #24000000, 0 1 5 0 #1F000000" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BoxShadowsTransition Property="CssBoxShadow" Duration="0:0:0.28" Easing="{StaticResource DesktopActionEase}" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.desktop-elevated-action:pressed /template/ controls|DesktopActionFrame#PART_WorkspaceButtonFrame">
+      <Setter Property="CssBoxShadow" Value="0 5 5 -3 #33000000, 0 8 10 1 #24000000, 0 3 14 2 #1F000000" />
+    </Style>
+    <Style Selector="Button.desktop-elevated-action:disabled /template/ controls|DesktopActionFrame#PART_WorkspaceButtonFrame">
+      <Setter Property="Transitions" Value="{x:Null}" />
+      <Setter Property="CssBoxShadow" Value="none" />
+    </Style>
+    <Style Selector="Button.desktop-sidebar-card">
+      <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.desktop-sidebar-masa:disabled, Button.desktop-sidebar-card:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="Button.workspace-toolbar-plain /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="0.62" />
+    </Style>
+    <Style Selector="Button.workspace-toolbar-plain:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.workspace-toolbar-plain:focus /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.workspace-toolbar-plain:disabled">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
+    <Style Selector="Border.workspace-toolbar-export:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="Button.crop-tile, Button.crop-action, Button.color-action, Button.designer-asset-command, Button.native-toast-action, Button.export-retry, Button.export-primary, Button.export-option">
+      <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+    </Style>
+    <Style Selector="Button.export-option">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.export-format:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="#571769E0" />
+    </Style>
+    <Style Selector="Button.export-format.export-animate /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.14">
+            <BrushTransition.Easing><SplineEasing X1="0.25" Y1="0.1" X2="0.25" Y2="1" /></BrushTransition.Easing>
+          </BrushTransition>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.14">
+            <BrushTransition.Easing><SplineEasing X1="0.25" Y1="0.1" X2="0.25" Y2="1" /></BrushTransition.Easing>
+          </BrushTransition>
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.export-primary /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.crop-tile:pressed, Button.crop-action:pressed, Button.color-action:pressed:not(.text-composer-token), Button.native-toast-action:pressed">
+      <Setter Property="Opacity" Value="0.8" />
+    </Style>
+    <Style Selector="Button.crop-tile:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.crop-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.color-action:focus-visible:not(.text-composer-token):not(.settings-command):not(.dashboard-calendar-action):not(.account-command):not(.desktop-dialog-button) /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="#2878E5" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.color-action:disabled:not(.template-upload-primary):not(.account-submit):not(.account-send-code)">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="Button.desktop-dialog-tint">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.desktop-dialog-tint:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1B000000" />
+    </Style>
+    <Style Selector="Button.desktop-dialog-tint.desktop-dialog-primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1D4ED8" />
+    </Style>
+    <Style Selector="Button.preview-compare, Button.preview-exif">
+      <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+    </Style>
+    <Style Selector="Button.preview-compare:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="Button.preview-exif">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.preview-exif:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1F64748B" />
+    </Style>
+    <Style Selector="Button.preview-exif:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#0A64748B" />
+    </Style>
+    <Style Selector="Button.tool:disabled">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#9AA6B5" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.tool:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#9AA6B5" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.compare">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="10,0" />
+    </Style>
+    <Style Selector="ToggleButton.compare:checked">
+      <Setter Property="Background" Value="#E8EDF8" />
+    </Style>
+    <Style Selector="ToggleButton.compare:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#9AA6B5" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="RepeatButton">
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="NumericUpDown">
+      <Setter Property="FormatString" Value="0.###" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorHeader.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorColor.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/CompactFontStyle.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/TemplateLibrary.axaml" />
+    <Style Selector="CheckBox.desktop-media-selection /template/ controls|DesktopAccountFocusOutline">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="CheckBox.desktop-media-selection:focus-visible /template/ controls|DesktopAccountFocusOutline">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="CheckBox.applied-scope-check /template/ controls|DesktopAccountFocusOutline">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="CheckBox.applied-scope-check:focus-visible /template/ controls|DesktopAccountFocusOutline">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopAuxiliaryShell.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/ResourceLibrary.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/TemplateMarket.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/CropInspector.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/MultiInspector.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/ColorInspector.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorParameters.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopTextSegment.axaml" />
+  
+</Styles>

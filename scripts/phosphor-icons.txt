@@ -27,7 +27,7 @@ bell
 bell-ringing
 bounding-box
 broom
-cards-three
+calendar-blank
 caret-circle-down
 caret-circle-up
 caret-down
@@ -79,6 +79,8 @@ file-image
 file-magnifying-glass
 film-strip
 fire-truck
+flag
+flag-checkered
 flask
 flip-horizontal
 flip-vertical
@@ -98,6 +100,7 @@ globe
 grid-four
 grid-nine
 hand-tap
+hard-drive
 heart
 high-definition
 image
@@ -106,6 +109,7 @@ image-square
 images
 images-square
 info
+layout
 leaf
 lightbulb
 list
@@ -160,6 +164,7 @@ sun
 sun-dim
 swap
 swatches
+tag
 target
 text-aa
 text-align-center

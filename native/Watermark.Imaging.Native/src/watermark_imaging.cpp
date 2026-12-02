@@ -15,9 +15,11 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+
 #if defined(_WIN32)
-#include <codecvt>
-#include <locale>
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #endif
 
 #if defined(WMI_HAS_LIBRAW)
@@ -31,18 +33,44 @@ namespace {
 thread_local std::string last_error;
 
 void set_error(const char* message) { last_error = message == nullptr ? "" : message; }
-#if defined(WMI_HAS_TIFF)
-TIFF* open_tiff_utf8(const char* path, const char* mode) {
 #if defined(_WIN32)
+std::wstring windows_path(const char* utf8) {
     try {
-        const auto wide = std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>>().from_bytes(path);
-        return TIFFOpenW(wide.c_str(), mode);
-    } catch (const std::exception&) { set_error("Invalid UTF-8 TIFF path."); return nullptr; }
+        const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8, -1, nullptr, 0);
+        if (count <= 1) return {};
+        std::wstring value(static_cast<size_t>(count), L'\0');
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8, -1, value.data(), count) == 0) return {};
+        value.resize(static_cast<size_t>(count - 1));
+        std::replace(value.begin(), value.end(), L'/', L'\\');
+        if (value.rfind(L"\\\\?\\", 0) == 0) return value;
+        const DWORD size = GetFullPathNameW(value.c_str(), 0, nullptr, nullptr);
+        if (size == 0) return {};
+        std::wstring absolute(size, L'\0');
+        const DWORD written = GetFullPathNameW(value.c_str(), size, absolute.data(), nullptr);
+        if (written == 0 || written >= size) return {};
+        absolute.resize(written);
+        return absolute.rfind(L"\\\\", 0) == 0 ? L"\\\\?\\UNC\\" + absolute.substr(2) : L"\\\\?\\" + absolute;
+    } catch (...) { return {}; }
+}
+#endif
+#if defined(WMI_HAS_LIBRAW)
+int open_raw(LibRaw& processor, const char* path) {
+#if defined(_WIN32)
+    const auto wide = windows_path(path);
+    return wide.empty() ? LIBRAW_IO_ERROR : processor.open_file(wide.c_str());
 #else
-    return TIFFOpen(path, mode);
+    return processor.open_file(path);
 #endif
 }
 #endif
+void remove_output(const std::string& path) {
+#if defined(_WIN32)
+    const auto wide = windows_path(path.c_str());
+    if (!wide.empty()) DeleteFileW(wide.c_str());
+#else
+    std::remove(path.c_str());
+#endif
+}
 bool cancelled(const wmi_callbacks* callbacks) {
     return callbacks != nullptr && callbacks->is_cancelled != nullptr
         && callbacks->is_cancelled(callbacks->user_data) != 0;
@@ -245,7 +273,7 @@ uint32_t wmi_get_capabilities(void) {
 #endif
     result |= WMI_CAP_STAR_ALIGNMENT | WMI_CAP_WARP | WMI_CAP_PREVIEW_PIPELINE;
 #if defined(WMI_HAS_TIFF)
-    result |= WMI_CAP_TIFF16 | WMI_CAP_BIGTIFF | WMI_CAP_TIFF_DECODE;
+    result |= WMI_CAP_TIFF16 | WMI_CAP_BIGTIFF;
 #endif
 #if defined(WMI_HAS_OCIO)
     result |= WMI_CAP_COLOR_OCIO;
@@ -289,7 +317,7 @@ wmi_status wmi_probe_raw(const char* path, wmi_raw_info* info) {
 #if defined(WMI_HAS_LIBRAW)
     try {
         LibRaw processor;
-        const int status = processor.open_file(path);
+        const int status = open_raw(processor, path);
         if (status != LIBRAW_SUCCESS) {
             set_error(libraw_strerror(status));
             return status == LIBRAW_FILE_UNSUPPORTED ? WMI_UNSUPPORTED : WMI_CORRUPTED_INPUT;
@@ -330,7 +358,7 @@ wmi_status wmi_decode_raw_rgb16(const char* path, const wmi_decode_options* opti
         processor.imgdata.params.med_passes = 0;
         processor.imgdata.params.bright = 1.0f / std::max(1.0f, options->highlight_headroom);
         if (options->apply_orientation == 0) processor.imgdata.params.user_flip = 0;
-        int status = processor.open_file(path);
+        int status = open_raw(processor, path);
         if (status == LIBRAW_SUCCESS && options->max_edge > 0) {
             const int source_max_edge = std::max(processor.imgdata.sizes.iwidth, processor.imgdata.sizes.iheight);
             processor.imgdata.params.half_size = source_max_edge > options->max_edge * 2 ? 1 : 0;
@@ -640,7 +668,7 @@ wmi_status wmi_stack_preview_tile_rgb16(const uint16_t* frame_samples,
                 int count = 0;
                 for (int frame = 0; frame < frame_count; ++frame) {
                     if (frame_masks != nullptr && frame_masks[static_cast<size_t>(frame) * pixel_count + pixel] == 0) continue;
-                    const float multiplier = exposure_multipliers == nullptr || (channels == 4 && channel == 3)
+                    const float multiplier = exposure_multipliers == nullptr
                         ? 1.0f : static_cast<float>(exposure_multipliers[frame]);
                     values[count++] = static_cast<float>(frame_samples[static_cast<size_t>(frame) * samples_per_frame
                         + static_cast<size_t>(pixel) * channels + channel]) * multiplier;
@@ -695,157 +723,6 @@ wmi_status wmi_stack_preview_tile_rgb16(const uint16_t* frame_samples,
       catch (const std::exception& error) { set_error(error.what()); return WMI_INTERNAL_ERROR; }
 }
 
-wmi_status wmi_probe_tiff(const char* path, wmi_raw_info* info) {
-    if (path == nullptr || info == nullptr) return WMI_INVALID_ARGUMENT;
-    *info = {};
-#if defined(WMI_HAS_TIFF)
-    TIFF* file = open_tiff_utf8(path, "r");
-    if (!file) { set_error("Unable to read TIFF image."); return WMI_CORRUPTED_INPUT; }
-    uint32_t width = 0, height = 0; uint16_t orientation = ORIENTATION_TOPLEFT;
-    TIFFGetField(file, TIFFTAG_IMAGEWIDTH, &width); TIFFGetField(file, TIFFTAG_IMAGELENGTH, &height);
-    TIFFGetFieldDefaulted(file, TIFFTAG_ORIENTATION, &orientation);
-    TIFFClose(file);
-    if (!width || !height || static_cast<uint64_t>(width) * height > 100000000) {
-        set_error("TIFF dimensions are invalid or exceed the 100 megapixel decode limit."); return WMI_INVALID_ARGUMENT;
-    }
-    info->width = static_cast<int32_t>(orientation >= 5 ? height : width);
-    info->height = static_cast<int32_t>(orientation >= 5 ? width : height);
-    info->orientation = 1; info->raw_count = 1;
-    return WMI_OK;
-#else
-    return WMI_UNSUPPORTED;
-#endif
-}
-
-wmi_status wmi_tiff_profile(const char* path, uint8_t* profile, int32_t capacity, int32_t* length) {
-    if (!path || !length || capacity < 0) return WMI_INVALID_ARGUMENT;
-    *length = 0;
-#if defined(WMI_HAS_TIFF)
-    TIFF* file = open_tiff_utf8(path, "r"); if (!file) return WMI_CORRUPTED_INPUT;
-    uint32_t size = 0; void* data = nullptr;
-    if (TIFFGetField(file, TIFFTAG_ICCPROFILE, &size, &data) && size <= 4 * 1024 * 1024) {
-        *length = static_cast<int32_t>(size);
-        if (profile && capacity >= *length) std::memcpy(profile, data, size);
-        else if (profile) { TIFFClose(file); return WMI_INVALID_ARGUMENT; }
-    }
-    TIFFClose(file); return WMI_OK;
-#else
-    return WMI_UNSUPPORTED;
-#endif
-}
-
-wmi_status wmi_decode_tiff_rgb16(const char* path, const wmi_decode_options* options,
-                                wmi_tile_callback output, const wmi_callbacks* callbacks) {
-    if (!path || !options || !output) return WMI_INVALID_ARGUMENT;
-#if defined(WMI_HAS_TIFF)
-    wmi_raw_info info{}; auto status = wmi_probe_tiff(path, &info); if (status != WMI_OK) return status;
-    TIFF* file = open_tiff_utf8(path, "r"); if (!file) return WMI_CORRUPTED_INPUT;
-    struct close_tiff { TIFF* file; ~close_tiff() { TIFFClose(file); } } owner{file};
-    try {
-        uint32_t width = 0, height = 0; uint16_t bits = 0, channels = 0, photo = 0, planar = 0, orientation = 1, sample_format = 1;
-        TIFFGetField(file, TIFFTAG_IMAGEWIDTH, &width); TIFFGetField(file, TIFFTAG_IMAGELENGTH, &height);
-        TIFFGetFieldDefaulted(file, TIFFTAG_BITSPERSAMPLE, &bits); TIFFGetFieldDefaulted(file, TIFFTAG_SAMPLESPERPIXEL, &channels);
-        TIFFGetFieldDefaulted(file, TIFFTAG_PHOTOMETRIC, &photo); TIFFGetFieldDefaulted(file, TIFFTAG_PLANARCONFIG, &planar);
-        TIFFGetFieldDefaulted(file, TIFFTAG_ORIENTATION, &orientation); TIFFGetFieldDefaulted(file, TIFFTAG_SAMPLEFORMAT, &sample_format);
-        if (orientation < 1 || orientation > 8 || (planar != PLANARCONFIG_CONTIG && planar != PLANARCONFIG_SEPARATE)) return WMI_CORRUPTED_INPUT;
-        if ((bits != 8 && bits != 16) || sample_format != SAMPLEFORMAT_UINT
-            || (photo != PHOTOMETRIC_RGB && photo != PHOTOMETRIC_MINISBLACK && photo != PHOTOMETRIC_MINISWHITE && photo != PHOTOMETRIC_PALETTE)
-            || channels < (photo == PHOTOMETRIC_RGB ? 3 : 1) || channels > 4) {
-            set_error("Supported TIFF input: unsigned RGB/grayscale/palette, 8 or 16 bits per sample."); return WMI_UNSUPPORTED;
-        }
-        uint16_t extra_count = 0; uint16_t* extras = nullptr;
-        TIFFGetField(file, TIFFTAG_EXTRASAMPLES, &extra_count, &extras);
-        const int color_channels = photo == PHOTOMETRIC_RGB ? 3 : 1;
-        const bool has_alpha = extra_count > 0 && channels > color_channels;
-        const bool associated = has_alpha && extras[0] == EXTRASAMPLE_ASSOCALPHA;
-        uint16_t *red = nullptr, *green = nullptr, *blue = nullptr;
-        if (photo == PHOTOMETRIC_PALETTE && !TIFFGetField(file, TIFFTAG_COLORMAP, &red, &green, &blue)) return WMI_CORRUPTED_INPUT;
-        std::vector<uint16_t> pixels(static_cast<size_t>(width) * height * 4, UINT16_MAX);
-        auto store = [&](uint32_t x, uint32_t y, int channel, const uint8_t* data, size_t index) {
-            uint16_t value;
-            if (bits == 8) value = static_cast<uint16_t>(data[index] * 257u);
-            else std::memcpy(&value, data + index * 2, sizeof(value));
-            const size_t target = (static_cast<size_t>(y) * width + x) * 4;
-            if (channel < color_channels) {
-                if (photo == PHOTOMETRIC_RGB) pixels[target + channel] = value;
-                else if (photo == PHOTOMETRIC_PALETTE) {
-                    const auto palette_index = bits == 8 ? value / 257 : value;
-                    pixels[target] = red[palette_index]; pixels[target + 1] = green[palette_index]; pixels[target + 2] = blue[palette_index];
-                } else {
-                    if (photo == PHOTOMETRIC_MINISWHITE) value = UINT16_MAX - value;
-                    pixels[target] = pixels[target + 1] = pixels[target + 2] = value;
-                }
-            } else if (channel == color_channels && has_alpha) pixels[target + 3] = value;
-        };
-        if (TIFFIsTiled(file)) {
-            uint32_t tile_width = 0, tile_height = 0;
-            TIFFGetField(file, TIFFTAG_TILEWIDTH, &tile_width); TIFFGetField(file, TIFFTAG_TILELENGTH, &tile_height);
-            const auto tile_bytes = TIFFTileSize(file);
-            if (!tile_width || !tile_height || tile_bytes <= 0
-                || static_cast<uint64_t>(tile_bytes) < static_cast<uint64_t>(tile_width) * tile_height * (planar == PLANARCONFIG_SEPARATE ? 1 : channels) * (bits / 8)) return WMI_CORRUPTED_INPUT;
-            std::vector<uint8_t> tile(static_cast<size_t>(tile_bytes));
-            for (uint32_t y = 0; y < height; y += tile_height) for (uint32_t x = 0; x < width; x += tile_width)
-                for (int plane = 0; plane < (planar == PLANARCONFIG_SEPARATE ? channels : 1); ++plane) {
-                    if (cancelled(callbacks)) return WMI_CANCELLED;
-                    if (TIFFReadTile(file, tile.data(), x, y, 0, static_cast<uint16_t>(plane)) < 0) return WMI_CORRUPTED_INPUT;
-                    for (uint32_t dy = 0; dy < std::min(tile_height, height - y); ++dy)
-                        for (uint32_t dx = 0; dx < std::min(tile_width, width - x); ++dx)
-                            for (int c = 0; c < (planar == PLANARCONFIG_SEPARATE ? 1 : channels); ++c)
-                                store(x + dx, y + dy, planar == PLANARCONFIG_SEPARATE ? plane : c, tile.data(),
-                                    (static_cast<size_t>(dy) * tile_width + dx) * (planar == PLANARCONFIG_SEPARATE ? 1 : channels) + c);
-                }
-        } else {
-            const auto row_bytes = TIFFScanlineSize(file); if (row_bytes <= 0
-                || static_cast<uint64_t>(row_bytes) < static_cast<uint64_t>(width) * (planar == PLANARCONFIG_SEPARATE ? 1 : channels) * (bits / 8)) return WMI_CORRUPTED_INPUT;
-            std::vector<uint8_t> row(static_cast<size_t>(row_bytes));
-            // Separate planes must be consumed plane-by-plane for compressed strips.
-            for (int plane = 0; plane < (planar == PLANARCONFIG_SEPARATE ? channels : 1); ++plane)
-                for (uint32_t y = 0; y < height; ++y) {
-                    if (cancelled(callbacks)) return WMI_CANCELLED;
-                    if (TIFFReadScanline(file, row.data(), y, static_cast<uint16_t>(plane)) < 0) return WMI_CORRUPTED_INPUT;
-                    for (uint32_t x = 0; x < width; ++x) for (int c = 0; c < (planar == PLANARCONFIG_SEPARATE ? 1 : channels); ++c)
-                        store(x, y, planar == PLANARCONFIG_SEPARATE ? plane : c, row.data(), static_cast<size_t>(x) * (planar == PLANARCONFIG_SEPARATE ? 1 : channels) + c);
-                }
-        }
-        if (associated) for (size_t p = 0; p < pixels.size(); p += 4)
-            for (int c = 0; c < 3; ++c) pixels[p + c] = pixels[p + 3] == 0 ? 0
-                : static_cast<uint16_t>(std::min(65535.0, pixels[p + c] * 65535.0 / pixels[p + 3]));
-        const double scale = options->max_edge > 0 ? std::min(1.0, options->max_edge / static_cast<double>(std::max(info.width, info.height))) : 1;
-        const int output_width = std::max(1, static_cast<int>(std::lround(info.width * scale)));
-        const int output_height = std::max(1, static_cast<int>(std::lround(info.height * scale)));
-        const int tile_height = std::clamp(options->tile_height, 16, 1024);
-        std::vector<uint16_t> tile(static_cast<size_t>(output_width) * tile_height * 4);
-        for (int row = 0; row < output_height; row += tile_height) {
-            if (cancelled(callbacks)) return WMI_CANCELLED;
-            const int rows = std::min(tile_height, output_height - row);
-            for (int dy = 0; dy < rows; ++dy) for (int x = 0; x < output_width; ++x) {
-                const int ox = std::min(info.width - 1, static_cast<int>(x / scale));
-                const int oy = std::min(info.height - 1, static_cast<int>((row + dy) / scale));
-                int sx = ox, sy = oy;
-                switch (orientation) {
-                    case 2: sx = width - 1 - ox; break;
-                    case 3: sx = width - 1 - ox; sy = height - 1 - oy; break;
-                    case 4: sy = height - 1 - oy; break;
-                    case 5: sx = oy; sy = ox; break;
-                    case 6: sx = oy; sy = height - 1 - ox; break;
-                    case 7: sx = width - 1 - oy; sy = height - 1 - ox; break;
-                    case 8: sx = width - 1 - oy; sy = ox; break;
-                }
-                std::copy_n(pixels.data() + (static_cast<size_t>(sy) * width + sx) * 4, 4,
-                    tile.data() + (static_cast<size_t>(dy) * output_width + x) * 4);
-            }
-            status = output(callbacks ? callbacks->user_data : nullptr, row, rows, output_width, 4, tile.data(), nullptr);
-            if (status != WMI_OK) return status;
-            progress(callbacks, 1, static_cast<double>(row + rows) / output_height);
-        }
-        return WMI_OK;
-    } catch (const std::bad_alloc&) { return WMI_OUT_OF_MEMORY; }
-      catch (const std::exception& error) { set_error(error.what()); return WMI_INTERNAL_ERROR; }
-#else
-    return WMI_UNSUPPORTED;
-#endif
-}
-
 wmi_status wmi_tiff16_open(const char* path, int32_t width, int32_t height,
                            int32_t channels, int32_t big_tiff, wmi_tiff_writer* output) {
     if (path == nullptr || output == nullptr || width <= 0 || height <= 0 || (channels != 3 && channels != 4))
@@ -854,7 +731,12 @@ wmi_status wmi_tiff16_open(const char* path, int32_t width, int32_t height,
 #if defined(WMI_HAS_TIFF)
     auto* state = new (std::nothrow) tiff_writer_state{};
     if (state == nullptr) return WMI_OUT_OF_MEMORY;
-    state->file = open_tiff_utf8(path, big_tiff != 0 ? "w8" : "w");
+#if defined(_WIN32)
+    const auto wide = windows_path(path);
+    state->file = wide.empty() ? nullptr : TIFFOpenW(wide.c_str(), big_tiff != 0 ? "w8" : "w");
+#else
+    state->file = TIFFOpen(path, big_tiff != 0 ? "w8" : "w");
+#endif
     if (state->file == nullptr) { delete state; set_error("Unable to create TIFF output."); return WMI_IO_ERROR; }
     state->path = path; state->width = width; state->height = height; state->channels = channels; state->next_row = 0;
     TIFFSetField(state->file, TIFFTAG_IMAGEWIDTH, static_cast<uint32_t>(width));
@@ -920,7 +802,7 @@ wmi_status wmi_tiff16_close(wmi_tiff_writer writer, int32_t commit) {
     TIFFClose(state->file);
     const std::string path = state->path;
     delete state;
-    if (commit == 0 || !complete) { std::remove(path.c_str()); return commit == 0 ? WMI_OK : WMI_IO_ERROR; }
+    if (commit == 0 || !complete) { remove_output(path); return commit == 0 ? WMI_OK : WMI_IO_ERROR; }
     return WMI_OK;
 #else
     (void)commit; return WMI_UNSUPPORTED;

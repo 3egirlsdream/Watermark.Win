@@ -1,0 +1,71 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Button.membership-plan, Button.membership-agreement">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}" Foreground="{TemplateBinding Foreground}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          <Border Name="MembershipFocusOutline" BorderThickness="2" BorderBrush="#101010"
+                  CornerRadius="{TemplateBinding CornerRadius}" IsVisible="False" IsHitTestVisible="False" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.membership-plan:focus-visible /template/ Border#MembershipFocusOutline, Button.membership-agreement:focus-visible /template/ Border#MembershipFocusOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Button.membership-plan">
+    <Setter Property="Background" Value="#F8FAFC" />
+    <Setter Property="BorderBrush" Value="#E4E7EC" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:.120" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:.120" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.membership-plan:pointerover:not(:disabled)">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="BorderBrush" Value="#9EC5FE" />
+  </Style>
+  <Style Selector="Button.membership-plan:pointerover:not(.active):not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="0 8 22 0 #1F2563EB" />
+  </Style>
+  <Style Selector="Button.membership-plan.active">
+    <Setter Property="Background" Value="#EFF6FF" />
+    <Setter Property="BorderBrush" Value="#3483FA" />
+  </Style>
+  <Style Selector="Button.membership-plan.active /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="inset 0 0 0 1 #403483FA" />
+  </Style>
+  <Style Selector="Button.membership-primary:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="0 3 1 -2 #33000000, 0 2 2 0 #24000000, 0 1 5 0 #1F000000" />
+  </Style>
+  <Style Selector="Button.membership-close, Button.membership-action">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector="Button.membership-close:focus-visible /template/ ContentPresenter#PART_ContentPresenter, Button.membership-action:focus-visible:not(.membership-primary) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1F172033" />
+  </Style>
+  <Style Selector="Button.membership-primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#5A34FF" />
+  </Style>
+  <Style Selector="Button.membership-agreement">
+    <Setter Property="ClipToBounds" Value="False" />
+  </Style>
+  <Style Selector="Button.membership-agreement /template/ Border#MembershipFocusOutline">
+    <Setter Property="BorderBrush" Value="#155FCF" />
+    <Setter Property="CornerRadius" Value="5" />
+    <!-- Match the 15 DIP inline link within the native 16.704 DIP hit target. -->
+    <Setter Property="Margin" Value="-4,-3.5,-4,-2.796" />
+  </Style>
+  <Style Selector="Button.membership-action:pointerover:not(.membership-primary):not(:disabled) /template/ ContentPresenter#PART_ContentPresenter, Button.membership-close:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14172033" />
+  </Style>
+</Styles>

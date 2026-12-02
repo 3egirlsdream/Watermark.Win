@@ -1,0 +1,5500 @@
+{
+  "provenance": "Unmodified original Edge components/CSS only: five earlier section bounds and eight new detailed live layout cases; no native measurements.",
+  "viewport": {
+    "width": 1280,
+    "height": 1000,
+    "dpr": 2
+  },
+  "sourceSha256": {
+    "Watermark.Razor/Components/Mac/MacSelectionInspector.razor": "a030e364faddefc09c5dfe0f28143e966b2f7ca5983782265ba255666a4665f4",
+    "Watermark.Razor/Components/Mac/MacSelectionInspector.razor.css": "bac8ed71837f8757d61d2d46f9db42d3bbca6ad913889146acf4ceed0211539f",
+    "Watermark.Win/wwwroot/css/app.css": "b124af77a308a275b1e9f12348b91fc4158fe923ef23768188a2dc43606dfe46",
+    "Watermark.Win/wwwroot/css/windows.css": "1be5679ca391cd371bf4120977704eb1d075bff05d225c2471fd92ad8fa2e760",
+    "Watermark.Razor/Components/Mac/MacNodeStyleInspector.razor": "482ab4e7954425b73f77fe3324bea277aa7cbcfacac84513b7d1df1e036dad5a",
+    "Watermark.Razor/Components/Mac/MacTransformInspector.razor": "cf93165b2b187c18a572b8e5fb5de8a800053177b37cfdf65744586f68aea35c"
+  },
+  "cases": [
+    {
+      "name": "container-empty",
+      "style": {
+        "width": 289,
+        "height": 1202.5
+      },
+      "transform": {
+        "width": 289,
+        "height": 375.5
+      },
+      "padding": "13px 12px 14px",
+      "gap": "9px",
+      "rawCaptureSha256": "f6626f7e6d9a1847c195c0a3e09788b7e703e6313f7d4c7554d20763752007ee"
+    },
+    {
+      "name": "container-filled",
+      "style": {
+        "width": 289,
+        "height": 1202.5
+      },
+      "transform": {
+        "width": 289,
+        "height": 375.5
+      },
+      "padding": "13px 12px 14px",
+      "gap": "9px",
+      "rawCaptureSha256": "389c0cb253242df5131f2c9afeabd58a2bd683949d413a3592297a22d52e37d1"
+    },
+    {
+      "name": "container-locked",
+      "style": {
+        "width": 289,
+        "height": 1202.5
+      },
+      "transform": {
+        "width": 289,
+        "height": 375.5
+      },
+      "padding": "13px 12px 14px",
+      "gap": "9px",
+      "rawCaptureSha256": "c8ea43df127b6c81f22ffba06ebbba8d29bd70180599b07e458a5f2d62da658c"
+    },
+    {
+      "name": "logo-empty",
+      "style": {
+        "width": 289,
+        "height": 815.5
+      },
+      "transform": {
+        "width": 289,
+        "height": 375.5
+      },
+      "padding": "13px 12px 14px",
+      "gap": "9px",
+      "rawCaptureSha256": "8bb1f22b96535b330e43cf325df0eec33a50add24d13a482ce0ae5e9bdd4448a"
+    },
+    {
+      "name": "logo-filled",
+      "style": {
+        "width": 289,
+        "height": 815.5
+      },
+      "transform": {
+        "width": 289,
+        "height": 375.5
+      },
+      "padding": "13px 12px 14px",
+      "gap": "9px",
+      "rawCaptureSha256": "998dbf2f5a1f1d6cb036bec9e270ebd0e302d9dadf30384c50eddbc4c9998792"
+    }
+  ],
+  "liveCases": [
+    {
+      "name": "container-percent",
+      "style": {
+        "rect": {
+          "width": 289,
+          "height": 1300.5
+        },
+        "headings": [
+          {
+            "text": "尺寸",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "位置",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "定位边距（相对父内容区）",
+            "rect": {
+              "x": 12,
+              "y": 355.0,
+              "width": 132,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "间距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 110,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "内边距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 817.0,
+              "width": 121,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "溢出内容",
+            "rect": {
+              "x": 12,
+              "y": 893.5,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "连续布局",
+            "rect": {
+              "x": 12,
+              "y": 984.0,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "node-style-size-grid",
+            "rect": {
+              "x": 12,
+              "y": 38.5,
+              "width": 265,
+              "height": 217
+            }
+          },
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 290.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 355.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 380.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 419.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 458.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 497.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 536.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 613.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 664.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 715.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 766.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 817.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 842.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 893.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 919.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 984.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1009.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 1074.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1113.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1178.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 1243.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [
+          {
+            "x": 12,
+            "y": 38.5,
+            "width": 265,
+            "height": 105
+          },
+          {
+            "x": 12,
+            "y": 150.5,
+            "width": 265,
+            "height": 105
+          }
+        ],
+        "reset": null,
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 106.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 213.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 218.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 219.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 536.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 541.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 542.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 613.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 618.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 619.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 664.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 669.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 670.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 715.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 720.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 721.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 766.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 771.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 772.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 842.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 77,
+              "y": 847.5,
+              "width": 114,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 848.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 1243.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 1248.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 1249.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "transform": {
+        "rect": {
+          "width": 289,
+          "height": 375.5
+        },
+        "headings": [
+          {
+            "text": "变换",
+            "rect": {
+              "x": 12,
+              "y": 18.75,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "整体缩放（高级）",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 88,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 28
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 177.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [],
+        "reset": {
+          "text": "重置",
+          "rect": {
+            "x": 227,
+            "y": 13.0,
+            "width": 50,
+            "height": 28
+          }
+        },
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 55.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 56.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 106.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 221.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 222.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 272.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 273.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 54,
+              "y": 323.5,
+              "width": 137,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 324.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "groups": [
+        [
+          "容器"
+        ],
+        [
+          "尺寸",
+          "位置",
+          "定位边距（相对父内容区）",
+          "间距（相对画布短边）",
+          "内边距（相对画布短边）",
+          "溢出内容",
+          "连续布局"
+        ],
+        [
+          "容器效果"
+        ],
+        [
+          "变换",
+          "整体缩放（高级）"
+        ]
+      ],
+      "rawCaptureSha256": "9e798dbeffb3d1a6fea74856c9560b258eb558b418b597efdc635336ecd70d77"
+    },
+    {
+      "name": "container-auto",
+      "style": {
+        "rect": {
+          "width": 289,
+          "height": 1202.5
+        },
+        "headings": [
+          {
+            "text": "尺寸",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "位置",
+            "rect": {
+              "x": 12,
+              "y": 166.5,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "定位边距（相对父内容区）",
+            "rect": {
+              "x": 12,
+              "y": 257.0,
+              "width": 132,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "间距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 489.5,
+              "width": 110,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "内边距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 719.0,
+              "width": 121,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "溢出内容",
+            "rect": {
+              "x": 12,
+              "y": 795.5,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "连续布局",
+            "rect": {
+              "x": 12,
+              "y": 886.0,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "node-style-size-grid",
+            "rect": {
+              "x": 12,
+              "y": 38.5,
+              "width": 265,
+              "height": 119
+            }
+          },
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 166.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 192.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 257.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 282.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 321.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 360.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 399.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 438.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 489.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 515.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 566.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 617.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 668.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 719.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 744.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 795.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 821.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 886.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 911.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 976.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1015.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1080.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 1145.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [
+          {
+            "x": 12,
+            "y": 38.5,
+            "width": 265,
+            "height": 56
+          },
+          {
+            "x": 12,
+            "y": 101.5,
+            "width": 265,
+            "height": 56
+          }
+        ],
+        "reset": null,
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 438.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 443.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 444.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 515.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 520.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 521.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 566.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 571.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 572.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 617.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 622.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 623.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 668.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 673.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 674.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 744.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 77,
+              "y": 749.5,
+              "width": 114,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 750.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 1145.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 1150.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 1151.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "transform": {
+        "rect": {
+          "width": 289,
+          "height": 375.5
+        },
+        "headings": [
+          {
+            "text": "变换",
+            "rect": {
+              "x": 12,
+              "y": 18.75,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "整体缩放（高级）",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 88,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 28
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 177.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [],
+        "reset": {
+          "text": "重置",
+          "rect": {
+            "x": 227,
+            "y": 13.0,
+            "width": 50,
+            "height": 28
+          }
+        },
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 55.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 56.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 106.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 221.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 222.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 272.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 273.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 54,
+              "y": 323.5,
+              "width": 137,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 324.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "groups": [
+        [
+          "容器"
+        ],
+        [
+          "尺寸",
+          "位置",
+          "定位边距（相对父内容区）",
+          "间距（相对画布短边）",
+          "内边距（相对画布短边）",
+          "溢出内容",
+          "连续布局"
+        ],
+        [
+          "容器效果"
+        ],
+        [
+          "变换",
+          "整体缩放（高级）"
+        ]
+      ],
+      "rawCaptureSha256": "c564607c6173bcba21c3b58929ab8207480d828d64f38794b8ea4754e886899e"
+    },
+    {
+      "name": "container-anchored",
+      "style": {
+        "rect": {
+          "width": 289,
+          "height": 1402.5
+        },
+        "headings": [
+          {
+            "text": "尺寸",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "位置",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "定位边距（相对父内容区）",
+            "rect": {
+              "x": 12,
+              "y": 355.0,
+              "width": 132,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "间距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 689.5,
+              "width": 110,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "内边距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 919.0,
+              "width": 121,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "溢出内容",
+            "rect": {
+              "x": 12,
+              "y": 995.5,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "连续布局",
+            "rect": {
+              "x": 12,
+              "y": 1086.0,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "node-style-size-grid",
+            "rect": {
+              "x": 12,
+              "y": 38.5,
+              "width": 265,
+              "height": 217
+            }
+          },
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 290.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 355.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 380.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 419.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 470.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 509.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 548.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 638.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 689.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 715.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 766.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 817.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 868.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 919.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 944.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 995.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1021.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 1086.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1111.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 1176.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1215.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1280.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 1345.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [
+          {
+            "x": 12,
+            "y": 38.5,
+            "width": 265,
+            "height": 105
+          },
+          {
+            "x": 12,
+            "y": 150.5,
+            "width": 265,
+            "height": 105
+          }
+        ],
+        "reset": null,
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 106.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 213.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 218.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 219.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 419.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 54,
+              "y": 424.5,
+              "width": 137,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 425.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 54,
+              "y": 592.5,
+              "width": 137,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 593.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 638.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 643.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 644.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 715.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 720.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 721.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 766.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 771.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 772.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 817.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 822.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 823.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 868.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 873.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 874.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 944.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 77,
+              "y": 949.5,
+              "width": 114,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 950.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 1345.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 1350.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 1351.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "transform": {
+        "rect": {
+          "width": 289,
+          "height": 375.5
+        },
+        "headings": [
+          {
+            "text": "变换",
+            "rect": {
+              "x": 12,
+              "y": 18.75,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "整体缩放（高级）",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 88,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 28
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 177.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [],
+        "reset": {
+          "text": "重置",
+          "rect": {
+            "x": 227,
+            "y": 13.0,
+            "width": 50,
+            "height": 28
+          }
+        },
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 55.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 56.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 106.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 221.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 222.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 272.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 273.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 54,
+              "y": 323.5,
+              "width": 137,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 324.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "groups": [
+        [
+          "容器"
+        ],
+        [
+          "尺寸",
+          "位置",
+          "定位边距（相对父内容区）",
+          "间距（相对画布短边）",
+          "内边距（相对画布短边）",
+          "溢出内容",
+          "连续布局"
+        ],
+        [
+          "容器效果"
+        ],
+        [
+          "变换",
+          "整体缩放（高级）"
+        ]
+      ],
+      "rawCaptureSha256": "53af45c1d09a9068c28fb226e82472e35cab9c008256180af341b1f08620f662"
+    },
+    {
+      "name": "flow",
+      "style": {
+        "rect": {
+          "width": 289,
+          "height": 1133
+        },
+        "headings": [
+          {
+            "text": "尺寸",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "位置",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "间距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 420.0,
+              "width": 110,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "内边距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 649.5,
+              "width": 121,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "溢出内容",
+            "rect": {
+              "x": 12,
+              "y": 726.0,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "连续布局",
+            "rect": {
+              "x": 12,
+              "y": 816.5,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "node-style-size-grid",
+            "rect": {
+              "x": 12,
+              "y": 38.5,
+              "width": 265,
+              "height": 217
+            }
+          },
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 290.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 355.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 420.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 445.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 496.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 547.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 598.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 649.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 675.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 726.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 751.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 816.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 842.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 907.0,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 946.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 1011.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 1076.0,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [
+          {
+            "x": 12,
+            "y": 38.5,
+            "width": 265,
+            "height": 105
+          },
+          {
+            "x": 12,
+            "y": 150.5,
+            "width": 265,
+            "height": 105
+          }
+        ],
+        "reset": null,
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 106.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 213.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 218.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 219.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 445.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 450.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 451.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 496.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 501.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 502.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 547.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 552.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 553.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 598.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 603.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 604.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 675.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 77,
+              "y": 680.0,
+              "width": 114,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 681.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 1076.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 1081.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 1082.0,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "transform": null,
+      "groups": [
+        [
+          "容器"
+        ],
+        [
+          "尺寸",
+          "位置",
+          "间距（相对画布短边）",
+          "内边距（相对画布短边）",
+          "溢出内容",
+          "连续布局"
+        ],
+        [
+          "容器效果"
+        ]
+      ],
+      "rawCaptureSha256": "641f17d7eeeedee98f3f5d7157c571d0f449431aad5d3ab9e47d791c75cd926a"
+    },
+    {
+      "name": "logo-wide",
+      "style": {
+        "rect": {
+          "width": 329,
+          "height": 913.5
+        },
+        "headings": [
+          {
+            "text": "尺寸",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "位置",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "定位边距（相对父内容区）",
+            "rect": {
+              "x": 12,
+              "y": 355.0,
+              "width": 132,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "间距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 110,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "溢出内容",
+            "rect": {
+              "x": 12,
+              "y": 817.0,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 305,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "node-style-size-grid",
+            "rect": {
+              "x": 12,
+              "y": 38.5,
+              "width": 305,
+              "height": 217
+            }
+          },
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 305,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 290.0,
+              "width": 305,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 355.0,
+              "width": 305,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 380.5,
+              "width": 305,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 419.5,
+              "width": 305,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 458.5,
+              "width": 305,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 497.5,
+              "width": 305,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 536.5,
+              "width": 305,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 305,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 613.0,
+              "width": 305,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 664.0,
+              "width": 305,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 715.0,
+              "width": 305,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 766.0,
+              "width": 305,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 817.0,
+              "width": 305,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 842.5,
+              "width": 305,
+              "height": 56
+            }
+          }
+        ],
+        "sizeRows": [
+          {
+            "x": 12,
+            "y": 38.5,
+            "width": 305,
+            "height": 105
+          },
+          {
+            "x": 12,
+            "y": 150.5,
+            "width": 305,
+            "height": 105
+          }
+        ],
+        "reset": null,
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.5,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 106.5,
+              "width": 219,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 107.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 213.5,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 218.5,
+              "width": 219,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 219.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 536.5,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 541.5,
+              "width": 165,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 542.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 613.0,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 618.0,
+              "width": 165,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 619.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 664.0,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 669.0,
+              "width": 165,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 670.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 715.0,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 720.0,
+              "width": 165,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 721.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 766.0,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 771.0,
+              "width": 165,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 772.0,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "transform": {
+        "rect": {
+          "width": 329,
+          "height": 375.5
+        },
+        "headings": [
+          {
+            "text": "变换",
+            "rect": {
+              "x": 12,
+              "y": 18.75,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "整体缩放（高级）",
+            "rect": {
+              "x": 12,
+              "y": 152,
+              "width": 88,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13,
+              "width": 305,
+              "height": 28
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 50,
+              "width": 305,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 101,
+              "width": 305,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 152,
+              "width": 305,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 177.5,
+              "width": 305,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 305,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 305,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 305,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [],
+        "reset": {
+          "text": "重置",
+          "rect": {
+            "x": 267,
+            "y": 13,
+            "width": 50,
+            "height": 28
+          }
+        },
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 50,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 55,
+              "width": 165,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 56,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 106,
+              "width": 165,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 107,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 221.5,
+              "width": 165,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 222.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 272.5,
+              "width": 165,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 273.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 305,
+              "height": 42
+            },
+            "range": {
+              "x": 54,
+              "y": 323.5,
+              "width": 177,
+              "height": 30
+            },
+            "readout": {
+              "x": 241,
+              "y": 324.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "groups": [
+        [
+          "图标"
+        ],
+        [
+          "尺寸",
+          "位置",
+          "定位边距（相对父内容区）",
+          "间距（相对画布短边）",
+          "溢出内容"
+        ],
+        [
+          "变换",
+          "整体缩放（高级）"
+        ]
+      ],
+      "rawCaptureSha256": "70e12862a83fbfb6fa9b8c65cb74a232b68223f2d44f54a1215b8abb0126e22c"
+    },
+    {
+      "name": "text",
+      "style": {
+        "rect": {
+          "width": 289,
+          "height": 913.5
+        },
+        "headings": [
+          {
+            "text": "尺寸",
+            "rect": {
+              "x": 12,
+              "y": 13,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "位置",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "定位边距（相对父内容区）",
+            "rect": {
+              "x": 12,
+              "y": 355,
+              "width": 132,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "间距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 110,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "溢出内容",
+            "rect": {
+              "x": 12,
+              "y": 817,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "node-style-size-grid",
+            "rect": {
+              "x": 12,
+              "y": 38.5,
+              "width": 265,
+              "height": 217
+            }
+          },
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 290,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 355,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 380.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 419.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 458.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 497.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 536.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 613,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 664,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 715,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 766,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 817,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 842.5,
+              "width": 265,
+              "height": 56
+            }
+          }
+        ],
+        "sizeRows": [
+          {
+            "x": 12,
+            "y": 38.5,
+            "width": 265,
+            "height": 105
+          },
+          {
+            "x": 12,
+            "y": 150.5,
+            "width": 265,
+            "height": 105
+          }
+        ],
+        "reset": null,
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 106.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 213.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 218.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 219.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 536.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 541.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 542.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 613,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 618,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 619,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 664,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 669,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 670,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 715,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 720,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 721,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 766,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 771,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 772,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "transform": {
+        "rect": {
+          "width": 289,
+          "height": 375.5
+        },
+        "headings": [
+          {
+            "text": "变换",
+            "rect": {
+              "x": 12,
+              "y": 18.75,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "整体缩放（高级）",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 88,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 28
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 177.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [],
+        "reset": {
+          "text": "重置",
+          "rect": {
+            "x": 227,
+            "y": 13.0,
+            "width": 50,
+            "height": 28
+          }
+        },
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 55.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 56.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 106.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 221.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 222.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 272.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 273.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 54,
+              "y": 323.5,
+              "width": 137,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 324.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "groups": [
+        [
+          "文字"
+        ],
+        [
+          "排版"
+        ],
+        [
+          "尺寸",
+          "位置",
+          "定位边距（相对父内容区）",
+          "间距（相对画布短边）",
+          "溢出内容"
+        ],
+        [
+          "变换",
+          "整体缩放（高级）"
+        ],
+        [
+          "文字边框"
+        ]
+      ],
+      "rawCaptureSha256": "01e027bb08582c5e0835027f74ae2b5abfffd987dd6c43b879325f77a36b8ea7"
+    },
+    {
+      "name": "line",
+      "style": {
+        "rect": {
+          "width": 289,
+          "height": 687.5
+        },
+        "headings": [
+          {
+            "text": "尺寸",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "位置",
+            "rect": {
+              "x": 12,
+              "y": 38.5,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "定位边距（相对父内容区）",
+            "rect": {
+              "x": 12,
+              "y": 129.0,
+              "width": 132,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "间距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 361.5,
+              "width": 110,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "溢出内容",
+            "rect": {
+              "x": 12,
+              "y": 591.0,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 38.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 64.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 129.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 154.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 193.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 232.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 271.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 310.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 361.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 387.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 438.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 489.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 540.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 591.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group  ",
+            "rect": {
+              "x": 12,
+              "y": 616.5,
+              "width": 265,
+              "height": 56
+            }
+          }
+        ],
+        "sizeRows": [],
+        "reset": null,
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 310.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 315.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 316.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 387.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 392.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 393.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 438.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 443.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 444.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 489.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 494.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 495.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 540.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 545.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 546.0,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "transform": {
+        "rect": {
+          "width": 289,
+          "height": 375.5
+        },
+        "headings": [
+          {
+            "text": "变换",
+            "rect": {
+              "x": 12,
+              "y": 18.75,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "整体缩放（高级）",
+            "rect": {
+              "x": 12,
+              "y": 152,
+              "width": 88,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13,
+              "width": 265,
+              "height": 28
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 50,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 101,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 152,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 177.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider  touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [],
+        "reset": {
+          "text": "重置",
+          "rect": {
+            "x": 227,
+            "y": 13,
+            "width": 50,
+            "height": 28
+          }
+        },
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 50,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 55,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 56,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 106,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 221.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 222.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 272.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 273.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 54,
+              "y": 323.5,
+              "width": 137,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 324.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "groups": [
+        [
+          "分割线"
+        ],
+        [
+          "尺寸",
+          "位置",
+          "定位边距（相对父内容区）",
+          "间距（相对画布短边）",
+          "溢出内容"
+        ],
+        [
+          "变换",
+          "整体缩放（高级）"
+        ]
+      ],
+      "rawCaptureSha256": "c252c6c536ce6f8f9cc0b456afd4cd2cf268d36f5d7a2fa7532ad5c84ef4a2f9"
+    },
+    {
+      "name": "locked",
+      "style": {
+        "rect": {
+          "width": 289,
+          "height": 1300.5
+        },
+        "headings": [
+          {
+            "text": "尺寸",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "位置",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "定位边距（相对父内容区）",
+            "rect": {
+              "x": 12,
+              "y": 355.0,
+              "width": 132,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "间距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 110,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "内边距（相对画布短边）",
+            "rect": {
+              "x": 12,
+              "y": 817.0,
+              "width": 121,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "溢出内容",
+            "rect": {
+              "x": 12,
+              "y": 893.5,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "连续布局",
+            "rect": {
+              "x": 12,
+              "y": 984.0,
+              "width": 44,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "node-style-size-grid",
+            "rect": {
+              "x": 12,
+              "y": 38.5,
+              "width": 265,
+              "height": 217
+            }
+          },
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 264.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group disabled ",
+            "rect": {
+              "x": 12,
+              "y": 290.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 355.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 380.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 419.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 458.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 497.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 536.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 587.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 613.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 664.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 715.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 766.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 817.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 842.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 893.5,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group disabled ",
+            "rect": {
+              "x": 12,
+              "y": 919.0,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 984.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group disabled ",
+            "rect": {
+              "x": 12,
+              "y": 1009.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 1074.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group disabled ",
+            "rect": {
+              "x": 12,
+              "y": 1113.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-option-group disabled ",
+            "rect": {
+              "x": 12,
+              "y": 1178.5,
+              "width": 265,
+              "height": 56
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 1243.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [
+          {
+            "x": 12,
+            "y": 38.5,
+            "width": 265,
+            "height": 105
+          },
+          {
+            "x": 12,
+            "y": 150.5,
+            "width": 265,
+            "height": 105
+          }
+        ],
+        "reset": null,
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 106.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 213.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 12,
+              "y": 218.5,
+              "width": 179,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 219.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 536.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 541.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 542.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 613.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 618.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 619.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 664.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 669.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 670.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 715.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 720.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 721.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 766.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 771.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 772.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 842.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 77,
+              "y": 847.5,
+              "width": 114,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 848.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 1243.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 1248.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 1249.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "transform": {
+        "rect": {
+          "width": 289,
+          "height": 375.5
+        },
+        "headings": [
+          {
+            "text": "变换",
+            "rect": {
+              "x": 12,
+              "y": 18.75,
+              "width": 22,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          },
+          {
+            "text": "整体缩放（高级）",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 88,
+              "height": 16.5
+            },
+            "fontSize": "11px",
+            "fontWeight": "780",
+            "lineHeight": "16.5px"
+          }
+        ],
+        "children": [
+          {
+            "classes": "inspector-group-heading",
+            "rect": {
+              "x": 12,
+              "y": 13.0,
+              "width": 265,
+              "height": 28
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "inspector-group-heading compact",
+            "rect": {
+              "x": 12,
+              "y": 152.0,
+              "width": 265,
+              "height": 16.5
+            }
+          },
+          {
+            "classes": "mac-inspector-switch",
+            "rect": {
+              "x": 12,
+              "y": 177.5,
+              "width": 265,
+              "height": 30
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            }
+          },
+          {
+            "classes": "mac-inspector-slider disabled touch-ready  ",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            }
+          }
+        ],
+        "sizeRows": [],
+        "reset": {
+          "text": "重置",
+          "rect": {
+            "x": 227,
+            "y": 13.0,
+            "width": 50,
+            "height": 28
+          }
+        },
+        "numbers": [
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 50.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 55.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 56.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 101.0,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 106.0,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 107.0,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 216.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 221.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 222.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 267.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 66,
+              "y": 272.5,
+              "width": 125,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 273.5,
+              "width": 76,
+              "height": 30
+            }
+          },
+          {
+            "label": "",
+            "rect": {
+              "x": 12,
+              "y": 318.5,
+              "width": 265,
+              "height": 42
+            },
+            "range": {
+              "x": 54,
+              "y": 323.5,
+              "width": 137,
+              "height": 30
+            },
+            "readout": {
+              "x": 201,
+              "y": 324.5,
+              "width": 76,
+              "height": 30
+            }
+          }
+        ]
+      },
+      "groups": [
+        [
+          "容器"
+        ],
+        [
+          "尺寸",
+          "位置",
+          "定位边距（相对父内容区）",
+          "间距（相对画布短边）",
+          "内边距（相对画布短边）",
+          "溢出内容",
+          "连续布局"
+        ],
+        [
+          "容器效果"
+        ],
+        [
+          "变换",
+          "整体缩放（高级）"
+        ]
+      ],
+      "rawCaptureSha256": "b4b8d6c9c0bfaef422ba5735770a40b1d9520e2cc0209a37872b6280b3b92349"
+    }
+  ]
+}

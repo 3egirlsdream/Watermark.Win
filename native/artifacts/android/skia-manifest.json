@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "skiaSharpVersion": "2.88.9",
+  "nativeAbiVersion": "88.1",
+  "sourceRevision": "4bed689c9c9eb77a120c6a9d54af6a572c85d1c2",
+  "ndkVersion": "26.1.10909125",
+  "minimumApi": 21,
+  "sourceLockSha256": "c3ed5de0793ab05efec27d14278fec9d6b6a8877523b2d216478519a20e1c17b",
+  "buildConfigurationSha256": {
+    "gn/BUILD.gn": "fc27303282e2f58d4d7882789fdcb44321b858b013b6a0b029cc0da13e66341e",
+    "gn/toolchain/BUILD.gn": "8a90d203c7a531e9e45e32ac2b44bbb00cdaa44d4a2f5f144cf32271d69f317f"
+  },
+  "artifacts": {
+    "arm64-v8a": {
+      "path": "arm64-v8a/libSkiaSharp.so",
+      "binarySha256": "ffbe7f570a273d66aa1bd31f10df5e265f364b7e394451d99e2d0b18648d7f53",
+      "elfPageAlignment": 16384
+    },
+    "x86_64": {
+      "path": "x86_64/libSkiaSharp.so",
+      "binarySha256": "3d44e29d4477c7b4e140651f1a76449c906e14e33ea33177880a6b03865ac97e",
+      "elfPageAlignment": 16384
+    }
+  }
+}

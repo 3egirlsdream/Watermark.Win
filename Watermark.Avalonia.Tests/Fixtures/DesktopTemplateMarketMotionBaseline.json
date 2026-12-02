@@ -1,0 +1,236 @@
+{
+  "sourceHashes": {
+    "Watermark.Razor/Components/Desktop/WMDesktopTemplateMarket.razor.css": "5F536073A7493EA046FAFD4A1954995C130583FC6B7CF7CD6BD40F576776AB3F",
+    "artifacts/test-results/original-template-market-motion.json": "A671509748DE9EFD8290A9EF484AC257A74BF2262E8339F69EB4B880AD6C4535",
+    "artifacts/test-results/original-template-market-motion-enter.png": "2380F0706B570FB8107ABD0FE9628736EAFA01CCB7C7151F347C371826570D8B",
+    "artifacts/test-results/original-template-market-motion-leave.png": "D654F3ECC803A4CAAE17CBCCE477A63FAA05252919BACFFDFDAF93D50E844EB6"
+  },
+  "viewport": 905,
+  "previewWidth": 151.25,
+  "blur": {
+    "download": "blur(8px)",
+    "recommend": "blur(8px)"
+  },
+  "enter": [
+    {
+      "time": 0,
+      "cardY": 0,
+      "cardBorder": "rgb(223, 228, 234)",
+      "cardShadow": "rgba(23, 32, 51, 0.06) 0px 4px 14px 0px",
+      "downloadY": 4,
+      "opacity": 0
+    },
+    {
+      "time": 35,
+      "cardY": -0.408511,
+      "cardBorder": "rgb(207, 220, 236)",
+      "cardShadow": "rgba(23, 48, 82, 0.075) 0px 5.63404px 17.2681px 0px",
+      "downloadY": 2.36596,
+      "opacity": 0.408511
+    },
+    {
+      "time": 70,
+      "cardY": -0.802403,
+      "cardBorder": "rgb(193, 213, 238)",
+      "cardShadow": "rgba(23, 57, 101, 0.094) 0px 7.20961px 20.4192px 0px",
+      "downloadY": 0.790386,
+      "opacity": 0.802403
+    },
+    {
+      "time": 105,
+      "cardY": -0.960459,
+      "cardBorder": "rgb(187, 210, 239)",
+      "cardShadow": "rgba(23, 60, 107, 0.1) 0px 7.84184px 21.6837px 0px",
+      "downloadY": 0.158164,
+      "opacity": 0.960459
+    },
+    {
+      "time": 140,
+      "cardY": -1,
+      "cardBorder": "rgb(185, 209, 239)",
+      "cardShadow": "rgba(23, 61, 108, 0.1) 0px 8px 22px 0px",
+      "downloadY": 0,
+      "opacity": 1
+    }
+  ],
+  "leave": [
+    {
+      "time": 0,
+      "cardY": -1,
+      "cardBorder": "rgb(185, 209, 239)",
+      "cardShadow": "rgba(23, 61, 108, 0.1) 0px 8px 22px 0px",
+      "downloadY": 0,
+      "opacity": 1
+    },
+    {
+      "time": 35,
+      "cardY": -0.591489,
+      "cardBorder": "rgb(201, 217, 237)",
+      "cardShadow": "rgba(23, 53, 92, 0.086) 0px 6.36596px 18.7319px 0px",
+      "downloadY": 1.63404,
+      "opacity": 0.591489
+    },
+    {
+      "time": 70,
+      "cardY": -0.197597,
+      "cardBorder": "rgb(215, 224, 235)",
+      "cardShadow": "rgba(23, 41, 68, 0.067) 0px 4.79039px 15.5808px 0px",
+      "downloadY": 3.20961,
+      "opacity": 0.197597
+    },
+    {
+      "time": 105,
+      "cardY": -0.039541,
+      "cardBorder": "rgb(221, 227, 234)",
+      "cardShadow": "rgba(23, 34, 55, 0.06) 0px 4.15816px 14.3163px 0px",
+      "downloadY": 3.84184,
+      "opacity": 0.039541
+    },
+    {
+      "time": 140,
+      "cardY": 0,
+      "cardBorder": "rgb(223, 228, 234)",
+      "cardShadow": "rgba(23, 32, 51, 0.06) 0px 4px 14px 0px",
+      "downloadY": 4,
+      "opacity": 0
+    }
+  ],
+  "pixels": {
+    "download": [
+      {
+        "x": 6,
+        "y": 5,
+        "hover": 250,
+        "leave": 255
+      },
+      {
+        "x": 10,
+        "y": 5,
+        "hover": 249,
+        "leave": 0
+      },
+      {
+        "x": 14,
+        "y": 5,
+        "hover": 247,
+        "leave": 0
+      },
+      {
+        "x": 18,
+        "y": 5,
+        "hover": 247,
+        "leave": 0
+      },
+      {
+        "x": 22,
+        "y": 5,
+        "hover": 248,
+        "leave": 255
+      },
+      {
+        "x": 26,
+        "y": 5,
+        "hover": 248,
+        "leave": 255
+      },
+      {
+        "x": 30,
+        "y": 5,
+        "hover": 248,
+        "leave": 102
+      },
+      {
+        "x": 34,
+        "y": 5,
+        "hover": 247,
+        "leave": 0
+      },
+      {
+        "x": 38,
+        "y": 5,
+        "hover": 247,
+        "leave": 0
+      },
+      {
+        "x": 42,
+        "y": 5,
+        "hover": 248,
+        "leave": 255
+      },
+      {
+        "x": 46,
+        "y": 5,
+        "hover": 249,
+        "leave": 255
+      }
+    ],
+    "recommend": [
+      {
+        "x": 6,
+        "y": 5,
+        "hover": 249,
+        "leave": 249
+      },
+      {
+        "x": 10,
+        "y": 5,
+        "hover": 248,
+        "leave": 248
+      },
+      {
+        "x": 14,
+        "y": 5,
+        "hover": 248,
+        "leave": 248
+      },
+      {
+        "x": 18,
+        "y": 5,
+        "hover": 247,
+        "leave": 247
+      },
+      {
+        "x": 22,
+        "y": 5,
+        "hover": 247,
+        "leave": 247
+      },
+      {
+        "x": 26,
+        "y": 5,
+        "hover": 248,
+        "leave": 248
+      },
+      {
+        "x": 30,
+        "y": 5,
+        "hover": 248,
+        "leave": 248
+      },
+      {
+        "x": 34,
+        "y": 5,
+        "hover": 247,
+        "leave": 247
+      },
+      {
+        "x": 38,
+        "y": 5,
+        "hover": 247,
+        "leave": 247
+      },
+      {
+        "x": 42,
+        "y": 5,
+        "hover": 247,
+        "leave": 247
+      },
+      {
+        "x": 46,
+        "y": 5,
+        "hover": 248,
+        "leave": 248
+      }
+    ]
+  }
+}

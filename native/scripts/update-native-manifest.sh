@@ -8,18 +8,23 @@ ANDROID_NDK_VERSION="${WMI_ANDROID_NDK_VERSION:-26.1.10909125}"
 ANDROID_API="${ANDROID_API:-24}"
 SOURCE_ABI=4
 
-existing_abi() {
-  local key="$1" fallback="${2:-3}" line value
-  [[ -f "$MANIFEST" ]] || { printf '%s' "$fallback"; return; }
-  line="$(grep -E "^[[:space:]]*\"$key\"[[:space:]]*:" "$MANIFEST" || true)"
-  value="$(printf '%s' "$line" | sed -nE 's/.*"nativeAbiVersion"[[:space:]]*:[[:space:]]*([0-9]+).*/\1/p')"
-  printf '%s' "${value:-$fallback}"
+hash_file() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi | awk '{print $1}'
 }
 
-APPLE_ABI="${WMI_APPLE_ARTIFACT_ABI:-$(existing_abi maccatalyst)}"
+existing_abi() {
+  local key="$1" fallback="${2:-3}"
+  [[ -f "$MANIFEST" ]] || { printf '%s' "$fallback"; return; }
+  cmake -DWMI_MANIFEST="$MANIFEST" -DWMI_ARTIFACT_KEY="$key" -DWMI_FALLBACK_ABI="$fallback" \
+    -P "$ROOT/native/cmake/ReadArtifactAbi.cmake" 2>&1
+}
+
+APPLE_ABI="${WMI_APPLE_ARTIFACT_ABI:-$(existing_abi iosDevice)}"
 ANDROID_ABI="${WMI_ANDROID_ARTIFACT_ABI:-$(existing_abi androidArm64V8a)}"
 WINDOWS_X64_ABI="${WMI_WINDOWS_X64_ARTIFACT_ABI:-${WMI_WINDOWS_ARTIFACT_ABI:-$(existing_abi windowsX64)}}"
 WINDOWS_ARM64_ABI="${WMI_WINDOWS_ARM64_ARTIFACT_ABI:-${WMI_WINDOWS_ARTIFACT_ABI:-$(existing_abi windowsArm64)}}"
+MACOS_X64_ABI="${WMI_MACOS_X64_ARTIFACT_ABI:-$(existing_abi macosX64 0)}"
+MACOS_ARM64_ABI="${WMI_MACOS_ARM64_ARTIFACT_ABI:-$(existing_abi macosArm64 0)}"
 ARTIFACT_SET_ABI="$APPLE_ABI"
 for platform_abi in "$ANDROID_ABI" "$WINDOWS_X64_ABI" "$WINDOWS_ARM64_ABI"; do
   if ((platform_abi < ARTIFACT_SET_ABI)); then ARTIFACT_SET_ABI="$platform_abi"; fi
@@ -30,7 +35,16 @@ if [[ "$APPLE_ABI" == "$SOURCE_ABI" && "$ANDROID_ABI" == "$SOURCE_ABI"
 else
   ARTIFACT_SET_READY=false
 fi
-LOCK_SHA="$(shasum -a 256 "$ROOT/native/dependencies.lock.json" | awk '{print $1}')"
+DESKTOP_ARTIFACT_SET_READY=false
+if [[ "$MACOS_X64_ABI" == "$SOURCE_ABI" && "$MACOS_ARM64_ABI" == "$SOURCE_ABI"
+      && "$WINDOWS_X64_ABI" == "$SOURCE_ABI" && "$WINDOWS_ARM64_ABI" == "$SOURCE_ABI"
+      && -f "$ARTIFACTS/osx-x64/libWatermark.Imaging.Native.dylib"
+      && -f "$ARTIFACTS/osx-arm64/libWatermark.Imaging.Native.dylib"
+      && -f "$ARTIFACTS/win-x64/Watermark.Imaging.Native.dll"
+      && -f "$ARTIFACTS/win-arm64/Watermark.Imaging.Native.dll" ]]; then
+  DESKTOP_ARTIFACT_SET_READY=true
+fi
+LOCK_SHA="$(hash_file "$ROOT/native/dependencies.lock.json")"
 
 artifact_entries=()
 
@@ -41,7 +55,7 @@ append_artifact() {
 
   [[ -f "$binary" ]] || return 0
 
-  sha="$(shasum -a 256 "$binary" | awk '{print $1}')"
+  sha="$(hash_file "$binary")"
   entry="    \"$key\": { \"path\": \"$relative_path\", \"architectures\": $architectures"
   if [[ -n "$extra_fields" ]]; then
     entry="$entry, $extra_fields"
@@ -49,11 +63,6 @@ append_artifact() {
   artifact_entries+=("$entry, \"nativeAbiVersion\": $artifact_abi, \"binarySha256\": \"$sha\" }")
 }
 
-append_artifact \
-  "maccatalyst" \
-  "maccatalyst/Watermark.Imaging.Native.xcframework/ios-arm64_x86_64-maccatalyst/libWatermark.Imaging.Native.a" \
-  '["arm64", "x86_64"]' \
-  "$APPLE_ABI"
 append_artifact \
   "iosDevice" \
   "ios/Watermark.Imaging.Native.xcframework/ios-arm64/libWatermark.Imaging.Native-device.a" \
@@ -86,6 +95,8 @@ append_artifact \
   "win-arm64/Watermark.Imaging.Native.dll" \
   '["arm64"]' \
   "$WINDOWS_ARM64_ABI"
+append_artifact "macosX64" "osx-x64/libWatermark.Imaging.Native.dylib" '["x86_64"]' "$MACOS_X64_ABI" '"minimumOSVersion": "11.0"'
+append_artifact "macosArm64" "osx-arm64/libWatermark.Imaging.Native.dylib" '["arm64"]' "$MACOS_ARM64_ABI" '"minimumOSVersion": "11.0"'
 
 mkdir -p "$ARTIFACTS"
 temporary_manifest="$(mktemp "$MANIFEST.tmp.XXXXXX")"
@@ -98,6 +109,7 @@ cat > "$temporary_manifest" <<EOF
   "nativeAbiVersion": $SOURCE_ABI,
   "artifactSetAbiVersion": $ARTIFACT_SET_ABI,
   "artifactSetReady": $ARTIFACT_SET_READY,
+  "desktopArtifactSetReady": $DESKTOP_ARTIFACT_SET_READY,
   "dependencyLockSha256": "$LOCK_SHA",
   "source": {
     "name": "LibRaw",

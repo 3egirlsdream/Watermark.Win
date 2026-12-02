@@ -1,0 +1,9 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:Watermark.Avalonia" x:Class="Watermark.Avalonia.App" RequestedThemeVariant="Light">
+  <Application.Styles>
+    <StyleInclude Source="avares://Watermark.NativeUI/NativeTheme.axaml" />
+    <Style Selector=":is(TextBox):focus[IsReadOnly=False]">
+      <Setter Property="local:DesktopInputCaret.Enabled" Value="True" />
+    </Style>
+  </Application.Styles>
+</Application>

@@ -1,0 +1,25 @@
+{
+  "source": "Original Windows WebView2, full WMTemplateDesigner at 200% scaling",
+  "sourceCaptureSha256": "7edb500701b6e6bd4c9aeecf023a42f11970e85210b9541cbd7f091f7f2b8235",
+  "initialLayerClickCaptureSha256": "33cb7346d7282e4dfc7ff92cd2dd30ec536fe351655cb8bbea1a0fb2dbe28e60",
+  "clientSize": [900, 640],
+  "viewport": [221, 48, 408, 592],
+  "borderColor": [39, 110, 199, 0.55],
+  "borderWidth": 2,
+  "stageColor": [233, 237, 242],
+  "focusVisible": {
+    "initial": false,
+    "layerFromInitialFocus": true,
+    "blankFromInitialFocus": false,
+    "layerWithinPointerFocusedCanvas": false,
+    "nameViaTab": false,
+    "canvasViaShiftTab": true,
+    "dragFromKeyboardFocusedCanvas": true,
+    "blankFromKeyboardFocusedCanvas": true,
+    "layerTree": false,
+    "layerFromPointerFocusedRow": false,
+    "arrowOnPointerFocusedCanvas": true,
+    "layerFromPointerFocusedName": false,
+    "layerFromKeyboardFocusedName": true
+  }
+}

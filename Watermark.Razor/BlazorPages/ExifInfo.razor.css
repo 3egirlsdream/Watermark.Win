@@ -1,9 +1,0 @@
-.exif-viewer { display: flex; flex-direction: column; max-height: min(760px, 85vh); }
-.exif-viewer header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid #e6e8ec; }
-.exif-viewer h2 { font-size: 18px; margin: 0; }
-.exif-fields { overflow: auto; padding: 8px 20px 20px; }
-.exif-fields dl { margin: 0; }
-.exif-fields dl > div { display: grid; grid-template-columns: minmax(100px, 35%) minmax(0, 1fr); gap: 16px; padding: 10px 0; border-bottom: 1px solid #eef0f4; }
-.exif-fields dt { color: #687183; overflow-wrap: anywhere; }
-.exif-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-@media (max-width: 540px) { .exif-fields dl > div { grid-template-columns: 1fr; gap: 4px; } }

@@ -1,0 +1,125 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Watermark.Avalonia.Controls">
+  <Styles.Resources>
+    <SplineEasing x:Key="MultiFrameModeEase" X1="0.25" Y1="0.1" X2="0.25" Y2="1" />
+    <ControlTheme x:Key="MultiFrameModeTheme" TargetType="Button">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="ClipToBounds" Value="False" />
+      <Setter Property="Background" Value="#FFFFFF" />
+      <Setter Property="BorderBrush" Value="#2E64748B" />
+      <Setter Property="Foreground" Value="#263244" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid>
+            <Border Name="ModeSelectionHalo" Margin="-1" CornerRadius="9" BorderThickness="1"
+                    BorderBrush="#142F81FF" Opacity="0" IsHitTestVisible="False">
+              <Border.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="{StaticResource MultiFrameModeEase}" />
+                </Transitions>
+              </Border.Transitions>
+            </Border>
+            <Border Name="ModeSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                    Padding="{TemplateBinding Padding}" BackgroundSizing="OuterBorderEdge">
+              <Border.Transitions>
+                <Transitions>
+                  <BrushTransition Property="Background" Duration="0:0:0.12" Easing="{StaticResource MultiFrameModeEase}" />
+                  <BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="{StaticResource MultiFrameModeEase}" />
+                </Transitions>
+              </Border.Transitions>
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+            <controls:DesktopAccountFocusOutline Name="ModeFocusOutline" Margin="-2" TargetCornerRadius="{TemplateBinding CornerRadius}"
+                                                 Inset="1" IsVisible="False" IsHitTestVisible="False" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:disabled">
+        <Setter Property="Background" Value="#F4F5F7" />
+        <Setter Property="Foreground" Value="#98A2B3" />
+        <Setter Property="Opacity" Value="0.72" />
+      </Style>
+      <Style Selector="^.active">
+        <Setter Property="Background" Value="#EDF5FF" />
+        <Setter Property="BorderBrush" Value="#2F81FF" />
+        <Setter Property="Foreground" Value="#155FCF" />
+      </Style>
+      <Style Selector="^:pointerover:not(:disabled)">
+        <Setter Property="Background" Value="#F8FBFF" />
+        <Setter Property="BorderBrush" Value="#9FC3F5" />
+      </Style>
+      <Style Selector="^.active /template/ Border#ModeSelectionHalo">
+        <Setter Property="Opacity" Value="1" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ controls|DesktopAccountFocusOutline#ModeFocusOutline">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="controls|MultiFrameProgressBar">
+    <!-- Original 30% primary over the inspector's #F7F8FA surface. -->
+    <Setter Property="Background" Value="#C0B4FC" />
+    <Setter Property="Foreground" Value="#4318FF" />
+  </Style>
+  <Style Selector="controls|MultiFrameProgressBar:indeterminate">
+    <Style.Animations>
+      <Animation Duration="0:0:2.2" IterationCount="Infinite">
+        <KeyFrame Cue="0%">
+          <Setter Property="CyclePosition" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="CyclePosition" Value="1" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Button.multi-button"><Setter Property="Theme" Value="{StaticResource CropButtonTheme}" /></Style>
+  <Style Selector="Button.multi-button:not(.multi-frame-role):not(.multi-frame-disclosure):pressed"><Setter Property="Opacity" Value="0.8" /></Style>
+  <Style Selector="Button.multi-button:disabled"><Setter Property="Opacity" Value="0.45" /></Style>
+  <Style Selector="Button.multi-mode"><Setter Property="Theme" Value="{StaticResource MultiFrameModeTheme}" /></Style>
+  <Style Selector="controls|NativeCssTextBlock.multi-mode-detail"><Setter Property="Foreground" Value="#7B8492" /></Style>
+  <Style Selector="Button.multi-mode:disabled controls|NativeCssTextBlock.multi-mode-detail"><Setter Property="Foreground" Value="#A3AAB5" /></Style>
+  <Style Selector="CheckBox.multi-check">
+    <Setter Property="ClipToBounds" Value="False" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="13,*" ColumnSpacing="5" Background="Transparent">
+          <Grid Width="13" Height="13" VerticalAlignment="Center">
+            <Border Name="Box" Width="13" Height="13" Background="White" BorderBrush="#767676" BorderThickness="1" CornerRadius="2" />
+            <Path Name="Tick" IsVisible="False" IsHitTestVisible="False" Stroke="White" StrokeThickness="2.08"
+                  Data="M 2.6,6.5 L 5.2,9.1 L 10.4,2.6" />
+            <controls:DesktopAccountFocusOutline Name="CheckFocusOutline" Margin="-4" TargetCornerRadius="3"
+                                                  IsHitTestVisible="False" IsVisible="False" />
+          </Grid>
+          <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox.multi-check:checked /template/ Border#Box">
+    <Setter Property="Background" Value="#2F81FF" />
+    <Setter Property="BorderBrush" Value="#2F81FF" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="CheckBox.multi-check:checked /template/ Path#Tick"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="CheckBox.multi-check:pointerover:not(:disabled):not(:checked) /template/ Border#Box">
+    <Setter Property="BorderBrush" Value="#4F4F4F" />
+  </Style>
+  <Style Selector="CheckBox.multi-check:pointerover:not(:disabled):checked /template/ Border#Box">
+    <Setter Property="Background" Value="#0061F6" />
+    <Setter Property="BorderBrush" Value="#0061F6" />
+  </Style>
+  <Style Selector="CheckBox.multi-check:pressed:not(:checked) /template/ Border#Box">
+    <Setter Property="BorderBrush" Value="#8D8D8D" />
+  </Style>
+  <Style Selector="CheckBox.multi-check:pressed:checked /template/ Border#Box">
+    <Setter Property="Background" Value="#67A3FF" />
+    <Setter Property="BorderBrush" Value="#67A3FF" />
+  </Style>
+  <Style Selector="CheckBox.multi-check:focus-visible /template/ controls|DesktopAccountFocusOutline#CheckFocusOutline"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="CheckBox.multi-check:keyboard-focus /template/ controls|DesktopAccountFocusOutline#CheckFocusOutline"><Setter Property="IsVisible" Value="True" /></Style>
+</Styles>

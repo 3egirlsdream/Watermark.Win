@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>1.2.26</Version>
+    <RootNamespace>Watermark.Avalonia</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>Assets/app.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <!-- The existing Windows updater and desktop shortcut launch Watermark.Win.exe. -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">
+    <AssemblyName>Watermark.Win</AssemblyName>
+    <Version>1.2.28</Version>
+    <DefineConstants>$(DefineConstants);WATERMARK_WINDOWS_UI_FONT</DefineConstants>
+    <WatermarkWindowsDesktop>true</WatermarkWindowsDesktop>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <DefineConstants>$(DefineConstants);WATERMARK_NATIVE_AOT</DefineConstants>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <RdXmlFile Include="rd.xml" />
+    <TrimmerRootAssembly Include="Watermark.Shared" />
+    <TrimmerRootAssembly Include="Watermark.Editor" />
+    <TrimmerRootAssembly Include="Watermark.Workspace" />
+    <TrimmerRootAssembly Include="Watermark.NativeUI" />
+    <TrimmerRootAssembly Include="$(AssemblyName)" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Watermark.Avalonia.Tests" />
+    <AvaloniaResource Include="Assets/app.ico" />
+    <AvaloniaResource Include="Assets/app-macos.icns" />
+    <EmbeddedResource Include="Assets/Account/Vip.svg" LogicalName="Account.Vip.svg" />
+    <EmbeddedResource Include="Assets/Account/Expired.svg" LogicalName="Account.Expired.svg" />
+    <EmbeddedResource Include="Assets/Account/Coin.svg" LogicalName="Account.Coin.svg" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
+    <ProjectReference Include="../Watermark.Editor/Watermark.Editor.csproj" />
+    <ProjectReference Include="../Watermark.Workspace/Watermark.Workspace.csproj" />
+    <ProjectReference Include="../Watermark.NativeUI/Watermark.NativeUI.csproj" />
+    <Compile Remove="Controls/**/*.cs;Rendering/**/*.cs" />
+    <AvaloniaXaml Remove="Controls/**/*.axaml" />
+    <AvaloniaResource Remove="Controls/**/*.axaml" />
+    <Content Include="../Watermark.NativeUI/Assets/Phosphor-LICENSE" Link="licenses/Phosphor-LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Watermark.NativeUI/Assets/Cursors/Chromium-LICENSE.txt" Link="licenses/Chromium-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../THIRD-PARTY-NOTICES" Link="THIRD-PARTY-NOTICES" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../native/third_party/avalonia-skia-11.3.23/licence.md" Link="licenses/Avalonia-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../native/third_party/avalonia-skia-11.3.23/NOTICE.md" Link="licenses/Avalonia-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" Link="licenses/LibRaw-CDDL-1.0.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" Link="licenses/LibRaw-COPYRIGHT.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../native/third_party/tiff-4.7.2/LICENSE.md" Link="licenses/LibTIFF-4.7.2.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../native/licenses/OCIO-DEPENDENCIES.txt" Link="licenses/OCIO-DEPENDENCIES.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="Platforms/Windows/MiSans.targets" Condition="'$(WatermarkWindowsDesktop)' == 'true'" />
+  <Import Project="../native/Watermark.Native.Desktop.targets" />
+  <Import Project="../native/Avalonia.Skia.Source.props" />
+  <Target Name="BuildMacOSChromeLibrary" AfterTargets="Build"
+          Condition="$([MSBuild]::IsOSPlatform('osx'))"
+          Inputs="Platforms/MacOS/WindowShadow.mm"
+          Outputs="$(OutputPath)libWatermarkMacChrome.dylib">
+    <PropertyGroup>
+      <_MacChromeArch Condition="'$(RuntimeIdentifier)' == 'osx-x64'">x86_64</_MacChromeArch>
+      <_MacChromeArch Condition="'$(_MacChromeArch)' == ''">arm64</_MacChromeArch>
+    </PropertyGroup>
+    <Exec Command="clang++ -fobjc-arc -dynamiclib -arch $(_MacChromeArch) -mmacosx-version-min=12.0 'Platforms/MacOS/WindowShadow.mm' -framework AppKit -framework Foundation -framework QuartzCore -install_name @rpath/libWatermarkMacChrome.dylib -o '$(OutputPath)libWatermarkMacChrome.dylib'" />
+  </Target>
+  <Target Name="CopyMacOSChromeLibraryToPublish" AfterTargets="Publish"
+          Condition="$([MSBuild]::IsOSPlatform('osx')) And Exists('$(OutputPath)libWatermarkMacChrome.dylib')">
+    <Copy SourceFiles="$(OutputPath)libWatermarkMacChrome.dylib" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

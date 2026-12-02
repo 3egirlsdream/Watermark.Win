@@ -21,6 +21,9 @@ param(
     [switch]$SkipTests,
 
     [Parameter(DontShow = $true)]
+    [switch]$SkipTestExecution,
+
+    [Parameter(DontShow = $true)]
     [switch]$Clean
 )
 
@@ -179,6 +182,9 @@ if ($ChildBuild) {
         if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
             throw "MSVC cl.exe for $Arch is unavailable. Add the $Arch C++ build tools in Visual Studio Installer."
         }
+        if ($Arch -eq "arm64" -and (Get-Command cl.exe).Source -notmatch '\\arm64\\cl\.exe$') {
+            throw "MSVC ARM64 target tools are missing. Install the C++ ARM64 build tools; the existing ARM64 artifact has not been replaced."
+        }
         if (-not (Get-Command cmake.exe -ErrorAction SilentlyContinue)) {
             throw "cmake.exe is unavailable. Add C++ CMake tools in Visual Studio Installer."
         }
@@ -188,6 +194,7 @@ if ($ChildBuild) {
             Arch = $Arch
         }
         if ($SkipTests) { $buildParameters.SkipTests = $true }
+        if ($SkipTestExecution) { $buildParameters.SkipTestExecution = $true }
         if ($Clean) { $buildParameters.Clean = $true }
 
         Write-Step "Build Watermark.Imaging.Native.dll for $Arch"
@@ -215,12 +222,6 @@ try {
         (Join-Path $root "native/third_party/tiff-4.7.2/CMakeLists.txt"),
         (Join-Path $root "native/Watermark.Imaging.Native/CMakeLists.txt")
     )
-    foreach ($requiredPath in $requiredPaths) {
-        if (-not (Test-Path $requiredPath)) {
-            throw "Required source is missing: $requiredPath"
-        }
-    }
-
     Write-Step "Find Visual Studio 2026/MSVC"
     $VsInstallPath = Find-VisualStudio
     Write-Host "Visual Studio: $VsInstallPath"
@@ -233,6 +234,9 @@ try {
     Write-Step "Verify locked offline dependency archives"
     & $CMakePath "-DWMI_ROOT=$root" -DWMI_EXTRACT=ON -P (Join-Path $root "native/cmake/PrepareLockedDependencies.cmake")
     Assert-LastExitCode "Locked dependency verification"
+    foreach ($requiredPath in $requiredPaths) {
+        if (-not (Test-Path $requiredPath)) { throw "Required source is missing after offline preparation: $requiredPath" }
+    }
 
     $resolvedHostArch = Resolve-HostArchitecture
     $currentPowerShell = (Get-Process -Id $PID).Path
@@ -246,7 +250,7 @@ try {
             "-VsInstallPath", $VsInstallPath,
             "-NoPause"
         )
-        if ($skipArchitectureTests) { $childArguments += "-SkipTests" }
+        if ($skipArchitectureTests) { $childArguments += "-SkipTestExecution" }
         if ($Clean) { $childArguments += "-Clean" }
         & $currentPowerShell @childArguments
         Assert-LastExitCode "$buildArch child build"

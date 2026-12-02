@@ -10,7 +10,6 @@
 
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
-| Mac Catalyst | arm64、x86_64 | `artifacts/maccatalyst/Watermark.Imaging.Native.xcframework` |
 | iOS 设备 | arm64 | `artifacts/ios/Watermark.Imaging.Native.xcframework` |
 | iOS 模拟器 | arm64、x86_64 | `artifacts/ios/Watermark.Imaging.Native.xcframework` |
 | Android | arm64-v8a | `artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so` |
@@ -18,9 +17,7 @@
 | Windows | x64 | `artifacts/win-x64/Watermark.Imaging.Native.dll` |
 | Windows | ARM64 | `artifacts/win-arm64/Watermark.Imaging.Native.dll` |
 
-`Watermark.Andorid.csproj` 通过 `NativeReference` 和 `AndroidNativeLibrary`
-按目标框架打包 Apple/Android 产物；`Watermark.Win.csproj` 根据 Windows RID
-复制对应 DLL。普通应用构建不会调用 `native/scripts` 下的原生重编脚本。
+iOS 和 Android 的 Avalonia 宿主分别使用 `NativeReference` 与 `AndroidNativeLibrary` 打包原生库。Windows 桌面宿主按 RID 复制对应 DLL。普通应用构建不会调用 `native/scripts` 下的原生重编脚本。
 
 ## 源码与依赖策略
 

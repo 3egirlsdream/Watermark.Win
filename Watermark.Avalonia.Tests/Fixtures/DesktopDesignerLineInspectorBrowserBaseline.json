@@ -1,0 +1,12 @@
+{
+  "source": "Original Windows WebView2 full WMTemplateDesigner, selected from canvas and layer tree at 200% scaling",
+  "sourceCaptureSha256": "df879a9ec8b62fb176bc06fd8559972cf04c9ef3cc1134b999f8a004fb7cb949",
+  "clientSize": [900, 640],
+  "section": [630, 149, 259, 275.5],
+  "directions": [[645, 210.5, 113, 30], [761, 210.5, 113, 30]],
+  "thicknessTrack": [684, 257.5, 107, 30],
+  "lengthTrack": [684, 308.5, 107, 30],
+  "colorSwatch": [642, 375.5, 34, 34],
+  "colorInput": [682, 375.5, 159, 34],
+  "menu": ["重命名", "复制", "删除"]
+}

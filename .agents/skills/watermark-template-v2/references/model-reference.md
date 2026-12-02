@@ -60,6 +60,12 @@ WMCanvasSerialize
 
 新保存配置只写上述新字段，不写 `CanvasType`、`CustomWidth/CustomHeight`、`LengthWidthRatio`、`FixImage`、`CoverPhoto/CoverPhotoAspectRatio`。`Global.ReadConfig` 仍识别这些旧字段并即时迁移；重新保存后不保证旧版应用可以读取。
 
+### 当前序列化器与交付格式的区别
+
+`WMTemplateStore` 通过 `Global.CanvasSerializeTemplateFile` 写入模板文件。V2 文件省略节点顶层的 `Margin`、`Transform`、容器的旧定位和布局字段及文字的旧 `Percent`，完整保留 `Style.Margin`、`Style.Transform` 与 Logo 的回退尺寸。写入时为六位画布、容器、文字及分割线颜色补上不透明 Alpha。撤销、预览缓存和旧模板读取沿用现有序列化和迁移入口。生成文件后仍需运行严格校验并读回渲染。
+
+代码构建的 Logo 在显式设置 `Style.Width/Height` 后仍可能保留默认 `Percent=0`；新交付配置应显式给出正数业务回退值，并保持实际布局使用的 Style 尺寸。已有两节点隔离样例已验证规范化前后 1080×720 像素完全一致，但其他模板仍需各自核对，不能由此承诺任意模板等价。
+
 ## 3. 扁平层级
 
 `PNode`：

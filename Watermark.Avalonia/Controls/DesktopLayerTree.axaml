@@ -1,0 +1,55 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Watermark.Avalonia.Controls">
+  <Style Selector="Button.desktop-layer-action">
+    <Setter Property="Theme" Value="{StaticResource CropButtonTheme}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.desktop-layer-action:pointerover">
+    <Setter Property="Background" Value="#215C6B80" />
+  </Style>
+  <Style Selector="Button.desktop-layer-add">
+    <Setter Property="Theme" Value="{StaticResource WorkspaceToolbarButtonTheme}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="TextBox.desktop-layer-name">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Foreground" Value="#253246" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="TextBox.desktop-layer-name.windows-layer-name">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_BorderElement" Padding="{TemplateBinding Padding}">
+          <ScrollViewer Name="PART_ScrollViewer" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+            <local:LayerRenameTextPresenter Name="PART_TextPresenter"
+                Text="{TemplateBinding Text, Mode=TwoWay}"
+                CaretIndex="{TemplateBinding CaretIndex}"
+                CaretBlinkInterval="{TemplateBinding CaretBlinkInterval}"
+                SelectionStart="{TemplateBinding SelectionStart}"
+                SelectionEnd="{TemplateBinding SelectionEnd}"
+                SelectionBrush="{TemplateBinding SelectionBrush}"
+                SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                CaretBrush="{TemplateBinding CaretBrush}"
+                LineHeight="{TemplateBinding LineHeight}"
+                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </ScrollViewer>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="TextBox.desktop-layer-name /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="BorderBrush" Value="#4F83CC" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+  <Style Selector="MenuItem.desktop-layer-add-item /template/ Border#PART_LayoutRoot, MenuItem.desktop-layer-context-item /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="MenuItem.desktop-layer-add-item:selected /template/ Border#PART_LayoutRoot, MenuItem.desktop-layer-add-item:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="#0A000000" />
+  </Style>
+  <Style Selector="MenuItem.desktop-layer-context-item:selected /template/ Border#PART_LayoutRoot, MenuItem.desktop-layer-context-item:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="#EDF2F8" />
+  </Style>
+</Styles>

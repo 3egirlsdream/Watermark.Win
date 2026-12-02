@@ -1,0 +1,145 @@
+name: Avalonia Windows
+
+on:
+  pull_request:
+  push:
+    branches: [master, codex/avalonia-next]
+  workflow_dispatch:
+
+concurrency:
+  group: avalonia-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  windows:
+    name: Windows Avalonia .NET 10 (${{ matrix.runtime }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: win-x64
+            runner: windows-latest
+          - runtime: win-arm64
+            runner: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Configure SSH for private submodule
+        shell: bash
+        env:
+          SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
+          SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$SUBMODULE_SSH_KEY" || -z "$SUBMODULE_KNOWN_HOSTS" ]]; then
+            echo "::error::SUBMODULE_SSH_KEY and SUBMODULE_KNOWN_HOSTS must be configured."
+            exit 1
+          fi
+
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$SUBMODULE_SSH_KEY" > "$HOME/.ssh/watermark_submodule_key"
+          printf '%s\n' "$SUBMODULE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/watermark_submodule_key" "$HOME/.ssh/known_hosts"
+
+      - name: Check out Watermark.Shared submodule
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global url."git@github.com:".insteadOf "https://github.com/"
+          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/watermark_submodule_key -o BatchMode=yes -o IdentitiesOnly=yes" \
+            git submodule update --init --recursive
+
+      - name: Remove private submodule credential
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$HOME/.ssh/watermark_submodule_key"
+          git config --global --unset-all url."git@github.com:".insteadOf || true
+      - uses: actions/setup-dotnet@v5
+        id: setup-dotnet
+        with:
+          dotnet-version: 10.0.x
+      - name: Pin .NET SDK for this run
+        shell: pwsh
+        run: >-
+          dotnet new globaljson
+          --sdk-version "${{ steps.setup-dotnet.outputs.dotnet-version }}"
+          --roll-forward latestPatch
+          --force
+      - name: Restore the Windows test projects for .NET 10
+        if: matrix.runtime == 'win-x64'
+        shell: pwsh
+        run: dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
+      - name: Test Windows desktop and shared code on .NET 10
+        if: matrix.runtime == 'win-x64'
+        shell: pwsh
+        run: ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore
+      - name: Verify desktop native packaging contracts
+        if: matrix.runtime == 'win-x64'
+        shell: pwsh
+        run: |
+          $CMakeDirectory = Split-Path (Get-Command cmake -ErrorAction Stop).Source
+          ./native/tests/verify-desktop-packaging.ps1 -CMakeDirectory $CMakeDirectory
+      - name: Publish and verify Windows x64 and ARM64 packages
+        if: matrix.runtime == 'win-x64'
+        shell: pwsh
+        run: |
+          foreach ($runtime in 'win-x64', 'win-arm64') {
+            $package = "artifacts/windows-publish/$runtime"
+            dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj --configuration Release --framework net10.0 --runtime $runtime --self-contained true --output $package
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $report = "artifacts/test-results/avalonia-windows-ci/packages/$runtime.json"
+            if ($runtime -eq 'win-x64') {
+              ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory $package -ReportPath $report
+            } else {
+              ./scripts/Test-AvaloniaWindowsPackage.ps1 -PackageDirectory $package -Runtime $runtime -ReportPath $report
+            }
+          }
+      - name: Publish and run the Native AOT package
+        shell: pwsh
+        run: |
+          $runtime = '${{ matrix.runtime }}'
+          ./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime $runtime -Smoke -ReportPath "artifacts/test-results/avalonia-windows-ci/aot/$runtime.json"
+      - name: Upload Windows .NET 10 test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-windows-test-results-${{ matrix.runtime }}
+          path: artifacts/test-results/avalonia-windows-ci/**
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Windows packages
+        if: matrix.runtime == 'win-x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-windows-packages
+          path: artifacts/windows-publish/**
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the Windows update archive
+        if: matrix.runtime == 'win-x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: litograph-windows-update
+          path: artifacts/windows-release/Litograph-Windows-*.zip
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the Native AOT package
+        uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-windows-aot-${{ matrix.runtime }}
+          path: artifacts/windows-aot/${{ matrix.runtime }}/**
+          if-no-files-found: error
+          retention-days: 14

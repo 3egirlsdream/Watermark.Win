@@ -1,0 +1,254 @@
+{
+  "provenance": "Original resource management within the desktop auxiliary shell, measured in visible Windows WebView2 at 2x scaling.",
+  "sourceSha256": {
+    "Watermark.Razor/Components/Desktop/WMDesktopResourceLibraryPage.razor": "f4f739cecf7ae85f577467defc9b30cd996c8fd58a059703d1fed6064d8c71c0",
+    "Watermark.Razor/Components/Desktop/WMDesktopResourceLibraryPage.razor.css": "a7e5dc4ccf0aaebf8b97c820199aa18f17add5bc2b0cb76dd6d371ebf45a0f3e"
+  },
+  "cases": {
+    "standard": {
+      "viewportWidth": 1087,
+      "captureSha256": "288c7fe29f5acc78c884dc05256c86dcf4257d7be477bb36eba9631237742413",
+      "states": {
+        "logos": {
+          "width": 903,
+          "parts": {
+            "heading": { "x": 0, "y": 0, "width": 903, "height": 114.6953125 },
+            "title": { "x": 26, "y": 49, "width": 242, "height": 25.1953125 },
+            "subtitle": { "x": 26, "y": 79.1953125, "width": 242, "height": 16.5 },
+            "import": { "x": 783, "y": 41.84375, "width": 94, "height": 34 },
+            "importIcon": { "x": 797, "y": 50.84375, "width": 16, "height": 16 },
+            "importText": { "x": 819, "y": 50.59375, "width": 44, "height": 16.5 },
+            "toolbar": { "x": 0, "y": 114.6953125, "width": 903, "height": 48 },
+            "summary": { "x": 207, "y": 130.6953125, "width": 150, "height": 15 },
+            "tabs": { "x": 24, "y": 121.1953125, "width": 169, "height": 34 },
+            "logos": { "x": 27, "y": 124.1953125, "width": 87, "height": 28 },
+            "logoIcon": { "x": 38, "y": 130.1953125, "width": 16, "height": 16 },
+            "logoText": { "x": 59, "y": 129.9453125, "width": 44, "height": 16.5 },
+            "fonts": { "x": 114, "y": 124.1953125, "width": 76, "height": 28 },
+            "fontIcon": { "x": 125, "y": 130.1953125, "width": 16, "height": 16 },
+            "fontText": { "x": 146, "y": 129.9453125, "width": 33, "height": 16.5 },
+            "refresh": { "x": 851, "y": 124.1953125, "width": 28, "height": 28 },
+            "refreshIcon": { "x": 857, "y": 130.1953125, "width": 16, "height": 16 },
+            "preview": { "x": 25, "y": 183.6953125, "width": 157.796875, "height": 157.796875 },
+            "remove": { "x": 148.796875, "y": 352.4921875, "width": 28, "height": 28 },
+            "removeIcon": { "x": 154.796875, "y": 358.4921875, "width": 16, "height": 16 }
+          },
+          "cards": [
+            { "x": 24, "y": 182.6953125, "width": 159.796875, "height": 209.8046875 },
+            { "x": 197.796875, "y": 182.6953125, "width": 159.796875, "height": 209.8046875 },
+            { "x": 371.59375, "y": 182.6953125, "width": 159.8046875, "height": 209.8046875 },
+            { "x": 545.3984375, "y": 182.6953125, "width": 159.796875, "height": 209.8046875 },
+            { "x": 719.1953125, "y": 182.6953125, "width": 159.8046875, "height": 209.8046875 },
+            { "x": 24, "y": 406.5, "width": 159.796875, "height": 209.796875 },
+            { "x": 197.796875, "y": 406.5, "width": 159.796875, "height": 209.796875 }
+          ]
+        },
+        "fonts": {
+          "width": 903,
+          "parts": {
+            "heading": { "x": 0, "y": 0, "width": 903, "height": 114.6953125 },
+            "title": { "x": 26, "y": 49, "width": 242, "height": 25.1953125 },
+            "subtitle": { "x": 26, "y": 79.1953125, "width": 242, "height": 16.5 },
+            "import": { "x": 783, "y": 41.84375, "width": 94, "height": 34 },
+            "importIcon": { "x": 797, "y": 50.84375, "width": 16, "height": 16 },
+            "importText": { "x": 819, "y": 50.59375, "width": 44, "height": 16.5 },
+            "toolbar": { "x": 0, "y": 114.6953125, "width": 903, "height": 48 },
+            "summary": { "x": 207, "y": 130.6953125, "width": 92.09375, "height": 15 },
+            "tabs": { "x": 24, "y": 121.1953125, "width": 169, "height": 34 },
+            "logos": { "x": 27, "y": 124.1953125, "width": 87, "height": 28 },
+            "logoIcon": { "x": 38, "y": 130.1953125, "width": 16, "height": 16 },
+            "logoText": { "x": 59, "y": 129.9453125, "width": 44, "height": 16.5 },
+            "fonts": { "x": 114, "y": 124.1953125, "width": 76, "height": 28 },
+            "fontIcon": { "x": 125, "y": 130.1953125, "width": 16, "height": 16 },
+            "fontText": { "x": 146, "y": 129.9453125, "width": 33, "height": 16.5 },
+            "refresh": { "x": 851, "y": 124.1953125, "width": 28, "height": 28 },
+            "refreshIcon": { "x": 857, "y": 130.1953125, "width": 16, "height": 16 },
+            "preview": { "x": 25, "y": 183.6953125, "width": 418.5, "height": 104.625 },
+            "remove": { "x": 409.5, "y": 299.3203125, "width": 28, "height": 28 },
+            "removeIcon": { "x": 415.5, "y": 305.3203125, "width": 16, "height": 16 },
+            "download": { "x": 818, "y": 299.3203125, "width": 52, "height": 28 }
+          },
+          "cards": [
+            { "x": 24, "y": 182.6953125, "width": 420.5, "height": 156.625 },
+            { "x": 458.5, "y": 182.6953125, "width": 420.5, "height": 156.625 },
+            { "x": 24, "y": 353.3203125, "width": 420.5, "height": 156.625 }
+          ]
+        }
+      }
+    },
+    "compact": {
+      "viewportWidth": 900,
+      "captureSha256": "ab9d21b5e90a750d5d70e7361cc3e56bb9e17738090b0e9d61a501a31ad90cee",
+      "states": {
+        "logos": {
+          "width": 746,
+          "parts": {
+            "heading": { "x": 0, "y": 0, "width": 746, "height": 114.6953125 },
+            "title": { "x": 26, "y": 49, "width": 242, "height": 25.1953125 },
+            "subtitle": { "x": 26, "y": 79.1953125, "width": 242, "height": 16.5 },
+            "import": { "x": 626, "y": 41.84375, "width": 94, "height": 34 },
+            "importIcon": { "x": 640, "y": 50.84375, "width": 16, "height": 16 },
+            "importText": { "x": 662, "y": 50.59375, "width": 44, "height": 16.5 },
+            "toolbar": { "x": 0, "y": 114.6953125, "width": 746, "height": 48 },
+            "summary": { "x": 207, "y": 130.6953125, "width": 150, "height": 15 },
+            "tabs": { "x": 24, "y": 121.1953125, "width": 169, "height": 34 },
+            "logos": { "x": 27, "y": 124.1953125, "width": 87, "height": 28 },
+            "logoIcon": { "x": 38, "y": 130.1953125, "width": 16, "height": 16 },
+            "logoText": { "x": 59, "y": 129.9453125, "width": 44, "height": 16.5 },
+            "fonts": { "x": 114, "y": 124.1953125, "width": 76, "height": 28 },
+            "fontIcon": { "x": 125, "y": 130.1953125, "width": 16, "height": 16 },
+            "fontText": { "x": 146, "y": 129.9453125, "width": 33, "height": 16.5 },
+            "refresh": { "x": 694, "y": 124.1953125, "width": 28, "height": 28 },
+            "refreshIcon": { "x": 700, "y": 130.1953125, "width": 16, "height": 16 },
+            "preview": { "x": 25, "y": 183.6953125, "width": 162, "height": 162 },
+            "remove": { "x": 153, "y": 356.6953125, "width": 28, "height": 28 },
+            "removeIcon": { "x": 159, "y": 362.6953125, "width": 16, "height": 16 }
+          },
+          "cards": [
+            { "x": 24, "y": 182.6953125, "width": 164, "height": 214 },
+            { "x": 202, "y": 182.6953125, "width": 164, "height": 214 },
+            { "x": 380, "y": 182.6953125, "width": 164, "height": 214 },
+            { "x": 558, "y": 182.6953125, "width": 164, "height": 214 },
+            { "x": 24, "y": 410.6953125, "width": 164, "height": 214 },
+            { "x": 202, "y": 410.6953125, "width": 164, "height": 214 },
+            { "x": 380, "y": 410.6953125, "width": 164, "height": 214 }
+          ]
+        },
+        "fonts": {
+          "width": 746,
+          "parts": {
+            "heading": { "x": 0, "y": 0, "width": 746, "height": 114.6953125 },
+            "title": { "x": 26, "y": 49, "width": 242, "height": 25.1953125 },
+            "subtitle": { "x": 26, "y": 79.1953125, "width": 242, "height": 16.5 },
+            "import": { "x": 626, "y": 41.84375, "width": 94, "height": 34 },
+            "importIcon": { "x": 640, "y": 50.84375, "width": 16, "height": 16 },
+            "importText": { "x": 662, "y": 50.59375, "width": 44, "height": 16.5 },
+            "toolbar": { "x": 0, "y": 114.6953125, "width": 746, "height": 48 },
+            "summary": { "x": 207, "y": 130.6953125, "width": 92.09375, "height": 15 },
+            "tabs": { "x": 24, "y": 121.1953125, "width": 169, "height": 34 },
+            "logos": { "x": 27, "y": 124.1953125, "width": 87, "height": 28 },
+            "logoIcon": { "x": 38, "y": 130.1953125, "width": 16, "height": 16 },
+            "logoText": { "x": 59, "y": 129.9453125, "width": 44, "height": 16.5 },
+            "fonts": { "x": 114, "y": 124.1953125, "width": 76, "height": 28 },
+            "fontIcon": { "x": 125, "y": 130.1953125, "width": 16, "height": 16 },
+            "fontText": { "x": 146, "y": 129.9453125, "width": 33, "height": 16.5 },
+            "refresh": { "x": 694, "y": 124.1953125, "width": 28, "height": 28 },
+            "refreshIcon": { "x": 700, "y": 130.1953125, "width": 16, "height": 16 },
+            "preview": { "x": 25, "y": 183.6953125, "width": 340, "height": 85 },
+            "remove": { "x": 331, "y": 279.6953125, "width": 28, "height": 28 },
+            "removeIcon": { "x": 337, "y": 285.6953125, "width": 16, "height": 16 },
+            "download": { "x": 661, "y": 279.6953125, "width": 52, "height": 28 }
+          },
+          "cards": [
+            { "x": 24, "y": 182.6953125, "width": 342, "height": 137 },
+            { "x": 380, "y": 182.6953125, "width": 342, "height": 137 },
+            { "x": 24, "y": 333.6953125, "width": 342, "height": 137 }
+          ]
+        }
+      }
+    },
+    "wide": {
+      "viewportWidth": 1280,
+      "captureSha256": "859b37f212144df4eb51ec160bea8ff353ed1151c24451d194b355cce9e85933",
+      "states": {
+        "logos": {
+          "width": 1096,
+          "parts": {
+            "heading": { "x": 0, "y": 0, "width": 1096, "height": 114.6953125 },
+            "title": { "x": 26, "y": 49, "width": 242, "height": 25.1953125 },
+            "subtitle": { "x": 26, "y": 79.1953125, "width": 242, "height": 16.5 },
+            "import": { "x": 976, "y": 41.84375, "width": 94, "height": 34 },
+            "importIcon": { "x": 990, "y": 50.84375, "width": 16, "height": 16 },
+            "importText": { "x": 1012, "y": 50.59375, "width": 44, "height": 16.5 },
+            "toolbar": { "x": 0, "y": 114.6953125, "width": 1096, "height": 48 },
+            "summary": { "x": 207, "y": 130.6953125, "width": 150, "height": 15 },
+            "tabs": { "x": 24, "y": 121.1953125, "width": 169, "height": 34 },
+            "logos": { "x": 27, "y": 124.1953125, "width": 87, "height": 28 },
+            "logoIcon": { "x": 38, "y": 130.1953125, "width": 16, "height": 16 },
+            "logoText": { "x": 59, "y": 129.9453125, "width": 44, "height": 16.5 },
+            "fonts": { "x": 114, "y": 124.1953125, "width": 76, "height": 28 },
+            "fontIcon": { "x": 125, "y": 130.1953125, "width": 16, "height": 16 },
+            "fontText": { "x": 146, "y": 129.9453125, "width": 33, "height": 16.5 },
+            "refresh": { "x": 1044, "y": 124.1953125, "width": 28, "height": 28 },
+            "refreshIcon": { "x": 1050, "y": 130.1953125, "width": 16, "height": 16 },
+            "preview": { "x": 25, "y": 183.6953125, "width": 161, "height": 161 },
+            "remove": { "x": 152, "y": 355.6953125, "width": 28, "height": 28 },
+            "removeIcon": { "x": 158, "y": 361.6953125, "width": 16, "height": 16 }
+          },
+          "cards": [
+            { "x": 24, "y": 182.6953125, "width": 163, "height": 213 },
+            { "x": 201, "y": 182.6953125, "width": 163, "height": 213 },
+            { "x": 378, "y": 182.6953125, "width": 163, "height": 213 },
+            { "x": 555, "y": 182.6953125, "width": 163, "height": 213 },
+            { "x": 732, "y": 182.6953125, "width": 163, "height": 213 },
+            { "x": 909, "y": 182.6953125, "width": 163, "height": 213 },
+            { "x": 24, "y": 409.6953125, "width": 163, "height": 213 }
+          ]
+        },
+        "fonts": {
+          "width": 1096,
+          "parts": {
+            "heading": { "x": 0, "y": 0, "width": 1096, "height": 114.6953125 },
+            "title": { "x": 26, "y": 49, "width": 242, "height": 25.1953125 },
+            "subtitle": { "x": 26, "y": 79.1953125, "width": 242, "height": 16.5 },
+            "import": { "x": 976, "y": 41.84375, "width": 94, "height": 34 },
+            "importIcon": { "x": 990, "y": 50.84375, "width": 16, "height": 16 },
+            "importText": { "x": 1012, "y": 50.59375, "width": 44, "height": 16.5 },
+            "toolbar": { "x": 0, "y": 114.6953125, "width": 1096, "height": 48 },
+            "summary": { "x": 207, "y": 130.6953125, "width": 92.09375, "height": 15 },
+            "tabs": { "x": 24, "y": 121.1953125, "width": 169, "height": 34 },
+            "logos": { "x": 27, "y": 124.1953125, "width": 87, "height": 28 },
+            "logoIcon": { "x": 38, "y": 130.1953125, "width": 16, "height": 16 },
+            "logoText": { "x": 59, "y": 129.9453125, "width": 44, "height": 16.5 },
+            "fonts": { "x": 114, "y": 124.1953125, "width": 76, "height": 28 },
+            "fontIcon": { "x": 125, "y": 130.1953125, "width": 16, "height": 16 },
+            "fontText": { "x": 146, "y": 129.9453125, "width": 33, "height": 16.5 },
+            "refresh": { "x": 1044, "y": 124.1953125, "width": 28, "height": 28 },
+            "refreshIcon": { "x": 1050, "y": 130.1953125, "width": 16, "height": 16 },
+            "preview": { "x": 25, "y": 183.6953125, "width": 338, "height": 84.5 },
+            "remove": { "x": 329, "y": 279.1953125, "width": 28, "height": 28 },
+            "removeIcon": { "x": 335, "y": 285.1953125, "width": 16, "height": 16 },
+            "download": { "x": 657, "y": 279.1953125, "width": 52, "height": 28 }
+          },
+          "cards": [
+            { "x": 24, "y": 182.6953125, "width": 340, "height": 136.5 },
+            { "x": 378, "y": 182.6953125, "width": 340, "height": 136.5 },
+            { "x": 732, "y": 182.6953125, "width": 340, "height": 136.5 }
+          ]
+        }
+      }
+    },
+    "empty": {
+      "viewportWidth": 1087,
+      "captureSha256": "0fceb9e56c2f368c9e90ee92a8273072125f24b9c78a98328eccecc9153c11fa",
+      "states": {
+        "logos": {
+          "width": 903,
+          "parts": {
+            "heading": { "x": 0, "y": 0, "width": 903, "height": 114.6953125 },
+            "title": { "x": 26, "y": 49, "width": 242, "height": 25.1953125 },
+            "subtitle": { "x": 26, "y": 79.1953125, "width": 242, "height": 16.5 },
+            "import": { "x": 783, "y": 41.84375, "width": 94, "height": 34 },
+            "importIcon": { "x": 797, "y": 50.84375, "width": 16, "height": 16 },
+            "importText": { "x": 819, "y": 50.59375, "width": 44, "height": 16.5 },
+            "toolbar": { "x": 0, "y": 114.6953125, "width": 903, "height": 48 },
+            "summary": { "x": 207, "y": 130.6953125, "width": 151.0703125, "height": 15 },
+            "tabs": { "x": 24, "y": 121.1953125, "width": 169, "height": 34 },
+            "logos": { "x": 27, "y": 124.1953125, "width": 87, "height": 28 },
+            "logoIcon": { "x": 38, "y": 130.1953125, "width": 16, "height": 16 },
+            "logoText": { "x": 59, "y": 129.9453125, "width": 44, "height": 16.5 },
+            "fonts": { "x": 114, "y": 124.1953125, "width": 76, "height": 28 },
+            "fontIcon": { "x": 125, "y": 130.1953125, "width": 16, "height": 16 },
+            "fontText": { "x": 146, "y": 129.9453125, "width": 33, "height": 16.5 },
+            "refresh": { "x": 851, "y": 124.1953125, "width": 28, "height": 28 },
+            "refreshIcon": { "x": 857, "y": 130.1953125, "width": 16, "height": 16 },
+            "emptyIcon": { "x": 429.5, "y": 313.9453125, "width": 44, "height": 44 },
+            "emptyTitle": { "x": 402.5, "y": 365.9453125, "width": 98, "height": 21 },
+            "emptyText": { "x": 363.5, "y": 394.9453125, "width": 176, "height": 16.5 }
+          },
+          "cards": []
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "provenance": "Original WMDesktopTemplateLibraryPage computed DOM in visible Windows WebView2 at 2x scaling.",
+  "sourceSha256": {
+    "Watermark.Razor/Components/Desktop/WMDesktopTemplateLibraryPage.razor": "bf5ea203c8a9f901f6d593ffe7ab9cc29097b6f92e183f1fca485f976d9a0a39",
+    "Watermark.Razor/Components/Desktop/WMDesktopTemplateLibraryPage.razor.css": "1f486ab55906f78a112c24e4db9661e8cd6dd4a6ed4257fbe12c1e50a3771bc3"
+  },
+  "outline": { "style": "auto", "width": 1, "color": "#101010", "offset": 0 },
+  "cases": {
+    "wide": {
+      "width": 1087,
+      "captureSha256": "94cd458fc331bf70acd759dfb727db9a75d0e9859aa3e97bce5844fc3081dfb1",
+      "rects": {
+        "heading": {"x":0,"y":0,"width":1087,"height":114.6953125},
+        "title": {"x":26,"y":49,"width":242,"height":25.1953125},
+        "subtitle": {"x":26,"y":79.1953125,"width":242,"height":16.5},
+        "search": {"x":653,"y":41.84375,"width":230,"height":34},
+        "input": {"x":687,"y":42.84375,"width":185,"height":32},
+        "searchIcon": {"x":664,"y":50.84375,"width":16,"height":16},
+        "refresh": {"x":891,"y":41.84375,"width":70,"height":34},
+        "refresh-icon": {"x":904,"y":50.84375,"width":16,"height":16},
+        "refresh-label": {"x":926,"y":50.59375,"width":22,"height":16.5},
+        "create": {"x":969,"y":41.84375,"width":92,"height":34},
+        "create-icon": {"x":982,"y":50.84375,"width":16,"height":16},
+        "create-label": {"x":1004,"y":50.59375,"width":44,"height":16.5},
+        "card": {"x":24,"y":134.6953125,"width":249.25,"height":280.9375},
+        "preview": {"x":25,"y":135.6953125,"width":247.25,"height":185.4375},
+        "badge": {"x":32,"y":294.6328125,"width":48,"height":19.5},
+        "name": {"x":36,"y":331.1328125,"width":225.25,"height":18},
+        "description": {"x":36,"y":352.1328125,"width":225.25,"height":13.5},
+        "actions": {"x":25,"y":373.6328125,"width":247.25,"height":41},
+        "upload": {"x":31,"y":380.6328125,"width":100.625,"height":28},
+        "upload-icon": {"x":60.8125,"y":386.6328125,"width":16,"height":16},
+        "upload-label": {"x":81.8125,"y":387.1328125,"width":20,"height":15},
+        "edit": {"x":131.625,"y":380.6328125,"width":100.625,"height":28},
+        "edit-icon": {"x":161.4375,"y":386.6328125,"width":16,"height":16},
+        "edit-label": {"x":182.4375,"y":387.1328125,"width":20,"height":15},
+        "delete": {"x":232.25,"y":380.6328125,"width":34,"height":28},
+        "delete-icon": {"x":241.25,"y":386.6328125,"width":16,"height":16}
+      }
+    },
+    "compact": {
+      "width": 900,
+      "captureSha256": "2b518399269dc8447f9c5a4d8ae7ce95c4d905ee6ea9c410c79dd000d5954862",
+      "rects": {
+        "heading": {"x":0,"y":0,"width":900,"height":172.6953125},
+        "title": {"x":26,"y":49,"width":242,"height":25.1953125},
+        "subtitle": {"x":26,"y":79.1953125,"width":242,"height":16.5},
+        "search": {"x":26,"y":119.6953125,"width":670,"height":34},
+        "input": {"x":60,"y":120.6953125,"width":625,"height":32},
+        "searchIcon": {"x":37,"y":128.6953125,"width":16,"height":16},
+        "refresh": {"x":704,"y":119.6953125,"width":70,"height":34},
+        "refresh-icon": {"x":717,"y":128.6953125,"width":16,"height":16},
+        "refresh-label": {"x":739,"y":128.4453125,"width":22,"height":16.5},
+        "create": {"x":782,"y":119.6953125,"width":92,"height":34},
+        "create-icon": {"x":795,"y":128.6953125,"width":16,"height":16},
+        "create-label": {"x":817,"y":128.4453125,"width":44,"height":16.5},
+        "card": {"x":24,"y":192.6953125,"width":274.6640625,"height":299.9921875},
+        "preview": {"x":25,"y":193.6953125,"width":272.6640625,"height":204.4921875},
+        "badge": {"x":32,"y":371.6875,"width":48,"height":19.5},
+        "name": {"x":36,"y":408.1875,"width":250.6640625,"height":18},
+        "description": {"x":36,"y":429.1875,"width":250.6640625,"height":13.5},
+        "actions": {"x":25,"y":450.6875,"width":272.6640625,"height":41},
+        "upload": {"x":31,"y":457.6875,"width":113.328125,"height":28},
+        "upload-icon": {"x":67.1640625,"y":463.6875,"width":16,"height":16},
+        "upload-label": {"x":88.1640625,"y":464.1875,"width":20,"height":15},
+        "edit": {"x":144.328125,"y":457.6875,"width":113.3359375,"height":28},
+        "edit-icon": {"x":180.4921875,"y":463.6875,"width":16,"height":16},
+        "edit-label": {"x":201.4921875,"y":464.1875,"width":20,"height":15},
+        "delete": {"x":257.6640625,"y":457.6875,"width":34,"height":28},
+        "delete-icon": {"x":266.6640625,"y":463.6875,"width":16,"height":16}
+      }
+    }
+  }
+}

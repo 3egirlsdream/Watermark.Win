@@ -1,0 +1,447 @@
+using Avalonia.Media;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
+
+namespace Watermark.Avalonia.Export;
+
+/// <summary>
+/// Base adapter that reuses the canonical <see cref="WMWorkspaceController"/> export pipeline
+/// (fingerprinted <see cref="WMFullResolutionRenderService"/> + <see cref="WMLocalExportSink"/>)
+/// so Watermark, StarTrail, and ColorGrade never duplicate decoding, replay, or encoding work.
+/// </summary>
+public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
+{
+    private readonly WMNativeWorkspaceHost host;
+    private readonly IWMExternalActionService external;
+    private readonly Func<WMWorkspaceMedia, IImage?>? thumbnailProvider;
+    private readonly Func<Task<bool>>? applyUnappliedEditsAsync;
+    private readonly long expectedSessionGeneration;
+    private readonly string? expectedSessionId;
+    private CancellationTokenSource? activeExportCts;
+    private TaskCompletionSource? activeExportCompletion;
+    private bool choosingDirectory;
+    private long directoryRequestVersion;
+    private bool disposed;
+
+    protected WorkspaceDesktopExportAdapterBase(
+        WMNativeWorkspaceHost host,
+        IWMExternalActionService external,
+        Func<WMWorkspaceMedia, IImage?>? thumbnailProvider = null,
+        Func<Task<bool>>? applyUnappliedEditsAsync = null)
+    {
+        this.host = host ?? throw new ArgumentNullException(nameof(host));
+        this.external = external ?? throw new ArgumentNullException(nameof(external));
+        this.thumbnailProvider = thumbnailProvider;
+        this.applyUnappliedEditsAsync = applyUnappliedEditsAsync;
+        var initial = host.Controller.State;
+        expectedSessionId = initial.SessionId;
+        expectedSessionGeneration = initial.SessionGeneration;
+        this.host.Controller.Changed += OnControllerStateChanged;
+    }
+
+    protected WMNativeWorkspaceHost Host => host;
+    protected WMWorkspaceState CurrentState => host.Controller.State;
+    protected bool CanApplyUnappliedEdits => applyUnappliedEditsAsync is not null;
+
+    public DesktopExportSnapshot Snapshot => BuildSnapshot(CurrentState);
+    public event Action? Changed;
+
+    protected abstract DesktopExportSnapshot BuildSnapshot(WMWorkspaceState state);
+
+    protected virtual IReadOnlyList<string> ResolveExportTargetIds(WMWorkspaceState state, bool retryFailed)
+    {
+        if (retryFailed)
+            return state.GetRetryableExportMediaIds();
+        return state.Media.Where(media => media.IsSelected).Select(media => media.Id).ToArray();
+    }
+
+    protected virtual bool IsEffectApplied(WMWorkspaceState state, WMWorkspaceMedia media) => false;
+
+    protected DesktopExportItem CreateMediaItem(WMWorkspaceState state, WMWorkspaceMedia media, string effectLabel, bool isSelected)
+    {
+        var hasEffect = IsEffectApplied(state, media);
+        var dims = media.Artifact.Width > 0 && media.Artifact.Height > 0
+            ? $"{media.Artifact.Width} × {media.Artifact.Height}"
+            : "原图";
+        var subtitle = hasEffect ? $"{dims} · {effectLabel}" : dims;
+        return new DesktopExportItem(
+            media.Id,
+            media.DisplayName,
+            subtitle,
+            isSelected,
+            hasEffect,
+            thumbnailProvider is null ? null : () => thumbnailProvider(media));
+    }
+
+    protected bool CanPng16 => host.Capabilities.Probe(WMImagingFeature.Png16).IsAvailable;
+    protected bool CanTiff16 => host.Capabilities.Probe(WMImagingFeature.Tiff16).IsAvailable;
+
+    /// <summary>Converts workspace ActiveJob.Progress (0-100) into a normalized 0-1 fraction.</summary>
+    protected static double ResolveExportProgress(WMWorkspaceState state) =>
+        state.ActiveJob.Kind == WMWorkspaceJobKind.Export
+            ? Math.Clamp(state.ActiveJob.Progress / 100d, 0d, 1d)
+            : 0d;
+
+    protected bool IsSessionCurrent(WMWorkspaceState state) =>
+        !disposed && state.Recovery is null
+        && state.SessionId == expectedSessionId
+        && state.SessionGeneration == expectedSessionGeneration;
+
+    protected void NotifyChanged()
+    {
+        if (!disposed) Changed?.Invoke();
+    }
+
+    public virtual Task UpdateDraftAsync(WMExportDraft draft)
+    {
+        if (disposed || !IsSessionCurrent(CurrentState)) return Task.CompletedTask;
+        return host.Controller.UpdateExportDraftAsync(draft);
+    }
+
+    public virtual async Task<bool> SetDestinationAsync(WMExportDestinationKind destination)
+    {
+        if (disposed || !IsSessionCurrent(CurrentState)) return false;
+        if (destination != WMExportDestinationKind.SystemPicker)
+        {
+            directoryRequestVersion++;
+            await host.Controller.UpdateExportDraftAsync(CurrentState.ExportTool.Draft with
+            {
+                Destination = destination,
+                DestinationDirectory = null
+            });
+            return true;
+        }
+        return await SelectExportDirectoryAsync();
+    }
+
+    public virtual Task ToggleItemSelectionAsync(string itemId)
+    {
+        if (disposed || !IsSessionCurrent(CurrentState) || CurrentState.ExportTool.IsBusy)
+            return Task.CompletedTask;
+        return host.Controller.ToggleMediaSelectionAsync(itemId);
+    }
+
+    public virtual Task SetAllItemsSelectionAsync(bool selected)
+    {
+        var state = CurrentState;
+        if (disposed || !IsSessionCurrent(state) || state.ExportTool.IsBusy)
+            return Task.CompletedTask;
+        return host.Controller.SetAllMediaSelectionAsync(selected, state.SessionGeneration);
+    }
+
+    public virtual async Task SelectEffectItemsOnlyAsync()
+    {
+        var state = CurrentState;
+        if (disposed || !IsSessionCurrent(state) || state.ExportTool.IsBusy)
+            return;
+        var effectIds = state.Media
+            .Where(media => IsEffectApplied(state, media))
+            .Select(media => media.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var media in state.Media)
+        {
+            var desired = effectIds.Contains(media.Id);
+            if (media.IsSelected != desired)
+                await host.Controller.ToggleMediaSelectionAsync(media.Id);
+        }
+    }
+
+    public virtual async Task<bool> ApplyUnappliedEditsAsync()
+    {
+        if (disposed || applyUnappliedEditsAsync is null) return false;
+        var applied = await applyUnappliedEditsAsync();
+        NotifyChanged();
+        return applied;
+    }
+
+    public async Task<IReadOnlyList<WMExportItemResult>> StartExportAsync(bool retryFailed, CancellationToken cancellationToken)
+    {
+        var expected = CurrentState;
+        if (disposed || choosingDirectory || !IsSessionCurrent(expected))
+            return [];
+        if (expected.ExportTool.IsBusy || activeExportCts is { IsCancellationRequested: false })
+            return [];
+
+        var previous = activeExportCompletion;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        activeExportCompletion = completion;
+        activeExportCts = linked;
+        try
+        {
+            if (previous is not null) await previous.Task;
+            if (!IsSessionCurrent(CurrentState) || linked.IsCancellationRequested)
+                return [];
+
+            var snapshot = Snapshot;
+            if (snapshot.HasUnappliedEdits)
+                throw new InvalidOperationException(snapshot.UnappliedEditsMessage ?? "请先应用当前调整后再导出。");
+
+            var draft = CurrentState.ExportTool.Draft;
+            if ((draft.Destination == WMExportDestinationKind.SystemPicker || draft.Format == WMExportFormat.Tiff16)
+                && string.IsNullOrWhiteSpace(draft.DestinationDirectory))
+            {
+                if (!await SelectExportDirectoryAsync()) return [];
+            }
+
+            if (!IsSessionCurrent(CurrentState) || linked.IsCancellationRequested)
+                return [];
+
+            var current = CurrentState;
+            var targets = ResolveExportTargetIds(current, retryFailed);
+            if (targets.Count == 0)
+                throw new InvalidOperationException(retryFailed ? "没有可重试的失败项。" : "请先选择至少一张要导出的图片。");
+
+            if (retryFailed)
+                await host.Controller.RetryFailedExportAsync(linked.Token);
+            else
+                await host.Controller.StartExportAsync(targets, linked.Token);
+
+            if (!IsSessionCurrent(CurrentState) || linked.IsCancellationRequested)
+                return [];
+
+            if (CurrentState.ErrorMessage is { Length: > 0 } error)
+                throw new InvalidOperationException(error);
+
+            var results = CurrentState.ExportTool.Results;
+            if (retryFailed)
+            {
+                var attempted = targets.ToHashSet(StringComparer.Ordinal);
+                results = results.Where(result => attempted.Contains(result.MediaId)).ToArray();
+            }
+            return results;
+        }
+        finally
+        {
+            if (ReferenceEquals(activeExportCompletion, completion))
+            {
+                activeExportCts = null;
+                activeExportCompletion = null;
+            }
+            completion.SetResult();
+            NotifyChanged();
+        }
+    }
+
+    public Task CancelExportAsync()
+    {
+        if (activeExportCts is { } cts)
+        {
+            cts.Cancel();
+            return Task.CompletedTask;
+        }
+        if (CurrentState.ActiveJob.Kind == WMWorkspaceJobKind.Export && CurrentState.ExportTool.IsBusy)
+            return host.Controller.CancelActiveJobAsync();
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> RevealFolderAsync(string path) => external.RevealFolderAsync(path);
+
+    public string? ResolveContainingFolder(string? destinationHandle) => external.ResolveContainingFolder(destinationHandle);
+
+    private async Task<bool> SelectExportDirectoryAsync()
+    {
+        if (choosingDirectory || disposed) return false;
+        choosingDirectory = true;
+        var request = ++directoryRequestVersion;
+        var state = CurrentState;
+        try
+        {
+            var directory = await external.PickFolderAsync();
+            if (request != directoryRequestVersion || !IsSessionCurrent(state) || string.IsNullOrWhiteSpace(directory))
+                return false;
+            await host.Controller.UpdateExportDraftAsync(CurrentState.ExportTool.Draft with
+            {
+                Destination = WMExportDestinationKind.SystemPicker,
+                DestinationDirectory = directory
+            });
+            return true;
+        }
+        finally
+        {
+            choosingDirectory = false;
+        }
+    }
+
+    private void OnControllerStateChanged(WMWorkspaceState _) => NotifyChanged();
+
+    public async ValueTask DisposeAsync()
+    {
+        if (disposed) return;
+        disposed = true;
+        host.Controller.Changed -= OnControllerStateChanged;
+        directoryRequestVersion++;
+        var pending = activeExportCompletion?.Task;
+        activeExportCts?.Cancel();
+        if (pending is not null)
+            await pending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+}
+
+/// <summary>Adapter for exporting watermarked / template-rendered photos.</summary>
+public sealed class WatermarkDesktopExportAdapter(
+    WMNativeWorkspaceHost host,
+    IWMExternalActionService external,
+    Func<WMWorkspaceMedia, IImage?>? thumbnailProvider = null,
+    Func<bool>? hasPendingTemplateEdits = null,
+    Func<Task<bool>>? commitPendingTemplateEditsAsync = null)
+    : WorkspaceDesktopExportAdapterBase(host, external, thumbnailProvider, commitPendingTemplateEditsAsync)
+{
+    protected override bool IsEffectApplied(WMWorkspaceState state, WMWorkspaceMedia media) =>
+        Host.Controller.GetMediaTemplateId(media.Id) is not null;
+
+    protected override DesktopExportSnapshot BuildSnapshot(WMWorkspaceState state)
+    {
+        var items = state.Media
+            .Select(media => CreateMediaItem(state, media, "已加水印", media.IsSelected))
+            .ToArray();
+        var hasUnapplied = state.HasTransientEdits || (hasPendingTemplateEdits?.Invoke() == true);
+        var watermarkedCount = items.Count(item => item.HasEffect);
+        var hint = watermarkedCount > 0 && watermarkedCount < items.Length
+            ? $"列表中有 {watermarkedCount} 张已套用模板水印，其余图片将按原图导出。"
+            : null;
+        return new DesktopExportSnapshot(
+            Kind: DesktopExportScenarioKind.Watermark,
+            ScenarioBadge: "水印成片",
+            WindowTitle: "导出水印图片",
+            Subtitle: "按当前模板布局与 EXIF 信息批量渲染高清成片",
+            ActionVerb: "导出水印图片",
+            ItemNoun: "张水印图片",
+            Draft: state.ExportTool.Draft,
+            Capabilities: new DesktopExportCapabilities(
+                CanPng16: CanPng16,
+                CanTiff16: CanTiff16,
+                SupportsBatchSelection: true,
+                SupportsEffectFilter: watermarkedCount > 0 && watermarkedCount < items.Length,
+                EffectFilterLabel: "仅已加水印",
+                RecommendedFormat: WMExportFormat.Jpeg8),
+            Items: items,
+            Results: state.ExportTool.Results,
+            IsBusy: state.ExportTool.IsBusy,
+            Progress: ResolveExportProgress(state),
+            ProgressMessage: state.ActiveJob.Kind == WMWorkspaceJobKind.Export ? state.ActiveJob.Message : string.Empty,
+            HasUnappliedEdits: hasUnapplied,
+            UnappliedEditsMessage: hasUnapplied ? "当前画布有尚未应用的模板调整，应用后再导出可确保输出与预览一致。" : null,
+            UnappliedEditsActionLabel: hasUnapplied && CanApplyUnappliedEdits ? "应用当前模板" : null,
+            ScenarioHint: hint);
+    }
+}
+
+/// <summary>
+/// Adapter for exporting StarTrail / MultiFrame synthesized results.
+/// Reuses the synthesized full-resolution 16-bit master artifact directly without re-running frame stacking.
+/// </summary>
+public sealed class StarTrailDesktopExportAdapter(
+    WMNativeWorkspaceHost host,
+    IWMExternalActionService external,
+    string? targetMediaId = null,
+    string stackTitle = "星轨",
+    Func<WMWorkspaceMedia, IImage?>? thumbnailProvider = null,
+    Func<Task<bool>>? commitPendingStackAsync = null)
+    : WorkspaceDesktopExportAdapterBase(host, external, thumbnailProvider, commitPendingStackAsync)
+{
+    private WMWorkspaceMedia? ResolveMasterMedia(WMWorkspaceState state)
+    {
+        if (!string.IsNullOrWhiteSpace(targetMediaId))
+        {
+            var matched = state.Media.FirstOrDefault(media => string.Equals(media.Id, targetMediaId, StringComparison.Ordinal));
+            if (matched is not null) return matched;
+        }
+        return state.CurrentMedia ?? state.Media.FirstOrDefault();
+    }
+
+    protected override bool IsEffectApplied(WMWorkspaceState state, WMWorkspaceMedia media) => true;
+
+    protected override IReadOnlyList<string> ResolveExportTargetIds(WMWorkspaceState state, bool retryFailed)
+    {
+        if (retryFailed) return base.ResolveExportTargetIds(state, retryFailed: true);
+        return ResolveMasterMedia(state) is { } master ? [master.Id] : [];
+    }
+
+    public override Task ToggleItemSelectionAsync(string itemId) => Task.CompletedTask;
+    public override Task SetAllItemsSelectionAsync(bool selected) => Task.CompletedTask;
+
+    protected override DesktopExportSnapshot BuildSnapshot(WMWorkspaceState state)
+    {
+        var master = ResolveMasterMedia(state);
+        IReadOnlyList<DesktopExportItem> items = master is null
+            ? []
+            : [CreateMediaItem(state, master, $"{stackTitle}合成母版", isSelected: true)];
+        var hasHighPrecision = master?.Artifact.HighPrecision is { FilePath.Length: > 0 };
+        var hasUnapplied = state.HasTransientEdits && state.TransientEditMode == WMWorkspaceMode.MultiFrame;
+        return new DesktopExportSnapshot(
+            Kind: DesktopExportScenarioKind.StarTrail,
+            ScenarioBadge: $"{stackTitle}合成",
+            WindowTitle: $"导出{stackTitle}图片",
+            Subtitle: $"基于{stackTitle}合成结果导出成片，保留暗部与星点细节",
+            ActionVerb: $"导出{stackTitle}图片",
+            ItemNoun: $"张{stackTitle}成片",
+            Draft: state.ExportTool.Draft,
+            Capabilities: new DesktopExportCapabilities(
+                CanPng16: CanPng16,
+                CanTiff16: CanTiff16,
+                SupportsBatchSelection: false,
+                SupportsEffectFilter: false,
+                RecommendedFormat: CanPng16 ? WMExportFormat.Png16 : WMExportFormat.Jpeg8),
+            Items: items,
+            Results: state.ExportTool.Results,
+            IsBusy: state.ExportTool.IsBusy,
+            Progress: ResolveExportProgress(state),
+            ProgressMessage: state.ActiveJob.Kind == WMWorkspaceJobKind.Export ? state.ActiveJob.Message : string.Empty,
+            HasUnappliedEdits: hasUnapplied,
+            UnappliedEditsMessage: hasUnapplied ? $"当前{stackTitle}仅为预览，需先生成全分辨率合成母版后再导出。" : null,
+            UnappliedEditsActionLabel: hasUnapplied && CanApplyUnappliedEdits ? "生成全分辨率母版" : null,
+            ScenarioHint: hasHighPrecision
+                ? "已就绪 16-bit 全分辨率合成母版，导出时直接复用该母版编码，不会重复堆栈。"
+                : "建议使用 PNG 16 或 TIFF 16 保留星轨高光过渡与后期空间。");
+    }
+}
+
+/// <summary>Adapter for exporting color-graded photos using the shared full-resolution color pipeline.</summary>
+public sealed class ColorGradeDesktopExportAdapter(
+    WMNativeWorkspaceHost host,
+    IWMExternalActionService external,
+    Func<WMWorkspaceMedia, IImage?>? thumbnailProvider = null,
+    Func<Task<bool>>? commitPendingGradeAsync = null)
+    : WorkspaceDesktopExportAdapterBase(host, external, thumbnailProvider, commitPendingGradeAsync)
+{
+    protected override bool IsEffectApplied(WMWorkspaceState state, WMWorkspaceMedia media) =>
+        state.ColorGradeTool.Draft.ReferenceMapping.Enabled || !string.IsNullOrWhiteSpace(state.ColorGradeTool.SelectedPresetId);
+
+    protected override DesktopExportSnapshot BuildSnapshot(WMWorkspaceState state)
+    {
+        var items = state.Media
+            .Select(media => CreateMediaItem(state, media, "已调色", media.IsSelected))
+            .ToArray();
+        var hasUnapplied = state.HasTransientEdits && state.TransientEditMode == WMWorkspaceMode.ColorGrade;
+        var recipeName = string.IsNullOrWhiteSpace(state.ColorGradeTool.Draft.Name)
+            ? null
+            : state.ColorGradeTool.Draft.Name;
+        var hint = recipeName is null
+            ? "按已应用的调色配方与色彩配置输出成片。"
+            : $"当前调色配方：{recipeName}，导出将复用全分辨率调色管线。";
+        return new DesktopExportSnapshot(
+            Kind: DesktopExportScenarioKind.ColorGrade,
+            ScenarioBadge: "调色成片",
+            WindowTitle: "导出调色图片",
+            Subtitle: "按当前调色曲线、HSL 与参考风格渲染输出高清成片",
+            ActionVerb: "导出调色图片",
+            ItemNoun: "张调色图片",
+            Draft: state.ExportTool.Draft,
+            Capabilities: new DesktopExportCapabilities(
+                CanPng16: CanPng16,
+                CanTiff16: CanTiff16,
+                SupportsBatchSelection: true,
+                SupportsEffectFilter: false,
+                RecommendedFormat: WMExportFormat.Jpeg8),
+            Items: items,
+            Results: state.ExportTool.Results,
+            IsBusy: state.ExportTool.IsBusy,
+            Progress: ResolveExportProgress(state),
+            ProgressMessage: state.ActiveJob.Kind == WMWorkspaceJobKind.Export ? state.ActiveJob.Message : string.Empty,
+            HasUnappliedEdits: hasUnapplied,
+            UnappliedEditsMessage: hasUnapplied ? "当前调色参数尚未应用，请先应用后再导出成片。" : null,
+            UnappliedEditsActionLabel: hasUnapplied && CanApplyUnappliedEdits ? "应用当前调色" : null,
+            ScenarioHint: hint);
+    }
+}

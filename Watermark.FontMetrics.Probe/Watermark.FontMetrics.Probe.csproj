@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup><PackageReference Include="Avalonia.Headless" Version="11.3.23" /><ProjectReference Include="../Watermark.Avalonia/Watermark.Avalonia.csproj" /></ItemGroup>
+  <Import Project="../native/Avalonia.Skia.Source.props" />
+</Project>

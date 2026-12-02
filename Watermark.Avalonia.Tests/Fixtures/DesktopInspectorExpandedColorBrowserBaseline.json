@@ -1,0 +1,1753 @@
+{
+  "provenance": "Windows WebView2 measurements of original MacColorInput, MacSlider and host CSS, with open state seeded by the reference harness.",
+  "cases": {
+    "open-alpha": {
+      "captureSha256": "3b0d6bc4576b3b786874497a8e1f83cc11ecc8048f08eb1ee526f19ba84906cf",
+      "elements": {
+        ".mac-color-input": [
+          {
+            "rect": [
+              0,
+              0,
+              265,
+              251.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-label": [
+          {
+            "rect": [
+              0,
+              0,
+              265,
+              15
+            ],
+            "opacity": "1",
+            "text": "背景颜色",
+            "fontSize": "10px",
+            "fontWeight": "700",
+            "lineHeight": "15px",
+            "color": "rgb(101, 114, 132)"
+          }
+        ],
+        ".color-control-row": [
+          {
+            "rect": [
+              0,
+              21,
+              265,
+              34
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-preview": [
+          {
+            "rect": [
+              0,
+              21,
+              34,
+              34
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".color-text-input": [
+          {
+            "rect": [
+              40,
+              21,
+              189,
+              34
+            ],
+            "value": "#20406080",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".color-expand-button": [
+          {
+            "rect": [
+              235,
+              23,
+              30,
+              30
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".color-expand-button svg": [
+          {
+            "rect": [
+              242,
+              30,
+              16,
+              16
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-palette": [
+          {
+            "rect": [
+              0,
+              61,
+              265,
+              190.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-main-row": [
+          {
+            "rect": [
+              11,
+              72,
+              243,
+              44
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".native-color-picker": [
+          {
+            "rect": [
+              11,
+              72,
+              58,
+              44
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-copy": [
+          {
+            "rect": [
+              79,
+              76.5,
+              100,
+              35
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-copy strong": [
+          {
+            "rect": [
+              79,
+              76.5,
+              100,
+              18
+            ],
+            "opacity": "1",
+            "text": "#204060",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "lineHeight": "18px",
+            "color": "rgb(32, 44, 58)"
+          }
+        ],
+        ".palette-copy span": [
+          {
+            "rect": [
+              79,
+              96.5,
+              100,
+              15
+            ],
+            "opacity": "1",
+            "text": "点击色块打开系统色盘",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(122, 135, 151)"
+          }
+        ],
+        ".quick-colors": [
+          {
+            "rect": [
+              11,
+              126,
+              243,
+              62
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".quick-color": [
+          {
+            "rect": [
+              11,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              42.125,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              73.25,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              104.375,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              135.5,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              166.625,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              197.75,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              228.875,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              11,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              42.125,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              73.25,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              104.375,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              135.5,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              166.625,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              197.75,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              228.875,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".alpha-control": [
+          {
+            "rect": [
+              11,
+              198,
+              243,
+              42.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider": [
+          {
+            "rect": [
+              11,
+              198,
+              243,
+              42.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider-heading": [
+          {
+            "rect": [
+              11,
+              199,
+              243,
+              17.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider-label": [
+          {
+            "rect": [
+              11,
+              201,
+              30,
+              13.5
+            ],
+            "opacity": "1",
+            "text": "透明度",
+            "fontSize": "10px",
+            "fontWeight": "700",
+            "lineHeight": "13.5px",
+            "color": "rgb(101, 114, 132)"
+          }
+        ],
+        ".mac-slider-value": [
+          {
+            "rect": [
+              212,
+              199,
+              42,
+              17.5
+            ],
+            "value": "50%",
+            "opacity": "1",
+            "text": "50%",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "13.5px",
+            "color": "rgb(137, 148, 162)"
+          }
+        ],
+        ".mac-slider-control": [
+          {
+            "rect": [
+              11,
+              217.5,
+              243,
+              20
+            ],
+            "value": "50",
+            "opacity": "1",
+            "disabled": false
+          }
+        ]
+      }
+    },
+    "open-wide": {
+      "captureSha256": "a8b5dc1881fdcb09a2d4aaf609c9406229fa6124aa9b9a6bc186219bed69cb94",
+      "elements": {
+        ".mac-color-input": [
+          {
+            "rect": [
+              0,
+              0,
+              320,
+              251.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-label": [
+          {
+            "rect": [
+              0,
+              0,
+              320,
+              15
+            ],
+            "opacity": "1",
+            "text": "背景颜色",
+            "fontSize": "10px",
+            "fontWeight": "700",
+            "lineHeight": "15px",
+            "color": "rgb(101, 114, 132)"
+          }
+        ],
+        ".color-control-row": [
+          {
+            "rect": [
+              0,
+              21,
+              320,
+              34
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-preview": [
+          {
+            "rect": [
+              0,
+              21,
+              34,
+              34
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".color-text-input": [
+          {
+            "rect": [
+              40,
+              21,
+              244,
+              34
+            ],
+            "value": "#2563EBFF",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".color-expand-button": [
+          {
+            "rect": [
+              290,
+              23,
+              30,
+              30
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".color-expand-button svg": [
+          {
+            "rect": [
+              297,
+              30,
+              16,
+              16
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-palette": [
+          {
+            "rect": [
+              0,
+              61,
+              320,
+              190.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-main-row": [
+          {
+            "rect": [
+              11,
+              72,
+              298,
+              44
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".native-color-picker": [
+          {
+            "rect": [
+              11,
+              72,
+              58,
+              44
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-copy": [
+          {
+            "rect": [
+              79,
+              76.5,
+              100,
+              35
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-copy strong": [
+          {
+            "rect": [
+              79,
+              76.5,
+              100,
+              18
+            ],
+            "opacity": "1",
+            "text": "#2563EB",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "lineHeight": "18px",
+            "color": "rgb(32, 44, 58)"
+          }
+        ],
+        ".palette-copy span": [
+          {
+            "rect": [
+              79,
+              96.5,
+              100,
+              15
+            ],
+            "opacity": "1",
+            "text": "点击色块打开系统色盘",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(122, 135, 151)"
+          }
+        ],
+        ".quick-colors": [
+          {
+            "rect": [
+              11,
+              126,
+              298,
+              62
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".quick-color": [
+          {
+            "rect": [
+              11,
+              126,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              49,
+              126,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              87,
+              126,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              125,
+              126,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              163,
+              126,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              201,
+              126,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              239,
+              126,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              277,
+              126,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              11,
+              160,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              49,
+              160,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              87,
+              160,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              125,
+              160,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              163,
+              160,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              201,
+              160,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              239,
+              160,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              277,
+              160,
+              32,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".alpha-control": [
+          {
+            "rect": [
+              11,
+              198,
+              298,
+              42.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider": [
+          {
+            "rect": [
+              11,
+              198,
+              298,
+              42.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider-heading": [
+          {
+            "rect": [
+              11,
+              199,
+              298,
+              17.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider-label": [
+          {
+            "rect": [
+              11,
+              201,
+              30,
+              13.5
+            ],
+            "opacity": "1",
+            "text": "透明度",
+            "fontSize": "10px",
+            "fontWeight": "700",
+            "lineHeight": "13.5px",
+            "color": "rgb(101, 114, 132)"
+          }
+        ],
+        ".mac-slider-value": [
+          {
+            "rect": [
+              267,
+              199,
+              42,
+              17.5
+            ],
+            "value": "100%",
+            "opacity": "1",
+            "text": "100%",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "13.5px",
+            "color": "rgb(137, 148, 162)"
+          }
+        ],
+        ".mac-slider-control": [
+          {
+            "rect": [
+              11,
+              217.5,
+              298,
+              20
+            ],
+            "value": "100",
+            "opacity": "1",
+            "disabled": false
+          }
+        ]
+      }
+    },
+    "open-locked": {
+      "captureSha256": "e7e47978f08c25562f1fe26ab374860b4676e316152af6708d7b80f14093974a",
+      "elements": {
+        ".mac-color-input": [
+          {
+            "rect": [
+              0,
+              0,
+              265,
+              251.5
+            ],
+            "opacity": "0.58"
+          }
+        ],
+        ".color-label": [
+          {
+            "rect": [
+              0,
+              0,
+              265,
+              15
+            ],
+            "opacity": "1",
+            "text": "背景颜色",
+            "fontSize": "10px",
+            "fontWeight": "700",
+            "lineHeight": "15px",
+            "color": "rgb(101, 114, 132)"
+          }
+        ],
+        ".color-control-row": [
+          {
+            "rect": [
+              0,
+              21,
+              265,
+              34
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-preview": [
+          {
+            "rect": [
+              0,
+              21,
+              34,
+              34
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": true
+          }
+        ],
+        ".color-text-input": [
+          {
+            "rect": [
+              40,
+              21,
+              189,
+              34
+            ],
+            "value": "#2563EBFF",
+            "opacity": "1",
+            "disabled": true
+          }
+        ],
+        ".color-expand-button": [
+          {
+            "rect": [
+              235,
+              23,
+              30,
+              30
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": true
+          }
+        ],
+        ".color-expand-button svg": [
+          {
+            "rect": [
+              242,
+              30,
+              16,
+              16
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-palette": [
+          {
+            "rect": [
+              0,
+              61,
+              265,
+              190.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-main-row": [
+          {
+            "rect": [
+              11,
+              72,
+              243,
+              44
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".native-color-picker": [
+          {
+            "rect": [
+              11,
+              72,
+              58,
+              44
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-copy": [
+          {
+            "rect": [
+              79,
+              76.5,
+              100,
+              35
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-copy strong": [
+          {
+            "rect": [
+              79,
+              76.5,
+              100,
+              18
+            ],
+            "opacity": "1",
+            "text": "#2563EB",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "lineHeight": "18px",
+            "color": "rgb(32, 44, 58)"
+          }
+        ],
+        ".palette-copy span": [
+          {
+            "rect": [
+              79,
+              96.5,
+              100,
+              15
+            ],
+            "opacity": "1",
+            "text": "点击色块打开系统色盘",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(122, 135, 151)"
+          }
+        ],
+        ".quick-colors": [
+          {
+            "rect": [
+              11,
+              126,
+              243,
+              62
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".quick-color": [
+          {
+            "rect": [
+              11,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              42.125,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              73.25,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              104.375,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              135.5,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              166.625,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              197.75,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              228.875,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              11,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              42.125,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              73.25,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              104.375,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              135.5,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              166.625,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              197.75,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              228.875,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".alpha-control": [
+          {
+            "rect": [
+              11,
+              198,
+              243,
+              42.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider": [
+          {
+            "rect": [
+              11,
+              198,
+              243,
+              42.5
+            ],
+            "opacity": "0.56"
+          }
+        ],
+        ".mac-slider-heading": [
+          {
+            "rect": [
+              11,
+              199,
+              243,
+              17.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider-label": [
+          {
+            "rect": [
+              11,
+              201,
+              30,
+              13.5
+            ],
+            "opacity": "1",
+            "text": "透明度",
+            "fontSize": "10px",
+            "fontWeight": "700",
+            "lineHeight": "13.5px",
+            "color": "rgb(101, 114, 132)"
+          }
+        ],
+        ".mac-slider-value": [
+          {
+            "rect": [
+              212,
+              199,
+              42,
+              17.5
+            ],
+            "value": "100%",
+            "opacity": "1",
+            "text": "100%",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "13.5px",
+            "color": "rgb(137, 148, 162)"
+          }
+        ],
+        ".mac-slider-control": [
+          {
+            "rect": [
+              11,
+              217.5,
+              243,
+              20
+            ],
+            "value": "100",
+            "opacity": "1",
+            "disabled": true
+          }
+        ]
+      }
+    },
+    "open-zero": {
+      "captureSha256": "d7e928467a6bd008a75c5648f5d94c7a202eb11f2ca494e1a8717242cbb4f222",
+      "elements": {
+        ".mac-color-input": [
+          {
+            "rect": [
+              0,
+              0,
+              265,
+              251.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-label": [
+          {
+            "rect": [
+              0,
+              0,
+              265,
+              15
+            ],
+            "opacity": "1",
+            "text": "背景颜色",
+            "fontSize": "10px",
+            "fontWeight": "700",
+            "lineHeight": "15px",
+            "color": "rgb(101, 114, 132)"
+          }
+        ],
+        ".color-control-row": [
+          {
+            "rect": [
+              0,
+              21,
+              265,
+              34
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-preview": [
+          {
+            "rect": [
+              0,
+              21,
+              34,
+              34
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".color-text-input": [
+          {
+            "rect": [
+              40,
+              21,
+              189,
+              34
+            ],
+            "value": "#ABCDEF00",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".color-expand-button": [
+          {
+            "rect": [
+              235,
+              23,
+              30,
+              30
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".color-expand-button svg": [
+          {
+            "rect": [
+              242,
+              30,
+              16,
+              16
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".color-palette": [
+          {
+            "rect": [
+              0,
+              61,
+              265,
+              190.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-main-row": [
+          {
+            "rect": [
+              11,
+              72,
+              243,
+              44
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".native-color-picker": [
+          {
+            "rect": [
+              11,
+              72,
+              58,
+              44
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-copy": [
+          {
+            "rect": [
+              79,
+              76.5,
+              100,
+              35
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".palette-copy strong": [
+          {
+            "rect": [
+              79,
+              76.5,
+              100,
+              18
+            ],
+            "opacity": "1",
+            "text": "#ABCDEF",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "lineHeight": "18px",
+            "color": "rgb(32, 44, 58)"
+          }
+        ],
+        ".palette-copy span": [
+          {
+            "rect": [
+              79,
+              96.5,
+              100,
+              15
+            ],
+            "opacity": "1",
+            "text": "点击色块打开系统色盘",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "15px",
+            "color": "rgb(122, 135, 151)"
+          }
+        ],
+        ".quick-colors": [
+          {
+            "rect": [
+              11,
+              126,
+              243,
+              62
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".quick-color": [
+          {
+            "rect": [
+              11,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              42.125,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              73.25,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              104.375,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              135.5,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              166.625,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              197.75,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              228.875,
+              126,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              11,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              42.125,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              73.25,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              104.375,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              135.5,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              166.625,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              197.75,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          },
+          {
+            "rect": [
+              228.875,
+              160,
+              25.125,
+              28
+            ],
+            "value": "",
+            "opacity": "1",
+            "disabled": false
+          }
+        ],
+        ".alpha-control": [
+          {
+            "rect": [
+              11,
+              198,
+              243,
+              42.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider": [
+          {
+            "rect": [
+              11,
+              198,
+              243,
+              42.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider-heading": [
+          {
+            "rect": [
+              11,
+              199,
+              243,
+              17.5
+            ],
+            "opacity": "1"
+          }
+        ],
+        ".mac-slider-label": [
+          {
+            "rect": [
+              11,
+              201,
+              30,
+              13.5
+            ],
+            "opacity": "1",
+            "text": "透明度",
+            "fontSize": "10px",
+            "fontWeight": "700",
+            "lineHeight": "13.5px",
+            "color": "rgb(101, 114, 132)"
+          }
+        ],
+        ".mac-slider-value": [
+          {
+            "rect": [
+              212,
+              199,
+              42,
+              17.5
+            ],
+            "value": "0%",
+            "opacity": "1",
+            "text": "0%",
+            "fontSize": "10px",
+            "fontWeight": "400",
+            "lineHeight": "13.5px",
+            "color": "rgb(137, 148, 162)"
+          }
+        ],
+        ".mac-slider-control": [
+          {
+            "rect": [
+              11,
+              217.5,
+              243,
+              20
+            ],
+            "value": "0",
+            "opacity": "1",
+            "disabled": false
+          }
+        ]
+      }
+    }
+  }
+}

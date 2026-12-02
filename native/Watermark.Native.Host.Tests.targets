@@ -1,6 +1,9 @@
 <Project>
   <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <WatermarkNativeMacTestRid Condition="$([System.String]::Copy('$(NETCoreSdkRuntimeIdentifier)').Contains('arm64'))">osx-arm64</WatermarkNativeMacTestRid>
+    <WatermarkNativeMacTestRid Condition="'$(WatermarkNativeMacTestRid)' == ''">osx-x64</WatermarkNativeMacTestRid>
     <WatermarkNativeHostTestArtifact>$(MSBuildThisFileDirectory)build/wrapper/host-ocio/libWatermark.Imaging.Native.dylib</WatermarkNativeHostTestArtifact>
+    <WatermarkNativeHostTestArtifact Condition="Exists('$(MSBuildThisFileDirectory)artifacts/$(WatermarkNativeMacTestRid)/libWatermark.Imaging.Native.dylib')">$(MSBuildThisFileDirectory)artifacts/$(WatermarkNativeMacTestRid)/libWatermark.Imaging.Native.dylib</WatermarkNativeHostTestArtifact>
     <WatermarkNativeHostTestFileName>libWatermark.Imaging.Native.dylib</WatermarkNativeHostTestFileName>
   </PropertyGroup>
 
@@ -21,6 +24,6 @@
   <Target Name="WarnWhenWatermarkNativeHostTestArtifactIsMissing"
           BeforeTargets="VSTest"
           Condition="'$(WatermarkNativeHostTestArtifact)' != '' And !Exists('$(WatermarkNativeHostTestArtifact)')">
-    <Warning Text="Watermark.Imaging.Native 宿主测试库不存在：$(WatermarkNativeHostTestArtifact)。macOS 请先运行 native/scripts/build-native-host.sh。" />
+    <Warning Text="Watermark.Imaging.Native 宿主测试库不存在：$(WatermarkNativeHostTestArtifact)。macOS 请先运行 native/scripts/build-native-macos.sh。build-native-host.sh 仅提供不含 RAW/TIFF 的调色冒烟库。" />
   </Target>
 </Project>

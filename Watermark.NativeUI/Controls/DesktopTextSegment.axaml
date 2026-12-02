@@ -1,0 +1,66 @@
+<Styles xmlns="https://github.com/avaloniaui">
+  <Style Selector="Button.text-editor-command /template/ Border#SelectFocusOutline">
+    <Setter Property="BorderBrush" Value="#61176FD1" />
+    <Setter Property="CornerRadius" Value="11" />
+  </Style>
+  <Style Selector="Button.text-segment-action /template/ Border#SelectFocusOutline">
+    <Setter Property="CornerRadius" Value="10" />
+  </Style>
+
+  <Style Selector="Border.text-composer-surface">
+    <Setter Property="BorderBrush" Value="#CFD7E1" />
+  </Style>
+  <Style Selector="Border.text-composer-surface:focus-within">
+    <Setter Property="BorderBrush" Value="#8BB7E4" />
+    <Setter Property="BoxShadow" Value="0 0 0 3 #14176FD1" />
+  </Style>
+
+  <Style Selector="Grid.text-editor-outlined-input > Border.focus-outline">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Grid.text-editor-outlined-input:focus-within > Border.focus-outline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+
+  <Style Selector="TextBox.text-composer-literal">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="TextBox.text-composer-literal:pointerover">
+    <Setter Property="Background" Value="#F7F9FB" />
+    <Setter Property="BorderBrush" Value="#D7DEE7" />
+  </Style>
+  <Style Selector="TextBox.text-composer-literal.selected">
+    <Setter Property="Background" Value="#F7F9FB" />
+    <Setter Property="BorderBrush" Value="#79AFE3" />
+  </Style>
+  <!-- Keep the original border when Fluent enters hover or focus. The separate outline has a 2px gap. -->
+  <Style Selector="TextBox.text-composer-literal:pointerover /template/ Border#PART_BorderElement, TextBox.text-composer-literal:focus /template/ Border#PART_BorderElement, TextBox.text-segment-setting:pointerover /template/ Border#PART_BorderElement, TextBox.text-segment-setting:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{CompiledBinding Background, RelativeSource={RelativeSource FindAncestor, AncestorType=TextBox}, DataType=TextBox}" />
+    <Setter Property="BorderBrush" Value="{CompiledBinding BorderBrush, RelativeSource={RelativeSource FindAncestor, AncestorType=TextBox}, DataType=TextBox}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="TextBox.text-composer-literal.selected /template/ Border#PART_BorderElement">
+    <Setter Property="BoxShadow" Value="0 0 0 2 #1F176FD1" />
+  </Style>
+
+  <Style Selector="Button.text-composer-token">
+    <Setter Property="Background" Value="#EDF5FF" />
+    <Setter Property="BorderBrush" Value="#B3D2F2" />
+  </Style>
+  <Style Selector="Button.text-composer-token:pointerover">
+    <Setter Property="Background" Value="#E5F1FF" />
+    <Setter Property="BorderBrush" Value="#82B5E7" />
+  </Style>
+  <Style Selector="Button.text-composer-token.selected">
+    <Setter Property="Background" Value="#E3F0FF" />
+    <Setter Property="BorderBrush" Value="#2777C9" />
+  </Style>
+  <Style Selector="Button.text-composer-token.line-break">
+    <Setter Property="Background" Value="#F2F4F7" />
+    <Setter Property="BorderBrush" Value="#D7DDE5" />
+  </Style>
+  <Style Selector="Button.text-composer-token.selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="0 0 0 2 #24176FD1" />
+  </Style>
+</Styles>

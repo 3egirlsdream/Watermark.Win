@@ -1,0 +1,48 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Button.desktop-color"><Setter Property="Theme" Value="{StaticResource CropButtonTheme}" /></Style>
+  <Style Selector="Button.desktop-color:pressed"><Setter Property="Opacity" Value="0.8" /></Style>
+  <Style Selector="Button.desktop-color:disabled"><Setter Property="Opacity" Value="0.45" /></Style>
+  <Style Selector="NumericUpDown.color-value /template/ ButtonSpinner#PART_Spinner"><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="BorderThickness" Value="0" /></Style>
+  <Style Selector="NumericUpDown.color-value /template/ TextBox#PART_TextBox">
+    <Setter Property="Margin" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Height" Value="14.85" /><Setter Property="LineHeight" Value="14.85" />
+    <Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="FontSize" Value="11" /><Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" /><Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Hidden" />
+  </Style>
+  <Style Selector="NumericUpDown.color-value /template/ TextBox#PART_TextBox /template/ Border#PART_BorderElement">
+    <Setter Property="BorderThickness" Value="0" /><Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="TextBox.color-value-text /template/ Border#PART_BorderElement, TextBox.color-value-text:pointerover /template/ Border#PART_BorderElement, TextBox.color-value-text:focus /template/ Border#PART_BorderElement, TextBox.color-value-text:disabled /template/ Border#PART_BorderElement">
+    <Setter Property="BorderThickness" Value="0" /><Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="CheckBox.color-check"><Setter Property="Template"><ControlTemplate><Grid ColumnDefinitions="13,*" ColumnSpacing="9"><Border Name="Box" Width="13" Height="13" VerticalAlignment="Center" BorderBrush="#8C8C8C" BorderThickness="1" CornerRadius="2" Background="White"><Path Name="Tick" IsVisible="False" Stroke="White" StrokeThickness="1.6" Data="M 2,6 L 5,9 L 10,3" /></Border><ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" VerticalAlignment="Center" /></Grid></ControlTemplate></Setter></Style>
+  <Style Selector="CheckBox.color-check:checked /template/ Border#Box"><Setter Property="Background" Value="#2F81FF" /><Setter Property="BorderBrush" Value="#2F81FF" /></Style>
+  <Style Selector="CheckBox.color-check:checked /template/ Path#Tick"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="CheckBox.color-check:disabled /template/ Border#Box"><Setter Property="Opacity" Value="0.55" /></Style>
+  <Styles.Resources>
+    <ControlTheme x:Key="ColorTrackButton" TargetType="RepeatButton"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><ControlTemplate><Grid Background="Transparent"><Border Height="3" CornerRadius="1.5" VerticalAlignment="Center" Background="#DBE3EE" BoxShadow="0 1 2 0 #1F2878E5" /></Grid></ControlTemplate></Setter></ControlTheme>
+    <ControlTheme x:Key="ColorTrackDecrease" TargetType="RepeatButton" BasedOn="{StaticResource ColorTrackButton}"><Setter Property="Template"><ControlTemplate><Grid Background="Transparent"><Border Height="3" CornerRadius="1.5" VerticalAlignment="Center" BoxShadow="0 1 2 0 #1F2878E5"><Border.Background><LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%"><GradientStop Offset="0" Color="#2878E5" /><GradientStop Offset="1" Color="#216FD3" /></LinearGradientBrush></Border.Background></Border></Grid></ControlTemplate></Setter></ControlTheme>
+    <ControlTheme x:Key="ColorTrackThumb" TargetType="Thumb"><Setter Property="Width" Value="13" /><Setter Property="Height" Value="13" /><Setter Property="VerticalAlignment" Value="Center" /><Setter Property="Template"><ControlTemplate><Border Background="White" BorderBrush="#2878E5" BorderThickness="2" CornerRadius="6.5" BoxShadow="0 1 4 0 #2E0F172A, 0 0 0 1 #B8FFFFFF" /></ControlTemplate></Setter></ControlTheme>
+    <ControlTheme x:Key="ColorSliderTheme" TargetType="Slider">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent">
+            <Track Name="PART_Track" Orientation="Horizontal" Minimum="{TemplateBinding Minimum}"
+                   Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value, Mode=TwoWay}"
+                   IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+              <Track.DecreaseButton>
+                <RepeatButton Name="PART_DecreaseButton" Theme="{StaticResource ColorTrackDecrease}" />
+              </Track.DecreaseButton>
+              <Track.Thumb>
+                <Thumb Theme="{StaticResource ColorTrackThumb}" />
+              </Track.Thumb>
+              <Track.IncreaseButton>
+                <RepeatButton Name="PART_IncreaseButton" Theme="{StaticResource ColorTrackButton}" />
+              </Track.IncreaseButton>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="Slider.color-range"><Setter Property="Theme" Value="{StaticResource ColorSliderTheme}" /></Style>
+</Styles>

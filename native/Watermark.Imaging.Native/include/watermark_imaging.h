@@ -11,8 +11,8 @@
 #    define WMI_API __declspec(dllimport)
 #  endif
 #elif defined(__APPLE__)
-/* The Apple package is a static XCFramework. `retain` prevents ld64's
-   dead-strip pass from removing C ABI entry points resolved by .NET P/Invoke. */
+/* Apple mobile/Catalyst packages are static XCFrameworks; desktop macOS uses
+   a dylib. `retain` keeps P/Invoke entry points through ld64's dead-strip pass. */
 #  define WMI_API __attribute__((visibility("default"), used, retain))
 #else
 #  define WMI_API __attribute__((visibility("default")))
@@ -44,8 +44,7 @@ typedef enum wmi_capability {
     WMI_CAP_TIFF16 = 1u << 4,
     WMI_CAP_BIGTIFF = 1u << 5,
     WMI_CAP_PREVIEW_PIPELINE = 1u << 6,
-    WMI_CAP_COLOR_OCIO = 1u << 7,
-    WMI_CAP_TIFF_DECODE = 1u << 8
+    WMI_CAP_COLOR_OCIO = 1u << 7
 } wmi_capability;
 
 typedef int32_t (*wmi_cancel_callback)(void* user_data);
@@ -92,12 +91,6 @@ typedef struct wmi_star_feature {
 } wmi_star_feature;
 
 typedef void* wmi_tiff_writer;
-/* Additive ABI 4 extension. Encoded RGB16 tiles carry the source ICC;
-   the managed decoder converts these once to the shared linear-sRGB artifact. */
-WMI_API wmi_status wmi_probe_tiff(const char* utf8_path, wmi_raw_info* info);
-WMI_API wmi_status wmi_tiff_profile(const char* utf8_path, uint8_t* profile, int32_t capacity, int32_t* length);
-WMI_API wmi_status wmi_decode_tiff_rgb16(const char* utf8_path, const wmi_decode_options* options,
-                                       wmi_tile_callback output, const wmi_callbacks* callbacks);
 typedef void* wmi_color_processor;
 typedef void* wmi_color_gpu_snapshot;
 

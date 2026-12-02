@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://raw.pixls.us/",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "fixtures": [
+    { "file": "Ricoh-GR-III.DNG", "repositoryId": 3115, "url": "https://raw.pixls.us/getfile.php/3115/nice/Ricoh%20-%20GR%20III%20-%2014bit%20(3%3A2).DNG", "sha256": "05513ee72f7cac4165534c9f64995412084f414a033c80c473c79fd94154292e", "model": "RICOH GR III", "width": 6020, "height": 4024, "orientation": 1 },
+    { "file": "Nikon-Z6.NEF", "repositoryId": 3581, "url": "https://raw.pixls.us/getfile.php/3581/nice/Nikon%20-%20Z%206%20-%2014bit%2014bit%20compressed%20(3%3A2).NEF", "sha256": "8ca94584578b35a422744c1a610174ce37df0691588edfdecaec3111b3fbbb02", "model": "NIKON Z 6", "width": 6064, "height": 4040, "orientation": 1 },
+    { "file": "Canon-EOS-R.CR3", "repositoryId": 4611, "url": "https://raw.pixls.us/getfile.php/4611/nice/Canon%20-%20EOS%20R%20-%203%3A2.CR3", "sha256": "cfd118af4477ef37538eb953421572a7a5c80694e59764049223107cc0c9ae83", "model": "Canon EOS R", "width": 6742, "height": 4498, "orientation": 1 },
+    { "file": "Olympus-XZ10.ORF", "repositoryId": 2431, "url": "https://raw.pixls.us/getfile.php/2431/nice/Olympus%20-%20XZ-10%20-%2012bit%20(4%3A3).ORF", "sha256": "a25383acad9b5bb0bb404715e0957f2eb80aa1aaad6c448a71025c03cfa631be", "model": "XZ-10", "width": 2990, "height": 3984, "orientation": 6 }
+  ]
+}

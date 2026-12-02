@@ -1,0 +1,234 @@
+using Avalonia.Media.Imaging;
+using SkiaSharp;
+using Watermark.Razor.Workspace;
+
+namespace Watermark.Avalonia.Controls;
+
+/// <summary>Workspace and its instance editor share one decoded bitmap per published artifact.</summary>
+public sealed class NativePreviewBitmapCache : IDisposable
+{
+    private readonly object gate = new();
+    private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string,string> aliases = new(StringComparer.Ordinal);
+    private readonly long budget;
+    private readonly int maxEntries;
+    private readonly LinkedList<string> unused = new();
+    private long bytes;
+    private bool disposed;
+    private sealed class Entry(string key, Bitmap bitmap, string sourceKey)
+    {
+        public string SourceKey { get; } = sourceKey;
+        public Bitmap Bitmap { get; } = bitmap;
+        public long Size { get; } = (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
+        public LinkedListNode<string> IdleNode { get; } = new(key);
+        public int Users;
+    }
+    public int DecodeCount { get; private set; }
+    public int Count { get { lock(gate)return entries.Count; } }
+    public long ResidentBytes { get { lock(gate)return bytes; } }
+    public NativePreviewBitmapCache(long budgetBytes = 32L * 1024 * 1024, int maxEntries = 24)
+    {
+        budget = Math.Max(0, budgetBytes);
+        this.maxEntries = Math.Max(0, maxEntries);
+    }
+
+    public Lease? Acquire(string key, Func<Stream?> open) => Acquire(key, open, decodeEdge: null);
+
+    public Lease? AcquireThumbnail(string key, Func<Stream?> open, int maximumEdge)
+    {
+        try { return Acquire(key, open, maximumEdge); }
+        catch (IOException) { return null; }
+        catch (ArgumentException) { return null; }
+    }
+
+    // A larger cached photo also serves smaller thumbnails and the details panel.
+    private readonly SemaphoreSlim photoWorkers = new(3);
+    // Serialize misses for the same source without holding the lease/eviction lock during I/O.
+    private readonly object[] photoDecodeLocks = Enumerable.Range(0, 16).Select(_ => new object()).ToArray();
+    private static readonly int[] PhotoEdges = [160, 320, 640, 960];
+    public Lease? AcquirePhotoThumbnail(string key, Func<Stream?> open, int edge)
+        => TryAcquireCachedPhoto(key, edge) ?? AcquirePhotoThumbnail(key, open, edge, CancellationToken.None);
+
+    public async Task<Lease?> AcquirePhotoThumbnailAsync(string key, Func<Stream?> open, int edge, CancellationToken token,
+        bool deferColdRead = false)
+    {
+        token.ThrowIfCancellationRequested();
+        if (TryAcquireCachedPhoto(key, edge) is { } cached) return cached;
+        // A passing tile can be cancelled before it takes a decoder slot. Warm hits stay immediate.
+        if (deferColdRead) await Task.Delay(75, token).ConfigureAwait(false);
+        await photoWorkers.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => AcquirePhotoThumbnail(key, open, edge, token), token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        { return null; }
+        finally { photoWorkers.Release(); }
+    }
+
+    public Lease? TryAcquireCachedPhoto(string key, int edge)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            var exactKey = $"photo:{edge}:{key}";
+            if (entries.TryGetValue(exactKey, out var exact)) return Borrow(exactKey, exact);
+            foreach (var size in PhotoEdges)
+            {
+                if (size == edge) continue;
+                var candidate = $"photo:{size}:{key}";
+                if (!entries.TryGetValue(candidate, out var entry)) continue;
+                var decoded = entry.Bitmap.PixelSize;
+                if (size >= edge || Math.Max(decoded.Width, decoded.Height) < size)
+                    return Borrow(candidate, entry);
+            }
+            return null;
+        }
+    }
+
+    private Lease? AcquirePhotoThumbnail(string key, Func<Stream?> open, int edge, CancellationToken token)
+    {
+        lock (photoDecodeLocks[(uint)key.GetHashCode(StringComparison.Ordinal) % photoDecodeLocks.Length])
+        {
+            token.ThrowIfCancellationRequested();
+            if (TryAcquireCachedPhoto(key, edge) is { } cached) return cached;
+            Bitmap? bitmap;
+            try
+            {
+                using var stream = open();
+                if (stream is null) return null;
+                bitmap = DecodeThumbnail(stream, edge);
+            }
+            catch (IOException) { return null; }
+            catch (ArgumentException) { return null; }
+            if (bitmap is null) return null;
+            lock (gate)
+            {
+                if (disposed) { bitmap.Dispose(); return null; }
+                var photoKey = $"photo:{edge}:{key}";
+                if (entries.TryGetValue(photoKey, out var existing))
+                {
+                    bitmap.Dispose();
+                    return Borrow(photoKey, existing);
+                }
+                return Borrow(photoKey, Add(photoKey, bitmap, key));
+            }
+        }
+    }
+
+    private Lease? Acquire(string key, Func<Stream?> open, int? decodeEdge)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (aliases.TryGetValue(key, out var alias)) key = alias;
+            if (!entries.TryGetValue(key, out var entry))
+            {
+                using var stream = open();
+                if (stream is null) return null;
+                var bitmap = decodeEdge is { } edge ? DecodeThumbnail(stream, edge) : new Bitmap(stream);
+                if (bitmap is null) return null;
+                entry = Add(key, bitmap, key);
+            }
+            return Borrow(key, entry);
+        }
+    }
+
+    private Entry Add(string key, Bitmap bitmap, string sourceKey)
+    {
+        var entry = new Entry(key, bitmap, sourceKey);
+        entries.Add(key, entry);
+        bytes += entry.Size;
+        DecodeCount++;
+        return entry;
+    }
+
+    private Lease Borrow(string key, Entry entry)
+    {
+        entry.Users++;
+        if (entry.IdleNode.List is not null) unused.Remove(entry.IdleNode);
+        Trim();
+        return new Lease(this, key, entry.Bitmap);
+    }
+
+    private static Bitmap? DecodeThumbnail(Stream stream, int maximumEdge)
+    {
+        var position = stream.Position;
+        SKImageInfo info;
+        using (var codec = SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false)))
+        {
+            if (codec is null) return null;
+            info = codec.Info;
+        }
+
+        stream.Position = position;
+        var edge = Math.Min(maximumEdge, Math.Max(info.Width, info.Height));
+        return info.Width >= info.Height ? Bitmap.DecodeToWidth(stream, edge) : Bitmap.DecodeToHeight(stream, edge);
+    }
+
+    /// <summary>Evicts unused entries, optionally keeping active artifact keys warm.</summary>
+    public void ClearUnused(Func<string, bool>? keep = null)
+    {
+        lock (gate)
+        {
+            foreach (var pair in entries.Where(pair => pair.Value.Users == 0 && keep?.Invoke(pair.Value.SourceKey) != true).ToArray())
+                Remove(pair.Key, pair.Value);
+        }
+    }
+
+    public Lease? Acquire(WMWorkspacePreview artifact) => Acquire(artifact.Fingerprint,()=>File.OpenRead(artifact.FilePath));
+    public Lease? AcquirePublished(WMNativeWorkspaceHost host,WMWorkspaceState state)
+    {
+        if(state.PreviewUrl is not { } url)return null;
+        var artifact = state.IsComparingOriginal ? null : host.Controller.GetPublishedPreviewArtifact(url, state.PreviewVersion);
+        var key = artifact?.Fingerprint ?? url;
+        return Acquire(key,()=>host.Surfaces.OpenRead(url));
+    }
+    public void AssociatePublished(Lease pixels,WMNativeWorkspaceHost host,WMWorkspaceState state)
+    {
+        if (state.IsComparingOriginal || state.PreviewUrl is not { } url) return;
+        // A previewing state can carry the next version alongside the previous photo's URL.
+        var artifact = host.Controller.GetPublishedPreviewArtifact(url, state.PreviewVersion);
+        if (artifact is null) return;
+        lock(gate)
+        {
+            if(disposed || !ReferenceEquals(pixels.Owner,this) || !entries.ContainsKey(pixels.Key) || entries.ContainsKey(artifact.Fingerprint))return;
+            aliases[artifact.Fingerprint]=pixels.Key;
+        }
+    }
+    private void Release(string key)
+    {
+        lock (gate)
+        {
+            if (!entries.TryGetValue(key, out var entry)) return;
+            if (--entry.Users == 0) unused.AddLast(entry.IdleNode);
+            Trim();
+        }
+    }
+    private void Trim()
+    {
+        while ((disposed || bytes > budget || entries.Count > maxEntries) && unused.First is { } oldest)
+            Remove(oldest.Value, entries[oldest.Value]);
+    }
+
+    private void Remove(string key, Entry entry)
+    {
+        unused.Remove(entry.IdleNode);
+        entries.Remove(key);
+        if (aliases.Count > 0)
+            foreach (var alias in aliases.Where(alias => alias.Value == key).Select(alias => alias.Key).ToArray())
+                aliases.Remove(alias);
+        bytes -= entry.Size;
+        entry.Bitmap.Dispose();
+    }
+    public void Dispose(){lock(gate){if(disposed)return;disposed=true;Trim();}}
+    public sealed class Lease : IDisposable
+    {
+        private NativePreviewBitmapCache? owner;private readonly string key;
+        internal string Key=>key;
+        internal NativePreviewBitmapCache? Owner=>owner;
+        public Bitmap Bitmap {get;}
+        internal Lease(NativePreviewBitmapCache owner,string key,Bitmap bitmap){this.owner=owner;this.key=key;Bitmap=bitmap;}
+        public void Dispose()=>Interlocked.Exchange(ref owner,null)?.Release(key);
+    }
+}
