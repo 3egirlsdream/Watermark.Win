@@ -30,7 +30,8 @@ public sealed partial class PhotoWorkspaceWindow
     private CancellationTokenSource? galleryLoad;
     private readonly WrapPanel galleryCards = new() { Margin = new Thickness(16) };
     private readonly ScrollViewer galleryOverview = new() { Background = StudioTheme.CardSurface, IsVisible = false };
-    private Control galleryToolbar = null!;
+    private readonly Grid galleryToolbar = new() { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12,
+        Margin = new Thickness(14, 8), IsEnabled = false };
     private Button galleryEdit = null!;
     private Button galleryReturn = null!;
     private bool galleryMode = true;
@@ -53,8 +54,6 @@ public sealed partial class PhotoWorkspaceWindow
             if (!updatingGallerySelect && gallerySelect.SelectedItem is PhotoGallery selected)
                 await RunAsync(() => OpenGalleryAsync(selected));
         };
-        var add = ToolbarCommand("plus", "新建图库", CreateGalleryAsync);
-        var sources = ToolbarCommand("folders", "管理图库", () => ManageGalleriesAsync());
         ToolTip.SetTip(gallerySelect, "切换图库");
         var switchLabel = new TextBlock { Text = "切换图库", FontSize = 12, Foreground = StudioTheme.InkSecondary,
             VerticalAlignment = VerticalAlignment.Center };
@@ -66,13 +65,10 @@ public sealed partial class PhotoWorkspaceWindow
                 refresh.IsEnabled = gallerySelect.SelectedItem is PhotoGallery;
         };
         refresh.IsEnabled = galleryEdit.IsEnabled = false;
-        var toolbar = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12, Margin = new Thickness(14, 8) };
-        toolbar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
-            Children = { switchLabel, gallerySelect, add, sources, refresh } });
-        toolbar.Children.Add(At(galleryStatus, 1));
-        toolbar.Children.Add(At(galleryEdit, 2));
-        galleryToolbar = toolbar;
-        galleryToolbar.IsEnabled = false;
+        galleryToolbar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
+            Children = { switchLabel, gallerySelect, refresh } });
+        galleryToolbar.Children.Add(At(galleryStatus, 1));
+        galleryToolbar.Children.Add(At(galleryEdit, 2));
         var backgroundMenu = new ContextMenu();
         backgroundMenu.Opening += (_, e) =>
         {
@@ -88,7 +84,7 @@ public sealed partial class PhotoWorkspaceWindow
         };
         mediaPane.MediaViewport.ContextMenu = backgroundMenu;
         var pane = new Grid { RowDefinitions = new("Auto,*") };
-        pane.Children.Add(toolbar);
+        pane.Children.Add(galleryToolbar);
         Grid.SetRow(mediaPane, 1);
         pane.Children.Add(mediaPane);
         return pane;
@@ -204,7 +200,7 @@ public sealed partial class PhotoWorkspaceWindow
         var marked = host.Controller.State.Media.Where(m => MatchesGalleryVersion(m) && host.Controller.GetMediaTemplateId(m.Id) is not null)
             .Select(OriginalPath).OfType<string>().ToHashSet(PhotoGalleryCatalog.Paths);
         mediaPane.SetEmptyMessage(activeGallery is null ? "选择图库" : "图库中还没有图片",
-            activeGallery is null ? "从上方打开已有图库，或新建图库。" : "导入图片，或在「管理图库」中添加文件夹。");
+            activeGallery is null ? "在上方选择图库，或从「文件」菜单新建图库。" : "导入图片，或在「文件 → 管理图库」中添加文件夹。");
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths);
         galleryEdit.IsEnabled = currentPath is not null || checkedPaths.Count > 0;
         removeMedia.IsEnabled = checkedPaths.Count > 0;

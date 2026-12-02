@@ -78,6 +78,17 @@ public sealed partial class PhotoWorkspaceWindow
 
         // 1. 文件 (File)
         var fileMenu = CreateDropdownMenu("desktop-menu-file");
+        Control[] galleryCommands = [
+            MoreCommand("新建图库", "plus", CreateGalleryAsync),
+            MoreCommand("管理图库", "folders", () => ManageGalleriesAsync()),
+            new Separator()
+        ];
+        foreach (var item in galleryCommands)
+        {
+            item[!IsVisibleProperty] = galleryToolbar[!IsVisibleProperty];
+            item[!IsEnabledProperty] = galleryToolbar[!IsEnabledProperty];
+            fileMenu.Items.Add(item);
+        }
         fileMenu.Items.Add(MoreCommand("导入图片…", "image-square", ImportAsync, new KeyGesture(Key.O, KeyModifiers.Meta)));
         fileMenu.Items.Add(MoreCommand("导出…", "export", () => OpenExportDialogAsync(), new KeyGesture(Key.E, KeyModifiers.Meta)));
         fileMenu.Items.Add(new Separator());

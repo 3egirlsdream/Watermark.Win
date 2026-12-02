@@ -195,7 +195,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var switcher = Named<NativeSelect>(window, "图库");
             await Until(() => switcher.Items.Count == 2);
             switcher.SelectedIndex = 0;
-            Click(Named<Button>(window, "管理图库"));
+            Click(OpenFileMenuItem(window, "管理图库"));
             var manager = Overlay(window);
             var galleryList = Named<ListBox>(manager, "图库列表");
             galleryList.SelectedIndex = 1;
@@ -269,7 +269,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Named<NativeSelect>(chooser, "目标图库").SelectedIndex = 1;
             Click(Named<Button>(chooser, "选择"));
             await Until(() => switcher.SelectedIndex == 1);
-            Click(Named<Button>(window, "管理图库"));
+            Click(OpenFileMenuItem(window, "管理图库"));
             var manager = Overlay(window);
             var folders = Named<ListBox>(manager, "来源文件夹");
             folders.SelectedIndex = 0;
@@ -305,7 +305,9 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         window.Show();
         try
         {
-            var manage = Named<Button>(window, "管理图库");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(),
+                b => AutomationProperties.GetName(b) is "新建图库" or "管理图库");
+            var manage = OpenFileMenuItem(window, "管理图库");
             await Until(() => manage.IsEffectivelyEnabled);
             Click(manage);
             var manager = Overlay(window);
@@ -321,10 +323,16 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Assert.Equal("冬季旅行", Assert.Single(await catalog.ReadAsync()).Name);
             Click(Named<Button>(manager, "完成"));
 
+            await Until(() => !manager.IsEffectivelyVisible);
+            Click(OpenFileMenuItem(window, "新建图库"));
+            SaveName("工作");
+            await Until(() => Named<NativeSelect>(window, "图库").SelectedItem?.ToString() == "工作");
+            Assert.Equal(new[] { "冬季旅行", "工作" }, (await catalog.ReadAsync()).Select(g => g.Name));
+
             void SaveName(string value)
             {
                 window.UpdateLayout();
-                var name = manager.GetVisualDescendants().OfType<GalleryNameDialog>().Single(d => d.IsOpen);
+                var name = window.GetVisualDescendants().OfType<GalleryNameDialog>().Single(d => d.IsOpen);
                 Named<TextBox>(name, "名称").Text = value;
                 Click(Named<Button>(name, "确定"));
             }
@@ -395,7 +403,17 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
     private static T Named<T>(Control scope, string name) where T : Control => scope.GetVisualDescendants().OfType<T>()
         .Single(c => AutomationProperties.GetName(c) == name || c is Button { Content: string label } && label == name);
 
-    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static MenuItem OpenFileMenuItem(Window window, string name)
+    {
+        var file = Named<Button>(window, "文件");
+        var menu = file.ContextMenu!;
+        if (!menu.IsOpen) Click(file);
+        Assert.True(menu.IsOpen);
+        return menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, name));
+    }
+
+    private static void Click(Control control) =>
+        control.RaiseEvent(new RoutedEventArgs(control is MenuItem ? MenuItem.ClickEvent : Button.ClickEvent));
 
     private static async Task CloseGalleryWindowAsync(Window window)
     {
