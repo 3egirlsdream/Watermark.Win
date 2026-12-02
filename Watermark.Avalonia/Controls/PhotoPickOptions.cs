@@ -12,12 +12,13 @@ public static class PhotoPickOptions
 
     public static string Label(PhotoPick pick) => Choices.FirstOrDefault(option => option.Value == pick).Label ?? "待筛选";
 
-    public static Control Icon(PhotoPick pick)
+    public static Control Icon(PhotoPick pick, double size = 15)
     {
-        var icon = new PhosphorIcon(pick == PhotoPick.Accepted ? "flag-checkered" : "flag") { Width = 15, Height = 15 };
+        var icon = new PhosphorIcon(pick == PhotoPick.Accepted ? "flag-checkered" : "flag") { Width = size, Height = size };
         if (pick != PhotoPick.Rejected) return icon;
-        var slash = new Line { StartPoint = new Point(1, 1), EndPoint = new Point(14, 14), StrokeThickness = 1.25 };
+        var inset = Math.Max(1, size * 0.08);
+        var slash = new Line { StartPoint = new Point(inset, inset), EndPoint = new Point(size - inset, size - inset), StrokeThickness = size <= 13 ? 1.15 : 1.25 };
         slash[!Shape.StrokeProperty] = icon[!TextElement.ForegroundProperty];
-        return new Grid { Width = 15, Height = 15, Children = { icon, slash } };
+        return new Grid { Width = size, Height = size, Children = { icon, slash } };
     }
 }

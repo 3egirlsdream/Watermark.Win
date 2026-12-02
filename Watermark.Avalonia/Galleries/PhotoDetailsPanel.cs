@@ -37,22 +37,34 @@ internal sealed partial class PhotoDetailsPanel : Border
         MinHeight = 26,
         MinWidth = 84
     };
-    private readonly TextBox title = new() { Watermark = "添加标题…" };
+    private readonly TextBox title = new()
+    {
+        Watermark = "为图片添加标题…",
+        MinHeight = 28,
+        Height = 28,
+        FontSize = 12,
+        Padding = new Thickness(9, 0),
+        CornerRadius = new CornerRadius(6),
+        Background = StudioTheme.CardSurface,
+        BorderBrush = StudioTheme.Border
+    };
     private readonly TextBox description = new()
     {
-        Watermark = "添加描述或备注…",
+        Watermark = "记录拍摄故事或备注…",
         AcceptsReturn = true,
-        MinHeight = 64,
-        MaxHeight = 104,
-        Padding = new Thickness(10, 7),
+        MinHeight = 62,
+        MaxHeight = 108,
+        FontSize = 12,
+        Padding = new Thickness(9, 6),
+        CornerRadius = new CornerRadius(6),
+        Background = StudioTheme.CardSurface,
+        BorderBrush = StudioTheme.Border,
         VerticalContentAlignment = VerticalAlignment.Top,
         TextWrapping = TextWrapping.Wrap
     };
     private readonly Dictionary<string, TextBlock> values = [];
     private readonly Button map;
-    private readonly TextBox search = new() { Watermark = "搜索 EXIF 字段或数值" };
-    private readonly ContentControl exifTable = new();
-    private readonly Border exifTableFrame;
+    private readonly TextBox search = new();
     private readonly ToggleButton exifSection;
     private readonly Dictionary<string, ToggleButton> sectionToggles = [];
     private IReadOnlyDictionary<string, string> tags = new Dictionary<string, string>();
@@ -152,7 +164,7 @@ internal sealed partial class PhotoDetailsPanel : Border
 
         AutomationProperties.SetName(title, "标题");
         AutomationProperties.SetName(description, "描述");
-        Section("整理", new StackPanel { Spacing = 8, Children = { CreateMarksBar(), CreateTagsEditor(), title, description } });
+        Section("整理", CreateOrganizationBody());
 
         title.LostFocus += (_, _) => CommitNotes();
         description.LostFocus += (_, _) => CommitNotes();
@@ -189,20 +201,9 @@ internal sealed partial class PhotoDetailsPanel : Border
         map.Click += (_, _) => { if (mapUrl is not null) MapRequested?.Invoke(mapUrl); };
         Section("地点", new StackPanel { Spacing = 8, Children = { locationCard, map } });
 
-        AutomationProperties.SetName(search, "搜索 EXIF 字段");
-        exifTableFrame = new Border
-        {
-            BorderBrush = StudioTheme.Border,
-            BorderThickness = new Thickness(1),
-            CornerRadius = StudioTheme.RadiusMd,
-            ClipToBounds = true,
-            MaxHeight = 320,
-            IsVisible = false,
-            Child = exifTable
-        };
-        exifSection = Section("全部 EXIF", new StackPanel { Spacing = 8, Children = { search, exifTableFrame } }, expanded: false, showDivider: false);
+        exifSection = Section("全部 EXIF", CreateExifBody(), expanded: false, action: CreateExifHeaderAction(), showDivider: false);
         exifSection.IsCheckedChanged += (_, _) => ShowTags();
-        search.TextChanged += (_, _) => ShowTags();
+        search.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) ShowTags(); };
 
         var emptyIcon = new PhosphorIcon("info", "light") { Width = 22, Height = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(emptyIcon, StudioTheme.InkMuted);
@@ -396,8 +397,7 @@ internal sealed partial class PhotoDetailsPanel : Border
         empty.Text = message;
         emptyContainer.IsVisible = true;
         scroll.IsVisible = false;
-        exifTable.Content = null;
-        exifTableFrame.IsVisible = false;
+        ResetExifState();
     }
 
     internal void SetMode(bool showHistogram)
@@ -482,24 +482,11 @@ internal sealed partial class PhotoDetailsPanel : Border
         mapUrl = coords is null ? null : "https://maps.google.com/?q=" + Uri.EscapeDataString(coords);
         map.IsEnabled = mapUrl is not null;
         tags = exif;
+        exifExpanded = false;
         ShowTags();
     }
 
     private static string? LocalDate(long ticks) => ticks > 0 ? new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss") : null;
-
-    private void ShowTags()
-    {
-        if (exifSection.IsChecked != true)
-        {
-            exifTable.Content = null;
-            exifTableFrame.IsVisible = false;
-            return;
-        }
-        var query = search.Text?.Trim() ?? "";
-        exifTable.Content = new DesktopPhotoExifTable(tags.Where(p => p.Key.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || p.Value.Contains(query, StringComparison.OrdinalIgnoreCase)).ToDictionary());
-        exifTableFrame.IsVisible = true;
-    }
 }
 
 internal sealed class PhotoHistogram : Control

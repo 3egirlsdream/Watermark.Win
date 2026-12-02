@@ -28,6 +28,7 @@ public sealed partial class PhotoWorkspaceWindow
         }
         if (!checkedPaths.Remove(id)) checkedPaths.Add(id);
         PresentGalleryFiles();
+        await RememberChecksAsync();
     }
 
     private async Task ReturnToGalleryAsync()
@@ -91,6 +92,7 @@ public sealed partial class PhotoWorkspaceWindow
         Grid.SetColumn(assetHoverLayer, galleryMode ? 0 : 2);
         Grid.SetColumnSpan(assetHoverLayer, galleryMode ? 3 : 1);
         galleryToolbar.IsVisible = galleryMode;
+        UpdateExternalActions();
         mediaPane.ShowGalleryColumns = galleryMode;
         galleryOverview.IsVisible = ShowingGalleryOverview;
         mediaPane.IsVisible = mediaPaneHost.IsVisible = visible && (galleryMode || mediaPaneVisible);

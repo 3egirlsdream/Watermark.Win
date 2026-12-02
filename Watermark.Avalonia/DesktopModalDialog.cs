@@ -126,7 +126,7 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
             nestedOpen = false;
         }
     }
-    public void RequestClose()
+    public virtual void RequestClose()
     {
         if (!IsOpen) return;
         if (requestClose is null) Complete(default);

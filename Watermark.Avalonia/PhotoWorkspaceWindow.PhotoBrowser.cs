@@ -34,6 +34,7 @@ public sealed partial class PhotoWorkspaceWindow
             _ = RunAsync(EnrichGalleryAsync);
         };
         mediaPane.AvailableTags = () => browser.TagLibrary;
+        mediaPane.FilterPanelOpened += () => _ = RunAsync(() => EnrichGalleryAsync(force: true));
         mediaPane.FilterChanged += () =>
         {
             if (ShowingGalleryFiles)
@@ -67,11 +68,19 @@ public sealed partial class PhotoWorkspaceWindow
             _ = RunAsync(EnrichGalleryAsync);
         };
         details.PreviewModeChanged += show => UpdateBrowser(state => state with { Histogram = show });
-        details.CopyRequested += name => _ = RunAsync(async () => { if (Clipboard is { } clipboard) await clipboard.SetTextAsync(name); });
+        details.CopyRequested += text => _ = RunAsync(async () =>
+        {
+            if (Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(text);
+                if (!closed) ShowToast("已复制到剪贴板");
+            }
+        });
         details.MapRequested += url => _ = RunAsync(() => NativeDialogs.OpenUrlAsync(url));
         details.NotesChanged += (path, note) =>
         {
-            UpdateBrowser(state => state.WithNote(path, note));
+            var key = NoteKey(path);
+            UpdateBrowser(state => state.WithNote(key, note));
             RefreshPhotoOrganization();
         };
     }
@@ -91,7 +100,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private PhotoFileFacts FactsFor(GalleryFile file, GalleryPhotoMetadata? data)
     {
-        var notes = browser.Notes.GetValueOrDefault(file.Path) ?? data?.EmbeddedNotes;
+        var notes = browser.Notes.GetValueOrDefault(NoteKey(file.Path)) ?? data?.EmbeddedNotes;
         return new(file.Length >= 0 ? file.Length : null, file.Created > 0 ? file.Created : null,
             file.Modified > 0 ? file.Modified : null, addedIndices.TryGetValue(file.Path, out var added) ? added : long.MaxValue,
             data?.Photo, data?.DurationMs, data?.Place, notes, Path.GetDirectoryName(file.Path));
@@ -102,14 +111,18 @@ public sealed partial class PhotoWorkspaceWindow
         options.Sort is PhotoSort.Taken or PhotoSort.Dimensions or PhotoSort.Duration ||
         options.Group is PhotoGroup.Day or PhotoGroup.Month or PhotoGroup.Year or PhotoGroup.Place or PhotoGroup.Camera or PhotoGroup.Lens or PhotoGroup.Rating;
 
-    private async Task EnrichGalleryAsync()
+    private Task EnrichGalleryAsync() => EnrichGalleryAsync(false);
+
+    private async Task EnrichGalleryAsync(bool force)
     {
-        enrichment?.Cancel();
-        galleryMetadataStatus.IsVisible = false;
-        if (!NeedsMetadata(browser.Ordering) || closed || closing) return;
+        if (ExternalOffline || (!force && !NeedsMetadata(browser.Ordering)) || closed || closing) return;
         var gallery = ShowingGalleryFiles;
         var files = gallery ? galleryFiles : host.Controller.State.Media.Where(NeedsOriginalMetadata).Select(WorkspaceFile).ToArray();
         if (files.Length == 0) return;
+        if (gallery && files.All(file => photoMetadata.Cached(file) is not null)
+            && galleryRows.Length == files.Length && galleryRows.All(r => r.Facts?.Photo is not null))
+            return;
+        enrichment?.Cancel();
         galleryMetadataStatus.IsVisible = gallery && files.Length > 64 && files.Any(file => photoMetadata.Cached(file) is null);
         using var load = new CancellationTokenSource();
         enrichment = load;
@@ -201,6 +214,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private (GalleryFile File, WMWorkspaceMedia? Media)? DetailsTarget()
     {
+        if (ShowingGalleryFiles && ExternalOffline) return null;
         if (inspectedFile is { } requested && requested.Selection != BrowserSelection) inspectedFile = null;
         var requestedPath = inspectedFile?.Path;
         if ((requestedPath ?? currentPath) is { } original && ShowingGalleryFiles && mediaPane.InFilter(original) && indexedGalleryFiles.TryGetValue(original, out var file))
@@ -286,7 +300,7 @@ public sealed partial class PhotoWorkspaceWindow
         {
             var data = await Task.Run(() => ReadPhotoMetadata(file, media, load.Token, includeTags: true), load.Token);
             if (load.IsCancellationRequested || closing || closed) return;
-            details.Show(file, data, browser.Notes.GetValueOrDefault(file.Path) ?? data.EmbeddedNotes, media?.DisplayName);
+            details.Show(file, data, browser.Notes.GetValueOrDefault(NoteKey(file.Path)) ?? data.EmbeddedNotes, media?.DisplayName);
             if (media is not null && host.Controller.GetMediaPreviewUrl(media.Id) is { } url)
                 lease = await LoadWorkspaceThumbnailAsync(url, load.Token);
             else lease = await LoadGalleryThumbnailAsync(file.Row, load.Token);

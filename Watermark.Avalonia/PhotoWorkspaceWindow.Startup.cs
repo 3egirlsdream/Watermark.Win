@@ -44,6 +44,9 @@ public sealed partial class PhotoWorkspaceWindow
             { ShowToast($"读取图库配置失败：{ex.Message}", true); }
             token.ThrowIfCancellationRequested();
             initialized = true;
+            await RefreshVolumesAsync(force: true);
+            token.ThrowIfCancellationRequested();
+            volumeTimer.Start();
             if (getTemplate is not null) EnterWatermarkWorkspace(refresh: false);
             PresentGalleryFiles();
             Refresh();

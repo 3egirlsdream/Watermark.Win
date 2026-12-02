@@ -33,6 +33,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private sealed class GalleryManagerDialog : DesktopModalDialog<string>
     {
+        private readonly PhotoWorkspaceWindow owner;
         private readonly ListBox galleryList = new();
         private readonly Grid details = new() { RowDefinitions = new("Auto,*,*"), RowSpacing = 12 };
         private readonly TextBlock title = new() { FontSize = 18, FontWeight = FontWeight.SemiBold,
@@ -41,6 +42,12 @@ public sealed partial class PhotoWorkspaceWindow
         private readonly Button open;
         private readonly SourceSection folders;
         private readonly SourceSection imports;
+        private readonly Border externalSummary;
+        private readonly Border externalStatusPill = new() { CornerRadius = new CornerRadius(999), Padding = new Thickness(8, 2), VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock externalStatusText = new() { FontSize = 11, FontWeight = FontWeight.Medium };
+        private readonly TextBlock externalVolumeValue = new() { FontSize = 13, Foreground = StudioTheme.InkPrimary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock externalPathValue = new() { FontSize = 12.5, Foreground = StudioTheme.InkSecondary, TextWrapping = TextWrapping.Wrap };
+        private readonly TextBlock externalCountValue = new() { FontSize = 13, Foreground = StudioTheme.InkPrimary, VerticalAlignment = VerticalAlignment.Center };
         internal PhotoGallery? SelectedGallery => galleryList.SelectedItem as PhotoGallery;
 
         public GalleryManagerDialog(PhotoWorkspaceWindow owner, Control background, GalleryFile? source, string? selectedGalleryId = null)
@@ -49,6 +56,7 @@ public sealed partial class PhotoWorkspaceWindow
         private GalleryManagerDialog(PhotoWorkspaceWindow owner, Control background, GalleryFile? source, string? selectedGalleryId, Grid form)
             : base(owner, background, form, 820, "gallery-manager", "管理图库", false, () => { }, () => Task.CompletedTask)
         {
+            this.owner = owner;
             var add = owner.ToolbarCommand("plus", "新建图库", owner.CreateGalleryAsync);
             var sidebar = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 8 };
             var galleryHeading = new Grid { ColumnDefinitions = new("*,Auto"), Children = { Heading("图库"), At(add, 1) } };
@@ -57,15 +65,19 @@ public sealed partial class PhotoWorkspaceWindow
             galleryList.ItemTemplate = new FuncDataTemplate<PhotoGallery>((g, _) =>
             {
                 if (g is null) return null;
-                var icon = new PhosphorIcon("images") { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center };
-                TextElement.SetForeground(icon, StudioTheme.Accent);
+                var isExternal = g.External is not null;
+                var isOffline = owner.Offline(g);
+                var icon = new PhosphorIcon(isExternal ? "hard-drive" : "images") { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center };
+                TextElement.SetForeground(icon, !isExternal ? StudioTheme.Accent : isOffline ? StudioTheme.Warning : StudioTheme.Success);
                 var name = ItemText(g.Name);
                 name.FontWeight = FontWeight.Medium;
                 var stats = new TextBlock
                 {
-                    Text = $"{g.Folders.Length} 文件夹 · {g.Files.Length} 导入",
+                    Text = g.External is { } ext
+                        ? (isOffline ? $"外置存储 · 离线 · {ext.Inventory.Length} 张" : $"外置存储 · {ext.Inventory.Length} 张")
+                        : $"{g.Folders.Length} 文件夹 · {g.Files.Length} 导入",
                     FontSize = 11,
-                    Foreground = StudioTheme.InkMuted,
+                    Foreground = isOffline ? StudioTheme.Warning : StudioTheme.InkMuted,
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
                 var info = new StackPanel { Spacing = 2, Children = { name, stats } };
@@ -115,10 +127,45 @@ public sealed partial class PhotoWorkspaceWindow
                 }),
                 "移除导入记录", (_, paths) => ForSelected(g => owner.ChangeGalleryAsync(g.Id, current => current with
                 { Files = current.Files.Except(paths, PhotoGalleryCatalog.Paths).ToArray() })));
+            externalStatusPill.Child = externalStatusText;
+            var shield = new PhosphorIcon("shield-check") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+            TextElement.SetForeground(shield, StudioTheme.Success);
+            var externalNote = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Margin = new Thickness(4, 10, 0, 0),
+                Children =
+                {
+                    shield,
+                    new TextBlock
+                    {
+                        Text = "外置存储图库采用只读零拷贝模式，删除图库仅清理本地选片记录与缓存，保留外置盘原图。",
+                        FontSize = 11.5,
+                        Foreground = StudioTheme.InkMuted,
+                        TextWrapping = TextWrapping.Wrap,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                }
+            };
+            var externalGroup = FKDialogChrome.CreateGroup(
+                FKDialogChrome.CreateRow("连接状态", new StackPanel { Orientation = Orientation.Horizontal, Children = { externalStatusPill } }, divider: true, labelWidth: 82, compact: false),
+                FKDialogChrome.CreateRow("外置设备", externalVolumeValue, divider: true, labelWidth: 82, compact: false),
+                FKDialogChrome.CreateRow("扫描路径", externalPathValue, divider: true, labelWidth: 82, compact: false),
+                FKDialogChrome.CreateRow("已记录照片", externalCountValue, divider: false, labelWidth: 82, compact: false));
+            externalSummary = new Border
+            {
+                IsVisible = false,
+                VerticalAlignment = VerticalAlignment.Top,
+                Child = new StackPanel { Spacing = 8, Children = { Heading("外置存储来源"), externalGroup, externalNote } }
+            };
+            Grid.SetRow(externalSummary, 1);
+            Grid.SetRowSpan(externalSummary, 2);
             Grid.SetRow(folders, 1);
             Grid.SetRow(imports, 2);
             details.Children.Add(folders);
             details.Children.Add(imports);
+            details.Children.Add(externalSummary);
 
             var content = new Grid { ColumnDefinitions = new("212,1,*"), ColumnSpacing = 14 };
             content.Children.Add(sidebar);
@@ -169,8 +216,25 @@ public sealed partial class PhotoWorkspaceWindow
             open.IsEnabled = details.IsVisible = gallery is not null;
             empty.IsVisible = gallery is null;
             title.Text = gallery?.Name;
-            folders.Show(gallery?.Folders ?? []);
-            imports.Show(gallery?.Files ?? []);
+            var isExternal = gallery?.External is not null;
+            folders.IsVisible = imports.IsVisible = !isExternal;
+            externalSummary.IsVisible = isExternal;
+            if (gallery?.External is { } ext)
+            {
+                var isOffline = owner.Offline(gallery);
+                externalStatusPill.Background = isOffline ? StudioTheme.WarningSoft : StudioTheme.SuccessSoft;
+                externalStatusText.Foreground = isOffline ? StudioTheme.Warning : StudioTheme.Success;
+                externalStatusText.Text = isOffline ? "未连接（离线）" : "已连接";
+                externalVolumeValue.Text = ext.Volume.Name;
+                externalPathValue.Text = string.Join(Environment.NewLine, ext.Roots);
+                externalCountValue.Text = $"{ext.Inventory.Length} 张";
+            }
+            else
+            {
+                folders.IsEnabled = imports.IsEnabled = true;
+                folders.Show(gallery?.Folders ?? []);
+                imports.Show(gallery?.Files ?? []);
+            }
         }
     }
 

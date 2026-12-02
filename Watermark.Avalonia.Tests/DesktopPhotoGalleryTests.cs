@@ -639,7 +639,8 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Click(Named<Button>(dialog, "添加文件夹"));
             Assert.Equal(2, Named<ListBox>(dialog, "来源文件夹").Items.Count);
             Assert.False(Named<Button>(dialog, "确定").IsEnabled);
-            Click(Named<Button>(dialog, "取消"));
+            window.UpdateLayout();
+            Click(Named<Button>(dialog, "关闭"));
             await Until(() => !window.GetVisualDescendants().OfType<GalleryNameDialog>().Any());
             Assert.Empty(Assert.Single(await catalog.ReadAsync()).Folders);
 

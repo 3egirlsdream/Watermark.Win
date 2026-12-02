@@ -5,6 +5,8 @@ namespace Watermark.Avalonia.Galleries;
 
 internal sealed record PhotoGallery(string Id, string Name, string[] Folders, string[] Files, string[] Excluded, string[]? AddedOrder = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExternalGallery? External { get; init; }
     public static PhotoGallery Create(string name) => new(Guid.NewGuid().ToString("N"), name, [], [], []);
     public override string ToString() => Name;
 }
@@ -52,7 +54,8 @@ internal sealed class PhotoGalleryCatalog(string directory)
             var importedPaths = paths.ToArray();
             var galleries = await UpdateAsync(all =>
             {
-                if (!all.Any(g => g.Id == galleryId)) throw new IOException("图库已被移除。");
+                if (all.FirstOrDefault(g => g.Id == galleryId) is not { } target) throw new IOException("图库已被移除。");
+                if (target.External is not null) throw new IOException("外置存储图库只读。");
                 return all.Select(g => g.Id == galleryId ? AddFiles(g, importedPaths) : g).ToArray();
             });
             return (galleries, importedPaths);

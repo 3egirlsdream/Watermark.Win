@@ -13,12 +13,12 @@ public sealed partial class PhotoWorkspaceWindow
         var inGallery = galleryMode;
         var command = MoreCommand("对比照片", "columns", async () =>
         {
-            if (pair.Length != 2 || !IsWorkspaceContextCurrent(state) ||
+            if (ExternalOffline || pair.Length != 2 || !IsWorkspaceContextCurrent(state) ||
                 activeTab != tab || galleryMode != inGallery) return;
             var window = new PhotoComparisonWindow(pair[0].DisplayName, pair[1].DisplayName);
             await window.ShowForAsync(this, (index, token) => LoadPhotoAsync(pair[index], token));
         });
-        command.IsEnabled = pair.Length == 2;
+        command.IsEnabled = !ExternalOffline && pair.Length == 2;
         return command;
 
         Task<NativePreviewBitmapCache.Lease?> LoadPhotoAsync(DesktopAssetRow row, CancellationToken token)

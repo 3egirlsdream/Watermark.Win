@@ -795,6 +795,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
 
         private readonly Control watermark;
         private readonly Control placeholder;
+        private Control? offlinePlaceholder;
         private readonly TextBlock? listNameLabel;
         private readonly PhotoListFileColumns? fileColumns;
         private readonly Border? sourceTag;
@@ -1111,6 +1112,11 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
 
         public async void LoadThumbnail(DesktopAssetRow row, Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load)
         {
+            if (row.Offline)
+            {
+                if (requestedKey is not null || thumbnailLease is not null) SetThumbnail(null, null);
+                return;
+            }
             var key = row.ThumbnailKey ?? row.Id;
             if (requestedKey == key && requestedPixels >= owner.ThumbnailPixels) return;
             if (requestedKey != key) SetThumbnail(null, null);
@@ -1184,9 +1190,52 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             if (ReferenceEquals(presentedRow, item) && presentedWatermark == hasWatermark) return;
             presentedRow = item;
             presentedWatermark = hasWatermark;
+            if (item.Offline && offlinePlaceholder is null && placeholder.Parent is Panel frame)
+            {
+                var glyph = new PhosphorIcon("hard-drive", "light")
+                {
+                    Width = 18,
+                    Height = 18,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                TextElement.SetForeground(glyph, StudioTheme.Warning);
+                var badge = new Border
+                {
+                    Width = 34,
+                    Height = 34,
+                    CornerRadius = new CornerRadius(17),
+                    Background = StudioTheme.WarningSoft,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Child = glyph
+                };
+                var caption = new TextBlock
+                {
+                    Text = "未连接",
+                    FontSize = 10.5,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = StudioTheme.InkMuted,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                offlinePlaceholder = new StackPanel
+                {
+                    Spacing = 5,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false,
+                    Children = { badge, caption }
+                };
+                frame.Children.Insert(frame.Children.IndexOf(placeholder) + 1, offlinePlaceholder);
+            }
+            if (offlinePlaceholder is not null) offlinePlaceholder.IsVisible = item.Offline;
+            placeholder.IsVisible = !item.Offline;
             AutomationProperties.SetName(Open, item.DisplayName);
-            sourceLabel.Text = item.SourceLabel;
-            sourceLabel.IsVisible = item.SourceLabel is not null && (photoArt is null || item.Imported && item.SourceFolder is not null);
+            sourceLabel.Text = item.External ? string.Join(" · ", new[] {
+                item.Facts?.Notes is { Pick: not PhotoPick.None } n ? PhotoPickOptions.Label(n.Pick) : null,
+                item.Facts?.Notes is { Favorite: true } ? "收藏" : null,
+                item.Facts?.Notes is { Rating: > 0 } stars ? $"★{stars.Rating}" : null
+            }.OfType<string>()) : item.SourceLabel;
+            sourceLabel.IsVisible = item.External ? !string.IsNullOrEmpty(sourceLabel.Text) : item.SourceLabel is not null && (photoArt is null || item.Imported && item.SourceFolder is not null);
             if (sourceTag is not null) sourceTag.IsVisible = sourceLabel.IsVisible;
             if (tags is not null)
             {

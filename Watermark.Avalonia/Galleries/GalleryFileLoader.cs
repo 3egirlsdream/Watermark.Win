@@ -19,19 +19,25 @@ internal static class GalleryFileLoader
     private static readonly HashSet<string> Extensions = NativePhotoPicker.Photos.Patterns!
         .Select(pattern => pattern.TrimStart('*')).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    private static bool SystemEntry(ReadOnlySpan<char> name) => name.StartsWith(".") ||
+        name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase);
+
     internal static bool IsPhoto(string path) => Extensions.Contains(Path.GetExtension(path));
 
     // FKFinder's producer/consumer contract: one queued snapshot, cancellable worker,
     // 256-entry batches and no more than one intermediate publication per 100 ms.
     public static IAsyncEnumerable<GallerySnapshot> LoadAsync(PhotoGallery gallery, CancellationToken cancellation = default) =>
-        LoadAsync(gallery.Files, gallery.Folders, gallery.Excluded, true, cancellation);
+        gallery.External is { } external ? LoadAsync([], external.Roots, [], false, cancellation, volumeRoot: external.Volume.Root)
+            : LoadAsync(gallery.Files, gallery.Folders, gallery.Excluded, true, cancellation);
 
     public static IAsyncEnumerable<GallerySnapshot> LoadMarkedFilesAsync(string[] paths, CancellationToken cancellation) =>
         LoadAsync(paths, [], [], false, cancellation);
 
     private static async IAsyncEnumerable<GallerySnapshot> LoadAsync(string[] paths, string[] folders, string[] exclusions, bool imported,
-        [EnumeratorCancellation] CancellationToken cancellation = default)
+        [EnumeratorCancellation] CancellationToken cancellation = default, string? volumeRoot = null)
     {
+        var recursive = volumeRoot is not null;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var token = lifetime.Token;
         var channel = Channel.CreateBounded<GallerySnapshot>(new BoundedChannelOptions(1)
@@ -84,14 +90,21 @@ internal static class GalleryFileLoader
                     token.ThrowIfCancellationRequested();
                     try
                     {
+                        if (recursive) ExternalGallery.RequirePhysicalPath(folder, volumeRoot);
                         var entries = new FileSystemEnumerable<GalleryFile>(folder,
                             (ref FileSystemEntry e) => new(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks, folder, false, e.CreationTimeUtc.UtcTicks),
-                            new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = SkippedAttributes })
+                            new EnumerationOptions { IgnoreInaccessible = recursive, RecurseSubdirectories = recursive,
+                                AttributesToSkip = recursive ? SkippedAttributes | FileAttributes.ReparsePoint : SkippedAttributes })
                         {
+                            ShouldRecursePredicate = (ref FileSystemEntry e) =>
+                            {
+                                token.ThrowIfCancellationRequested();
+                                return (e.Attributes & (SkippedAttributes | FileAttributes.ReparsePoint)) == 0 && !SystemEntry(e.FileName);
+                            },
                             ShouldIncludePredicate = (ref FileSystemEntry e) =>
                             {
                                 token.ThrowIfCancellationRequested();
-                                return !e.IsDirectory && IsPhoto(e.FileName.ToString());
+                                return !e.IsDirectory && (!recursive || !SystemEntry(e.FileName)) && IsPhoto(e.FileName.ToString());
                             }
                         };
                         foreach (var file in entries)

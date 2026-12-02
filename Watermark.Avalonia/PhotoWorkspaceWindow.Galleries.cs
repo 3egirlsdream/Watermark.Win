@@ -42,7 +42,7 @@ public sealed partial class PhotoWorkspaceWindow
     private Button galleryReturn = null!;
     private bool galleryMode = true;
     private bool ShowingGalleryFiles => galleryMode || activeTab is not null;
-    private bool ShowingGalleryOverview => galleryMode && activeTab is null && galleries.Length > 0;
+    private bool ShowingGalleryOverview => galleryMode && activeTab is null && (galleries.Length > 0 || volumes.Length > 0);
     private bool updatingGalleryTabs;
     private bool openingGalleryPhotos;
     private bool detachingGallery;
@@ -92,11 +92,17 @@ public sealed partial class PhotoWorkspaceWindow
                 }
             }
         };
+        InitializeExternalStorageChrome();
+        var galleriesSection = new StackPanel
+        {
+            Spacing = 10,
+            Children = { galleriesSectionTitle, galleryCards }
+        };
         galleryOverview.Content = new StackPanel
         {
-            Spacing = 18,
+            Spacing = 20,
             Margin = new Thickness(28, 24),
-            Children = { overviewHeader, galleryCards }
+            Children = { overviewHeader, externalVolumesSection, galleriesSection }
         };
         mediaPane.AddBrowserOverview(galleryOverview);
         galleryTabs.SelectionChanged += async (_, _) =>
@@ -121,13 +127,17 @@ public sealed partial class PhotoWorkspaceWindow
         galleryToolbar.Children.Add(tabGroup);
         galleryToolbar.Children.Add(At(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
             Spacing = 4, Children = { galleryStatus, galleryMetadataStatus } }, 1));
+        saveExternal = ToolbarCommand("floppy-disk", "保存到电脑…", SaveExternalAsync, primary: true);
+        saveExternal.MinHeight = saveExternal.Height = 24;
+        saveExternal.IsVisible = false;
         galleryToolbar.Children.Add(At(galleryImport, 2));
+        galleryToolbar.Children.Add(At(saveExternal, 2));
         var galleryToolbarBar = new Border
         {
             Background = StudioTheme.TitleBarSurface,
             BorderBrush = StudioTheme.Border,
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Child = galleryToolbar
+            Child = new StackPanel { Children = { galleryToolbar, offlineBar } }
         };
         galleryToolbarBar[!IsVisibleProperty] = galleryToolbar[!IsVisibleProperty];
         var backgroundMenu = new ContextMenu();
@@ -138,6 +148,7 @@ public sealed partial class PhotoWorkspaceWindow
             var comparison = CreatePhotoComparisonCommand();
             if (comparison.IsEnabled) backgroundMenu.Items.Add(comparison);
             if (!galleryMode) { e.Cancel = !comparison.IsEnabled; return; }
+            if (IsExternal) { e.Cancel = !comparison.IsEnabled; return; }
             backgroundMenu.Items.Add(MoreCommand("导入图片…", "file-arrow-down", ImportAsync));
             backgroundMenu.Items.Add(MoreCommand("粘贴图片到图库", "copy", PasteGalleryFilesAsync));
             if (activeGallery is { } gallery)
@@ -191,6 +202,7 @@ public sealed partial class PhotoWorkspaceWindow
     private void SetGalleryOptions(PhotoGallery[] options, GalleryTab? selected)
     {
         var previous = activeTab;
+        if (previous?.Id != selected?.Id || previous?.Kind != selected?.Kind) details.CommitNotes();
         galleries = options;
         activeGallery = null;
         activeTab = selected;
@@ -199,6 +211,11 @@ public sealed partial class PhotoWorkspaceWindow
             activeGallery = galleries.FirstOrDefault(g => g.Id == selected.Id);
             activeTab = activeGallery is null ? null : GalleryTab.FromGallery(activeGallery);
         }
+        else if (selected is { Kind: GalleryTabKind.Tag }
+            && !browser.TagLibrary.Contains(selected.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            activeTab = null;
+        }
         if (previous?.Kind != activeTab?.Kind || previous?.Id != activeTab?.Id)
         {
             galleryLoad?.Cancel();
@@ -206,7 +223,7 @@ public sealed partial class PhotoWorkspaceWindow
             inspectedFile = null;
             galleryFiles = [];
             currentPath = null;
-            checkedPaths.Clear();
+            RestoreChecks();
             mediaPane.Scroller.Offset = default;
             galleryStatus.Text = "";
             ToolTip.SetTip(galleryStatus, null);
@@ -216,6 +233,7 @@ public sealed partial class PhotoWorkspaceWindow
             .Select((path,index) => (path,index)).ToDictionary(p => p.path, p => (long)p.index, PhotoGalleryCatalog.Paths);
         SyncGalleryTabs();
         galleryImport.IsEnabled = activeGallery is not null;
+        UpdateExternalActions();
         galleryManager?.SetGalleries(options, galleryManager.SelectedGallery?.Id);
         galleryOverview.IsVisible = ShowingGalleryOverview;
         if (galleryOverview.IsVisible) BuildGalleryCards();
@@ -224,7 +242,7 @@ public sealed partial class PhotoWorkspaceWindow
     private void SyncGalleryTabs()
     {
         updatingGalleryTabs = true;
-        try { galleryTabs.UpdateTabs(galleries, browser.TagLibrary, activeTab); }
+        try { galleryTabs.UpdateTabs(galleries, browser.TagLibrary, activeTab, Offline); }
         finally { updatingGalleryTabs = false; }
     }
 
@@ -234,13 +252,15 @@ public sealed partial class PhotoWorkspaceWindow
         galleryCards.Children.Clear();
         foreach (var gallery in galleries)
         {
-            var icon = new PhosphorIcon("images") { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            TextElement.SetForeground(icon, StudioTheme.Accent);
+            var isExternal = gallery.External is not null;
+            var isOffline = Offline(gallery);
+            var icon = new PhosphorIcon(isExternal ? "hard-drive" : "images") { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            TextElement.SetForeground(icon, !isExternal ? StudioTheme.Accent : isOffline ? StudioTheme.Warning : StudioTheme.Success);
             var medallion = new Border
             {
                 Width = 40, Height = 40,
                 CornerRadius = StudioTheme.RadiusLg,
-                Background = StudioTheme.AccentSoft,
+                Background = !isExternal ? StudioTheme.AccentSoft : isOffline ? StudioTheme.WarningSoft : StudioTheme.SuccessSoft,
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = icon
             };
@@ -253,9 +273,31 @@ public sealed partial class PhotoWorkspaceWindow
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var chevron = new PhosphorIcon("caret-right") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
-            TextElement.SetForeground(chevron, StudioTheme.InkSubtle);
-            var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, Children = { name, At(chevron, 1) } };
+            Control trailing;
+            if (isExternal)
+            {
+                trailing = new Border
+                {
+                    Background = isOffline ? StudioTheme.WarningSoft : StudioTheme.SuccessSoft,
+                    CornerRadius = new CornerRadius(999),
+                    Padding = new Thickness(7, 2),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = isOffline ? "离线" : "已连接",
+                        FontSize = 10.5,
+                        FontWeight = FontWeight.Medium,
+                        Foreground = isOffline ? StudioTheme.Warning : StudioTheme.Success
+                    }
+                };
+            }
+            else
+            {
+                var chevron = new PhosphorIcon("caret-right") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+                TextElement.SetForeground(chevron, StudioTheme.InkSubtle);
+                trailing = chevron;
+            }
+            var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, Children = { name, At(trailing, 1) } };
 
             var stats = new StackPanel
             {
@@ -267,6 +309,15 @@ public sealed partial class PhotoWorkspaceWindow
                     Stat("image-square", $"{gallery.Files.Length} 张导入")
                 }
             };
+            if (gallery.External is { } external)
+            {
+                stats.Children.Clear();
+                var volumeLabel = external.EffectiveSubfolders.Length > 1
+                    ? $"{external.Volume.Name} · {external.EffectiveSubfolders.Length} 个文件夹"
+                    : external.Volume.Name;
+                stats.Children.Add(Stat("hard-drive", volumeLabel));
+                stats.Children.Add(Stat("image-square", $"{external.Inventory.Length} 张"));
+            }
             var text = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { titleRow, stats } };
             var content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Children = { medallion, At(text, 1) } };
             var card = new Button
@@ -322,6 +373,14 @@ public sealed partial class PhotoWorkspaceWindow
         galleryStatus.Text = "正在读取图片…";
         try
         {
+            UpdateExternalActions();
+            if (ExternalOffline && gallery?.External is { } offline)
+            {
+                galleryFiles = offline.OfflineFiles();
+                PresentGalleryFiles();
+                galleryStatus.Text = "";
+                return;
+            }
             GallerySnapshot? last = null;
             if (gallery is null) markedPaths = updatedMarks ?? MarkedPaths(tab);
             var snapshots = gallery is not null ? GalleryFileLoader.LoadAsync(gallery, load.Token)
@@ -331,12 +390,33 @@ public sealed partial class PhotoWorkspaceWindow
                 if (load.IsCancellationRequested || closed || closing) return;
                 if (!ReferenceEquals(snapshot.Files, last?.Files))
                 {
+                    if (gallery?.External is { } external && snapshot.Unavailable.Length > 0)
+                    {
+                        missingExternalRoots.Add(gallery.Id);
+                        galleryFiles = external.OfflineFiles();
+                        PresentGalleryFiles();
+                        galleryStatus.Text = "";
+                        return;
+                    }
                     galleryFiles = snapshot.Files;
                     PresentGalleryFiles();
                 }
                 last = snapshot;
             }
-            if (gallery is not null) await RememberGalleryOrderAsync(gallery, load.Token);
+            if (gallery?.External is { } source)
+            {
+                if (!source.Roots.All(Directory.Exists))
+                {
+                    missingExternalRoots.Add(gallery.Id);
+                    galleryFiles = source.OfflineFiles();
+                    RestoreChecks();
+                    PresentGalleryFiles();
+                    galleryStatus.Text = "";
+                    return;
+                }
+                await RememberExternalInventoryAsync(gallery, galleryFiles, load.Token);
+            }
+            else if (gallery is not null) await RememberGalleryOrderAsync(gallery, load.Token);
             load.Token.ThrowIfCancellationRequested();
             photoMetadata.Retain(galleryFiles.Select(f => f.Row.ThumbnailKey!).ToHashSet(StringComparer.Ordinal));
             await EnrichGalleryAsync();
@@ -346,12 +426,13 @@ public sealed partial class PhotoWorkspaceWindow
             checkedPaths.IntersectWith(found);
             var lostCurrent = currentPath is not null && !found.Contains(currentPath);
             if (lostCurrent) currentPath = null;
+            if (checkedPaths.Count != previousCount) await RememberChecksAsync();
             if (lostCurrent || checkedPaths.Count != previousCount) PresentGalleryFiles();
             galleryStatus.Text = last?.Unavailable.Length > 0 ? $"{last.Unavailable.Length} 个来源无法读取" : "";
             ToolTip.SetTip(galleryStatus, last?.Unavailable.Length > 0 ? string.Join(Environment.NewLine, last.Unavailable.Take(20)) : null);
         }
         catch (OperationCanceledException) when (load.IsCancellationRequested) { }
-        finally { if (ReferenceEquals(galleryLoad, load)) galleryLoad = null; }
+        finally { if (ReferenceEquals(galleryLoad, load)) { galleryLoad = null; UpdateExternalActions(); } }
     }
 
     private void PresentGalleryFiles()
@@ -360,7 +441,7 @@ public sealed partial class PhotoWorkspaceWindow
         galleryOverview.IsVisible = ShowingGalleryOverview;
         if (!ReferenceEquals(presentedFiles, galleryFiles))
         {
-            galleryRows = galleryFiles.Select(file => file.Row with { Facts = FactsFor(file, photoMetadata.Cached(file)) }).ToArray();
+            galleryRows = galleryFiles.Select(file => file.Row with { Facts = FactsFor(file, photoMetadata.Cached(file)), External = IsExternal, Offline = ExternalOffline }).ToArray();
             indexedGalleryFiles = galleryFiles.ToDictionary(f => f.Path, PhotoGalleryCatalog.Paths);
             presentedFiles = galleryFiles;
         }
@@ -375,24 +456,26 @@ public sealed partial class PhotoWorkspaceWindow
         };
         mediaPane.SetEmptyMessage(title, hint);
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths,
-            row => galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels));
-        removeMedia.IsEnabled = checkedPaths.Any(mediaPane.InFilter);
+            row => row.Offline ? null : galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels));
+        removeMedia.IsEnabled = !IsExternal && checkedPaths.Any(mediaPane.InFilter);
         SyncPhotoDetails();
     }
 
     private Task<NativePreviewBitmapCache.Lease?> LoadGalleryThumbnailAsync(DesktopAssetRow row, CancellationToken token) =>
+        row.Offline || ExternalOffline ? Task.FromResult<NativePreviewBitmapCache.Lease?>(null) :
         galleryThumbnails.AcquirePhotoThumbnailAsync(row.ThumbnailKey!, () => File.OpenRead(row.Id), mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
 
     private Task<NativePreviewBitmapCache.Lease?> LoadWorkspaceThumbnailAsync(string url, CancellationToken token) =>
         thumbnails.AcquirePhotoThumbnailAsync(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
 
-    private async Task<string?> AskGalleryNameAsync(string title, string initial, Control? folders = null)
+    private async Task<string?> AskGalleryNameAsync(string title, string initial, Control? folders = null, Action<ExternalGallery?>? use = null)
     {
         if (galleryNameOpen) return null;
         galleryNameOpen = true;
         try
         {
-            GalleryNameDialog Create(Control background) => new(this, background, title, initial, folders);
+            GalleryNameDialog Create(Control background) => new(this, background, title, initial, folders, use is null ? null : volumes,
+                root => PickExternalFoldersAsync(root, "选择盘内文件夹"), use);
             return galleryManager is { IsOpen: true } manager ? await manager.ShowNestedAsync(Create)
                 : await NativeDialogs.ShowInHostAsync<string>(this, ModalOverlayHost, applicationContent, (_, bg) => Create(bg));
         }
@@ -412,8 +495,9 @@ public sealed partial class PhotoWorkspaceWindow
         });
         folders.Height = 168;
         folders.Show([]);
-        if (await AskGalleryNameAsync("新建图库", "", folders) is not { } name) return;
-        var gallery = PhotoGallery.Create(name) with { Folders = folders.Paths };
+        ExternalGallery? external = null;
+        if (await AskGalleryNameAsync("新建图库", "", folders, selected => external = selected) is not { } name) return;
+        var gallery = PhotoGallery.Create(name) with { Folders = external is null ? folders.Paths : [], External = external };
         var options = await galleryCatalog.UpdateAsync(all => [.. all, gallery]);
         SetGalleryOptions(options, activeTab);
         if (galleryManager is { IsOpen: true } manager) manager.SelectGallery(gallery.Id);
@@ -481,7 +565,7 @@ public sealed partial class PhotoWorkspaceWindow
             if (closing || closed) return;
 
             bool BelongsToGallery(PhotoGallery target, string path) =>
-                target.Files.Contains(path, PhotoGalleryCatalog.Paths)
+                (target.External is { } ext && ext.ContainsPath(path)) || target.Files.Contains(path, PhotoGalleryCatalog.Paths)
                 || (target.AddedOrder?.Contains(path, PhotoGalleryCatalog.Paths) == true)
                 || PhotoGalleryCatalog.ContainsFolder(target, Path.GetDirectoryName(path));
 
@@ -552,7 +636,7 @@ public sealed partial class PhotoWorkspaceWindow
                 }
             }
 
-            if (isActive)
+            if (isActive && gallery.External is null)
                 galleryThumbnails.ClearUnused();
             else
                 galleryThumbnails.ClearUnused(key => ThumbnailKeyPath(key) is not { } p || !ExclusivelyInDetached(p));
@@ -561,7 +645,7 @@ public sealed partial class PhotoWorkspaceWindow
             var workspaceKeepKeys = remainingState.Media
                 .Select(m => WorkspaceFile(m).Row.ThumbnailKey!)
                 .ToHashSet(StringComparer.Ordinal);
-            if (isActive)
+            if (isActive && gallery.External is null)
                 photoMetadata.Retain(workspaceKeepKeys);
             else
                 photoMetadata.RemoveWhere(key => !workspaceKeepKeys.Contains(key)
@@ -578,8 +662,36 @@ public sealed partial class PhotoWorkspaceWindow
             thumbnails.ClearUnused(keepUrls.Contains);
             previewPixels.ClearUnused(key => keepUrls.Contains(key) || (activeFingerprint is not null && key == activeFingerprint));
 
-            galleryCatalog.DeleteManagedImports(gallery.Files.Where(p => !options.Any(other => BelongsToGallery(other, p))));
+            var managedCandidates = gallery.Files.Where(p => !options.Any(other => BelongsToGallery(other, p))).ToArray();
+            galleryCatalog.DeleteManagedImports(managedCandidates);
+            var deletedManaged = managedCandidates.Where(p => !File.Exists(p)).ToArray();
+            if (deletedManaged.Length > 0)
+            {
+                UpdateBrowser(b => b.RemoveNotes(deletedManaged));
+                details.SetKnownTags(browser.TagLibrary);
+            }
 
+            if (gallery.External is { } removed)
+            {
+                UpdateBrowser(b =>
+                {
+                    var drop = new List<string>();
+                    var sharedLocal = new Dictionary<string, PhotoNotes>(PhotoGalleryCatalog.Paths);
+                    foreach (var (key, note) in b.Notes)
+                    {
+                        if (!key.StartsWith(removed.NotePrefix, StringComparison.Ordinal)) continue;
+                        var path = ExternalGallery.Resolve(removed.Volume.Root, key[removed.NotePrefix.Length..]);
+                        if (!removed.ContainsPath(path)) continue;
+                        if (options.Any(g => g.External is { } ext && SameVolume(removed.Volume, ext.Volume)
+                            && ext.ContainsPath(path))) continue;
+                        if (options.Any(g => g.External is null && BelongsToGallery(g, path))) sharedLocal[path] = note;
+                        drop.Add(key);
+                    }
+                    return b.RemoveNotes(drop).CopyNotes(sharedLocal).SetChecks(gallery.Id, null);
+                });
+                await browserSave;
+                missingExternalRoots.Remove(gallery.Id);
+            }
             SetGalleryOptions(options, isActive ? null : activeTab);
             if (activeTab is { Kind: not GalleryTabKind.Gallery }) await ReloadGalleryAsync();
             mediaSignature = null;
@@ -611,6 +723,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task AddGalleryFoldersAsync(PhotoGallery gallery)
     {
+        if (gallery.External is not null) return;
         var paths = await pickGalleryFolders();
         if (paths.Length > 0) await ChangeGalleryAsync(gallery.Id, g => g with { Folders = PhotoGalleryCatalog.IncludeFolders(g.Folders, paths) });
     }
@@ -629,8 +742,10 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task<PhotoGallery?> ChooseImportGalleryAsync()
     {
-        if (activeGallery is not null) return activeGallery;
-        if (galleries.Length == 1) return galleries[0];
+        if (activeGallery is not null) return IsExternal ? null : activeGallery;
+        var local = galleries.Where(g => g.External is null).ToArray();
+        if (local.Length == 1) return local[0];
+        if (local.Length == 0 && galleries.Length > 0) return null;
         if (galleries.Length == 0)
         {
             if (galleryMode) await CreateGalleryAsync();
@@ -641,7 +756,7 @@ public sealed partial class PhotoWorkspaceWindow
         try
         {
             return await NativeDialogs.ShowInHostAsync<PhotoGallery>(this, ModalOverlayHost, applicationContent,
-                (owner, background) => new GalleryDestinationDialog(owner, background, galleries));
+                (owner, background) => new GalleryDestinationDialog(owner, background, local));
         }
         finally { choosingImportGallery = false; }
     }
@@ -687,7 +802,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task PasteGalleryFilesAsync()
     {
-        if (Clipboard is null) return;
+        if (IsExternal || Clipboard is null) return;
         var items = await Clipboard.TryGetFilesAsync();
         if (items is not { Length: > 0 }) { ShowToast("剪贴板中没有图片文件。"); return; }
         await using var selection = new WMNativePhotoSelection(NativePhotoPicker.FromDroppedItems(items));
@@ -707,7 +822,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task EditGalleryPhotosAsync(string[] paths, Func<string[], Task>? afterOpen = null, string[]? selection = null)
     {
-        if (paths.Length == 0 || openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return;
+        if (ExternalOffline || paths.Length == 0 || openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return;
         openingGalleryPhotos = true;
         galleryToolbar.IsEnabled = mediaPane.IsEnabled = false;
         try
@@ -750,6 +865,7 @@ public sealed partial class PhotoWorkspaceWindow
             currentPath = paths[0];
             checkedPaths.Clear();
             checkedPaths.UnionWith(selection);
+            await RememberChecksAsync();
             EnterWatermarkWorkspace();
             PresentGalleryFiles();
             if (afterOpen is not null) await afterOpen(openedIds);

@@ -24,6 +24,12 @@ public sealed partial class PhotoWorkspaceWindow
         }
         var paths = checkedPaths.Contains(path) ? new[] { path }.Concat(checkedPaths.Where(p => mediaPane.InFilter(p) && !PhotoGalleryCatalog.Paths.Equals(p, path))).ToArray() : [path];
         bool Current() => ShowingGalleryFiles && activeTab == tab && !closing && !closed;
+        if (ExternalOffline)
+        {
+            var edit = MoreCommand("水印编辑", "frame-corners");
+            edit.IsEnabled = false;
+            return [edit];
+        }
         var removalPaths = RemovalTargets(path);
         Task RemoveFromGallery() => Current() ? RemoveGalleryFilesAsync(removalPaths) : Task.CompletedTask;
         var menu = new List<Control>
@@ -36,6 +42,7 @@ public sealed partial class PhotoWorkspaceWindow
             }, RemoveFromGallery, _ => Current()), new Separator(),
             CreatePhotoComparisonCommand(checkedPaths.Contains(path))
         };
+        if (IsExternal) menu.RemoveRange(0, 2);
         var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (Watermark.Razor.Workspace.WMWorkspaceMedia?)null)).ToArray();
         if (targets.Length > 0)
         {
@@ -81,8 +88,11 @@ public sealed partial class PhotoWorkspaceWindow
         yield return MoreCommand(OperatingSystem.IsMacOS() ? "在访达中显示" : "在文件资源管理器中显示", "folder-open",
             () => { GalleryFileActions.Reveal(path); return Task.CompletedTask; });
         yield return new Separator();
-        yield return MoreCommand("移动到文件夹…", "folder-open", () => MoveOriginalsAsync(paths));
-        yield return MoreCommand("制作副本", "plus-square", () => DuplicateOriginalsAsync(paths));
+        if (!paths.Any(ProtectedFile))
+        {
+            yield return MoreCommand("移动到文件夹…", "folder-open", () => MoveOriginalsAsync(paths));
+            yield return MoreCommand("制作副本", "plus-square", () => DuplicateOriginalsAsync(paths));
+        }
         yield return MoreCommand("复制文件路径", "copy", async () =>
         {
             if (Clipboard is { } clipboard) await clipboard.SetTextAsync(string.Join(Environment.NewLine, paths));
@@ -98,13 +108,13 @@ public sealed partial class PhotoWorkspaceWindow
     private MenuItem FileQuickActions(string[] paths, string?[] removalPaths, string removeTip, Func<Task> remove, Func<string, bool> current, bool canRemove = true)
     {
         bool CanTrash(string path) => (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-            && current(path) && CanUseAssetCommands(host.Controller.State) && Path.IsPathFullyQualified(path);
+            && current(path) && CanUseAssetCommands(host.Controller.State) && Path.IsPathFullyQualified(path) && !ProtectedFile(path);
         var multiple = removalPaths.Length > 1;
         var originals = removalPaths.OfType<string>().Distinct(PhotoGalleryCatalog.Paths).ToArray();
         var bar = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 4, MinWidth = multiple ? 232 : 204 };
         Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths), paths.Length > 0);
         Add(multiple ? "全部移除" : "移除", removeTip, "minus-square", remove, canRemove);
-        Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1);
+        Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1 && !ProtectedFile(paths[0]));
         Add(multiple ? "全部删除" : "删除", $"将原始文件移到{GalleryFileActions.TrashName}", "trash",
             () => TrashOriginalsAsync(originals, CanTrash), originals.Length > 0 && !removalPaths.Contains(null) && originals.All(CanTrash), "danger");
         return new MenuItem
@@ -188,7 +198,7 @@ public sealed partial class PhotoWorkspaceWindow
         string? destination;
         try { destination = folders.FirstOrDefault()?.TryGetLocalPath(); }
         finally { NativePhotoPicker.ReleaseStorageItems(folders); }
-        if (destination is null) return;
+        if (destination is null || paths.Any(ProtectedFile) || ProtectedFile(destination)) return;
         try
         {
             foreach (var path in paths)
@@ -239,18 +249,19 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task RemoveGalleryFilesAsync(string[] paths)
     {
-        if (paths.Length == 0) return;
+        if (IsExternal || paths.Length == 0) return;
         if (activeGallery is { } gallery)
             await ChangeGalleryAsync(gallery.Id, g => PhotoGalleryCatalog.RemoveFiles(g, paths));
         else if (activeTab is { } tab)
         {
-            var marked = paths.Where(browser.Notes.ContainsKey).ToDictionary(p => p, p => browser.Notes[p], PhotoGalleryCatalog.Paths);
+            var marked = paths.Where(p => browser.Notes.ContainsKey(NoteKey(p))).ToDictionary(p => p, p => browser.Notes[NoteKey(p)], PhotoGalleryCatalog.Paths);
             EditPhotoNotes(marked, n => tab.Kind == GalleryTabKind.Favorites ? n with { Favorite = false } : n.SetTag(tab.Id, false));
         }
     }
 
     private async Task RenameOriginalAsync(string path)
     {
+        if (ProtectedFile(path)) return;
         if (await AskGalleryNameAsync("重命名文件", Path.GetFileName(path)) is not { } name) return;
         var target = GalleryFileActions.RenamedPath(path, name);
         if (string.Equals(target, path, StringComparison.Ordinal)) return;
@@ -260,6 +271,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task MoveOriginalAsync(string path, string target)
     {
+        if (ProtectedFile(path) || ProtectedFile(target)) return;
         details.CommitNotes();
         var affected = host.Controller.State.Media.Where(m => PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), path)).ToArray();
         var options = await Task.Run(() => galleryCatalog.UpdateAsync(all => all.Select(g => PhotoGalleryCatalog.RenameFile(g, path, target)).ToArray(),
@@ -274,6 +286,7 @@ public sealed partial class PhotoWorkspaceWindow
     private async Task DuplicateOriginalsAsync(string[] paths)
     {
         var gallery = activeGallery;
+        if (paths.Any(ProtectedFile)) return;
         var copies = new List<string>();
         try { foreach (var path in paths) copies.Add(await Task.Run(() => GalleryFileActions.Duplicate(path))); }
         finally

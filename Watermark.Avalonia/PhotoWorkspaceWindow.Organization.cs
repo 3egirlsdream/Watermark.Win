@@ -14,7 +14,7 @@ public sealed partial class PhotoWorkspaceWindow
         var missing = new List<(GalleryFile File, WMWorkspaceMedia? Media)>();
         foreach (var (file, media) in targets)
         {
-            var value = browser.Notes.GetValueOrDefault(file.Path);
+            var value = browser.Notes.GetValueOrDefault(NoteKey(file.Path));
             if (value is null && media is null) value = photoMetadata.Cached(file)?.EmbeddedNotes;
             if (value is null && media is not null && (media.Artifact.Metadata is not null || file.Length < 0))
                 value = WorkspaceMetadata(media).EmbeddedNotes;
@@ -22,13 +22,7 @@ public sealed partial class PhotoWorkspaceWindow
             known[file.Path] = value ?? new PhotoNotes();
         }
         Task<Dictionary<string, PhotoNotes>>? loading = null;
-        Task<Dictionary<string, PhotoNotes>> Originals() => loading ??= missing.Count == 0 ? Task.FromResult(known) : Task.Run(() =>
-        {
-            var originals = new Dictionary<string, PhotoNotes>(known, PhotoGalleryCatalog.Paths);
-            foreach (var (file, media) in missing)
-                originals[file.Path] = ReadPhotoMetadata(file, media, default, includeTags: false).EmbeddedNotes;
-            return originals;
-        });
+        Task<Dictionary<string, PhotoNotes>> Originals() => loading ??= ReadOriginalNotesAsync(known, missing);
 
         async Task Edit(Func<PhotoNotes, PhotoNotes> change)
         {
@@ -89,20 +83,37 @@ public sealed partial class PhotoWorkspaceWindow
         return [favorite, rating, pick, tags];
     }
 
+    private Task<Dictionary<string, PhotoNotes>> ReadOriginalNotesAsync(Dictionary<string, PhotoNotes> known,
+        List<(GalleryFile File, WMWorkspaceMedia? Media)> missing) => missing.Count == 0 ? Task.FromResult(known) : Task.Run(() =>
+    {
+        var originals = new Dictionary<string, PhotoNotes>(known, PhotoGalleryCatalog.Paths);
+        foreach (var (file, media) in missing)
+            originals[file.Path] = ReadPhotoMetadata(file, media, default, includeTags: false).EmbeddedNotes;
+        return originals;
+    });
+
     private void EditPhotoNotes(IReadOnlyDictionary<string, PhotoNotes> originals, Func<PhotoNotes, PhotoNotes> change)
     {
         details.CommitNotes();
-        UpdateBrowser(state => state.EditNotes(originals, change));
-        foreach (var path in originals.Keys) details.SyncMarks(path, browser.Notes[path]);
+        var keyed = originals.ToDictionary(pair => NoteKey(pair.Key), pair => pair.Value, PhotoGalleryCatalog.Paths);
+        UpdateBrowser(state => state.EditNotes(keyed, change));
+        foreach (var path in originals.Keys) details.SyncMarks(path, browser.Notes[NoteKey(path)]);
         RefreshPhotoOrganization();
     }
 
     private string[] MarkedPaths(GalleryTab tab) =>
-        browser.Notes.Where(pair => tab.Matches(pair.Value)).Select(pair => pair.Key).ToArray();
+        browser.Notes.Where(pair => tab.Matches(pair.Value)).Select(pair => PathForNote(pair.Key)).OfType<string>().Distinct(PhotoGalleryCatalog.Paths).ToArray();
 
     private void RefreshPhotoOrganization()
     {
         details.SetKnownTags(browser.TagLibrary);
+        if (activeTab is { Kind: GalleryTabKind.Tag } tagTab
+            && !browser.TagLibrary.Contains(tagTab.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            SetGalleryOptions(galleries, null);
+            if (!ShowingGalleryFiles) { mediaSignature = null; if (!closing && !closed) Refresh(); }
+            return;
+        }
         SyncGalleryTabs();
         presentedFiles = null;
         if (activeTab is { Kind: not GalleryTabKind.Gallery } tab)

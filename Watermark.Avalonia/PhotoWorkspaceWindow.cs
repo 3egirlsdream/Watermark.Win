@@ -150,9 +150,15 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         NativeApplicationServices? applicationServices = null, NativeDiagnosticsServices? diagnosticsServices = null,
         IWMAdminDashboardService? adminDashboard = null, Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader = null,
         IWMExportSink? exportSink = null,
-        Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null, Func<Task<string[]>>? galleryFolderPicker = null)
+        Func<string,bool,IWMPhotoPicker>? photoPickerFactory = null, Func<Task<string[]>>? galleryFolderPicker = null,
+        IExternalStorageService? externalStorage = null, Func<string?, string, Task<string?>>? externalFolderPicker = null,
+        Func<string?, string, Task<string[]>>? externalFoldersPicker = null)
     {
         var galleriesRoot = Path.Combine(workingRoot ?? NativeApplicationPaths.DataRoot, "Galleries");
+        this.externalFolderPicker = externalFolderPicker;
+        this.externalFoldersPicker = externalFoldersPicker;
+        this.externalStorage = externalStorage ?? new ExternalStorageService();
+        volumeTimer.Tick += async (_, _) => await RunAsync(() => RefreshVolumesAsync(), allowWhileEditing: true);
         galleryCatalog = new(galleriesRoot);
         browserStore = new(Path.Combine(galleriesRoot, "browser.json"), PhotoBrowserJson.Default.PhotoBrowserState, PhotoBrowserState.Empty);
         ephemeralSession = workingRoot is null;
@@ -517,7 +523,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             if (closed) return;
             e.Cancel = true;
             if (closing || editingApplied) return;
-            if (galleryNameOpen || galleryManager is { IsOpen: true } || choosingImportGallery || confirmationDialog is { IsOpen: true }) return;
+            if (externalDialog is not null || galleryNameOpen || galleryManager is { IsOpen: true } || choosingImportGallery || confirmationDialog is { IsOpen: true }) return;
             if (OwnedWindows.FirstOrDefault(dialog => dialog.IsVisible &&
                 dialog is NativeDialogs.DesktopConfirmationWindow or DesktopStartupUpdateWindow) is { } nativeModal)
             {
@@ -586,6 +592,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 templatePage.ClearCards();
                 enrichment?.Cancel(); detailsLoad?.Cancel();
                 details.Clear(); detailsPixels?.Dispose(); detailsPixels = null;
+                volumeTimer.Stop();
+                externalCopy?.Cancel();
                 await browserSave;
                 galleryLoad?.Cancel();
                 mediaPane.ClearThumbnails();
@@ -1079,7 +1087,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             checkedPaths.Clear();
             checkedPaths.UnionWith(selection);
             PresentGalleryFiles();
-            return Task.CompletedTask;
+            return RememberChecksAsync();
         }
         var state = host.Controller.State;
         if (!CanUseMediaCommands(state)) return Task.CompletedTask;
@@ -1108,7 +1116,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         syncingWorkspaceScope = false;
         compare.IsChecked = state.IsComparingOriginal;
         compare.IsEnabled = !galleryMode && CanUseMediaCommands(state);
-        removeMedia.IsEnabled = ShowingGalleryFiles ? checkedPaths.Any(mediaPane.InFilter) : compare.IsEnabled && state.Media.Any(media => media.IsSelected && mediaPane.InFilter(media.Id));
+        removeMedia.IsEnabled = ShowingGalleryFiles ? !IsExternal && checkedPaths.Any(mediaPane.InFilter) : compare.IsEnabled && state.Media.Any(media => media.IsSelected && mediaPane.InFilter(media.Id));
         cancel.IsEnabled = state.CanCancel;
         cancel.IsVisible = cancel.IsEnabled && !libraryPage.IsVisible;
         exportFrame.IsEnabled = !appliedSession.IsBusy;
@@ -1325,7 +1333,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private async void HandleWorkspaceShortcut(object? sender, KeyEventArgs e)
     {
         if (e.Handled) return;
-        if (galleryNameOpen || galleryManager is not null || choosingImportGallery || closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
+        if (externalDialog is not null || galleryNameOpen || galleryManager is not null || choosingImportGallery || closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
             || exportDialog is { IsVisible: true }
             || directTemplateExitDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
             || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
@@ -1347,10 +1355,18 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         { e.Handled = true; return; }
         if (e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
+        if (galleryMode && activeTab is not null && CanUseAssetCommands(host.Controller.State) && e.KeyModifiers == KeyModifiers.None
+            && e.Key is Key.P or Key.X or Key.U or Key.F or (>= Key.D0 and <= Key.D5) or (>= Key.NumPad0 and <= Key.NumPad5))
+        {
+            if (e.Source is Control editable && editable.GetSelfAndVisualAncestors().Any(v => v is ComboBox or Slider or global::Avalonia.Controls.Primitives.RangeBase)) return;
+            e.Handled = true;
+            await RunAsync(() => ApplyCullKeyAsync(e.Key));
+            return;
+        }
         var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
-        if (galleryMode && command && e.Key == Key.V)
+        if (galleryMode && !IsExternal && command && e.Key == Key.V)
         { e.Handled = true; await RunAsync(PasteGalleryFilesAsync); }
-        else if (galleryMode && command && e.Key == Key.C && SelectedGalleryPaths() is { Length: > 0 } paths)
+        else if (galleryMode && !ExternalOffline && command && e.Key == Key.C && SelectedGalleryPaths() is { Length: > 0 } paths)
         { e.Handled = true; await RunAsync(() => CopyOriginalFilesAsync(paths)); }
         else if (galleryMode && e.Key == Key.Enter && currentPath is not null && mediaPane.InFilter(currentPath) && e.Source is Control target &&
             target.GetVisualAncestors().Contains(mediaPane.MediaViewport))
@@ -1720,7 +1736,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private bool CanAcceptPhotoDrop()
     {
         var state = host.Controller.State;
-        return initialized && !closed && !closing && !recovering && !editingApplied
+        return !IsExternal && initialized && !closed && !closing && !recovering && !editingApplied
             && !appliedSession.IsBusy && galleryManager is null && !choosingImportGallery && !galleryNameOpen && !pickingPhotoFiles && !importingDroppedPhotos
             && state.SessionId is not null && state.Recovery is null && state.Activity != WMWorkspaceActivity.Loading
             && !state.ExportTool.IsBusy;

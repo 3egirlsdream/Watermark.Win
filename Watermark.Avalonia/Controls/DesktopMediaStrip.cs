@@ -11,7 +11,7 @@ using Watermark.Razor.Workspace;
 namespace Watermark.Avalonia.Controls;
 
 public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelected, string? ThumbnailKey = null,
-    WMWorkspaceMedia? WorkspaceMedia = null, string? SourceFolder = null, bool Imported = false, PhotoFileFacts? Facts = null)
+    WMWorkspaceMedia? WorkspaceMedia = null, string? SourceFolder = null, bool Imported = false, PhotoFileFacts? Facts = null, bool External = false, bool Offline = false)
 {
     public string FileType => Path.GetExtension(DisplayName).TrimStart('.').ToUpperInvariant();
 
@@ -73,8 +73,14 @@ public sealed partial class DesktopMediaStrip : UserControl
     public bool InFilter(string id) => Filter == PhotoFilter.All || files.ContainsVisibleId(id);
     public Func<IEnumerable<string>>? AvailableTags { get; set; }
     public event Action? FilterChanged;
+    public event Action? FilterPanelOpened;
 
     public ScrollViewer Scroller { get; }
+    public bool ExternalReadOnly
+    {
+        get => !importButton.IsEnabled;
+        set { importButton.IsEnabled = !value; removeSelected.IsEnabled = !value && clearSelection.IsEnabled; }
+    }
     public Button ImportButton => importButton;
     public void AddBrowserOverview(Control overview) => viewport.Children.Add(overview);
     public Control MediaViewport => viewport;
@@ -301,6 +307,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         files.Present(rows, currentId, row => thumbnail(row.WorkspaceMedia!), hasWatermark,
             acquireThumbnail is null ? null : row => acquireThumbnail(row.WorkspaceMedia!));
         UpdateCounts(media.Count(m => m.IsSelected), media.Count);
+        RefreshOpenFilterPanel();
     }
 
     public void PresentWorkspace(IReadOnlyList<WMWorkspaceMedia> media, string? currentId,
@@ -310,6 +317,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     {
         files.Present(WorkspaceRows(media, previewUrls), currentId, _ => null, hasWatermark, cached, load);
         UpdateCounts(media.Count(m => m.IsSelected), media.Count);
+        RefreshOpenFilterPanel();
     }
 
     private DesktopAssetRow[] WorkspaceRows(IReadOnlyList<WMWorkspaceMedia> media,
@@ -331,6 +339,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     {
         files.Present(rows, currentId, _ => null, hasWatermark, cached, load, selection.Contains);
         UpdateCounts(selection.Count, rows.Count);
+        RefreshOpenFilterPanel();
     }
 
     private string sourceEmptyTitle = "暂无素材";
@@ -351,7 +360,8 @@ public sealed partial class DesktopMediaStrip : UserControl
         count.Text = selection == 0 ? summary : $"{summary} · 已选 {selection}";
         ToolTip.SetTip(count, count.Text);
         selectAll.IsEnabled = selection < visible;
-        clearSelection.IsEnabled = removeSelected.IsEnabled = selection > 0;
+        clearSelection.IsEnabled = selection > 0;
+        removeSelected.IsEnabled = !ExternalReadOnly && selection > 0;
         var noMatches = filtered && total > 0 && visible == 0;
         emptyTitle.Text = noMatches ? "没有符合条件的图片" : sourceEmptyTitle;
         emptyHint.Text = noMatches ? "打开底部筛选面板，调整或清除条件。" : sourceEmptyHint;

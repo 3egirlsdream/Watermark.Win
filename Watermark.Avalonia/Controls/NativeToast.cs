@@ -78,7 +78,7 @@ public sealed class NativeToast : Border, IDisposable
 
     public void Show(string message, bool error = false) => Show(message, error, null, null);
 
-    public void Show(string message, bool error, string? actionLabel, Action? action)
+    public void Show(string message, bool error, string? actionLabel, Action? action, bool dismissible = false)
     {
         if (active?.TryGetTarget(out var previous) == true && !ReferenceEquals(previous, this)) previous.Hide();
         active = new WeakReference<NativeToast>(this);
@@ -128,6 +128,29 @@ public sealed class NativeToast : Border, IDisposable
             contentRow.Children.Add(link);
         }
 
+        contentRow.ColumnDefinitions = new(dismissible ? "Auto,*,Auto,Auto" : "Auto,*,Auto");
+        if (dismissible)
+        {
+            var closeIcon = new PhosphorIcon("x") { Width = 12, Height = 12 };
+            TextElement.SetForeground(closeIcon, StudioTheme.InkMuted);
+            var dismiss = new Button
+            {
+                Content = closeIcon,
+                Classes = { "icon-action" },
+                Width = 24,
+                Height = 24,
+                MinWidth = 24,
+                MinHeight = 24,
+                Padding = default,
+                CornerRadius = new CornerRadius(12),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            global::Avalonia.Automation.AutomationProperties.SetName(dismiss, "忽略");
+            ToolTip.SetTip(dismiss, "忽略");
+            dismiss.Click += (_, _) => Hide();
+            Grid.SetColumn(dismiss, 3);
+            contentRow.Children.Add(dismiss);
+        }
         text.Text = message;
         IsVisible = true;
         timer.Stop();

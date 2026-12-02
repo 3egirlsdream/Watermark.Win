@@ -254,8 +254,15 @@ public sealed class NativeSelect : ComboBox
     }
     private static void SetIcon(Grid grid,string? name,IBrush foreground)
     {
-        if(grid.Children.Count>1)grid.Children.RemoveAt(1);
-        if(name is null)return;var icon=new PhosphorIcon(name){Width=13,Height=13,VerticalAlignment=VerticalAlignment.Center};TextElement.SetForeground(icon,foreground);Grid.SetColumn(icon,1);grid.Children.Add(icon);
+        if (name is null) { if (grid.Children.Count > 1) grid.Children.RemoveAt(1); return; }
+        if (grid.Children.Count > 1 && grid.Children[1] is PhosphorIcon existing && Equals(existing.Tag, name))
+        {
+            TextElement.SetForeground(existing, foreground);
+            return;
+        }
+        if (grid.Children.Count > 1) grid.Children.RemoveAt(1);
+        var icon = new PhosphorIcon(name) { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center, Tag = name };
+        TextElement.SetForeground(icon, foreground); Grid.SetColumn(icon, 1); grid.Children.Add(icon);
     }
     private static NativeCssTextBlock Label()=>new(){FontFamily=Families,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis};
     private static Button Button(string id)

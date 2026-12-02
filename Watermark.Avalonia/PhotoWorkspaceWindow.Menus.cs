@@ -93,7 +93,7 @@ public sealed partial class PhotoWorkspaceWindow
             item[!IsEnabledProperty] = galleryToolbar[!IsEnabledProperty];
             fileMenu.Items.Add(item);
         }
-        fileMenu.Items.Add(MoreCommand("导入图片…", "image-square", ImportAsync, new KeyGesture(Key.O, KeyModifiers.Meta)));
+        fileMenu.Items.Add(fileImportCommand = MoreCommand("导入图片…", "image-square", ImportAsync, new KeyGesture(Key.O, KeyModifiers.Meta)));
         fileMenu.Items.Add(MoreCommand("导出…", "export", () => OpenExportDialogAsync(), new KeyGesture(Key.E, KeyModifiers.Meta)));
         fileMenu.Items.Add(new Separator());
         fileMenu.Items.Add(MoreCommand("关闭窗口", "x", () => { Close(); return Task.CompletedTask; }, new KeyGesture(Key.W, KeyModifiers.Meta)));
