@@ -2,9 +2,9 @@
 @using Watermark.Shared.Models
 @inject IHttpContextAccessor ContextAccessor
 
-<PageTitle>轻影 Litograph｜原生摄影选片管理与可视化水印模板工作台</PageTitle>
+<PageTitle>轻影 Litograph｜照片选片与水印模板工具</PageTitle>
 <HeadContent>
-    <meta name="description" content="轻影 Litograph 全新原生桌面工作台：集多图库高速选片、外置存储卡直连选片与原子保存、双图拉幕对比、RGB 直方图与全量中文 EXIF、主界面一体化 V2 模板编辑、悬浮组件与图层布局、AI 技能生成与全分辨率批量导出于一体。" />
+    <meta name="description" content="轻影 Litograph 是面向摄影师的桌面影像工具：支持插卡直接选片、多图库评级筛选、双图对比、直方图与中文 EXIF、主界面水印模板编辑、AI 模板技能与原画质批量导出。" />
     <meta name="theme-color" content="#f7f8fa" />
 </HeadContent>
 
@@ -20,12 +20,12 @@
             </a>
 
             <nav class="wm-nav" aria-label="官网导航">
-                <a href="#workflow">工作流</a>
-                <a href="#culling">选片管理</a>
-                <a href="#external">外置读卡</a>
-                <a href="#watermark">水印设计</a>
+                <a href="#workflow">流程</a>
+                <a href="#culling">选片</a>
+                <a href="#external">读卡</a>
+                <a href="#watermark">水印</a>
                 <a href="#ai-skill">AI 技能</a>
-                <a href="#export">批量导出</a>
+                <a href="#export">导出</a>
                 <a href="#download">下载</a>
             </nav>
 
@@ -46,16 +46,16 @@
         </div>
 
         <div class="wm-mobile-drawer" id="mobile-drawer" hidden>
-            <a href="#workflow">完整工作流</a>
-            <a href="#culling">多图库选片与筛选</a>
-            <a href="#external">外置存储直连选片</a>
+            <a href="#workflow">完整流程</a>
+            <a href="#culling">图库与选片</a>
+            <a href="#external">外置卡读卡选片</a>
             <a href="#inspect">双图对比与 EXIF</a>
-            <a href="#watermark">一体化水印工作台</a>
-            <a href="#designer">悬浮组件与图层</a>
+            <a href="#watermark">主界面水印编辑</a>
+            <a href="#designer">悬浮组件与模板排版</a>
             <a href="#ai-skill">AI 模板技能</a>
-            <a href="#export">全分辨率批量导出</a>
+            <a href="#export">批量导出</a>
             <a href="#download">多端下载</a>
-            <a href="/account" data-enhance-nav="false">登录 / 会员中心</a>
+            <a href="/account" data-enhance-nav="false">登录 / 会员</a>
         </div>
     </header>
 
@@ -67,80 +67,80 @@
                 <div class="wm-hero-head">
                     <div class="wm-badge-pill">
                         <span class="wm-badge-dot" aria-hidden="true"></span>
-                        <span>全新原生桌面架构 · .NET 10 + Avalonia</span>
+                        <span>桌面版已升级至 .NET 10 + Avalonia 原生架构</span>
                     </div>
                     <h1 class="wm-hero-title">
-                        从读卡选片到成片印框，<br />
-                        <span>一个原生工作台一次完成</span>
+                        选片、看参数、加水印，<br />
+                        <span>在一个软件里做完</span>
                     </h1>
                     <p class="wm-hero-subtitle">
-                        轻影 Litograph 为摄影师重塑全流程桌面工作台：插卡零拷贝直连选片、多图库评级与 40+ 品牌多维筛选、双图拉幕对比、RGB 直方图与全量中文 EXIF、主界面一体化 V2 水印模板编辑与悬浮图层排版、全分辨率无损批量导出。
+                        轻影是一款面向摄影师的桌面影像工具。插上相机卡就能直接选片、评级和对比，满意的照片当场套用水印模板、微调排版，最后按原画质批量导出。
                     </p>
                     <div class="wm-hero-cta">
                         <a class="wm-btn wm-btn-primary wm-btn-lg" href="#download">
                             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 11 5 5 5-5" /><path d="M4 19h16" /></svg>
-                            <span>免费下载桌面版</span>
+                            <span>免费下载</span>
                         </a>
                         <a class="wm-btn wm-btn-ghost wm-btn-lg" href="#culling">
-                            <span>探索全部功能</span>
+                            <span>看看有哪些功能</span>
                             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
                         </a>
                     </div>
-                    <ul class="wm-hero-metrics" aria-label="核心亮点">
-                        <li><strong>基础功能免费</strong><span>即装即用，本地离线工作</span></li>
-                        <li><strong>原画质输出</strong><span>JPEG / PNG 16 / TIFF 16 · 保留 EXIF &amp; ICC</span></li>
-                        <li><strong>零预拷贝选片</strong><span>直读 USB / SD / CFexpress 相机卡</span></li>
-                        <li><strong>纯原生体验</strong><span>告别 WebView 卡顿与内存占用</span></li>
+                    <ul class="wm-hero-metrics" aria-label="核心特性">
+                        <li><strong>基础功能免费</strong><span>本地运行，断网也能用</span></li>
+                        <li><strong>保留原始信息</strong><span>输出保留 EXIF 与 ICC 色彩配置</span></li>
+                        <li><strong>插卡直接选片</strong><span>支持 USB 硬盘、SD 与 CFexpress 卡</span></li>
+                        <li><strong>原生桌面端</strong><span>支持 macOS 与 Windows</span></li>
                     </ul>
                 </div>
 
                 <!-- INTERACTIVE HERO SHOWCASE -->
                 <div class="wm-hero-stage" data-reveal>
-                    <div class="wm-stage-tabs" role="tablist" aria-label="切换最新版应用实机画面">
+                    <div class="wm-stage-tabs" role="tablist" aria-label="切换软件界面截图">
                         <button type="button" class="wm-stage-tab is-active" role="tab" aria-selected="true"
                                 data-hero-tab="gallery"
                                 data-hero-src="images/home/app-gallery-workspace.webp"
-                                data-hero-alt="轻影多图库选片与直方图详情工作台实机截图"
-                                data-hero-caption="多图库页签 + 收藏与标签自动同步 + 紧凑网格 / 等高瀑布流 + RGB 直方图、星级整理与中文 EXIF 详情面板">
+                                data-hero-alt="轻影多图库选片与直方图详情界面"
+                                data-hero-caption="多图库页签管理、网格与瀑布流浏览，右侧同步看直方图、评级和中文 EXIF。">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
-                            <span>图库选片与详情</span>
+                            <span>图库选片</span>
                         </button>
                         <button type="button" class="wm-stage-tab" role="tab" aria-selected="false"
                                 data-hero-tab="watermark"
                                 data-hero-src="images/home/app-watermark-workbench.webp"
-                                data-hero-alt="轻影内联水印工作台实时编辑 EXIF 相框实机截图"
-                                data-hero-caption="应用即编辑：在成片画布上直接精调主图、EXIF 水印与品牌 Logo，按住一键看原图，支持批量应用到多张选中照片">
+                                data-hero-alt="轻影主界面水印编辑截图"
+                                data-hero-caption="在照片上套用模板后直接微调，按住可对照原图，支持批量应用到已选照片。">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 16h18" /><circle cx="8.5" cy="9.5" r="1.5" /></svg>
-                            <span>内联水印工作台</span>
+                            <span>水印编辑</span>
                         </button>
                         <button type="button" class="wm-stage-tab" role="tab" aria-selected="false"
                                 data-hero-tab="designer"
                                 data-hero-src="images/home/app-unified-template-editor.webp"
-                                data-hero-alt="轻影主工作台暗色画布展开悬浮组件、图层和布局面板实机截图"
-                                data-hero-caption="告别独立设计器窗口：在主工作台直接切换暗色画布并展开悬浮「组件、图层和布局」面板，一站式精编容器、文字、图片、分割线与边距策略">
+                                data-hero-alt="轻影主界面展开悬浮组件、图层和布局面板截图"
+                                data-hero-caption="主界面直接展开悬浮「组件、图层和布局」面板，不用跳去独立窗口就能改模板。">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 3 21 8 12 13 3 8 12 3" /><polyline points="3 13 12 18 21 13" /><polyline points="3 18 12 23 21 18" /></svg>
-                            <span>悬浮组件与图层</span>
+                            <span>模板排版</span>
                         </button>
                         <button type="button" class="wm-stage-tab" role="tab" aria-selected="false"
                                 data-hero-tab="compare"
                                 data-hero-src="images/home/app-photo-compare.webp"
-                                data-hero-alt="轻影双图重叠拉幕对比窗口实机截图"
-                                data-hero-caption="专业双图对比窗口：支持左右分屏与重叠拉幕模式，拖动分界线或键盘方向键精细微调，迅速甄别合焦与构图细节">
+                                data-hero-alt="轻影双图重叠拉幕对比截图"
+                                data-hero-caption="左右分屏或拉动中线重叠对比两张照片，方便挑出合焦和构图更好的那一张。">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="12" y1="4" x2="12" y2="20" /><polyline points="9 10 7 12 9 14" /><polyline points="15 10 17 12 15 14" /></svg>
-                            <span>双图拉幕对比</span>
+                            <span>双图对比</span>
                         </button>
                     </div>
 
                     <figure class="wm-window-frame wm-window-frame-hero">
-                        <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-gallery-workspace.webp" data-lightbox-caption="多图库页签 + 收藏与标签自动同步 + 紧凑网格 / 等高瀑布流 + RGB 直方图、星级整理与中文 EXIF 详情面板" aria-label="点击放大查看实机界面截图">
-                            <img id="hero-stage-img" src="images/home/app-gallery-workspace.webp" alt="轻影多图库选片与直方图详情工作台实机截图" width="1920" height="1200" fetchpriority="high" />
+                        <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-gallery-workspace.webp" data-lightbox-caption="多图库页签管理、网格与瀑布流浏览，右侧同步看直方图、评级和中文 EXIF。" aria-label="点击放大查看截图">
+                            <img id="hero-stage-img" src="images/home/app-gallery-workspace.webp" alt="轻影多图库选片与直方图详情界面" width="1920" height="1200" fetchpriority="high" />
                             <span class="wm-zoom-hint">
                                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /><line x1="11" y1="8" x2="11" y2="14" /><line x1="8" y1="11" x2="14" y2="11" /></svg>
-                                点击查看大图
+                                查看大图
                             </span>
                         </button>
                         <figcaption id="hero-stage-caption">
-                            多图库页签 + 收藏与标签自动同步 + 紧凑网格 / 等高瀑布流 + RGB 直方图、星级整理与中文 EXIF 详情面板
+                            多图库页签管理、网格与瀑布流浏览，右侧同步看直方图、评级和中文 EXIF。
                         </figcaption>
                     </figure>
                 </div>
@@ -148,77 +148,77 @@
         </section>
 
         <!-- 5-STAGE WORKFLOW RIBBON -->
-        <section class="wm-workflow" id="workflow" aria-label="摄影后期完整工作流">
+        <section class="wm-workflow" id="workflow" aria-label="使用流程">
             <div class="wm-shell">
                 <div class="wm-workflow-head">
-                    <span class="wm-kicker">END-TO-END PHOTOGRAPHY WORKFLOW</span>
-                    <h2>一条连贯的原生创作链路，告别多软件来回倒腾</h2>
+                    <span class="wm-kicker">使用流程</span>
+                    <h2>从读卡到出图，五步顺着做完</h2>
                 </div>
                 <ol class="wm-workflow-track">
                     <li data-reveal>
                         <span class="wm-step-idx">01</span>
-                        <h3>读卡直连选片</h3>
-                        <p>插上 SD / CFexpress 读卡器或移动硬盘即刻浏览选片，再安全原子拷贝至本地建库。</p>
+                        <h3>读卡选片</h3>
+                        <p>插上存储卡直接浏览筛选，挑好的照片再安全拷贝到电脑并建库。</p>
                     </li>
                     <li data-reveal>
                         <span class="wm-step-idx">02</span>
-                        <h3>多图库整理筛选</h3>
-                        <p>多页签管理项目图库，用星级、收藏、旗标、自定义标签与 40+ 品牌条件瞬时定位好片。</p>
+                        <h3>整理与筛选</h3>
+                        <p>多图库页签切换，用星级、收藏、标签和相机品牌快速找出要修的片子。</p>
                     </li>
                     <li data-reveal>
                         <span class="wm-step-idx">03</span>
-                        <h3>双图对比与检视</h3>
-                        <p>左右分屏或重叠拉幕对比合焦细节，侧栏同步检视 RGB 直方图与全量中文化 EXIF。</p>
+                        <h3>对比与查看</h3>
+                        <p>两张照片并排或重叠拉幕对比细节，侧栏同步看直方图和完整 EXIF。</p>
                     </li>
                     <li data-reveal>
                         <span class="wm-step-idx">04</span>
-                        <h3>主画布实时印框</h3>
-                        <p>平滑切入统一主工作台，套用或直接编辑 V2 模板，自动带入相机镜头参数与品牌 Logo，所见即所改。</p>
+                        <h3>套用与改版</h3>
+                        <p>直接在主画布套用或修改水印模板，自动填入相机、镜头参数和品牌标。</p>
                     </li>
                     <li data-reveal>
                         <span class="wm-step-idx">05</span>
-                        <h3>原画质批量导出</h3>
-                        <p>一键全分辨率批量输出 JPEG / PNG 16 / TIFF 16，完整保留 EXIF 元数据与 ICC 色彩配置。</p>
+                        <h3>批量导出</h3>
+                        <p>按原尺寸或指定长边批量导出 JPEG、PNG 16、TIFF 16，保留元数据。</p>
                     </li>
                 </ol>
             </div>
         </section>
 
-        <!-- CHAPTER 01: MULTI-GALLERY & SMART CULLING -->
+        <!-- CHAPTER 01: MULTI-GALLERY & CULLING -->
         <section class="wm-section wm-section-light" id="culling">
             <div class="wm-shell">
                 <div class="wm-section-header">
                     <div>
-                        <p class="wm-kicker">01 · GALLERY &amp; SMART CULLING</p>
-                        <h2>多图库与原生极速选片，<br />上千张素材井然有序</h2>
+                        <p class="wm-kicker">01 · 图库与选片</p>
+                        <h2>照片多了，<br />也能很快理清</h2>
                     </div>
                     <p class="wm-section-lead">
-                        不再为单个文件夹反复导入。像浏览器页签一样同时打开多个摄影项目，收藏夹与自定义标签自动同步为顶部快捷页签，配合流畅的连续密度缩放与多维组合筛选，几秒内挑出每一张精选成片。
+                        按拍摄项目建多个图库，像浏览器标签页一样随时切换。收藏夹和常用标签会自动挂在顶部，配合缩放滑块和筛选条件，几百上千张原片也能很快筛完。
                     </p>
                 </div>
 
                 <div class="wm-showcase-switcher" data-reveal>
-                    <div class="wm-subtabs" role="tablist" aria-label="选片管理视图切换">
+                    <div class="wm-subtabs" role="tablist" aria-label="选片界面切换">
                         <button type="button" class="wm-subtab is-active" role="tab" aria-selected="true"
                                 data-swap-target="culling-img"
                                 data-swap-src="images/home/app-gallery-workspace.webp"
-                                data-swap-caption="多图库页签、顶部智能收藏/标签栏、紧凑网格与右侧直方图/整理详情面板">
-                            多图库与智能标签工作区
+                                data-swap-caption="顶部图库页签与标签快捷栏，配合网格浏览和右侧直方图、评级详情。">
+                            图库浏览与详情
                         </button>
                         <button type="button" class="wm-subtab" role="tab" aria-selected="false"
                                 data-swap-target="culling-img"
                                 data-swap-src="images/home/app-filter-popover.webp"
-                                data-swap-caption="按关键词、收藏、选片状态、1–5 星评分、标签、格式、40+ 相机品牌与横竖方画幅组合筛选">
-                            多维组合筛选面板
+                                data-swap-caption="按关键词、收藏、选片状态、星级、标签、格式、相机品牌和画幅组合筛选。">
+                            多条件筛选
                         </button>
                     </div>
 
                     <figure class="wm-window-frame">
-                        <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-gallery-workspace.webp" data-lightbox-caption="多图库页签、顶部智能收藏/标签栏、紧凑网格与右侧直方图/整理详情面板">
-                            <img id="culling-img" src="images/home/app-gallery-workspace.webp" alt="轻影多图库与智能筛选工作区实机截图" loading="lazy" width="1920" height="1200" />
-                            <span class="wm-zoom-hint">点击查看大图</span>
+                        <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-gallery-workspace.webp" data-lightbox-caption="顶部图库页签与标签快捷栏，配合网格浏览和右侧直方图、评级详情。">
+                            <img id="culling-img" src="images/home/app-gallery-workspace.webp" alt="轻影多图库与多条件筛选界面" loading="lazy" width="1920" height="1200" />
+                            <span class="wm-zoom-hint">查看大图</span>
                         </button>
-                        <figcaption id="culling-img-caption">多图库页签、顶部智能收藏/标签栏、紧凑网格与右侧直方图/整理详情面板</figcaption>
+                        <figcaption id="culling-img-caption">顶部图库页签与标签快捷栏，配合网格浏览和右侧直方图、评级详情。</figcaption>
                     </figure>
                 </div>
 
@@ -227,126 +227,126 @@
                         <span class="wm-icon-chip wm-chip-blue">
                             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /></svg>
                         </span>
-                        <h3>多图库页签与智能标签栏</h3>
-                        <p>关联本地文件夹建立持久化图库，可滚动多页签并行切换；「我的收藏」与所有照片标签自动同步至顶部栏，一键直达。</p>
+                        <h3>多图库页签与顶部标签</h3>
+                        <p>关联本地文件夹建立持久化图库，随时切换；「我的收藏」和照片标签会同步出现在顶部栏，点一下就能直达。</p>
                     </article>
                     <article class="wm-feature-card" data-reveal>
                         <span class="wm-icon-chip wm-chip-violet">
                             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="5" rx="1.5" /><rect x="13" y="10" width="8" height="11" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /></svg>
                         </span>
-                        <h3>三视图布局与连续动画缩放</h3>
-                        <p>支持紧凑网格、等高瀑布流与多列详情列表；提供极紧凑/紧凑/舒适三档密度、平滑缩放滑块与毛玻璃文件名条切换。</p>
+                        <h3>网格、瀑布流与列表视图</h3>
+                        <p>支持紧凑网格、等高瀑布流和列表视图，提供极紧凑、紧凑、舒适三档间距、连续缩放滑块，以及毛玻璃文件名条开关。</p>
                     </article>
                     <article class="wm-feature-card" data-reveal>
                         <span class="wm-icon-chip wm-chip-amber">
                             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 3 14.9 8.9 21.4 9.8 16.7 14.4 17.8 20.9 12 17.8 6.2 20.9 7.3 14.4 2.6 9.8 9.1 8.9 12 3" /></svg>
                         </span>
-                        <h3>星级、收藏、旗标与故事备注</h3>
-                        <p>1–5 星评级、红心收藏、已选/已排除/待筛选三态旗标、自定义标签管理，并支持记录每张照片的标题与拍摄故事。</p>
+                        <h3>星级、收藏、状态与备注</h3>
+                        <p>给照片打 1–5 星、点收藏、标「已选 / 已排除 / 待筛选」、加自定义标签，也可以写下标题和拍摄备注。</p>
                     </article>
                     <article class="wm-feature-card" data-reveal>
                         <span class="wm-icon-chip wm-chip-emerald">
                             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="3 5 21 5 14 13 14 19 10 21 10 13 3 5" /></svg>
                         </span>
-                        <h3>40+ 相机品牌多维组合筛选</h3>
-                        <p>按关键词、星级、收藏、选片状态、标签、文件格式、40+ 相机品牌（哈苏/徕卡/富士/索尼/尼康/佳能等）与横竖方画幅瞬时筛选。</p>
+                        <h3>按相机、格式与画幅筛选</h3>
+                        <p>支持按关键词、星级、收藏、标签、文件格式、40+ 相机品牌（尼康、索尼、富士、徕卡、哈苏、佳能等）和横竖方画幅组合筛选。</p>
                     </article>
                 </div>
             </div>
         </section>
 
-        <!-- CHAPTER 02: EXTERNAL STORAGE DIRECT CULLING -->
+        <!-- CHAPTER 02: EXTERNAL STORAGE CULLING -->
         <section class="wm-section wm-section-tinted" id="external">
             <div class="wm-shell">
                 <div class="wm-split-layout">
                     <div class="wm-split-copy" data-reveal>
-                        <p class="wm-kicker">02 · EXTERNAL STORAGE CULLING</p>
-                        <h2>插上相机卡直接选片，<br />零预拷贝、安全原子落盘</h2>
+                        <p class="wm-kicker">02 · 读卡选片</p>
+                        <h2>相机卡插上电脑，<br />先选片再拷贝</h2>
                         <p class="wm-section-lead">
-                            旅拍归来不必先把上百 GB 的废片全部拷进电脑硬盘。轻影原生检测 USB 移动硬盘、SD 与 CFexpress 读卡器，直接在卡内完成初筛与评级，再将挑中的照片以原子方式安全保存至本地并自动建库。
+                            拍完回来不用把几百 GB 的卡全拷进硬盘。轻影会自动识别外置硬盘、SD 和 CFexpress 读卡器，直接在卡里看图筛选，最后只把挑出来的照片安全存到电脑里。
                         </p>
 
                         <ul class="wm-check-list">
                             <li>
-                                <strong>底层硬件总线识别，RAW + JPEG 独立呈现</strong>
-                                <span>macOS IOKit 与 Windows Win32 原生检测外置卷，递归读取 DCIM 目录；同名 RAW 与 JPEG 各自独立选片，互不干扰。</span>
+                                <strong>识别外置设备，RAW 与 JPEG 分开选</strong>
+                                <span>通过系统底层接口识别 USB 硬盘和读卡器，递归读取 DCIM 目录；同名 RAW 和 JPEG 独立列出，方便分别取舍。</span>
                             </li>
                             <li>
-                                <strong>离线清单保留与卷 ID 自动重连</strong>
-                                <span>拔出存储卡后自动保留离线文件清单与选片标记；下次插回即使盘符或挂载点变化，仍按卷 ID 自动重连并共享跨图库标记。</span>
+                                <strong>拔卡保留清单，重插自动连上</strong>
+                                <span>拔卡后会保留已选记录和离线清单；下次插回哪怕盘符变了，也能按卷 ID 自动重新关联，标记不会丢。</span>
                             </li>
                             <li>
-                                <strong>只读保护原件，独占临时文件原子写入</strong>
-                                <span>只读方式读取外置原文件，绝不修改或误删相机卡；保存时经临时文件原子落盘，支持中途随时取消与断盘清理保护。</span>
+                                <strong>只读访问原卡，临时文件原子写入</strong>
+                                <span>原卡文件全程只读打开，不会修改或删除卡内数据；拷贝时先写临时文件再落盘，中途取消或断盘也不会留下残损文件。</span>
                             </li>
                             <li>
-                                <strong>3 种目录归档 × 4 种冲突策略 + 一键同步建库</strong>
-                                <span>支持平铺、按 EXIF 拍摄日期归档、保留原目录结构与智能去重；拷贝完成即自动建立本地图库并完整迁移星级、收藏、标签与备注。</span>
+                                <strong>按习惯归档，顺手建好本地图库</strong>
+                                <span>支持平铺、按拍摄日期分目录或保留原目录结构，内置智能去重；拷完后可直接生成本地图库，把星级、收藏和标签一并带过去。</span>
                             </li>
                         </ul>
                     </div>
 
                     <div class="wm-split-media" data-reveal>
                         <figure class="wm-window-frame">
-                            <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-external-save.webp" data-lightbox-caption="外置存储卡（CFexpress A）直连选片与「保存到电脑」安全原子拷贝弹窗，支持同步新建本地图库并迁移全部照片标记">
-                                <img src="images/home/app-external-save.webp" alt="轻影外置存储卡直连选片与保存到电脑安全原子拷贝界面截图" loading="lazy" width="1440" height="900" />
-                                <span class="wm-zoom-hint">点击查看大图</span>
+                            <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-external-save.webp" data-lightbox-caption="CFexpress 读卡器选片与「保存到电脑」弹窗，支持智能去重和同步新建本地图库。">
+                                <img src="images/home/app-external-save.webp" alt="轻影外置存储卡选片与保存到电脑界面" loading="lazy" width="1440" height="900" />
+                                <span class="wm-zoom-hint">查看大图</span>
                             </button>
-                            <figcaption>CFexpress A 直连选片与「保存到电脑」弹窗：支持智能去重与同步新建本地图库</figcaption>
+                            <figcaption>读卡器选完片后一键保存到电脑，可选目录结构、智能去重并同步建库。</figcaption>
                         </figure>
                     </div>
                 </div>
             </div>
         </section>
 
-        <!-- CHAPTER 03: COMPARISON & EXIF / HISTOGRAM INSPECTOR -->
+        <!-- CHAPTER 03: COMPARISON & INSPECTOR -->
         <section class="wm-section wm-section-light" id="inspect">
             <div class="wm-shell">
                 <div class="wm-section-header">
                     <div>
-                        <p class="wm-kicker">03 · COMPARE &amp; STUDIO INSPECTOR</p>
-                        <h2>双图细节拉幕对比，<br />直方图与全量中文 EXIF 一目了然</h2>
+                        <p class="wm-kicker">03 · 对比与详情</p>
+                        <h2>两张片子放一起比，<br />参数和直方图就在手边</h2>
                     </div>
                     <p class="wm-section-lead">
-                        连拍多张难分伯仲？选中两张照片一键打开独立对比窗口。搭配右侧常驻详细信息面板，实时检视 RGB 曝光分布、近百项中文化 EXIF 参数与 GPS 地理坐标，每一处细节都有据可依。
+                        连拍几张拿不准哪张更锐时，选中两张就能打开对比窗口。右侧信息栏常驻直方图和中文 EXIF，不用来回切窗口查参数。
                     </p>
                 </div>
 
                 <div class="wm-inspect-grid">
                     <figure class="wm-window-frame wm-inspect-main" data-reveal>
-                        <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-photo-compare.webp" data-lightbox-caption="独立照片对比窗口：支持左右分屏与重叠拉幕两种模式，拖动中轴或按左右方向键微调分界线">
-                            <img src="images/home/app-photo-compare.webp" alt="轻影双图重叠拉幕对比窗口实机截图" loading="lazy" width="1920" height="1200" />
-                            <span class="wm-zoom-hint">点击查看大图</span>
+                        <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-photo-compare.webp" data-lightbox-caption="照片对比窗口：支持左右分屏和重叠对比，可拖动中线或按左右方向键微调。">
+                            <img src="images/home/app-photo-compare.webp" alt="轻影双图重叠对比窗口" loading="lazy" width="1920" height="1200" />
+                            <span class="wm-zoom-hint">查看大图</span>
                         </button>
-                        <figcaption>支持「左右分屏」与「重叠对比」双模式，支持鼠标拖拽分界线及方向键 1% 精细微调</figcaption>
+                        <figcaption>支持「左右分屏」和「重叠对比」，拖动中线或按左右方向键微调分界位置。</figcaption>
                     </figure>
 
                     <div class="wm-inspect-cards">
                         <article class="wm-telemetry-card" data-reveal>
                             <div class="wm-telemetry-top">
-                                <span class="wm-telemetry-badge">RGB HISTOGRAM</span>
-                                <span class="wm-telemetry-tag">实时计算</span>
+                                <span class="wm-telemetry-badge">直方图</span>
+                                <span class="wm-telemetry-tag">RGB 三通道</span>
                             </div>
-                            <h3>缩略图 / RGB 直方图双模式</h3>
-                            <p>在右侧详情面板一键切换缩略图与三通道 RGB 直方图，清晰呈现阴影、中间调与高光分布，选片时即可准确判断曝光宽容度。</p>
+                            <h3>缩略图与直方图随时切换</h3>
+                            <p>右侧预览区可在缩略图和 RGB 直方图之间切换，选片时就能看到暗部、中间调和高光的曝光分布。</p>
                         </article>
 
                         <article class="wm-telemetry-card" data-reveal>
                             <div class="wm-telemetry-top">
-                                <span class="wm-telemetry-badge">CHINESE EXIF</span>
-                                <span class="wm-telemetry-tag">近百项字段</span>
+                                <span class="wm-telemetry-badge">中文 EXIF</span>
+                                <span class="wm-telemetry-tag">分类检索</span>
                             </div>
-                            <h3>全量中文化 EXIF 分类检索</h3>
-                            <p>自动将机身、镜头、快门、光圈、ISO、等效 35mm 焦距、测光、白平衡、色彩空间、ICC 配置与 GPS 海拔转译为清晰中文；支持按「拍摄 / 图像 / 位置 / 文件」分类过滤、单项或全量一键复制及地图定位直达。</p>
+                            <h3>完整拍摄参数，一眼看懂</h3>
+                            <p>机身、镜头、快门、光圈、ISO、等效焦距、白平衡、色彩空间和 GPS 坐标都转成清晰的中文显示，支持按拍摄、图像、位置、文件分类搜索、一键复制和跳转地图。</p>
                         </article>
 
                         <article class="wm-telemetry-card" data-reveal>
                             <div class="wm-telemetry-top">
-                                <span class="wm-telemetry-badge">SAFE FILE OPS</span>
-                                <span class="wm-telemetry-tag">防误删设计</span>
+                                <span class="wm-telemetry-badge">文件安全</span>
+                                <span class="wm-telemetry-tag">防误删</span>
                             </div>
-                            <h3>回收站安全删除 &amp; 无损移出图库</h3>
-                            <p>从图库移除照片绝不删磁盘原文件；需要彻底清理废片时，右键菜单顶部醒目提供「移到系统回收站」，按勾选数量支持批量操作，安全可控。</p>
+                            <h3>移出图库不删原片，删除进回收站</h3>
+                            <p>从图库移除照片不会动磁盘里的原文件；确认要删废片时，右键顶部提供「移到系统回收站」，也支持按勾选数量批量操作。</p>
                         </article>
                     </div>
                 </div>
@@ -358,116 +358,116 @@
             <div class="wm-shell">
                 <div class="wm-section-header">
                     <div>
-                        <p class="wm-kicker">04 · INLINE WATERMARK WORKBENCH</p>
-                        <h2>套用即编辑，在成片画布上<br />直接精调每一处水印细节</h2>
+                        <p class="wm-kicker">04 · 水印工作台</p>
+                        <h2>套上模板就能直接改，<br />不用跳来跳去</h2>
                     </div>
                     <p class="wm-section-lead">
-                        在图库选中单张或多张照片，右键点击「水印编辑」平滑转场进入专属水印工作台。无需在预览和编辑器之间来回跳转，套用模板后直接在真实照片上拖动排版、微调主图与 EXIF 样式，所见即所得。
+                        在图库里选中照片，右键进入水印编辑。模板套上去之后，就能在照片上直接调整边框、主图裁切和文字内容，改完看顺眼了再同步应用到整组照片。
                     </p>
                 </div>
 
                 <figure class="wm-window-frame wm-window-frame-wide" data-reveal>
-                    <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-watermark-workbench.webp" data-lightbox-caption="内联水印工作台：左侧素材流支持勾选批量处理，中央实时展示 NIKON Z 7II 自动 EXIF 水印与品牌 Logo，右侧直接调节画布与主图效果">
-                        <img src="images/home/app-watermark-workbench.webp" alt="轻影内联水印工作台实时编辑雪山 EXIF 水印实机截图" loading="lazy" width="1440" height="900" />
-                        <span class="wm-zoom-hint">点击查看大图</span>
+                    <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-watermark-workbench.webp" data-lightbox-caption="水印编辑工作台：左侧保留照片列表，中间实时预览套用后的成片，右侧调整画布和主图参数。">
+                        <img src="images/home/app-watermark-workbench.webp" alt="轻影水印工作台界面" loading="lazy" width="1440" height="900" />
+                        <span class="wm-zoom-hint">查看大图</span>
                     </button>
-                    <figcaption>自动读取照片 EXIF（Nikon Z 7II · NIKKOR Z 24-70mm f/2.8 S · 24mm · f/8.0 · ISO 100）并自动匹配品牌 Logo</figcaption>
+                    <figcaption>自动读取 EXIF（Nikon Z 7II · NIKKOR Z 24-70mm f/2.8 S · 24mm · f/8.0 · ISO 100）并匹配品牌标。</figcaption>
                 </figure>
 
                 <div class="wm-feature-grid wm-feature-grid-3">
                     <article class="wm-feature-card" data-reveal>
-                        <h3>按住看原图 &amp; 明暗画布切换</h3>
-                        <p>画布顶部悬浮胶囊支持「按住看原图」瞬时对照，并可一键切换明暗画布背景，白边胶片框与暗调画廊框都能准确评估视觉平衡。</p>
+                        <h3>按住看原图，随时切明暗背景</h3>
+                        <p>顶部悬浮栏按住即可对照原图，点一下月亮图标就能切暗色画布，做白边或深色相框时更容易看准比例。</p>
                     </article>
                     <article class="wm-feature-card" data-reveal>
-                        <h3>主图填充、裁切与质感精修</h3>
-                        <p>右侧检视器直接控制画布背景色、主图覆盖/包含/拉伸填充、裁切比例、微调旋转，以及圆角、投影与背景高斯模糊效果。</p>
+                        <h3>主图裁切与质感调整</h3>
+                        <p>右侧面板可直接调画布背景色、主图填充方式、裁切比例、微调旋转，以及圆角、阴影和背景高斯模糊。</p>
                     </article>
                     <article class="wm-feature-card" data-reveal>
-                        <h3>批量同步套用 &amp; 另存为模板</h3>
-                        <p>勾选「同时应用到已选多张图片」即可成批刷新整组素材；当前照片上满意的版式改动，可一键「保存为模板」沉淀复用。</p>
+                        <h3>批量应用与另存模板</h3>
+                        <p>勾上「同时应用到已选照片」，整组素材就会按同一套版式更新；调好的样式也可以直接存成新模板以后复用。</p>
                     </article>
                 </div>
             </div>
         </section>
 
-        <!-- CHAPTER 05: UNIFIED WORKSPACE V2 TEMPLATE EDITING (DARK STUDIO SECTION) -->
+        <!-- CHAPTER 05: UNIFIED WORKSPACE TEMPLATE EDITING (DARK SECTION) -->
         <section class="wm-section wm-section-dark" id="designer">
             <div class="wm-shell">
                 <div class="wm-section-header wm-section-header-dark">
                     <div>
-                        <p class="wm-kicker wm-kicker-dark">05 · UNIFIED V2 TEMPLATE STUDIO</p>
-                        <h2>告别独立设计器，<br />主工作台直出专业 V2 模板</h2>
+                        <p class="wm-kicker wm-kicker-dark">05 · 主界面模板编辑</p>
+                        <h2>新建和修改模板，<br />都在主界面完成</h2>
                     </div>
                     <p class="wm-section-lead wm-lead-dark">
-                        新建模板、编辑模板源文件与套用后实时微调，现已全部统一在主界面画布中完成。点开左上角悬浮「组件、图层和布局」面板，即可随时拖拽组件、管理多层结构树并精调画布留白策略，还可一键切换暗色画布检视白边质感。
+                        现在的轻影没有单独拆出去的设计器窗口。点开画布左上角的悬浮「组件、图层和布局」面板，就能在主界面里添加元素、调整图层顺序和画布边距，所有改动即时呈现在照片上。
                     </p>
                 </div>
 
                 <figure class="wm-window-frame wm-window-frame-dark" data-reveal>
-                    <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-unified-template-editor.webp" data-lightbox-caption="统一主工作台模板编辑：一键切换暗色画布背景，展开左上角悬浮「组件、图层和布局」面板管理容器/文字/图片/分割线、9 层结构树与四边留白比例，右侧同步调整画布与主图效果">
-                        <img src="images/home/app-unified-template-editor.webp" alt="轻影主工作台暗色画布展开悬浮组件、图层和布局面板实机截图" loading="lazy" width="1480" height="920" />
-                        <span class="wm-zoom-hint">点击查看大图</span>
+                    <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-unified-template-editor.webp" data-lightbox-caption="主界面暗色画布下展开悬浮「组件、图层和布局」面板，直接增删组件、管理图层和调节四边留白比例。">
+                        <img src="images/home/app-unified-template-editor.webp" alt="轻影主界面暗色画布展开悬浮组件、图层和布局面板截图" loading="lazy" width="1480" height="920" />
+                        <span class="wm-zoom-hint">查看大图</span>
                     </button>
-                    <figcaption>主工作台暗色画布 + 悬浮「组件、图层和布局」面板：无需切换独立窗口，所有编辑一步到位</figcaption>
+                    <figcaption>画布左上角展开「组件、图层和布局」悬浮面板，可切暗色背景看清白边留白。</figcaption>
                 </figure>
 
                 <div class="wm-dark-grid">
                     <article class="wm-dark-card" data-reveal>
-                        <span class="wm-layer-pill wm-layer-blue">Floating Palette</span>
-                        <h3>悬浮组件与四色标图层树</h3>
-                        <p>悬停或固定左上角悬浮面板，即刻拖拽添加容器、文字、图片与分割线，清晰管理多级嵌套图层与拖拽重排。</p>
+                        <span class="wm-layer-pill wm-layer-blue">组件与图层</span>
+                        <h3>悬浮面板与图层树</h3>
+                        <p>展开左上角面板即可拖拽添加容器、文字、图片和分割线，图层按类型标色，支持直接拖拽调整层级和重命名。</p>
                     </article>
                     <article class="wm-dark-card" data-reveal>
-                        <span class="wm-layer-pill wm-layer-emerald">Layout Schema V2</span>
-                        <h3>跟随主图 / 固定画布与等宽边距</h3>
-                        <p>支持按主图短边百分比精细调节四边留白与边框等宽，Flex 容器 + 自由定位自适应横竖构图，动态文字绝不遮挡。</p>
+                        <span class="wm-layer-pill wm-layer-emerald">V2 布局</span>
+                        <h3>跟随主图与固定画布</h3>
+                        <p>既可以按主图短边百分比设置四边留白与等宽边框，也可以指定固定画布尺寸；Flex 弹性布局会自动避开文字重叠。</p>
                     </article>
                     <article class="wm-dark-card" data-reveal>
-                        <span class="wm-layer-pill wm-layer-amber">EXIF &amp; Logos</span>
-                        <h3>动态 EXIF 拼装与自动品牌标</h3>
-                        <p>自由组合机身、镜头、焦距、光圈、快门、ISO、拍摄时间与本地字体，预置品牌图标库自动下载并按 EXIF 匹配。</p>
+                        <span class="wm-layer-pill wm-layer-amber">参数与 Logo</span>
+                        <h3>动态 EXIF 与品牌标</h3>
+                        <p>相机、镜头、焦距、光圈、快门、ISO 和拍摄时间可以自由拼接，支持导入本地字体；内置主流相机品牌图标库，按 EXIF 自动切换。</p>
                     </article>
                     <article class="wm-dark-card" data-reveal>
-                        <span class="wm-layer-pill wm-layer-violet">Market &amp; Multi-Slot</span>
-                        <h3>模板市场、图标库与多图槽位</h3>
-                        <p>内置「我的模板」「模板市场」「模板收藏」与「图标库」，支持多图海报槽位与主图精细裁切，保存即同步预设栏。</p>
+                        <span class="wm-layer-pill wm-layer-violet">模板生态</span>
+                        <h3>模板市场与多图槽位</h3>
+                        <p>顶部菜单直达「我的模板」「模板市场」「模板收藏」和「图标库」，支持多图海报槽位与主图裁切，编辑完自动同步到预设栏。</p>
                     </article>
                 </div>
             </div>
         </section>
 
-        <!-- CHAPTER 06: AI × TEMPLATE V2 SKILL -->
+        <!-- CHAPTER 06: AI TEMPLATE SKILL -->
         <section class="wm-section wm-section-light" id="ai-skill">
             <div class="wm-shell">
                 <div class="wm-ai-panel" data-reveal>
                     <div class="wm-ai-left">
-                        <p class="wm-kicker">06 · AI × TEMPLATE V2 SKILL</p>
-                        <h2>用一句话或参考图，<br />让 AI 直接写出 V2 模板</h2>
+                        <p class="wm-kicker">06 · AI 模板技能</p>
+                        <h2>把想法发给 AI，<br />直接生成可编辑的模板</h2>
                         <p class="wm-ai-desc">
-                            下载官方轻影模板生成技能（支持 LayoutSchemaVersion 2 规范），交给你的 AI 助手。只需描述想要的构图、留白比例、EXIF 排版或提供参考图，即可生成标准 <code>config.json</code> 模板包，拖入轻影即刻预览并继续精调。
+                            下载轻影官方模板生成技能包，装进常用的 AI 助手里。写一段版式描述，或者附上一张参考图，AI 就能按 V2 规范输出标准 <code>config.json</code> 模板，导入轻影后还能继续手动微调。
                         </p>
 
                         <ol class="wm-ai-steps">
                             <li>
                                 <span>01</span>
                                 <div>
-                                    <strong>下载官方技能包</strong>
-                                    <small>内置完整 V2 布局规则、EXIF 字段表与校验清单</small>
+                                    <strong>下载技能包</strong>
+                                    <small>内含轻影 V2 布局规范、EXIF 字段表和校验说明</small>
                                 </div>
                             </li>
                             <li>
                                 <span>02</span>
                                 <div>
-                                    <strong>描述画面或上传参考图</strong>
-                                    <small>支持自然语言、参考图风格复刻与 EXIF 文本定制</small>
+                                    <strong>描述你想要的版式</strong>
+                                    <small>发一段文字、一张参考图，或者直接贴出想展示的参数</small>
                                 </div>
                             </li>
                             <li>
                                 <span>03</span>
                                 <div>
-                                    <strong>一键拖入轻影继续精调</strong>
-                                    <small>生成原生可编辑图层树，字体、边距、Logo 均可再改</small>
+                                    <strong>导入轻影继续调</strong>
+                                    <small>导入后是原生图层结构，字体、间距和 Logo 都能随时再改</small>
                                 </div>
                             </li>
                         </ol>
@@ -487,22 +487,22 @@
                         <div class="wm-ai-prompt-box">
                             <div class="wm-ai-prompt-head">
                                 <span class="wm-traffic" aria-hidden="true"><i></i><i></i><i></i></span>
-                                <span>Prompt · 自然语言生成模板</span>
+                                <span>发给 AI 的示例描述</span>
                             </div>
                             <blockquote>
-                                “帮我设计一款留白克制的雪山画廊水印模板：四周纯白边框，左下角两行显示相机型号与镜头，右下角放品牌 Logo、竖向分割线和焦距 / 光圈 / 快门 / ISO 参数。”
+                                “做一个白边克制的雪山相框：四周留白，左下角两行写相机型号和镜头，右下角放品牌 Logo、竖线分割和焦距、光圈、快门、ISO。”
                             </blockquote>
                             <div class="wm-ai-chips">
-                                <span>自然语言描述</span>
-                                <span>参考图复刻</span>
-                                <span>EXIF 字段绑定</span>
-                                <span>Flex 自适应排版</span>
+                                <span>文字描述</span>
+                                <span>参考图</span>
+                                <span>EXIF 字段</span>
+                                <span>V2 布局</span>
                             </div>
                         </div>
 
                         <div class="wm-ai-preview-card">
                             <div class="wm-ai-preview-photo">
-                                <img src="images/home/winter-lake.jpg" alt="AI 技能生成的水印相框成片示意" loading="lazy" />
+                                <img src="images/home/winter-lake.jpg" alt="生成的雪山水印相框示意" loading="lazy" />
                             </div>
                             <div class="wm-ai-preview-bar">
                                 <div>
@@ -520,43 +520,43 @@
             </div>
         </section>
 
-        <!-- CHAPTER 07: BATCH EXPORT & NATIVE IMAGING PIPELINE -->
+        <!-- CHAPTER 07: BATCH EXPORT -->
         <section class="wm-section wm-section-tinted" id="export">
             <div class="wm-shell">
                 <div class="wm-split-layout wm-split-layout-reverse">
                     <div class="wm-split-media" data-reveal>
                         <figure class="wm-window-frame wm-window-frame-dialog">
-                            <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-batch-export.webp" data-lightbox-caption="「导出水印图片」独立工作台：左侧自由勾选导出队列与像素尺寸，右侧配置 JPEG / PNG 16 / TIFF 16 格式、画质、长边尺寸与输出目录">
-                                <img src="images/home/app-batch-export.webp" alt="轻影全分辨率批量导出水印图片弹窗实机截图" loading="lazy" width="1480" height="1120" />
-                                <span class="wm-zoom-hint">点击查看大图</span>
+                            <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-batch-export.webp" data-lightbox-caption="导出水印图片窗口：左侧勾选要导出的照片，右侧选择格式、质量、尺寸和保存位置。">
+                                <img src="images/home/app-batch-export.webp" alt="轻影批量导出水印图片窗口" loading="lazy" width="1480" height="1120" />
+                                <span class="wm-zoom-hint">查看大图</span>
                             </button>
-                            <figcaption>批量导出工作室：支持 16-bit 无损格式、长边缩放与未应用模板更改提醒</figcaption>
+                            <figcaption>批量导出支持 JPEG、PNG 16、TIFF 16，也会提醒尚未应用的画布修改。</figcaption>
                         </figure>
                     </div>
 
                     <div class="wm-split-copy" data-reveal>
-                        <p class="wm-kicker">07 · BATCH EXPORT &amp; NATIVE PIPELINE</p>
-                        <h2>全分辨率成批输出，<br />高精度原生管线不损一毫画质</h2>
+                        <p class="wm-kicker">07 · 批量导出</p>
+                        <h2>选好参数，<br />成批按原画质导出</h2>
                         <p class="wm-section-lead">
-                            从预览缓存到全分辨率成片，轻影全链路复用同一套原生影像管线：同一张照片、同一编辑版本仅解码一次，配合 latest-wins 并发取消调度，拒绝重复计算与卡顿。
+                            预览和导出共用同一套本地渲染管线：同一张照片只解码一次，连续改参数时自动取消旧任务，整批导出既快又稳。
                         </p>
 
                         <div class="wm-spec-grid">
                             <div class="wm-spec-item">
                                 <strong>JPEG / PNG 16 / TIFF 16</strong>
-                                <p>按需选择通用高压缩 JPEG（精细质量滑块）或 16-bit 无损 PNG / TIFF 交付后期流程。</p>
+                                <p>日常发图选 JPEG 并按需调质量，需要留给后期精修则输出 16-bit PNG 或 TIFF。</p>
                             </div>
                             <div class="wm-spec-item">
-                                <strong>原尺寸 · 1920 · 4K · 自定义</strong>
-                                <p>按照片最长边等比输出，既可原尺寸无损存档，也可一键适配社交平台与 4K 显示屏。</p>
+                                <strong>原尺寸或指定长边</strong>
+                                <p>支持原尺寸不缩放，也可按 1920、3840（4K）或自定义长边等比缩放。</p>
                             </div>
                             <div class="wm-spec-item">
-                                <strong>完整保留 EXIF 与 ICC</strong>
-                                <p>导出成片自动回写原图拍摄元数据与色彩配置文件，确保跨屏浏览色彩准确还原。</p>
+                                <strong>保留 EXIF 与 ICC</strong>
+                                <p>导出的成品图会保留原片的拍摄参数和 ICC 色彩配置文件，换设备看也不偏色。</p>
                             </div>
                             <div class="wm-spec-item">
-                                <strong>LibRaw 原生 RAW 解码</strong>
-                                <p>内置 LibRaw 与 LibTIFF / OpenColorIO 能力，直读 CR3 / NEF / ARW / RAF / DNG 等主流相机原片。</p>
+                                <strong>原生解码 RAW</strong>
+                                <p>内置 LibRaw、LibTIFF 与 OpenColorIO，直接读取 CR3、NEF、ARW、RAF、DNG 等常见相机原片。</p>
                             </div>
                         </div>
                     </div>
@@ -564,55 +564,55 @@
             </div>
         </section>
 
-        <!-- CHAPTER 08: COMPLETE CAPABILITIES MATRIX -->
+        <!-- CHAPTER 08: DETAILS MATRIX -->
         <section class="wm-section wm-section-light" id="capabilities">
             <div class="wm-shell">
                 <div class="wm-section-header wm-section-header-center">
-                    <p class="wm-kicker">08 · BUILT FOR PHOTOGRAPHERS</p>
-                    <h2>每一处打磨，都为真实拍摄工作流而生</h2>
-                    <p class="wm-section-lead">轻影将性能工程与克制的交互设计结合，让每一次导入、筛选、排版与导出都足够顺手。</p>
+                    <p class="wm-kicker">08 · 日常细节</p>
+                    <h2>一些平时很省心的细节</h2>
+                    <p class="wm-section-lead">不堆噱头，把桌面端每天都会用到的速度和顺手程度先做好。</p>
                 </div>
 
                 <div class="wm-bento-grid">
                     <div class="wm-bento-card" data-reveal>
-                        <span class="wm-bento-label">ARCHITECTURE</span>
-                        <h3>.NET 10 + Avalonia 原生桌面</h3>
-                        <p>桌面端全面告别 WebView，支持 Native AOT 原生编译，启动迅速、滚动跟手、内存占用大幅下降。</p>
+                        <span class="wm-bento-label">原生架构</span>
+                        <h3>.NET 10 + Avalonia</h3>
+                        <p>桌面端基于原生 UI 构建并支持 Native AOT，打开快、滚动稳，没有 WebView 的高内存占用。</p>
                     </div>
                     <div class="wm-bento-card" data-reveal>
-                        <span class="wm-bento-label">PERFORMANCE</span>
-                        <h3>单次解码与 Latest-Wins 调度</h3>
-                        <p>预览、刷新与导出共享缓存指纹，连续调参自动取消过时任务，绝不让旧任务堵塞渲染队列。</p>
+                        <span class="wm-bento-label">性能</span>
+                        <h3>不重复解码</h3>
+                        <p>同一张图在同一编辑版本下只解码一次，切图、调参和导出共享缓存，减少等待。</p>
                     </div>
                     <div class="wm-bento-card" data-reveal>
-                        <span class="wm-bento-label">FORMATS</span>
-                        <h3>全格式兼容与 RAW 直读</h3>
-                        <p>原生支持 JPEG、PNG、HEIF、TIFF 与各大品牌 RAW（CR3 / NEF / ARW / RAF / DNG / ORF 等）。</p>
+                        <span class="wm-bento-label">格式</span>
+                        <h3>兼容常见图片与 RAW</h3>
+                        <p>支持 JPEG、PNG、HEIF、TIFF 以及主流相机品牌的 RAW 原片。</p>
                     </div>
                     <div class="wm-bento-card" data-reveal>
-                        <span class="wm-bento-label">SHORTCUTS</span>
-                        <h3>键盘流高效选片与编辑</h3>
-                        <p>支持快捷键快速导入（⌘O）、导出（⌘E）、收起素材库、删除入回收站、方向键微调对比与 Alt 关闭吸附。</p>
+                        <span class="wm-bento-label">快捷键</span>
+                        <h3>顺手的键盘操作</h3>
+                        <p>⌘O 导入、⌘E 导出、快捷收起侧栏、方向键微调对比线、按住 Alt 临时关闭吸附。</p>
                     </div>
                     <div class="wm-bento-card" data-reveal>
-                        <span class="wm-bento-label">ECOSYSTEM</span>
-                        <h3>模板市场、收藏与个人图标库</h3>
-                        <p>在线浏览获取精选水印模板，支持模板导入/导出分享、本地收藏管理及自定义个人签名与图标素材。</p>
+                        <span class="wm-bento-label">模板</span>
+                        <h3>模板导入与市场收藏</h3>
+                        <p>支持拖入文件夹导入模板，也可以通过模板市场下载和收藏其他摄影师的作品。</p>
                     </div>
                     <div class="wm-bento-card" data-reveal>
-                        <span class="wm-bento-label">PRIVACY</span>
-                        <h3>本地优先，原图绝不上云</h3>
-                        <p>选片、直方图、EXIF 读取、水印渲染与批量导出全部在本地设备完成，离线环境同样顺畅运行。</p>
+                        <span class="wm-bento-label">隐私</span>
+                        <h3>原图留在本地</h3>
+                        <p>选片、读 EXIF、渲染和导出全部在本机完成，断网环境一样正常用。</p>
                     </div>
                     <div class="wm-bento-card" data-reveal>
-                        <span class="wm-bento-label">RECOVERY</span>
-                        <h3>会话持久与异常恢复</h3>
-                        <p>图库状态、标签备注、外置卷清单与工作区进度持久化保存，重启即回到上次浏览与创作现场。</p>
+                        <span class="wm-bento-label">持久化</span>
+                        <h3>记住上次现场</h3>
+                        <p>图库配置、评分标签、外置卡清单和编辑进度本地保存，下次打开接着做。</p>
                     </div>
                     <div class="wm-bento-card" data-reveal>
-                        <span class="wm-bento-label">ACCOUNT</span>
-                        <h3>一账号跨端同步会员权益</h3>
-                        <p>一个轻影账号通用 macOS、Windows、Android 与 iOS，会员权益与云端模板收藏多端自动同步。</p>
+                        <span class="wm-bento-label">跨端</span>
+                        <h3>四端共用账号</h3>
+                        <p>一个账号通用 macOS、Windows、Android 和 iOS，会员有效期和云端收藏自动同步。</p>
                     </div>
                 </div>
             </div>
@@ -622,9 +622,9 @@
         <section class="wm-download" id="download">
             <div class="wm-shell">
                 <div class="wm-download-head" data-reveal>
-                    <p class="wm-kicker wm-kicker-dark">GET LITOGRAPH</p>
-                    <h2>把下一组作品，交给全新轻影</h2>
-                    <p>基础功能免费使用 · 桌面旗舰版基于全新 .NET 10 + Avalonia 原生构建，移动端同步覆盖随身出图。</p>
+                    <p class="wm-kicker wm-kicker-dark">下载</p>
+                    <h2>下载轻影</h2>
+                    <p>基础功能免费，桌面版为 .NET 10 + Avalonia 原生构建，手机端也方便随手加框。</p>
                 </div>
 
                 <div class="wm-platform-cards">
@@ -633,7 +633,7 @@
                             <span class="wm-platform-icon" aria-hidden="true">
                                 <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.09-.52 2.72-1.3Z" /></svg>
                             </span>
-                            <span class="wm-platform-pill">原生桌面版</span>
+                            <span class="wm-platform-pill">桌面版</span>
                         </div>
                         <h3>macOS</h3>
                         <p>Apple Silicon · Intel · macOS 14+</p>
@@ -645,7 +645,7 @@
                             <span class="wm-platform-icon" aria-hidden="true">
                                 <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3 5.55 10.35 4.5v7.1H3V5.55Zm0 12.9 7.35 1.05v-7.05H3v6Zm8.25 1.18L21 21v-8.55h-9.75v7.18Zm0-15.26v7.23H21V3l-9.75 1.37Z" /></svg>
                             </span>
-                            <span class="wm-platform-pill">原生桌面版</span>
+                            <span class="wm-platform-pill">桌面版</span>
                         </div>
                         <h3>Windows</h3>
                         <p>x64 · ARM64 · Windows 10 / 11</p>
@@ -663,7 +663,7 @@
                             <span class="wm-platform-pill wm-platform-pill-muted">移动端</span>
                         </div>
                         <h3>Android</h3>
-                        <p>Android 8.0+ · 随身加框出图</p>
+                        <p>Android 8.0+</p>
                         <span class="wm-platform-action">下载 APK →</span>
                     </a>
 
@@ -686,8 +686,8 @@
 
                 <div class="wm-community-bar">
                     <div>
-                        <strong>需要帮助或交流摄影模板？</strong>
-                        <span>欢迎加入轻影摄影师交流群，或通过 GitHub 提交功能建议与问题反馈。</span>
+                        <strong>有问题或想交流模板？</strong>
+                        <span>可以加摄影师交流群，或在 GitHub 提交建议和 Bug。</span>
                     </div>
                     <div class="wm-community-actions">
                         <button type="button" class="wm-btn wm-btn-dark-outline" id="copy-qq-btn" data-copy-text="836325187">
@@ -698,7 +698,7 @@
                             提交反馈
                         </a>
                         <a class="wm-btn wm-btn-dark-outline" href="/account" data-enhance-nav="false">
-                            账号与会员中心
+                            账号与会员
                         </a>
                     </div>
                 </div>
@@ -716,7 +716,7 @@
                         <span>Litograph</span>
                     </span>
                 </a>
-                <p>让选片更顺手，让每一张作品都带着光影与参数被珍藏。</p>
+                <p>让创作更自由，让影像更动人。</p>
             </div>
             <nav class="wm-footer-nav" aria-label="页脚导航">
                 <a href="/account" data-enhance-nav="false">登录 / 会员</a>
@@ -730,7 +730,7 @@
     </footer>
 
     <!-- LIGHTBOX MODAL FOR FULL-RES APP SCREENSHOTS -->
-    <div class="wm-lightbox" id="wm-lightbox" role="dialog" aria-modal="true" aria-label="实机截图大图预览" hidden>
+    <div class="wm-lightbox" id="wm-lightbox" role="dialog" aria-modal="true" aria-label="截图大图预览" hidden>
         <div class="wm-lightbox-backdrop" data-lightbox-close></div>
         <div class="wm-lightbox-dialog">
             <button type="button" class="wm-lightbox-close" data-lightbox-close aria-label="关闭大图预览">
