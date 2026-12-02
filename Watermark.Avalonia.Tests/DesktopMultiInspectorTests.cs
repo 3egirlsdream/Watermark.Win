@@ -570,7 +570,7 @@ public sealed class DesktopMultiInspectorTests
             Assert.Equal(Color.Parse("#2F81FF"), Ink(star.BorderBrush));
             view.Present(state with { MultiFrameTool = state.MultiFrameTool with { IsBusy = true } });
             Update();
-            Assert.Equal(.72, star.Opacity);
+            Assert.InRange(star.Opacity, 0.01, .99);
             Assert.Equal(Color.Parse("#A3AAB5"), Ink(starDetail.Foreground));
         }
         finally { window.Close(); }

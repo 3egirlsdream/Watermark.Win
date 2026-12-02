@@ -931,6 +931,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             ShowSnapGuides(lastResizeBounds, feedback: true);
             return;
         }
+        var translation = handle is null ? MacCanvasBoundary.ConstrainTransform(b, interaction) : null;
+        if (translation is not null &&
+            Math.Abs(translation.OffsetXPercent - control.Style.Transform.OffsetXPercent) < 1e-9 &&
+            Math.Abs(translation.OffsetYPercent - control.Style.Transform.OffsetYPercent) < 1e-9)
+        {
+            InvalidateVisual();
+            return;
+        }
         var beforeRevision = owner.CurrentRevision;
         applyingGesture = true;
         try { owner.Mutate(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸", () =>
@@ -944,8 +952,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             else if (handle is null)
             {
-                var constrained = MacCanvasBoundary.ConstrainTransform(b, interaction);
-                MacCanvasTransform.Apply(control, constrained);
+                MacCanvasTransform.Apply(control, translation!);
                 var visualX = (b.X + b.ParentWidth * control.Style.Transform.OffsetXPercent / 100d) / Math.Max(1, b.ParentWidth) * 100d;
                 var visualY = (b.Y + b.ParentHeight * control.Style.Transform.OffsetYPercent / 100d) / Math.Max(1, b.ParentHeight) * 100d;
                 liveGestureHud = $"X {visualX:0.1}%  Y {visualY:0.1}%";

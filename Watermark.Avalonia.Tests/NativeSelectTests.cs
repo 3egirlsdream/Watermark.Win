@@ -52,9 +52,10 @@ public sealed class NativeSelectTests
         {
             Click(view.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="高级设置"));Pump(window);
             var select=view.GetVisualDescendants().OfType<NativeSelect>().Single(s=>AutomationProperties.GetName(s)=="多帧合成算法");Click(Trigger(select));Pump(window);
-            var popup=select.GetVisualDescendants().OfType<Popup>().Single();var bar=popup.Child!.GetVisualDescendants().OfType<ScrollBar>().Single(b=>b.Orientation==Orientation.Horizontal);
+            var popup=select.GetVisualDescendants().OfType<Popup>().Single();var popupContent = Assert.IsAssignableFrom<Control>(popup.Child);
+            var bar=popupContent.GetVisualDescendants().OfType<ScrollBar>().Single(b=>b.Orientation==Orientation.Horizontal);
             Assert.True(bar.IsEffectivelyVisible);Assert.Equal(10,bar.Bounds.Height);Assert.True(bar.Bounds.Width > bar.Bounds.Height);
-            var scroll=popup.Child.GetVisualDescendants().OfType<ScrollViewer>().Single();Assert.True(scroll.Extent.Width>scroll.Viewport.Width);scroll.Offset=new Vector(scroll.Extent.Width-scroll.Viewport.Width,0);Pump(window);Assert.True(scroll.Offset.X>0);
+            var scroll=popupContent.GetVisualDescendants().OfType<ScrollViewer>().Single();Assert.True(scroll.Extent.Width>scroll.Viewport.Width);scroll.Offset=new Vector(scroll.Extent.Width-scroll.Viewport.Width,0);Pump(window);Assert.True(scroll.Offset.X>0);
         }
         finally{window.Close();}
     }

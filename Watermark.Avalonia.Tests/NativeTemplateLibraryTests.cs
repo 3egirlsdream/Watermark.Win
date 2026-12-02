@@ -259,6 +259,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             using (var result = SKBitmap.Decode(bytes))
                 Assert.Equal(SKColors.Blue, result.GetPixel(result.Width / 2, result.Height / 2));
             Assert.NotSame(original.Canvas, Find(document.ID).Canvas);
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
             await WaitForAsync(() => Find(document.ID).Src is { Length: > 0 } src && src != original.Src);
             var current = Find(document.ID);
             Assert.Equal(config, current.Path);

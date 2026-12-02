@@ -17,7 +17,7 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class DesktopPhotoExifBrowserTests
+public sealed class DesktopPhotoExifScrollingTests
 {
     [AvaloniaFact]
     public void UnbrokenMetadataCanScrollHorizontallyWithoutChangingTheStoredValue()

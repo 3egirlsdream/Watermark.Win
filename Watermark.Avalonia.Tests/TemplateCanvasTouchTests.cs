@@ -278,7 +278,7 @@ public sealed class TemplateCanvasTouchTests : IDisposable
         var window = new Window { Width = 430, Height = 600, Content = canvas }; window.Show(); window.UpdateLayout();
         return new(window, canvas, editor, renderer, Pixels(frame!.Surface));
     }
-    private static byte[] Pixels(SKBitmap surface) { using var image = SKImage.FromBitmap(surface); using var data = image.Encode(SKEncodedImageFormat.Png, 100); return data.ToArray(); }
+    private static byte[] Pixels(SKBitmap? surface) { Assert.NotNull(surface); using var image = SKImage.FromBitmap(surface); using var data = image.Encode(SKEncodedImageFormat.Png, 100); return data.ToArray(); }
     private static Point Center(Fixture fixture) { var bounds = fixture.Canvas.CurrentFrame!.Layers.Single().Bounds; return new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2).Transform(fixture.Canvas.ViewTransform); }
     private static Pointer Finger(bool primary = true) => new(Pointer.GetNextFreeId(), PointerType.Touch, primary);
     private static void AssertPoint(Point expected, Point actual) { Assert.Equal(expected.X, actual.X, 6); Assert.Equal(expected.Y, actual.Y, 6); }

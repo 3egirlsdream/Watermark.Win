@@ -24,7 +24,7 @@ public sealed class NativeLineRenderingTests
         await using var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         using var frame = await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial());
         Assert.NotNull(frame);
-        Assert.Contains(frame.Surface.Pixels, Purple);
+        Assert.Contains(Assert.IsType<SKBitmap>(frame.Surface).Pixels, Purple);
         using var canvas = new TemplateCanvas { Editor = editor }; canvas.Present(frame);
         var window = new Window { Width = 487, Height = 760, Content = canvas }; window.Show(); window.UpdateLayout();
         try
@@ -60,8 +60,9 @@ public sealed class NativeLineRenderingTests
         using var frame = await renderer.RenderAsync(canvas, WMTemplateChangeSet.Initial());
         Assert.NotNull(frame);
         var bounds = Assert.Single(frame.Frame.Layers).Bounds;
-        var colored = frame.Surface.Pixels.Count(pixel => pixel.Blue > pixel.Red + 20 && pixel.Blue > pixel.Green + 20);
-        Assert.True(colored > 0, $"No purple line pixels: thickness={thickness}; legacy={legacyPercent}; bounds={bounds}; output={frame.Surface.Width}x{frame.Surface.Height}.");
+        var surface = Assert.IsType<SKBitmap>(frame.Surface);
+        var colored = surface.Pixels.Count(pixel => pixel.Blue > pixel.Red + 20 && pixel.Blue > pixel.Green + 20);
+        Assert.True(colored > 0, $"No purple line pixels: thickness={thickness}; legacy={legacyPercent}; bounds={bounds}; output={surface.Width}x{surface.Height}.");
         var exported = await renderer.FlushAsync();
         var canonical = await new WatermarkHelper().GenerationDesignPreviewAsync(canvas, null);
         using var actual = SKBitmap.Decode(exported!.ImageBytes); using var expected = SKBitmap.Decode(canonical.ImageBytes);

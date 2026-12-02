@@ -1,3 +1,4 @@
+using Avalonia;
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -152,7 +153,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
     [AvaloniaFact]
     public async Task RealWorkbench_NativePhotoDropImportsInOrderAndIgnoresFolders()
     {
-        await using var fixture = await Fixture.Open(emptyWorkspaceTemplate: new WMCanvas());
+        await using var fixture = await Fixture.Open();
+        var existing = fixture.Host.Controller.State.Media.Select(item => item.DisplayName).ToArray();
         using var bitmap = Bitmap();
         var photoPath = Path.Combine(fixture.Root, "drop.png");
         bitmap.Save(photoPath);
@@ -173,7 +175,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         fixture.Window.DragDrop(point, RawDragEventType.Drop, data, DragDropEffects.Copy | DragDropEffects.Move);
         await Until(() => !Field<bool>(fixture.Window, "importingDroppedPhotos"));
 
-        Assert.Equal(new[] { "first.png", "second.png" }, fixture.Host.Controller.State.Media.Select(item => item.DisplayName));
+        Assert.Equal(existing.Concat(["first.png", "second.png"]), fixture.Host.Controller.State.Media.Select(item => item.DisplayName));
         Assert.Empty(fixture.Host.Controller.State.History);
         Assert.Null(fixture.Host.Controller.State.ErrorMessage);
         Assert.Equal(1, first.State.Opens);

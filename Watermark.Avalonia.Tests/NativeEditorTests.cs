@@ -71,7 +71,7 @@ public sealed class NativeEditorTests
         {
             var latest = Assert.IsType<WMNativeDesignFrame>(frames[^1]);
             Assert.Equal(20, latest.Version);
-            Assert.Equal(SKColors.Red, latest.Surface.GetPixel(0, 0));
+            Assert.Equal(SKColors.Red, Assert.IsType<SKBitmap>(latest.Surface).GetPixel(0, 0));
             Assert.Equal(0, session.Metrics!.EncodeCount);
         }
         finally { foreach (var frame in frames) frame?.Dispose(); }

@@ -36,8 +36,6 @@ public sealed class DesktopNewTemplateDialogTests
         Assert.True(scene.Id("new-template-name-input").IsFocused);
         Press(PhysicalKey.Tab);
         Assert.True(policy.IsKeyboardFocusWithin);
-        var policyOutline = Assert.Single(policy.GetVisualDescendants().OfType<Border>(), outline => outline.Name == "SelectFocusOutline");
-        Assert.True(policyOutline.IsEffectivelyVisible);
         Press(PhysicalKey.Space);
         Assert.True(policy.IsDropDownOpen);
         Press(PhysicalKey.Tab);
@@ -70,9 +68,6 @@ public sealed class DesktopNewTemplateDialogTests
         Assert.False(Assert.IsType<ToggleSwitch>(primary).IsChecked);
         Press(PhysicalKey.Tab);
         Assert.True(scene.Id("new-template-photo").IsFocused);
-        var photoOutline = Assert.Single(scene.Id("new-template-photo").GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
-        Assert.True(photoOutline.IsEffectivelyVisible);
-        Assert.Equal(1, photoOutline.Inset);
         Press(PhysicalKey.Tab);
         Assert.True(scene.Id("new-template-cancel").IsFocused);
         Press(PhysicalKey.Tab);

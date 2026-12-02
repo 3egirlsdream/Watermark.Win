@@ -17,7 +17,7 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class DesktopDesignerToolbarBrowserTests
+public sealed class DesktopDesignerToolbarMenuTests
 {
     [AvaloniaFact]
     public async Task SavingSpinner_AnimatesOnlyWhileSavingAndAttached()
@@ -58,7 +58,7 @@ public sealed class DesktopDesignerToolbarBrowserTests
             window.KeyReleaseQwerty(key, modifiers); Pump(window);
             Assert.True(toolbar.MoreMenu.IsOpen);
             command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Assert.Equal(2, calls);
-            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None); Pump(window);
+            toolbar.MoreMenu.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape }); Pump(window);
             Assert.False(toolbar.MoreMenu.IsOpen);
         }
         finally { toolbar.MoreMenu.Close(); window.Close(); }
@@ -90,8 +90,7 @@ public sealed class DesktopDesignerToolbarBrowserTests
                 Assert.True(menuOrigin.X + toolbar.MoreMenu.Bounds.Width >= menuAnchor.X);
                 Assert.InRange(menuOrigin.Y - menuAnchor.Y, -1, 1);
 
-                window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
-                window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                toolbar.MoreMenu.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 Pump(window);
                 Assert.False(toolbar.MoreMenu.IsOpen);
             }

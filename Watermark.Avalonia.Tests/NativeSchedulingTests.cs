@@ -36,8 +36,8 @@ public sealed class NativeSchedulingTests
         Assert.Equal(new[] { "A", "B" }, renderer.LastChange!.NodeIds.Order());
         var firstBounds = latest.Frame.Layers.Single(layer => layer.NodeId == "A").Bounds;
         var secondBounds = latest.Frame.Layers.Single(layer => layer.NodeId == "B").Bounds;
-        Assert.Equal(SKColors.Red, latest.Surface.GetPixel((int)(firstBounds.X + firstBounds.Width / 2), (int)Math.Round(firstBounds.Y)));
-        Assert.Equal(SKColors.Blue, latest.Surface.GetPixel((int)(secondBounds.X + secondBounds.Width / 2), (int)Math.Round(secondBounds.Y)));
+        Assert.Equal(SKColors.Red, Assert.IsType<SKBitmap>(latest.Surface).GetPixel((int)(firstBounds.X + firstBounds.Width / 2), (int)Math.Round(firstBounds.Y)));
+        Assert.Equal(SKColors.Blue, Assert.IsType<SKBitmap>(latest.Surface).GetPixel((int)(secondBounds.X + secondBounds.Width / 2), (int)Math.Round(secondBounds.Y)));
         Assert.Equal(1, session.Metrics!.DecodeCount);
         Assert.Equal(0, session.Metrics.EncodeCount);
     }

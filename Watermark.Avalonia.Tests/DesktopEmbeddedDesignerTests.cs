@@ -135,6 +135,29 @@ public sealed class DesktopEmbeddedDesignerTests
     }
 
     [AvaloniaFact]
+    public async Task ClosingDuringNewDocumentConfirmationRetiresTheOriginalEditor()
+    {
+        await using var scene = new Scene();
+        await scene.Settled();
+        var original = scene.Editor;
+        original.Mutate("修改名称", () => original.Draft.Name = "未保存的草稿");
+        await scene.Settled();
+        var toolbar = Assert.Single(scene.Designer.GetVisualDescendants().OfType<DesignerToolbar>());
+        var command = Assert.Single(toolbar.MoreMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "新建空白模板"));
+        command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Pump(scene.Window);
+        var prompt = Assert.Single(scene.Window.GetVisualDescendants().OfType<DesktopDesignerExitDialog>());
+        Assert.False(prompt.Result.IsCompleted);
+
+        scene.Root.Children.Remove(scene.Dialog);
+        await scene.Dialog.DisposeAsync();
+        Assert.False(await prompt.Result);
+        Assert.True(scene.Designer.IsClosed);
+        Assert.Same(original, scene.Editor);
+        Assert.Null(scene.Canvas.CurrentFrame);
+    }
+
+    [AvaloniaFact]
     public async Task ForcedDetachDrainsPendingSaveAndDisposesExactlyOnceBeforeReopening()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var calls = 0;

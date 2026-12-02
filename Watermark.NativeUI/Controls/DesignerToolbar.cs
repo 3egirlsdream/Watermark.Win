@@ -67,7 +67,15 @@ public sealed class DesignerToolbar : Border
         AutomationProperties.SetName(this, "模板编辑工具栏");
         ContextMenu = MoreMenu;
         AutomationProperties.SetHelpText(this, "模板编辑工具栏");
-        KeyDown += (_, args) => { if (!MoreMenu.IsOpen && IsContextKey(args)) args.Handled = true; };
+        KeyDown += (_, args) =>
+        {
+            if (MoreMenu.IsOpen && args.Key == Key.Escape) { MoreMenu.Close(); args.Handled = true; }
+            else if (!MoreMenu.IsOpen && IsContextKey(args)) args.Handled = true;
+        };
+        MoreMenu.AddHandler(KeyDownEvent, (_, args) =>
+        {
+            if (args.Key == Key.Escape) { MoreMenu.Close(); args.Handled = true; }
+        }, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, args) =>
         {
             if (MoreMenu.IsOpen || !IsContextKey(args)) return;

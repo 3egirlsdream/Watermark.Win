@@ -42,7 +42,7 @@ public sealed class NativeCanvasRotationTests : IDisposable
         await f.Renderer.FlushAsync(); Assert.Equal(ready, f.Renderer.Metrics);
         Assert.True(f.Editor.Undo()); Assert.Equal(original, Global.CanvasSerialize(f.Editor.Draft));
         using var restored = await f.Renderer.RenderAsync(f.Editor.Draft, WMTemplateChangeSet.Initial());
-        Assert.Equal(f.Pixels, restored!.Surface.Pixels);
+        Assert.Equal(f.Pixels, Assert.IsType<SKBitmap>(restored!.Surface).Pixels);
     }
 
     [AvaloniaTheory]
@@ -217,7 +217,7 @@ public sealed class NativeCanvasRotationTests : IDisposable
         else document.Children.Add(node);
         var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: false); editor.Select("NODE"); var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         using var frame = await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial()); var canvas = new TemplateCanvas { Editor = editor, MobileStyle = mobileStyle }; canvas.Present(frame!);
-        var window = new Window { Width = 800, Height = 600, Content = canvas }; window.Show(); window.UpdateLayout(); return new(window, canvas, editor, renderer, frame!.Surface.Pixels);
+        var window = new Window { Width = 800, Height = 600, Content = canvas }; window.Show(); window.UpdateLayout(); return new(window, canvas, editor, renderer, Assert.IsType<SKBitmap>(frame!.Surface).Pixels);
     }
     private sealed record Fixture(Window Window, TemplateCanvas Canvas, WMTemplateEditorState Editor, WMNativeDesignerSession Renderer, SKColor[] Pixels) : IAsyncDisposable
     { public async ValueTask DisposeAsync() { Window.Close(); Canvas.Dispose(); await Renderer.DisposeAsync(); } }

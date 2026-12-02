@@ -635,7 +635,7 @@ public sealed class DesktopDesignerGuideDragTests
         scene.Window.MouseDown(start, MouseButton.Left);
         scene.Window.MouseMove(start + move, RawInputModifiers.LeftMouseButton);
         await scene.SettleAsync();
-        var spacing = Assert.Single(scene.Guides().Where(guide => guide.IsGap));
+        var spacing = Assert.Single(scene.Guides(), guide => guide.IsGap);
         Assert.Equal("x", spacing.Axis);
         Assert.Equal(width * .33, spacing.Offset, 6);
         scene.AssertMovement(move);

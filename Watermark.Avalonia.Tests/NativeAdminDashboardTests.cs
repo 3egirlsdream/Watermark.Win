@@ -129,7 +129,7 @@ public sealed partial class NativeAdminDashboardTests
                 Assert.Equal("yyyy-MM-dd", date.CustomDateFormatString); Assert.Equal(Today, date.DisplayDateEnd);
                 var input = Assert.Single(date.GetVisualDescendants().OfType<TextBox>()); Assert.Equal(VerticalAlignment.Center, input.VerticalContentAlignment);
                 Assert.Equal(HorizontalAlignment.Center, input.HorizontalContentAlignment);
-                Assert.Contains(date.GetVisualDescendants().OfType<Button>(), button => button.Content is PhosphorIcon && AutomationProperties.GetName(button).StartsWith("选择"));
+                Assert.Contains(date.GetVisualDescendants().OfType<Button>(), button => button.Content is PhosphorIcon && AutomationProperties.GetName(button)?.StartsWith("选择") == true);
                 Assert.Contains(date.GetVisualDescendants().OfType<PhosphorIcon>(), icon => icon.Bounds.Width == 14);
             });
         }

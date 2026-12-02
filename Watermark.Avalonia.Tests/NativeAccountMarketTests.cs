@@ -491,8 +491,9 @@ public sealed partial class NativeAccountMarketTests
             await WaitAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyEnabled && button.IsEffectivelyVisible
                 && AutomationProperties.GetName(button) == "删除模板 " + document.Name));
             Click(window, "删除模板 " + document.Name);
-            var dialog = Assert.Single(window.OwnedWindows, candidate => candidate.Title == "删除模板");
-            var confirm = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "确定");
+            window.UpdateLayout();
+            var confirm = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "desktop-confirm-accept" && button.IsEffectivelyVisible);
             confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitAsync(() => !File.Exists(config) && window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible
                 && AutomationProperties.GetName(button) == "撤销删除"));
@@ -501,10 +502,7 @@ public sealed partial class NativeAccountMarketTests
         void OpenFavoritesFromWorkbench()
         {
             Click(window, "返回主界面");
-            var more = (ContextMenu)typeof(PhotoWorkspaceWindow).GetField("moreMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
-            var workbench = Assert.Single(more.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "工作台");
-            var favorites = Assert.Single(workbench.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "模板收藏");
-            favorites.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "模板收藏");
         }
     }
 
