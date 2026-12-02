@@ -101,7 +101,7 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 
 | 平台 | 用户下载 | 应用内升级 |
 | --- | --- | --- |
-| Windows x64 | 官网沿用 `Watermark.Win.Update.exe`。原生 Win32 安装器无需安装 .NET 或 VC++ 运行库，默认使用当前用户的 Programs 目录，也可识别旧快捷方式或手动选择目录。 | 更新器固定使用应用已确认的版本和安装目录，下载、校验并暂存 ZIP 后才请求应用退出。覆盖失败会恢复已替换的原文件。 |
+| Windows x64 | 官网沿用 `Watermark.Win.Update.exe`。原生 Win32 安装器无需安装 .NET 或 VC++ 运行库，打开后自动安装到 EXE 所在目录。 | 更新器固定使用应用已确认的版本和安装目录，下载、校验并暂存 ZIP 后才请求应用退出。覆盖失败会恢复已替换的原文件。安装成功后三秒自动打开轻影。 |
 | macOS Intel / Apple Silicon | 官网沿用 `Litograph.pkg`，两种架构共用 Developer ID 签名、公证的安装包。 | `WatermarkMac` 返回对应版本的应用 ZIP。客户端校验签名团队、Bundle ID、版本和架构，试运行后等待旧应用退出，替换并重启。无目录写权限时打开同版本 PKG。 |
 
 Windows 发布工作流用 Visual Studio C++ 工具构建更新器，更新器在用户机器上使用 Windows 自带的 ZIP 解压工具。官网版读取 `WatermarkV3` 渠道。应用内更新使用对应版本的更新器和内置的 ZIP SHA-256。两个入口共用更新包格式和覆盖安装流程。

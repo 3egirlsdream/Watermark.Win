@@ -24,7 +24,9 @@ $VS = & $VsWhere -latest -products '*' -requires Microsoft.VisualStudio.Componen
 if (!$VS) { throw 'Install Visual Studio with Desktop development with C++.' }
 $VcVars = Join-Path $VS 'VC/Auxiliary/Build/vcvars64.bat'
 $Source = Join-Path $PSScriptRoot 'windows-updater'
-$Icon = (Resolve-Path -LiteralPath "$PSScriptRoot/../../Watermark.Avalonia/Assets/app.ico").ProviderPath.Replace('\', '/')
+# Original artwork from JointWatermark.Update v3.
+$Icon = (Join-Path $Source 'update.ico').Replace('\', '/')
+$Image = (Join-Path $Source 'update.png').Replace('\', '/')
 $Build = [IO.Directory]::CreateTempSubdirectory('litograph-updater-build-')
 $Installer = Join-Path $Directory 'Watermark.Win.Update.exe'
 try {
@@ -41,6 +43,7 @@ inline constexpr bool allowLoopback = $Loopback;
     @"
 #include <winver.h>
 1 ICON "$Icon"
+2 RCDATA "$Image"
 1 VERSIONINFO
 FILEVERSION $($Version.Major),$($Version.Minor),$($Version.Build),0
 PRODUCTVERSION $($Version.Major),$($Version.Minor),$($Version.Build),0
@@ -87,7 +90,7 @@ call "$VcVars" >nul
 if errorlevel 1 exit /b 1
 rc.exe /nologo Updater.rc
 if errorlevel 1 exit /b 1
-cl.exe /nologo /std:c++20 /O1 /MT /EHsc /utf-8 /W4 /DUNICODE /D_UNICODE /DNOMINMAX /I. /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" "$Source\Install.cpp" "$Source\Window.cpp" Updater.res /Fe:Updater.exe /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:Updater.manifest /DYNAMICBASE /NXCOMPAT bcrypt.lib winhttp.lib windowsapp.lib ole32.lib shell32.lib shlwapi.lib user32.lib gdi32.lib comctl32.lib version.lib advapi32.lib
+cl.exe /nologo /std:c++20 /O1 /MT /EHsc /utf-8 /W4 /DUNICODE /D_UNICODE /DNOMINMAX /I. /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" "$Source\Install.cpp" "$Source\Window.cpp" Updater.res /Fe:Updater.exe /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:Updater.manifest /DYNAMICBASE /NXCOMPAT bcrypt.lib winhttp.lib windowsapp.lib ole32.lib oleaut32.lib uuid.lib shell32.lib shlwapi.lib user32.lib gdi32.lib gdiplus.lib version.lib advapi32.lib
 if errorlevel 1 exit /b 1
 dumpbin.exe /nologo /dependents Updater.exe
 "@ | Set-Content -LiteralPath "$Build/Build.cmd" -Encoding oem

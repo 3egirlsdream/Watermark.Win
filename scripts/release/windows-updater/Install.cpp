@@ -1,8 +1,7 @@
 #include "Updater.h"
 #include "ReleaseConfig.h"
 #include <bcrypt.h>
-#include <shellapi.h>
-#include <shlobj.h>
+#include <tlhelp32.h>
 #include <winhttp.h>
 #include <winrt/Windows.Data.Json.h>
 #include <array>
@@ -211,13 +210,14 @@ void FetchArchive(const std::wstring& url, const fs::path& file, const std::stri
             L"无法校验更新包。");
         const int percent = total ? int((std::min)(100ull, received * 100 / total)) : -1;
         if (percent != last) {
-            report({L"正在下载轻影更新包…", percent});
+            const auto message = percent < 0 ? L"正在下载最新程序..." : L"已下载" + std::to_wstring(percent) + L"%";
+            report({message, percent < 0 ? 10 : (15 + percent) * 4 / 5});
             last = percent;
         }
     }
     output.close();
     Require(bool(output) && received > 0 && (!total || received == total), L"更新包下载不完整。");
-    report({L"正在校验更新包…"});
+    report({L"正在校验更新包...", 90});
     std::array<UCHAR, 32> digest{};
     Require(BCryptFinishHash(hash.value, digest.data(), DWORD(digest.size()), 0) >= 0, L"无法校验更新包。");
     std::string actual;
@@ -294,7 +294,7 @@ void Apply(const fs::path& stage, const fs::path& destination, const Report& rep
             fs::copy_file(stage / file.relative, target);
         }
     } catch (...) {
-        report({L"安装未完成，正在恢复原文件…", -1, true});
+        report({L"安装未完成，正在恢复原文件...", 90, true});
         std::error_code error;
         for (auto it = files.rbegin(); it != files.rend(); ++it) {
             const auto target = destination / it->relative;
@@ -320,21 +320,26 @@ BOOL CALLBACK RequestClose(HWND window, LPARAM process) {
     return TRUE;
 }
 
-void WaitForApp(DWORD pid, const fs::path& destination, const Report& report,
-                const std::atomic_bool& cancelled) {
-    if (!pid) return;
-    Handle app{OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
-    if (!app.value && GetLastError() == ERROR_INVALID_PARAMETER) return;
-    Require(app.value != nullptr, L"无法等待轻影退出，请关闭轻影后重试。");
-    if (WaitForSingleObject(app.value, 0) == WAIT_OBJECT_0) return;
+bool MatchesInstalledApp(HANDLE app, const fs::path& executable) {
     std::wstring image(32768, L'\0');
     DWORD length = DWORD(image.size());
-    Require(QueryFullProcessImageNameW(app.value, 0, image.data(), &length), L"无法识别正在运行的轻影。");
+    if (!QueryFullProcessImageNameW(app, 0, image.data(), &length)) return false;
     image.resize(length);
     std::error_code error;
-    Require(fs::equivalent(image, destination / appFile, error), L"正在运行的轻影与目标目录不匹配。");
+    return fs::equivalent(image, executable, error);
+}
+
+void WaitForApp(DWORD pid, const fs::path& executable, const Report& report,
+                const std::atomic_bool& cancelled, bool required) {
+    Handle app{OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
+    if (!app.value && (!required || GetLastError() == ERROR_INVALID_PARAMETER)) return;
+    Require(app.value != nullptr, L"无法等待轻影退出，请关闭轻影后重试。");
+    if (WaitForSingleObject(app.value, 0) == WAIT_OBJECT_0) return;
+    const bool matches = MatchesInstalledApp(app.value, executable);
+    if (!matches && !required) return;
+    Require(matches, L"正在运行的轻影与目标目录不匹配。");
     CheckCancel(cancelled);
-    report({L"等待轻影关闭。请先保存当前工作。"});
+    report({L"等待轻影关闭，请先保存当前工作。", 90});
     EnumWindows(RequestClose, pid);
     for (int attempt = 0; attempt < 1200; ++attempt) {
         CheckCancel(cancelled);
@@ -342,36 +347,26 @@ void WaitForApp(DWORD pid, const fs::path& destination, const Report& report,
     }
     throw Failure{L"轻影仍在运行，请关闭后重试。"};
 }
+
+void WaitForInstalledApps(const Options& options, const fs::path& executable, const Report& report,
+                          const std::atomic_bool& cancelled) {
+    if (options.appProcess) WaitForApp(options.appProcess, executable, report, cancelled, true);
+    Handle snapshot{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
+    Require(snapshot.value != INVALID_HANDLE_VALUE, L"无法检查轻影是否正在运行。");
+    PROCESSENTRY32W entry{sizeof(entry)};
+    if (!Process32FirstW(snapshot.value, &entry)) return;
+    do {
+        if (entry.th32ProcessID != options.appProcess && _wcsicmp(entry.szExeFile, appFile) == 0)
+            WaitForApp(entry.th32ProcessID, executable, report, cancelled, false);
+    } while (Process32NextW(snapshot.value, &entry));
+}
 }
 
 fs::path DefaultDirectory() {
-    PWSTR folder = nullptr;
-    const HRESULT result = SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder);
-    fs::path local = SUCCEEDED(result) ? fs::path(folder) : fs::temp_directory_path();
-    CoTaskMemFree(folder);
-
     std::wstring module(32768, L'\0');
     module.resize(GetModuleFileNameW(nullptr, module.data(), DWORD(module.size())));
-    auto beside = fs::path(module).parent_path();
-    std::error_code error;
-    if (fs::is_regular_file(beside / appFile, error)) return beside;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &folder))) {
-        const auto shortcut = fs::path(folder) / L"DaVinci Frame Master.lnk";
-        CoTaskMemFree(folder);
-        winrt::com_ptr<IShellLinkW> link;
-        if (fs::is_regular_file(shortcut, error) && SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr,
-                CLSCTX_INPROC_SERVER, __uuidof(IShellLinkW), link.put_void()))) {
-            wchar_t target[MAX_PATH]{};
-            auto file = link.as<IPersistFile>();
-            if (SUCCEEDED(file->Load(shortcut.c_str(), STGM_READ)) &&
-                SUCCEEDED(link->GetPath(target, ARRAYSIZE(target), nullptr, 0))) {
-                fs::path path(target);
-                if (_wcsicmp(path.filename().c_str(), appFile) == 0 && fs::is_regular_file(path, error))
-                    return path.parent_path();
-            }
-        }
-    }
-    return local / L"Programs" / L"Litograph";
+    Require(!module.empty(), L"无法定位安装器目录。");
+    return fs::path(module).parent_path();
 }
 
 void Log(const std::wstring& message) {
@@ -382,7 +377,7 @@ void Install(const Options& options, const Report& report, const std::atomic_boo
     winrt::init_apartment();
     const auto destination = fs::absolute(options.directory).lexically_normal();
     Require(destination.has_relative_path(), L"请选择一个安装文件夹。");
-    report({L"正在检查更新…"});
+    report({L"正在下载最新程序...", 10});
     const auto version = options.version.empty() ? AvailableVersion(cancelled) : options.version;
     const auto expected = ParseVersion(version);
     Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的轻影。");
@@ -393,16 +388,15 @@ void Install(const Options& options, const Report& report, const std::atomic_boo
     const auto stage = scratch.path / L"files";
     fs::create_directory(stage);
     CheckCancel(cancelled);
-    report({L"正在连接下载服务器…"});
     FetchArchive(url, archive, expectedHash, report, cancelled);
     CheckCancel(cancelled);
-    report({L"正在解压更新包…"});
+    report({L"正在安装...", 90});
     Extract(archive, stage, cancelled);
     Require(FileVersion(stage / appFile) == expected, L"更新包中的程序版本与发布版本不符。");
-    WaitForApp(options.appProcess, destination, report, cancelled);
+    WaitForInstalledApps(options, destination / appFile, report, cancelled);
     CheckCancel(cancelled);
     Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的轻影。");
-    report({L"正在覆盖程序文件…", -1, true});
+    report({L"正在安装...", 90, true});
     Apply(stage, destination, report);
 }
 }
